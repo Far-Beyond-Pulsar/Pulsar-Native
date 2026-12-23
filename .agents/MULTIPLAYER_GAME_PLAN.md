@@ -447,7 +447,8 @@ place. Its bots' objects say no values.
 
 **Players.** Everyone in a session has a number: 0 is the server's own player and the player of a game without a
 network, the others get theirs when they join. Once a client is ready the server spawns a player controller and a
-character for it, a little apart from the others, and they are destroyed when it leaves. An object is a player's when
+character for it, a little apart from the others. They are destroyed when it leaves, and are there again when it comes
+back (section 20). An object is a player's when
 it or an object above it has an owner (`pulsar_class::replication::{set_owner, owner_of}`, "Set Owner", "Get Owner",
 "Is Mine"). A client is told only what is its own. A player's controller goes to that player only; the game mode goes
 to nobody. A variable replicated "To its owner" follows the owner: a new one is told, the last one hears no more.
@@ -587,14 +588,27 @@ about a player (what they own, where they were, a ban) keeps it under that.
   each connection. The first thing a client says is its public key and its signature over them. The server checks it
   once, at the cost of no extra round trip. What a server learns cannot be used to pass for the player on another one.
 - A wrong proof, a second one or none before joining ends the connection, with the reason in the player's log.
+- **Games at one machine are different players.** A game holds a lock on its key while it runs. The second one of the
+  same project takes `player 2.key`, and so on, so testing with three windows is three players, the same three the next
+  time.
+- **One identity plays once.** Who joins while they still play somewhere else replaces that connection. A player whose
+  game crashed does not wait for the old one to time out, and what is theirs is never in the world twice.
 - The server knows everyone's; a client is told no one else's. The player who hosts has one too. In a game without a
   network it is empty.
 
 **What it does not do.** Whoever has the file is the player, and who loses it is a new one. One person may make many
-identities, so a ban by identity stops only someone who does not try. Two connections may have the same one (two games
-run from one project's folder do); the game decides what that means. A file that cannot be read is left alone and the
+identities, so a ban by identity stops only someone who does not try. A file that cannot be read is left alone and the
 player is a new one for that session, with a warning. The file is protected like any other of the user's files, no
 more. It is never part of a synchronised project, and the generated `.gitignore` leaves it out.
 
 **Not built**: tickets of a platform (Steam and others), which prove an account. They would come from a plugin and
 stand beside this one.
+
+## 20. What stays of a player, as built (2026-12-23)
+
+A player who leaves and comes back finds their character with what it carries, where they left it, and their scripts'
+variables. The server keeps a record of each by identity: in memory while it runs, and in every saved game. How it
+works and what a game's scripts have to know is in [SAVE_GAMES.md](SAVE_GAMES.md) ("Players on other machines",
+"Players who left").
+
+**Not built yet**: a dedicated server that keeps its world and its players on disk by itself.

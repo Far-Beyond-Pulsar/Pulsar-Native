@@ -241,17 +241,57 @@ fn a_player_who_comes_back_is_the_same_one() {
         assert_eq!(identity(&games[1], number), known, "both say the same");
         assert_ne!(identity(&games[0], 0), known, "the host is someone else");
         assert_eq!(identity(&games[1], 0), None, "others are not told");
+        run_until(&mut games, "they have a character", |g| {
+            pawn(&g[1]).is_some()
+        });
+        let mine = pawn(&games[1]).expect("possessed");
+        let character = id(&games[1], mine).expect("an object");
         games.pop().expect("the player").end_net();
         run_until(&mut games, "the player is forgotten", |g| {
             identity(&g[0], number).is_none()
         });
-        known
+        (known, character)
     };
     let first = join(1, 1);
     let other = join(2, 2);
     let again = join(1, 3);
+    // And has the same character.
     assert_eq!(first, again);
-    assert_ne!(first, other);
+    assert_ne!(first.0, other.0);
+    assert_ne!(first.1, other.1);
+}
+
+#[test]
+fn whoever_plays_twice_plays_once() {
+    let project = project();
+    let homes: [_; 2] = std::array::from_fn(|_| tempfile::tempdir().expect("a folder"));
+    let mut server = start(project.path());
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut games = vec![server];
+    let join = |games: &mut Vec<TickLoop>, home: usize, player: PlayerId| {
+        let mut client = start(project.path());
+        client.set_save_dir(homes[home].path());
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(games, "they play", |g| {
+            g.last().is_some_and(|game| pawn(game).is_some())
+                && role(&g[0], PLAYER_CHARACTER_ROLE, player).is_some()
+        });
+        let game = games.last().expect("the player");
+        id(game, pawn(game).expect("possessed"))
+    };
+    let before = join(&mut games, 0, 1);
+    // The same player from another computer, while the first one still plays.
+    let key = |home: usize| homes[home].path().join("player.key");
+    std::fs::copy(key(0), key(1)).expect("copies");
+    assert_eq!(join(&mut games, 1, 2), before, "the same character");
+    run_until(&mut games, "the first one is out", |g| {
+        g[0].net_status().peers == 1 && role(&g[0], PLAYER_CHARACTER_ROLE, 1).is_none()
+    });
+    assert_eq!(count(&games[0], "Hero"), 2);
 }
 
 #[test]

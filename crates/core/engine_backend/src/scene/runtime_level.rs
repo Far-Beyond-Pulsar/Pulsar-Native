@@ -108,6 +108,23 @@ impl PreparedLevelFile {
         }
     }
 
+    /// A level with nothing in it, to put objects into
+    /// ([`patch_objects`](Self::patch_objects)).
+    pub fn empty(registry: &pulsar_class::ClassRegistry) -> Self {
+        Self::new(SceneFile::default(), registry)
+    }
+
+    /// Put the objects of this level into `world`, which has a level already.
+    /// Pure in-memory work, like [`RuntimeLevel::apply_prepared`]. An object
+    /// `world` has already is an error, and then nothing is added.
+    pub fn add_to(self, world: &mut World) -> Result<(), RuntimeLevelError> {
+        let mut hydration = LevelHydration::new(self.file, self.registry)?;
+        hydration.part = true;
+        while let HydrationProgress::More = hydration.step(world, std::time::Duration::MAX)? {}
+        crate::scene::frames::sync_spaces(world);
+        Ok(())
+    }
+
     /// Whether the file holds the transform `object` gets, relative to its
     /// parent. Not in an old file, for an object under another.
     pub fn has_local_transform(&self, object: &SceneObject) -> bool {

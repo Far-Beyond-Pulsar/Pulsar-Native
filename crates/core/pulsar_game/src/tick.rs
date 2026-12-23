@@ -136,6 +136,8 @@ pub struct TickLoop {
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
+    /// Who plays here, once a network asked.
+    pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -288,6 +290,7 @@ impl TickLoop {
             saves: Default::default(),
             net: None,
             net_launch: None,
+            player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -349,6 +352,7 @@ impl TickLoop {
             saves: Default::default(),
             net: None,
             net_launch: None,
+            player: None,
             control: Default::default(),
             _asset_reloads: None,
         }

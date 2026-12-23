@@ -47,6 +47,20 @@ its start, as always. So an object of the level that the player carries (one und
 they come back. What the player has from one level to the next belongs in the game instance. The **game mode
 and game state** are the level's: their variables are as they were left.
 
+### Players on other machines
+
+The server's save holds every player, those who left too. A player who comes back, in the same run or after a
+load, finds their controller and character with what it carries, where they were, and the variables of its
+scripts. They are known by their identity (`MULTIPLAYER_GAME_PLAN.md`, section 19), and nobody else gets it.
+
+- **On Player Joined** also comes for a player who returned. Ask **Has Played Before** before giving them what
+  everyone starts with.
+- Loading an old save takes the players back with it.
+- A player's record is the level's. In another level they are new, like the player of a game without a network.
+- An object that a player owns but does not carry stays in the level when they leave, and becomes the server's.
+- What a script takes from the character as it goes (**On Unpossessed**, **End Play**) stays in the level and is
+  not in the record.
+
 ### What is kept, and how to change it
 
 `pulsar_class::save_rule::SAVED_BY_DEFAULT` is the rule, in one place. It is `true`: what changed is saved.
@@ -138,6 +152,18 @@ the level is entered where it starts. A save writes the levels left before it in
 The cost on the tick is a save's, at the moment of the switch. In memory a level left costs what differs from its
 file.
 
+### Players who left
+
+`scripting/driver/returning.rs`. When a player leaves, their objects are captured whole and compared with their
+classes only (`encode_player`): no level brings them back. The record is a `SaveData` in memory, and a save has it
+in `SaveData::players`, with those of the players who are there. When they join again the objects are put into the
+running level under the ids they had, and the variables are put back around `begin_play` as for a loaded level.
+
+**A thing is in one place.** An object of the level that a player carries is gone from the level in a save, and in
+the player's record. When they come back and put it down, it is an object of play with the id it had, and it stands
+for the level's own one from then on. Object ids are never given twice (`SaveData::spawn_serial`), so an absent
+player's objects cannot meet another's.
+
 ### The file
 
 `<slot>.save`, and the save before it as `<slot>.save.old`: a header with a checksum, a small JSON head for
@@ -173,6 +199,8 @@ were not measured. Neither was a real level.
 ## What is not saved
 
 - **Multiplayer clients** cannot save or load; the server can.
+- An object of the level that is not replicated and that a returning player brings back is on the server, and not
+  on the machines of the players.
 - **Script waits and timers** in progress. A script that waited five seconds starts over with its next event.
 - **What physics keeps for itself**: contacts, joints' stored impulses, sleep. A rigid body's velocity is a
   field of its component and is saved, so a falling body falls on.
@@ -218,6 +246,9 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
   from the start, a save made before the level streamed.
 - `pulsar_game/src/save/tests/left.rs`: levels left and entered again, in the same run and from a save; restart
   and forget; what goes with the player.
+- `pulsar_game/src/save/tests/players.rs`: players who leave and come back, in the same run, from a save made with
+  them there or not, and in a level left meanwhile; a save in every tick of their return; that nothing is lost, there
+  twice, or somebody else's.
 - `pulsar_game/src/save/tests/sublevels.rs`: nested sublevels, two displays of one level, sublevels that arrive
   while playing, hidden and shown again, an old file, a missing one.
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
