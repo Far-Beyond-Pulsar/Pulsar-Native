@@ -308,12 +308,15 @@ impl Vehicle {
             .iter()
             .find(|wheel| spec.axles[wheel.axle].drive_share > 0.0);
         if let (Some(drive), Some(wheel)) = (&spec.drive, driven) {
-            let torque = engine::torque(&drive.engine, &self.state.engine, throttle);
-            let box_ = &drive.gearbox;
-            let at_road = torque * gearbox::ratio(box_, self.state.gear.gear) * box_.efficiency
-                / wheel.radius;
-            let air = 0.5 * aero::AIR_DENSITY * spec.aero.drag_area * forward_speed;
-            driving.pull = (at_road - air * forward_speed.abs()) / body.mass;
+            let gear = self.state.gear.gear;
+            let air = 0.5 * aero::AIR_DENSITY * spec.aero.drag_area * forward_speed.powi(2);
+            let resist = air / body.mass + wheel.tire.rolling_resistance * ONE_G;
+            let pull = |gear| {
+                let (radius, mass) = (wheel.radius, body.mass);
+                gearbox::pull(drive, gear, forward_speed, throttle, radius, mass, resist)
+            };
+            driving.pull = pull(gear);
+            driving.next_pull = pull(gear.saturating_add(gear.signum()));
         }
         for (index, wheel) in spec.wheels.iter().enumerate() {
             let share = spec.axles[wheel.axle].drive_share;

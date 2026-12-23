@@ -4,8 +4,9 @@
 //! with the throttle, the downshift point lies 10 % below it, and a least time
 //! separates two shifts.
 
+use crate::engine;
 use crate::spec::{DriveSpec, GearboxSpec};
-use crate::state::{Controls, GearState, Selector};
+use crate::state::{Controls, EngineMode, EngineState, GearState, Selector};
 
 /// Reverse waits until the vehicle goes forward slower than this, m/s.
 const ALL_BUT_STOPPED: f32 = 1.0;
@@ -18,18 +19,17 @@ const STANDING: f32 = 0.5;
 const DOWN: f32 = 0.9;
 /// From this much throttle a downshift skips to the lowest gear that fits.
 const KICK_DOWN: f32 = 0.95;
-/// A downshift this close under the upshift point, this soon after a shift
-/// (seconds) and above this throttle, is a failed upshift: no upshift for
-/// [`UP_BAN`] seconds, unless the engine nears its limit or the driver lifts.
-const FELL_BACK: f32 = 0.84;
-const SOON: f32 = 20.0;
-const LIFTED: f32 = 0.2;
-const UP_BAN: f32 = 30.0;
-/// From this much gravity against the way, m/s² (a climb of some 4 %), an
-/// upshift is made only when the next gear can pull it, with this much to
-/// spare for rolling and the speed lost in the shift.
-const CLIMB: f32 = 0.4;
+/// From this throttle an upshift is made only when the next gear can hold the
+/// speed; on a climb steeper than [`CLIMB`], at any throttle.
+const HEAVY: f32 = 0.6;
+/// Gravity against the way, m/s² (a climb of some 2 %).
+const CLIMB: f32 = 0.2;
+/// What the next gear has to have to spare beyond holding the speed, m/s²:
+/// for the tires' slip and a road that is not even.
 const SPARE: f32 = 0.25;
+/// The downshift point, over the upshift point, on a climb this gear pulls up:
+/// wider, so that the speed a shift loses does not send it straight back.
+const DOWN_HELD: f32 = 0.75;
 
 /// What a gearbox goes by when it picks a gear.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -42,9 +42,11 @@ pub struct Driving {
     pub forward_speed: f32,
     /// A driven wheel spins: its speed says nothing about the vehicle's.
     pub spinning: bool,
-    /// What the drive would give the vehicle in this gear and at this
-    /// throttle, less the air, m/s² along its own forward.
+    /// What this gear gives at the present speed and throttle, less air and
+    /// rolling, m/s², the way the gear drives ([`pull`]).
     pub pull: f32,
+    /// The same for the next gear up.
+    pub next_pull: f32,
     /// Gravity along its own forward, m/s²: negative on a climb.
     pub grade: f32,
 }
@@ -68,7 +70,7 @@ pub fn advance(
         state.shifting = (state.shifting - seconds).max(0.0);
         if state.shifting <= 1.0e-6 {
             state.shifting = 0.0;
-            state.held = state.held.min(0.0);
+            state.held = 0.0;
         }
     } else {
         state.held = (state.held + seconds).min(1.0e3);
@@ -98,6 +100,32 @@ pub fn advance(
             }
         }
     };
+}
+
+/// What `gear` would give a vehicle of `mass` on driven wheels of `radius` at
+/// `speed` m/s and `throttle`, less `resist` (air and rolling), m/s², the way
+/// the gear drives; 0 for a gear there is not. From the engine's curves alone,
+/// so it is known before a shift is made.
+pub fn pull(
+    drive: &DriveSpec,
+    gear: i8,
+    speed: f32,
+    throttle: f32,
+    radius: f32,
+    mass: f32,
+    resist: f32,
+) -> f32 {
+    let turns = ratio(&drive.gearbox, gear).abs();
+    if turns == 0.0 {
+        return 0.0;
+    }
+    let state = EngineState {
+        mode: EngineMode::Running,
+        speed: speed.abs() / radius * turns,
+    };
+    let open = engine::throttle(&drive.engine, &state, throttle);
+    let torque = engine::torque(&drive.engine, &state, open);
+    torque * turns * drive.gearbox.efficiency / radius / mass - resist
 }
 
 /// Starts the shift to `gear`, unless it is in it.
@@ -168,52 +196,24 @@ fn automatic(
         return;
     }
     let hold = gearbox.hold_time.max(0.0);
-    // A negative `held` is the time left of a ban on upshifts, which lifting
-    // off the throttle ends.
-    let ban = UP_BAN.max(2.0 * hold);
-    if state.held < 0.0 && throttle < LIFTED {
-        state.held = (state.held + ban).max(0.0);
-    }
-    let since = if state.held < 0.0 {
-        state.held + ban
-    } else {
-        state.held
-    };
     let speed = turns(place);
-    // What the next gear would pull up this climb, from how its torque at the
-    // wheels compares with this gear's.
-    let pulls = || {
-        let grade = driving.grade * f32::from(way);
-        if grade > -CLIMB || throttle <= LIFTED {
-            return true;
-        }
-        let at_wheels =
-            |place: i8| drive.engine.torque.at(turns(place)) * ratio(gearbox, way * place).abs();
-        let next = at_wheels(place + 1) / at_wheels(place).max(1.0e-3);
-        driving.pull * f32::from(way) * next + grade > SPARE
-    };
-    let may_up = state.held >= hold || (state.held < 0.0 && since >= hold && speed >= limit * 0.97);
-    if place < count && may_up && !driving.spinning && speed > up && pulls() {
+    let against = -driving.grade * f32::from(way);
+    let climbing = against > CLIMB;
+    // The next gear holds the present speed, or it does not matter much.
+    let next_holds = !(climbing || throttle >= HEAVY) || driving.next_pull - against > SPARE;
+    // This gear holds it: no reason to leave it for a little speed lost.
+    let kept = climbing && throttle > 0.0 && driving.pull - against > 0.0;
+    let down = if kept { DOWN_HELD } else { DOWN };
+    let may = state.held >= hold;
+    if place < count && may && !driving.spinning && speed > up && next_holds {
         begin(drive, state, way * (place + 1));
-    } else if place > 1
-        && !driving.spinning
-        && (standing || since >= hold)
-        && turns(place - 1) < DOWN * up
-    {
+    } else if place > 1 && !driving.spinning && (standing || may) && turns(place - 1) < down * up {
         let to = if standing || throttle >= KICK_DOWN {
-            lowest_under(DOWN * up).min(place - 1)
+            lowest_under(down * up).min(place - 1)
         } else {
             place - 1
         };
-        // The speed fell back to the downshift point under power soon after a
-        // shift: the higher gear could not pull. Stay here rather than hunt.
-        // A kick-down comes from well under that point.
-        let fell = turns(place - 1) > FELL_BACK * up;
-        let failed = fell && throttle > LIFTED && !standing && since < SOON;
         begin(drive, state, way * to);
-        if failed {
-            state.held = -ban;
-        }
     }
 }
 

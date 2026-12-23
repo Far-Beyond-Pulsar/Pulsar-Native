@@ -228,3 +228,64 @@ fn the_launch_and_hill_tests_drive_off() {
     };
     assert!(!stalled && climbed > 5.0, "{climbed}");
 }
+
+/// The climb, as the sine of its angle, at which 2nd gear just holds the speed
+/// 1st shifts up at. By hand: 6200 rpm in 1st is 13.63 m/s, 3616 rpm in 2nd,
+/// where the engine gives 173.4 Nm: 4431 N at the road, 3.41 m/s^2 on 1300 kg,
+/// less 0.06 of air and 0.13 of rolling.
+const SECOND_HOLDS: f32 = 3.22 / G;
+
+/// Full throttle from rest up a climb of `sine`, with grip enough that no
+/// wheel spins: the gear after 20 s, and the gears it changed to in the 60 s
+/// after.
+fn climbing(sine: f32) -> (i8, Vec<i8>, f32) {
+    let track = Track::Slope {
+        distance: -20.0,
+        slope: sine.asin(),
+    };
+    let mut bench = bench(on(3.0), track);
+    let step = Step::default();
+    let mut controls = drive(1.0);
+    controls.handbrake = 1.0;
+    for i in 0..(20 * 60) {
+        if i == 48 {
+            controls.handbrake = 0.0;
+        }
+        bench.step(&controls, &step);
+    }
+    let settled = bench.vehicle().output().readout.gear;
+    let mut gear = settled;
+    let mut changes = Vec::new();
+    for _ in 0..(60 * 60) {
+        let now = bench.step(&controls, &step).readout.gear;
+        if now != gear {
+            gear = now;
+            changes.push(now);
+        }
+    }
+    (settled, changes, bench.linear.length())
+}
+
+#[test]
+fn a_climb_around_the_next_gears_limit_is_taken_without_hunting() {
+    // The box asks for 0.25 m/s^2 to spare: its own limit is 0.303.
+    for (sine, gear) in [
+        (SECOND_HOLDS - 0.05, 2),
+        (SECOND_HOLDS - 0.035, 0),
+        (SECOND_HOLDS - 0.025, 0),
+        (SECOND_HOLDS - 0.015, 0),
+        (SECOND_HOLDS, 1),
+        (SECOND_HOLDS + 0.015, 1),
+        (SECOND_HOLDS + 0.04, 1),
+    ] {
+        let (settled, changes, speed) = climbing(sine);
+        println!(
+            "climb {:.1} % (2nd holds up to {:.1} %): gear {settled} at {speed:.1} m/s, then {changes:?}",
+            sine.asin().tan() * 100.0,
+            SECOND_HOLDS.asin().tan() * 100.0
+        );
+        assert!(changes.is_empty(), "{sine}: {changes:?}");
+        // Right at the box's limit either gear is right.
+        assert!(gear == 0 || settled == gear, "{sine}: {settled}");
+    }
+}

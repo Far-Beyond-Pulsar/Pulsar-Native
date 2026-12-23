@@ -6,7 +6,7 @@ use vehicles_sim::driveline::{self, Drive, Scratch};
 use vehicles_sim::engine::{self, from_rpm, to_rpm};
 use vehicles_sim::gearbox::{self, Driving};
 use vehicles_sim::sample;
-use vehicles_sim::spec::{ClutchSpec, Curve, Differential, VehicleSpec};
+use vehicles_sim::spec::{ClutchSpec, Curve, Differential, DriveSpec, VehicleSpec};
 use vehicles_sim::state::{Controls, EngineMode, EngineState, GearState, Selector};
 
 const STEP: f32 = 1.0 / 60.0;
@@ -291,6 +291,12 @@ impl Road {
         self.speed * RADIUS
     }
 
+    fn pull(&self, drive: &DriveSpec, gear: i8, throttle: f32) -> f32 {
+        let v = self.velocity();
+        let resist = 0.4 * v * v / MASS + 0.013 * 9.81;
+        gearbox::pull(drive, gear, v, throttle, RADIUS, MASS, resist)
+    }
+
     /// One step, and what the engine did last in it.
     fn step(&mut self, controls: Controls) -> driveline::Driven {
         let drive = self.spec.drive.clone().unwrap();
@@ -301,12 +307,12 @@ impl Road {
             forward_speed: self.velocity(),
             spinning: false,
             grade: -9.81 * self.slope,
-            pull: (engine::torque(&drive.engine, &self.engine, controls.throttle)
-                * gearbox::ratio(&drive.gearbox, self.gear.gear)
-                * drive.gearbox.efficiency
-                / RADIUS
-                - 0.4 * self.velocity() * self.velocity().abs())
-                / MASS,
+            pull: self.pull(&drive, self.gear.gear, controls.throttle),
+            next_pull: self.pull(
+                &drive,
+                self.gear.gear + self.gear.gear.signum(),
+                controls.throttle,
+            ),
         };
         let before = self.gear.gear;
         gearbox::advance(&drive, &controls, &driving, STEP, &mut self.gear);
@@ -518,16 +524,8 @@ fn a_steady_throttle_does_not_hunt_between_gears() {
             road.velocity(),
             road.gear.gear
         );
-        // On a level road or a gentle one, never down again. On a climb the
-        // next gear cannot hold, the odd try of it.
-        let most = if slope >= 0.1 {
-            12
-        } else if slope > 0.0 {
-            4
-        } else {
-            0
-        };
-        assert!(back <= most, "{back}");
+        // A steady throttle on a steady road never goes back down.
+        assert_eq!(back, 0, "slope {slope}, throttle {throttle}");
     }
 }
 
