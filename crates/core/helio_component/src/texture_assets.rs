@@ -135,10 +135,9 @@ impl LoadedTexture {
         let column = Self::usage_column(usage);
         self.held.cooked[row][column].get_or_init(|| {
             let (path, cap) = (self.held.source.clone(), self.held.cap);
-            pulsar_scenedb::Residency::lazy(
-                |cooked: &CookedTexture| cooked.byte_size(),
-                move || cook_from_source(&path, cap, format, usage),
-            )
+            pulsar_scenedb::Residency::lazy(CookedTexture::heap_bytes, move || {
+                cook_from_source(&path, cap, format, usage)
+            })
         })
     }
 
@@ -177,9 +176,23 @@ impl LoadedTexture {
 
     /// Let go of what is held for `usage` (the GPU holds the texture now); the
     /// residency cache and the derived-data cache still serve a rebuild.
+    ///
+    /// A mapped form leaves the residency cache too: it counts for nothing
+    /// there, and the system may take its pages back at any time. A later need
+    /// maps and reads it again on a loader thread instead of waiting for the
+    /// disk on the frame's.
     pub fn unpin(&self, usage: TextureUse) {
         if let Ok(mut pinned) = self.held.pinned.lock() {
             pinned.retain(|(_, u, _)| *u != usage);
+        }
+        let column = Self::usage_column(usage);
+        for residency in self.held.cooked.iter().filter_map(|row| row[column].get()) {
+            if residency
+                .resident_value()
+                .is_some_and(|cooked| cooked.is_mapped())
+            {
+                residency.release();
+            }
         }
     }
 
@@ -880,8 +893,8 @@ fn cook_from_source(
         cook_as(&rgba, width, height, format, usage)
     };
     let bytes =
-        pulsar_scenedb::derive_cached(&request, || cook_now().map(|cooked| cooked.to_bytes()))?;
-    match CookedTexture::from_bytes_expecting(&bytes, format, usage) {
+        pulsar_scenedb::derive_mapped(&request, || cook_now().map(|cooked| cooked.to_bytes()))?;
+    let cooked = match CookedTexture::from_bytes_expecting(bytes, format, usage) {
         Ok(cooked) => Ok(cooked),
         Err(error) => {
             tracing::warn!(
@@ -891,12 +904,15 @@ fn cook_from_source(
             // Replace the entry through the cache, so the repair is stored and
             // the next load is a read.
             pulsar_scenedb::forget_derived(&request);
-            let bytes = pulsar_scenedb::derive_cached(&request, || {
+            let bytes = pulsar_scenedb::derive_mapped(&request, || {
                 cook_now().map(|cooked| cooked.to_bytes())
             })?;
-            CookedTexture::from_bytes_expecting(&bytes, format, usage)
+            CookedTexture::from_bytes_expecting(bytes, format, usage)
         }
-    }
+    }?;
+    // Read in here, on the loader thread, not by the upload.
+    cooked.touch();
+    Ok(cooked)
 }
 
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).

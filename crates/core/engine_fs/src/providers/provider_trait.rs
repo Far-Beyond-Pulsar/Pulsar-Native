@@ -263,6 +263,13 @@ pub trait FsProvider: Send + Sync + 'static {
         false
     }
 
+    /// The file on this machine's disk that holds exactly the bytes of `path`,
+    /// opened for reading, for a reader that maps it. `None` when there is no
+    /// such file (a remote project, a packed file): read it instead.
+    fn open_disk_file(&self, _path: &Path) -> Option<std::fs::File> {
+        None
+    }
+
     /// Open `path` (created or truncated) as a stream when the provider can
     /// write in place, else `None`, and [`crate::virtual_fs::open_write`]
     /// buffers and writes the file when it is finished.

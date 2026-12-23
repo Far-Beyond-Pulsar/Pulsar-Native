@@ -551,8 +551,8 @@ pub(crate) fn struct_has_gpu_vec_field(fields: &syn::Fields) -> bool {
     })
 }
 
-/// `Vec<T>`, or `Arc<[T]>` (the same variable-length field held shared:
-/// SceneDB's derive takes both, `as_vec_elem_type`).
+/// `Vec<T>`, or `Arc<[T]>` or `SharedSlice<T>` (the same variable-length field
+/// held shared: SceneDB's derive takes all three, `as_vec_elem_type`).
 pub(crate) fn is_vec_type(ty: &syn::Type) -> bool {
     let syn::Type::Path(type_path) = ty else {
         return false;
@@ -560,7 +560,7 @@ pub(crate) fn is_vec_type(ty: &syn::Type) -> bool {
     let Some(last) = type_path.path.segments.last() else {
         return false;
     };
-    if last.ident == "Vec" {
+    if last.ident == "Vec" || last.ident == "SharedSlice" {
         return true;
     }
     if last.ident != "Arc" {

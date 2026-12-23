@@ -278,6 +278,7 @@ window shows the value as text meanwhile; search still finds them). A dependant 
 | `texture_load_retries` | 3 | 1 to 100 | `reconcile_detail_within` (`fail`) | live |
 | `texture_read_ahead` | 8 | 1 to 1024 | `reconcile_detail_within` (cooked reads in flight when `asset_bind_max_per_frame` is 0) | live |
 | `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (caps every preset's `max_size`; the `-1` "from Streaming" values of Custom) | live for floor and bias; a size applies when a texture next loads |
+| `load_budget_mb` | 0 (a sixteenth of the machine's memory, 256 MB to 4 GB) | new | `engine_backend::scene::load_budget`, SceneDB's `set_load_budget` | live |
 | `cpu_cache_mb`, `derived_cache_mb` | 1024, 32768 | existing | SceneDB's residency cache and `engine_backend::scene::helio_bridge::install_derived_cache` | on load |
 
 Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation

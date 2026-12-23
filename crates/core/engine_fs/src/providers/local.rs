@@ -239,6 +239,17 @@ impl LocalFsProvider {
         Ok(())
     }
 
+    /// Gives the name of a mapped file to a new one with `content`. Through a
+    /// link, the file it leads to.
+    fn replace_mapped(&self, path: &Path, content: &[u8]) -> Result<()> {
+        let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
+        if is_link {
+            let target = std::fs::canonicalize(path)?;
+            return self.write_file_atomically_impl(&target, content);
+        }
+        self.write_file_atomically_impl(path, content)
+    }
+
     fn create_executable_file_exclusive(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.check_write_allowed(path)?;
         let parent = path
@@ -609,6 +620,53 @@ fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::rename(staged_path, destination)
 }
 
+/// The files handed out to be mapped ([`FsProvider::open_disk_file`]). Writing
+/// one in place would change what its readers see, and shortening it would take
+/// their pages away: a new file takes its name instead, and they keep the old.
+/// Windows refuses such a write itself ([`is_mapped`]); elsewhere the files are
+/// remembered. One entry a file, for the session.
+#[cfg(unix)]
+mod handed_out {
+    use std::collections::HashSet;
+    use std::os::unix::fs::MetadataExt as _;
+    use std::path::Path;
+
+    static FILES: parking_lot::Mutex<Option<HashSet<(u64, u64)>>> = parking_lot::Mutex::new(None);
+
+    pub(super) fn add(file: &std::fs::File) {
+        if let Ok(meta) = file.metadata() {
+            FILES
+                .lock()
+                .get_or_insert_with(HashSet::new)
+                .insert((meta.dev(), meta.ino()));
+        }
+    }
+
+    pub(super) fn contains(path: &Path) -> bool {
+        let files = FILES.lock();
+        files.as_ref().is_some_and(|files| {
+            std::fs::metadata(path).is_ok_and(|meta| files.contains(&(meta.dev(), meta.ino())))
+        })
+    }
+}
+
+/// Whether `path` may be mapped, so that a write must replace it.
+fn may_be_mapped(path: &Path) -> bool {
+    #[cfg(unix)]
+    return handed_out::contains(path);
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Whether a write failed because something has the file mapped
+/// (`ERROR_USER_MAPPED_FILE`).
+fn is_mapped(error: &std::io::Error) -> bool {
+    cfg!(windows) && error.raw_os_error() == Some(1224)
+}
+
 /// See [`LocalFsProvider::open_blocks`].
 pub(crate) struct BlockFile(std::fs::File);
 
@@ -649,7 +707,16 @@ impl FsProvider for LocalFsProvider {
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
         }
-        let result = std::fs::write(path, content).map_err(Into::into);
+        if may_be_mapped(path) {
+            return self.replace_mapped(path, content);
+        }
+        let result = match std::fs::write(path, content) {
+            // A reader keeps the old contents; the name gets the new file.
+            Err(error) if is_mapped(&error) => {
+                return self.replace_mapped(path, content);
+            }
+            result => result.map_err(Into::into),
+        };
         if result.is_ok() {
             events::emit(path.to_path_buf(), FsChangeKind::Modified);
         }
@@ -699,7 +766,15 @@ impl FsProvider for LocalFsProvider {
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(from, to)?;
+        if may_be_mapped(to) {
+            return self.replace_mapped(to, &std::fs::read(from)?);
+        }
+        match std::fs::copy(from, to) {
+            Err(error) if is_mapped(&error) => {
+                return self.replace_mapped(to, &std::fs::read(from)?);
+            }
+            result => result?,
+        };
         events::emit(to.to_path_buf(), FsChangeKind::Modified);
         Ok(())
     }
@@ -713,12 +788,27 @@ impl FsProvider for LocalFsProvider {
         true
     }
 
+    fn open_disk_file(&self, path: &Path) -> Option<std::fs::File> {
+        self.check_read_allowed(path).ok()?;
+        let file = std::fs::File::open(path).ok()?;
+        #[cfg(unix)]
+        handed_out::add(&file);
+        Some(file)
+    }
+
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn Write + Send>>> {
         self.check_write_allowed(path)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let file = std::fs::File::create(path)?;
+        if may_be_mapped(path) {
+            return Ok(None);
+        }
+        let file = match std::fs::File::create(path) {
+            // Buffered, then written by `write_file`, which replaces the file.
+            Err(error) if is_mapped(&error) => return Ok(None),
+            file => file?,
+        };
         Ok(Some(Box::new(std::io::BufWriter::new(file))))
     }
 

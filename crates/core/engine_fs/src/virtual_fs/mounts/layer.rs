@@ -127,6 +127,13 @@ impl FsProvider for MountedFs {
         }
     }
 
+    fn open_disk_file(&self, path: &Path) -> Option<std::fs::File> {
+        match locate(path) {
+            Located::Outside | Located::ProjectRoot => self.base.open_disk_file(path),
+            _ => None,
+        }
+    }
+
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn std::io::Write + Send>>> {
         refuse(path)?;
         gate::check(path)?;

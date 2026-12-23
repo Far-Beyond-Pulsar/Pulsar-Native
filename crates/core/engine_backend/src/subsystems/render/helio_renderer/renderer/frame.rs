@@ -174,6 +174,7 @@ impl HelioRenderer {
     /// `self.gizmo_dirty = true` internally, so processing them here keeps
     /// this frame from idling out on a drag-release commit.
     pub(super) fn process_pending_pointer_events(&mut self, capture: bool) {
+        self.finish_click();
         let mut pending_pointer_events = if capture {
             Vec::new()
         } else {

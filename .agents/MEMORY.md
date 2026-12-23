@@ -40,7 +40,9 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    version, length, key) is checked on read; a bad file is a miss.
    `prune_derived_cache(max)` deletes least recently used files (hits refresh
    mtime). Code: `SceneDB/src/derived.rs`. The engine points it at
-   `<project>/.pulsar/cache/derived` and prunes on a background thread.
+   `<project>/.pulsar/cache/derived` and prunes on a background thread when a
+   project opens; a write that passes the limit prunes too, and one that would
+   leave less than 2 GiB free on the disk is not made.
 3. **Textures are cooked.** `helio-component/src/cooked_texture.rs`: size cap
    (`streaming.max_texture_size`, default 2048, `0` = off) applied before the
    RGBA conversion, a full mip chain averaged in linear light, then BC7
@@ -71,10 +73,31 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    value's slot lock, values are dropped after every lock is released, a rebuild
    never runs under a lock, and `resident_slot` fetches cooked data before it
    takes the upload locks.
-7. **State goes through the runtime.** The residency and derived caches live in
+7. **Bytes that already are a file are mapped, not copied** (`pulsar_scenedb::SharedSlice<T>`:
+   heap, or a range of a mapped file). Clean mapped pages cost no commit: the system takes them
+   back and reads them again. Mapped: a `.mesh` of format 6 (its vertices and indices lie in the
+   file as the GPU takes them), the picking BVHs (`derive_mapped`, kind `mesh_bvh`) and cooked
+   textures. `heap_bytes()` is what the residency cache counts, 0 for a mapped value.
+   - Reading a mapped page that is not in memory waits for the disk. Whoever needs all of it calls
+     `touch()` on a worker first (mesh upload), or runs on one (a pick whose test would read:
+     `RayTest::Deferred`). `content_triangles` takes the objects wanted, so nothing else is read.
+   - Only files on a local disk are mapped (`open_disk_file`); network, FUSE, remote and pak files
+     are read to the heap.
+   - A `.mesh` of an older format is not rewritten because a level was opened (but a version 1 file,
+     which stores no content id, always was). Its converted geometry is kept in the derived cache and
+     mapped from there (`meshes_component::stored_geometry`, kind `mesh_geometry`, from 1 MiB of
+     geometry), and so is a virtual-geometry mesh's fallback cut (kind `vg_fallback`). That costs disk
+     a second time, within `streaming.derived_cache_mb`; rewriting the file saves it. Where neither
+     is possible the geometry is on the heap, and the Problems panel offers the rewrite.
+   - A mapped file is replaced by rename, never truncated: Windows refuses the truncation, on
+     Linux and macOS it would end the process. The engine's own writers do this.
+   - **Limit on Linux and macOS:** another program that truncates a mapped file in place ends the
+     process with SIGBUS at the next read past the new end; nothing guards against it. The mapping
+     code for those systems has not been run.
+8. **State goes through the runtime.** The residency and derived caches live in
    `AssetRegistries`, so every statically linked copy of SceneDB shares one (see
    `PLUGIN_SYSTEM.md`, "Plugin components and the World"). Adding a `static`
-   there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 6).
+   there fails `tests/world_state.rs`; adding a field bumps `ABI_VERSION`.
 
 ## Per-view buffers that wait for content
 
@@ -103,7 +126,8 @@ ones), each with its default, range, reader and whether it applies live, is in
 | `max_texture_size` | 2048 | Largest decoded side in texels; caps every Texture Quality preset (`0` disables the cap) |
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
-| `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup |
+| `load_budget_mb` | 0 | Memory the loads in flight may take together (see `LEVEL_LOADING.md`, "Load budget"); 0: a sixteenth of the machine's memory, 256 MB to 4 GB |
+| `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup and by the write that passes it |
 | `shared_memory_budget_percent` | 15 | Android only (CPU and GPU share memory): textures and the asset cache together take at most this percent of `MemTotal`, 3:1 (`helio_component::device_memory`). Each low-memory callback halves both, down to 128 MB and 64 MB, for the rest of the run (0 = no share) |
 | `texture_vram_budget_mb` | 3072 | Total cooked-texture size before every texture, bound ones included, drops its top mip levels (0 = unlimited); applies within a frame of a change |
 | `texture_budget_restore_percent` / `texture_budget_max_bias` | 85 / 6 | The budget's dead band (detail returns only when the textures fit this percentage) and the most levels it may drop |

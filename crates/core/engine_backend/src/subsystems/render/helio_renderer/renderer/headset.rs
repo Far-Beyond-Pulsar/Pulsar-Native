@@ -2,6 +2,7 @@
 //! runtime places, and picking and moving along rays from a hand instead of
 //! pixels under a cursor.
 
+use super::deferred_pick::PickAction;
 use super::*;
 use crate::scene::lock::SceneLockExt as _;
 use glam::Mat4;
@@ -61,11 +62,7 @@ impl HelioRenderer {
     /// The first object a ray from `origin` hits: its point. `None` over
     /// empty space.
     pub fn editor_ray_hit(&self, origin: DVec3, direction: Vec3) -> Option<DVec3> {
-        let inner = self.inner.as_ref()?;
-        let scene = self.scene_store.read_traced();
-        inner
-            .interaction
-            .placement_point(&scene.world, origin, direction, None)
+        self.surface_along(origin, direction, None)
     }
 
     /// Whether this renderer is built, on `device`.
@@ -85,11 +82,13 @@ impl HelioRenderer {
         self.requested_pipeline.get()
     }
 
-    fn pick_along(&self, origin: DVec3, direction: Vec3) -> Option<pulsar_scenedb::Entity> {
-        let inner = self.inner.as_ref()?;
-        let store = self.scene_store.read_traced();
-        let id = inner.interaction.pick(&store.world, origin, direction)?;
-        store.world.entity_for(&id)
+    fn pick_with_ray(&mut self, origin: DVec3, direction: Vec3, action: PickAction) {
+        let Some(inner) = &self.inner else { return };
+        let query =
+            inner
+                .interaction
+                .pick_query(&self.scene_store.read_traced().world, origin, direction);
+        self.act_on_pick(query, action);
     }
 
     pub(super) fn handle_ray_action(&mut self, action: RayAction) {
@@ -105,33 +104,12 @@ impl HelioRenderer {
             RayAction::Select { origin, direction } => {
                 self.finish_pad_move();
                 self.configure_gizmo_view();
-                let hit = self.pick_along(origin, direction);
-                let id = hit.and_then(|entity| {
-                    self.scene_store
-                        .read_traced()
-                        .world
-                        .stable_id_of(entity)
-                        .map(str::to_owned)
-                });
-                self.select_object_atomic(id);
+                self.pick_with_ray(origin, direction, PickAction::Select);
             }
             RayAction::Toggle { origin, direction } => {
                 self.finish_pad_move();
                 self.configure_gizmo_view();
-                let Some(hit) = self.pick_along(origin, direction) else {
-                    return;
-                };
-                let mut store = self.scene_store.write_traced();
-                let mut selection = store.world.selection();
-                match selection.iter().position(|entity| *entity == hit) {
-                    Some(at) => {
-                        selection.remove(at);
-                    }
-                    None => selection.push(hit),
-                }
-                store.world.select_all(&selection);
-                drop(store);
-                self.gizmo_dirty = true;
+                self.pick_with_ray(origin, direction, PickAction::Toggle);
             }
             RayAction::Move { delta } => {
                 let Some(inner) = self.inner.as_mut() else {

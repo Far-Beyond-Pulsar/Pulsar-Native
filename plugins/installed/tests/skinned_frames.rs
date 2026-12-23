@@ -180,7 +180,7 @@ fn tube(mesh: &mut SkeletalMeshComponent) {
         material_slot: 0,
     }];
     mesh.vertices = vertices.into();
-    mesh.skin_vertices = skin;
+    mesh.skin_vertices = skin.into();
     mesh.indices = indices.into();
     mesh.bounds_local = [0.0, 1.5, 0.0, 2.5];
     mesh.geometry_key = MeshGeometryKey(0x5ce1_0001);

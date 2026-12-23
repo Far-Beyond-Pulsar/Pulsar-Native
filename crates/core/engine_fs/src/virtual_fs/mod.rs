@@ -209,6 +209,14 @@ pub fn open_read_streams(path: &Path) -> bool {
     layer().open_read_streams(path)
 }
 
+/// The file on this machine's disk behind `path`, for a reader that maps it
+/// ([`FsProvider::open_disk_file`]).
+#[track_caller]
+pub fn open_disk_file(path: &Path) -> Option<std::fs::File> {
+    editor_task_queue::blocking_call("virtual_fs::open_disk_file");
+    layer().open_disk_file(path)
+}
+
 /// Open a file for streamed reading.
 #[track_caller]
 pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {
