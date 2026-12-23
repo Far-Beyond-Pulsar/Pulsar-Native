@@ -303,8 +303,10 @@ session's modules.
 
 - **Memory.** A cooked asset is its length, its hash and where its bytes come
   from (`pulsar_package::shipped::ShippedFile`): the source file, or its cook
-  handler run again. The bytes are let go once they are hashed and searched for
-  ids and machine paths. `pulsar_content::write_pak_set_from` loads only the
+  handler run again, which must then give the same bytes (`CookCallback`); the
+  pack fails naming the asset when it does not. The bytes are let go once they
+  are hashed and searched for ids and machine paths, except text a handler wrote
+  (small, and the likeliest to differ between calls). `pulsar_content::write_pak_set_from` loads only the
   entries it writes, a 64 MiB batch at a time, and checks each against its
   hash: a file edited in between fails the pack (`PakError::Changed`), and the
   previous set stays.
