@@ -14119,10 +14119,14 @@ dependencies = [
 name = "platform_quest_plugin"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
+ "engine_state",
  "platform_android_api",
  "plugin_editor_api",
  "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_settings",
+ "toml 1.1.4+spec-1.1.0",
 ]
 
 [[package]]
