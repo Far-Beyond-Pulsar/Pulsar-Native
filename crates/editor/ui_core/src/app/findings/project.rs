@@ -82,6 +82,12 @@ fn load_findings(statuses: &[Status]) -> Vec<Finding> {
         .filter_map(|status| {
             let (severity, title, detail) = match &status.state {
                 LoadState::Building => return None,
+                LoadState::NeedsBuild => (
+                    Severity::Warning,
+                    format!("{}: needs building for the editor", status.dir),
+                    "Press \"Build for the editor\" in the Extensions window. Until then its \
+                     components cannot be placed; levels keep their data as it is.",
+                ),
                 LoadState::Failed(why) => (
                     Severity::Error,
                     format!("{}: not loaded in the editor: {why}", status.dir),

@@ -326,6 +326,11 @@ impl Extensions {
                     entry.enabled = true;
                     entry.source = status.dir.clone();
                 }
+                LoadState::NeedsBuild => {
+                    entry
+                        .problems
+                        .push("Needs building for the editor (the Build button above).".into());
+                }
                 LoadState::Building => {
                     entry.description = format!("{} (building for the editor)", entry.description);
                 }

@@ -153,3 +153,77 @@ fn only_an_engine_checkout_builds_plugin_libraries() {
     write(&dir.path().join("tools/plugin_builder/Cargo.toml"), "");
     assert!(SourceCheckout::at(dir.path()).is_some());
 }
+
+#[test]
+fn a_library_is_keyed_by_sources_engine_and_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("spinner");
+    write(&source.join("Cargo.toml"), "[package]");
+    write(&source.join("src/lib.rs"), "// one");
+    let key = || editor::library_key(&source, "engine 1", false).unwrap();
+    let first = key();
+    // Build output is not a source.
+    write(&source.join("target/debug/out"), "built");
+    assert_eq!(key(), first);
+    assert_ne!(
+        editor::library_key(&source, "engine 2", false).unwrap(),
+        first
+    );
+    assert_ne!(
+        editor::library_key(&source, "engine 1", true).unwrap(),
+        first
+    );
+    write(&source.join("src/lib.rs"), "// two");
+    assert_ne!(key(), first);
+
+    let out = temp.path().join("out");
+    let library = pulsar_install_layout::InstallLayout::new(&out)
+        .plugins_dir()
+        .join(format!(
+            "spinner_plugin.{}",
+            pulsar_install_layout::plugin_library_extension()
+        ));
+    write(&library, "library");
+    assert_eq!(editor::cached_library(&out, "spinner_plugin", &first), None);
+    editor::store_key(&out, &first).unwrap();
+    assert_eq!(
+        editor::cached_library(&out, "spinner_plugin", &first),
+        Some(library)
+    );
+    assert_eq!(editor::cached_library(&out, "spinner_plugin", &key()), None);
+    editor::forget_build(&out);
+    assert_eq!(editor::cached_library(&out, "spinner_plugin", &first), None);
+}
+
+#[test]
+fn a_checkout_with_uncommitted_manifest_or_lock_is_not_built_in() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("engine");
+    write(&root.join("Cargo.toml"), "[workspace]");
+    write(&root.join("Cargo.lock"), "version = 4");
+    write(&root.join("tools/plugin_builder/Cargo.toml"), "[package]");
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "start"]);
+    let checkout = SourceCheckout::at(&root).unwrap();
+    let target = BuildTarget {
+        dir: temp.path().join("target"),
+        release: false,
+    };
+    editor::preflight(&checkout, &target).unwrap();
+
+    write(&root.join("Cargo.lock"), "version = 4 # edited");
+    let why = editor::preflight(&checkout, &target).unwrap_err();
+    assert!(why.contains("Cargo.lock") && why.contains("uncommitted"));
+}

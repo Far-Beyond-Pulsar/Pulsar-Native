@@ -74,6 +74,8 @@ pub(crate) struct ProjectExtensions {
     /// How many can be built.
     pub(crate) buildable: usize,
     pub(crate) allowed: bool,
+    /// Whether any waits for the Build button (not built, or failed).
+    pub(crate) needs_build: bool,
     /// Why the last attempt to change that failed.
     pub(crate) error: Option<String>,
 }
@@ -109,6 +111,12 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         root,
         buildable: local.plugins.len(),
         allowed,
+        needs_build: !statuses
+            .iter()
+            .any(|status| status.state == LoadState::Building)
+            && statuses
+                .iter()
+                .any(|status| matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))),
         error: None,
     };
     (model, Some(project))
@@ -537,7 +545,7 @@ fn render_project_banner(
     let text = if project.allowed {
         format!(
             "{count} plugin(s) in this project's extensions/ folder are allowed on this \
-             machine, built into its game and loaded into the editor."
+             machine and built into its game."
         )
     } else {
         format!(
@@ -559,6 +567,31 @@ fn render_project_banner(
             .label("Allow this project's plugins")
             .on_click(cx.listener(handlers::on_allow_project_plugins))
     };
+    let build = (project.allowed && project.needs_build).then(|| {
+        h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(cx.theme().foreground)
+                    .child(
+                        "Some are not built for the editor. Building edits the engine \
+                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
+                         back; do not build the checkout with Cargo meanwhile.",
+                    ),
+            )
+            .child(
+                Button::new("build-project-plugins")
+                    .small()
+                    .primary()
+                    .label("Build for the editor")
+                    .on_click(cx.listener(handlers::on_build_project_plugins)),
+            )
+    });
     v_flex()
         .w_full()
         .flex_shrink_0()
@@ -585,6 +618,7 @@ fn render_project_banner(
                 )
                 .child(button),
         )
+        .children(build)
         .children(project.error.as_ref().map(|error| {
             div()
                 .text_xs()

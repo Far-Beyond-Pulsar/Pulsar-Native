@@ -622,11 +622,22 @@ A project adds to the engine without changing it: a plugin folder in the project
 
 ### Loading them into the editor
 
-`pulsar_project::local_plugins::editor` and `ui_core::app::project_plugins`. After
-the editor's plugins are installed (and after Allow or Refresh in the
-Extensions window) an editor task "Load this project's plugins" builds each
-enabled one and installs it; opening the project does not wait for it.
+`pulsar_project::local_plugins::editor` and `ui_core::app::project_plugins`.
 
+- **Opening a project never builds.** After the editor's plugins are installed
+  (and after Allow or Refresh in the Extensions window) an editor task loads
+  each enabled plugin whose library was already built from the same key: its
+  folder's files, the engine version, the toolchain and the profile
+  (`library_key`; the key is in a file beside the library). Any other shows
+  "needs building" in the Extensions window and the Problems panel.
+- **Building** runs only from "Build for the editor" in the Extensions window,
+  because it edits the checkout's `Cargo.toml` and `Cargo.lock` for its
+  duration. An unchanged plugin is not built again. It is refused while either
+  file has uncommitted changes or a Cargo build holds a lock of the target
+  directory (another target directory is not seen).
+- **A killed build.** The builder keeps copies of both files in a journal in the
+  app data (`engine_fs::edit_journal`); the next editor start or build restores
+  them. A manifest changed by someone else since is left alone and reported.
 - **Permission.** The game's, unchanged (`TrustStore`): without it nothing is
   built or loaded. Checked again after the build.
 - **Source checkout only.** A library's symbols carry hashes that depend on the
@@ -639,11 +650,10 @@ enabled one and installs it; opening the project does not wait for it.
   is a different workspace with different hashes. It says so and loads nothing,
   as does a static-bundle editor (no shared libraries to link).
 - **Build.** `cargo run -p plugin_builder -- [--release] --plugin-dir <folder>
-  --out <app data>/project_plugins/<key>`: the folder is copied to
+  --out <app data>/project_plugins/<project>/<root crate>`: the folder is copied to
   `plugins/.project/`, listed in the root `Cargo.toml`'s members and built with
   the plugin builder's selection without the editor; the lines, the copy and
-  `Cargo.lock` are undone afterwards. A killed build leaves marked lines, which
-  the next one removes. A plugin that would change the features of a package the
+  `Cargo.lock` are undone afterwards. A plugin that would change the features of a package the
   shared libraries use is refused before anything is built (it would rebuild
   them under the running editor). The plugin's folder must hold all its crates.
 - **Set up as a library**, like an engine plugin ("One library per plugin"):

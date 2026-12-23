@@ -7,16 +7,31 @@ mod screen;
 
 pub use screen::PluginManagerWindow;
 
-static PROJECT_PLUGIN_LOADER: std::sync::OnceLock<fn(&mut gpui::App)> = std::sync::OnceLock::new();
+/// The editor shell's ways to bring in the open project's own plugins.
+#[derive(Clone, Copy)]
+pub struct ProjectPluginActions {
+    /// Load those already built (after Allow and Refresh).
+    pub load: fn(&mut gpui::App),
+    /// Build those that need it and load them: the window's Build button only.
+    pub build: fn(&mut gpui::App),
+}
 
-/// The editor shell's loader of the open project's own plugins, which the
-/// window runs again after Allow and Refresh. The first registration stays.
-pub fn set_project_plugin_loader(load: fn(&mut gpui::App)) {
-    let _ = PROJECT_PLUGIN_LOADER.set(load);
+static PROJECT_PLUGIN_ACTIONS: std::sync::OnceLock<ProjectPluginActions> =
+    std::sync::OnceLock::new();
+
+/// The first registration stays.
+pub fn set_project_plugin_actions(actions: ProjectPluginActions) {
+    let _ = PROJECT_PLUGIN_ACTIONS.set(actions);
 }
 
 pub(crate) fn load_project_plugins(cx: &mut gpui::App) {
-    if let Some(load) = PROJECT_PLUGIN_LOADER.get() {
-        load(cx);
+    if let Some(actions) = PROJECT_PLUGIN_ACTIONS.get() {
+        (actions.load)(cx);
+    }
+}
+
+pub(crate) fn build_project_plugins(cx: &mut gpui::App) {
+    if let Some(actions) = PROJECT_PLUGIN_ACTIONS.get() {
+        (actions.build)(cx);
     }
 }

@@ -36,7 +36,8 @@
 //! plugin instead, which the editor runs for a project whose plugins the user
 //! allowed (`pulsar_project::local_plugins::editor`): the folder is copied under
 //! `plugins/.project/` and listed in the workspace's members for this build
-//! only (both are undone when it ends, `Cargo.lock` too), because a library
+//! only (both are undone when it ends, `Cargo.lock` too, and after a kill by the
+//! next build or editor start; refused while either has uncommitted changes), because a library
 //! only loads into an editor when it was built in the same workspace. A plugin
 //! that would change the features of a package the editor already builds is
 //! refused before anything is built.
@@ -47,6 +48,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use engine_fs::edit_journal::{uncommitted_changes, EditJournal, Recovery};
 use engine_fs::virtual_fs;
 use plugin_builder::{
     cargo, changed_features, mirrored_features, repo_root, splice_members, strip_members,
@@ -497,30 +499,52 @@ fn verify(layout: &InstallLayout, plugins: &[&Plugin]) -> Result<()> {
     Ok(())
 }
 
+/// The files a project plugin's build edits.
+const EDITED: [&str; 2] = ["Cargo.toml", "Cargo.lock"];
+
 /// The project plugins of one build, copied into the workspace and listed in
-/// its members. Dropping it takes both out again and puts `Cargo.lock` back.
+/// its members. Dropping it takes both out again and puts `Cargo.lock` back;
+/// after a kill, the next editor start or build does (`EditJournal`).
 struct Staged {
     root: PathBuf,
+    journal: EditJournal,
     dir: PathBuf,
-    lock: Option<Vec<u8>>,
     plugins: Vec<PathBuf>,
 }
 
 impl Staged {
     fn new(root: &Path, sources: &[PathBuf]) -> Result<Self> {
-        let manifest_path = root.join("Cargo.toml");
-        // A killed build may have left its lines and folders.
-        let manifest = strip_members(&virtual_fs::read_to_string(&manifest_path)?);
+        let journal_dir = pulsar_install_layout::project_plugin_journal_dir(root);
+        let Some((journal, recovered)) = EditJournal::open(&journal_dir)? else {
+            return Err("another build of a project plugin is running in this checkout".into());
+        };
+        if let Recovery::Changed(files) = recovered {
+            eprintln!("[plugin_builder] a killed build's files changed since, left: {files:?}");
+        }
+        let dirty = uncommitted_changes(root, &EDITED)?;
+        if !dirty.is_empty() {
+            return Err(format!(
+                "{} has uncommitted changes, and a project plugin's build edits it: commit \
+                 or set them aside first",
+                dirty.join(" and ")
+            )
+            .into());
+        }
         let stage = root.join(STAGE_DIR);
         if virtual_fs::is_dir(&stage) {
             virtual_fs::delete_path(&stage)?;
         }
         let mut staged = Self {
             root: root.to_path_buf(),
+            journal,
             dir: stage.clone(),
-            lock: virtual_fs::read_file(&root.join("Cargo.lock")).ok(),
             plugins: Vec::new(),
         };
+        let manifest_path = root.join(EDITED[0]);
+        staged.journal.save(
+            &EDITED.map(|name| root.join(name)),
+            std::slice::from_ref(&stage),
+        )?;
         let mut members = Vec::new();
         for (index, source) in sources.iter().enumerate() {
             let name = source
@@ -533,36 +557,37 @@ impl Staged {
             members.push(format!("{STAGE_DIR}/{folder}"));
             staged.plugins.push(destination);
         }
+        let manifest = strip_members(&virtual_fs::read_to_string(&manifest_path)?);
         let spliced = splice_members(&manifest, &members)
             .ok_or("the workspace manifest has no `members = [` line")?;
-        virtual_fs::write_file_atomically(&manifest_path, spliced.as_bytes())?;
+        staged.journal.write(&manifest_path, spliced.as_bytes())?;
         Ok(staged)
+    }
+
+    /// Someone edited the manifest during the build: take out only the
+    /// build's own lines and folders.
+    fn remove_own_lines(&self) -> Result<()> {
+        let manifest_path = self.root.join(EDITED[0]);
+        let text = virtual_fs::read_to_string(&manifest_path)?;
+        virtual_fs::write_file_atomically(&manifest_path, strip_members(&text).as_bytes())?;
+        virtual_fs::delete_path(&self.dir)?;
+        Ok(())
     }
 }
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        let manifest_path = self.root.join("Cargo.toml");
-        let restored = virtual_fs::read_to_string(&manifest_path).and_then(|text| {
-            virtual_fs::write_file_atomically(&manifest_path, strip_members(&text).as_bytes())
-        });
+        let restored = match self.journal.restore() {
+            Ok(Recovery::Changed(_)) => self.remove_own_lines().map_err(|e| e.to_string()),
+            other => other.map(drop),
+        };
         if let Err(error) = restored {
-            // The folders stay, so the workspace still loads with the lines.
             eprintln!(
-                "[plugin_builder] could not restore {}: {error:#}; remove the lines marked \
-                 as project plugins",
-                manifest_path.display()
+                "[plugin_builder] could not restore {}: {error}; remove the lines marked as \
+                 project plugins",
+                self.root.display()
             );
-            return;
         }
-        if let Some(lock) = &self.lock {
-            if let Err(error) =
-                virtual_fs::write_file_atomically(&self.root.join("Cargo.lock"), lock)
-            {
-                eprintln!("[plugin_builder] could not restore Cargo.lock: {error:#}");
-            }
-        }
-        let _ = virtual_fs::delete_path(&self.dir);
     }
 }
 

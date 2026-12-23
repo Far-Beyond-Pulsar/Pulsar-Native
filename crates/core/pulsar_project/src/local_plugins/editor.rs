@@ -9,6 +9,11 @@
 //! duration of the build. An installed editor has no sources and says so
 //! ([`SourceCheckout::of_this_build`]).
 //!
+//! That edits the checkout's `Cargo.toml` and `Cargo.lock`, so a build only
+//! runs when the user asks for one, after [`preflight`]. Opening a project only
+//! loads a library already built from the same [`library_key`]
+//! ([`cached_library`]).
+//!
 //! Nothing here builds or loads anything of a project the user has not allowed
 //! ([`plan`] returns `None`), and the permission is the game's
 //! ([`TrustStore`]): no second one, and not a wider one.
@@ -20,6 +25,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
+use engine_fs::edit_journal::{self, EditJournal, Recovery};
 use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use sha2::{Digest, Sha256};
@@ -268,27 +274,136 @@ pub fn build_command(
     command
 }
 
+/// The key of a library: the plugin's sources, the engine and its toolchain
+/// (`engine`) and the profile. A library is loaded only under the key it was
+/// built from, and built again only when the key changes.
+pub fn library_key(plugin_dir: &Path, engine: &str, release: bool) -> Result<String, String> {
+    let mut files = Vec::new();
+    source_files(plugin_dir, "", &mut files)?;
+    files.sort();
+    let mut hasher = Sha256::new();
+    hasher.update(engine.as_bytes());
+    hasher.update([0, u8::from(release)]);
+    for (relative, path) in files {
+        let content = virtual_fs::read_file(&path).map_err(|error| format!("{error:#}"))?;
+        hasher.update(relative.as_bytes());
+        hasher.update([0]);
+        hasher.update((content.len() as u64).to_le_bytes());
+        hasher.update(&content);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// What a build copies (`tools/plugin_builder`): no build output, version
+/// control or links.
+fn source_files(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    for entry in virtual_fs::list_dir(dir).map_err(|error| format!("{error:#}"))? {
+        let path = dir.join(&entry.name);
+        if entry.name == "target"
+            || entry.name == ".git"
+            || virtual_fs::is_symlink(&path).unwrap_or(false)
+        {
+            continue;
+        }
+        let relative = format!("{prefix}{}", entry.name);
+        if entry.is_dir {
+            source_files(&path, &format!("{relative}/"), out)?;
+        } else {
+            out.push((relative, path));
+        }
+    }
+    Ok(())
+}
+
+/// The folder one plugin of the project is built to.
+pub fn plugin_output(project_root: &Path, plugin: &Buildable) -> PathBuf {
+    output_dir(project_root).join(&plugin.root)
+}
+
+fn library_path(out: &Path, root: &str) -> PathBuf {
+    pulsar_install_layout::InstallLayout::new(out)
+        .plugins_dir()
+        .join(format!(
+            "{root}.{}",
+            pulsar_install_layout::plugin_library_extension()
+        ))
+}
+
+const KEY_FILE: &str = "key";
+
+/// The library in `out` of root crate `root`, if it was built from `key`.
+pub fn cached_library(out: &Path, root: &str, key: &str) -> Option<PathBuf> {
+    let library = library_path(out, root);
+    (virtual_fs::read_to_string(&out.join(KEY_FILE)).is_ok_and(|built| built == key)
+        && virtual_fs::is_file(&library))
+    .then_some(library)
+}
+
+/// Record that the library in `out` was built from `key`.
+pub fn store_key(out: &Path, key: &str) -> Result<(), String> {
+    virtual_fs::write_file_atomically(&out.join(KEY_FILE), key.as_bytes())
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// Forget the library in `out`, so that it is built again (it did not load).
+pub fn forget_build(out: &Path) {
+    let key = out.join(KEY_FILE);
+    if virtual_fs::is_file(&key) {
+        if let Err(error) = virtual_fs::delete_path(&key) {
+            tracing::warn!("{}: {error:#}", key.display());
+        }
+    }
+}
+
+/// Why a build, which edits the checkout's manifest and lock, may not start now.
+pub fn preflight(checkout: &SourceCheckout, target: &BuildTarget) -> Result<(), String> {
+    let dirty = edit_journal::uncommitted_changes(checkout.root(), &["Cargo.toml", "Cargo.lock"])?;
+    if !dirty.is_empty() {
+        return Err(format!(
+            "{} in {} has uncommitted changes, and building edits it for the duration: commit \
+             or set them aside, then press Build again",
+            dirty.join(" and "),
+            checkout.root().display()
+        ));
+    }
+    if edit_journal::cargo_is_building(&target.dir) {
+        return Err(format!(
+            "a Cargo build is running in {}: press Build again when it has finished",
+            target.dir.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Put back what a killed build left edited in `checkout`. `None` while a build
+/// is running.
+pub fn recover_killed_build(checkout: &SourceCheckout) -> Result<Option<Recovery>, String> {
+    let journal = pulsar_install_layout::project_plugin_journal_dir(checkout.root());
+    Ok(EditJournal::open(&journal)?.map(|(_, recovered)| recovered))
+}
+
 /// Build `plugin` and return its library. Blocks for as long as Cargo runs:
 /// call it in a task, whose log gets Cargo's output. A library left by an
-/// earlier build is removed first, so a failed build loads nothing.
+/// earlier build is removed first, so a failed build loads nothing. `key` is
+/// recorded for the library when it succeeds.
 pub fn build(
     checkout: &SourceCheckout,
     target: &BuildTarget,
     plugin: &Buildable,
     out: &Path,
+    key: &str,
 ) -> Result<PathBuf, String> {
-    let library = pulsar_install_layout::InstallLayout::new(out)
-        .plugins_dir()
-        .join(format!(
-            "{}.{}",
-            plugin.root,
-            pulsar_install_layout::plugin_library_extension()
-        ));
+    forget_build(out);
+    let library = library_path(out, &plugin.root);
     if virtual_fs::is_file(&library) {
         virtual_fs::delete_path(&library).map_err(|error| {
             format!(
-                "the last build's library is in use ({error:#}); close other editors with \
-                 this project open"
+                "the last build's library is in use ({error:#}); restart the editor, and close \
+                 others with this project open"
             )
         })?;
     }
@@ -321,12 +436,15 @@ pub fn build(
         };
         return Err(format!("it did not build: {what} (see the task's log)"));
     }
+    store_key(out, key)?;
     Ok(library)
 }
 
 /// How a project plugin stands in this editor process.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadState {
+    /// No library was built from its current [`library_key`].
+    NeedsBuild,
     Building,
     Loaded,
     Failed(String),
@@ -364,14 +482,22 @@ pub fn set_status(project_root: &Path, id: &str, dir: &str, state: LoadState) {
     REVISION.fetch_add(1, Ordering::AcqRel);
 }
 
-/// Take `id` to build it: false while it is building or once it is loaded, so
-/// two windows never build or load it twice. A failed one may be tried again.
+/// Note that `id` has no library to load. A build that is running or that
+/// failed keeps saying so.
+pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
+    if statuses(project_root).iter().all(|status| status.id != id) {
+        set_status(project_root, id, dir, LoadState::NeedsBuild);
+    }
+}
+
+/// Take `id` to build or load it: false while that is running or once it is
+/// loaded, so two windows never do it twice.
 pub fn claim(project_root: &Path, id: &str, dir: &str) -> bool {
     let mut all = all_statuses();
     let project = all.entry(project_root.to_path_buf()).or_default();
     if project
         .get(id)
-        .is_some_and(|status| !matches!(status.state, LoadState::Failed(_)))
+        .is_some_and(|status| matches!(status.state, LoadState::Building | LoadState::Loaded))
     {
         return false;
     }
