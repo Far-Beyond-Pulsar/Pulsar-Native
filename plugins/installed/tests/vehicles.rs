@@ -347,9 +347,44 @@ fn surfaces_grip_as_the_wheel_file_says() {
         level.until(60.0, |level| level.vehicle(&car).speed < 0.1);
         (level.at(car.object) - from).length()
     };
-    let [concrete, grass, ice] = ["concrete", "grass", "ice"].map(stop);
-    assert!(grass > concrete * 1.4, "{concrete} {grass}");
-    assert!(ice > concrete * 5.0, "{concrete} {ice}");
+    let [concrete, grass, ice] = ["concrete", "grass", "ice"].map(|surface| {
+        let (got, want) = (stop(surface) as f32, benched_stop(surface));
+        near(got, want, 0.1);
+        got
+    });
+    assert!(concrete < grass && grass < ice, "{concrete} {grass} {ice}");
+}
+
+/// The same stop from 10 m/s without physics: metres.
+fn benched_stop(surface: &str) -> f32 {
+    let spec = spec();
+    let mut bench = bench::Bench::new(spec.clone(), bench::Track::LEVEL).unwrap();
+    bench.surface = spec.surfaces.index(surface);
+    let step = vehicles_sim::Step {
+        seconds: FRAME,
+        gravity: glam::Vec3::new(0.0, -9.81, 0.0),
+        inner_rate: 480.0,
+    };
+    let mut controls = vehicles_sim::Controls {
+        throttle: 1.0,
+        selector: vehicles_sim::Selector::Drive,
+        engine_on: true,
+        ..Default::default()
+    };
+    let mut metres = 0.0;
+    for _ in 0..120 * 60 {
+        bench.step(&controls, &step);
+        let speed = bench.body().linear.length();
+        if controls.brake > 0.0 {
+            metres += speed * FRAME;
+            if speed < 0.1 {
+                return metres;
+            }
+        } else if speed > 10.0 {
+            (controls.throttle, controls.brake) = (0.0, 1.0);
+        }
+    }
+    panic!("no stop on {surface}");
 }
 
 #[test]
