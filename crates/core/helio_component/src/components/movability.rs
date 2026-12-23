@@ -98,21 +98,35 @@ pub fn object_movability(
     world: &pulsar_scenedb::World,
     object: pulsar_scenedb::Entity,
 ) -> Option<ObjectMovability> {
-    #[cfg(feature = "gpu")]
-    let own = world
-        .get::<helio::Movability>(object)
-        .map(|own| ObjectMovability::from(*own));
-    #[cfg(not(feature = "gpu"))]
-    let own = None;
-    let authored = pulsar_scene_model::attachments::instances(world, object)
-        .into_iter()
-        .filter_map(|instance| {
-            pulsar_plugins::registered::<MovabilityRegistration>()
-                .find_map(|registration| (registration.of)(world, instance))
-        });
-    own.into_iter()
-        .chain(authored)
-        .min_by_key(|movability| *movability as u8)
+    MovabilityReader::new().read(world, object)
+}
+
+/// [`object_movability`] of many objects: who authors one is looked up once.
+pub(crate) struct MovabilityReader(Vec<&'static MovabilityRegistration>);
+
+impl MovabilityReader {
+    pub(crate) fn new() -> Self {
+        Self(pulsar_plugins::registered().collect())
+    }
+
+    pub(crate) fn read(
+        &self,
+        world: &pulsar_scenedb::World,
+        object: pulsar_scenedb::Entity,
+    ) -> Option<ObjectMovability> {
+        #[cfg(feature = "gpu")]
+        let own = world
+            .get::<helio::Movability>(object)
+            .map(|own| ObjectMovability::from(*own));
+        #[cfg(not(feature = "gpu"))]
+        let own = None;
+        let authored = pulsar_scene_model::attachments::instances(world, object)
+            .into_iter()
+            .filter_map(|instance| self.0.iter().find_map(|by| (by.of)(world, instance)));
+        own.into_iter()
+            .chain(authored)
+            .min_by_key(|movability| *movability as u8)
+    }
 }
 
 #[cfg(feature = "gpu")]

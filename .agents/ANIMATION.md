@@ -387,7 +387,9 @@ graph's toward zero).
   path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
   phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
-  `bone_world_pose`) → component lifecycle tick → actors → physics-pose writeback
+  `bone_world_pose`) → component lifecycle tick (an animator has none; the system
+  `pulsar.animation.notify_events` registers what the live ones can raise, each asset
+  once per session) → actors → physics-pose writeback
   → `AfterSystems` flush → scripts → **notify delivery**
   (`flush_animation_notifies`, class-variable targets resolved through
   `ScriptDriver::entity_variable`) → `AfterScripts`/`EndOfFrame` flush. Parameters
