@@ -540,12 +540,35 @@ together: about 3.3 ms on four cores. 10,000 NPCs of two teams mixed over 300 x 
 2.9 ms a frame at the median and up to 4.5 ms, and each looks three to four times a second (`npcs_plugin`'s `tests/senses.rs`, `ten_thousand`). A view through a
 ridge opens 135 ms after it is dug away.
 
+### Ready to use
+
+Someone new gets an NPC that does something without learning the plugin first.
+
+- **Create menu** (`component/src/presets.rs`, `editor/src/create.rs`). *NPC* strolls about, *NPC guard* walks a square of 4 m and
+  chases the player. Each has senses, a team ("NPCs"), a body of two of the engine's own meshes and, when the level has none, a
+  navmesh object beside it. One undo step.
+- **A navmesh that fits** (`NavmeshComponent::fits_level`, `component/src/build.rs`). Its box follows the level's colliders and,
+  over ground that is not colliders, 96 m around its NPCs, up to 1,024 m from the object in each direction. It grows in steps of 32 m
+  on the tiles' own grid, so the tiles it had are kept. The editor writes the box into the component; a game reads it.
+- **Behaviors** (`assets/behaviors/`, served read-only as `plugins/NPCs/behaviors/`): `Wander`, `Patrol`, `Guard`, `Chase`, `Flee`.
+  A *Follow Route* card without a route walks the NPC's own `PatrolRouteComponent`, placed where the NPC began.
+- **Good spots** (`component/src/spots.rs`). *Wander*, *Take Cover*, *Get Away* and *Get A View* draw 32 places on the NPC's own
+  island, rank them, and look for a way to the best six at most; a way three times longer than the straight line, or one that passes within 2 m of
+  the threat, does not count. A choice takes 10 to 16 microseconds (`npcs_plugin`'s `tests/spots.rs`).
+- **Groups** (`component/src/group.rs`). `NpcGroupComponent` copies its object with its children, 16 a frame, and counts itself down to
+  one, so a saved game does not copy again.
+- **Players** (`component/src/senses/player.rs`). An object with a `PlayerInputComponent` and no `NoticeableComponent` is given one,
+  of the team "Player".
+- **Watching** (`component/src/show.rs`, `src/watch.rs`). F9 in a game that is not packaged draws, over the 40 nearest NPCs within 80 m, the way
+  each goes, how far and wide it sees and hears, whom it sees, and the branch of its tree that runs ("Fight > Chase"). The engine has no
+  text for debug lines, so the letters are strokes of their own (`show/letters.rs`). The editor draws the same of a selected NPC.
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
 colliders, saved and read back; a cart, a character, a link; 50 agents through one 2.4 m door both ways; senses),
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
-`npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
+`npcs_package.rs`, `npcs_presets.rs` (a new guard patrols and catches the player, one NPC becomes twenty) and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
 Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`; crowds in a corridor and a door:
 `tests/crowd.rs`; getting going, braking and telling the way: `tests/pace.rs`; hills and walls that hide and muffle: `tests/senses.rs`. The tree alone: `npcs_behavior`. Paths and
 avoidance alone: `npcs_nav`.
@@ -555,10 +578,11 @@ standalone example.
 
 ### Not built
 
-- Watching a run and the timeline of decisions: a game is its own process and nothing carries this to the editor yet.
+- Watching a run in the behavior editor, and the timeline of decisions: a game is its own process and nothing carries this to
+  the editor yet. In the game itself F9 shows it.
 - An editor for `Navigation.navtypes`; a change of it is seen when the level is opened again.
-- Gizmos for senses and routes in the viewport; an editor for one NPC's own memory values.
-- MCP tools, starter content, distance bands. The performance targets of 5.6 are not measured.
+- Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
+- MCP tools, distance bands, one number per project for the time NPCs may take. The performance targets of 5.6 are not measured.
 - Multiplayer is not tested. Behaviors run only with authority (the kernel skips plugin script phases on a client); that
   clients see the movement has not been checked.
 - Class macros are not offered inside task graphs.

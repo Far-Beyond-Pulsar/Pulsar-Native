@@ -11,6 +11,8 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+const READY_MADE: &str = "plugins/NPCs/behaviors/Guard.behavior";
+
 #[test]
 fn a_packaged_level_has_everything_its_npcs_need() {
     let (project, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -40,10 +42,11 @@ fn a_packaged_level_has_everything_its_npcs_need() {
     };
     let level = json!({
         "version": "2.2", "metadata": {}, "world_settings": { "pipeline_version": 1 },
-        "objects": [object("ground"), object("boss")],
+        "objects": [object("ground"), object("boss"), object("guard")],
         "components": {
             "ground": part("NavmeshComponent", json!({ "tiles_asset": "navmeshes/a.navmesh" })),
-            "boss": part("AiControllerComponent", json!({ "behavior_asset": "ai/boss.behavior" }))
+            "boss": part("AiControllerComponent", json!({ "behavior_asset": "ai/boss.behavior" })),
+            "guard": part("AiControllerComponent", json!({ "behavior_asset": READY_MADE }))
         }
     });
     write(&root.join("scene/a.level"), &level.to_string());
@@ -79,4 +82,6 @@ fn a_packaged_level_has_everything_its_npcs_need() {
     assert_eq!(module.name, "npc:assets/ai/guard.behavior:t1");
     assert_eq!(shipped("assets/navmeshes/a.navmesh"), b"tiles");
     shipped("assets/Navigation.navtypes");
+    let guard = String::from_utf8(shipped("NPCs/behaviors/Guard.behavior")).unwrap();
+    assert!(guard.contains("pulsar.npcs.guard"), "{guard}");
 }
