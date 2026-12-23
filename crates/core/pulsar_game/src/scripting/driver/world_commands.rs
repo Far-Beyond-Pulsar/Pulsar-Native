@@ -197,6 +197,11 @@ impl ScriptDriver {
         }
     }
 
+    /// Whether someone plays in this game; not on a dedicated server.
+    pub(crate) fn set_local_player(&mut self, local_player: bool) {
+        self.local_player = local_player;
+    }
+
     /// Build the server's instance of `class` in `entity`.
     pub(crate) fn spawn_mirrored(
         &mut self,

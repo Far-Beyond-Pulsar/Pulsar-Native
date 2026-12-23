@@ -254,7 +254,7 @@ impl ScriptDriver {
         // The local player joins: the game mode hears of them, then the game
         // state; their controller is already up and their character spawns.
         let player = pulsar_script_vm::Value::Int(LOCAL_PLAYER);
-        if let Some(entity) = mode {
+        if let Some(entity) = mode.filter(|_| self.local_player) {
             self.queue_hook(
                 entity,
                 GAME_MODE_TRAIT_ID,
@@ -262,7 +262,7 @@ impl ScriptDriver {
                 vec![player.clone()],
             );
         }
-        if let Some(entity) = state {
+        if let Some(entity) = state.filter(|_| self.local_player) {
             self.queue_hook(entity, GAME_STATE_TRAIT_ID, "on_player_added", vec![player]);
         }
         // Queued like a script's `world::spawn`, applied at the end of this
@@ -291,6 +291,10 @@ impl ScriptDriver {
     ) -> Option<Entity> {
         // The server alone runs the game mode.
         if !self.authority && role == GAME_MODE_ROLE {
+            return None;
+        }
+        // A dedicated server has no player of its own.
+        if !self.local_player && crate::roles::is_players(role) {
             return None;
         }
         let label = pulsar_traits::roles::role(role).map_or(role, |r| r.label);
@@ -362,7 +366,7 @@ impl ScriptDriver {
     /// level's class is queued at the spawn point; possession follows when it
     /// runs. The server alone does it.
     pub(super) fn respawn_player(&mut self, world: &mut World, report: &mut DriverReport) {
-        if !self.authority {
+        if !self.authority || !self.local_player {
             return;
         }
         let roles = self.world_roles.clone();

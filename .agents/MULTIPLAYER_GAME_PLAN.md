@@ -1,7 +1,7 @@
 # Multiplayer in a game: plan
 
-Status: design; M1 (transport for games), M3 and the replication for many players are built, see "As built"
-(sections 13 and 14). Everything else
+Status: design; M1 (transport for games), M2 (the server build), M3 and the replication for many players are
+built, see "As built" (sections 13 to 15). Everything else
 is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
@@ -28,9 +28,9 @@ every rule is written once.
 | Relay, NAT punch | `pulsar-relay` | built for editor sessions; game use unverified |
 | `pulsar-multiplayer-core` (`Replicator` sends JSON state) | core | wrong shape for a game; do not build on it |
 
-Not there at all: a network role in the game, entity identity across machines, a way to say what replicates, remote
-calls, a connection handshake for games, a server executable, and a build of `pulsar_game` without the renderer
-(`helio`, `wgpu` and `winit` are unconditional dependencies today).
+Not there at all when this was surveyed: a network role in the game, entity identity across machines, a way to say
+what replicates, remote calls, a connection handshake for games, a server executable, and a build of `pulsar_game`
+without the renderer. "As built" says which of them are there now.
 
 ## 2. Roles
 
@@ -304,7 +304,6 @@ All confirmed.
 ## 12. Unverified
 
 - `pulsar_state_sync::cells` has only met simulated and loopback links with independent loss, not a real network.
-- How much of `engine_backend` and the plugins really builds without the renderer. Start M2 with a spike.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
 
@@ -340,7 +339,7 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 - The client's camera position is trusted (M5: possession).
 - Components and variables do not replicate, so a plain object spawned from nothing has no mesh on the
   client: only class instances and level objects look right (M4).
-- `--listen` has no listen-and-dedicated distinction and the play panel does not use it (M2, M6).
+- The play panel does not use `--listen` or the dedicated server (M6).
 
 ## 14. Replication for many players, as built (2026-12-22)
 
@@ -377,3 +376,33 @@ send orders (channel)                                          per player: copy 
 **Not built**: velocity in the blocks (a steadily moving object still changes every send), a repeat time for reliable
 messages that follows the round trip (it is fixed at 100 ms), congestion control, many datagrams per system call,
 replicated fields other than the transform, and more than one server for one world.
+
+## 15. The dedicated server, as built (2026-12-23)
+
+`pulsar package --project DIR --out DIR --server` makes `<project>-server`, the libraries it loads and its content.
+
+```text
+<project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
+                 [--password-file FILE] [--content DIR] [--log FILE] [--ticks N]
+```
+
+- **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
+  `tick_rate_hz`, 30), no window, no renderer. It stops cleanly on Ctrl+C or a terminate signal. When it falls more
+  than 250 ms behind it drops that time instead of running ticks in a burst, and says so in its status line, once a
+  minute. `--log` writes a file that never takes more than `server_log_limit_mb`.
+- **`NetRole::DedicatedServer`**, from `TickLoop::serve`. Nobody plays on the server: the game mode and game state
+  run, no player controller or character is spawned, and `on_player_joined` is not sent. Nothing sends it for the
+  players who connect either (M5: possession).
+- **How it is built**: `pulsar_platforms::entry::prepare_server` makes a package over the generated game crate
+  without its feature `client`. That feature is what turns on `pulsar_game/client` (the renderer and the window), the
+  plugins' `gpu` and the `client_only` plugins (`PLUGIN_SYSTEM.md`, "What a dedicated server leaves out").
+- **What is left of the renderer in it**: 16 small `helio-*` crates that hold only the values components take their
+  defaults from (`helio-mats`, `helio-settings`, the row types of some passes). They link no GPU code.
+- **Content**: textures, materials, sounds, render pipelines and the files of `client_only` plugins are left out
+  (`pulsar_package::client_only`), and nothing is prepared for drawing. Meshes ship whole, because physics makes
+  colliders from them.
+- **Gate**: `plugins/installed/tests/server_build.rs`. The ignored test builds a project's server and runs 1,000
+  ticks.
+
+**Not built**: a server in the editor's build configurations and play panel (M6), a server for another platform than
+the one that builds it, meshes reduced to what collision needs, and a slower tick when nobody is connected.

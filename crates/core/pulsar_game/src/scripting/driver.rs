@@ -196,6 +196,8 @@ pub struct ScriptDriver {
     spawn_serial: u64,
     /// Whether this game is the server (or alone): a client spawns no game mode.
     authority: bool,
+    /// Whether someone plays here: a dedicated server has no player of its own.
+    local_player: bool,
     reloads: ReloadRequests,
     /// Event hub integration, once attached.
     events: Option<ScriptEvents>,
@@ -262,6 +264,7 @@ impl ScriptDriver {
             noted: HashSet::new(),
             spawn_serial: 0,
             authority: true,
+            local_player: true,
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,
             level: String::new(),

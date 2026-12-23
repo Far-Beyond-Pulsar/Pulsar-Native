@@ -47,6 +47,8 @@ pub struct LocalCrate {
     pub name: String,
     /// Dependencies it takes from the engine (`{ workspace = true }`).
     pub engine_dependencies: Vec<String>,
+    /// Whether it has default features, which a dedicated server leaves out.
+    pub default_features: bool,
 }
 
 /// A folder under `extensions/` that looks like a plugin and cannot be built.
@@ -221,6 +223,9 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, Vec<String>), String> {
         LocalCrate {
             name,
             engine_dependencies,
+            default_features: manifest.get("features").is_some_and(|features| {
+                features.get(crate::sdk::index::DEFAULT_FEATURES).is_some()
+            }),
         },
         local,
     ))

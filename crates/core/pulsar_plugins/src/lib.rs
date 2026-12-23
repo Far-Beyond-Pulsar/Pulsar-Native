@@ -101,6 +101,13 @@ pub struct PluginDescriptor {
     /// the root without its `editor` feature, and the editor with it.
     #[serde(default)]
     pub editor_only: bool,
+    /// Something a dedicated server has no use for (it only draws): a game
+    /// links it, the game's server does not. It has no component classes: a
+    /// server must know every class a level holds, so a plugin with classes
+    /// leaves its drawing to its default features instead, which a server
+    /// builds without.
+    #[serde(default)]
+    pub client_only: bool,
 }
 
 fn enabled_by_default() -> bool {
