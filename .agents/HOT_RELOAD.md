@@ -44,6 +44,8 @@ without the variable, or built without the feature, does nothing.
    other packages of that build are named too, so that every crate keeps its features; nothing is linked.
    When Cargo has to compile any other crate as well (the engine's source changed since the game was built),
    the new code is for another engine than the running one: new start.
+   When a file is saved again while Cargo runs, the result is thrown away and the newest source is looked at and
+   compiled: Cargo may have compiled a changed type that the decision above did not see.
 2. **Take the objects** out of the `.rlib`. Their initialisers (`.init_array`, `.CRT$XCU`) are switched off:
    they would register every class a second time.
 3. **Stand-ins.** The patch uses the engine that is in the program already. An object file defines every
@@ -99,7 +101,8 @@ fair measure of speed:
 | Reading the program's symbols, once a start | 1.2 s |
 | Program / its PDB | 149 MB / 58 MB |
 
-In one edit of 47 s there, Cargo took 34 s before it began to compile, with 5 s of processor time. How long an
+A debug build took 15 edits in a row there, median 52 s; its new start after a changed class was not followed to
+the end. In one edit of 47 s there, Cargo took 34 s before it began to compile, with 5 s of processor time. How long an
 edit takes on an idle Windows PC is not measured.
 
 Most of a patch is Cargo looking at about 700 crates and compiling the one. The game itself stops for less than
