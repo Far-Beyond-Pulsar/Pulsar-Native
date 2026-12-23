@@ -525,6 +525,9 @@ mod tests {
 }
 
 #[cfg(test)]
+mod forget_tests;
+
+#[cfg(test)]
 mod service_tests {
     use super::*;
     use gpui::{AppContext as _, TestAppContext};

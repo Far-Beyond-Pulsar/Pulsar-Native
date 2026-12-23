@@ -199,6 +199,9 @@ fn open_params(doc: &Doc, text: &str) -> Value {
 }
 
 #[cfg(test)]
+mod shared_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

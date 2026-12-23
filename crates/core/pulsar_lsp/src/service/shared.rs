@@ -12,6 +12,9 @@ use gpui::{App, AppContext as _, Entity, Global, WeakEntity};
 use super::LanguageServers;
 use crate::path_utils::path_key;
 
+#[cfg(test)]
+mod tests;
+
 /// The live services by the [`path_key`] of their project root.
 #[derive(Default)]
 struct SharedServices(HashMap<String, WeakEntity<LanguageServers>>);
