@@ -7,6 +7,8 @@
 //! ([`RecordMigrations`]); both the editor and the runtime loader run them
 //! through [`crate::migrate::migrate_level_value`]:
 //!
+//! 0. A record naming a renamed class ([`ClassRenameRegistration`]) is given
+//!    the class's name now, before anything else reads it.
 //! 1. `MaterialOverrideComponent` (retired) folds into the object's
 //!    `StaticMeshComponent` as its one-load `legacy_material_override`.
 //! 2. Data written as flat reflected properties for a class whose
@@ -80,9 +82,70 @@ impl pulsar_plugins::Contribution for RecordMigrationRegistration {
 
 pulsar_plugins::registration!(RecordMigrationRegistration);
 
+/// A plugin's class that was renamed: a record naming `from` is read as `to`,
+/// its data unchanged, on every level and class load, and the next save writes
+/// `to`. Skipped while the plugin is disabled, as its other migrations are.
+/// Saving over a file that still names `from` keeps a copy of it first
+/// ([`names_renamed_class`]): an older editor does not know `to`.
+pub struct ClassRenameRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// The retired class name.
+    pub from: &'static str,
+    /// The class that reads those records now.
+    pub to: &'static str,
+}
+
+impl pulsar_plugins::Contribution for ClassRenameRegistration {
+    const CATEGORY: &'static str = "records.class_rename";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.from.to_string()
+    }
+
+    fn label(&self) -> String {
+        format!("{} is now {}", self.from, self.to)
+    }
+}
+
+pulsar_plugins::registration!(ClassRenameRegistration);
+
+/// What a prefab's migration reports for a renamed class.
+const RENAMED: &str = "renamed a retired class";
+
+/// Give every entry of `entries` that names a renamed class its name now:
+/// the `(from, to)` pairs renamed.
+fn rename_classes(entries: &mut [Value]) -> Vec<(&'static str, &'static str)> {
+    let mut renamed = Vec::new();
+    for rename in pulsar_plugins::registered::<ClassRenameRegistration>() {
+        for entry in entries.iter_mut() {
+            if entry.get("class_name").and_then(Value::as_str) == Some(rename.from) {
+                entry["class_name"] = Value::String(rename.to.to_string());
+                renamed.push((rename.from, rename.to));
+            }
+        }
+    }
+    renamed
+}
+
+/// Whether `json`, a level file's text, names a class that loading it renames.
+/// A plain text test (no parse of a large level): a level that merely uses a
+/// retired name as some other string also answers `true`.
+pub fn names_renamed_class(json: &str) -> bool {
+    pulsar_plugins::registered::<ClassRenameRegistration>()
+        .any(|rename| json.contains(&format!("\"{}\"", rename.from)))
+}
+
 /// What the record migrations changed, per object id.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RecordMigrations {
+    /// `(object id, from, to)` of records given their class's name now
+    /// ([`ClassRenameRegistration`]).
+    pub renamed: Vec<(String, &'static str, &'static str)>,
     /// `(object id, what)` a plugin's migration changed
     /// ([`RecordMigrationRegistration::description`]).
     pub plugins: Vec<(String, &'static str)>,
@@ -96,7 +159,8 @@ pub struct RecordMigrations {
 
 impl RecordMigrations {
     pub fn changed(&self) -> bool {
-        !self.plugins.is_empty()
+        !self.renamed.is_empty()
+            || !self.plugins.is_empty()
             || !self.nested.is_empty()
             || !self.stripped_props.is_empty()
             || !self.retired_fields.is_empty()
@@ -106,10 +170,16 @@ impl RecordMigrations {
 /// Run every plugin's entry migration on one component list (a level
 /// object's or a class prefab's): what each that changed it did.
 pub fn migrate_entries(entries: &mut Vec<Value>) -> Vec<&'static str> {
-    pulsar_plugins::registered::<RecordMigrationRegistration>()
-        .filter(|migration| migration.entries.is_some_and(|migrate| migrate(entries)))
-        .map(|migration| migration.description)
-        .collect()
+    let mut done = Vec::new();
+    if !rename_classes(entries).is_empty() {
+        done.push(RENAMED);
+    }
+    done.extend(
+        pulsar_plugins::registered::<RecordMigrationRegistration>()
+            .filter(|migration| migration.entries.is_some_and(|migrate| migrate(entries)))
+            .map(|migration| migration.description),
+    );
+    done
 }
 
 /// Run every record migration on `root`, a level's JSON.
@@ -130,6 +200,12 @@ pub fn migrate_component_records(root: &mut Value) -> RecordMigrations {
             let Some(entries) = crate::migrate::component_list_mut(root, list) else {
                 continue;
             };
+            for (from, to) in rename_classes(entries) {
+                let entry = (id.clone(), from, to);
+                if !report.renamed.contains(&entry) {
+                    report.renamed.push(entry);
+                }
+            }
             for migration in pulsar_plugins::registered::<RecordMigrationRegistration>() {
                 let changed = migration.entries.is_some_and(|migrate| migrate(entries));
                 let entry = (id.clone(), migration.description);
@@ -264,6 +340,43 @@ mod tests {
             stale_props: &[],
             retired_fields: &[("RetiredFieldTestComponent", "old_direction")],
         }
+    }
+
+    inventory::submit! {
+        ClassRenameRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            from: "RenamedTestComponent",
+            to: "NewTestComponent",
+        }
+    }
+
+    #[test]
+    fn a_renamed_class_keeps_its_data_and_is_reported_once() {
+        let record = json!({ "class_name": "RenamedTestComponent", "enabled": false, "data": { "size": 2.0 } });
+        let mut root = json!({
+            "objects": [{ "id": "a", "props": {}, "component_instances": [record.clone()] }],
+            "components": { "a": [record] }
+        });
+        assert!(names_renamed_class(&root.to_string()));
+        let report = migrate_component_records(&mut root);
+        assert!(report.changed());
+        assert_eq!(report.renamed, [("a".to_string(), "RenamedTestComponent", "NewTestComponent")]);
+        let renamed = json!({ "class_name": "NewTestComponent", "enabled": false, "data": { "size": 2.0 } });
+        assert_eq!(root["components"]["a"][0], renamed);
+        assert_eq!(root["objects"][0]["component_instances"][0], renamed);
+        assert!(!names_renamed_class(&root.to_string()));
+        assert!(!migrate_component_records(&mut root).changed());
+    }
+
+    #[test]
+    fn a_level_without_a_renamed_class_is_not_touched() {
+        let level = json!({ "objects": [{ "id": "a", "props": {}, "component_instances": [
+            { "class_name": "PlainTestComponent", "enabled": true, "data": {} }
+        ]}]});
+        let mut migrated = level.clone();
+        assert!(!migrate_component_records(&mut migrated).changed());
+        assert_eq!(migrated, level);
+        assert!(!names_renamed_class(&level.to_string()));
     }
 
     #[test]

@@ -220,10 +220,14 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     // camera state was supplied, and its blueprint-binding section always
     // rides along (the editor cannot author it yet, but a re-save must never
     // destroy it).
-    let existing_file = virtual_fs::read_file(path)
+    let existing_json = virtual_fs::read_file(path)
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|json: String| serde_json::from_str::<LevelFile>(&json).ok());
+        .and_then(|bytes| String::from_utf8(bytes).ok());
+    if let Some(json) = &existing_json {
+        keep_older_format(path, json)?;
+    }
+    let existing_file =
+        existing_json.and_then(|json| serde_json::from_str::<LevelFile>(&json).ok());
     let mut editor = existing_file.as_ref().and_then(|file| file.editor.clone());
     if let Some(camera) = editor_camera {
         editor.get_or_insert_with(Default::default).camera = Some(camera);
@@ -269,6 +273,30 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed to write file: {e}"))?;
 
     tracing::info!("Scene saved to: {}", path.display());
+    Ok(())
+}
+
+/// Before a save replaces a level that still names a renamed class
+/// (`pulsar_class::records::ClassRenameRegistration`), copy it to
+/// `<file>.bak`: an older editor cannot read what is written now. One copy a
+/// level, the first; an existing one is kept. A copy that cannot be made stops
+/// the save.
+fn keep_older_format(path: &Path, json: &str) -> Result<(), String> {
+    if !pulsar_class::records::names_renamed_class(json) {
+        return Ok(());
+    }
+    let Some(name) = path.file_name() else {
+        return Ok(());
+    };
+    let mut name = name.to_os_string();
+    name.push(".bak");
+    let backup = path.with_file_name(name);
+    if virtual_fs::exists(&backup).map_err(|e| format!("Failed to look for a level backup: {e}"))? {
+        return Ok(());
+    }
+    virtual_fs::write_file_atomically(&backup, json.as_bytes())
+        .map_err(|e| format!("Failed to back up the level before rewriting it: {e}"))?;
+    tracing::info!("Kept the level as it was in {}", backup.display());
     Ok(())
 }
 
@@ -323,6 +351,9 @@ pub(crate) fn log_record_migrations(
     records: &pulsar_class::records::RecordMigrations,
     path: &Path,
 ) {
+    for (id, from, to) in &records.renamed {
+        tracing::info!(object = %id, path = %path.display(), "Component class {from} is now {to}");
+    }
     for (id, what) in &records.plugins {
         tracing::info!(object = %id, path = %path.display(), "{what}");
     }
