@@ -39,6 +39,20 @@ pub fn component_event_registrations() -> impl Iterator<Item = &'static Componen
     crate::runtime::events().iter().copied()
 }
 
+/// What to add to a script diagnostic that could not find a name, when a
+/// plugin this project has disabled provides it: the first backticked name in
+/// `message` that is a disabled plugin's event, component class or component
+/// native. `None` when the name is nobody's.
+pub fn explain_disabled_plugin(message: &str) -> Option<String> {
+    message.split('`').skip(1).step_by(2).find_map(|name| {
+        let plugin = crate::runtime::disabled_provider(name)?;
+        Some(format!(
+            "`{name}` comes from the plugin `{plugin}`, which is disabled in this project: \
+             enable it in the project's plugin settings"
+        ))
+    })
+}
+
 /// Short-lived, per-entity outbox for events emitted by reflected World
 /// methods. It is transport state only: it does not mirror component fields
 /// and is removed as soon as queued messages have been handed to Gamma.

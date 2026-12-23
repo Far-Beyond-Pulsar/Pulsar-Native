@@ -21,6 +21,16 @@ pub enum Home {
 }
 
 impl Home {
+    /// The ledger to put a row in, for a failure message: the file, and whose
+    /// it is.
+    pub fn describe(&self) -> String {
+        let owner = match self {
+            Home::Core => "the engine".to_string(),
+            Home::Plugin(dir) => format!("plugin `{dir}`"),
+        };
+        format!("{} ({owner})", self.ledger_file())
+    }
+
     /// The repository-relative ledger file.
     pub fn ledger_file(&self) -> String {
         match self {
@@ -76,6 +86,20 @@ impl Homes {
         Self {
             plugins: plugin_dirs(root).into_iter().collect(),
             package_dirs: package_dirs(root),
+        }
+    }
+
+    /// The homes of the plugin directories and the package directories given.
+    pub fn from_parts<'a>(
+        plugins: impl IntoIterator<Item = &'a str>,
+        packages: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        Self {
+            plugins: plugins.into_iter().map(str::to_string).collect(),
+            package_dirs: packages
+                .into_iter()
+                .map(|(name, dir)| (name.to_string(), dir.to_string()))
+                .collect(),
         }
     }
 

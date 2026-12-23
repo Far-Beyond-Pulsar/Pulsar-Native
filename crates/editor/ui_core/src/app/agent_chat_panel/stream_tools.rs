@@ -301,7 +301,12 @@ fn subagent_executor(
                         let name = call.name.clone();
                         let args = call.arguments_json.clone();
                         let offered = sub_tools.iter().any(|tool| tool.name == name);
-                        std::thread::spawn(move || {
+                        let spec = editor_task_queue::ThreadSpec::new(
+                            format!("Subagent tool {name}"),
+                            editor_task_queue::ThreadRole::Other,
+                        )
+                        .owner("agent chat");
+                        editor_task_queue::spawn_named(spec, move || {
                             if !offered {
                                 return format!(
                                     "Tool error: `{name}` is not available to subagents."

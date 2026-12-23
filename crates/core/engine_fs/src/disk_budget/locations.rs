@@ -185,8 +185,13 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
 pub const USER_LOCATIONS: &[Location] = &[
     // One folder per run; each run's log is a `CappedLog`.
     at("logs", capped(256 * MIB, 30, 5, HOUR)),
+    // The MCP servers' endpoint files, one per editor process with MCP on,
+    // removed when its server stops; a killed process leaves its file.
+    at("mcp", capped(MIB, 32, 8, DAY)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
+    at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),

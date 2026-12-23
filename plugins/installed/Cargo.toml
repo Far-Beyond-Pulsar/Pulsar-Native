@@ -180,6 +180,12 @@ profiling = { workspace = true }
 profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
+# The Clade regression case (examples/clade_regress.rs) and its fixture test
+# (tests/clade_regress_fixture.rs): the generated plant, the stored layer, the cook.
+plant_species_gen = { workspace = true }
+helio-foliage-api = { workspace = true }
+helio-clade-format = { workspace = true }
+helio-clade-build = { workspace = true }
 # The ray-traced tier's acceptance (tests/ray_tier_acceptance.rs): material
 # graphs written as a project's materials.
 psgc = { workspace = true }

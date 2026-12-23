@@ -136,7 +136,14 @@ fn a_call_into_the_projects_code_compiles_against_what_its_game_lists() {
     let output =
         pulsar_package::build_scripts_with_natives(caller.path(), BuildProfile::Dev, &manifest())
             .expect("the class compiles");
-    let module = output.classes[0].module.as_ref().expect("a module");
+    // The plugins' classes are part of the project too (the default player
+    // character), and sort before the project's own.
+    let class = output
+        .classes
+        .iter()
+        .find(|class| class.entry.name == "Caller")
+        .expect("the project's class");
+    let module = class.module.as_ref().expect("a module");
     assert!(
         module
             .imports

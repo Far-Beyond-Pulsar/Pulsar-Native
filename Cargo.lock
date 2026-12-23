@@ -2123,6 +2123,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
+ "rust-i18n",
  "ui",
 ]
 
@@ -2288,6 +2289,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -4174,6 +4176,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_shell",
+ "rust-i18n",
  "serde_json",
  "smol",
  "tracing",
@@ -5653,6 +5656,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
+ "helio_component",
+ "inventory",
  "plugin_editor_api",
  "pulsar_events",
  "pulsar_plugins",
@@ -9166,6 +9171,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -9222,8 +9228,11 @@ dependencies = [
  "gpui-ce",
  "graphy-blueprint",
  "helio",
+ "helio-clade-build",
+ "helio-clade-format",
  "helio-core",
  "helio-feature-api",
+ "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-light-api",
@@ -9270,6 +9279,7 @@ dependencies = [
  "physics2d_plugin",
  "physics_api",
  "physics_plugin",
+ "plant_species_gen",
  "plant_species_plugin",
  "platform_android_plugin",
  "platform_ios_plugin",
@@ -11834,6 +11844,7 @@ name = "nf_liquid"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "naga",
  "nf_core",
  "nf_solver",
  "wgpu",
@@ -11853,6 +11864,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "image",
+ "naga",
  "nf_core",
  "nf_neural",
  "wgpu",
@@ -14577,6 +14589,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "portals_component",
+ "rust-i18n",
  "scenedb_api",
  "ui",
  "ui_level_editor",
@@ -17543,6 +17556,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
+ "rust-i18n",
  "serde_json",
  "tracing",
  "ui",
@@ -18301,6 +18315,7 @@ dependencies = [
  "pulsar_world_registry",
  "regex",
  "scenedb_api",
+ "scenedb_impl",
  "serde",
  "serde_json",
  "toml 1.1.4+spec-1.1.0",
@@ -19413,7 +19428,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "flate2",
  "glam 0.27.0",
@@ -19424,7 +19439,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "base64 0.22.1",
  "glam 0.27.0",
@@ -19437,7 +19452,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "glam 0.27.0",
  "solid-rs",
@@ -19446,7 +19461,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "glam 0.27.0",
  "serde",
@@ -19456,7 +19471,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "bitflags 2.13.1",
  "flate2",
@@ -19470,7 +19485,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=ccad4203dbff0b78655bef4f3e14699de6a69ec9#ccad4203dbff0b78655bef4f3e14699de6a69ec9"
 dependencies = [
  "glam 0.27.0",
  "lz4_flex",
@@ -19721,6 +19736,7 @@ dependencies = [
  "helio_component",
  "parking_lot 0.12.5",
  "pulsar_scene_model",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "sprites_component",
@@ -21251,6 +21267,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tracing",

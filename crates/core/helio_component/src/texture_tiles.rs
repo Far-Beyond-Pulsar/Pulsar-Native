@@ -717,7 +717,18 @@ impl TileDevice {
     /// Whether the page-table word `word` (what a read's feedback names a tile by) holds a tile
     /// that is resident now.
     pub fn is_word_resident(&self, word: u32) -> bool {
-        word < self.table_end && self.pool.page_of(word).is_some()
+        // The table also holds each block's header and grid offsets, which are
+        // not zero either: only a tile or micro entry names a page.
+        let Some(&base) = self.order.range(..=word / TILED_BASE_UNIT).next_back() else {
+            return false;
+        };
+        let Some(texture) = self.textures.get(&base) else {
+            return false;
+        };
+        let relative = word - texture.word(0);
+        let layout = &texture.layout;
+        (relative == layout.micro_word() || layout.locate(relative).is_some())
+            && self.pool.page_of(word).is_some()
     }
 
     /// Whether any texture still waits for its smallest levels: until then it reads white, and

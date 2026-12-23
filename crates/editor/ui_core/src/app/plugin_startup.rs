@@ -153,5 +153,14 @@ impl PulsarApp {
         if self.state.layout_persist {
             self.restore_layout_now(window, cx);
         }
+
+        // The project's own plugins, if the user allowed them: those already
+        // built are loaded in the background; building waits for the user.
+        super::project_plugins::recover_killed_build();
+        ui_plugin_manager::set_project_plugin_actions(ui_plugin_manager::ProjectPluginActions {
+            load: super::project_plugins::load,
+            build: super::project_plugins::build_and_load,
+        });
+        super::project_plugins::load(cx);
     }
 }

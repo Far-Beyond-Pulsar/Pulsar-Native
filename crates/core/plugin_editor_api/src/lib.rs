@@ -80,6 +80,11 @@
 
 // ── Modules ──────────────────────────────────────────────────────────────────
 
+/// Whether this program links the shared libraries a plugin library links: a
+/// static bundle does not, and must not load one (it would bring a second copy
+/// of the engine's statics).
+pub const SHARED_DYLIBS: bool = cfg!(feature = "shared-dylibs");
+
 #[cfg(feature = "editor")]
 pub mod actions;
 #[cfg(feature = "editor")]

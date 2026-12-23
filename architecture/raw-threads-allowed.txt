@@ -20,8 +20,6 @@ crates/editor/ui_fab_search/src/search_index.rs | legacy: builds its own tokio r
 crates/editor/ui_log_viewer/src/utils/memory_database.rs | legacy: raw thread; move to spawn_thread or spawn_service
 crates/editor/ui_log_viewer/src/utils/type_tracking.rs | legacy: raw thread; move to spawn_thread or spawn_service
 crates/core/pulsar_studio_client/src/lib.rs | legacy: builds its own tokio runtime or rayon pool; use editor_task_queue::pools::tokio_handle or the global pool
-crates/editor/ui_multiplayer/src/utils/mod.rs | legacy: builds its own tokio runtime or rayon pool; use editor_task_queue::pools::tokio_handle or the global pool (the one `block_on_new_runtime` helper that peer_state.rs and sync_protocol.rs call)
 plugins/vendor/asset_viewer/src/editor/panel.rs | legacy: raw thread; move to spawn_thread or spawn_service
 plugins/vendor/input_plugin/src/runtime/gamepad.rs | legacy: raw thread; move to spawn_thread or spawn_service
 plugins/vendor/meshes/web-demos/src/bin/web.rs | legacy: raw thread; move to spawn_thread or spawn_service
-plugins/vendor/skm_editor/editor/src/anim_editors/pose_db_build/tests.rs | legacy: raw thread; move to spawn_thread or spawn_service

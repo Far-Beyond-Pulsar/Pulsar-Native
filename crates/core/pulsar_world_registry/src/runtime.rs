@@ -114,6 +114,7 @@ pub struct Runtime {
     world_components: fn() -> &'static [&'static WorldComponentRegistration],
     events: fn() -> &'static [&'static ComponentEventRegistration],
     event_sources: fn() -> &'static [&'static ComponentEventSourceRegistration],
+    disabled_provider: fn(&str) -> Option<&'static str>,
     unfinished: fn() -> &'static [&'static UnfinishedComponentRegistration],
     systems: fn() -> &'static [&'static SystemRegistration],
     actors: fn() -> &'static [&'static ActorRegistration],
@@ -221,8 +222,33 @@ static OWN: Runtime = Runtime {
         static GATED: Gated<ActorRegistration> = Gated::new();
         GATED.get(ACTORS.get(), |r| class_enabled(r.class_name))
     },
+    disabled_provider: disabled_provider_here,
     add_registrations,
 };
+
+/// [`Runtime::disabled_provider`] of the copy that owns the registries.
+fn disabled_provider_here(name: &str) -> Option<&'static str> {
+    let class = EVENTS
+        .get()
+        .iter()
+        .find(|r| (r.declaration)().name == name)
+        .map(|r| r.class_name)
+        .unwrap_or_else(|| name.split("::").next().unwrap_or(name));
+    let origin = WORLD_COMPONENTS
+        .get()
+        .iter()
+        .find(|r| r.class_name == class)
+        .map(|r| r.origin)
+        .filter(|origin| !pulsar_plugins::origin_enabled(origin))?;
+    Some(pulsar_plugins::plugin_of(origin).map_or(origin, |plugin| plugin.id.as_str()))
+}
+
+/// The id of the disabled plugin that would provide the script name `name`:
+/// an event, a component class, or one of its natives (`Class::method`).
+/// `None` when nothing disabled has it.
+pub(crate) fn disabled_provider(name: &str) -> Option<&'static str> {
+    (runtime().disabled_provider)(name)
+}
 
 /// What `known` holds under the keys `incoming` repeats: a registration is
 /// the same one when its identity (`key`) is, not its address. Every copy of
