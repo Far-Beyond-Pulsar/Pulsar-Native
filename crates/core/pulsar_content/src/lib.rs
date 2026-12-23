@@ -49,9 +49,9 @@ pub mod settings;
 pub use asset_ids::{AssetIdReader, FileAssetId};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
-    install_content_key, installed_content_key, write_pak_set, ContentKey, ContentKeyError,
-    PackEvent, PackReport, PackSettings, PakEntry, PakError, PakSet, CONTENT_KEY_FILE, PAK_VERSION,
-    TOC_FILE_NAME,
+    install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
+    ContentKeyError, PackEvent, PackReport, PackSettings, PakEntry, PakError, PakInput, PakSet,
+    CONTENT_KEY_FILE, PAK_VERSION, TOC_FILE_NAME,
 };
 pub use provider::ContentFsProvider;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};

@@ -1,0 +1,337 @@
+//! The files a cook ships, without holding what can be read again: an asset
+//! is its length, its hash and where its bytes come from, so a project's
+//! content need not fit in memory.
+//!
+//! [`AssetHashes`] remembers the hash of files that ship exactly as authored,
+//! so that the next cook does not read those that did not change.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use engine_fs::virtual_fs;
+use plugin_editor_api::file_types::CookCallback;
+use plugin_editor_api::{CookContext, CookOptimization};
+use pulsar_content::pak::content_hash;
+use pulsar_content::PakInput;
+use serde::{Deserialize, Serialize};
+
+/// Every shipped file, content-relative.
+pub(crate) type Content = BTreeMap<String, ShippedFile>;
+
+/// One file of the game's content.
+#[derive(Debug)]
+pub(crate) struct ShippedFile {
+    pub len: u64,
+    /// [`content_hash`] of its bytes.
+    pub hash: u128,
+    source: Source,
+}
+
+#[derive(Debug)]
+enum Source {
+    Held(Vec<u8>),
+    /// This file as it is.
+    File(PathBuf),
+    /// One of the files a cook handler makes, made again when needed.
+    Cooked {
+        cook: AssetCook,
+        path: PathBuf,
+    },
+}
+
+/// The cook of one asset: what its handler is called with.
+#[derive(Clone, Debug)]
+pub(crate) struct AssetCook {
+    pub handler: CookCallback,
+    pub project: PathBuf,
+    pub source: PathBuf,
+    /// The asset's content id.
+    pub id: String,
+    pub optimization: CookOptimization,
+}
+
+impl AssetCook {
+    pub fn run(&self) -> Result<plugin_editor_api::file_types::CookOutput, String> {
+        (self.handler)(&CookContext {
+            project_root: &self.project,
+            source_path: &self.source,
+            content_path: Path::new(&self.id),
+            optimization: self.optimization,
+        })
+    }
+
+    /// Whether the asset ships as its source file, whatever that holds.
+    pub fn is_copy(&self) -> bool {
+        let copy: CookCallback = plugin_editor_api::file_types::copy_file_for_cook;
+        std::ptr::fn_addr_eq(self.handler, copy)
+    }
+}
+
+impl ShippedFile {
+    pub fn held(bytes: Vec<u8>) -> Self {
+        Self {
+            len: bytes.len() as u64,
+            hash: content_hash(&bytes),
+            source: Source::Held(bytes),
+        }
+    }
+
+    /// The file `cook` made at `path` with `bytes`, which are let go.
+    pub fn cooked(cook: &AssetCook, path: &Path, bytes: &[u8]) -> Self {
+        Self {
+            len: bytes.len() as u64,
+            hash: content_hash(bytes),
+            source: if cook.is_copy() {
+                Source::File(cook.source.clone())
+            } else {
+                Source::Cooked {
+                    cook: cook.clone(),
+                    path: path.to_path_buf(),
+                }
+            },
+        }
+    }
+
+    /// The file at `path`, known to have this length and hash.
+    fn known(path: &Path, len: u64, hash: u128) -> Self {
+        Self {
+            len,
+            hash,
+            source: Source::File(path.to_path_buf()),
+        }
+    }
+
+    /// The bytes when they are in memory.
+    pub fn held_bytes(&self) -> Option<&[u8]> {
+        match &self.source {
+            Source::Held(bytes) => Some(bytes),
+            Source::File(_) | Source::Cooked { .. } => None,
+        }
+    }
+
+    /// The bytes when they are in memory, or the file as it was.
+    pub fn into_held(self) -> Result<Vec<u8>, Self> {
+        match self.source {
+            Source::Held(bytes) => Ok(bytes),
+            source => Err(Self { source, ..self }),
+        }
+    }
+
+    /// The bytes, read or cooked again unless held. Whether they still are
+    /// what was hashed is the caller's to check.
+    pub fn load(&self) -> io::Result<Cow<'_, [u8]>> {
+        match &self.source {
+            Source::Held(bytes) => Ok(Cow::Borrowed(bytes)),
+            Source::File(path) => virtual_fs::read_file(path)
+                .map(Cow::Owned)
+                .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),
+            Source::Cooked { cook, path } => cook
+                .run()
+                .map_err(|error| io::Error::other(format!("asset {}: {error}", cook.id)))?
+                .files
+                .into_iter()
+                .find(|file| file.path == *path)
+                .map(|file| Cow::Owned(file.bytes))
+                .ok_or_else(|| {
+                    io::Error::other(format!("asset {}: no longer makes {path:?}", cook.id))
+                }),
+        }
+    }
+
+    pub fn pak_input(&self) -> PakInput<'_> {
+        PakInput::deferred(self.len, self.hash, || self.load())
+    }
+}
+
+/// Where a project's [`AssetHashes`] are kept.
+const HASHES_FILE: &str = ".pulsar/build/cook/hashes.json";
+/// Bumped when a record of the previous format would be read wrongly.
+const HASHES_FORMAT: u32 = 1;
+/// A file written this shortly before it was read may be written again within
+/// the same tick of the file clock, unseen: it is not remembered.
+const CLOCK_SLACK_NS: u64 = 100_000_000;
+
+/// The hash of each binary file that shipped exactly as authored, with the
+/// size and time it had. Only binary files: the text of a file also decides
+/// what else ships and whether it may ship at all, so it is read every time.
+#[derive(Debug, Default)]
+pub(crate) struct AssetHashes {
+    known: BTreeMap<String, FileHash>,
+    /// What this cook used or learned: the next one's record.
+    current: BTreeMap<String, FileHash>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct FileHash {
+    size: u64,
+    modified_ns: u64,
+    hash: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    format: u32,
+    files: BTreeMap<String, FileHash>,
+}
+
+/// A file's size and time, taken before it is read.
+#[derive(Clone, Copy)]
+pub(crate) struct FileTime {
+    size: u64,
+    modified_ns: u64,
+}
+
+impl FileTime {
+    /// `None` when the provider does not say precisely.
+    pub fn of(path: &Path) -> Option<Self> {
+        let meta = virtual_fs::metadata(path).ok()?;
+        let modified_ns = u64::try_from(meta.modified_ns?).ok()?;
+        (!meta.is_dir).then_some(Self {
+            size: meta.size,
+            modified_ns,
+        })
+    }
+
+    /// Whether a write from now on is sure to change the time.
+    fn settled(self) -> bool {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| now.as_nanos() as u64);
+        self.modified_ns.saturating_add(CLOCK_SLACK_NS) < now
+    }
+}
+
+impl AssetHashes {
+    /// The record of the project's last cook; empty when there is none that
+    /// can be used.
+    pub fn read(project: &Path) -> Self {
+        let known = virtual_fs::read_file(&project.join(HASHES_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
+            .filter(|record| record.format == HASHES_FORMAT)
+            .map(|record| record.files)
+            .unwrap_or_default();
+        Self {
+            known,
+            current: BTreeMap::new(),
+        }
+    }
+
+    /// The file at `path` as shipped, when it is as the last cook found it.
+    pub fn unchanged(&mut self, path: &Path, time: FileTime) -> Option<ShippedFile> {
+        let name = path.to_str()?;
+        let file = self
+            .known
+            .get(name)
+            .filter(|f| f.size == time.size && f.modified_ns == time.modified_ns)?;
+        let hash = u128::from_str_radix(&file.hash, 16).ok()?;
+        self.current.insert(name.to_owned(), file.clone());
+        Some(ShippedFile::known(path, time.size, hash))
+    }
+
+    /// Remember the file at `path`, read as `shipped` after `time` was taken.
+    /// `binary`: it is not text.
+    pub fn remember(&mut self, path: &Path, time: FileTime, binary: bool, shipped: &ShippedFile) {
+        let Some(name) = path.to_str() else { return };
+        if binary && time.settled() && time.size == shipped.len {
+            let file = FileHash {
+                size: time.size,
+                modified_ns: time.modified_ns,
+                hash: format!("{:032x}", shipped.hash),
+            };
+            self.current.insert(name.to_owned(), file);
+        }
+    }
+
+    /// Keep what this cook found for the next one. Without it the next cook
+    /// reads every file, so a failure is only logged.
+    pub fn write(self, project: &Path) {
+        if self.current == self.known {
+            return;
+        }
+        let record = Record {
+            format: HASHES_FORMAT,
+            files: self.current,
+        };
+        let path = project.join(HASHES_FILE);
+        let written = serde_json::to_vec(&record)
+            .map_err(|error| error.to_string())
+            .and_then(|json| write_file(&path, &json));
+        if let Err(error) = written {
+            tracing::warn!("{} not written: {error}", path.display());
+        }
+    }
+
+    /// Drop the record: a file was not what it said.
+    pub fn forget(project: &Path) {
+        let path = project.join(HASHES_FILE);
+        if virtual_fs::is_file(&path) {
+            if let Err(error) = virtual_fs::delete_path(&path) {
+                tracing::warn!("{} not deleted: {error:#}", path.display());
+            }
+        }
+    }
+}
+
+fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        virtual_fs::create_dir_all(parent).map_err(|error| format!("{error:#}"))?;
+    }
+    match virtual_fs::write_file_atomically(path, content) {
+        Err(_) if virtual_fs::is_remote() => virtual_fs::write_file(path, content),
+        result => result,
+    }
+    .map_err(|error| format!("{error:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BINARY: &[u8] = &[0xff, 0xfe, 0, 1];
+
+    fn time(size: usize, modified_ns: u64) -> FileTime {
+        FileTime {
+            size: size as u64,
+            modified_ns,
+        }
+    }
+
+    fn remembered(binary: bool, time: FileTime) -> bool {
+        let mut hashes = AssetHashes::default();
+        let shipped = ShippedFile::held(BINARY.to_vec());
+        hashes.remember(Path::new("a"), time, binary, &shipped);
+        !hashes.current.is_empty()
+    }
+
+    #[test]
+    fn only_settled_binary_files_are_remembered() {
+        assert!(remembered(true, time(4, 1)));
+        assert!(!remembered(false, time(4, 1)));
+        // Another size than was read: written in between.
+        assert!(!remembered(true, time(5, 1)));
+        // Written just now.
+        assert!(!remembered(true, time(4, u64::MAX)));
+    }
+
+    #[test]
+    fn a_file_of_another_size_or_time_is_not_known() {
+        let path = Path::new("a.png");
+        let shipped = ShippedFile::held(BINARY.to_vec());
+        let mut first = AssetHashes::default();
+        first.remember(path, time(4, 1), true, &shipped);
+        let mut next = AssetHashes {
+            known: first.current,
+            current: BTreeMap::new(),
+        };
+        assert!(next.unchanged(path, time(4, 2)).is_none());
+        assert!(next.unchanged(path, time(5, 1)).is_none());
+        assert!(next.current.is_empty(), "a file not used is not kept");
+        let known = next.unchanged(path, time(4, 1)).unwrap();
+        assert_eq!((known.len, known.hash), (shipped.len, shipped.hash));
+        assert_eq!(next.current, next.known);
+    }
+}
