@@ -377,7 +377,7 @@ impl Fleet {
         for part in std::iter::once(car.object).chain(world.descendants_of(Some(car.object))) {
             wheels::movable(world, part);
         }
-        let show = Show::new(
+        let mut show = Show::new(
             world,
             car.object,
             &car.name,
@@ -391,6 +391,7 @@ impl Fleet {
         link.ask(wish);
         if let Some(old) = old {
             self.driver.leave(old.link);
+            show.follow(old.show, world);
         }
         self.driver.join(driven);
         if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {

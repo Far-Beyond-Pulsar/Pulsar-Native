@@ -5,8 +5,11 @@
 //! A wheel is as high as the last step left it, since the body it hangs on is
 //! too: physics does not smooth a body between steps. Its steering and spin
 //! are, or it would seem to turn in jerks.
+//!
+//! An object between the vehicle and a wheel's object is taken to stand still
+//! in the vehicle: where it is gets read once, when the vehicle starts.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::{PI, TAU};
 use std::sync::mpsc::Receiver;
 
@@ -31,6 +34,10 @@ use crate::session::{COLLIDER, MESH, instances_of, property, rotation, set};
 /// missing, seconds.
 const BONES_WITHIN: f32 = 10.0;
 
+/// A resting vehicle's bones are driven again this often, seconds: an animator
+/// may have come or gone.
+const BONES_AGAIN: f32 = 0.5;
+
 enum Part {
     /// Nothing shows this wheel.
     Nothing,
@@ -46,8 +53,11 @@ enum Part {
     },
     Bone {
         name: String,
-        /// In the mesh's order, and how it is turned at rest; once known.
-        found: Option<(usize, Quat)>,
+        /// Its place in the mesh's order, once known.
+        found: Option<usize>,
+        /// How it is turned at rest. Read once: later the pose has the wheel
+        /// as it was turned here.
+        rest: Option<Quat>,
     },
 }
 
@@ -56,9 +66,14 @@ struct Skin {
     object: Entity,
     /// Whoever poses it, once it has loaded.
     posed: Option<(&'static SkeletalPoseAccess, Entity)>,
-    ids: Option<Receiver<HashMap<String, String>>>,
+    reading: Option<Receiver<HashMap<String, String>>>,
+    /// The mesh's bone ids by name, once read.
+    ids: Option<HashMap<String, String>>,
     waited: f32,
+    /// Every bone was found, or had its time.
     done: bool,
+    /// Seconds since the bones were driven.
+    idle: f32,
 }
 
 /// The wheels of one vehicle as they are shown.
@@ -154,6 +169,7 @@ impl Show {
                     WheelPart::Bone(bone) => Part::Bone {
                         name: bone.clone(),
                         found: None,
+                        rest: None,
                     },
                     WheelPart::Object(part) => {
                         problems.no_part(name, &look.name, part, false);
@@ -200,9 +216,11 @@ impl Show {
                 .then(|| Skin {
                     object,
                     posed: None,
+                    reading: None,
                     ids: None,
                     waited: 0.0,
                     done: false,
+                    idle: 0.0,
                 }),
             parts,
             names: vehicle
@@ -214,12 +232,45 @@ impl Show {
         }
     }
 
+    /// Take over from `old`, which showed the same vehicle as its files were
+    /// before. Bones that are no longer wheels go back to whoever poses them.
+    pub fn follow(&mut self, old: Show, world: &mut World) {
+        let bones = |show: &Show| {
+            let name = |part: &Part| match part {
+                Part::Bone { name, .. } => Some(name.clone()),
+                _ => None,
+            };
+            show.parts.iter().filter_map(name).collect::<BTreeSet<_>>()
+        };
+        if bones(self) != bones(&old) {
+            old.end(world);
+        }
+        for part in &mut self.parts {
+            let Part::Bone { name, rest, .. } = part else {
+                continue;
+            };
+            *rest = old.parts.iter().find_map(|old| match old {
+                Part::Bone {
+                    name: was, rest, ..
+                } if was == name => *rest,
+                _ => None,
+            });
+        }
+        if let (Some(skin), Some(old)) = (&mut self.skin, old.skin) {
+            (skin.reading, skin.ids) = (old.reading, old.ids);
+        }
+    }
+
     /// `seconds` later, after `steps` more steps: whether there may be
     /// anything to move.
     pub fn advance(&mut self, seconds: f32, steps: u64, step: f32) -> bool {
         let before = self.clock;
         self.clock = (self.clock + seconds - steps as f32 * step).clamp(0.0, step.max(0.0));
-        steps > 0 || self.clock != before || self.skin.as_ref().is_some_and(|skin| !skin.done)
+        let bones = self.skin.as_mut().is_some_and(|skin| {
+            skin.idle += seconds;
+            !skin.done || skin.idle >= BONES_AGAIN
+        });
+        steps > 0 || self.clock != before || bones
     }
 
     /// Where the wheels are now. Objects are added to `moves`, bones driven.
@@ -245,6 +296,17 @@ impl Show {
             }
         };
         let posed = self.skin.as_ref().and_then(|skin| skin.posed);
+        // Bones are placed in the mesh's space, which the vehicle's scale
+        // enlarges.
+        let object = self.skin.as_ref().map(|skin| skin.object);
+        let scale = object.and_then(|object| world.get::<Transform>(object));
+        let shrink = scale.map_or(Vec3::ONE, |own| {
+            Vec3::from(
+                own.load()
+                    .scale
+                    .map(|s| if s.abs() > 1.0e-6 { s.recip() } else { 0.0 }),
+            )
+        });
         let mut bones = Vec::new();
         link.look(|shown| {
             let part = part(shown);
@@ -258,10 +320,12 @@ impl Show {
                 match show {
                     Part::Nothing | Part::Bone { found: None, .. } => {}
                     Part::Bone {
-                        found: Some((bone, rest)),
+                        found: Some(bone),
+                        rest,
                         ..
                     } => {
-                        let matrix = Mat4::from_rotation_translation(turn * *rest, place);
+                        let turned = turn * rest.unwrap_or(Quat::IDENTITY);
+                        let matrix = Mat4::from_rotation_translation(turned, place * shrink);
                         bones.push((*bone, matrix.to_cols_array_2d()));
                     }
                     Part::Object {
@@ -285,7 +349,26 @@ impl Show {
             }
         });
         if let (Some((access, instance)), false) = (posed, bones.is_empty()) {
-            (access.drive_bones)(world, instance, bones);
+            let driven = world.is_alive(instance) && (access.drive_bones)(world, instance, bones);
+            if !driven {
+                self.lose(world);
+            }
+        }
+        if let Some(skin) = &mut self.skin {
+            skin.idle = 0.0;
+        }
+    }
+
+    /// Someone else poses the mesh now (an animator came or went): find out who.
+    fn lose(&mut self, world: &mut World) {
+        self.end(world);
+        if let Some(skin) = &mut self.skin {
+            (skin.posed, skin.done, skin.waited) = (None, false, 0.0);
+        }
+        for part in &mut self.parts {
+            if let Part::Bone { found, .. } = part {
+                *found = None;
+            }
         }
     }
 
@@ -306,6 +389,7 @@ impl Show {
                 if let Part::Bone {
                     name: bone,
                     found: None,
+                    ..
                 } = part
                 {
                     problems.no_part(name, &self.names[index], bone, true);
@@ -390,23 +474,23 @@ impl Skin {
         let Some(mesh) = pose.mesh else {
             return;
         };
-        let ids = self.ids.get_or_insert_with(|| files::bone_ids(mesh));
-        let Ok(ids) = ids.try_recv() else {
+        if self.ids.is_none() {
+            let reading = self.reading.get_or_insert_with(|| files::bone_ids(mesh));
+            self.ids = reading.try_recv().ok();
+        }
+        let Some(ids) = &self.ids else {
             return;
         };
         for part in parts {
-            let Part::Bone { name, found } = part else {
+            let Part::Bone { name, found, rest } = part else {
                 continue;
             };
             let id = ids.get(name).unwrap_or(name);
-            *found = pose
-                .bone_ids
-                .iter()
-                .position(|bone| bone == id)
-                .map(|index| {
-                    let rest = Mat4::from_cols_array_2d(&pose.bone_world_pose[index]);
-                    (index, rest.to_scale_rotation_translation().1)
-                });
+            *found = pose.bone_ids.iter().position(|bone| bone == id);
+            if let (Some(index), None) = (*found, *rest) {
+                let own = Mat4::from_cols_array_2d(&pose.bone_world_pose[index]);
+                *rest = Some(own.to_scale_rotation_translation().1);
+            }
         }
     }
 }
