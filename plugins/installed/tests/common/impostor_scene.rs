@@ -193,7 +193,8 @@ pub fn scene(sphere: StaticMeshComponent) -> LevelEditorState {
 }
 
 /// A directional light turned by `transform`.
-pub fn add_sun(state: &mut LevelEditorState, transform: Transform) {
+/// Returns the sun's object id.
+pub fn add_sun(state: &mut LevelEditorState, transform: Transform) -> String {
     let sun = add_object_at(state, "sun", transform);
     assert!(
         execute_command(
@@ -228,6 +229,7 @@ pub fn add_sun(state: &mut LevelEditorState, transform: Transform) {
             "light {property}"
         );
     }
+    sun
 }
 
 /// A camera `radii` bounding radii from the mesh, a little above it.

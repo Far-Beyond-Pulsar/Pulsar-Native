@@ -22,6 +22,7 @@ use installed_plugins::meshes_plugin::meshes_component::components::{
     InstancedMeshComponent, MeshAssetPath, StaticMeshComponent,
 };
 use installed_plugins::meshes_plugin::meshes_component::{host_part, mesh_cache};
+use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::scene_edit::Transform;
 use ui_level_editor::LevelEditorState;
 
@@ -67,6 +68,12 @@ fn placements() -> Vec<Transform> {
 }
 
 fn state() -> LevelEditorState {
+    state_and_sun().0
+}
+
+const SUN: [f32; 3] = [-50.0, 35.0, 0.0];
+
+fn state_and_sun() -> (LevelEditorState, String) {
     let mut state = LevelEditorState::new();
     let id = add_object_at(&mut state, "ground", Transform::default());
     {
@@ -74,10 +81,10 @@ fn state() -> LevelEditorState {
         let object = world.entity_for(&id).expect("object exists");
         pulsar_world_registry::attach_value(&mut world, object, ground()).expect("attach ground");
     }
-    let mut sun = Transform::default();
-    sun.rotation = [-50.0, 35.0, 0.0].into();
-    add_sun(&mut state, sun);
-    state
+    let mut at = Transform::default();
+    at.rotation = SUN.into();
+    let sun = add_sun(&mut state, at);
+    (state, sun)
 }
 
 /// One object a placement. Returns their matrices to the world.
@@ -246,6 +253,34 @@ impl Harness {
 }
 
 impl Harness {
+    /// Writes a picture of 1920x1080 from a man's height over the ground.
+    fn photo(&self, renderer: &mut HelioRenderer, name: &str) {
+        let (width, height) = (1920, 1080);
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("instance sets photo"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        for frame in 0..200 {
+            let position = [0.0, f64::from(2.5 - RADIUS), 26.0];
+            renderer.set_editor_camera_state(EditorCameraState { position, yaw: 1e-4 * (frame % 2) as f32, pitch: -0.18 });
+            renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+            renderer.render_frame(&self.device, &self.queue, &view, width, height, FORMAT);
+            self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        let color = read_texture(&self.device, &self.queue, &target, wgpu::TextureAspect::All);
+        if let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") {
+            let path = Path::new(&dir).join(format!("look_{name}.png"));
+            image::save_buffer(path, &color, width, height, image::ColorType::Rgba8).expect("write photo");
+        }
+    }
+
     /// Prints the medians of 120 frames at 2560x1440, after 240 for the shadow maps to settle.
     fn cost(&self, renderer: &mut HelioRenderer, name: &str) {
         let (width, height) = (2560, 1440);
@@ -482,13 +517,9 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
             MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position)).expect("finite")
         })
         .collect();
-    let scene = |cast_shadows| {
-        let mut state = state();
-        split_sets(&mut state, &folder.0, &mesh, &records, 1, cast_shadows);
-        state
-    };
     set_shadow_budget(200.0);
-    let state = scene(true);
+    let (mut state, sun) = state_and_sun();
+    split_sets(&mut state, &folder.0, &mesh, &records, 1, true);
     let mut renderer = harness.renderer(&state);
     let truth = harness.picture_of(&mut renderer, true, "budget_all");
     assert_eq!(left_out(&renderer)[0], 0, "every caster is drawn");
@@ -501,7 +532,21 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
         println!("{:.1} m aside: {:?} casters left out, under so many texels", harness.aside.get(), left_out(&renderer));
     }
     let back = harness.picture_of(&mut renderer, true, "budget_back");
-    let bare = harness.picture(&scene(false), true, "budget_bare");
+    // The sun turned by a twentieth of a degree a step draws every face anew: the shade may not flicker.
+    let mut turns = vec![blocks(&back)];
+    for step in 1..=12 {
+        let turned = step as f32 * 0.05;
+        let rotation = Some([SUN[0], SUN[1] + turned, SUN[2]]);
+        let turn = SceneCommand::SetTransform { id: sun.clone(), position: None, rotation, scale: None };
+        assert!(execute_command(&mut state, turn).changed);
+        turns.push(blocks(&harness.picture_of(&mut renderer, true, &format!("budget_sun_{step}"))));
+        println!("sun turned by {turned:.2} degrees: {:?} casters left out, under so many texels", left_out(&renderer));
+    }
+    let bare = {
+        let mut state = self::state();
+        split_sets(&mut state, &folder.0, &mesh, &records, 1, false);
+        harness.picture(&state, true, "budget_bare")
+    };
     let (shadows, _) = difference(&truth, &bare);
     let (missed, _) = difference(&truth, &budget);
     let (moved, _) = difference(&budget, &back);
@@ -511,10 +556,55 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     let kept = bare.iter().zip(&budget).map(|(bare, budget)| bare - budget).sum::<f32>() / shade;
     let off = truth.iter().zip(&budget).map(|(a, b)| (a - b).abs()).sum::<f32>() / shade;
     println!("{:.1}% of the shade is kept, blocks are off by {:.1}% of it", kept * 100.0, off * 100.0);
+    // A step's change of the whole shade, and of its blocks.
+    let steps = turns.windows(2).map(|pair| {
+        let change = pair[0].iter().zip(&pair[1]).map(|(a, b)| a - b);
+        [change.clone().sum::<f32>().abs() / shade, change.map(f32::abs).sum::<f32>() / shade]
+    });
+    let [whole, block] = steps.fold([0.0f32; 2], |most, step| [most[0].max(step[0]), most[1].max(step[1])]);
+    println!("a step of the sun changes the shade by at most {:.2}%, its blocks by {:.2}%", whole * 100.0, block * 100.0);
     assert!(shadows > 20_000, "the pieces cast shadows: {shadows}");
     assert!(casters > 0, "the budget is passed");
     assert!((0.95..1.05).contains(&kept) && off < 0.1, "{kept} kept, {off} off");
     assert!(moved * 100 <= shadows, "{moved} of {shadows}");
+    assert!(whole < 0.02 && block < 0.05, "{whole}, {block}");
+}
+
+/// Eight thousand pieces lying on the ground, seen from a man's height, as objects (every shadow drawn) and as
+/// a set past the default budget: two pictures to look at. Shadows where a piece touches the ground are where
+/// a caster drawn larger would show.
+#[test]
+fn shadows_past_the_budget_look_like_those_of_objects() {
+    let (_turn, folder, Some(harness), mesh) = start() else { return };
+    set_shadow_budget(24.0);
+    let mut many = state();
+    let mut records = Vec::new();
+    for i in 0..8_000 {
+        let spread = helio_mesh_api::random_of([i as f32, 1.0, 7.0]) as f32 / 255.0;
+        let size = 0.008 + 0.017 * spread * spread;
+        let mut at = Transform::default();
+        at.position = [(i % 80) as f32 * 1.5 - 60.0 + spread, 24.0 * size - RADIUS, 20.0 - (i / 80) as f32 * 1.5].map(Into::into).into();
+        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0].into();
+        at.scale = [size, size * 0.7, size * 1.2].into();
+        let id = add_object_at(&mut many, "piece", at);
+        let mut world = many.scene.world_mut();
+        let object = world.entity_for(&id).expect("object exists");
+        let component = StaticMeshComponent { virtual_geometry: true, ..StaticMeshComponent::for_mesh_asset(&mesh.to_string_lossy()) };
+        pulsar_world_registry::attach_value(&mut world, object, component).expect("attach mesh");
+        let matrix = pulsar_scene_model::hierarchy_transform::world_matrix_of(&world, object).expect("placed").as_mat4();
+        let position = matrix.w_axis.truncate().to_array();
+        let axes = glam::Mat3::from_mat4(matrix).to_cols_array_2d();
+        records.push(MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position)).expect("finite"));
+    }
+    let mut one = state();
+    split_sets(&mut one, &folder.0, &mesh, &records, 1, true);
+    for (state, name) in [(&many, "objects"), (&one, "set")] {
+        let mut renderer = harness.renderer(state);
+        // Until the clusters are there.
+        harness.picture_of(&mut renderer, true, &format!("look_settle_{name}"));
+        harness.photo(&mut renderer, name);
+        println!("{name}: {:?} casters left out, under so many texels", left_out(&renderer));
+    }
 }
 
 /// Prints what an instance costs and what a set (1,121 of them, as a 60 m slice of the stress level has).
