@@ -201,7 +201,10 @@ script; the NDK's `libstdc++` is a stub).
 
 **Background** (Android, iOS): on `suspended` the window drops its surface and the tick loop stops
 simulating (`GameControl::in_background`); on return it makes a new surface on the same device and
-the time away is not game time. Nothing tells gameplay or audio, so sounds already playing go on.
+the time away is not game time. Sounds hold half a second after the ticks stop. Nothing tells gameplay.
+
+**Pause.** `TickLoop::set_paused(true)` calls every `game_hooks::PauseRegistration`, for what a plugin
+runs outside the tick: audio holds its sounds at once. The next tick is the resume; there is no hook for it.
 
 **Missing:** an APK from this packaging has not yet been installed or started on a device. There are
 no touch controls. The Quest package is the flat Android app: no VR manifest, and `pulsar_game` has no
