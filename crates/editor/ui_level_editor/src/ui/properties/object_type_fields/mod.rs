@@ -223,7 +223,9 @@ impl ObjectTypeFieldsSection {
         }));
         let inspector = Inspector::new(
             "level-inspector",
-            "Search properties…",
+            ui_common::inspector::SearchPlaceholder::Translated(|| {
+                rust_i18n::t!("LevelEditor.Properties.Search").into_owned()
+            }),
             LEADING_ITEMS,
             |this: &mut Self| &mut this.inspector,
             window,

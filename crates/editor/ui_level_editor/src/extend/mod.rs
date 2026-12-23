@@ -116,8 +116,8 @@ pub struct LevelKindRegistration {
     pub id: &'static str,
     /// The file extension, without the dot (`"level2d"`).
     pub extension: &'static str,
-    /// What the file browser calls the file type.
-    pub display_name: &'static str,
+    /// What the file browser calls the file type, in the current language.
+    pub display_name: fn() -> String,
     /// Its icon and colour (`0xRRGGBB`).
     pub icon: fn() -> ui::IconName,
     pub color: u32,
@@ -253,10 +253,10 @@ pub struct CreateEntry {
     pub menu_label: Option<fn() -> String>,
     /// The environment mixer's "Add component" text (`None`: not offered
     /// there).
-    pub environment_label: Option<&'static str>,
+    pub environment_label: Option<fn() -> String>,
     /// The hierarchy header's quick-add button: `(icon, tooltip)` (`None`:
     /// no button).
-    pub quick_add: Option<(fn() -> ui::IconName, &'static str)>,
+    pub quick_add: Option<(fn() -> ui::IconName, fn() -> String)>,
     /// Place in the menu and the mixer; the Create menu groups entries by
     /// hundreds (objects 0.., lights 100.., meshes 200.., environment 300..).
     pub order: i32,
@@ -336,7 +336,7 @@ pub fn add_object(
 pub struct EnvironmentPreset {
     pub origin: &'static str,
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: fn() -> String,
     pub order: i32,
     pub apply: fn(&mut LevelEditorState) -> CommandResult,
 }
@@ -359,7 +359,7 @@ pub fn apply_environment_preset(state: &mut LevelEditorState, id: &str) -> Comma
 pub struct EnvironmentListing {
     pub origin: &'static str,
     pub class_name: &'static str,
-    pub label: &'static str,
+    pub label: fn() -> String,
     pub order: i32,
     /// The create entry the sidebar offers while the level has none.
     pub create_entry: Option<&'static str>,
@@ -379,11 +379,11 @@ pub fn environment_listings() -> Vec<&'static EnvironmentListing> {
 pub struct LevelComponentSection {
     pub origin: &'static str,
     /// The section's title ("Sky").
-    pub title: &'static str,
+    pub title: fn() -> String,
     /// The mixer sidebar's title ("Sky and Atmosphere").
-    pub sidebar_title: &'static str,
+    pub sidebar_title: fn() -> String,
     /// The mixer sidebar's subtitle while the level has none.
-    pub sidebar_missing: &'static str,
+    pub sidebar_missing: fn() -> String,
     pub order: i32,
     /// The component's class (its properties are shown by reflection).
     pub class_name: &'static str,
@@ -391,9 +391,9 @@ pub struct LevelComponentSection {
     /// method, e.g. the sky plugin's `level_atmosphere`).
     pub find: fn(&World) -> Option<(Entity, Entity)>,
     /// What the section says while the level has none.
-    pub missing_note: &'static str,
+    pub missing_note: fn() -> String,
     /// The create button's text.
-    pub create_label: &'static str,
+    pub create_label: fn() -> String,
     /// Create it (one undoable command).
     pub create: fn(&mut LevelEditorState) -> CommandResult,
     /// What the section says about the one it shows: `(object name, enabled)`.
@@ -650,7 +650,7 @@ pub enum WorldSettingKind {
     AssetPath {
         extensions: &'static [&'static str],
         /// Under the picker: what the chosen file is for.
-        help: &'static str,
+        help: fn() -> String,
     },
 }
 
@@ -668,9 +668,12 @@ pub struct WorldSettingField {
     pub origin: &'static str,
     /// Stable within the plugin (`"input.player_mapping"`).
     pub id: &'static str,
-    /// The card it is shown in (`"Input"`, `"Physics"`).
+    /// The card it is shown in (`"Input"`, `"Physics"`): fields with the
+    /// same name share a card. It names the card and is not shown.
     pub section: &'static str,
-    pub label: &'static str,
+    /// The card's title, in the current language.
+    pub section_title: fn() -> String,
+    pub label: fn() -> String,
     /// Its place in its section, lowest first.
     pub order: i32,
     /// Key in the level's `world_settings`.
@@ -687,16 +690,17 @@ pub fn world_setting_fields() -> Vec<&'static WorldSettingField> {
 }
 
 extension_point!(
-    LevelKindRegistration: "editor.level_kind", |r| r.id, r.display_name;
+    LevelKindRegistration: "editor.level_kind", |r| r.id, (r.display_name)();
     ObjectIconRegistration: "editor.object_icon", |r| r.id, r.id;
     ToolModeRegistration: "editor.tool_mode", |r| r.id, r.id;
     CreateEntry: "editor.create_entry", |r| r.id, r
         .menu_label
-        .map_or_else(|| r.environment_label.unwrap_or(r.id).to_string(), |label| label());
-    EnvironmentPreset: "editor.environment_preset", |r| r.id, r.label;
-    EnvironmentListing: "editor.environment_listing", |r| r.class_name, r.label;
-    LevelComponentSection: "editor.level_component_section", |r| r.class_name, r.title;
-    WorldSettingField: "editor.world_setting_field", |r| r.id, r.label;
+        .or(r.environment_label)
+        .map_or_else(|| r.id.to_string(), |label| label());
+    EnvironmentPreset: "editor.environment_preset", |r| r.id, (r.label)();
+    EnvironmentListing: "editor.environment_listing", |r| r.class_name, (r.label)();
+    LevelComponentSection: "editor.level_component_section", |r| r.class_name, (r.title)();
+    WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
     Interaction: "editor.interaction", |r| r.id, r.id;

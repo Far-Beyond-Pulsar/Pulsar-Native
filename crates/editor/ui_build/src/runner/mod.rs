@@ -841,34 +841,43 @@ fn check_platforms(
     step_title: &Mutex<String>,
 ) -> Result<Vec<(TargetPlatform, BuildSettings)>, StepError> {
     let mut checked: Vec<(TargetPlatform, BuildSettings)> = Vec::new();
-    for step in &plan.steps {
-        let (Step::Check {
-            platform: Some(platform),
-            ..
-        }
-        | Step::Build {
-            platform: Some(platform),
-            ..
-        }) = step
-        else {
-            continue;
-        };
-        if checked.iter().any(|(done, _)| done == platform) {
-            continue;
-        }
-        *step_title.lock() = t!(
-            "Build.Step.Requirements",
-            platform = crate::text::platform_label(*platform)
-        )
-        .to_string();
+    for (platform, selected) in compiled_platforms(plan, TargetPlatform::host()) {
         let context = TargetContext {
-            platform: *platform,
+            platform,
             project_root,
         };
-        let settings = pulsar_platforms::preflight(&context).map_err(StepError::Failed)?;
-        checked.push((*platform, settings));
+        // A build for this machine is only given its settings: Cargo says
+        // itself what this machine lacks.
+        let settings = if selected {
+            *step_title.lock() = t!(
+                "Build.Step.Requirements",
+                platform = crate::text::platform_label(platform)
+            )
+            .to_string();
+            pulsar_platforms::preflight(&context)
+        } else {
+            pulsar_platforms::build_settings(&context)
+        };
+        checked.push((platform, settings.map_err(StepError::Failed)?));
     }
     Ok(checked)
+}
+
+/// The platforms `plan` compiles for, each once, with whether the
+/// configuration selected it. A step that names none compiles for `host`.
+fn compiled_platforms(plan: &Plan, host: Option<TargetPlatform>) -> Vec<(TargetPlatform, bool)> {
+    let mut found: Vec<(TargetPlatform, bool)> = Vec::new();
+    for step in &plan.steps {
+        let (Step::Check { platform, .. } | Step::Build { platform, .. }) = step else {
+            continue;
+        };
+        if let Some(compiled) = platform.or(host)
+            && !found.iter().any(|(done, _)| *done == compiled)
+        {
+            found.push((compiled, platform.is_some()));
+        }
+    }
+    found
 }
 
 /// `invocation` with the environment its platform asked for.
@@ -878,7 +887,8 @@ fn for_platform(
     settings: &[(TargetPlatform, BuildSettings)],
 ) -> plan::Invocation {
     let mut invocation = invocation.clone();
-    if let Some((_, found)) = settings.iter().find(|(p, _)| Some(*p) == platform) {
+    let compiled = platform.or(TargetPlatform::host());
+    if let Some((_, found)) = settings.iter().find(|(p, _)| Some(*p) == compiled) {
         invocation.envs.extend(found.env.iter().cloned());
     }
     invocation
@@ -916,6 +926,30 @@ fn prepared(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_for_this_machine_gets_the_settings_of_its_platform() {
+        let host = TargetPlatform::LinuxX86_64Gnu;
+        let step = |platform| Step::Build {
+            platform,
+            invocation: plan::Invocation {
+                subcommand: "build",
+                args: Vec::new(),
+                envs: Vec::new(),
+            },
+        };
+        let of = |platform| Plan {
+            profile: BuildProfile::Release,
+            steps: vec![step(platform), step(platform)],
+            warnings: Vec::new(),
+        };
+        assert_eq!(compiled_platforms(&of(None), Some(host)), [(host, false)]);
+        assert_eq!(
+            compiled_platforms(&of(Some(host)), Some(host)),
+            [(host, true)]
+        );
+        assert!(compiled_platforms(&of(None), None).is_empty());
+    }
 
     #[test]
     fn progress_text_includes_the_detail_when_there_is_one() {

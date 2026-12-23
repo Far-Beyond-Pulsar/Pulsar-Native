@@ -73,6 +73,12 @@ Done when: the copied folder starts on a clean machine. Estimate: 2-3 days.
 
 Done when: the folder starts by double click on a clean machine. Estimate: 3-5 days with a machine.
 
+Read through from the code on 2026-12-22 (#2268, nothing run on Linux). Fixed: a build for this
+machine (no platform selected) and `pulsar package` were not given the Linux link flags; the flags
+replaced a user's `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`; users sharing `/tmp` shared one asset cache.
+Open: a folder packaged on Windows has no executable bits (`chmod +x` after copying); the asset cache
+is in `/tmp`, which is memory on many distributions.
+
 ## 4. macOS
 
 1. On a Mac: build, confirm the `.app` starts, its libraries resolve through `@loader_path` and the log
