@@ -10,6 +10,11 @@
 //! level/<n>/script/<id>       SavedState
 //! level/<n>/sublevel/<id>     the level a display showed
 //! player/<n>/<identity>       SaveData of a player, as `SaveData::players` has it
+//! zone/own                    which zone of a divided world this is (`zones::moves`)
+//! zone/known/<zone>           how far it is with another zone
+//! zone/parcel/<zone>/<number> what goes there
+//! zone/ended/<id>             an object of the level that was destroyed here
+//! zone/went/<identity>        a player who was here and went on elsewhere
 //! ```
 //!
 //! The values are JSON, compressed when that is shorter ([`pack`]). A level
@@ -26,6 +31,9 @@
 //! [`Keeper`] is the side of the store: it runs on a thread of its own
 //! ([`run`]). The tick loop's side is `tick::saves::keep`.
 
+mod packed;
+mod zone;
+
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
@@ -35,8 +43,11 @@ use std::time::Duration;
 use engine_backend::scene::PreparedLevelFile;
 use pulsar_content::ContentRoot;
 use pulsar_world_store::{Batch, Store, StoreError};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use packed::{damaged, hash_of, parse, plain, Encode};
+pub(crate) use packed::{pack, unpack};
+use zone::went_key;
 
 use super::capture::Capture;
 use super::encode::{compare_changed, Encoded};
@@ -44,20 +55,14 @@ use super::format::SaveData;
 use super::news::News;
 use super::store::SlotInfo;
 use crate::clock::Instant;
+use crate::scripting::driver::Found;
 use crate::tick::levels::{read_level, same_level};
+use crate::zones::moves::{Kept, MovesCut};
 
 /// The version of the keys and values.
 const FORMAT_VERSION: u32 = 1;
 
 const SESSION: &str = "session";
-
-/// A value longer than this is compressed.
-const SHORT: usize = 512;
-
-/// Largest value read back: a broken length must not take the machine's
-/// memory.
-const LARGEST: u32 = 1 << 30;
-
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum KeepError {
     #[error(transparent)]
@@ -101,6 +106,8 @@ pub(crate) struct Cut {
     /// Players who were there when a level was left: nothing of theirs is in
     /// it any more. The level, and who they are.
     pub travelled: Vec<(String, String)>,
+    /// What went to other zones, and what came from them.
+    pub moves: Option<MovesCut>,
 }
 
 /// What the tick loop asks of the store's thread, answered in order.
@@ -124,7 +131,7 @@ pub(crate) enum Answer {
     Player {
         era: u64,
         identity: String,
-        record: Result<Option<Box<SaveData>>, KeepError>,
+        found: Result<Found, KeepError>,
     },
 }
 
@@ -150,7 +157,7 @@ pub(crate) fn run(mut keeper: Keeper, orders: &Receiver<Order>, answers: &Sender
                 level,
                 identity,
             } => Answer::Player {
-                record: keeper.player(&level, &identity),
+                found: keeper.player(&level, &identity),
                 era,
                 identity,
             },
@@ -179,6 +186,8 @@ pub(crate) struct Keeper {
     unwritten: Unwritten,
     /// The file of the level being played, by its name.
     file: Option<(String, PreparedLevelFile)>,
+    /// The zone the store has, until the tick loop takes it.
+    zone: Option<Kept>,
 }
 
 #[derive(Default)]
@@ -203,6 +212,7 @@ impl Keeper {
             level: Capture::default(),
             unwritten: Unwritten::default(),
             file: None,
+            zone: None,
         };
         let Some(session) = keeper.store.get(SESSION)? else {
             return Ok((keeper, None));
@@ -227,6 +237,7 @@ impl Keeper {
         played.left = left;
         let info = session.played.clone();
         keeper.session = session;
+        keeper.zone = keeper.read_zone()?;
         Ok((keeper, Some((info, played))))
     }
 
@@ -291,6 +302,9 @@ impl Keeper {
         self.session.played = cut.info;
         let session = self.session.clone();
         self.put(SESSION.to_owned(), &session)?;
+        if let Some(moves) = cut.moves {
+            self.write_moves(moves)?;
+        }
 
         let bytes = self.pending.values.values().flatten().map(Vec::len).sum();
         let values = self.pending.values.len();
@@ -452,20 +466,23 @@ impl Keeper {
     }
 
     /// What the player `identity` left in `level`.
-    pub(crate) fn player(
-        &mut self,
-        level: &str,
-        identity: &str,
-    ) -> Result<Option<Box<SaveData>>, KeepError> {
+    pub(crate) fn player(&mut self, level: &str, identity: &str) -> Result<Found, KeepError> {
         let Some(number) = self.session.number(level) else {
-            return Ok(None);
+            return Ok(Found::default());
         };
         let key = player_key(number, identity);
-        let value = match self.pending.values.get(&key) {
-            Some(value) => value.clone(),
-            None => self.store.get(&key)?,
-        };
-        value.map(|value| unpack(&key, &value)).transpose()
+        let record = self.get(&key)?.map(|value| unpack(&key, &value));
+        let record = record.transpose()?;
+        let went_on = record.is_none() && self.get(&went_key(identity))?.is_some();
+        Ok(Found { record, went_on })
+    }
+
+    /// The value of `key` as it is once the next batch is written.
+    fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        match self.pending.values.get(key) {
+            Some(value) => Ok(value.clone()),
+            None => self.store.get(key),
+        }
     }
 }
 
@@ -501,68 +518,4 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
         _ => {}
     }
     Ok(hash_of(&json))
-}
-
-fn hash_of(json: &[u8]) -> u128 {
-    twox_hash::XxHash3_128::oneshot(json)
-}
-
-/// A value as JSON.
-trait Encode {
-    fn json(&self) -> serde_json::Result<Vec<u8>>;
-}
-
-impl<T: Serialize> Encode for T {
-    fn json(&self) -> serde_json::Result<Vec<u8>> {
-        serde_json::to_vec(self)
-    }
-}
-
-fn damaged(key: &str, error: impl std::fmt::Display) -> KeepError {
-    KeepError::Damaged(format!("{key}: {error}"))
-}
-
-/// `json` as the store has it: a byte that is 0, then the JSON; or 1, the
-/// length of the JSON (u32 le), and the JSON compressed with zstd.
-fn pack(json: Vec<u8>) -> Vec<u8> {
-    let mut packed = vec![0];
-    if json.len() > SHORT {
-        let length = u32::try_from(json.len()).ok().filter(|n| *n <= LARGEST);
-        // The fastest level: this is done for every player, every few seconds.
-        if let (Some(length), Ok(small)) = (length, zstd::bulk::compress(&json, 1)) {
-            packed[0] = 1;
-            packed.extend(length.to_le_bytes());
-            packed.extend(small);
-            return packed;
-        }
-    }
-    packed.extend(json);
-    packed
-}
-
-fn plain<'v>(key: &str, value: &'v [u8]) -> Result<std::borrow::Cow<'v, [u8]>, KeepError> {
-    match value.split_first() {
-        Some((0, json)) => Ok(json.into()),
-        Some((1, rest)) => {
-            let (length, packed) = rest
-                .split_first_chunk::<4>()
-                .ok_or_else(|| damaged(key, "it is cut short"))?;
-            let length = u32::from_le_bytes(*length);
-            if length > LARGEST {
-                return Err(damaged(key, "its length is wrong"));
-            }
-            zstd::bulk::decompress(packed, length as usize)
-                .map(Into::into)
-                .map_err(|error| damaged(key, error))
-        }
-        _ => Err(damaged(key, "it is written in no way this game knows")),
-    }
-}
-
-fn parse<T: DeserializeOwned>(key: &str, json: &[u8]) -> Result<T, KeepError> {
-    serde_json::from_slice(json).map_err(|error| damaged(key, error))
-}
-
-fn unpack<T: DeserializeOwned>(key: &str, value: &[u8]) -> Result<T, KeepError> {
-    parse(key, &plain(key, value)?)
 }

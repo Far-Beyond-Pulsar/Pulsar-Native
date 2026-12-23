@@ -2,6 +2,8 @@
 //! what, and players who join and leave a server. Entry points:
 //! `admit_players`, `advance_possession`, `end_possession`.
 
+mod seats;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use pulsar_class::replication::{self, PlayerId};
@@ -45,11 +47,13 @@ pub(super) struct Players {
     /// Players on other machines, in the order they came (a server's).
     remote: Vec<PlayerId>,
     /// Who of them should play (`seat_players`).
-    seated: BTreeSet<PlayerId>,
+    pub(super) seated: BTreeSet<PlayerId>,
     /// Those whose connection ended, and those of the frame before: scripts
     /// still hear who left.
     ended: Vec<PlayerId>,
     ended_before: Vec<PlayerId>,
+    /// Players of the session who play in another zone.
+    elsewhere: BTreeSet<PlayerId>,
     /// Characters that are spawned and do not run yet.
     pending: BTreeMap<PlayerId, Pending>,
     possessed: BTreeMap<PlayerId, Possessed>,
@@ -80,53 +84,6 @@ impl ScriptDriver {
     /// The number the server gave the player at this machine.
     pub(crate) fn set_local_player_id(&mut self, player: PlayerId) {
         self.players.me = player;
-    }
-
-    /// Who on other machines plays the level: those who are new get a
-    /// controller and a character at the next frame, those who are not named
-    /// any more leave. A level that ends forgets them.
-    pub(crate) fn seat_players(&mut self, players: &BTreeSet<PlayerId>) {
-        if self.players.seated != *players {
-            self.players.seated.clone_from(players);
-        }
-    }
-
-    /// The players on other machines who play.
-    pub(super) fn players_here(&self) -> &[PlayerId] {
-        &self.players.remote
-    }
-
-    /// The connection of `player` ended: who they were is forgotten, once
-    /// scripts heard of it.
-    pub(crate) fn part_with(&mut self, player: PlayerId) {
-        self.players.ended.push(player);
-    }
-
-    /// Bring who plays in line with who should (`seat_players`), once the
-    /// level's roles are there, and a saved level is as it was.
-    pub(super) fn admit_players(&mut self, world: &mut World, report: &mut DriverReport) {
-        let ended = std::mem::take(&mut self.players.ended);
-        for player in std::mem::replace(&mut self.players.ended_before, ended) {
-            replication::set_identity(world, player, None);
-        }
-        let Players { seated, remote, .. } = &self.players;
-        let same = seated.len() == remote.len() && remote.iter().all(|p| seated.contains(p));
-        if same || !self.roles_started || self.roles_held || self.saved_level.is_some() {
-            return;
-        }
-        let gone = remote.iter().filter(|player| !seated.contains(player));
-        let come = seated.iter().filter(|player| !remote.contains(player));
-        let (gone, come): (Vec<_>, Vec<_>) = (gone.copied().collect(), come.copied().collect());
-        for player in gone {
-            self.see_off(world, player, report);
-        }
-        for player in come {
-            if self.awaits_record(world, player) {
-                continue;
-            }
-            self.players.remote.push(player);
-            self.start_player(world, player, report);
-        }
     }
 
     /// The controller of `player` now and their character at the end of the
@@ -172,38 +129,6 @@ impl ScriptDriver {
                 controller,
             };
             self.players.pending.insert(player, pending);
-        }
-    }
-
-    fn see_off(&mut self, world: &mut World, player: PlayerId, report: &mut DriverReport) {
-        self.players.remote.retain(|other| *other != player);
-        self.players.pending.remove(&player);
-        self.end_possession_of(world, player, report);
-        let record = self.begin_record(world, player);
-        if let Some(state) = self.role_entity(GAME_STATE_ROLE) {
-            let id = Value::Int(player);
-            self.queue_hook(state, GAME_STATE_TRAIT_ID, "on_player_removed", vec![id]);
-        }
-        self.publish(Channel::Global, PlayerLeft { player });
-        for role in [PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE] {
-            if let Some(entity) = self.role_of(role, Some(player)) {
-                self.role_entities.retain(|owned| owned.entity != entity);
-                self.apply_destroy(world, entity, report);
-            }
-        }
-        // What else was theirs is the server's now, but for what came with
-        // their character.
-        let theirs = world.query::<&replication::Owner>();
-        let theirs = theirs.filter(|(_, owner)| owner.0 == player);
-        for object in theirs.map(|(object, _)| object).collect::<Vec<_>>() {
-            if world.get::<PlayerSpawn>(object).is_some() {
-                self.apply_destroy(world, object, report);
-            } else {
-                replication::set_owner(world, object, None);
-            }
-        }
-        if let Some((identity, record)) = record {
-            self.finish_record(world, identity, record);
         }
     }
 

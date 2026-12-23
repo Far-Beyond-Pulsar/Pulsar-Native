@@ -26,6 +26,16 @@ pub(super) struct KeptRecords {
     /// Those of `answered` since the last cut. Their players may not have been
     /// let in yet, however often cuts are made.
     fresh: HashSet<String>,
+    /// Those of `answered` who went on in another zone from here.
+    went_on: HashSet<String>,
+}
+
+/// What the store has of a player.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub record: Option<Box<SaveData>>,
+    /// They were here and went on in another zone.
+    pub went_on: bool,
 }
 
 impl KeptRecords {
@@ -72,19 +82,17 @@ impl ScriptDriver {
     }
 
     /// The store's answer about `identity`; an error is asked again.
-    pub(crate) fn take_record(
-        &mut self,
-        era: u64,
-        identity: String,
-        record: Result<Option<Box<SaveData>>, ()>,
-    ) {
+    pub(crate) fn take_record(&mut self, era: u64, identity: String, found: Result<Found, ()>) {
         let Some(kept) = self.kept.as_mut().filter(|kept| kept.era == era) else {
             return;
         };
         kept.asked.remove(&identity);
-        let Ok(record) = record else {
+        let Ok(Found { record, went_on }) = found else {
             return;
         };
+        if went_on {
+            kept.went_on.insert(identity.clone());
+        }
         if let Some(record) = record {
             // One who left since the question knows better.
             let record = || Arc::new(*record);
@@ -94,9 +102,33 @@ impl ScriptDriver {
         kept.answered.insert(identity);
     }
 
+    /// `record` is what `identity` had in the zone they come from.
+    pub(super) fn receive_record(&mut self, identity: String, record: Arc<SaveData>) {
+        if let Some(kept) = &mut self.kept {
+            kept.fresh.insert(identity.clone());
+            kept.answered.insert(identity.clone());
+        }
+        self.records.insert(identity, record);
+    }
+
+    /// Whether `identity` went on in another zone, as the store said.
+    pub(super) fn went_on(&self, identity: &str) -> bool {
+        let kept = self.kept.as_ref();
+        kept.is_some_and(|kept| kept.went_on.contains(identity))
+    }
+
+    /// `player` plays elsewhere: when they join again, the store is asked
+    /// again.
+    pub(super) fn forget_answer(&mut self, world: &World, player: PlayerId) {
+        if let Some(identity) = replication::identity_of(world, player).map(str::to_owned) {
+            self.used_record(&identity);
+        }
+    }
+
     /// `identity` plays: when they come again, the store is asked again.
     pub(super) fn used_record(&mut self, identity: &str) {
         if let Some(kept) = &mut self.kept {
+            kept.went_on.remove(identity);
             kept.answered.remove(identity);
             kept.fresh.remove(identity);
         }
@@ -114,6 +146,6 @@ impl ScriptDriver {
     /// Whether the level is as it is played: its scripts began, and have what
     /// was saved of them.
     pub(crate) fn is_settled(&self) -> bool {
-        self.saved_level.is_none() && self.roles_started && !self.roles_held
+        self.saved_level.is_none() && self.roles_started && !self.roles_held && !self.is_arriving()
     }
 }

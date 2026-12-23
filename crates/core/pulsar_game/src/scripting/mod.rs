@@ -45,7 +45,7 @@ pub use driver::{
     LockTimes, ReloadRequests, ScriptDriver, ScriptingConfig, MODULE_BINARY_FILE, MODULE_JSON_FILE,
     SCRIPTING_CONFIG_FILE,
 };
-pub(crate) use driver::{replicated_schema, ArrivedCall};
+pub(crate) use driver::{replicated_schema, ArrivedCall, Caller};
 pub use events::{ScriptEventBridge, ScriptEvents};
 pub use traits::{HookOutcome, TraitCheck};
 

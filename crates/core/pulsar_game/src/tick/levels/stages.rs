@@ -10,7 +10,7 @@ use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 
-use super::{level_name, prepare, Incoming, Prepared, Request, Stage, HYDRATION_BUDGET};
+use super::{level_name, prepare, Incoming, Prepared, Request, Shape, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
 use crate::save::restore::Restore;
 use crate::save::sublevels;
@@ -176,6 +176,12 @@ impl TickLoop {
         let Some(content) = self.content_for_levels() else {
             return self.request_failed(request, "no game content is installed".into());
         };
+        if self.zoned.is_some() && self.levels.active {
+            // Every zone would have to leave it at once, with what is on its
+            // way between them.
+            let error = "a world that is divided into zones stays in its level";
+            return self.request_failed(request, error.into());
+        }
         if let Request::Level(level) = &mut request {
             match level_name(content.root(), level) {
                 Ok(name) => *level = name,
@@ -190,10 +196,14 @@ impl TickLoop {
         let saves = self.save_store();
         // A networked session holds the whole level: a server's players are not
         // all where its view is, and a client does not decide what exists.
-        let streams = self.net.is_none() && self.net_launch.is_none();
+        let zone = self.zone_of_level();
+        let shape = Shape {
+            streams: self.net.is_none() && self.net_launch.is_none() && zone.is_none(),
+            zone,
+        };
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
-            let _ = send.send(prepare(&content, &request, left, &sources, saves, streams));
+            let _ = send.send(prepare(&content, &request, left, &sources, saves, shape));
         } else {
             let wanted = request.clone();
             let spawned = editor_task_queue::spawn_thread(
@@ -203,7 +213,7 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, left, &sources, saves, streams));
+                    let _ = send.send(prepare(&content, &wanted, left, &sources, saves, shape));
                 },
             );
             if let Err(error) = spawned {
@@ -220,10 +230,12 @@ impl TickLoop {
             saved,
             left,
             prepared,
+            shared_out,
             cells,
             roles,
             pipeline,
         } = prepared;
+        self.take_zone_of_level(shared_out);
         let editor_camera = prepared.editor_camera();
         let hydration = match prepared.begin_hydration() {
             Ok(hydration) => hydration,

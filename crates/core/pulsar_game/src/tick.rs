@@ -3,6 +3,7 @@ mod phases;
 mod saves;
 #[cfg(feature = "client")]
 mod windowed;
+mod zones;
 
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
@@ -132,6 +133,8 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The part of the world this server has, when it is divided.
+    zoned: Option<zones::Zoned>,
     /// The editor that sends this game its changed code.
     #[cfg(feature = "hot-reload")]
     pub(crate) hot_reload: Option<crate::hot_reload::HotReload>,
@@ -291,6 +294,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             net: None,
@@ -355,6 +359,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             net: None,
