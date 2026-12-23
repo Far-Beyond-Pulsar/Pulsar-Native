@@ -341,7 +341,7 @@ fn panel_passes_over_an_unknown_component(cx: &mut TestAppContext, known: &[Stri
         pulsar_world_registry::attach_unresolved(
             &mut world,
             owner,
-            engine_backend::scene::attachments::NewInstance::new("StoredFoliageComponent"),
+            engine_backend::scene::attachments::NewInstance::new("FoliageVolume"),
             data.clone(),
             "not registered".into(),
         )
