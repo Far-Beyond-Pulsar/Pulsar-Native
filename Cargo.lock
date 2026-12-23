@@ -9309,7 +9309,9 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_package",
  "pulsar_pie_abi",
+ "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_script_runtime",
  "pulsar_script_vm",
@@ -14033,7 +14035,6 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_level_editor",
- "wgpu",
 ]
 
 [[package]]
@@ -15442,6 +15443,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",

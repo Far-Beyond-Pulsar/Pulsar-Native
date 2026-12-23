@@ -78,6 +78,10 @@ pub mod android;
 pub mod alloc_profile;
 pub mod standalone;
 
+// A dedicated server: what a generated server's `main` calls.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod server;
+
 // Legacy tick loop (uses extracted primitives)
 pub mod tick;
 
