@@ -1213,7 +1213,7 @@ placement by projected error `pe` pixels; "+grow" draws each level enlarged to i
   The bench tool writes this cluster-preserving form with `CLUSTERS=1` (`src\<variant>_clusters.mpsrc`; the same
   52,455,966 and 3,644,515 triangles drawn).
 
-#### M0.5 The render regression case (not built: blocked, design revised)
+#### M0.5 The render regression case (first attempt: blocked; built later, "M0.6")
 
 - `tools/render_regress` runs an executable a plugin's examples build. No such executable draws stored foliage:
   `foliage-examples` has `foliage_demo` (procedural grass only), and the stored path (stored host, owned near
@@ -1227,11 +1227,31 @@ placement by projected error `pe` pixels; "+grow" draws each level enlarged to i
   fidelity gate. A `foliage` regression case is added when a stored-foliage example exists; the plants for it must
   be small generated ones (section 6), not bench assets.
 
+#### M0.6 The render regression case (Plugin_Meshes#28: written, not yet built, run or blessed)
+
+- **Case:** `clade_stored_stand` in `plugins/vendor/meshes/regression/cases.toml` (with Clade in the meshes plugin,
+  not in foliage as the M0 row says). Executable: `plugins/installed/examples/clade_regress.rs`, the editor's renderer
+  over one stored layer with `virtual_geometry` on. Render scale and temporal mode are the project defaults;
+  `impostors.switch_size` 256, `dissolve_band` 0.25, a 512 x 512 frame.
+- **Plant:** no asset is committed. `tests/common/clade_plant.rs` generates a small tree with `plant_species_gen`
+  (the birch preset made 6 m tall and sparse, 3 twig prototypes, seed 28), saves it as the species panel does
+  (`.plantsrc` and `.mesh`) and writes a `.foliage` of three of it: the subject and two that stay impostors.
+  The run cooks it and bakes its atlas. No wind component, realtime off, no camera jitter, fixed step.
+- **Cameras:** `far` (1.15 x the hand-over), `band` (inside the dissolve), `near` (25% of the hand-over), `under`
+  (straight up into the crown). The run fails if the subject is not a Clade at the last three, or is one at `far`.
+- **CPU test:** `plugins/installed/tests/clade_regress_fixture.rs`: the written files, the `.clade` and the composed
+  plant are the same bytes twice.
+- **What it does not cover:** hazel and beech (scanned; they cannot live in a plugin repository), textured and
+  alpha-cut leaves (the generator's materials name no textures), wind, shadows cast on a ground, and fidelity
+  against the full mesh (the case only says whether the picture changed; the CPU harness is the fidelity gate).
+
 #### Gate M0
 
 - Harness: built, deterministic (CPU; repeat runs print identical numbers, so its noise is 0; the measured
   quantity's own floor is the quarter-pixel move of M0.4). **Met.**
-- Regression case: **not met** (M0.5); replaced by the editor A/B for now, recorded as a revision.
+- Regression case: **written, not met yet** (M0.6): it has not been built or run, and has no references. Met
+  once the fixture test passes, the case runs, and it is blessed (3 runs, noise recorded). Even then it uses a
+  generated stand-in, not hazel and beech as the M0 row asks.
 - Baseline numbers: **met** (M0.1, M0.4).
 - Import finding: **met** (M0.2).
 
