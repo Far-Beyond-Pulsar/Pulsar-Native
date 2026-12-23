@@ -464,10 +464,12 @@ impl ScriptDriver {
         world: &mut World,
         roles: &pulsar_traits::WorldRoles,
     ) {
-        let leftovers: Vec<(Entity, &'static str)> = world
+        let mut leftovers: Vec<(Entity, &'static str)> = world
             .query::<&RoleEntity>()
             .map(|(entity, marker)| (entity, marker.role))
             .collect();
+        // A query goes archetype by archetype: take them as they were spawned.
+        leftovers.sort_by_key(|(entity, _)| entity.bits());
         for (entity, role) in leftovers {
             if self
                 .role_entities

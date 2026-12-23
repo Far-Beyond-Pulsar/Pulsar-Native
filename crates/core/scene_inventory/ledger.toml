@@ -109,13 +109,13 @@ status = "unverified"
 
 [[schema]]
 type = "ObjectHidden"
-path = "pulsar_scene_model::components::ObjectHidden"
+path = "pulsar_scene_model::gpu_rows::ObjectHidden"
 buffers = ["object_hidden"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "NotShown's GPU registration on every insert, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: object visibility for the scene join (Phase 2)"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"
@@ -409,13 +409,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectFrame"
-path = "pulsar_scene_model::components::ObjectFrame"
+path = "pulsar_scene_model::gpu_rows::ObjectFrame"
 buffers = ["object_frame"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -423,13 +423,13 @@ status = "unverified"
 
 [[schema]]
 type = "ObjectParent"
-path = "pulsar_scene_model::components::ObjectParent"
+path = "pulsar_scene_model::gpu_rows::ObjectParent"
 buffers = ["object_parent"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -451,13 +451,13 @@ status = "unverified"
 
 [[schema]]
 type = "TransformRow"
-path = "pulsar_scene_model::components::TransformRow"
+path = "pulsar_scene_model::gpu_rows::TransformRow"
 buffers = ["object_transforms"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -882,13 +882,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectSelected"
-path = "pulsar_scene_model::components::ObjectSelected"
+path = "pulsar_scene_model::gpu_rows::ObjectSelected"
 buffers = ["object_selected"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "Selected's GPU registration (1 while the object is selected, zeroed on removal)"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the object's selection bit for the selection outline, keyed by object entity; a selection change writes only the rows of the objects whose selection changed"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs (a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection)"
@@ -896,13 +896,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectRemoteSelected"
-path = "pulsar_scene_model::components::ObjectRemoteSelected"
+path = "pulsar_scene_model::gpu_rows::ObjectRemoteSelected"
 buffers = ["object_remote_selected"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "RemoteSelected's GPU registration (the participant's outline color while another participant of a shared session has the object selected, zeroed on removal)"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the outline color of a selection another participant made, keyed by object entity; written by the level editor's shared session, never by the local selection"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/collab.rs (cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color)"
