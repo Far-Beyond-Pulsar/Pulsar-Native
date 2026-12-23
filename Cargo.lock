@@ -5046,8 +5046,10 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_solids",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "ui_level_editor",
 ]
 
 [[package]]
@@ -8192,7 +8194,6 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
- "helio-water-api",
  "image",
  "miniz_oxide",
  "naga",
@@ -8486,6 +8487,10 @@ dependencies = [
 [[package]]
 name = "helio-water-api"
 version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "scenedb_api",
+]
 
 [[package]]
 name = "helio-web-demos"
@@ -23468,6 +23473,7 @@ dependencies = [
  "helio-asset-compat",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
