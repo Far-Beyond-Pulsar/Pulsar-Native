@@ -23400,6 +23400,7 @@ dependencies = [
  "helio-asset-compat",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
