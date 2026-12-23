@@ -8,7 +8,7 @@ use std::path::Path;
 
 use engine_backend::scene::{attachments, SceneWorldExt};
 use engine_backend::{component_events, AssetEvents, ComponentData};
-use installed_plugins::ui_editor_plugin::model::{Kind, Node, ValueClass, WidgetAsset};
+use installed_plugins::ui_editor_plugin::model::{Asset, Kind, Node, ValueClass, WidgetAsset};
 use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
 use pulsar_game::tick::TickLoop;
 use pulsar_script_vm::Value as Script;
