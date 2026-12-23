@@ -12,6 +12,7 @@
 //! `platforms/<platform>/pmain.rs`, where removing its generated marker makes
 //! it the user's.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -38,6 +39,10 @@ const MADE: &str = "# Made by every platform build from the project's manifest: 
 /// Resolving a game's dependencies may fetch them.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const LOCK: &str = "Cargo.lock";
+/// The project's record of the engine it was generated from, with the engine's
+/// lockfile at [`ENGINE_LOCK`] (`pulsar_project::sdk::mirror::MirrorRecord`).
+const ENGINE_RECORD: &str = ".pulsar/sdk/sdk.json";
+const ENGINE_LOCK: &str = "/index/lock";
 const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 /// The generated game library the entry package depends on, and how `pmain.rs`
 /// names it.
@@ -128,6 +133,9 @@ pub fn prepare(context: &TargetContext<'_>, entry: &Entry) -> Result<Preparation
     let folder = target.join(FOLDER).join(entry.platform);
     let manifest = prepare_in(&root, &folder, entry, in_project(global_config()))?;
     let packages = add_implementations(&root, &manifest, context.platform)?;
+    // After the last `cargo metadata` that does not know the implementations:
+    // Cargo drops what nothing depends on from a lockfile it reads.
+    lock_like_the_engine(&root, &folder)?;
     Ok(Preparation {
         manifest,
         target_dir: target,
@@ -350,6 +358,56 @@ fn prepare_in(
         write(&folder.join(LOCK), &lock)?;
     }
     Ok(made)
+}
+
+/// Write the lockfile of the package in `folder`: the project's, and the
+/// engine's entry for every crate the project's does not have. The
+/// implementation libraries and what only they use are such: without an entry
+/// Cargo looks them up online in every build and takes the newest release,
+/// not the one the engine is built with.
+fn lock_like_the_engine(root: &Path, folder: &Path) -> Result<(), String> {
+    let Ok(project) = virtual_fs::read_to_string(&root.join(LOCK)) else {
+        return Ok(());
+    };
+    let engine = virtual_fs::read_to_string(&root.join(ENGINE_RECORD))
+        .ok()
+        .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok())
+        .and_then(|record| Some(record.pointer(ENGINE_LOCK)?.as_str()?.to_owned()));
+    let Some(engine) = engine else {
+        tracing::debug!("{ENGINE_RECORD} holds no lockfile: the project's is used alone");
+        return write(&folder.join(LOCK), &project);
+    };
+    write(&folder.join(LOCK), &completed_lock(&project, &engine)?)
+}
+
+/// `project` with the packages of `engine` whose names it does not have. By
+/// name: another version of a crate the project locks would make the entries
+/// that name it without a version ambiguous.
+fn completed_lock(project: &str, engine: &str) -> Result<String, String> {
+    let parse = |text: &str| -> Result<Table, String> {
+        toml::from_str(text).map_err(|error| format!("{LOCK}: {error}"))
+    };
+    let mut lock = parse(project)?;
+    let packages = lock
+        .entry("package")
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or_else(|| format!("{LOCK}: `package` is not a list"))?;
+    let name = |package: &Value| {
+        package
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let held: BTreeSet<Option<String>> = packages.iter().map(name).collect();
+    if let Some(Value::Array(engine)) = parse(engine)?.remove("package") {
+        packages.extend(
+            engine
+                .into_iter()
+                .filter(|package| !held.contains(&name(package))),
+        );
+    }
+    toml::to_string(&lock).map_err(|error| error.to_string())
 }
 
 /// `pmain.rs`.
@@ -635,6 +693,57 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             Some("https://example.invalid/prof")
         );
         assert_eq!(profiling["rev"].as_str(), Some("abc"));
+    }
+
+    #[test]
+    fn what_the_project_does_not_lock_is_locked_as_the_engine_has_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("game");
+        project(&root);
+        let made = folder.path().join("made");
+        let locked = |name: &str, version: &str| {
+            format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n")
+        };
+        let own = format!("version = 4\n\n{}", locked("serde", "1.0.1"));
+        write(&root.join(LOCK), &own).unwrap();
+        prepare_in(&root, &made, &APP, false).unwrap();
+
+        // Without the engine's lockfile the project's stays as it is.
+        lock_like_the_engine(&root, &made).unwrap();
+        let held = || virtual_fs::read_to_string(&made.join(LOCK)).unwrap();
+        assert_eq!(held(), own);
+
+        let engine = format!(
+            "version = 4\n\n{}{}{}",
+            locked("channel", "0.5.16"),
+            locked("scenedb_impl", "0.1.0"),
+            locked("serde", "1.0.2"),
+        );
+        create(&root.join(".pulsar/sdk")).unwrap();
+        let record = serde_json::json!({"index": {"lock": engine}}).to_string();
+        write(&root.join(ENGINE_RECORD), &record).unwrap();
+        lock_like_the_engine(&root, &made).unwrap();
+        let lock: Table = toml::from_str(&held()).unwrap();
+        assert_eq!(lock["version"].as_integer(), Some(4));
+        let packages: Vec<(&str, &str)> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].as_str().unwrap(), p["version"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            packages,
+            [
+                ("serde", "1.0.1"),
+                ("channel", "0.5.16"),
+                ("scenedb_impl", "0.1.0")
+            ]
+        );
+        assert_eq!(
+            virtual_fs::read_to_string(&root.join(LOCK)).unwrap(),
+            own,
+            "the project's own lockfile is not touched"
+        );
     }
 
     #[test]
