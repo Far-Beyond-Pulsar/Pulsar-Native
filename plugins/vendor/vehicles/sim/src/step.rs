@@ -6,10 +6,10 @@ use glam::{Vec2, Vec3};
 
 use crate::contact::{self, Contact};
 use crate::coupling::Side;
-use crate::spec::{SpecError, VehicleSpec};
+use crate::spec::{SpecError, VehicleSpec, WheelSpec};
 use crate::state::{
-    BodyMotion, Controls, EngineMode, Probe, ProbeHit, Step, StepOutput, VehicleState,
-    WheelImpulse, WheelReadout, solid, usable,
+    solid, usable, BodyMotion, Controls, EngineMode, Probe, ProbeHit, Step, StepOutput,
+    VehicleState, WheelImpulse, WheelReadout,
 };
 use crate::suspension::{self, Strut};
 use crate::tire::{self, Patch, TireForce};
@@ -204,7 +204,7 @@ impl Vehicle {
         let forward_speed = body.forward_speed();
         if let Some(drive) = &spec.drive {
             engine::switch(&drive.engine, controls.engine_on, &mut self.state.engine);
-            let driving = self.driving(spec, forward_speed);
+            let driving = self.driving(spec, step, body, controls.throttle);
             gearbox::advance(
                 drive,
                 controls,
@@ -240,6 +240,7 @@ impl Vehicle {
                 for (index, wheel) in spec.wheels.iter().enumerate() {
                     let side = &mut self.sides[index];
                     side.speed = self.state.wheels[index].speed;
+                    side.inertia = effective_inertia(wheel, &self.tires[index], seconds);
                     side.torque = -self.tires[index].force.x * wheel.radius;
                 }
                 driven = driveline::advance(
@@ -286,12 +287,34 @@ impl Vehicle {
         driven
     }
 
-    fn driving(&self, spec: &VehicleSpec, forward_speed: f32) -> gearbox::Driving {
+    fn driving(
+        &self,
+        spec: &VehicleSpec,
+        step: &Step,
+        body: &BodyMotion,
+        throttle: f32,
+    ) -> gearbox::Driving {
+        let forward_speed = body.forward_speed();
         let mut driving = gearbox::Driving {
             engine_speed: self.state.engine.speed,
             forward_speed,
+            grade: step.gravity.dot(body.rotation * Vec3::NEG_Z),
             ..Default::default()
         };
+        // From the state alone, so a restored vehicle shifts as the one it was
+        // saved from, and no bump in the road moves it.
+        let driven = spec
+            .wheels
+            .iter()
+            .find(|wheel| spec.axles[wheel.axle].drive_share > 0.0);
+        if let (Some(drive), Some(wheel)) = (&spec.drive, driven) {
+            let torque = engine::torque(&drive.engine, &self.state.engine, throttle);
+            let box_ = &drive.gearbox;
+            let at_road = torque * gearbox::ratio(box_, self.state.gear.gear) * box_.efficiency
+                / wheel.radius;
+            let air = 0.5 * aero::AIR_DENSITY * spec.aero.drag_area * forward_speed;
+            driving.pull = (at_road - air * forward_speed.abs()) / body.mass;
+        }
         for (index, wheel) in spec.wheels.iter().enumerate() {
             let share = spec.axles[wheel.axle].drive_share;
             if share > 0.0 {
@@ -376,6 +399,13 @@ impl Vehicle {
             && body.angular.length() < STILL
             && !wheels.into_iter().any(|(wheel, spec)| turning(wheel, spec));
     }
+}
+
+/// How hard a wheel is to spin up during a part of a step of `seconds`, its
+/// tire's pull at the end of the part taken into it, kg m². The driveline and
+/// [`wheel::spin`] both go by this, so that what one predicts the other does.
+pub(crate) fn effective_inertia(wheel: &WheelSpec, tire: &TireForce, seconds: f32) -> f32 {
+    wheel.inertia + seconds * wheel.radius * wheel.radius * tire.slope.max(0.0)
 }
 
 #[cfg(test)]
