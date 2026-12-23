@@ -963,9 +963,9 @@ fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entit
     pulsar_world_registry::attach_value(world, object, smoke).unwrap();
 }
 
-/// Each effect twice, before a tall black wall that hides the sun from the
-/// left copy only: what it adds to the frame there is far less than what the
-/// copy in the open adds.
+/// Each effect twice, before a tall wall that hides the sun from the left copy
+/// only. The wall glows dimly: the copy before it is darker than it, the copy
+/// in the open lighter than the black sky.
 fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
     let effects: [(&str, PlaceEffect); 3] = [
         ("particles", puff),
@@ -978,18 +978,18 @@ fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Que
         let state = LevelEditorState::new();
         {
             let mut world = state.scene.world_mut();
-            place(
-                &mut world,
-                "wall",
+            let mut wall = mesh_box(
+                0x510a_0010,
+                Vec3::new(-2.0, 3.0, -1.0),
+                Vec3::new(2.0, 3.0, 0.1),
+                "",
                 [0.0; 3],
-                mesh_box(
-                    0x510a_0010,
-                    Vec3::new(-2.0, 3.0, -1.0),
-                    Vec3::new(2.0, 3.0, 0.1),
-                    "",
-                    [0.0; 3],
-                ),
             );
+            if let Some(surface) = wall.material_slots.slots[0].surface_override.as_mut() {
+                surface.emissive = [1.0; 3];
+                surface.emissive_intensity = 0.8;
+            }
+            place(&mut world, "wall", [0.0; 3], wall);
             // Bright: an effect scatters little of it toward the eye.
             sun_of(&mut world, [-50.0, 0.0, 0.0], 40.0);
         }
@@ -1009,20 +1009,28 @@ fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Que
                 attach(&mut world, object);
             }
         }
-        let with = frames.render(&mut renderer, 24);
-        dump(&format!("{tier}_{name}_shadow"), &with);
         // Each half of the frame without its middle, where the axes are drawn:
         // an effect covers part of it, in a shape of its own.
-        let added = |x| {
+        let added = |with: &[u8], x| {
             let light = |rgba| mean_in(rgba, x, (20, 106)).element_sum() / 3.0;
-            (light(&with) - light(&without)) * 100.0
+            (light(with) - light(&without)) * 100.0
         };
-        let (shadowed, sunlit) = (added((8, 150)), added((170, 312)));
+        let (left, right) = ((8, 150), (170, 312));
+        // The media make their density on a worker first, however fast the frames.
+        let started = std::time::Instant::now();
+        while added(&frames.render(&mut renderer, 1), right).abs() < 0.1
+            && started.elapsed().as_secs() < 60
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let with = frames.render(&mut renderer, 24);
+        dump(&format!("{tier}_{name}_shadow"), &with);
+        let (shadowed, sunlit) = (added(&with, left), added(&with, right));
         eprintln!("[{tier}] {name} adds {shadowed:.2} behind the wall, {sunlit:.2} in the open");
         assert!(sunlit > 0.3, "[{tier}] {name} is dark in the sun: {sunlit}");
         assert!(
-            shadowed < sunlit * 0.5,
-            "[{tier}] {name} is lit through the wall: {shadowed} behind it, {sunlit} in the open"
+            shadowed < -0.2,
+            "[{tier}] {name} is missing or lit through the wall: {shadowed} behind it, {sunlit} in the open"
         );
     }
 }
