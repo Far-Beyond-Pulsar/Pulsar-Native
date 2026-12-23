@@ -56,8 +56,8 @@ pub use pak::{
 pub use provider::ContentFsProvider;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
-    current, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
-    PROJECT_ROOT_ENV,
+    current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
+    EDITOR_RUN_ENV, PROJECT_ROOT_ENV,
 };
 pub use settings::{
     default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,

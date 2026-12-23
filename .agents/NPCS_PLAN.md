@@ -195,7 +195,7 @@ replaces the Blueprint wiring between senses and memory that every NPC would oth
 ### 5.6 Multiplayer and scale
 
 Trees, senses and paths run only where `NetRole::has_authority()`; clients see replicated movement. NPCs far from
-every player think less often, in distance bands from Project Settings.
+every player move less often, by how much of it can be seen ("Many NPCs on a server" in section 11).
 
 *Targets:* 200 active NPCs within 1 ms of game thread time per frame; an idle tree costs no measurable time; editing
 one object updates its tiles within half a second.
@@ -484,13 +484,13 @@ Ten thousand agents move in one frame, and a corridor or a door full of them cle
 - **Training** (`nav/training/steer.py`, a quarter of an hour on four cores). It walks made-up crowds and follows what went
   wrong back through time; there are no recordings of anyone. A test holds the Rust side to the answers of the Python one.
 - **Frame** (`component/src/agent.rs`). An agent decides 20 times a second, not all in the same frame, and moves every
-  frame. A frame reads the world, steps the agents in groups of 256 on every core and writes their transforms in batches.
+  frame, or less often where that cannot be seen ("Many NPCs on a server"). A frame reads the world, steps the agents in groups of 256 on every core and writes their transforms in batches.
   An agent's state is borrowed where it lies (`OnItsWay`), not moved out and back.
 - **Tried and dropped.** The network everywhere: no better in the open, and three times the cost of the formula. Sorting
   the agents by place each frame: it cost more than the memory it saved.
 
 Measured in a release build on four cores of 2.1 GHz (`npcs_plugin`'s `tests/crowd.rs`, `ten_thousand`): 10,000 agents over
-300 x 300 m, all on their way, take 3.2 to 3.5 ms a frame at the median and up to 6 ms (168 ms before this). That is
+300 x 300 m, all on their way, take 3.2 to 3.9 ms a frame at the median and up to 6 ms (168 ms before this). That is
 for plain objects: a `CharacterComponent` walks by itself in physics, which is not in this number and has not been
 measured with thousands.
 
@@ -540,6 +540,25 @@ together: about 3.3 ms on four cores. 10,000 NPCs of two teams mixed over 300 x 
 2.9 ms a frame at the median and up to 4.5 ms, and each looks three to four times a second (`npcs_plugin`'s `tests/senses.rs`, `ten_thousand`). A view through a
 ridge opens 135 ms after it is dug away.
 
+### Many NPCs on a server
+
+A server has every NPC of the level and no screen. 250 players and 10,000 NPCs that patrol, wander and chase hold its 30 ticks a second on
+four cores that the players' side of the test uses too: a tick takes 23 ms at the median and 32.5 ms at most in 99 of 100, of 33.3 ms
+(`.agents/MULTIPLAYER_LOAD_TEST.md`, `just net-bots --npcs`). It took 54 and 72 ms before the four things below.
+
+- **An NPC decides when something happened to it** (`component/src/controller.rs`). `Brain::is_due` asks, on every core and without
+  changing anything, whether a task ended, a time has come, what it senses changed or a script wants something. Only those are taken
+  out and run, for at most 1.5 ms a frame, those who waited longest first. Of more than 1,000 NPCs each is asked every third frame.
+  A tree is told how long it was since it was last run, so its times are right.
+- **An agent moves when it can be seen to** (`component/src/agent/turns.rs`). With more than 500 agents, one waits until its step is
+  about to show from where the nearest player is: 2 mm for each metre between them, 4 mm on a server, a quarter of a second at most. It
+  takes the same way at the same speed, in longer steps. Between turns it is a small slot in one array, moved on with its velocity so
+  that others keep clear of it, and nothing else of it is read. Characters move every frame. So does everyone when nobody is known to
+  look, which is what a server without `SensesComponent`s has.
+- **Who counts as a player** is whoever has a `PlayerInputComponent` or is of the team "Player", with the camera of the local screen. The
+  server's network session knows better where each player looks from and does not say so to the world yet.
+- **Nobody looks through their own team** (`component/src/senses/look.rs`). Each team has a grid of its own, for up to 16 teams.
+
 ### Ready to use
 
 Someone new gets an NPC that does something without learning the plugin first.
@@ -559,7 +578,7 @@ Someone new gets an NPC that does something without learning the plugin first.
   one, so a saved game does not copy again.
 - **Players** (`component/src/senses/player.rs`). An object with a `PlayerInputComponent` and no `NoticeableComponent` is given one,
   of the team "Player".
-- **Watching** (`component/src/show.rs`, `src/watch.rs`). F9 in a game that is not packaged draws, over the 40 nearest NPCs within 80 m, the way
+- **Watching** (`component/src/show.rs`, `src/watch.rs`). F9 in Play and in Build & Run (`pulsar_content::is_shipped` is false) draws, over the 40 nearest NPCs within 80 m, the way
   each goes, how far and wide it sees and hears, whom it sees, and the branch of its tree that runs ("Fight > Chase"). The engine has no
   text for debug lines, so the letters are strokes of their own (`show/letters.rs`). The editor draws the same of a selected NPC.
 
@@ -582,7 +601,7 @@ standalone example.
   the editor yet. In the game itself F9 shows it.
 - An editor for `Navigation.navtypes`; a change of it is seen when the level is opened again.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
-- MCP tools, distance bands, one number per project for the time NPCs may take. The performance targets of 5.6 are not measured.
+- MCP tools, one number per project for the time NPCs may take. NPCs are not replicated by themselves yet.
 - Multiplayer is not tested. Behaviors run only with authority (the kernel skips plugin script phases on a client); that
   clients see the movement has not been checked.
 - Class macros are not offered inside task graphs.

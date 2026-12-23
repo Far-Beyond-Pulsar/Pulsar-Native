@@ -102,6 +102,9 @@ pub(crate) fn launch_request(
         }
     }));
     request.env.push(("RUST_BACKTRACE".into(), "1".into()));
+    request
+        .env
+        .push((pulsar_content::EDITOR_RUN_ENV.into(), "1".into()));
     if let Some(step) = step {
         request.env.extend(step.envs.iter().cloned());
         // What a configuration's extra arguments give the game itself.
@@ -282,6 +285,16 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_started_here_knows_that_its_author_plays_it() {
+        engine_state::EngineContext::new().set_global();
+        let request = launch_request(None, Path::new("project"), tracing::Span::none());
+        let told = |(name, value): &(String, String)| {
+            name == pulsar_content::EDITOR_RUN_ENV && !value.is_empty()
+        };
+        assert!(request.env.iter().any(told));
+    }
 
     #[test]
     fn dates_come_out_right() {
