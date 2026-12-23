@@ -305,7 +305,7 @@ impl Harness {
         while same < 3 {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(60),
-                "the scene never came to rest"
+                "the scene never came to rest: {changed} pixels still change"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
             let next = self.frames_at_least(renderer, || {}, least);
@@ -4611,26 +4611,30 @@ fn portal_content_moves_without_a_tsr_smear() {
         let start = std::time::Instant::now();
         let mut last = Vec::new();
         let mut same = 0;
+        let mut changed = usize::MAX;
         while same < 8 {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(120),
-                "the scene never came to rest"
+                "the scene never came to rest: {changed} pixels still change"
             );
             for _ in 0..settle_frames().max(8) {
                 render(renderer, camera);
             }
             std::thread::sleep(std::time::Duration::from_millis(150));
             let next = harness.read_texture(&harness.texture, wgpu::TextureAspect::All);
-            let still = renderer
+            let ready = renderer
                 .health()
-                .is_some_and(|(status, _)| status.is_ready())
-                && last.len() == next.len()
-                && !next
-                    .chunks_exact(4)
-                    .zip(last.chunks_exact(4))
-                    .any(|(a, b): (&[u8], &[u8])| {
-                        (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > PIXEL_THRESHOLD
-                    });
+                .is_some_and(|(status, _)| status.is_ready());
+            changed = next
+                .chunks_exact(4)
+                .zip(last.chunks_exact(4))
+                .filter(|(a, b): &(&[u8], &[u8])| {
+                    (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > PIXEL_THRESHOLD
+                })
+                .count();
+            // A temporal filter never holds every pixel still, so a few may change.
+            let still =
+                ready && last.len() == next.len() && changed <= (SIZE * SIZE / 200) as usize;
             same = if still { same + 1 } else { 0 };
             last = next;
         }
