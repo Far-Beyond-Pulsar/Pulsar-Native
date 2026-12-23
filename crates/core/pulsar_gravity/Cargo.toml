@@ -1,0 +1,19 @@
+[package]
+name = "pulsar_gravity"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Which way is down at a point and how strongly: the level's direction and the pull of what registers a centre of gravity, headless and naming no kind."
+
+[dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
+pulsar_component_lifecycle = { workspace = true }
+pulsar_scenedb = { workspace = true }
+glam = { workspace = true }
+inventory = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

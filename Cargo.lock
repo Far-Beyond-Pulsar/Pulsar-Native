@@ -15508,6 +15508,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_gravity"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_component_lifecycle",
+ "pulsar_plugins",
+ "scenedb_api",
+ "serde_json",
+]
+
+[[package]]
 name = "pulsar_image_format"
 version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/PIF-rs?rev=c2cd8c4dfc49e12bebd76812308a7dda1f851452#c2cd8c4dfc49e12bebd76812308a7dda1f851452"
