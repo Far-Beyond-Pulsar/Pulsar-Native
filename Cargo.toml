@@ -16,6 +16,8 @@ members = [
     "crates/external/pulsar-profiling/crates/profiling_store",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
+    # Build & Run with hot reload, without the editor.
+    "tools/hot_reload",
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
     "plugins/vendor/ai",
     "plugins/vendor/ai/providers/anthropic",
@@ -359,10 +361,6 @@ members = [
     # Pulsar-Reflection, as editor plugins do.
     "crates/core/plugin_manager/tests/fixtures/world_plugins/host",
     "crates/core/plugin_manager/tests/fixtures/world_plugins/static_plugin",
-    # Plugins with dependencies on each other, for plugin_manager's load-order tests.
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/base",
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/top",
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/orphan",
 ]
 
 # External plugin repositories are linked into `ui_core` as libraries, but own
@@ -371,6 +369,8 @@ members = [
 # workspace members and `cargo test --all` races their identically named
 # `standalone` examples into the same output file.
 exclude = [
+    # A workspace of its own, so the checks build without the engine (`cargo repo-check`).
+    "tools/repo_check",
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
@@ -681,6 +681,9 @@ quasar-dsp                         = { git = "https://github.com/Far-Beyond-Puls
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
 engine_class_derive                = { path = "crates/core/engine_class_derive" }
 pulsar_world_registry              = { path = "crates/core/pulsar_world_registry" }
+pulsar_hot_code                    = { path = "crates/core/pulsar_hot_code" }
+pulsar_hot_reload                  = { path = "crates/core/pulsar_hot_reload" }
+hot_patch                          = { path = "crates/editor/hot_patch" }
 pulsar_component_lifecycle         = { path = "crates/core/pulsar_component_lifecycle" }
 pulsar_scene_model                 = { path = "crates/core/pulsar_scene_model" }
 pulsar_class                       = { path = "crates/core/pulsar_class" }
@@ -961,6 +964,9 @@ tracing-subscriber = "=0.3.23"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
+# Dioxus's hot patching: the loader of a patch, and its table.
+subsecond = "0.7.10"
+subsecond-types = "0.7.10"
 uuid = { version = "1.4", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4", features = ["derive", "env"] }

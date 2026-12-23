@@ -380,11 +380,7 @@ impl Harness {
     /// Render until `drawn` says the frame shows what the test compares with,
     /// then settle. A classic mesh waits for its pipeline, compiled on a worker:
     /// a fixed number of frames can pass before it is drawn at all.
-    fn until_drawn(
-        &self,
-        renderer: &mut HelioRenderer,
-        drawn: impl Fn(&Frame) -> bool,
-    ) -> Frame {
+    fn until_drawn(&self, renderer: &mut HelioRenderer, drawn: impl Fn(&Frame) -> bool) -> Frame {
         let start = Instant::now();
         while !drawn(&self.frames(renderer, 4)) {
             assert!(
@@ -593,21 +589,10 @@ fn virtual_geometry_matches_the_classic_render_and_off_restores_it() {
 
 #[test]
 fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
-    let Some(harness) = setup() else { return };
+    let Some(mut harness) = setup() else { return };
     let near_distance = glam::DVec3::from_array(harness.camera.position).length() as f32;
     let far = harness.camera.position[2] * 2.0;
-    let far_camera = EditorCameraState {
-        position: [0.0, far / 6.0, far],
-        ..harness.camera
-    };
-    // `frames` resets the pose each frame, so the far view needs its own harness.
-    let harness = Harness {
-        held: harness.held.clone(),
-        device: harness.device.clone(),
-        queue: harness.queue.clone(),
-        texture: harness.texture.clone(),
-        camera: far_camera,
-    };
+    harness.camera.position = [0.0, far / 6.0, far];
 
     let build = || {
         let (state, id) = scene(Some(VirtualGeometryComponent::default()));
@@ -634,6 +619,7 @@ fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
     let (sphere_state, _) = scene(None);
     let mut sphere_renderer = harness.renderer(&sphere_state);
     let sphere = harness.until_drawn(&mut sphere_renderer, Frame::has_geometry);
+    sphere.dump("lod_classic");
 
     // VG globally Off: the LOD applies, the cube replaces the sphere.
     let off_state = build();
@@ -653,11 +639,7 @@ fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
 
     // VG Auto: once the asset is ready the instance is VG-active and the LOD is inert.
     let state = build();
-    let mut renderer = harness.renderer(&state);
-    installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
-        &mut renderer,
-        Some(vg_settings(VirtualGeometryMode::Auto)),
-    );
+    let mut renderer = vg_renderer(&harness, &state);
     let _ = harness.until_ready(&mut renderer);
     let active = harness.frames(&mut renderer, 16);
     active.dump("lod_active");

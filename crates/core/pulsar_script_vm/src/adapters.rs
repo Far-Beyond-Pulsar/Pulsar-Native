@@ -16,6 +16,7 @@
 
 use std::any::{Any, TypeId};
 
+use pulsar_hot_code::current_method;
 use pulsar_reflection::methods::{
     methods_of, MethodInfo, PassMode, Receiver, ReceiverKind, ReflectedMethod,
 };
@@ -200,8 +201,7 @@ fn reflected(
                 (ReceiverKind::Mut, Some(Value::Object(obj))) => Receiver::Mut(obj.as_any_mut()),
                 _ => return Err(ScriptError::native("receiver is not an object")),
             };
-            let result = method
-                .call(receiver, &mut boxed)
+            let result = pulsar_hot_code::current(method.invoke)(receiver, &mut boxed)
                 .map_err(|e| ScriptError::native(e.to_string()))?;
             write_back(&method.info, &bindings, &boxed, rest);
             Ok(to_ret(ret_binding, result))
@@ -234,7 +234,7 @@ fn component_method(
                 let mut boxed = box_args(&bindings, rest)?;
                 let result = host
                     .world_mut()?
-                    .invoke_component_method(entity, cid, method, &mut boxed)
+                    .invoke_component_method(entity, cid, current_method(method), &mut boxed)
                     .map_err(|e| ScriptError::native(e.to_string()))?;
                 write_back(method.info(), &bindings, &boxed, rest);
                 Ok(to_ret(ret_binding, result))

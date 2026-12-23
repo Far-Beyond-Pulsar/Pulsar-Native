@@ -53,6 +53,28 @@ pub struct LibraryWidget {
 #[engine_class_derive::world_component]
 impl LibraryWidget {}
 
+/// A companion that offers to work on every import.
+struct LibraryCompanion;
+
+impl plugin_editor_api::ImportCompanion for LibraryCompanion {
+    fn id(&self) -> &'static str {
+        "test.library_companion"
+    }
+    fn offer(&self, _: &plugin_editor_api::ImportProbe) -> Option<plugin_editor_api::ImportOffer> {
+        Some(plugin_editor_api::ImportOffer {
+            label: "Library".into(),
+            description: String::new(),
+            default_enabled: true,
+        })
+    }
+    fn run(
+        &self,
+        _: &plugin_editor_api::ImportCompanionContext,
+    ) -> Result<Vec<plugin_editor_api::CompanionOutput>, String> {
+        Ok(Vec::new())
+    }
+}
+
 /// Everything the plugin registers.
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     use pulsar_world_registry::WorldComponentClass as _;
@@ -60,5 +82,9 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.add(pulsar_world_registry::WorldComponentRegistration {
         origin,
         ..LibraryWidget::REGISTRATION
+    });
+    p.add(asset_import::ImportCompanionRegistration {
+        origin,
+        companion: &LibraryCompanion,
     });
 }

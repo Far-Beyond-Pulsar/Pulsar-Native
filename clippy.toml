@@ -7,8 +7,8 @@
 # Allowed only where code must touch the real disk: `engine_fs`'s providers, build
 # scripts, the machine's own files. Each allowance is an
 # `#[allow(clippy::disallowed_methods)]` in a file listed, with its reason, in
-# `architecture/std-fs-allowed.txt`; that list only shrinks (`just arch`, Helio's
-# scripts/architecture/check_fs.py).
+# `architecture/std-fs-allowed.txt`; that list only shrinks (`just arch`,
+# tools/repo_check).
 #
 # Tests, benches and examples need no allowance, `#[cfg(test)]` modules included:
 # CI denies the lint for the libraries and binaries (`--lib --bins`) and lints the

@@ -1,6 +1,7 @@
 //! Which instances of a class are live, without scanning the class each frame.
 
 use pulsar_component_lifecycle::ActorTable;
+use pulsar_hot_code::current;
 use pulsar_scene_model::journal_follower::{Behind, JournalFollower};
 use pulsar_scene_model::ComponentOwner;
 use pulsar_scenedb::{Entity, World};
@@ -73,10 +74,11 @@ impl LiveInstances {
             recheck,
         } = self;
         let mut changed = Changed::default();
+        let (instances, is_instance) = (current(table.instances), current(table.is_instance));
         let mut next = 0;
         let mut check = |rows: &mut Rows, instance: Entity| {
             let bits = instance.bits();
-            let now = (table.is_instance)(world, instance)
+            let now = is_instance(world, instance)
                 .then(|| Self::owner_if_enabled(world, instance))
                 .flatten();
             let at = rows.find(bits, next);
@@ -110,7 +112,7 @@ impl LiveInstances {
                 Behind::Everything => {
                     let live = rows.sorted.iter().map(|row| Entity::from_bits(row.0));
                     let mut all: Vec<Entity> = live.collect();
-                    (table.instances)(world, &mut all);
+                    instances(world, &mut all);
                     all.into_iter().for_each(|instance| check(rows, instance));
                 }
             },

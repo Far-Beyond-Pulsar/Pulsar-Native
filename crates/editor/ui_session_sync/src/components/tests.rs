@@ -119,7 +119,7 @@ fn conflicts_block_accepting_until_each_has_a_choice(cx: &mut TestAppContext) {
             "the deletion"
         );
     });
-    click(&mut visual, "join-row-old_prop.mesh");
+    click(&mut visual, "join-row-old_prop.bin");
     click(&mut visual, "join-mine");
     screen
         .screen
@@ -144,7 +144,7 @@ fn conflicts_block_accepting_until_each_has_a_choice(cx: &mut TestAppContext) {
         "theirs is newer"
     );
     assert_eq!(action("assets/hero.png"), Action::Upload, "mine is newer");
-    assert_eq!(action("assets/old_prop.mesh"), Action::Upload, "kept mine");
+    assert_eq!(action("assets/old_prop.bin"), Action::Upload, "kept mine");
     assert!(!fake.left.load(Ordering::Acquire));
 }
 
