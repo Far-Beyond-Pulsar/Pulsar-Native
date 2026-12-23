@@ -39,9 +39,9 @@
 //! deep present queue (`desired_maximum_frame_latency`) or vsync adds to what
 //! the person sees, and is not visible here: add `depth x frame time`.
 
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
 
 /// The stages, in chain order; stage `i` is the time from stamp `i` to stamp
 /// `i + 1`.
@@ -282,8 +282,8 @@ pub fn frame_presented(frame_start: u64) {
 }
 
 fn unix_ns() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0)
 }

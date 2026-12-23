@@ -24,9 +24,10 @@ mod tests;
 
 pub use bot::{Bot, Seen};
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_settings::project::multiplayer as keys;
 use pulsar_state_sync::cells::Layout;

@@ -378,7 +378,7 @@ impl LevelHydration {
         budget: std::time::Duration,
     ) -> Result<HydrationProgress, RuntimeLevelError> {
         profiling::profile_scope!("level_hydration::step");
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         loop {
             match self.stage {
                 HydrationStage::Validate => {
@@ -453,7 +453,7 @@ impl LevelHydration {
                     // Legacy shapes were migrated with the file
                     // (`pulsar_class::records`).
                     profiling::profile_scope!("level_hydration::components");
-                    let unit_started = std::time::Instant::now();
+                    let unit_started = crate::clock::Instant::now();
                     hydrate_components(world, entity, &obj.id, &instances)?;
                     // One object's components are the smallest unit there is: one
                     // that outlasts the frame's budget is named, so it can be fixed

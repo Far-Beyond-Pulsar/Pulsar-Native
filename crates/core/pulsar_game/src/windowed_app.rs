@@ -6,10 +6,10 @@
 //! creates the `PulsarApp`, spawns the ECS tick thread, and hands the main
 //! thread to the winit event loop.
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 use winit::{
     application::ApplicationHandler,

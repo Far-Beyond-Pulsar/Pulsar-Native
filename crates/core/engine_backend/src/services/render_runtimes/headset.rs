@@ -3,8 +3,9 @@
 //! can spare. While the headset shows frames, the viewport it was entered
 //! from shows one of its eyes instead, and every other runtime waits.
 
+use crate::clock::Instant;
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{global, RenderRuntimes, SharedRenderer};
 

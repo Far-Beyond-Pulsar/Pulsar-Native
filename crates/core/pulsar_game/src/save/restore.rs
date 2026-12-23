@@ -7,9 +7,10 @@
 //! differs, so it runs twice: before anything begins, and again after the
 //! scripts' `begin_play`, which sets things up for a new game.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use engine_backend::scene::{
     attachments, hierarchy_transform, ComponentInstance, PreparedLevelFile, SceneWorldExt,

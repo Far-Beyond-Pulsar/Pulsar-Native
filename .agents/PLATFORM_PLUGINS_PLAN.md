@@ -210,10 +210,13 @@ Left, in order:
    (`add_implementations` names it for wasm32 instead of `profiling_impl`), followed by a
    `profiling_impl::install_static`. Its sources need their `database` module and `rusqlite`
    compiled out for wasm32 first (Pulsar-Profiling).
-3. Run time: `std::time::Instant` and `SystemTime` panic. About 270 uses in some 20 crates of the game's
-   graph, Helio's included; `web-time` is `std::time` on native, so each crate can name it for wasm32
-   only. It needs a wasm32 `check` to confirm that no `Instant` crosses between a converted and an
-   unconverted crate, so it follows step 1.
+3. Clock: `std::time` panics in a browser. The monorepo crates of the game's graph read it through a
+   `clock` module (`std::time` on native, `web-time` on wasm32): `pulsar_game`, `engine_backend`,
+   `helio_component`, `pulsar_net`, `editor_task_queue`, `pulsar_core`, `pulsar_script_runtime`,
+   `pulsar_state_sync`, `pulsar-multiplayer-core`. New code there uses `crate::clock`. Left: Helio
+   (`helio`, `helio-core`, `helio-tasks`), SceneDB, profiling, and `pulsar_std`'s nodes (their bodies
+   can be copied into generated code, where `crate::clock` is not there). A wasm32 `check` has to
+   confirm no `Instant` crosses between a converted and an unconverted crate.
 4. Threads fail to spawn (`editor_task_queue` services, watchers, `pulsar_net`, streaming workers;
    `rayon` itself falls back to the calling thread), and `pollster::block_on` cannot wait for the adapter
    or device: the entry has to create them asynchronously.

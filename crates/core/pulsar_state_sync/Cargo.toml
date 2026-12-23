@@ -16,5 +16,9 @@ rustc-hash = "2"
 name = "cells"
 harness = false
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
+
 [lints]
 workspace = true
