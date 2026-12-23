@@ -120,7 +120,7 @@ The VG path culls 128-triangle-class clusters on the GPU (`feature/vg-cull`), wh
   transitions) are exactly what a heightfield would meet. Not measured on a heightfield. VG already breaks on trees;
   a heightfield is a different failure, not a safe case.
 - **Memory.** A `.vgeo` is about 58 B/triangle (hazel: 52 MB for 891 k triangles); 10.9 M triangles is about 630 MB of
-  cooked file and streamed pages, plus the classic fallback kept on the GPU (`vg_fallback_error`): more than the
+  cooked file and streamed pages, plus the classic fallback kept on the GPU (`vg_fallback_error`; at most 2 cm off by default, within the copies' budget): more than the
   305 MB the classic buffers use today. Build time of a 10.9 M triangle DAG is unmeasured (jobs run one at a time,
   ASSET_PREPARATION.md "Open").
 - **Little to gain from the LOD half.** The grid is already graded (3 m cells within 2 km: at 500 m a cell is about 7
