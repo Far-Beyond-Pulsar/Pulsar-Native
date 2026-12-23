@@ -162,7 +162,8 @@ Two engine settings are deliberately mounted twice because they are two decision
 | `editor.renderer` | this machine's editor | the editor's device, created at startup before any project is open (`engine::startup`, `DevicePolicy::editor`) |
 | `project.renderer_device` | the device a build runs | a game, after `prepare_engine` loaded the project (`DevicePolicy::project`) |
 
-Both provide the graphics backend, GPU preference, hardware ray queries, static BLAS build and
+Both provide the graphics backend, GPU preference, hardware ray queries, static BLAS build,
+Video Memory Blocks (`memory_blocks`: how much the device takes from the driver at a time, small by default) and
 maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount and the host passes it
 to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
 a game can never be created with (or default because of) the developer machine's editor settings.

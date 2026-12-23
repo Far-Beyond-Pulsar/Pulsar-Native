@@ -65,7 +65,9 @@ comes from reading the code.
   every `GpuCache` and `BindGroupSlot` of the process, whether their owner draws or not. Nothing is
   destroyed: work already submitted, and a group somebody still holds, stay valid.
 - **The rule.** A bind group over a scene buffer that outlives its frame is held in a `GpuCache` or a
-  `BindGroupSlot`, never in a field of its own.
+  `BindGroupSlot`, never in a field of its own. A cache key that only has to tell whether a buffer is
+  the same one holds its identity, not the buffer: `helio_core::acceleration` kept the vertex and
+  index pool each ray structure was built from in its key, for as long as the structure lived.
 - **The check.** `services::render_runtimes::replaced_pools` counts a pool's live buffers in the
   allocator report 5 s after a growth. More than one is a finding ("Video memory is held by old
   buffers of a pool that grew", `.agents/PROBLEMS.md`). It names the pool, not the holder: wgpu does
@@ -78,6 +80,16 @@ comes from reading the code.
 
 Open: a renderer thread that resolved the old buffer just before another thread's growth can make a
 group over it after the notice. If it then goes idle, it keeps that buffer; the check shows it.
+
+## Driver blocks
+
+What an allocator report reserves and does not allocate is free space in the driver blocks resources
+share. A block goes back to the driver when nothing is left in it, so what a load makes and drops
+(old pool buffers, staging, textures before their budget) leaves large blocks around, partly empty.
+**Video Memory Blocks** (`memory_blocks`, Renderer Device settings, after a restart) is how much is
+taken at a time: Small (16 MiB, doubling to 64 MiB; system memory half of that) by default, or Large
+(128 to 256 MiB). A resource above the block size gets memory of its own size either way. The MCP
+tool `memory_heap` with `report` lists, by block size, how many there are and what is unused in them.
 
 ## A budget for ray structures (design note, not built)
 

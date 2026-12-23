@@ -33,6 +33,41 @@ pub struct GpuDeviceReport {
     pub groups: Vec<GpuNameGroup>,
 }
 
+/// The driver blocks of one size: how many there are, and how much of them
+/// allocations use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpuBlocksOfSize {
+    pub block: u64,
+    pub count: usize,
+    pub used: u64,
+}
+
+impl GpuBlocksOfSize {
+    pub fn unused(&self) -> u64 {
+        (self.block * self.count as u64).saturating_sub(self.used)
+    }
+}
+
+impl GpuDeviceReport {
+    /// The blocks by size, those with the most unused memory first: where what
+    /// is reserved and not allocated sits.
+    pub fn blocks_by_size(&self) -> Vec<GpuBlocksOfSize> {
+        let mut sizes: HashMap<u64, GpuBlocksOfSize> = HashMap::new();
+        for block in &self.blocks {
+            let of = sizes.entry(block.size).or_insert(GpuBlocksOfSize {
+                block: block.size,
+                count: 0,
+                used: 0,
+            });
+            of.count += 1;
+            of.used += block.used;
+        }
+        let mut sizes: Vec<_> = sizes.into_values().collect();
+        sizes.sort_by_key(|of| (std::cmp::Reverse(of.unused()), of.block));
+        sizes
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct GpuReport {
     pub devices: Vec<GpuDeviceReport>,
@@ -146,5 +181,9 @@ mod tests {
         assert_eq!(report.blocks[0].used, 192 * mb);
         assert_eq!(report.blocks[0].allocations, 3);
         assert_eq!(report.reserved, 320 * mb);
+        // Unused memory adds up to what is reserved and not allocated.
+        let sizes = report.blocks_by_size();
+        let unused: Vec<_> = sizes.iter().map(|of| (of.block, of.unused())).collect();
+        assert_eq!(unused, [(256 * mb, 64 * mb), (64 * mb, 63 * mb)]);
     }
 }
