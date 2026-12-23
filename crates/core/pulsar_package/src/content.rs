@@ -1246,7 +1246,7 @@ fn cook_handler_for_path(
                     .is_some_and(|prefix| prefix.ends_with('.'))
         })
         .collect();
-    candidates.sort_by(|a, b| b.extension.len().cmp(&a.extension.len()));
+    candidates.sort_by_key(|definition| std::cmp::Reverse(definition.extension.len()));
     let Some(selected) = candidates.first() else {
         return Ok(plugin_editor_api::file_types::copy_file_for_cook);
     };
