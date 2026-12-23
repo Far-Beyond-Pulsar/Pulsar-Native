@@ -181,19 +181,20 @@ visible: about 0.35 KiB an instance and section (45 MiB at 131,072). One object 
 changes.
 
 **Measured** (2026-12-23, one 4090 with nothing else on it, 2560x1440, medians of 120 frames, `many_small_sets_draw_what_one_large_set_draws`
-prints them). One mesh of 76,800 triangles; the scenes of 100,000 and more had almost no shadows then, so they leave the cost of drawing dense shadows out.
+prints them). One mesh of 76,800 triangles. The shadow maps were settled: drawing a dense face anew is not in it.
 
-| Instances | Sets | GPU, whole frame | CPU, whole frame |
-|---|---|---|---|
-| 0 | 0 | 4.5 to 4.7 ms | 4.5 to 7.3 ms |
-| 1 | 1 | 5.1 | 4.4 to 5.3 |
-| 1,000 | 1 | 5.8 | 4.6 to 5.2 |
-| 100,000 | 1 | 10.4 to 10.5 | 5.1 to 5.9 |
-| 178,469 | 1 | 12.4 | 5.2 to 6.2 |
-| 178,469 | 1,121 | 12.3 to 12.5 | 5.8 to 6.0 |
+| Instances | Sets | Seen: instances, clusters, triangles | GPU, whole frame | CPU, whole frame |
+|---|---|---|---|---|
+| 0 | 0 | | 4.6 to 5.0 ms | 3.6 to 4.5 ms |
+| 1 | 1 | 0 | 5.0 | 3.3 to 5.6 |
+| 1,000 | 1 | 732, 6,161, 0.6 M | 5.4 to 5.6 | 5.6 to 5.7 |
+| 100,000 | 1 | 52,621, 448,703, 45 M | 10.0 to 10.2 | 4.0 to 5.6 |
+| 178,469 | 1 | 130,688, 1,073,786, 108 M | 12.1 to 12.2 | 4.7 to 8.1 |
+| 178,469 | 1,121 | the same | 12.2 to 12.3 | 4.1 to 10.3 |
 
-More sets of the same mesh cost nothing that shows. The first set costs about 0.5 ms, 0.28 of it the shadow pass, which went over the sun's
-four faces one after the other in every frame, because only the GPU knows in time whether one moved. They go through its stages as one since.
+More sets of the same mesh cost nothing that shows; what is seen costs. At 178,469 the cluster raster takes 4.7 ms, culling cells and instances 0.44, culling
+clusters 0.44. The shadow pass takes 0.09 while nothing changes: only the GPU knows in time whether a cascade of the sun moved, so its faces are gone over,
+as one batch, in every frame the lights' atlas is asked for them. The CPU times are noisy: the machine was compiling.
 
 ## Limits
 
