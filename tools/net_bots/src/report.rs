@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::scenario::Scenario;
-use crate::{players, server, Result};
+use crate::{players, server, zones, Result};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CaseReport {
@@ -13,7 +13,12 @@ pub struct CaseReport {
     /// Players who got in at the start, and how long until the last one was.
     pub joined: usize,
     pub join_ms: f64,
+    /// The server the players are connected to.
     pub served: server::Measured,
+    /// The servers behind it, if the world is in zones.
+    pub zones: Vec<zones::Measured>,
+    /// Objects that no zone had at the end, or more than one.
+    pub lost_or_doubled: usize,
     pub played: players::Measured,
     pub compared: players::Compared,
 }
@@ -24,6 +29,7 @@ impl CaseReport {
         let end = &self.compared;
         self.joined == self.scenario.bots
             && end.compared > 0
+            && self.lost_or_doubled == 0
             && end.missing + end.misplaced + end.extra + end.lost + end.unanswered + end.absent == 0
     }
 
@@ -134,6 +140,33 @@ const PLAYERS: &[Column] = &[
     }),
 ];
 
+/// The servers behind a gateway.
+fn zones(out: &mut String, cases: &[CaseReport]) {
+    out.push_str(
+        "The zones' servers, on the machine of the gateway and the players. The gateway is above: \
+         there `Tick` is what putting the zones together for a send took.\n\n\
+         | Players | Zone | Objects | Came from others | Tick, ms | 99% of ticks, ms | Memory, MB | Cores |\n\
+         |---:|---:|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for case in cases {
+        for (index, zone) in case.zones.iter().enumerate() {
+            let served = &zone.served;
+            let _ = writeln!(
+                out,
+                "| {} | {index} | {} | {} | {:.1} | {:.1} | {:.0} | {:.2} |",
+                case.scenario.bots,
+                zone.objects,
+                zone.came,
+                served.tick_p50,
+                served.tick_p99,
+                served.memory,
+                served.cores
+            );
+        }
+    }
+    out.push('\n');
+}
+
 /// The report of every case.
 pub fn markdown(cases: &[CaseReport]) -> String {
     let mut out = String::from("The server:\n\n");
@@ -143,6 +176,9 @@ pub fn markdown(cases: &[CaseReport]) -> String {
          the network thread's for one send:\n\n",
     );
     table(&mut out, cases, PARTS);
+    if cases.iter().any(|case| !case.zones.is_empty()) {
+        zones(&mut out, cases);
+    }
     out.push_str("What the players see:\n\n");
     table(&mut out, cases, PLAYERS);
     out
