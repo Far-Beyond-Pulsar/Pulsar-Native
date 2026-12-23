@@ -160,6 +160,7 @@ impl ScriptDriver {
                 .script_errors
                 .extend(events.run_calls(&mut self.runtime, world));
         }
+        self.run_script_phases(world, report);
         scope
     }
 
@@ -171,6 +172,7 @@ impl ScriptDriver {
         mut scope: CommandScope,
         report: &mut DriverReport,
     ) {
+        self.plugin_scripts.note_failures(&report.script_errors);
         if let Some(events) = &self.events {
             events.bridge().fire_timers(self.runtime.time());
         }

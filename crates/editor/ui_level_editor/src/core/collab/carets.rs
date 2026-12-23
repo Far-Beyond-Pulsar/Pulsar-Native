@@ -2,23 +2,35 @@
 //! participants' carets are in the text field of this name, on the object
 //! this editor has selected, and where ours is.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use parking_lot::RwLock;
 use ui::input::CaretSource;
 
 use crate::state::LevelEditorState;
 
+/// Holds the editor's state weakly: the hub is a global, and a closed level's
+/// world must not stay in memory for the text fields of other tabs.
 pub struct SessionCarets {
-    pub state: Arc<RwLock<LevelEditorState>>,
+    state: Weak<RwLock<LevelEditorState>>,
 }
 
 impl SessionCarets {
+    /// Text fields follow this editor's carets from here on. Each level editor
+    /// calls it as it opens and as its tab comes forward, so the fields on
+    /// screen are always the ones of the editor in front.
+    pub fn install(state: &Arc<RwLock<LevelEditorState>>, cx: &mut gpui::App) {
+        cx.set_global(ui::input::CaretHub(Arc::new(Self {
+            state: Arc::downgrade(state),
+        })));
+    }
+
     /// The open session and the selected object, when both exist. Never waits:
     /// a text field paints while the editor state may be locked, and misses a
     /// frame rather than stalls.
     fn session(&self) -> Option<(Arc<parking_lot::Mutex<super::LevelCollab>>, String)> {
-        let state = self.state.try_read()?;
+        let state = self.state.upgrade()?;
+        let state = state.try_read()?;
         let session = state.scene.collab.clone()?;
         let object = state.scene.selected_object()?;
         Some((session, object))

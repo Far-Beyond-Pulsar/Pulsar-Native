@@ -1,6 +1,8 @@
 //! Edits as reversible patches: what the editor's undo history stores.
 
-use crate::Sprite;
+use std::collections::HashSet;
+
+use crate::{model::Pixels, Sprite};
 
 /// A rectangle of one cel, before and after.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +20,7 @@ pub enum Edit {
     /// Pixel changes: only the changed rectangles are kept.
     Pixels(Vec<CelPatch>),
     /// A structural change (layers, frames, canvas size, tags ...): the whole
-    /// sprite before and after.
+    /// sprite before and after, sharing the cels the change left alone.
     Whole {
         before: Box<Sprite>,
         after: Box<Sprite>,
@@ -83,6 +85,29 @@ impl Edit {
             before: read_rect(old, w, rect),
             after: read_rect(new, w, rect),
         })
+    }
+
+    /// The pixel memory only this edit holds: its patches, or the cels the two
+    /// sprites do not share.
+    pub fn bytes(&self) -> usize {
+        fn cels(s: &Sprite) -> impl Iterator<Item = &Pixels> {
+            s.layers
+                .iter()
+                .flat_map(|l| l.cels.iter().flatten())
+                .map(|cel| &cel.pixels)
+        }
+        // By address: the same buffer is the same cel whatever its place.
+        fn unshared(one: &Sprite, other: &Sprite) -> usize {
+            let held: HashSet<*const u8> = cels(other).map(|p| p.as_ptr()).collect();
+            cels(one)
+                .filter(|p| !held.contains(&p.as_ptr()))
+                .map(|p| p.len())
+                .sum()
+        }
+        match self {
+            Edit::Pixels(patches) => patches.iter().map(|p| p.before.len() + p.after.len()).sum(),
+            Edit::Whole { before, after } => unshared(before, after) + unshared(after, before),
+        }
     }
 
     pub fn whole(before: &Sprite, after: &Sprite) -> Edit {
