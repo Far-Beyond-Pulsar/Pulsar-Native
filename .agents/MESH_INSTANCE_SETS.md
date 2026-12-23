@@ -1,0 +1,152 @@
+# Mesh instance sets
+
+One component (`InstancedMeshComponent`, plugin `pulsar.meshes`) draws a mesh many times from a binary file of
+transforms: no scene object, no component and no CPU row per instance. Made for levels of hundreds of thousands to
+millions of placed pieces drawn with virtual geometry. State: see "As built" at the end.
+
+## The file (`.meshinstances`, version 2, little endian)
+
+One file holds any number of **sets** (a set: the placements of one mesh with one choice of materials). A component
+names the file and a set in it. Version 1 (JSON, written by the importer before this) is refused with a message that says to
+import the source again; nothing ever placed it.
+
+| Offset | Type | Header field (64 bytes) |
+|---|---|---|
+| 0 | 8 bytes | magic `PULMINS\0` |
+| 8 | u32 | version, 2 |
+| 12 | u32 | set count |
+| 16 | u32 | cell count (all sets) |
+| 20 | u32 | record count (all sets) |
+| 24 | u64 | byte offset of the set table (a multiple of 8) |
+| 32 | u64 | byte offset of the cells (a multiple of 32) |
+| 40 | u64 | byte offset of the records (a multiple of 32) |
+| 48 | u64 | byte offset of the names |
+| 56 | u32 | bytes of the names |
+| 60 | u32 | 0 |
+
+**Set**, 32 bytes: `name_offset u32` (from the start of the names), `name_length u32` (UTF-8 bytes; the mesh's path
+relative to the file's own folder, or empty), `first_cell u32`, `cell_count u32`, `first_record u32`,
+`record_count u32`, `0 u32`, `0 u32`. Sets follow each other: set *i+1* starts where set *i* ends, in cells and in records.
+
+**Cell**, 32 bytes: `min f32 x3`, `first u32`, `max f32 x3`, `count u32`. The box of the *positions* of its records (not of
+the mesh), its first record counted **from the set's first record**, and how many it has: **1 to 64**. The cells of a set
+follow each other and cover all its records. Records in a cell must be near each other (sort by Morton order of the
+position, then cut every 64): it is the unit the renderer culls by.
+
+**Record**, 32 bytes:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | f32 x3 | position, in the component's object space, metres |
+| 12 | i16 x9 | the three columns of the 3x3 matrix (x axis xyz, y axis xyz, z axis xyz), each `round(value / 2^e * 32767)` |
+| 30 | i8 | `e`: the smallest integer with every abs(value) <= 2^e (-126 to 127) |
+| 31 | u8 | 0 (reserved) |
+
+`p_world = object * (M * p_mesh + position)`. Any affine matrix fits: rotation, stretch, shear, mirror (negative
+determinant). The error of a value is at most 1.6e-5 of the largest value's power of two: under 0.7 mm at 20 m from the pivot of an
+unscaled piece.
+
+Python writer (numpy); `sets` is a list of `(name, positions (n,3) float, matrices (n,3,3) float with the axes in COLUMNS)`:
+
+```python
+import numpy as np
+
+def morton(p):
+    lo, hi = p.min(0), p.max(0)
+    q = ((p - lo) / max((hi - lo).max(), 1e-9) * 0x1fffff).astype(np.uint64)
+    def spread(v):
+        for shift, mask in ((32, 0x1f00000000ffff), (16, 0x1f0000ff0000ff), (8, 0x100f00f00f00f00f),
+                            (4, 0x10c30c30c30c30c3), (2, 0x1249249249249249)):
+            v = (v | (v << np.uint64(shift))) & np.uint64(mask)
+        return v
+    return spread(q[:, 0]) | (spread(q[:, 1]) << np.uint64(1)) | (spread(q[:, 2]) << np.uint64(2))
+
+RECORD = np.dtype([("position", "<f4", 3), ("axes", "<i2", 9), ("exponent", "i1"), ("pad", "u1")])
+CELL = np.dtype([("min", "<f4", 3), ("first", "<u4"), ("max", "<f4", 3), ("count", "<u4")])
+
+def write_meshinstances(path, sets):
+    table, cells, records, names = [], [], [], b""
+    cell_total = record_total = 0
+    for name, positions, matrices in sets:
+        order = np.argsort(morton(np.asarray(positions, "f8")), kind="stable")
+        p = np.asarray(positions, "<f4")[order]
+        axes = np.asarray(matrices, "f8")[order].transpose(0, 2, 1).reshape(-1, 9)  # x axis, y axis, z axis
+        assert len(p) and np.isfinite(p).all() and np.isfinite(axes).all()
+        largest = np.maximum(np.abs(axes).max(1), 2.0 ** -126)
+        mantissa, exponent = np.frexp(largest)             # largest = mantissa * 2^exponent, mantissa in [0.5, 1)
+        exponent = np.clip(exponent - (mantissa == 0.5), -126, 127)
+        r = np.zeros(len(p), RECORD)
+        r["position"], r["exponent"] = p, exponent
+        r["axes"] = np.rint(axes / np.exp2(exponent.astype("f8"))[:, None] * 32767)
+        starts = np.arange(0, len(p), 64)
+        c = np.zeros(len(starts), CELL)
+        c["min"], c["max"] = np.minimum.reduceat(p, starts), np.maximum.reduceat(p, starts)
+        c["first"], c["count"] = starts, np.minimum(64, len(p) - starts)
+        text = name.encode()
+        table.append((len(names), len(text), cell_total, len(c), record_total, len(r), 0, 0))
+        names += text; cells.append(c); records.append(r)
+        cell_total += len(c); record_total += len(r)
+    sets_at, cells_at = 64, 64 + 32 * len(table)
+    records_at = cells_at + 32 * cell_total
+    names_at = records_at + 32 * record_total
+    with open(path, "wb") as f:
+        f.write(b"PULMINS\0" + np.array([2, len(table), cell_total, record_total], "<u4").tobytes()
+                + np.array([sets_at, cells_at, records_at, names_at], "<u8").tobytes()
+                + np.array([len(names), 0], "<u4").tobytes())
+        f.write(np.array(table, "<u4").tobytes())
+        for part in cells + records: f.write(part.tobytes())
+        f.write(names)
+```
+
+## The component
+
+| Property | Meaning |
+|---|---|
+| `mesh_asset` | the `.mesh`, project-relative |
+| `material_slots` | as a `StaticMeshComponent`'s (JSON); empty: the mesh's own. Two-sidedness is the material's |
+| `instances` | the `.meshinstances` file, project-relative |
+| `set` | which set of the file, 0 the first |
+| `virtual_geometry` | draw its clusters (default); off, or a mesh that cannot be virtual geometry: the classic path |
+| `cast_shadows` | default on |
+| `draw_distance` | metres from the camera to an instance's box past which it is not drawn; 0: no limit |
+
+## Design
+
+**Owner and layer.** All of it is the meshes plugin's: file, record and GPU rows with their WGSL in `helio-mesh-api`
+(`instance_sets`), component, loader and residency in `meshes_component`, passes in `helio-pass-instance-sets`. Helio's core
+learns nothing. The mesh itself is held by the existing holder for owners without objects
+(`OwnedGeometryWant`): one hidden holder a distinct mesh, which cooks and streams its clusters and keeps its fallback.
+
+**A second source for the same cluster path.** Virtual geometry already draws "runs" over instances another
+pass lists (`VgRun::FOLIAGE`). Sets are one more run (`VgRun::SETS`): the cull, raster and shade passes are used as they are.
+
+GPU stages a frame:
+
+1. *Cells, early.* One lane a cell of 64: box against the view, draw distance, size on screen, last frame's depth. A cell only the
+   depth rejects is set aside whole.
+2. *Instances, early.* One workgroup a cell that passed, one lane an instance: the mesh's own box under the instance's matrix (exact for
+   stretched ones) against the same tests; one hidden by depth is set aside as a bit. Survivors get a `GpuVgInstance` and an
+   object row a section, or a classic draw.
+3. The run's early cull, raster and depth pyramid (existing).
+4. *Late.* What was set aside, against this frame's depth; survivors are appended and queued for the run's late cull. So nothing is
+   drawn a frame late, and nothing hidden costs a row.
+5. The run's late cull, raster, shade (existing).
+
+*Shadows:* the mesh shadow drawer asks a geometry source for each static face it redraws, of every kind of light; the source lists
+cells, then instances, as 8 bytes each into one indexed draw a section, from the mesh's fallback. *Classic path:* the same
+list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
+move. *Rays:* see "Limits".
+
+**Bounds.** Every loop is bounded by a cell's 64, a mesh's sections, or a declared capacity. Rows grow from the counts read back, to a
+ceiling the device allows; what does not fit is counted and raised as a finding. Classic and shadow draws have a triangle budget too.
+
+**Memory**, 2,292,380 records in 806 sets: records 70.0 MiB, cells 1.2 MiB, set-aside lists 0.6 MiB, set rows 0.2 MiB. Rows of what is
+visible: about 0.35 KiB an instance and section (45 MiB at 131,072). One object each needs 512 MiB of object rows alone. On the CPU: the cells
+(1.2 MiB, for picking); records are read from the file by a worker, uploaded and dropped.
+
+**Scaling.** GPU: cells (flat, 64 a workgroup), then visible instances, then visible clusters. CPU: sets that changed. Upload: none when nothing
+changes.
+
+## Overlap with the virtual geometry pull requests (Plugin_Meshes 89, Pulsar-Native 2454)
+
+New files only, except one-line hooks. Kept up to date in "As built".
