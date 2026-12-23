@@ -5,7 +5,8 @@
 //!   activates, each with its directory. Computed by Cargo itself
 //!   (`cargo tree`, normal and build edges, every target) from the crates a
 //!   game links: the game crate's engine dependencies and every runtime
-//!   plugin's root crate. Inactive optional dependencies are left out: Cargo
+//!   plugin's root crate, with the features a build may turn on
+//!   ([`GAME_FEATURES`]). Inactive optional dependencies are left out: Cargo
 //!   reads no manifest of an inactive optional path dependency of a package
 //!   that is not a workspace member, which every mirrored package is.
 //! - **crates**: the name of every package in that graph, local or not
@@ -32,7 +33,11 @@ use crate::hash;
 
 /// Bumped when the index's meaning changes; an index of another format is
 /// rebuilt (checkout) or refused (exported SDK).
-pub const INDEX_FORMAT: u32 = 3;
+pub const INDEX_FORMAT: u32 = 4;
+
+/// Features of the engine's crates that a build of a game may turn on, as
+/// Cargo takes them: what they need is part of the SDK.
+const GAME_FEATURES: [&str; 1] = ["pulsar_game/hot-reload"];
 
 /// The index file at the root of an exported SDK.
 pub const INDEX_FILE: &str = "pulsar-sdk.json";
@@ -436,6 +441,7 @@ fn cargo_tree(root: &Path, roots: &BTreeSet<String>) -> Result<String, String> {
     command
         .args(["tree", "--locked", "-e", "normal,build", "--target", "all"])
         .args(["--prefix", "none", "--format", "{p}"])
+        .args(["--features", &GAME_FEATURES.join(",")])
         .arg("--manifest-path")
         .arg(root.join("Cargo.toml"));
     for name in roots {

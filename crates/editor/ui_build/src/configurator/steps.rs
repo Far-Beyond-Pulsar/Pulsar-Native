@@ -23,7 +23,7 @@ struct StepRow {
 }
 
 /// In the order they run.
-const STEPS: [StepRow; 7] = [
+const STEPS: [StepRow; 8] = [
     StepRow {
         title: "Build.Steps.RegenerateCoreProjectFiles.Title",
         description: "Build.Steps.RegenerateCoreProjectFiles.Description",
@@ -72,6 +72,16 @@ const STEPS: [StepRow; 7] = [
         get: |s| s.run,
         set: |s, v| s.run = v,
     },
+    StepRow {
+        title: "Build.Steps.HotReload.Title",
+        description: "Build.Steps.HotReload.Description",
+        get: |s| s.hot_reload,
+        // A game that runs takes the changes.
+        set: |s, v| {
+            s.hot_reload = v;
+            s.run |= v;
+        },
+    },
 ];
 
 /// Locale key and steps.
@@ -86,6 +96,7 @@ const PRESETS: [(&str, BuildSteps); 5] = [
             check: true,
             build: false,
             run: false,
+            hot_reload: false,
         },
     ),
     ("Build.Steps.Preset.Build", BuildSteps::just_build()),
@@ -99,6 +110,7 @@ const PRESETS: [(&str, BuildSteps); 5] = [
             check: false,
             build: true,
             run: false,
+            hot_reload: false,
         },
     ),
     (
@@ -111,6 +123,7 @@ const PRESETS: [(&str, BuildSteps); 5] = [
             check: false,
             build: true,
             run: true,
+            hot_reload: false,
         },
     ),
     (
@@ -123,6 +136,7 @@ const PRESETS: [(&str, BuildSteps); 5] = [
             check: false,
             build: true,
             run: true,
+            hot_reload: false,
         },
     ),
 ];

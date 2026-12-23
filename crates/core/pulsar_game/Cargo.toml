@@ -92,6 +92,9 @@ engine_backend  = { path = "../engine_backend", default-features = false }
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+# A running game takes changed code from the editor (src/hot_reload.rs).
+pulsar_hot_reload = { workspace = true, features = ["game"], optional = true }
+
 # The headset (`src/headset`): OpenXR, where a headset's runtime exists.
 [target.'cfg(any(windows, target_os = "linux", target_os = "android"))'.dependencies]
 helio-xr = { workspace = true, optional = true }
@@ -161,3 +164,6 @@ client = [
 # Sampling heap profiler used as the global allocator, for leak hunting.
 # Off by default; see `alloc_profile`.
 alloc-profile = []
+# The editor changes this game's code while it runs. Only Build & Run turns it
+# on, for a game it starts itself; never in a Shipping build.
+hot-reload = ["dep:pulsar_hot_reload"]
