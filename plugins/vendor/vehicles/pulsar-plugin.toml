@@ -7,7 +7,7 @@ name = "Vehicles"
 description = "Cars, trucks and trailers: tires, suspension, engine, gearbox and differentials on a physics body"
 enabled_by_default = true
 provides = [
-    { id = "pulsar.vehicles.classes", kind = "class", members = ["VehicleComponent"], version = 1 },
+    { id = "pulsar.vehicles.classes", kind = "class", members = ["VehicleComponent", "VehicleWheelComponent"], version = 1 },
 ]
 # A vehicle is built out of other plugins and does nothing they do, so it does
 # not run without them.

@@ -1,0 +1,4938 @@
+{
+  "version": "2.2",
+  "objects": [
+    {
+      "id": "sun",
+      "name": "Sun",
+      "object_type": {
+        "Light": "Directional"
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          -48.0,
+          -35.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Sun",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "LightComponent",
+          "enabled": true,
+          "data": {
+            "general": {
+              "enabled": true,
+              "affects_world": true,
+              "light_type": "Directional",
+              "movability": "Static",
+              "light_channels": 255,
+              "lighting_channel_0": true,
+              "lighting_channel_1": false,
+              "lighting_channel_2": false
+            },
+            "intensity": {
+              "intensity": 3.0,
+              "intensity_units": "Lumens",
+              "exposure_compensation": 0.0,
+              "inverse_squared_falloff": true,
+              "indirect_intensity": 1.0,
+              "max_draw_distance": 0.0,
+              "max_distance_fade_range": 0.0
+            },
+            "color": {
+              "color": [
+                1.0,
+                1.0,
+                1.0,
+                1.0
+              ],
+              "use_temperature": false,
+              "temperature_kelvin": 6500.0,
+              "temperature_tint": 0.0,
+              "color_saturation": 1.0,
+              "color_contrast": 1.0,
+              "use_physical_light_color": true
+            },
+            "attenuation": {
+              "range": 1000.0,
+              "falloff_start": 0.0,
+              "attenuation_exponent": 2.0,
+              "source_radius": 0.0,
+              "source_length": 0.0,
+              "inner_cone_angle": 30.0,
+              "outer_cone_angle": 45.0
+            },
+            "shadows": {
+              "cast_shadows": true,
+              "cast_static_shadows": true,
+              "cast_dynamic_shadows": true,
+              "cast_volumetric_shadow": true,
+              "cast_contact_shadows": false,
+              "shadow_bias": 0.5,
+              "shadow_priority": 1.0,
+              "shadow_max_resolution": 2048,
+              "shadow_normal_bias": 0.5,
+              "shadow_slope_bias": 0.5,
+              "shadow_filter_sharpen": 0.0,
+              "shadow_softness": 1.0,
+              "shadow_resolution_scale": 1.0,
+              "contact_shadow_non_shadow_casting_intensity": 0.0
+            },
+            "volumetrics": {
+              "affects_volumetric_fog": true,
+              "volumetric_scattering_intensity": 1.0,
+              "volumetric_shadow_intensity": 1.0,
+              "fog_inscattering_intensity": 1.0,
+              "contact_shadow_length": 0.0
+            },
+            "light_function": {
+              "light_function_material": "",
+              "light_function_scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "light_function_fade_distance": 0.0,
+              "light_function_disabled_brightness": 0.0
+            },
+            "emitter_disk": {
+              "disk_enabled": false,
+              "texture": "None",
+              "angular_radius_degrees": 2.5
+            },
+            "performance": {
+              "mobile_quality_level": "High",
+              "ray_tracing_inclusion": true,
+              "virtual_shadow_map_enabled": true,
+              "shadow_cache_mode": "Auto",
+              "per_view_visibility_mask": 65535
+            },
+            "advanced": {
+              "rotation_offset": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "affects_translucency": true,
+              "affects_reflections": true,
+              "affects_global_illumination": true,
+              "specular_scale": 1.0,
+              "diffuse_scale": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Sky",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "AtmosphereComponent",
+          "enabled": true,
+          "data": {
+            "enabled": true,
+            "placement": "GroundAtOrigin",
+            "planet_radius_km": 6360.0,
+            "thickness_km": 100.0,
+            "ground_albedo": [
+              0.30000001192092896,
+              0.30000001192092896,
+              0.30000001192092896
+            ],
+            "sun_angular_radius_deg": 0.26785776019096375,
+            "rayleigh_scattering": [
+              0.005801999941468239,
+              0.013558000326156616,
+              0.03310000151395798
+            ],
+            "rayleigh_scale_height_km": 8.0,
+            "mie_scattering": [
+              0.003996000159531832,
+              0.003996000159531832,
+              0.003996000159531832
+            ],
+            "mie_absorption": [
+              0.004399999976158142,
+              0.004399999976158142,
+              0.004399999976158142
+            ],
+            "mie_scale_height_km": 1.2000000476837158,
+            "mie_anisotropy": 0.800000011920929,
+            "ozone_absorption": [
+              0.0006500000017695129,
+              0.0018810000037774444,
+              8.499999967170879e-05
+            ],
+            "ozone_center_km": 25.0,
+            "ozone_width_km": 30.0,
+            "clouds_enabled": false,
+            "cloud_bottom_km": 1.5,
+            "cloud_top_km": 4.0,
+            "cloud_coverage": 0.44999998807907104,
+            "cloud_type": 0.8500000238418579,
+            "cloud_extinction_per_km": 40.0,
+            "cloud_weather_km": 24.0,
+            "cloud_shape_km": 6.0,
+            "cloud_detail_km": 0.800000011920929,
+            "cloud_erosion": 0.44999998807907104,
+            "cloud_wind": [
+              8.0,
+              0.0,
+              3.0
+            ],
+            "cloud_albedo": [
+              0.9900000095367432,
+              0.9900000095367432,
+              0.9900000095367432
+            ],
+            "cloud_voxels": false,
+            "cloud_voxel_m": 32.0,
+            "cloud_voxel_fill": 0.5,
+            "cloud_pole": [
+              0.0,
+              0.7071067690849304,
+              0.7071067690849304
+            ],
+            "cloud_circulation": 1.0,
+            "cloud_circulation_cells": 3.0,
+            "cloud_synoptic_km": 1500.0,
+            "cloud_storminess": 0.6000000238418579,
+            "cloud_mesoscale_km": 80.0,
+            "cloud_cirrus": 0.5,
+            "cloud_cirrus_km": 9.0,
+            "cloud_evolution": 0.0,
+            "cloud_seed": 0,
+            "night_sky_enabled": true,
+            "star_count": 1800.0,
+            "star_brightness": 2.0,
+            "star_twinkle_fraction": 0.1599999964237213,
+            "star_twinkle_speed": 1.2999999523162842,
+            "star_seed": 47,
+            "shooting_stars_enabled": true,
+            "shooting_star_rate": 0.11999999731779099,
+            "shooting_star_speed": 1.0,
+            "shooting_star_length": 0.05999999865889549,
+            "sky_texture_enabled": false,
+            "sky_texture_file": "",
+            "sky_texture_intensity": 10.0,
+            "sky_texture_opacity": 1.0,
+            "sky_texture_yaw_deg": 0.0,
+            "sky_texture_pitch_deg": 0.0,
+            "sky_texture_roll_deg": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "ground",
+      "name": "Asphalt",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          -0.5,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          2.0,
+          0.005,
+          2.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Asphalt",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.2,
+                0.21,
+                0.23,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.2,
+                0.21,
+                0.23
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              200.0,
+              0.5,
+              200.0
+            ],
+            "physics_material": "assets/physics/asphalt.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.5064174245620114,
+          -54.47588442568617
+        ],
+        "rotation": [
+          9.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.03,
+          0.002,
+          0.045
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Ramp",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.8,
+                0.42,
+                0.12,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.8,
+                0.42,
+                0.12
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              3.0,
+              0.2,
+              4.5
+            ],
+            "physics_material": "assets/physics/asphalt.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l0",
+      "name": "Bump L1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -20.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L1",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r0",
+      "name": "Bump R1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -20.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R1",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l1",
+      "name": "Bump L2",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -21.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L2",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l2",
+      "name": "Bump L3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -23.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L3",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r2",
+      "name": "Bump R3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -23.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R3",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l3",
+      "name": "Bump L4",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -24.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L4",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l4",
+      "name": "Bump L5",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -26.4
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L5",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r4",
+      "name": "Bump R5",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -26.4
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R5",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l5",
+      "name": "Bump L6",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -28.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L6",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l6",
+      "name": "Bump L7",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -29.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L7",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r6",
+      "name": "Bump R7",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -29.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R7",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l7",
+      "name": "Bump L8",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -31.200000000000003
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L8",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l8",
+      "name": "Bump L9",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -32.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L9",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r8",
+      "name": "Bump R9",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -32.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R9",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l9",
+      "name": "Bump L10",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -34.4
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L10",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l10",
+      "name": "Bump L11",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -36.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L11",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r10",
+      "name": "Bump R11",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -36.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R11",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l11",
+      "name": "Bump L12",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -37.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L12",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l12",
+      "name": "Bump L13",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -39.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L13",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r12",
+      "name": "Bump R13",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -39.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R13",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l13",
+      "name": "Bump L14",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -40.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L14",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l14",
+      "name": "Bump L15",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -42.400000000000006
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L15",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r14",
+      "name": "Bump R15",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -42.400000000000006
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R15",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l15",
+      "name": "Bump L16",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -44.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L16",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l16",
+      "name": "Bump L17",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -45.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L17",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r16",
+      "name": "Bump R17",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -45.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R17",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l17",
+      "name": "Bump L18",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -47.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L18",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l18",
+      "name": "Bump L19",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -48.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L19",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r18",
+      "name": "Bump R19",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -48.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R19",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l19",
+      "name": "Bump L20",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -50.400000000000006
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L20",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l20",
+      "name": "Bump L21",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -52.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L21",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r20",
+      "name": "Bump R21",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -52.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R21",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l21",
+      "name": "Bump L22",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -53.6
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L22",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l22",
+      "name": "Bump L23",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -55.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L23",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_r22",
+      "name": "Bump R23",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.1,
+          0.0,
+          -55.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump R23",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bump_l23",
+      "name": "Bump L24",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.9,
+          0.0,
+          -56.800000000000004
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.01,
+          0.0005,
+          0.0017499999999999998
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Bump L24",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.45,
+                0.3,
+                0.17,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.45,
+                0.3,
+                0.17
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              1.0,
+              0.05,
+              0.175
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "grass",
+      "name": "Grass",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -15.0,
+          -0.24,
+          -45.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.05,
+          0.0025,
+          0.4
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Grass",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.18,
+                0.36,
+                0.12,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.95,
+              "emissive_color": [
+                0.18,
+                0.36,
+                0.12
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              5.0,
+              0.25,
+              40.0
+            ],
+            "physics_material": "assets/physics/grass.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sand",
+      "name": "Sand",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -27.0,
+          -0.24,
+          -45.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.05,
+          0.0025,
+          0.4
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Sand",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.72,
+                0.6,
+                0.38,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.95,
+              "emissive_color": [
+                0.72,
+                0.6,
+                0.38
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              5.0,
+              0.25,
+              40.0
+            ],
+            "physics_material": "assets/physics/sand.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ice",
+      "name": "Ice",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -39.0,
+          -0.24,
+          -45.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.05,
+          0.0025,
+          0.4
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Ice",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.7,
+                0.86,
+                0.95,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.1,
+              "emissive_color": [
+                0.7,
+                0.86,
+                0.95
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              5.0,
+              0.25,
+              40.0
+            ],
+            "physics_material": "assets/physics/ice.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kerb",
+      "name": "Kerb",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          32.0,
+          0.06,
+          -40.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.06,
+          0.0006,
+          0.2
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Kerb",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.55,
+                0.55,
+                0.52,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.55,
+                0.55,
+                0.52
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              6.0,
+              0.06,
+              20.0
+            ],
+            "physics_material": "assets/physics/asphalt.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hill",
+      "name": "Hill",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          4.644378766738155,
+          59.45429890463986
+        ],
+        "rotation": [
+          -14.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.06,
+          0.002,
+          0.2
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Hill",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.33,
+                0.35,
+                0.3,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.33,
+                0.35,
+                0.3
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              6.0,
+              0.2,
+              20.0
+            ],
+            "physics_material": "assets/physics/asphalt.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hilltop",
+      "name": "Hill Top",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          4.818437911993355,
+          88.81182905103987
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.06,
+          0.04838437911993355,
+          0.1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Hill Top",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.33,
+                0.35,
+                0.3,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.33,
+                0.35,
+                0.3
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              6.0,
+              4.8384379119933545,
+              10.0
+            ],
+            "physics_material": "assets/physics/asphalt.physmat",
+            "layer": "Road"
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_0",
+      "name": "Crate 1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -3.0,
+          0.4,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 1",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_1",
+      "name": "Crate 2",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -1.7,
+          0.4,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 2",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_2",
+      "name": "Crate 3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -0.3999999999999999,
+          0.4,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 3",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_3",
+      "name": "Crate 4",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -2.35,
+          1.22,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 4",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_4",
+      "name": "Crate 5",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -1.0499999999999998,
+          1.22,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 5",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "crate_5",
+      "name": "Crate 6",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.2500000000000001,
+          1.22,
+          -95.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.004,
+          0.004,
+          0.004
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Crate 6",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.43,
+                0.22,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.62,
+                0.43,
+                0.22
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "ColliderComponent",
+          "enabled": true,
+          "data": {
+            "shape": "Box",
+            "half_extents": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "physics_material": "assets/physics/wood.physmat",
+            "layer": "Default"
+          }
+        },
+        {
+          "index": 2,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {
+            "mass": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "line_0",
+      "name": "Line 1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.003,
+          -10.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.00075,
+          5e-05,
+          0.02
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Line 1",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.75,
+                0.75,
+                0.7,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.75,
+                0.75,
+                0.7
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "line_1",
+      "name": "Line 2",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.003,
+          -20.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.00075,
+          5e-05,
+          0.02
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Line 2",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.75,
+                0.75,
+                0.7,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.75,
+                0.75,
+                0.7
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "line_2",
+      "name": "Line 3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.003,
+          -30.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.00075,
+          5e-05,
+          0.02
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Line 3",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.75,
+                0.75,
+                0.7,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.75,
+                0.75,
+                0.7
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "line_3",
+      "name": "Line 4",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.003,
+          -40.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.00075,
+          5e-05,
+          0.02
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Line 4",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Static",
+            "legacy_material_override": {
+              "base_color": [
+                0.75,
+                0.75,
+                0.7,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.85,
+              "emissive_color": [
+                0.75,
+                0.75,
+                0.7
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car",
+      "name": "Car",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.05,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [
+        "car_hull",
+        "car_cabin",
+        "car_roof",
+        "car_lamp_l",
+        "car_lamp_r",
+        "car_wheel_fl",
+        "car_wheel_fr",
+        "car_wheel_rl",
+        "car_wheel_rr"
+      ],
+      "scene_path": "Car",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "VehicleComponent",
+          "enabled": true,
+          "data": {
+            "vehicle_asset": "assets/vehicles/hatchback.vehicle"
+          }
+        },
+        {
+          "index": 1,
+          "class_name": "RigidBodyComponent",
+          "enabled": true,
+          "data": {}
+        },
+        {
+          "index": 2,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {}
+        },
+        {
+          "index": 3,
+          "class_name": "AudioSourceComponent",
+          "enabled": true,
+          "data": {}
+        },
+        {
+          "index": 4,
+          "class_name": "PlayerInputComponent",
+          "enabled": true,
+          "data": {
+            "mapping": "plugins/Vehicles/input/mappings/IMC_Vehicle.inputmap"
+          }
+        },
+        {
+          "index": 5,
+          "class_name": "CameraComponent",
+          "enabled": true,
+          "data": {
+            "eye_offset": [
+              0,
+              1.5,
+              0
+            ],
+            "arm_length": 7.0,
+            "pitch_deg": -12.0,
+            "fov_y_deg": 55.0,
+            "near": 0.05,
+            "far": 2000.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_hull",
+      "name": "Hull",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.62,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.0078000000000000005,
+          0.0025,
+          0.019
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [],
+      "scene_path": "Car/Hull",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.05,
+                0.05,
+                1.0
+              ],
+              "metallic": 0.1,
+              "roughness": 0.35,
+              "emissive_color": [
+                0.62,
+                0.05,
+                0.05
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_cabin",
+      "name": "Cabin",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          1.08,
+          0.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.006999999999999999,
+          0.0022500000000000003,
+          0.0095
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [],
+      "scene_path": "Car/Cabin",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.05,
+                0.07,
+                0.09,
+                1.0
+              ],
+              "metallic": 0.3,
+              "roughness": 0.1,
+              "emissive_color": [
+                0.05,
+                0.07,
+                0.09
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_roof",
+      "name": "Roof",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          1.32,
+          0.25
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.0068000000000000005,
+          0.00025,
+          0.008
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [],
+      "scene_path": "Car/Roof",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.62,
+                0.05,
+                0.05,
+                1.0
+              ],
+              "metallic": 0.1,
+              "roughness": 0.35,
+              "emissive_color": [
+                0.62,
+                0.05,
+                0.05
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_lamp_l",
+      "name": "Headlamp Left",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -0.55,
+          0.7,
+          -1.91
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.0015,
+          0.0007000000000000001,
+          0.0002
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [],
+      "scene_path": "Car/Headlamp Left",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.95,
+                0.95,
+                0.85,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.2,
+              "emissive_color": [
+                0.95,
+                0.95,
+                0.85
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_lamp_r",
+      "name": "Headlamp Right",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.55,
+          0.7,
+          -1.91
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.0015,
+          0.0007000000000000001,
+          0.0002
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [],
+      "scene_path": "Car/Headlamp Right",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.95,
+                0.95,
+                0.85,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.2,
+              "emissive_color": [
+                0.95,
+                0.95,
+                0.85
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_fl",
+      "name": "Wheel_FL",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -0.74,
+          0.31,
+          -1.25
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          90.0
+        ],
+        "scale": [
+          0.0031,
+          0.0010249999999999999,
+          0.0031
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [
+        "car_wheel_fl_rim"
+      ],
+      "scene_path": "Car/Wheel_FL",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.04,
+                0.04,
+                0.045,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.9,
+              "emissive_color": [
+                0.04,
+                0.04,
+                0.045
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_fl_rim",
+      "name": "Wheel_FL Rim",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.8,
+          1.06,
+          0.18
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car_wheel_fl",
+      "children": [],
+      "scene_path": "Car/Wheel_FL/Wheel_FL Rim",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.7,
+                0.7,
+                0.72,
+                1.0
+              ],
+              "metallic": 0.8,
+              "roughness": 0.3,
+              "emissive_color": [
+                0.7,
+                0.7,
+                0.72
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_fr",
+      "name": "Wheel_FR",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.74,
+          0.31,
+          -1.25
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          90.0
+        ],
+        "scale": [
+          0.0031,
+          0.0010249999999999999,
+          0.0031
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [
+        "car_wheel_fr_rim"
+      ],
+      "scene_path": "Car/Wheel_FR",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.04,
+                0.04,
+                0.045,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.9,
+              "emissive_color": [
+                0.04,
+                0.04,
+                0.045
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_fr_rim",
+      "name": "Wheel_FR Rim",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.8,
+          1.06,
+          0.18
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car_wheel_fr",
+      "children": [],
+      "scene_path": "Car/Wheel_FR/Wheel_FR Rim",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.7,
+                0.7,
+                0.72,
+                1.0
+              ],
+              "metallic": 0.8,
+              "roughness": 0.3,
+              "emissive_color": [
+                0.7,
+                0.7,
+                0.72
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_rl",
+      "name": "Wheel_RL",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -0.74,
+          0.31,
+          1.25
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          90.0
+        ],
+        "scale": [
+          0.0031,
+          0.0010249999999999999,
+          0.0031
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [
+        "car_wheel_rl_rim"
+      ],
+      "scene_path": "Car/Wheel_RL",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.04,
+                0.04,
+                0.045,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.9,
+              "emissive_color": [
+                0.04,
+                0.04,
+                0.045
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_rl_rim",
+      "name": "Wheel_RL Rim",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.8,
+          1.06,
+          0.18
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car_wheel_rl",
+      "children": [],
+      "scene_path": "Car/Wheel_RL/Wheel_RL Rim",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.7,
+                0.7,
+                0.72,
+                1.0
+              ],
+              "metallic": 0.8,
+              "roughness": 0.3,
+              "emissive_color": [
+                0.7,
+                0.7,
+                0.72
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_rr",
+      "name": "Wheel_RR",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.74,
+          0.31,
+          1.25
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          90.0
+        ],
+        "scale": [
+          0.0031,
+          0.0010249999999999999,
+          0.0031
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car",
+      "children": [
+        "car_wheel_rr_rim"
+      ],
+      "scene_path": "Car/Wheel_RR",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.04,
+                0.04,
+                0.045,
+                1.0
+              ],
+              "metallic": 0.0,
+              "roughness": 0.9,
+              "emissive_color": [
+                0.04,
+                0.04,
+                0.045
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "car_wheel_rr_rim",
+      "name": "Wheel_RR Rim",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.8,
+          1.06,
+          0.18
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": "car_wheel_rr",
+      "children": [],
+      "scene_path": "Car/Wheel_RR/Wheel_RR Rim",
+      "props": {},
+      "component_instances": [
+        {
+          "index": 0,
+          "class_name": "StaticMeshComponent",
+          "enabled": true,
+          "data": {
+            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+            "movability": "Movable",
+            "legacy_material_override": {
+              "base_color": [
+                0.7,
+                0.7,
+                0.72,
+                1.0
+              ],
+              "metallic": 0.8,
+              "roughness": 0.3,
+              "emissive_color": [
+                0.7,
+                0.7,
+                0.72
+              ],
+              "emissive_intensity": 0.0,
+              "alpha": 1.0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "world_settings": {
+    "gravity": [
+      0.0,
+      -9.81,
+      0.0
+    ],
+    "physics_enabled": true
+  },
+  "metadata": {},
+  "editor": {
+    "camera": {
+      "position": [
+        9.0,
+        5.0,
+        12.0
+      ],
+      "yaw": 0.0,
+      "pitch": -0.31
+    }
+  }
+}

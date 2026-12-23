@@ -133,6 +133,10 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
+# Cars in a level against the bench they are tuned on (tests/vehicles.rs).
+pulsar_findings = { workspace = true }
+vehicles_sim = { workspace = true }
+vehicles_assets = { workspace = true }
 toml = { workspace = true }
 # A project's dedicated server, generated and built (tests/server_build.rs).
 pulsar_project = { workspace = true }

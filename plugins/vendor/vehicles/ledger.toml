@@ -12,7 +12,18 @@ category = "Gameplay"
 world_registered = true
 own_gpu_columns = false
 owner = "vehicles_component::component"
-disposition = "non-render: which vehicle file its object is; the body, the mesh, the engine's sound and the player's input are the components it places with itself, each its own plugin's"
+disposition = "non-render: which vehicle file its object is, what is asked of it and how it does; followed by the pulsar.vehicles.drive system. The body, the mesh, the engine's sound and the player's input are the components it places with itself, each its own plugin's"
 target_contract = "10-actor-plugin-and-schedule-boundaries.md"
-test = "plugins/installed/tests/plugin_contracts/vehicles.rs"
+test = "Pulsar-Native plugins/installed/tests/vehicles.rs a_car_drives_and_stops"
+status = "unverified"
+
+[[class]]
+name = "VehicleWheelComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "vehicles_component::component"
+disposition = "non-render: which wheel of the vehicle above it its object shows; read once when the vehicle's files are ready"
+target_contract = "10-actor-plugin-and-schedule-boundaries.md"
+test = "Pulsar-Native plugins/installed/tests/vehicles.rs wheels_are_shown_where_they_are"
 status = "unverified"

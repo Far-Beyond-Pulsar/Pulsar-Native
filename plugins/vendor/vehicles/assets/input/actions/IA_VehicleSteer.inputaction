@@ -1,0 +1,25 @@
+{
+  "id": "7e1c0000-0010-4a00-9000-000000000003",
+  "identifier": "IA_VehicleSteer",
+  "description": "Steer: -1 is left, 1 is right.",
+  "value_type": "axis1d",
+  "consume_input": true,
+  "trigger_when_paused": false,
+  "actuation_threshold": 0.02,
+  "triggers": [
+    {
+      "type": "down"
+    }
+  ],
+  "modifiers": [
+    {
+      "type": "smooth",
+      "speed": 6.0
+    },
+    {
+      "type": "clamp",
+      "min": -1.0,
+      "max": 1.0
+    }
+  ]
+}

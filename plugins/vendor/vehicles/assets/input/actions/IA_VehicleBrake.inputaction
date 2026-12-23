@@ -1,0 +1,25 @@
+{
+  "id": "7e1c0000-0010-4a00-9000-000000000002",
+  "identifier": "IA_VehicleBrake",
+  "description": "Brake: 0 to 1. Held while the car stands it drives backwards, unless the gears are shifted by hand.",
+  "value_type": "axis1d",
+  "consume_input": true,
+  "trigger_when_paused": false,
+  "actuation_threshold": 0.02,
+  "triggers": [
+    {
+      "type": "down"
+    }
+  ],
+  "modifiers": [
+    {
+      "type": "smooth",
+      "speed": 10.0
+    },
+    {
+      "type": "clamp",
+      "min": 0.0,
+      "max": 1.0
+    }
+  ]
+}

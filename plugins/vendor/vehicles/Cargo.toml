@@ -10,7 +10,7 @@ description = "Vehicles (`pulsar.vehicles`): the plugin's root crate, the one pl
 # cargo build -p <this package> --release --features dll
 dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
 # The editor's registrations. A game links the root without it.
-editor = ["vehicles_component/editor"]
+editor = ["vehicles_component/editor", "dep:vehicles_editor", "dep:plugin_manager"]
 
 [dependencies]
 # The plugin library's editor plugin entry point (feature `dll`).
@@ -19,8 +19,16 @@ plugin_editor_api = { workspace = true, optional = true }
 pulsar_plugins = { workspace = true }
 # The plugin's crates.
 vehicles_component = { workspace = true }
+vehicles_assets = { workspace = true }
 # The engine seams the plugin registers into.
 engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
+engine_fs = { workspace = true }
+pulsar_content = { workspace = true }
+pulsar_settings = { workspace = true }
+pulsar_world_registry = { workspace = true }
+# The editor's extension points, and the editors.
+plugin_manager = { workspace = true, optional = true }
+vehicles_editor = { workspace = true, optional = true }
 
 [lints]
 workspace = true

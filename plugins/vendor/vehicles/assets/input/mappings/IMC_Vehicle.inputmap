@@ -1,0 +1,262 @@
+{
+  "id": "7e1c0000-0010-4a00-9000-000000000100",
+  "description": "Driving. Over a character's mapping (priority 10), for the car whose Player Input component names it.",
+  "priority": 10,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Driving",
+      "entries": [
+        {
+          "id": 1,
+          "key": "Keyboard.KeyW",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000001",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleThrottle.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 2,
+          "key": "Keyboard.ArrowUp",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000001",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleThrottle.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 3,
+          "key": "Gamepad.RightTrigger",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000001",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleThrottle.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 4,
+          "key": "Keyboard.KeyS",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000002",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleBrake.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 5,
+          "key": "Keyboard.ArrowDown",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000002",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleBrake.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 6,
+          "key": "Gamepad.LeftTrigger",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000002",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleBrake.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 7,
+          "key": "Keyboard.KeyA",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000003",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleSteer.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [
+            {
+              "type": "negate",
+              "x": true,
+              "y": false,
+              "z": false
+            }
+          ],
+          "note": ""
+        },
+        {
+          "id": 8,
+          "key": "Keyboard.ArrowLeft",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000003",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleSteer.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [
+            {
+              "type": "negate",
+              "x": true,
+              "y": false,
+              "z": false
+            }
+          ],
+          "note": ""
+        },
+        {
+          "id": 9,
+          "key": "Keyboard.KeyD",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000003",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleSteer.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 10,
+          "key": "Keyboard.ArrowRight",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000003",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleSteer.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 11,
+          "key": "Gamepad.LeftStickX",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000003",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleSteer.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [
+            {
+              "type": "dead_zone",
+              "lower": 0.12,
+              "upper": 1.0,
+              "radial": false
+            }
+          ],
+          "note": ""
+        },
+        {
+          "id": 12,
+          "key": "Keyboard.Space",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000004",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleHandbrake.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 13,
+          "key": "Gamepad.FaceBottom",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000004",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleHandbrake.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 14,
+          "key": "Keyboard.KeyE",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000005",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleShiftUp.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 15,
+          "key": "Gamepad.RightShoulder",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000005",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleShiftUp.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 16,
+          "key": "Keyboard.KeyQ",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000006",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleShiftDown.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 17,
+          "key": "Gamepad.LeftShoulder",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000006",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleShiftDown.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 18,
+          "key": "Keyboard.KeyR",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000007",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleReset.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 19,
+          "key": "Gamepad.FaceTop",
+          "action": {
+            "id": "7e1c0000-0010-4a00-9000-000000000007",
+            "hint": "plugins/Vehicles/input/actions/IA_VehicleReset.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

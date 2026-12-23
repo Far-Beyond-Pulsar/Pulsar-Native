@@ -1,0 +1,15 @@
+{
+  "id": "7e1c0000-0010-4a00-9000-000000000004",
+  "identifier": "IA_VehicleHandbrake",
+  "description": "Pull the handbrake while held.",
+  "value_type": "axis1d",
+  "consume_input": true,
+  "trigger_when_paused": false,
+  "actuation_threshold": 0.5,
+  "triggers": [
+    {
+      "type": "down"
+    }
+  ],
+  "modifiers": []
+}

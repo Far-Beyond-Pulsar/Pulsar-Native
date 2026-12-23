@@ -15,6 +15,9 @@ pulsar_plugins::installed!("pulsar-plugin.toml", build);
 
 pub use vehicles_component;
 
+#[cfg(feature = "editor")]
+mod editor;
+mod files;
 mod runtime;
 
 /// Everything the plugin registers.
@@ -27,6 +30,8 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
         bytes: include_bytes!("../icon.png"),
     });
     runtime::build(p);
+    #[cfg(feature = "editor")]
+    editor::build(p);
 }
 
 // The plugin as a library of its own, loaded by the editor from `plugins/editor`

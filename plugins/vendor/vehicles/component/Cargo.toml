@@ -11,12 +11,24 @@ editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
 
 [dependencies]
 vehicles_sim = { workspace = true }
+# What the files say.
+vehicles_assets = { workspace = true }
 # Bodies, rays and pushes inside a physics step (`physics_api::drive`).
 physics_api = { workspace = true }
 engine_class_derive = { workspace = true }
 pulsar_reflection = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
+pulsar_scene_model = { workspace = true }
+pulsar_events = { workspace = true }
+pulsar_findings = { workspace = true }
+engine_fs = { workspace = true }
+# The project and its settings.
+engine_state = { workspace = true }
+# Bones that show wheels: the pose access, and the names in a skeleton file.
+helio_component = { workspace = true }
+skeletal_assets = { workspace = true }
+rayon = "1"
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 glam = { workspace = true }
@@ -25,6 +37,10 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 # The engine-class derive logs through it.
 tracing = { workspace = true }
+profiling = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true
