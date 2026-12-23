@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::sender::Select;
 use crate::wire::{DecodeError, StateKey};
 use crate::{Header, Schema, StateReceiver, StateSender};
 
@@ -45,24 +44,6 @@ impl<K: StateKey> Endpoint<K> {
         let sent = self
             .tx
             .build(ts_us, ack, self.ack_owed, max_bytes, out, allow);
-        if sent {
-            self.ack_owed = false;
-        }
-        sent
-    }
-
-    /// [`build`](Self::build) with interest and priority from a [`Select`].
-    pub fn build_with(
-        &mut self,
-        ts_us: u64,
-        max_bytes: usize,
-        out: &mut Vec<u8>,
-        sel: &mut dyn Select<K>,
-    ) -> bool {
-        let ack = self.rx.ack();
-        let sent = self
-            .tx
-            .build_with(ts_us, ack, self.ack_owed, max_bytes, out, sel);
         if sent {
             self.ack_owed = false;
         }

@@ -171,8 +171,3 @@ impl<S: Simulation> Predictor<S> {
         self.offset.iter().fold(0.0, |m, v| m.max(v.abs()))
     }
 }
-
-/// Most inputs kept for redundant sending.
-pub const MAX_INPUTS_OUT: usize = 32;
-/// Longest single input (bytes).
-pub const MAX_INPUT_BYTES: usize = 64;

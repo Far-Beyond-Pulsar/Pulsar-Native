@@ -314,8 +314,10 @@ plugin libraries; the variables Cargo and its tools read (by name prefix, plus
 every `rerun-if-env-changed` and `env!`); every `.rs` and `Cargo.toml` under
 `src/` (generated Rust beside classes excluded), `scripts/`, `platforms/`,
 `.pulsar/build/`, `.pulsar/sdk/` and each local package compiled (every file of
-a package with a build script); the dep-info of local packages; build scripts'
-`rerun-if-changed`; `.pulsar/project/`, `.pulsar/plugin/`, `Pulsar.toml`, root
+a package with a build script); the dep-info of local packages (a shared
+library's files are in that of the program that links it); build scripts'
+`rerun-if-changed`, in Cargo's older (`<out>/../output`) and newer
+(`<out>/../run/stdout`) build folder layout; `.pulsar/project/`, `.pulsar/plugin/`, `Pulsar.toml`, root
 `Cargo.toml`, both lockfiles, the content key, `rust-toolchain(.toml)` and Cargo
 config files; and the size and time of the built programs and libraries.
 
@@ -323,8 +325,10 @@ Cargo runs when anything differs or cannot be read, when a file changed while
 it ran, for other targets than this machine's, with `Update` or `Clean` steps,
 with `--config`/`-Z` arguments, on a remote project, and when a config file
 uses `include`. Registry and git dependencies are taken as the lockfiles pin
-them: an unlocked package of the entry build (`scenedb_impl`,
-`profiling_impl`) is no longer re-resolved on every build. A `Clean` step
+them. The entry package's lockfile is the project's plus the engine's entry for
+every crate the project does not lock (`scenedb_impl`, `profiling_impl` and
+what only they use), so a build that runs Cargo looks nothing up online for
+them and uses the engine's versions (`pulsar_platforms::entry`). A `Clean` step
 forces a build. Not built: the binary describing itself (section 3), the
 incremental cook, PIE states.
 

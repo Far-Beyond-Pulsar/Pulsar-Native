@@ -6,7 +6,7 @@ use super::registrations::view_icon;
 use super::volume::{SelectionVolume, VolumeHits};
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
-use crate::scene::{SceneWorldExt, StableId, TransformValue, Visibility};
+use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -30,7 +30,7 @@ impl SceneInteraction {
         let mut picked: Vec<(String, Entity)> = world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
-                if !world.get::<Visibility>(entity)?.visible {
+                if !world.is_shown(entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
@@ -127,8 +127,7 @@ impl SceneInteraction {
         world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
-                let visibility = world.get::<Visibility>(entity)?;
-                if !visibility.visible {
+                if !world.is_shown(entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
@@ -213,8 +212,7 @@ impl SceneInteraction {
                 }) {
                     return None;
                 }
-                let visibility = world.get::<Visibility>(entity)?;
-                if !visibility.visible {
+                if !world.is_shown(entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;

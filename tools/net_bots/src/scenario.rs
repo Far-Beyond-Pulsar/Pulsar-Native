@@ -9,6 +9,8 @@ use std::time::Duration;
 /// The relevance radius and the exit margin of the project settings.
 pub const RADIUS: f64 = 150.0;
 pub const MARGIN: f64 = 20.0;
+/// The cell size of the project settings.
+pub const CELL: f64 = 50.0;
 /// Fastest walk of a player or an object, in metres a second and axis.
 const SPEED: f64 = 5.0;
 

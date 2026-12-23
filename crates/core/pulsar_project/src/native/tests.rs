@@ -222,6 +222,15 @@ fn a_file_changed_while_cargo_ran_leaves_no_stamp() {
     }
 }
 
+/// A platform writes the manifest it builds right before every build.
+#[test]
+fn a_manifest_written_just_before_the_build_did_not_change_during_it() {
+    let project = Project::new();
+    let manifest = project.root().join(".pulsar/build/game/Cargo.toml");
+    put(&manifest, "[package] # made anew\n");
+    project.stamp();
+}
+
 #[test]
 fn what_cannot_be_told_leaves_no_stamp() {
     // Dep-info naming a file that is not there.
@@ -240,6 +249,81 @@ fn what_cannot_be_told_leaves_no_stamp() {
         "include = 'other.toml'\n",
     );
     assert!(project.record().is_err());
+}
+
+/// Where Cargo keeps what a build script printed moved with its newer build
+/// folder layout, `build/<package>/<hash>/`.
+#[test]
+fn what_a_build_script_printed_is_found_in_both_layouts() {
+    for kept in ["build/game-1/output", "build/game-1/run/stdout"] {
+        let project = Project::new();
+        let target = project.root().join("target/debug");
+        let old = target.join("build/game-1/output");
+        let said = read_text(&old).unwrap();
+        virtual_fs::delete_path(&old).unwrap();
+        put(&target.join(kept), &said);
+        std::thread::sleep(Duration::from_millis(150));
+        let stamp = project.stamp();
+        assert!(stamp.env.contains_key("GAME_FLAVOUR"), "{kept}");
+        put(&project.root().join("assets/optional-input"), "two");
+        let found = check(&project.build, project.root(), &stamp);
+        assert!(found.unwrap_err().contains("optional-input"), "{kept}");
+    }
+    let project = Project::new();
+    let output = project.root().join("target/debug/build/game-1/output");
+    virtual_fs::delete_path(&output).unwrap();
+    assert!(project.record().is_err());
+}
+
+/// Cargo puts a shared library a program links beside the program, and leaves
+/// its dep-info where it was compiled.
+#[test]
+fn a_shared_library_is_known_by_the_program_that_links_it() {
+    for compiled in ["deps", "build/api/2/out"] {
+        let mut project = Project::new();
+        let target = project.root().join("target/debug");
+        let source = project.root().join(".pulsar/sdk/api/src/lib.rs");
+        put(&source, "pub fn api() {}\n");
+        put(&source.with_file_name("table.txt"), "one");
+        put(&target.join("api.dll"), "library");
+        put(&target.join(compiled).join("libcore.rmeta"), "");
+        put(
+            &target.join(compiled).join("api.d"),
+            "api.dll: lib.rs\n# env-dep:API_FLAVOUR\n",
+        );
+        project.messages.extend([
+            json!({"reason": "compiler-artifact", "package_id": "registry+core",
+                   "manifest_path": target.join("core/Cargo.toml"),
+                   "target": {"kind": ["lib"], "src_path": "core.rs"},
+                   "filenames": [target.join(compiled).join("libcore.rmeta")]}),
+            json!({"reason": "compiler-artifact", "package_id": "path+file:///api#0.1.0",
+                   "manifest_path": project.root().join(".pulsar/sdk/api/Cargo.toml"),
+                   "target": {"kind": ["dylib"], "src_path": source},
+                   "filenames": [target.join("api.dll")]}),
+        ]);
+        // The program does not say it was made from the library.
+        assert!(project.record().is_err(), "{compiled}");
+
+        let slashes = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let linked = format!(
+            "{} {}",
+            slashes(&source),
+            slashes(&source.with_file_name("table.txt"))
+        );
+        put(
+            &target.join("game.d"),
+            &project.dep_info.replacen('\n', &format!(" {linked}\n"), 1),
+        );
+        std::thread::sleep(Duration::from_millis(150));
+        let stamp = project.stamp();
+        assert!(stamp.env.contains_key("API_FLAVOUR"), "{compiled}");
+        put(&source.with_file_name("table.txt"), "two");
+        let found = check(&project.build, project.root(), &stamp);
+        assert!(found.unwrap_err().contains("table.txt"), "{compiled}");
+
+        virtual_fs::delete_path(&target.join(compiled).join("api.d")).unwrap();
+        assert!(project.record().is_err(), "{compiled}");
+    }
 }
 
 #[test]

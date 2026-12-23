@@ -133,7 +133,12 @@ impl HelioRenderer {
         ortho_half_height: f32,
     ) -> PreparedFrame {
         let SurfaceSpec { width, height, .. } = req.surface;
-        let crop = req.crop;
+        inner
+            .scene
+            .set_live_window(req.crop.is_none() && self.view_window.is_some());
+        let crop = req
+            .crop
+            .or_else(|| self.view_window.map(|window| window.crop(width, height)));
         if let Some(view) = self.eye_view {
             return inner.scene.prepare_frame(
                 &FrameView {

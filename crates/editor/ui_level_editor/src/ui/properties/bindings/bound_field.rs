@@ -8,8 +8,9 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use std::sync::Arc;
 use ui::{
-    ActiveTheme, Sizable, h_flex,
+    h_flex,
     input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, TextInput},
+    ActiveTheme, Sizable,
 };
 
 use super::field_bindings::snap_to_step;

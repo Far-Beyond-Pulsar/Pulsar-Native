@@ -12,11 +12,13 @@ use crate::{
 };
 use engine_fs::{FsProvider as _, LocalFsProvider};
 use gpui::*;
+use rust_i18n::t;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use ui::confirm::Confirmation;
 
 /// Height of a commit row in the graph layout / the compact layout.
 pub(crate) const GRAPH_ROW_HEIGHT: f32 = 28.0;
@@ -926,6 +928,40 @@ impl GitManager {
 
     pub(crate) fn unstage_all(&mut self, cx: &mut Context<Self>) {
         self.run_blocking("Unstage all", unstage_all_files, cx);
+    }
+
+    /// [`Self::discard_file_changes`], asking first when work would be lost.
+    pub(crate) fn request_discard(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(loss) = discard_loss(&self.repo_state, path) else {
+            self.discard_file_changes(path, cx);
+            return;
+        };
+        let (title, message, ok) = match loss {
+            DiscardLoss::File => (
+                t!("Discard.File.Title"),
+                t!("Discard.File.Message", path = path),
+                t!("Discard.File.Ok"),
+            ),
+            DiscardLoss::Edits => (
+                t!("Discard.Edits.Title"),
+                t!("Discard.Edits.Message", path = path),
+                t!("Discard.Edits.Ok"),
+            ),
+        };
+        let what = Confirmation::new(title.to_string())
+            .message(message.to_string())
+            .ok_text(ok.to_string())
+            .danger();
+        let path = path.to_string();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.discard_file_changes(&path, cx)
+        });
+        cx.notify();
     }
 
     pub(crate) fn discard_file_changes(&mut self, path: &str, cx: &mut Context<Self>) {

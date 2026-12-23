@@ -722,6 +722,7 @@ impl LevelEditorPanel {
 
         Self {
             focus_handle: cx.focus_handle(),
+            confirm: ui::confirm::ConfirmHost::new(cx),
             toolbar,
             viewport_input_state,
             viewport,

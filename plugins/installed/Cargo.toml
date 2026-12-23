@@ -139,6 +139,8 @@ engine_state = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_settings = { workspace = true }
 pulsar_scenedb = { workspace = true }
+# What is solid, as water reads it (tests/voxel_physics.rs).
+pulsar_solids = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }

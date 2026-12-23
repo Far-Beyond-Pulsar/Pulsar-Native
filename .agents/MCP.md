@@ -34,7 +34,7 @@ the crates that own the systems they touch (`ui_build`, `ui_log_viewer`, `ui_cor
   are under version control). One file per editor process, so a second editor started with MCP on
   does not hide the first: `pulsar_mcp::list_endpoints()` reads them all and a client picks the
   project it wants. The file also holds a ready-made `.mcp.json` entry. It is deleted when its
-  server stops. If the configured port is taken the server binds a free one and the file names the
+  server stops, or, after a crash, when the next server starts. If the configured port is taken the server binds a free one and the file names the
   port it got. Compared in constant time; `401` otherwise.
 - **DNS-rebinding defence**: the `Host` header must be `127.0.0.1`, `localhost` or `[::1]` with the
   server's own port, and an `Origin`, when sent, must be a loopback origin (`403` otherwise).

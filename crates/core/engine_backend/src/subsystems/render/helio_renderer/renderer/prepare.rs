@@ -18,6 +18,7 @@ impl HelioRenderer {
         format: wgpu::TextureFormat,
     ) -> bool {
         self.adopt_pending_camera_state();
+        self.adopt_view_window();
         let graph_settings = self.graph_settings_cache.load();
         self.rebuild_on_graph_settings_change(&graph_settings);
         self.swap_pipeline_if_changed();
@@ -49,6 +50,18 @@ impl HelioRenderer {
         if let Some(camera) = pending_camera {
             self.set_editor_camera_state(camera);
             self.reset_taa_next_frame = true;
+        }
+    }
+
+    /// Take the window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]). A change wakes a
+    /// frame and leaves the temporal history: motion vectors follow the crop's move as they follow any camera change.
+    pub(super) fn adopt_view_window(&mut self) {
+        let Ok(requested) = self.requested_view_window.lock().map(|window| *window) else {
+            return;
+        };
+        if requested != self.view_window {
+            self.view_window = requested;
+            self.view_window_changed = true;
         }
     }
 

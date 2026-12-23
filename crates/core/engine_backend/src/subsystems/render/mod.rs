@@ -17,8 +17,8 @@ pub use helio_renderer::{
     PadInput, PendingPointerEvent, PipelineBuildMode, PreparedFrame, RayAction,
     RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
     SceneRendererOptions, StaticDragWarning, ToolRay, ViewFieldOfViewRegistration, ViewKind,
-    ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
-    CAMERA_PIVOT_DISTANCE,
+    ViewOverscanRegistration, ViewPayload, ViewWindow, ViewportDebugLegend, ViewportDebugView,
+    ViewportEdit, CAMERA_PIVOT_DISTANCE,
 };
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};
 
