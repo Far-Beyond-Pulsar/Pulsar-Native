@@ -20,10 +20,10 @@
 //! comes and goes between two ticks, never while a level is still loading, and
 //! a saved game knows it from what play did.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use helio_component::components::SubLevelDisplayComponent;
 use pulsar_scene_model::attachments::enabled_components;
@@ -111,23 +111,62 @@ enum Slot {
 
 type Fetched = Result<Arc<PreparedLevelFile>, String>;
 
-fn cache() -> MutexGuard<'static, HashMap<PathBuf, Slot>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Slot>>> = OnceLock::new();
-    CACHE
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The files on their way for one world's displays (its extension, so they go
+/// with it). A file no display wants any more is dropped by the next sync
+/// ([`unwanted`]): kept, it would hold a whole level and show an old
+/// version of the file to whoever asked for it next.
+#[derive(Default)]
+struct OnTheWay(Mutex<HashMap<PathBuf, Slot>>);
+
+impl OnTheWay {
+    fn slots(&self) -> MutexGuard<'_, HashMap<PathBuf, Slot>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A worker's result, unless nobody waits for it any more.
+    fn arrived(&self, path: &Path, slot: Slot) {
+        if let Some(waiting) = self.slots().get_mut(path) {
+            *waiting = slot;
+        }
+    }
 }
 
 /// Whether the display of `level` has nothing to do yet because its file is
 /// still being prepared.
-fn is_waiting(level: &str) -> bool {
-    resolve(level).is_some_and(|path| matches!(cache().get(&path), Some(Slot::Pending)))
+fn is_waiting(world: &World, level: &str) -> bool {
+    resolve(level).is_some_and(|path| {
+        matches!(
+            world.extension::<OnTheWay>().slots().get(&path),
+            Some(Slot::Pending)
+        )
+    })
+}
+
+/// The files on their way that none of the `stale` displays waits for: the
+/// display went, or names another level now.
+fn unwanted(world: &World, want: &HashMap<Entity, String>, stale: &[Entity]) -> Vec<PathBuf> {
+    let on_the_way = world.extension::<OnTheWay>();
+    let slots = on_the_way.slots();
+    if slots.is_empty() {
+        return Vec::new();
+    }
+    let wanted: HashSet<PathBuf> = stale
+        .iter()
+        .filter_map(|owner| resolve(want.get(owner)?))
+        .collect();
+    slots
+        .keys()
+        .filter(|path| !wanted.contains(*path))
+        .cloned()
+        .collect()
 }
 
 /// Start preparing `path` on a worker (once: the slot is already `Pending`).
-fn start_prepare(path: PathBuf) {
+fn start_prepare(on_the_way: &Arc<OnTheWay>, path: PathBuf) {
     let worker_path = path.clone();
+    let asked = Arc::downgrade(on_the_way);
     let spawned = editor_task_queue::spawn_thread(
         editor_task_queue::ThreadSpec::new("sublevel-prepare", editor_task_queue::ThreadRole::Io)
             .owner("engine_backend"),
@@ -136,11 +175,16 @@ fn start_prepare(path: PathBuf) {
                 Ok(prepared) => Slot::Ready(Arc::new(prepared)),
                 Err(error) => Slot::Failed(error.to_string()),
             };
-            cache().insert(worker_path, slot);
+            if let Some(on_the_way) = asked.upgrade() {
+                on_the_way.arrived(&worker_path, slot);
+            }
         },
     );
     if let Err(error) = spawned {
-        cache().insert(path, Slot::Failed(format!("no thread to load it: {error}")));
+        on_the_way.arrived(
+            &path,
+            Slot::Failed(format!("no thread to load it: {error}")),
+        );
     }
 }
 
@@ -155,7 +199,12 @@ enum Mode {
 
 /// The prepared level at `path`, or `None` while a worker still has it (the
 /// display keeps what it shows and is looked at again next sync).
-fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Option<Fetched> {
+fn fetch(
+    world: &World,
+    path: &Path,
+    mode: Mode,
+    taken: &mut HashMap<PathBuf, Fetched>,
+) -> Option<Fetched> {
     if let Some(done) = taken.get(path) {
         return Some(done.clone());
     }
@@ -164,18 +213,19 @@ fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Opti
             .map(Arc::new)
             .map_err(|error| error.to_string()),
         Mode::Deferred => {
-            let mut cache = cache();
-            match cache.remove(path) {
+            let on_the_way = world.extension::<OnTheWay>();
+            let mut slots = on_the_way.slots();
+            match slots.remove(path) {
                 Some(Slot::Ready(prepared)) => Ok(prepared),
                 Some(Slot::Failed(error)) => Err(error),
                 Some(Slot::Pending) => {
-                    cache.insert(path.to_path_buf(), Slot::Pending);
+                    slots.insert(path.to_path_buf(), Slot::Pending);
                     return None;
                 }
                 None => {
-                    cache.insert(path.to_path_buf(), Slot::Pending);
-                    drop(cache);
-                    start_prepare(path.to_path_buf());
+                    slots.insert(path.to_path_buf(), Slot::Pending);
+                    drop(slots);
+                    start_prepare(&on_the_way, path.to_path_buf());
                     return None;
                 }
             }
@@ -190,11 +240,12 @@ fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Opti
 /// until it arrives, and this is polled every frame.
 pub fn needs_level_instance_sync(world: &World) -> bool {
     let want = desired(world);
-    out_of_date(world).into_iter().any(|owner| {
-        want.get(&owner)
+    let stale = out_of_date(world);
+    stale.iter().any(|owner| {
+        want.get(owner)
             .filter(|level| !level.is_empty())
-            .is_none_or(|level| !is_waiting(level))
-    })
+            .is_none_or(|level| !is_waiting(world, level))
+    }) || !unwanted(world, &want, &stale).is_empty()
 }
 
 /// Whether a running game says when displays bring their levels in.
@@ -251,8 +302,17 @@ fn refused(world: &World, owner: Entity, level: &str) -> Option<&'static str> {
 /// anything changed.
 fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> bool {
     let want = desired(world);
+    let stale = out_of_date(world);
+    let gone = unwanted(world, &want, &stale);
+    if !gone.is_empty() {
+        let on_the_way = world.extension::<OnTheWay>();
+        let mut slots = on_the_way.slots();
+        for path in gone {
+            slots.remove(&path);
+        }
+    }
     let mut changed = false;
-    for owner in out_of_date(world) {
+    for owner in stale {
         let Some(level) = want.get(&owner).filter(|level| !level.is_empty()) else {
             // Removed, disabled or emptied: its contents go.
             clear_members(world, owner);
@@ -269,7 +329,7 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
         // The level file, from a worker in deferred mode. While it is not
         // there, the display keeps what it shows and is visited again.
         let fetched = match &path {
-            Some(path) => match fetch(path, mode, taken) {
+            Some(path) => match fetch(world, path, mode, taken) {
                 Some(fetched) => Some(fetched),
                 None => continue,
             },
