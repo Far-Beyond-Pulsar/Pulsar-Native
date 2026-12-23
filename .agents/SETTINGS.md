@@ -43,7 +43,7 @@ setting: `advanced(display_pixels(number(...)))`), all generic, none naming a ki
 | `live`, `live_then_rebuild`, `after_restart` (none: rebuild) | when a change shows (`Applies`) | a setting that rebuilds the renderer, itself or through what follows it, ends its description with "Takes some seconds to apply"; while a renderer rebuilds, a line under the title bar says so (`rendering::rebuilding`) |
 | `advanced` | few people need it | its section stands last on the page, in the tree under **Advanced**, behind a "Show Advanced Settings" button; a search shows it |
 | `display_pixels`, `metres` | the unit | "In display pixels." |
-| `only_when(key, "a|b", ..)` | does something only while a sibling has one of these values | shown as text meanwhile (`enabled_when`) |
+| `only_when(key, "a|b", ..)` | does something only while a sibling has one of these values | shown as text meanwhile (`enabled_when`), with a line naming the sibling it waits for; `level_editor_set_session_setting` answers `in_effect: false` with the same `note` (`pulsar_settings::project::no_effect_note`) |
 | `following(Follows { group, key, values }, ..)` | a choice (the driver, in any group) gives it a value per option | shows the value in effect and "Set by <choice>: <option>"; changing it turns the choice to Custom |
 | `replaces(key, unit, ..)` | an older project stores it under `key`, in `unit` | - |
 
