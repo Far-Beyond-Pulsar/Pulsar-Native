@@ -3,11 +3,65 @@
 use super::Msg;
 use engine_fs::virtual_fs as vfs;
 use engine_fs::watchers::{watch_file, FileWatch};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hasher};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-pub(super) fn watch(root: &Path, files: &[&str], tx: &flume::Sender<Msg>) -> Vec<FileWatch> {
+/// The contents of one launch's watched files as the server knows them.
+#[derive(Clone, Default)]
+pub(super) struct Baseline(Arc<State>);
+
+#[derive(Default)]
+struct State {
+    files: Mutex<HashMap<PathBuf, Watched>>,
+    preparing: AtomicUsize,
+}
+
+struct Watched {
+    fingerprint: Option<u64>,
+    tx: flume::Sender<Msg>,
+}
+
+impl Baseline {
+    fn files(&self) -> MutexGuard<'_, HashMap<PathBuf, Watched>> {
+        self.0.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Run the engine's own workspace preparation on a live server: what it
+    /// writes is not an edit that restarts the server. A change made before
+    /// it is still reported. Reads and writes the disk: call it on a worker.
+    pub(super) fn absorb(&self, prepare: impl FnOnce()) {
+        self.0.preparing.fetch_add(1, Ordering::SeqCst);
+        let unchanged: Vec<PathBuf> = self
+            .files()
+            .iter()
+            .filter(|(path, seen)| fingerprint(path).is_ok_and(|now| now == seen.fingerprint))
+            .map(|(path, _)| path.clone())
+            .collect();
+        prepare();
+        for (path, seen) in self.files().iter_mut() {
+            let Ok(now) = fingerprint(path) else {
+                continue;
+            };
+            if unchanged.contains(path) {
+                seen.fingerprint = now;
+            } else if now != seen.fingerprint {
+                let _ = seen.tx.send(Msg::ConfigChanged);
+            }
+        }
+        self.0.preparing.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub(super) fn watch(
+    root: &Path,
+    files: &[&str],
+    tx: &flume::Sender<Msg>,
+    baseline: &Baseline,
+) -> Vec<FileWatch> {
     if files.is_empty() || vfs::is_remote() {
         return Vec::new();
     }
@@ -16,22 +70,40 @@ pub(super) fn watch(root: &Path, files: &[&str], tx: &flume::Sender<Msg>) -> Vec
         .iter()
         .map(|file| {
             let path = root.join(file);
-            let changed = observe(&path, tx.clone());
+            let changed = observe(&path, tx.clone(), baseline.clone());
             watch_file(path, changed)
         })
         .collect()
 }
 
-fn observe(path: &Path, tx: flume::Sender<Msg>) -> impl Fn() + Send + Sync + 'static {
+fn observe(
+    path: &Path,
+    tx: flume::Sender<Msg>,
+    baseline: Baseline,
+) -> impl Fn() + Send + Sync + 'static {
     let path = path.to_owned();
-    let baseline = fingerprint(&path).ok();
-    move || match fingerprint(&path) {
-        Ok(current) if baseline != Some(current) => {
-            let _ = tx.send(Msg::ConfigChanged);
+    if let Ok(fingerprint) = fingerprint(&path) {
+        let watched = Watched {
+            fingerprint,
+            tx: tx.clone(),
+        };
+        baseline.files().insert(path.clone(), watched);
+    }
+    move || {
+        // The preparation in flight compares the files when it is done.
+        if baseline.0.preparing.load(Ordering::SeqCst) > 0 {
+            return;
         }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(file = %path.display(), %error, "Cannot read server configuration")
+        match fingerprint(&path) {
+            Ok(current) => {
+                let seen = baseline.files().get(&path).map(|seen| seen.fingerprint);
+                if seen != Some(current) {
+                    let _ = tx.send(Msg::ConfigChanged);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(file = %path.display(), %error, "Cannot read server configuration")
+            }
         }
     }
 }
@@ -115,16 +187,38 @@ mod tests {
         let (tx, rx) = flume::unbounded();
         let disk = LocalFsProvider::new();
         disk.write_file(&path, b"old").unwrap();
-        let changed = observe(&path, tx.clone());
+        let changed = observe(&path, tx.clone(), Baseline::default());
         disk.write_file_atomically(&path, b"old").unwrap();
         changed();
         assert!(rx.is_empty());
         disk.write_file_atomically(&path, b"new").unwrap();
         changed();
         assert!(matches!(rx.try_recv(), Ok(Msg::ConfigChanged)));
-        let restarted = observe(&path, tx);
+        let restarted = observe(&path, tx, Baseline::default());
         disk.delete_path(&path).unwrap();
         restarted();
         assert!(matches!(rx.try_recv(), Ok(Msg::ConfigChanged)));
+    }
+
+    #[test]
+    fn preparation_writes_are_absorbed_but_earlier_edits_are_reported() {
+        let path = std::env::temp_dir().join(format!("server-absorb-{}.tl", std::process::id()));
+        let (tx, rx) = flume::unbounded();
+        let disk = LocalFsProvider::new();
+        disk.write_file(&path, b"old").unwrap();
+        let baseline = Baseline::default();
+        let changed = observe(&path, tx, baseline.clone());
+
+        baseline.absorb(|| {
+            disk.write_file_atomically(&path, b"generated").unwrap();
+            changed();
+        });
+        changed();
+        assert!(rx.is_empty(), "the engine's own write restarts nothing");
+
+        disk.write_file_atomically(&path, b"edited").unwrap();
+        baseline.absorb(|| changed());
+        assert!(matches!(rx.try_recv(), Ok(Msg::ConfigChanged)));
+        disk.delete_path(&path).unwrap();
     }
 }

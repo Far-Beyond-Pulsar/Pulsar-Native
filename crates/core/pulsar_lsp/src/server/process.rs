@@ -17,6 +17,7 @@ use super::*;
 pub(super) fn run_server(
     spec: &'static LanguageServerSpec,
     files: &[&str],
+    baseline: config::Baseline,
     context: Arc<ServerContext>,
     child_slot: Arc<Mutex<Option<Child>>>,
     tx: flume::Sender<Msg>,
@@ -37,7 +38,7 @@ pub(super) fn run_server(
 
     // Start observing after preparation: a generated config is the baseline,
     // even if the filesystem delivers the notification later.
-    let _watches = config::watch(&context.root, files, &tx);
+    let _watches = config::watch(&context.root, files, &tx, &baseline);
     if let Transport::Attached(reader, writer) = transport {
         // Already connected: no locating, no spawning, the same conversation.
         let connection = Connection::new(writer, label);
