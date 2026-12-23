@@ -9,7 +9,7 @@
 | `release.yml` | push to `main` with a version bump | full release gate, then `package-engine.yml`, signing, publishing (stays a draft without the Windows x64 editor) |
 | `package-engine.yml` | called by `release.yml`; `gh workflow run "Package engine"` to try it | builds and packages the editor for every platform, and the relay (see "Release packages") |
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
-| `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
+| `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
 
 Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
 65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's
@@ -120,8 +120,9 @@ release (a different `Cargo.lock` only warns). The libraries release first, then
 
 The engine release and the nightly do **not** use the SDK: a served crate is matched by its Cargo hash, which
 for a path dependency does not cover its source, so an SDK released before the current Helio pin (same version)
-hands out old code. That broke the 2026-12-02 nightly (`helio-tasks` lacking new trait methods). Plugin releases
-still carry that risk until the SDK is matched to the source commits it was built from.
+hands out old code. That broke the 2026-12-02 nightly (`helio-tasks` lacking new trait methods). macOS plugin
+builds do not use it either (a stale `ui_dylib` failed their link, Pulsar-Native#2064). Windows and Linux plugin
+releases still carry that risk until the SDK is matched to the source commits it was built from.
 
 What makes the SDK match: Cargo derives a crate's file name hash from its source, features, dependencies, profile,
 target, flags and compiler. Builds of one workspace give a crate different features depending on what else is in
