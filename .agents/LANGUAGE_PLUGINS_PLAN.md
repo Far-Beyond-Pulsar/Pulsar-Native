@@ -636,7 +636,8 @@ text below:
   `ServerCommandSpec`), `rust_analyzer` (the built-in spec: discovery, init options,
   `serverStatus` -> Ready, progress wording, quick fixes in `data.fixes`, the four extension
   requests as commands), `edit` (`WorkspaceEdit` parse and apply, planned before committed,
-  open buffers edited through `BufferEdits` as one undo group per file), `diagnostics`
+  open buffers edited through `BufferEdits` as one undo group per edit step, and told of
+  renames and deletes), `diagnostics`
   (`DiagnosticsStore`; sources `Server(ServerId)` and `Compiler(language)`; `Play` was
   dropped, see section 8), `service` (`LanguageServers`). `AnalyzerStatus` is `ServerStatus`,
   `AnalyzerEvent` is `ServerEvent`, the aggregate `Diagnostics` event is gone.
@@ -1042,8 +1043,8 @@ most severe first:
    assumption for typescript-language-server 4.4.0 was not confirmed by unpacking.
 4. **13, 23, 27** (medium). `just arch` was never run with python (the node port of the scanner is clean:
    973 files, 23 hits, all recorded); rerun the real gate.
-5. **1, 8, 20** (medium). A DLL plugin gets no plugin-settings handle; resource operations of a `WorkspaceEdit` do not
-   tell an editor that has the file open; a class of a language that is not linked or enabled drops out silently.
+5. **1, 8, 20** (medium). A DLL plugin gets no plugin-settings handle; the code editor does not follow the renames and
+   deletes a `WorkspaceEdit` tells it of; a class of a language that is not linked or enabled drops out silently.
 6. **37** (medium for a second text language). `ClassSchema` (stable field ids and the class version) is the
    TypeScript compiler's; a second text language reimplements it. Move the reconcile logic next to `ModuleBuilder`
    when the second language is written.
@@ -1083,7 +1084,7 @@ Format: `P<n>: <what>, <where>, <severity>, <resolved in cleanup pass: yes/no>`.
 | 5 | P2 | Found and fixed: the old quick-fix fetch parsed the whole JSON-RPC message instead of `result`, so no fetched quick fix was ever shown; the fetch is now routed to the server that published the diagnostic | `ui_core/src/app/event_handlers/diagnostics_feed.rs` (was `analyzer_diagnostics.rs:91-110`) | medium | yes |
 | 6 | P2 | The audit's "known before building" items are fixed by the rewrite: server request ids (any JSON id), URI decoding of `Diagnostic.file_path`, the 500 ms sleep in `restart`, discovery subprocesses on the UI thread (now on the server's thread) | `pulsar_lsp` | medium | yes |
 | 7 | P2 | (P5: fixed, see 36.) The rust-analyzer download had no checksum | `plugins/vendor/rust/src/discovery.rs` (`download_rust_analyzer_binary`; moved from `pulsar_lsp` in P4) | medium | yes (P5) |
-| 8 | P2 | The resource operations of a `WorkspaceEdit` (create, rename, delete) go to disk; an editor that has the renamed or deleted file open is not told | `pulsar_lsp/src/edit.rs`, `code_editor/.../text_editor/lsp.rs` | medium | no |
+| 8 | P2 | The resource operations of a `WorkspaceEdit` go to disk, and an editor that had the file open was not told. The applier now tells it (`BufferEdits::renamed` and `deleted`, with the folder's path for a folder), sends an edit after a rename to the buffer under its new name, and refuses a rename or create that would replace what an editor has not saved, or empty an open file. Open: the code editor does not implement the two calls yet, so its tab keeps the old name and an edit after a rename is written to the renamed file | `pulsar_lsp/src/edit.rs`, `edit/plan.rs`, `code_editor/.../text_editor/lsp.rs` | medium | applier yes, code editor no |
 | 9 | P2 | `CREATE_NO_WINDOW` is set for every server on Windows, but running a `.cmd` shim (`cmd /c`, or the Node entry point, Q10) is not done: it is P5's | `pulsar_lsp/src/server.rs` (`run_server`) | low | yes (P5: the entry point, the shim as the fallback) |
 | 10 | P2 | One `LanguageServers` per `PulsarApp` window: a second editor window starts its own servers (the old per-window analyzer did too) | `ui_core/src/app/construction.rs` | low | no |
 | 11 | P2 | The Rust spec is an engine contribution (`engine:pulsar_lsp`, page "Plugin: rust-analyzer") until P4: its saved settings live under `plugin/engine.pulsar_lsp/` and are not migrated to `pulsar.rust` | `pulsar_lsp/src/rust_analyzer/mod.rs` | low | yes (P4: `SettingsMove`, see 29) |
