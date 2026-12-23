@@ -182,6 +182,18 @@ fn everyone_who_joins_controls_a_character() {
         .collect();
     assert!(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
 
+    // What a save of the server's level leaves out.
+    let left_out = {
+        let store = games[0].scene_store.read_traced();
+        let driver = games[0].scripts.as_ref().expect("scripts").lock().expect("ok");
+        driver.remote_player_objects(&store.world)
+    };
+    let theirs = |player| {
+        [PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE]
+            .map(|id| left_out.contains(&role(&games[0], id, player).expect("spawned")))
+    };
+    assert_eq!([theirs(0), theirs(1), theirs(2)], [[false; 2], [true; 2], [true; 2]]);
+
     // A player leaves: their objects go, for everyone.
     let mut left = games.pop().expect("the last one");
     left.end_net();

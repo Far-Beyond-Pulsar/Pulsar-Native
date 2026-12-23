@@ -16,6 +16,7 @@ use pulsar_traits::builtin::{
 };
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
+use super::player::PlayerSpawn;
 use super::roles::LOCAL_PLAYER;
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::traits::TraitCheck;
@@ -157,11 +158,16 @@ impl ScriptDriver {
                 self.apply_destroy(world, entity, report);
             }
         }
-        // What else was theirs is the server's now.
+        // What else was theirs is the server's now, but for what came with
+        // their character.
         let theirs = world.query::<&replication::Owner>();
         let theirs = theirs.filter(|(_, owner)| owner.0 == player);
         for object in theirs.map(|(object, _)| object).collect::<Vec<_>>() {
-            replication::set_owner(world, object, None);
+            if world.get::<PlayerSpawn>(object).is_some() {
+                self.apply_destroy(world, object, report);
+            } else {
+                replication::set_owner(world, object, None);
+            }
         }
     }
 
