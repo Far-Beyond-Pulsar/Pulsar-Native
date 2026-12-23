@@ -7,9 +7,13 @@
 //! the human-owned columns.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 use scene_inventory::home::{self, Home, Homes};
-use scene_inventory::ledger::row_key;
+use scene_inventory::ledger::{row_key, Disposition, Ledger, SchemaRow};
+use scene_inventory::linked::{Linked, LinkedClass};
+use scene_inventory::source::BufferGraph;
 use scene_inventory::{ledger, linked, repo_root, source};
 
 fn report(section: &str, problems: Vec<String>) {
@@ -26,6 +30,11 @@ fn report(section: &str, problems: Vec<String>) {
     );
 }
 
+fn homes() -> &'static Homes {
+    static HOMES: OnceLock<Homes> = OnceLock::new();
+    HOMES.get_or_init(|| Homes::new(&repo_root()))
+}
+
 fn load() -> ledger::Ledger {
     ledger::load_all(&repo_root())
         .unwrap_or_else(|e| panic!("{e}"))
@@ -36,7 +45,7 @@ fn load() -> ledger::Ledger {
 fn every_linked_class_has_a_row() {
     report(
         "classes",
-        ledger::check_classes(&load(), &linked::collect()),
+        ledger::check_classes(&load(), &linked::collect(), homes()),
     );
 }
 
@@ -49,7 +58,7 @@ fn unfinished_rows_match_unfinished_declarations() {
     );
     report(
         "unfinished classes",
-        ledger::check_unfinished(&load(), &linked),
+        ledger::check_unfinished(&load(), &linked, homes()),
     );
 }
 
@@ -62,7 +71,7 @@ fn every_declared_world_component_is_linked() {
     );
     report(
         "declared world components",
-        ledger::check_declared_world_components(&declared, &linked::collect()),
+        ledger::check_declared_world_components(&declared, &linked::collect(), homes()),
     );
 }
 
@@ -73,7 +82,7 @@ fn every_linked_gpu_schema_has_a_row() {
     let registered = source::registered_gpu_schemas(&root, &source::editor_packages(&root));
     report(
         "schemas",
-        ledger::check_schemas(&load(), &linked::collect(), &graph, &registered),
+        ledger::check_schemas(&load(), &linked::collect(), &graph, &registered, homes()),
     );
 }
 
@@ -81,7 +90,7 @@ fn every_linked_gpu_schema_has_a_row() {
 fn every_gpu_buffer_has_a_row() {
     report(
         "buffers",
-        ledger::check_buffers(&load(), &source::buffer_graph(&repo_root())),
+        ledger::check_buffers(&load(), &source::buffer_graph(&repo_root()), homes()),
     );
 }
 
@@ -95,7 +104,7 @@ fn every_pass_crate_has_a_row() {
     );
     report(
         "passes",
-        ledger::check_passes(&load(), &passes, &source::buffer_graph(&root)),
+        ledger::check_passes(&load(), &passes, &source::buffer_graph(&root), homes()),
     );
 }
 
@@ -103,7 +112,7 @@ fn every_pass_crate_has_a_row() {
 fn every_lifecycle_call_site_has_a_row() {
     report(
         "sites",
-        ledger::check_sites(&load(), &source::sites(&repo_root())),
+        ledger::check_sites(&load(), &source::sites(&repo_root()), homes()),
     );
 }
 
@@ -121,7 +130,7 @@ fn every_row_has_a_disposition() {
 fn every_row_is_in_its_owners_ledger() {
     let root = repo_root();
     let (_, placed) = ledger::load_all(&root).unwrap_or_else(|e| panic!("{e}"));
-    let homes = Homes::new(&root);
+    let homes = homes();
     let linked = linked::collect();
     let graph = source::buffer_graph(&root);
     let mut owner: BTreeMap<String, Home> = BTreeMap::new();
@@ -145,4 +154,97 @@ fn every_row_is_in_its_owners_ledger() {
         .map(|(row, file)| format!("{row} belongs in {file} (it is in {})", placed[&row]))
         .collect();
     report("homes", problems);
+}
+
+/// SceneDB's implementation is part of this binary: no check loads
+/// `scenedb_impl` from disk, so none depends on whether it was built first.
+#[test]
+fn the_checks_load_no_implementation_library() {
+    static LOADED: AtomicBool = AtomicBool::new(false);
+    linked::collect();
+    // Told at once if the library was loaded.
+    pulsar_scenedb::boundary::on_load(|_| LOADED.store(true, Ordering::SeqCst));
+    assert!(
+        !LOADED.load(Ordering::SeqCst),
+        "scenedb_impl was loaded from disk"
+    );
+}
+
+#[test]
+fn a_missing_row_names_its_plugin_and_file() {
+    let homes = Homes::from_parts(["demo"], [("demo_plugin", "plugins/vendor/demo")]);
+    let linked = Linked {
+        classes: vec![LinkedClass {
+            name: "DemoComponent".into(),
+            category: None,
+            world_registered: true,
+            own_gpu_columns: false,
+            origin: Some("demo_plugin".into()),
+        }],
+        ..Linked::default()
+    };
+    let sites = BTreeMap::from([(
+        (
+            "add-component".into(),
+            "plugins/vendor/demo/src/lib.rs".into(),
+        ),
+        1,
+    )]);
+    let ledger = Ledger::default();
+    let mut problems = ledger::check_classes(&ledger, &linked, &homes);
+    problems.extend(ledger::check_sites(&ledger, &sites, &homes));
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    for problem in problems {
+        assert!(
+            problem.contains("plugins/vendor/demo/ledger.toml (plugin `demo`)"),
+            "{problem}"
+        );
+    }
+}
+
+/// A host-only row that this binary does not link is still held to the source.
+#[test]
+fn an_unlinked_host_row_is_checked_against_the_source() {
+    let ledger = Ledger {
+        schemas: vec![SchemaRow {
+            ty: "DemoRow".into(),
+            path: "demo_api::host_rows::DemoRow".into(),
+            buffers: vec!["demo_old".into()],
+            clears_on_remove: true,
+            releases_var_len: false,
+            registered: false,
+            writer: "a standalone host".into(),
+            d: Disposition::default(),
+        }],
+        ..Ledger::default()
+    };
+    let check = |graph: &BufferGraph| {
+        ledger::check_schemas(
+            &ledger,
+            &Linked::default(),
+            graph,
+            &Default::default(),
+            &Homes::from_parts([], []),
+        )
+    };
+    let mut graph = BufferGraph::default();
+    assert_eq!(check(&graph).len(), 1, "no such type in source");
+    graph
+        .buffers_of_type
+        .insert("DemoRow".into(), ["demo_new".to_string()].into());
+    let problems = check(&graph);
+    assert!(
+        problems.len() == 1 && problems[0].contains("demo_new"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_submodule_that_is_not_checked_out_is_reported() {
+    let gitmodules = "[submodule \"a\"]\n\tpath = plugins/vendor/a\n[submodule \"b\"]\n\tpath = plugins/vendor/b\n\
+                      [submodule \"helio\"]\n\tpath = crates/renderer/helio\n[submodule \"ui\"]\n\tpath = crates/ui/x\n";
+    assert_eq!(
+        source::missing_checkouts(gitmodules, |path| path == "plugins/vendor/a"),
+        ["plugins/vendor/b", "crates/renderer/helio"]
+    );
 }

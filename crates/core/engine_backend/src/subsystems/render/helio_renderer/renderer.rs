@@ -238,6 +238,14 @@ pub struct EditorCameraState {
     pub pitch: f32,
 }
 
+/// A pose waiting in the mailbox, and whether it is a cut to another view (the history starts over) or a step of a
+/// continuous motion.
+#[derive(Clone, Copy, Debug)]
+struct QueuedCamera {
+    state: EditorCameraState,
+    jump: bool,
+}
+
 impl EditorCameraState {
     /// The point `distance` ahead of the camera, which the other viewports of a
     /// split view centre on.
@@ -483,7 +491,7 @@ impl std::fmt::Debug for ToolRay {
 #[derive(Clone)]
 pub struct HelioEditorMailbox {
     pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
-    pending_camera_state: Arc<Mutex<Option<EditorCameraState>>>,
+    pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
@@ -549,7 +557,7 @@ pub enum ViewportEdit {
 pub struct StaticDragWarning {
     pub object_id: String,
     pub object_name: String,
-    pub movability: helio::Movability,
+    pub movability: helio_component::components::ObjectMovability,
 }
 
 impl HelioEditorMailbox {
@@ -558,10 +566,23 @@ impl HelioEditorMailbox {
             .store(follow, Ordering::Release);
     }
 
-    /// Apply a loaded level camera at the next render-frame boundary.
+    /// Apply a loaded level camera at the next render-frame boundary: a jump, so the temporal history starts over. A
+    /// host that moves its camera every frame uses [`Self::move_camera`].
     pub fn queue_camera(&self, camera: EditorCameraState) {
+        self.queue_pose(camera, true);
+    }
+
+    /// One step of a camera the host moves itself (a preview's orbit, zoom or fly), applied at the next frame, which
+    /// it wakes. The temporal history stays and is reprojected, as for the viewport's own camera.
+    pub fn move_camera(&self, camera: EditorCameraState) {
+        self.queue_pose(camera, false);
+    }
+
+    /// The latest pose wins; a jump not yet drawn stays a jump.
+    fn queue_pose(&self, state: EditorCameraState, jump: bool) {
         if let Ok(mut pending) = self.pending_camera_state.lock() {
-            *pending = Some(camera);
+            let jump = jump || pending.is_some_and(|queued| queued.jump);
+            *pending = Some(QueuedCamera { state, jump });
         }
     }
 
@@ -761,7 +782,7 @@ pub struct HelioRenderer {
     // ── Pending editor commands (written by UI thread, read by render thread) ──
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
-    pending_camera_state: Arc<Mutex<Option<EditorCameraState>>>,
+    pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
     /// When true, the render thread should clear SceneDB selection next frame.
     pub pending_deselect: Arc<AtomicBool>,
     /// Left-click/left-release events queued by the UI thread, drained in
@@ -839,11 +860,11 @@ pub struct HelioRenderer {
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
-    /// The window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]), the one drawn now
-    /// and whether it changed since the last frame.
+    /// The window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]), the one drawn now,
+    /// and whether the host changed the view (its window or its camera) since the last frame.
     requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
     view_window: Option<ViewWindow>,
-    view_window_changed: bool,
+    view_changed: bool,
     /// Where the viewport's render pipeline builds ([`PipelineBuildMode`]):
     /// blocking unless the host shows the status screen meanwhile.
     pipeline_build: super::scene_renderer::PipelineBuildMode,
@@ -1105,7 +1126,7 @@ impl HelioRenderer {
             requested_pipeline: Default::default(),
             requested_view_window: Default::default(),
             view_window: None,
-            view_window_changed: false,
+            view_changed: false,
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             construct_pump: None,
             applied_pipeline: None,
@@ -1904,13 +1925,10 @@ impl HelioRenderer {
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
         // A proxy stands where its sub-object was when last synced: an edit of the object's
         // transform since then would leave the handles behind it.
-        let holds_sub_objects = self
-            .scene_store
-            .read_traced()
-            .world
-            .query::<&crate::scene::InstanceSelection>()
-            .next()
-            .is_some();
+        let holds_sub_objects = !pulsar_scene_model::holders::holders::<
+            crate::scene::InstanceSelection,
+        >(&self.scene_store.read_traced().world)
+        .is_empty();
         if holds_sub_objects {
             super::sync_instance_proxy(&mut self.scene_store.write_traced().world);
         }
@@ -2302,6 +2320,71 @@ mod view_kind_tests {
             clip.z / clip.w
         };
         assert!(depth(100.0) > depth(-100.0));
+    }
+}
+
+#[cfg(test)]
+mod moved_camera_tests {
+    use super::*;
+
+    fn renderer() -> HelioRenderer {
+        HelioRenderer::new(Arc::new(
+            parking_lot::RwLock::new(crate::scene::new_scene()),
+        ))
+    }
+
+    fn pose(x: f64) -> EditorCameraState {
+        EditorCameraState {
+            position: [x, 2.0, 3.0],
+            yaw: 0.0,
+            pitch: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_moved_camera_keeps_the_history_and_wakes_a_frame() {
+        let mut renderer = renderer();
+        for x in 1..4 {
+            renderer.editor_mailbox().move_camera(pose(f64::from(x)));
+            renderer.adopt_pending_camera_state();
+            assert!(!renderer.reset_taa_next_frame, "a step keeps the history");
+            assert!(renderer.view_changed, "and draws");
+            assert_eq!(renderer.editor_camera_state().position[0], f64::from(x));
+            renderer.view_changed = false;
+        }
+    }
+
+    #[test]
+    fn a_queued_camera_is_a_jump_even_when_a_step_follows_before_the_frame() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        mailbox.queue_camera(pose(5.0));
+        mailbox.move_camera(pose(6.0));
+        renderer.adopt_pending_camera_state();
+        assert!(renderer.reset_taa_next_frame);
+        assert_eq!(renderer.editor_camera_state().position[0], 6.0);
+    }
+
+    #[test]
+    fn a_cut_between_two_drags_starts_the_history_over_once() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        for (queued, cut, x) in [(false, false, 1.0), (true, true, 2.0), (false, false, 3.0)] {
+            if queued {
+                mailbox.queue_camera(pose(x));
+            } else {
+                mailbox.move_camera(pose(x));
+            }
+            renderer.adopt_pending_camera_state();
+            assert_eq!(renderer.reset_taa_next_frame, cut, "at {x}");
+            // What drawing the frame does.
+            renderer.reset_taa_next_frame = false;
+        }
+        // A cut that reaches the mailbox after a step not yet drawn is still a cut.
+        mailbox.move_camera(pose(4.0));
+        mailbox.queue_camera(pose(5.0));
+        renderer.adopt_pending_camera_state();
+        assert!(renderer.reset_taa_next_frame);
     }
 }
 

@@ -1,6 +1,6 @@
 //! The registrations a kind submits so the editor can pick its content and show
 //! its icons: editor icons ([`ViewIconRegistration`]) and the pick contract
-//! ([`super::pick::PickRegistration`], in `pick.rs`).
+//! ([`crate::scene::pick::PickRegistration`]).
 use glam::Vec2;
 use pulsar_scenedb::{Entity, World};
 

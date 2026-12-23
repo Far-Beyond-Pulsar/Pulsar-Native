@@ -12,7 +12,7 @@
 //!
 //! The renderer reads the result as a GPU row. [`publish`] writes it as the
 //! [`NotShown`] marker, whose registration mirrors it
-//! ([`crate::components::ObjectHidden`]); a host publishes before it flushes
+//! (`ObjectHidden`); a host publishes before it flushes
 //! the mirror.
 //!
 //! A reader that follows change journals watches `Visibility` and `Parent`

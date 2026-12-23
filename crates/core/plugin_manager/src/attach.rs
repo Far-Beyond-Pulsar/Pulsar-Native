@@ -43,6 +43,35 @@ pub fn read_manifest(
     Ok(None)
 }
 
+/// Why a library that must export plugin `expected` and nothing else, every
+/// registration of it readable by this engine, is refused; `Ok` when it may
+/// be imported. Adds nothing.
+pub fn check_plugins(library: &PermanentLibrary, expected: &str) -> Result<(), String> {
+    // SAFETY: as in `import_plugins`.
+    let export: libloading::Symbol<pulsar_plugins::library::ExportFn> =
+        unsafe { library.get(pulsar_plugins::library::EXPORT_SYMBOL.as_bytes()) }.map_err(
+            |_| {
+                "it exports no plugin build (`plugin_editor_api::export_library_plugin!()`)"
+                    .to_owned()
+            },
+        )?;
+    let mut out = std::mem::MaybeUninit::<pulsar_plugins::library::FfiLibrary>::uninit();
+    // SAFETY: `out` is valid for a write; the export catches its panics.
+    if !unsafe { export(out.as_mut_ptr()) } {
+        return Err("building the plugin panicked".into());
+    }
+    // SAFETY: the export returned true, so it wrote `out`.
+    let exported = unsafe { out.assume_init() };
+    // SAFETY: the library is never unloaded, so what it points to lives for
+    // the process.
+    let refused = unsafe { pulsar_plugins::library::refusals(&exported, expected) }?;
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("; "))
+    }
+}
+
 /// Import the plugins `library` exports through their roots' builds
 /// ([`pulsar_plugins::library::EXPORT_SYMBOL`], `pulsar_plugins::export_library!`):
 /// their descriptors and registrations, each registration taken as this

@@ -3,27 +3,16 @@ mod drag_update;
 mod gizmo_draw;
 mod math;
 mod nudge;
-mod pick;
 mod picking;
-mod proxy;
 mod registrations;
 #[cfg(test)]
 mod tests;
-mod volume;
 
-pub use pick::{
-    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
-    PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
-};
-pub use proxy::{
-    clear_instance_selection, commit_instance_edit, despawn_instance_proxies, proxy_move,
-    spawn_instance_proxy, sync_instance_proxy, EditError, InstanceEdit, InstanceProxy,
-};
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
-pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
+use crate::scene::pick;
 use crate::scene::pivots::{pivot_offset_of, pivot_point};
 use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue, Visibility};
 use glam::{DVec3, Mat3, Mat4, Vec2, Vec3};
@@ -270,7 +259,7 @@ impl SceneInteraction {
         // Sub-objects selected inside the one selected object are what moves: their proxy.
         if let &[only] = selection.as_slice() {
             if movable(only) {
-                if let Some(proxy) = proxy::proxy_of(world, only) {
+                if let Some(proxy) = pick::proxy_of(world, only) {
                     let transform = world_transform_of(world, proxy)?;
                     return Some(GizmoTargets {
                         objects: vec![(proxy, transform)],

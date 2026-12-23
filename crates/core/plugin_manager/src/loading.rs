@@ -333,7 +333,7 @@ impl PluginManager {
         cx: &gpui::App,
     ) -> Result<PluginId, PluginManagerError> {
         let path = prepared.path.clone();
-        let result = self.install_prepared_inner(prepared, cx);
+        let result = self.install_prepared_inner(prepared, None, cx);
         match &result {
             Err(PluginManagerError::AlreadyLinked { plugin_ids, .. }) => {
                 crate::load_report::linked(&path, &plugin_ids.join(", "))
@@ -344,9 +344,29 @@ impl PluginManager {
         result
     }
 
+    /// [`Self::install_prepared_plugin`] for a project's own plugin `id`: the
+    /// library is refused whole, before anything of it is registered, when
+    /// this engine cannot read every registration or it brings another plugin.
+    pub fn install_project_plugin(
+        &mut self,
+        prepared: PreparedPlugin,
+        id: &str,
+        cx: &gpui::App,
+    ) -> Result<PluginId, PluginManagerError> {
+        let path = prepared.path.clone();
+        let result = self.install_prepared_inner(prepared, Some(id), cx);
+        let outcome = match &result {
+            Ok(id) => Ok(id.as_str()),
+            Err(error) => Err(error.to_string()),
+        };
+        crate::load_report::installed(&path, outcome);
+        result
+    }
+
     fn install_prepared_inner(
         &mut self,
         prepared: PreparedPlugin,
+        only: Option<&str>,
         cx: &gpui::App,
     ) -> Result<PluginId, PluginManagerError> {
         let PreparedPlugin { path, library } = prepared;
@@ -357,6 +377,13 @@ impl PluginManager {
         // the OS loaded it; registries built before then take them now, before
         // the plugin runs. Cheap when another install already took them.
         pulsar_world_registry::runtime::refresh_shared_libraries();
+        if let Some(id) = only {
+            crate::attach::check_plugins(&library, id).map_err(|message| {
+                PluginManagerError::PluginCreationFailed {
+                    message: format!("{}: {message}", path.display()),
+                }
+            })?;
+        }
         // The plugins the library carries, through their roots' builds:
         // descriptors to the installed set, registrations to the store.
         if let Some(imported) =

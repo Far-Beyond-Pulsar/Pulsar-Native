@@ -18,10 +18,10 @@ use std::path::{Path, PathBuf};
 use gpui::{
     div, prelude::FluentBuilder as _, px, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _, Render,
-    Styled, Subscription, UniformListScrollHandle, Window,
+    SharedString, Styled, Subscription, UniformListScrollHandle, Window,
 };
 use ui::{
-    confirm::ConfirmHost,
+    confirm::{ConfirmHost, Confirmation},
     h_flex,
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
@@ -29,6 +29,7 @@ use ui::{
 };
 
 use crate::utils::model::{self, ContentRow, Page, SettingId, TreeRow, WindowKind, PLUGINS_FOLDER};
+use crate::utils::store;
 
 pub use fields::FieldState;
 pub use save_bar::render_save_bar;
@@ -90,6 +91,8 @@ pub struct SettingsScreen {
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
 
     pub(crate) has_pending_changes: bool,
+    /// What each unsaved write changed, oldest first.
+    pub(crate) unsaved: Vec<store::Before>,
     /// A changed setting applies only after the editor restarts.
     pub(crate) restart_required: bool,
     /// A renderer is still rebuilding for a changed setting, and what notices.
@@ -194,6 +197,7 @@ impl SettingsScreen {
             fields: HashMap::new(),
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
+            unsaved: Vec::new(),
             restart_required: false,
             rebuilding: false,
             overrides_generation: pulsar_settings::overrides::generation(),
@@ -214,6 +218,50 @@ impl SettingsScreen {
 
     pub fn kind(&self) -> WindowKind {
         self.kind
+    }
+
+    /// Whether the window may close now. With unsaved changes it may not: it
+    /// asks, and on yes puts the settings back and closes the window. `name`
+    /// is the window's, as the question says it.
+    pub(crate) fn may_close(
+        &mut self,
+        name: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.has_pending_changes {
+            return true;
+        }
+        self.confirm.ask(
+            Confirmation::discard_unsaved(&[name]),
+            window,
+            cx,
+            |screen, window, cx| {
+                screen.discard_changes(cx);
+                ui_common::close_hooks::close_window_now(window, cx);
+            },
+        );
+        cx.notify();
+        false
+    }
+
+    /// Keep what a write changed, for discarding.
+    pub(crate) fn remember(&mut self, before: store::Before) {
+        // Typing writes one setting over and over; its first value is enough.
+        if self.unsaved.last().map(store::Before::id) != Some(before.id()) {
+            self.unsaved.push(before);
+        }
+    }
+
+    /// Put back every setting changed since the last save.
+    fn discard_changes(&mut self, cx: &mut Context<Self>) {
+        for before in std::mem::take(&mut self.unsaved).into_iter().rev() {
+            before.restore();
+            crate::handlers::applied(before.id(), cx);
+        }
+        self.has_pending_changes = false;
+        self.restart_required = false;
+        self.fields.clear();
     }
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
@@ -327,5 +375,83 @@ impl SettingsScreen {
             );
         }
         pages
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use gpui::TestAppContext;
+    use ui::confirm::ConfirmHost;
+
+    use super::*;
+    use crate::utils::model::SettingId;
+
+    /// An editor setting that is a switch.
+    fn a_switch(screen: &SettingsScreen) -> (SettingId, bool) {
+        screen
+            .all_pages
+            .iter()
+            .flat_map(|page| &page.sections)
+            .flat_map(|section| &section.settings)
+            .find_map(|info| {
+                let engine_state::ConfigValue::Bool(on) = info.current_value else {
+                    return None;
+                };
+                (!info.read_only).then(|| {
+                    (
+                        SettingId {
+                            namespace: info.namespace.clone(),
+                            owner: info.owner.clone(),
+                            key: info.key.clone(),
+                        },
+                        on,
+                    )
+                })
+            })
+            .expect("an editor switch")
+    }
+
+    #[gpui::test]
+    fn closing_with_unsaved_settings_asks_and_discarding_puts_them_back(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let asking = |screen: &SettingsScreen, cx: &gpui::App| -> bool {
+            let confirm: &ConfirmHost = &screen.confirm;
+            confirm.is_open(cx)
+        };
+
+        screen.update_in(cx, |screen, window, cx| {
+            assert!(screen.may_close("Editor Settings".into(), window, cx));
+            assert!(!asking(screen, cx));
+        });
+
+        let (id, was) = screen.update_in(cx, |screen, _, cx| {
+            let (id, was) = a_switch(screen);
+            fields::commit(
+                screen,
+                &id,
+                engine_state::ConfigValue::Bool(!was),
+                false,
+                cx,
+            );
+            (id, was)
+        });
+        screen.update_in(cx, |screen, window, cx| {
+            assert!(!screen.may_close("Editor Settings".into(), window, cx));
+            assert!(asking(screen, cx));
+            screen.discard_changes(cx);
+            assert!(!screen.has_pending_changes);
+        });
+        assert_eq!(store::read(&id), Some(engine_state::ConfigValue::Bool(was)));
     }
 }

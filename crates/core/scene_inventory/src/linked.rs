@@ -66,7 +66,16 @@ where
     inventory::iter::<T>.into_iter().map(id_of).collect()
 }
 
+/// Gives SceneDB's API the implementation linked into this binary, so it never
+/// loads the `scenedb_impl` library: what is beside the executable (nothing, or
+/// a stale build) cannot change what these checks see.
+fn link_scenedb() {
+    static LINKED: std::sync::Once = std::sync::Once::new();
+    LINKED.call_once(scenedb_impl::install_static);
+}
+
 pub fn collect() -> Linked {
+    link_scenedb();
     let world: BTreeSet<&'static str> =
         pulsar_world_registry::registered_world_component_classes().collect();
     // Every linked registration, whatever its plugin's state (this binary

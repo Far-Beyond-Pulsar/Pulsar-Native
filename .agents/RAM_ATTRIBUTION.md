@@ -83,7 +83,7 @@ a minute** (25252, built at 10:55 before it: 985).
 
 ## Why the encoders pile up
 
-1. **wgpu-core never frees an encoder.** `CommandAllocator::release_encoder` pushes every raw encoder
+1. **wgpu-core never freed an encoder (before the trim under "Fixes").** `CommandAllocator::release_encoder` pushes every raw encoder
    back into a free list that never shrinks. A DX12 encoder owns one `ID3D12CommandAllocator`, whose
    memory `Reset` reuses but never returns. The pool is the largest number of encoders ever in flight at
    once, for the life of the device.
@@ -102,7 +102,7 @@ a minute** (25252, built at 10:55 before it: 985).
 | Fix | Where | Effect (measured) |
 |---|---|---|
 | A capture keeps at most 2 settling frames on the GPU (waits for the submission two frames back) | `crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/thumbnail.rs` | A/B in one build (limit read from a scratch file for the test only, since reverted to the constant), forest_ref_layout, 2560x1440, 4 captures each, interleaved: limit 2: 1177-1414 ms, encoders after 35-46; unlimited (the old behaviour): 1196-1858 ms, encoders after 544-715; limit 4: 1209-1471 ms, 70. **Same capture time, one-fifteenth of the encoders.** Also seen independently: 24884 (built after the throttle landed) held 67 encoders through 9 captures a minute |
-| The free encoder pool is trimmed by its low-water mark: every 2048 acquisitions it destroys as many free encoders as that window never needed (oldest first); steady state keeps everything it uses, nothing is re-created | wgpu fork, `wgpu-core/src/command/allocator.rs`, local branch `helio/v30.0.1-encoder-pool` in the worktree `D:\GitHub\wgpu-pulsar-encoder-pool` (from the pinned `146057f`). **Not pushed or pinned**: push it to Far-Beyond-Pulsar/wgpu, then re-pin (`Cargo.toml` `[patch]`, workspace hack, Helio) per `/bump-deps` | Editor 64980: encoders stay 19-40 through 9 renderer rebuilds and fall back after each burst (33 -> 25, 40 -> 19). Unit tests: `cargo test -p wgpu-core --lib command::allocator` in the fork |
+| The free encoder pool is trimmed by its low-water mark: every 2048 acquisitions it destroys as many free encoders as that window never needed (oldest first); steady state keeps everything it uses, nothing is re-created | wgpu fork, `wgpu-core/src/command/allocator.rs`, merged as Far-Beyond-Pulsar/wgpu#2 and pinned in `Cargo.lock`. The measurements here are of an earlier local version of the same trim | Editor 64980: encoders stay 19-40 through 9 renderer rebuilds and fall back after each burst (33 -> 25, 40 -> 19). Unit tests: `cargo test -p wgpu-core --lib command::allocator` in the fork |
 
 How the editor was built with the fork for measurement (no manifest change): a `--config` file with
 `[patch.crates-io]` and `[patch."https://github.com/Far-Beyond-Pulsar/wgpu"]` entries pointing all ten
@@ -136,13 +136,17 @@ per-rebuild leak. Encoders 21 -> 33 -> 25 -> 35 -> 31 -> 40 -> 19.
 
 Verdict: **idle editors are stable** (no slope). Growth is a ratchet tied to activity: each capture
 (and to a lesser degree each burst) raises the encoder pool's high-water mark and the driver memory
-that goes with it, and wgpu never gives it back. That is the "8 GB that does not hold".
+that goes with it, and wgpu never gave it back before the trim. That is the "8 GB that does not hold".
 
 ## Verified
 
-- wgpu-core unit tests `command::allocator` (2: steady state keeps and never re-creates; a 500-encoder
-  burst goes after one window and the steady state stays): pass (`cargo test -p wgpu-core --lib
-  command::allocator` in the fork worktree).
+- wgpu-core unit tests `command::allocator` (3: steady state keeps and never re-creates; a burst goes and
+  the steady state stays; the longest unused go first): pass (`cargo test -p wgpu-core --lib
+  command::allocator` in the fork).
+- Closing renderers gives back their graphics memory (lavapipe, 14 renderers one after the other: live
+  buffers, views, bind groups, pipelines and allocated bytes stay the same). The process heap grew by 5.2 MB
+  for the second and 1.4 MB for the last: nearly all of it is command buffers in the pooled encoders, each of
+  which ends up with as many as the longest pass list it ever recorded.
 - In an editor with the trim: 652 -> 43 encoders and 103 -> 10 driver heap segments after four throttled
   captures following an unthrottled burst; 9 renderer rebuilds stay at 19-40 encoders.
 - Capture throttle A/B (table above): same time, ~15x fewer encoders.

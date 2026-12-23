@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NPC editor mockups</title>
+<meta name="claude:search" content="Clickable mockups of a game engine's NPC tools in a dark editor theme: a behavior tree editor with live playback and a decision timeline, a navigation mode for a level editor with a draggable test path, an NPC's properties with its sight cone, a custom task's graph with its parameters, and a navigation types editor. Sample data only.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Tokens: themes/default.json, "Default Dark"; metrics from the animation studio's approved mockup. */
+:root{color-scheme:dark;--bg:#0a0a0a;--fg:#fafafa;--soft:#d4d4d4;--mut:#8f8f8f;--line:#262626;--sec:#171717;--hover:#262626;--sel:#1e40af55;--selline:#1d4ed8;--blue:#3b82f6;--green:#22c55e;--red:#ef4444;--yellow:#eab308;--violet:#a78bfa;--cyan:#22b8cf;--orange:#f97316;--r:6px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.35 Arial,"Helvetica Neue",Helvetica,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:1px solid #d4d4d4;outline-offset:-1px}
+.mut{color:var(--mut)}.xs{font-size:12px}.sp{flex:1}
+#tabs{display:flex;height:36px;flex:none;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;padding:2px 8px 0}
+#tabs button{display:flex;align-items:center;gap:7px;padding:0 13px;border:1px solid var(--line);border-bottom:0;margin-right:-1px;color:var(--mut);white-space:nowrap;border-radius:var(--r) var(--r) 0 0;flex:none}
+#tabs button:hover{color:var(--soft)}#tabs button.on{background:var(--sec);color:var(--fg)}
+#tabs i{width:7px;height:7px;border-radius:2px;flex:none}
+#cmd{display:flex;align-items:center;min-height:38px;padding:4px 8px;gap:6px;flex:none;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+#cmd>*{flex-shrink:0}#cmd>.sp{flex-shrink:1}
+.v{width:1px;height:20px;background:var(--line);flex:none}
+.b{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--r);white-space:nowrap;flex:none}
+.b:hover{background:var(--hover)}.b.on{background:#303030}.b.out{border:1px solid var(--line)}.b.pri{background:#fafafa;color:#171717}.b.pri:hover{background:#e5e5e5}.b.sm{height:24px;font-size:12px;padding:0 8px}
+.seg{display:inline-flex;background:var(--sec);border-radius:var(--r);padding:2px;gap:2px;flex:none}.seg .b{height:24px;font-size:12px;color:var(--mut)}.seg .b.on{color:#fff}
+#body{flex:1;display:grid;grid-template-columns:264px minmax(0,1fr) 316px;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.dock{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#L{border-right:1px solid var(--line)}#R{border-left:1px solid var(--line);grid-row:1/3;grid-column:3}#B{grid-column:1/3;border-top:1px solid var(--line)}
+.pt{display:flex;height:30px;background:var(--sec);flex:none;align-items:stretch;font-size:13px}
+.pt span,.pt button{padding:0 12px;display:flex;align-items:center;color:var(--mut)}.pt .on{background:var(--bg);color:var(--fg)}
+.scroll{flex:1;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#525252 transparent}
+.sr{display:flex;align-items:center;height:28px;margin:8px;border:1px solid var(--line);border-radius:var(--r);padding:0 9px;color:var(--mut);font-size:13px}
+.gh{padding:10px 12px 4px;font-size:12px;font-weight:600;color:var(--soft);display:flex;gap:6px}
+.tr{display:flex;align-items:center;gap:8px;min-height:28px;padding:3px 12px;font-size:13px;width:100%;border:1px solid transparent}
+.tr:hover{background:var(--sec)}.tr.on{background:var(--sel);border-color:var(--selline)}
+.tr .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr .d{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:2px;flex:none}
+.ph{padding:12px;border-bottom:1px solid var(--line)}.ph h2{font-size:15px;margin:0 0 3px}.ph p{margin:0;font-size:12.5px;color:var(--mut)}
+.sec{border-bottom:1px solid #1c1c1c;padding:8px 12px 12px;display:grid;gap:7px}.sec h3{font-size:12px;margin:2px 0;font-weight:600}
+.pr{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px;min-height:26px}.pr>span:first-child{color:var(--mut);font-size:12px}
+.f{min-height:26px;border:1px solid var(--line);border-radius:4px;background:#0f0f0f;padding:4px 8px;display:flex;align-items:center;gap:6px;justify-content:space-between;font-size:12.5px;width:100%}
+.f.dd::after{content:"";width:6px;height:6px;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-1px);flex:none}
+.sw{width:30px;height:17px;border-radius:9px;background:#404040;position:relative;flex:none}.sw::after{content:"";position:absolute;width:13px;height:13px;left:2px;top:2px;border-radius:9px;background:#fafafa}.sw.on{background:var(--blue)}.sw.on::after{left:15px}
+.note{font-size:12px;color:var(--mut);line-height:1.45}
+.rule{border:1px solid var(--line);border-radius:var(--r);background:#0f0f0f;padding:8px;font-size:12.5px;display:grid;gap:5px}
+#C{position:relative;background:#0a0a0a;overflow:hidden}
+.cv{position:absolute;inset:0;overflow:auto;background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:20px 20px;scrollbar-width:thin;scrollbar-color:#525252 transparent}
+.cv .in{position:relative}.cv svg{position:absolute;left:0;top:0;pointer-events:none}
+.card{position:absolute;width:218px;background:#171717;border:1px solid #2c2c2e;border-radius:6px;box-shadow:0 3px 10px #0008;font-size:12px;overflow:hidden;display:block}
+.card:hover{border-color:#454549}.card.on{border-color:#e4e4e7}.card.run{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}.card.off{opacity:.42}
+.card .h{display:flex;align-items:center;gap:7px;height:27px;padding:0 9px;background:#202020;font-weight:600;font-size:12.5px}
+.card .h .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .h em{font-style:normal;font-weight:400;color:var(--mut);font-size:11px}
+.card .r{padding:4px 9px;border-top:1px solid #0a0a0a;color:var(--soft);line-height:1.35}.card .r.c{background:#1b1b1d}.card .r b{font-weight:400;color:var(--mut)}
+.card .r.s{color:var(--mut)}
+.ft{position:absolute;display:flex;align-items:center;gap:3px;padding:4px;background:#0a0a0aeb;border:1px solid var(--line);border-radius:var(--r);z-index:3;max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none}
+.tl{left:8px;top:8px}.tr2{right:8px;top:8px}.bl{left:8px;bottom:8px}
+.info{position:absolute;left:8px;bottom:8px;z-index:3;background:#0a0a0af2;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:12.5px;max-width:min(360px,calc(100% - 16px))}
+#C>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.time{height:176px;display:flex;flex-direction:column}
+.lanes{position:relative;flex:1;margin:0 12px 6px 112px;border-left:1px solid var(--line);cursor:ew-resize;touch-action:none}
+.ln{position:relative;height:24px;border-bottom:1px solid #161616}.ln label{position:absolute;right:calc(100% + 8px);width:96px;text-align:right;font-size:12px;color:var(--mut);line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ln i{position:absolute;top:4px;height:16px;border-radius:3px;font:normal 11px/16px Arial;padding:0 6px;overflow:hidden;white-space:nowrap}
+#ph{position:absolute;top:0;bottom:0;width:1px;background:#fafafa;pointer-events:none}
+#why{padding:0 12px 9px;font-size:12.5px;min-height:26px}
+#st{display:flex;align-items:center;min-height:28px;border-top:1px solid var(--line);flex:none;padding:4px 12px;gap:16px;font-size:12px;color:var(--mut)}
+.bodies{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px;max-width:900px}
+.bd{border:1px solid var(--line);border-radius:8px;background:#0f0f0f;padding:10px;display:block}.bd.on{border-color:var(--selline);background:var(--sel)}.bd svg{display:block;width:100%;height:130px}
+@media(max-width:1000px){#body{grid-template-columns:210px minmax(0,1fr) 264px}}
+@media(max-width:820px){html,body{height:auto}body{overflow:visible}#body{display:flex;flex-direction:column}#C{height:62vh;flex:none;order:0}#B{order:1;border:0}#R{order:2;border:0;border-top:1px solid var(--line)}#L{order:3;border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}#st{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<div id="tabs" role="tablist"></div>
+<div id="cmd"></div>
+<div id="body"><section class="dock" id="L"></section><section class="dock" id="C"></section><section class="dock" id="R"></section><section class="dock" id="B"></section></div>
+<div id="st"></div>
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const col={flow:'#60a5fa',move:'#4ade80',act:'#fbbf24',mem:'#c084fc',bp:'#f472b6'};
+const TABS=[['behavior','Guard.behavior','#60a5fa'],['navigation','Courtyard.level: Navigation','#4ade80'],['npc','Courtyard.level: a guard','#f97316'],['types','Navigation.navtypes','#22b8cf']];
+
+/* ---- the tree: structure only; positions are always computed ---- */
+let N={
+ root:{n:'Guard',k:'Selector',t:'flow',s:'The first branch that can run',ch:['fight','inv','pat']},
+ fight:{n:'Fight',k:'Sequence',t:'flow',s:'In order, stops if one fails',c:['Target is set','Takes over from lower branches'],ch:['f1','f2','f3']},
+ f1:{n:'Move To',k:'Task',t:'move',s:'Target, to within 1.8 m'},
+ f2:{n:'Look At',k:'Task',t:'move',s:'Target'},
+ f3:{n:'Swing Baton',k:'Your task',t:'bp',s:'Target, Damage 15',c:['Cooldown 1.5 s']},
+ inv:{n:'Investigate',k:'Sequence',t:'flow',s:'In order, stops if one fails',c:['Last Noise is set','Takes over from lower branches'],ch:['i1','i2','i3']},
+ i1:{n:'Move To',k:'Task',t:'move',s:'Last Noise, walking'},
+ i2:{n:'Look Around',k:'Your task',t:'bp',s:'For 3 s'},
+ i3:{n:'Clear Value',k:'Task',t:'mem',s:'Last Noise'},
+ pat:{n:'Patrol',k:'Sequence',t:'flow',s:'In order, stops if one fails',ch:['p1','p2']},
+ p1:{n:'Follow Route',k:'Task',t:'move',s:'Route, next point'},
+ p2:{n:'Wait',k:'Task',t:'act',s:'2 to 4 s'}};
+const MEM=[['Target','Object','Nearest enemy it sees',col.act],['Last Noise','Position','Last sound it heard',col.mem],['Route','Object','Set on each guard',col.act],['Home','Position','Where it started',col.mem],['Alert','Number','Set by the tree','#4ade80']];
+/* ---- a recorded run: [from,to,branch,leaf] ---- */
+const RUN=[[0,2.6,'pat','p1'],[2.6,4.1,'pat','p2'],[4.1,6.2,'inv','i1'],[6.2,7.4,'inv','i2'],[7.4,10.1,'fight','f1'],[10.1,10.5,'fight','f2'],[10.5,12,'fight','f3']];
+const WHY=[[0,'Patrol is running: Target and Last Noise are both empty, so Fight and Investigate cannot run.'],[4.1,'Investigate took over from Patrol: Last Noise was set, it heard Glass Bottle 3 m away.'],[7.4,'Fight took over from Investigate: Target was set, it saw Player 7 m away.'],[10.1,'Move To succeeded: Target is 1.7 m away.'],[10.5,'Swing Baton is running: its cooldown is ready.']];
+let tab=(location.hash.slice(1)&&(location.hash=='#task'||TABS.some(t=>t[0]==location.hash.slice(1))))?location.hash.slice(1):'behavior',sel='fight',play=false,now=8.4,tool='path',body=0;
+
+const btn=(id,l,on,c='')=>`<button class="b ${c} ${on?'on':''}" data-a="${id}">${l}</button>`;
+const pr=(l,v,c='')=>`<div class="pr"><span>${l}</span><span class="f ${c}">${v}</span></div>`;
+const sw=(l,on)=>`<div class="pr"><span>${l}</span><span class="sw ${on?'on':''}"></span></div>`;
+const head=(...t)=>`<div class="pt">${t.map((x,i)=>`<span class="${i?'':'on'}">${x}</span>`).join('')}</div>`;
+
+/* ---- shared card and wire drawing (what the graph canvas does) ---- */
+const hOf=n=>27+(n.c||[]).length*24+24;
+function cards(list,wires,w,h){
+ return `<div class="cv"><div class="in" style="width:${w}px;height:${h}px"><svg width="${w}" height="${h}">${wires.map(q=>`<path d="M${q[0]} ${q[1]}C${q[0]+34} ${q[1]} ${q[2]-34} ${q[3]} ${q[2]} ${q[3]}" fill="none" stroke="${q[4]||'#8b8b8b'}" stroke-width="${q[4]?2.4:1.5}"/>`).join('')}</svg>${list.join('')}</div></div>`}
+function tree(){
+ const pos={},gap=14;let y=54,maxx=0;
+ const live=play?RUN.find(r=>now>=r[0]&&now<r[1])||RUN[RUN.length-1]:null,on=live?['root',live[2],live[3]]:[];
+ const walk=(id,d)=>{const n=N[id],h=hOf(n);maxx=Math.max(maxx,d);
+  if(!n.ch){pos[id]={x:24+d*268,y,h};y+=h+gap;return}
+  const top=y;n.ch.forEach(c=>walk(c,d+1));const a=pos[n.ch[0]],b=pos[n.ch.at(-1)];
+  pos[id]={x:24+d*268,y:Math.max(top,(a.y+b.y+b.h)/2-h/2),h};y=Math.max(y,pos[id].y+h+gap);if(d)y+=12};
+ walk('root',0);
+ const w=[],list=Object.entries(pos).map(([id,p])=>{const n=N[id];(n.ch||[]).forEach((c,i)=>{const q=pos[c],hot=on.includes(id)&&on.includes(c);w.push([p.x+218,p.y+p.h/2,q.x,q.y+13,hot?'#3b82f6':''])});
+  return `<button class="card ${sel==id?'on':''} ${on.includes(id)?'run':play?'off':''}" data-n="${id}" style="left:${p.x}px;top:${p.y}px"><div class="h"><i class="dot" style="background:${col[n.t]}"></i><span class="n">${esc(n.n)}</span><em>${n.k}</em></div>${(n.c||[]).map((c,i)=>`<div class="r c"><b>${i?'':c.startsWith('Cool')?'':'If '}</b>${esc(c)}</div>`).join('')}<div class="r s">${esc(n.s)}</div></button>`});
+ return cards(list,w,24+(maxx+1)*268,y+20)}
+const parent=id=>Object.keys(N).find(k=>(N[k].ch||[]).includes(id));
+
+/* ---- the courtyard, one scene for the two level views ---- */
+const BOX=[[3,3,4,3,2.6,'#3a3632'],[11,2,5,2.4,3.2,'#34383a'],[7.6,8,2.2,2.2,1.1,'#4a4034'],[14,8.5,3,4,2.2,'#383236'],[2.5,10.5,3.5,1,1.2,'#4a4034']],W=20,H=15;
+let A=[2,1.6],Z=[18.6,11.4];
+const P=(x,z,y=0)=>[500+(x-z)*24,130+(x+z)*13.5-y*26];
+const poly=(pts,f,s='none',o='')=>`<polygon points="${pts.map(p=>p.map(v=>v.toFixed(1)).join()).join(' ')}" fill="${f}" stroke="${s}" ${o}/>`;
+const S=.5,GX=W/S,GZ=H/S,R=.45;
+const blocked=(x,z)=>x<R||z<R||x>W-R||z>H-R||BOX.some(b=>x>b[0]-R&&x<b[0]+b[2]+R&&z>b[1]-R&&z<b[1]+b[3]+R);
+const wet=(x,z)=>x>9.5&&x<13.5&&z>10.8&&z<14;
+function route(){
+ const cell=p=>[Math.min(GX-1,Math.max(0,p[0]/S|0)),Math.min(GZ-1,Math.max(0,p[1]/S|0))],mid=(i,j)=>[(i+.5)*S,(j+.5)*S];
+ const [a,b]=[cell(A),cell(Z)];if(blocked(...mid(...a))||blocked(...mid(...b)))return null;
+ const D={[a]:0},from={},open=[[0,a]],done={};
+ while(open.length){open.sort((p,q)=>p[0]-q[0]);const [,c]=open.shift();if(done[c])continue;done[c]=1;if(c+''==b+'')break;
+  for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){const n=[c[0]+i,c[1]+j];if(!i&&!j||n[0]<0||n[1]<0||n[0]>=GX||n[1]>=GZ||blocked(...mid(...n)))continue;
+   const g=D[c]+Math.hypot(i,j)*(wet(...mid(...n))?4:1);if(!(D[n]<=g)){D[n]=g;from[n]=c;open.push([g+Math.hypot(n[0]-b[0],n[1]-b[1]),n])}}}
+ if(!done[b])return null;let q=[],c=b;while(c){q.unshift(mid(...c));c=from[c]}
+ const see=(p,r)=>{for(let t=0;t<=1;t+=.02){const x=p[0]+(r[0]-p[0])*t,z=p[1]+(r[1]-p[1])*t;if(blocked(x,z)||wet(x,z))return false}return true};
+ const out=[A];let i=0;q[0]=A;q[q.length-1]=Z;while(i<q.length-1){let j=q.length-1;while(j>i+1&&!see(q[i],q[j]))j--;out.push(q[j]);i=j}return out}
+function scene(mode){
+ let s='';s+=poly([P(0,0),P(W,0),P(W,H),P(0,H)],'#1d1e1c');
+ if(mode=='nav'){s+='<g opacity=".34">';for(let j=0;j<GZ;j++){let st=-1,kind;for(let i=0;i<=GX;i++){const x=(i+.5)*S,z=(j+.5)*S,k=i<GX&&!blocked(x,z)?(wet(x,z)?2:1):0;if(st>=0&&k!=kind){s+=poly([P(st*S,j*S),P(i*S,j*S),P(i*S,j*S+S),P(st*S,j*S+S)],kind==2?'#eab308':'#3b82f6',kind==2?'#eab308':'#3b82f6','stroke-width="1"');st=-1}if(k&&st<0){st=i;kind=k}}}
+  s+='</g>';for(let x=0;x<=W;x+=5)s+=`<path d="M${P(x,0)}L${P(x,H)}" stroke="#60a5fa66"/>`;for(let z=0;z<=H;z+=5)s+=`<path d="M${P(0,z)}L${P(W,z)}" stroke="#60a5fa66"/>`}
+ if(mode=='npc'){const g=[9.2,6.6],a0=-.15,f=[];for(let t=-.6;t<=.61;t+=.1){let d=0;while(d<8&&!BOX.some(b=>{const x=g[0]+Math.cos(a0+t)*d,z=g[1]+Math.sin(a0+t)*d;return x>b[0]&&x<b[0]+b[2]&&z>b[1]&&z<b[1]+b[3]}))d+=.1;f.push(P(g[0]+Math.cos(a0+t)*d,g[1]+Math.sin(a0+t)*d))}
+  s+=poly([P(...g),...f],'#f9731638','#f97316');const c=[];for(let t=0;t<6.3;t+=.2)c.push(P(g[0]+Math.cos(t)*4,g[1]+Math.sin(t)*4));s+=poly(c,'none','#a78bfa','stroke-dasharray="4 4"');
+  const rt=[[2,8.6],[9,3.4],[17.8,6.4],[12.4,12.8],[7.2,12.6]];s+=poly(rt.map(p=>P(...p)),'none','#fafafa88','stroke-dasharray="2 5"');rt.forEach((p,i)=>{const q=P(...p);s+=`<circle cx="${q[0]}" cy="${q[1]}" r="9" fill="#0a0a0a" stroke="#fafafa"/><text x="${q[0]}" y="${q[1]+4}" text-anchor="middle" font-size="11" fill="#fafafa">${i+1}</text>`})}
+ if(mode=='nav'){const r=route();if(r)s+=`<polyline points="${r.map(p=>P(...p)).join(' ')}" fill="none" stroke="#fafafa" stroke-width="3" stroke-linejoin="round"/>`}
+ [...BOX].sort((a,b)=>a[0]+a[1]-b[0]-b[1]).forEach(([x,z,w,d,h,c])=>{s+=poly([P(x,z+d),P(x+w,z+d),P(x+w,z+d,h),P(x,z+d,h)],c)+poly([P(x+w,z),P(x+w,z+d),P(x+w,z+d,h),P(x+w,z,h)],'#262424')+poly([P(x,z,h),P(x+w,z,h),P(x+w,z+d,h),P(x,z+d,h)],'#57524b')});
+ if(mode=='nav'){const r=route();if(r)s+=`<polyline points="${r.map(p=>P(...p)).join(' ')}" fill="none" stroke="#fafafa" stroke-width="2" stroke-dasharray="2 6" opacity=".7"/>`}
+ const man=(p,c)=>{const q=P(...p);return `<ellipse cx="${q[0]}" cy="${q[1]}" rx="11" ry="6" fill="#0009"/><rect x="${q[0]-8}" y="${q[1]-44}" width="16" height="45" rx="8" fill="${c}"/>`};
+ if(mode=='npc')s+=man([9.2,6.6],'#f97316')+man([14.6,5.7],'#d4d4d4');
+ if(mode=='nav'){const l=[P(6.95,4,2.6),P(8.4,4,0)];s+=`<path d="M${l[0]}Q${l[0][0]+30} ${l[0][1]-36} ${l[1]}" fill="none" stroke="#4ade80" stroke-width="2.5"/><circle cx="${l[0][0]}" cy="${l[0][1]}" r="4" fill="#4ade80"/><circle cx="${l[1][0]}" cy="${l[1][1]}" r="4" fill="#4ade80"/>`;
+  [[A,'A'],[Z,'B']].forEach(([p,t])=>{const q=P(...p);s+=`<g data-h="${t}" style="cursor:grab"><circle cx="${q[0]}" cy="${q[1]}" r="22" fill="transparent"/><circle cx="${q[0]}" cy="${q[1]}" r="12" fill="#fafafa"/><text x="${q[0]}" y="${q[1]+4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="#0a0a0a">${t}</text></g>`})}
+ return `<svg viewBox="120 60 900 560" role="img" aria-label="A courtyard with crates and buildings"><rect x="-2000" y="-2000" width="5000" height="5000" fill="#121417"/>${s}</svg>`}
+function pathInfo(){const r=route();if(!r){const w=blocked(...A)?'A':blocked(...Z)?'B':'';return `<b>No path.</b> <span class="mut">${w?w+' is not on walkable ground. A Person, 0.9 m wide, does not fit there.':'Nothing connects the two areas.'}</span>`}
+ let d=0;for(let i=1;i<r.length;i++)d+=Math.hypot(r[i][0]-r[i-1][0],r[i][1]-r[i-1][1]);return `<b>Path found, ${d.toFixed(1)} m.</b> <span class="mut">About ${(d/2).toFixed(0)} s walking, ${r.length-2} turns. Drag A or B to try another.</span>`}
+
+/* ---- the five screens ---- */
+const V={
+behavior(){
+ $('#cmd').innerHTML=btn('','Save')+btn('','Undo')+btn('','Redo')+'<span class="v"></span>'+btn('add','Add node')+btn('','Find')+'<span class="sp"></span>'+(play?`<span class="mut xs">Watching</span><button class="b out">Guard 2, Courtyard</button>`:'')+`<div class="seg">${btn('edit','Edit',!play)}${btn('play','Watch a run',play)}</div>`;
+ $('#L').innerHTML=head('Memory','Outline')+`<div class="scroll"><div class="gh">What this NPC knows<span class="sp"></span><button class="b sm">Add</button></div>`+MEM.map(m=>{let d=m[2];if(play)d={Target:now>=7.4?'Player':'Empty','Last Noise':now>=4.1&&now<12?'12.4, 0, 9.1':'Empty',Route:'North wall',Home:'2.0, 0, 8.6',Alert:now>=7.4?'1.0':now>=4.1?'0.5':'0'}[m[0]];return `<button class="tr"><i class="dot" style="background:${m[3]}"></i><span class="n">${m[0]}</span><span class="d">${d}</span></button>`}).join('')
+ +`<div class="gh" style="margin-top:8px">Nodes</div><div class="sr">Search, or drag one into the tree</div>`+[['Choose and order',col.flow,['Selector','Sequence','Together','Pick One','Best Score','Run Behavior']],['Do',col.move,['Move To','Follow Route','Look At','Find a Spot','Wait','Play Montage','Set Value','Send Event']],['Yours',col.bp,['Swing Baton','Look Around','New task…']]].map(g=>`<div class="gh mut" style="font-weight:400">${g[0]}</div>`+g[2].map(x=>`<button class="tr"><i class="dot" style="background:${g[1]}"></i><span class="n">${x}</span></button>`).join('')).join('')+'</div>';
+ const old=$('.cv'),sx=old?.scrollLeft||0,sy=old?.scrollTop||0;$('#C').innerHTML=tree();$('.cv').scrollLeft=sx;$('.cv').scrollTop=sy;
+ const n=N[sel],p=parent(sel);
+ $('#R').innerHTML=head('Properties')+`<div class="scroll"><div class="ph"><h2>${esc(n.n)}</h2><p>${{Selector:'Selector. Tries its branches from the top and runs the first that can.',Sequence:'Sequence. Runs its steps in order and stops when one fails.',Task:'Built-in task.','Your task':'Your task. Its graph is part of this behavior.'}[n.k]}</p></div>`
+ +(n.c&&n.k!='Your task'?`<div class="sec"><h3>Runs only if</h3><div class="rule">${pr('Value',n.c[0].replace(' is set',''),'dd')}${pr('Is','Set','dd')}${pr('When it changes','Take over from lower branches','dd')}<span class="note">The moment ${esc(n.c[0].replace(' is set',''))} is set, this branch interrupts anything below it.</span></div><div><button class="b sm out">Add condition</button></div></div>`:'')
+ +(n.k=='Your task'?`<div class="sec"><h3>Parameters</h3>${n.n=='Swing Baton'?pr('Target','Memory: Target','dd')+pr('Damage','15')+pr('Montage','Baton_Swing','dd'):pr('Seconds','3')}<span class="note">Declared on the task's input node. Each takes a fixed value or a memory value.</span>${n.n=='Swing Baton'?'<div><button class="b sm out" data-a="opentask">Open graph</button></div>':''}</div>`:'')
+ +(n.n=='Move To'?`<div class="sec"><h3>Settings</h3>${pr('Go to',n.s.split(',')[0],'dd')}${pr('Stop within',sel=='f1'?'1.8 m':'0.5 m')}${pr('Speed',sel=='f1'?'Run':'Walk','dd')}${sw('Follow if it moves',sel=='f1')}</div>`:n.n=='Wait'?`<div class="sec"><h3>Settings</h3>${pr('At least','2 s')}${pr('At most','4 s')}</div>`:n.n=='Follow Route'?`<div class="sec"><h3>Settings</h3>${pr('Route','Route','dd')}${pr('Start at','Nearest point','dd')}</div>`:'')
+ +(n.k!='Selector'?`<div class="sec"><h3>Limits</h3>${n.n=='Swing Baton'?pr('Cooldown','1.5 s'):''}<div><button class="b sm out">Add cooldown, time limit or repeat</button></div></div>`:'')
+ +(n.k=='Sequence'||n.k=='Selector'?`<div class="sec"><h3>Meanwhile</h3><span class="note">Tasks that run beside this branch, a few times a second.</span><div><button class="b sm out">Add</button></div></div>`:'')
+ +(p?`<div class="sec"><h3>Order</h3><div style="display:flex;gap:6px"><button class="b sm out" data-a="up">Earlier</button><button class="b sm out" data-a="down">Later</button></div><span class="note">Order is what the tree tries first. Dragging a card past its neighbour does the same.</span></div>`:'')+'</div>';
+ $('#B').innerHTML=play?`<div class="time"><div class="pt"><span class="on">Decisions</span><span class="xs">${now.toFixed(1)} s of 12.0 s</span></div><div class="lanes" id="lanes" tabindex="0" role="slider" aria-label="Time" aria-valuemin="0" aria-valuemax="12" aria-valuenow="${now.toFixed(1)}">${lane('Fight','fight','#3b82f6')}${lane('Investigate','inv','#3b82f6')}${lane('Patrol','pat','#3b82f6')}<div class="ln"><label>Target</label><i style="left:61.6%;width:38.4%;background:#fbbf2433;color:#fcd34d">Player</i></div><div id="ph" style="left:${now/12*100}%"></div></div><div id="why">${[...WHY].reverse().find(w=>now>=w[0])[1]}</div></div>`:'';
+ $('#st').innerHTML=play?'<span>Playing in the editor. Nothing here changes the game.</span>':'<span>No problems</span><span>12 nodes</span><span>Used by 1 class</span>'},
+navigation(){
+ $('#cmd').innerHTML='<button class="b out">Navigation mode</button><span class="v"></span>'+[['path','Test path'],['block','Block area'],['ground','Paint ground'],['link','Add link']].map(t=>btn('t:'+t[0],t[1],tool==t[0])).join('')+'<span class="sp"></span><button class="b out">Person, 0.9 m wide</button>';
+ $('#C').innerHTML=scene('nav')+`<div class="ft tl">${btn('','Surface',1,'sm')}${btn('','Tiles',1,'sm')}${btn('','Links',1,'sm')}</div><div class="info" id="pi">${pathInfo()}</div>`;
+ $('#L').innerHTML=head('Navigation')+`<div class="scroll"><div class="gh">In this level</div>${[['Courtyard navmesh','20 × 15 m','#3b82f6'],['Jump: wall to yard','One way','#4ade80'],['Puddle','Mud, costs 4','#eab308']].map((x,i)=>`<button class="tr ${i?'':'on'}"><i class="dot" style="background:${x[2]}"></i><span class="n">${x[0]}</span><span class="d">${x[1]}</span></button>`).join('')}<div class="sec" style="border:0"><span class="note">The navmesh follows the level. Move something solid and the tiles it touches are built again.</span></div></div>`;
+ $('#R').innerHTML=head('Properties')+`<div class="scroll"><div class="ph"><h2>Courtyard navmesh</h2><p>Up to date. 12 tiles.</p></div><div class="sec"><h3>Navmesh</h3>${pr('Size','20 × 4 × 15 m')}${pr('Built for','Person','dd')}${pr('Detail','Normal','dd')}</div><div class="sec"><h3>While playing</h3>${pr('Changes','Doors and moving blocks','dd')}<span class="note">Blocks cut holes in the tiles. Nothing is built from the level's geometry in a game.</span></div><div class="sec"><div><button class="b sm out">Build again</button></div></div></div>`;
+ $('#B').innerHTML='';$('#st').innerHTML='<span>Navmesh up to date</span><span>Sample numbers</span>'},
+npc(){
+ $('#cmd').innerHTML='<button class="b out">Level Edit</button><span class="v"></span>'+btn('','Select',1)+btn('','Move')+btn('','Rotate')+'<span class="sp"></span>'+btn('','Play',0,'pri');
+ $('#C').innerHTML=scene('npc')+`<div class="info"><b>Guard 2 can see Player.</b> <span class="mut">Orange is sight, stopped by walls. Dashed violet is hearing. White is its route.</span></div>`;
+ $('#L').innerHTML=head('Hierarchy')+`<div class="sr">Search</div><div class="scroll">${[['Courtyard',0],['Courtyard navmesh',1],['North wall route',1],['Guard 1',1],['Guard 2',1],['Player Start',1],['Crates',0]].map(x=>`<button class="tr ${x[0]=='Guard 2'?'on':''}" style="padding-left:${12+x[1]*16}px"><span class="n">${x[0]}</span></button>`).join('')}</div>`;
+ $('#R').innerHTML=head('Properties','World Settings')+`<div class="scroll"><div class="ph"><h2>Guard 2</h2><p>Guard class</p></div><div class="sec"><h3>AI Controller</h3><div class="pr"><span>Behavior</span><button class="f" data-a="openbt">Guard.behavior<span class="mut xs">Open</span></button></div>${pr('Team','Guards','dd')}${sw('Starts by itself',1)}</div><div class="sec"><h3>What it knows</h3>${pr('Route','North wall route','dd')}<span class="note">Values its behavior asks each guard to set.</span></div><div class="sec"><h3>Senses</h3>${sw('Sight',1)}${pr('Sees','8 m, 70°')}${pr('Forgets after','5 s')}${sw('Hearing',1)}${pr('Hears','4 m')}${sw('Damage',1)}</div><div class="sec"><h3>Movement</h3>${pr('Body','Person','dd')}${pr('Walk','2 m/s')}${pr('Run','5 m/s')}${sw('Avoids others',1)}</div></div>`;
+ $('#B').innerHTML='';$('#st').innerHTML='<span>1 selected</span>'},
+task(){
+ $('#cmd').innerHTML=btn('','Save')+btn('','Undo')+btn('','Redo')+'<span class="v"></span>'+btn('openbt','Guard')+'<span class="mut">›</span><b>Swing Baton</b><span class="sp"></span>'+btn('','Add node')+btn('','Find');
+ const c=(x,y,n,k,cl,rows,on)=>`<div class="card ${on?'on':''}" style="left:${x}px;top:${y}px;width:200px"><div class="h"><i class="dot" style="background:${cl}"></i><span class="n">${n}</span><em>${k}</em></div>${rows.map(r=>`<div class="r">${r}</div>`).join('')}</div>`;
+ const o=(l,cl)=>`<span style="display:flex;justify-content:flex-end;align-items:center;gap:7px">${l}<i class="dot" style="background:${cl}"></i></span>`,p=(l,cl)=>`<span style="display:flex;align-items:center;gap:7px"><i class="dot" style="background:${cl}"></i>${l}</span>`;
+ const X='#d4d4d4',O=col.act,F='#4ade80',M=col.bp;
+ $('#C').innerHTML=cards([
+  c(24,50,'Task Input','',M,[o('Start',X),o('Stopped Early',X),o('NPC',O),o('Target',O),o('Damage',F),o('Montage',M)],1),
+  c(300,50,'Play Montage','Animation',O,[p('Object',O),p('Montage',M)]),
+  c(550,50,'Wait For Event','Timing','#60a5fa',['<b>hit</b>, on this montage']),
+  c(800,50,'Apply Damage','Damage','#ef4444',[p('Target',O),p('Amount',F)]),
+  c(1050,50,'Finish Task','',M,['Succeeded <b>yes</b>']),
+  c(300,290,'Stop Montage','Animation',O,[p('Object',O),'Blend out <b>0.15 s</b>'])],[],1290,450);
+ const cv=$('.in'),R=cv.getBoundingClientRect(),K=[...cv.querySelectorAll('.card')],at=(k,r,side)=>{const e=r<0?K[k].querySelector('.h'):K[k].querySelectorAll('.r')[r],b=e.getBoundingClientRect(),q=K[k].getBoundingClientRect();return [(side?q.right:q.left)-R.left,b.top+b.height/2-R.top]};
+ cv.querySelector('svg').innerHTML=[[0,0,1,-1,X],[1,-1,2,-1,X],[2,-1,3,-1,X],[3,-1,4,-1,X],[0,1,5,-1,X],[0,2,1,0,O],[0,2,5,0,O],[0,5,1,1,M],[0,3,3,0,O],[0,4,3,1,F]].map(([a,r,b,s,cl])=>{const u=at(a,r,1),v=at(b,s,0),far=v[0]-u[0]>300,d=far?120:40,y=250;
+  return `<path d="${far?`M${u}C${u[0]+60} ${u[1]} ${u[0]+30} ${y+r*6} ${u[0]+110} ${y+r*6}L${v[0]-110} ${y+r*6}C${v[0]-30} ${y+r*6} ${v[0]-60} ${v[1]} ${v}`:`M${u}C${u[0]+d} ${u[1]} ${v[0]-d} ${v[1]} ${v}`}" fill="none" stroke="${cl}" stroke-width="${cl==X?2.2:1.5}"/>`}).join('');
+ $('#L').innerHTML=head('Task','Nodes')+`<div class="scroll"><div class="gh">Parameters<span class="sp"></span><button class="b sm">Add</button></div>${[['Target','Object',O],['Damage','Number',F],['Montage','Montage',M]].map(v=>`<button class="tr"><i class="dot" style="background:${v[2]}"></i><span class="n">${v[0]}</span><span class="d">${v[1]}</span></button>`).join('')}<div class="gh" style="margin-top:8px">Private variables<span class="sp"></span><button class="b sm">Add</button></div><div class="sec" style="border:0"><span class="note">None. A private variable lasts for one run of the task.</span></div></div>`;
+ $('#R').innerHTML=head('Properties')+`<div class="scroll"><div class="ph"><h2>Task Input</h2><p>Where this task starts, and what each card must give it.</p></div>${[['Target','Object','None'],['Damage','Number','10'],['Montage','Montage','Baton_Swing']].map(v=>`<div class="sec"><h3>${v[0]}</h3>${pr('Type',v[1],'dd')}${pr('Default',v[2])}</div>`).join('')}<div class="sec"><div><button class="b sm out">Add parameter</button></div><span class="note">The task runs until Finish Task. Stopped Early runs when another branch takes over.</span></div></div>`;
+ $('#B').innerHTML='';$('#st').innerHTML='<span>No problems</span><span>Used by 1 card</span>'},
+types(){
+ const T=[['Person',.45,1.8,.4,45],['Large',.9,2.6,.6,40],['Dog',.35,.8,.3,50]],G=[['Ground','#3b82f6','1'],['Mud','#eab308','4'],['Road','#4ade80','0.5'],['Not walkable','#ef4444','Never']];
+ $('#cmd').innerHTML=btn('','Save')+btn('','Undo')+btn('','Redo');
+ $('#C').innerHTML=`<div class="scroll" style="height:100%"><div class="gh" style="padding:14px 16px 0;font-size:14px">Bodies</div><div class="bodies">${T.map((t,i)=>`<button class="bd ${i==body?'on':''}" data-a="b:${i}"><svg viewBox="0 0 150 130"><path d="M5 118H145" stroke="#525252"/><rect x="${75-t[1]*40}" y="${118-t[2]*40}" width="${t[1]*80}" height="${t[2]*40}" rx="${Math.min(t[1],t[2]/2)*40}" fill="#3b82f633" stroke="#60a5fa"/><path d="M118 118V${118-t[3]*40}H145" fill="none" stroke="#fafafa"/></svg><b>${t[0]}</b><br><span class="mut xs">${t[1]*2} m wide, ${t[2]} m tall</span></button>`).join('')}</div><div class="gh" style="padding:6px 16px 6px;font-size:14px">Ground</div>${G.map(g=>`<button class="tr" style="max-width:900px;padding-left:16px"><i class="dot" style="background:${g[1]};width:14px;height:14px"></i><span class="n">${g[0]}</span><span class="d">${g[2]=='Never'?g[2]:'Cost '+g[2]}</span></button>`).join('')}<div class="gh" style="padding:16px 16px 6px;font-size:14px">Teams</div>${[['Guards','Hostile to Players'],['Players','Hostile to Guards'],['Townsfolk','Neutral to everyone']].map(g=>`<button class="tr" style="max-width:900px;padding-left:16px"><span class="n">${g[0]}</span><span class="d">${g[1]}</span></button>`).join('')}</div>`;
+ const t=T[body];$('#L').innerHTML=head('Used by')+`<div class="scroll">${['Courtyard.level','Market.level'].map(x=>`<button class="tr"><span class="n">${x}</span></button>`).join('')}</div>`;
+ $('#R').innerHTML=head('Properties')+`<div class="scroll"><div class="ph"><h2>${t[0]}</h2><p>Every navmesh built for this body is built again when it changes.</p></div><div class="sec">${pr('Radius',t[1]+' m')}${pr('Height',t[2]+' m')}${pr('Highest step',t[3]+' m')}${pr('Steepest slope',t[4]+'°')}</div></div>`;
+ $('#B').innerHTML='';$('#st').innerHTML='<span>No problems</span>'}};
+function lane(l,b,c){return `<div class="ln"><label>${l}</label>${RUN.filter(r=>r[2]==b).map(r=>`<i style="left:${r[0]/12*100}%;width:${(r[1]-r[0])/12*100-.3}%;background:${c}40;color:#bfdbfe">${N[r[3]].n}</i>`).join('')}</div>`}
+function draw(){$('#tabs').innerHTML=TABS.map(t=>`<button role="tab" aria-selected="${t[0]==(tab=='task'?'behavior':tab)}" class="${t[0]==(tab=='task'?'behavior':tab)?'on':''}" data-t="${t[0]}"><i style="background:${t[2]}"></i>${t[1]}</button>`).join('');V[tab]()}
+const go=t=>{tab=t;history.replaceState(null,'','#'+t);draw()};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]'),n=e.target.closest('[data-n]'),a=e.target.closest('[data-a]')?.dataset.a;
+ if(t)return go(t.dataset.t);if(n){sel=n.dataset.n;if(e.detail==2&&sel=='f3'){play=false;return go('task')}return draw()}if(!a)return;
+ if(a=='play'||a=='edit'){play=a=='play';draw()}else if(a=='opentask'){play=false;sel='f3';go('task')}else if(a=='openbt')go('behavior');
+ else if(a=='up'||a=='down'){const c=N[parent(sel)].ch,i=c.indexOf(sel),j=i+(a=='up'?-1:1);if(j>=0&&j<c.length){[c[i],c[j]]=[c[j],c[i]];draw()}}
+ else if(a.startsWith('t:')){tool=a.slice(2);draw()}else if(a.startsWith('b:')){body=+a.slice(2);draw()}});
+let drag=null;const scrub=e=>{const r=$('#lanes').getBoundingClientRect();now=Math.min(11.99,Math.max(0,(e.clientX-r.left)/r.width*12));draw()};
+document.addEventListener('pointerdown',e=>{const h=e.target.closest('[data-h]');if(h){drag=h.dataset.h;e.preventDefault()}else if(e.target.closest('#lanes')){drag='time';scrub(e)}});
+document.addEventListener('pointermove',e=>{if(drag=='time')scrub(e);else if(drag){const s=$('#C>svg'),q=new DOMPoint(e.clientX,e.clientY).matrixTransform(s.getScreenCTM().inverse()),u=(q.x-500)/24,v=(q.y-130)/13.5,p=[Math.min(W,Math.max(0,(u+v)/2)),Math.min(H,Math.max(0,(v-u)/2))];if(drag=='A')A=p;else Z=p;s.outerHTML=scene('nav');$('#pi').innerHTML=pathInfo()}});
+for(const x of['pointerup','pointercancel'])document.addEventListener(x,()=>drag=null);
+document.addEventListener('keydown',e=>{if(e.target.id=='lanes'&&/Arrow(Left|Right)/.test(e.key)){now=Math.min(11.99,Math.max(0,now+(e.key=='ArrowLeft'?-.2:.2)));draw();$('#lanes').focus()}});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!=tab)go(h)});
+draw();
+}
+</script>
+</body>
+</html>

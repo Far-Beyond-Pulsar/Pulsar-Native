@@ -26,6 +26,7 @@
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
 pub mod disk_budget;
+pub mod edit_journal;
 pub mod events;
 #[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
