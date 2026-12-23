@@ -7,11 +7,12 @@ description = "Load-tests a game's multiplayer server: a headless server and man
 
 [dependencies]
 clap = { workspace = true }
-engine_backend = { path = "../../crates/core/engine_backend", default-features = false, features = ["render"] }
+engine_backend = { path = "../../crates/core/engine_backend", default-features = false }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }
 pulsar_core = { workspace = true }
-pulsar_game = { workspace = true }
+# As a dedicated server has it: no renderer, no window.
+pulsar_game = { path = "../../crates/core/pulsar_game", default-features = false }
 pulsar_net = { path = "../../crates/core/pulsar_net" }
 pulsar_scenedb = { workspace = true }
 pulsar_settings = { workspace = true }

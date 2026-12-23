@@ -1,7 +1,8 @@
 # Load-testing a game's multiplayer server
 
 `tools/net_bots` connects headless players to a headless server and reports how long the server's ticks take, how
-much it sends and how much memory it holds. It needs no GPU and no window.
+much it sends and how much memory it holds. It needs no GPU and no window, and since 2026-12-23 it links no renderer,
+like a dedicated server.
 
 ```
 just net-bots                                    50, 100 and 250 players, 1,000 moving objects, 5% loss
@@ -59,6 +60,17 @@ A 4-core cloud machine shared by the server and the players, who keep up to thre
 - 1,000 players and 10,000 moving objects hold 30 Hz here, with one core's worth of work. The time of a send is
   measured while the players compete for the same cores; it was not measured on a machine of the server's own.
 - 50,000 moving objects do not hold 30 Hz: half of that tick is moving them, half is capture, which runs on one thread.
+
+The server without the renderer (2026-12-23), 10,000 moving objects, players on 3 threads. Everything, the players too,
+ran slower in that cloud session than for the table above, so only the memory can be compared with it:
+
+| Players | Tick, ms | 99% of ticks, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Memory, MB | Cores |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 14.3 | 18.6 | 3.5 | 6.9 | 30.0 | 13.8 | 81 | 0.65 |
+| 250 | 14.0 | 19.8 | 7.8 | 12.4 | 30.0 | 13.8 | 86 | 0.77 |
+| 1,000 | 14.2 | 27.2 | 22.7 | 47.9 | 30.0 | 14.8 | 105 | 1.29 |
+
+About 16 to 19 MB less than with the renderer linked.
 
 Before `pulsar_state_sync::cells` every changed object was copied into every player's session. The same cases then, on
 the same machine and day (main 4dd7ef40):

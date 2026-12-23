@@ -24,6 +24,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
             .collect(),
         root: format!("{}_plugin", id.trim_start_matches("p.")),
         editor_only: false,
+        client_only: false,
     }
 }
 
