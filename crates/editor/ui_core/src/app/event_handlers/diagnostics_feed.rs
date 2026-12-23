@@ -416,7 +416,7 @@ pub(super) fn compute_before_after(
             modified_content = format!(
                 "{}{}{}",
                 &modified_content[..offset_start],
-                &edit.new_text,
+                edit.new_text,
                 &modified_content[offset_end..]
             );
         }

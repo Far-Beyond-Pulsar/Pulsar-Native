@@ -27,7 +27,6 @@ use pulsar_traits::builtin::{GAME_INSTANCE_TRAIT_ID, GAME_MODE_ROLE, GAME_MODE_T
 
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, MAX_COMMAND_ROUNDS};
-use crate::scripting::commands::CommandScope;
 use crate::scripting::traits::TraitCheck;
 
 /// Marks the game instance's object (what `game::instance` finds).

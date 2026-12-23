@@ -104,7 +104,13 @@ impl PreparedLevelFile {
         let settings = StreamingSettings::of(&self.file.world_settings)?;
         // A level saved with world-space transforms is converted as a whole,
         // in the world.
-        if file_has_world_space_transforms(&version_string(&self.file.version)) {
+        let version = version_string(&self.file.version);
+        if file_has_world_space_transforms(&version) {
+            tracing::warn!(
+                version,
+                "This level is set to stream but was saved by an older version, so all of it \
+                 stays in the world. Save it again in the editor."
+            );
             return None;
         }
         let reaches: HashMap<&str, Reach> =

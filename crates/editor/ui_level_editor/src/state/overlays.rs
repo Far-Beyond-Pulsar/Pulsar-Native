@@ -86,18 +86,10 @@ impl Default for OverlayState {
 // ── Overlay domain ────────────────────────────────────────────────────────
 
 /// Overlay UI domain — controls which floating panels and graphs are visible.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct OverlayDomain {
     /// Overlay toggle and collapse states.
     pub state: OverlayState,
-}
-
-impl Default for OverlayDomain {
-    fn default() -> Self {
-        Self {
-            state: OverlayState::default(),
-        }
-    }
 }
 
 // ── Convenience methods that forward into `state` ─────────────────────────

@@ -72,6 +72,7 @@ impl Dirty {
     }
 }
 
+#[derive(Default)]
 pub struct Watch {
     cursors: Vec<(Kind, Option<String>, ChangeCursor)>,
     rev: u64,
@@ -93,25 +94,6 @@ pub struct Watch {
     /// as local edits. Others write beside it then, so [`Watch::discard`]
     /// would swallow theirs.
     echo: HashMap<Entity, TransformValue>,
-}
-
-impl Default for Watch {
-    fn default() -> Self {
-        Watch {
-            cursors: Vec::new(),
-            rev: 0,
-            primed: false,
-            ids: HashMap::new(),
-            inst: HashMap::new(),
-            dirty: HashMap::new(),
-            removed: Vec::new(),
-            data: DataCache::default(),
-            scratch: Vec::new(),
-            overflows: 0,
-            now_us: 0,
-            echo: HashMap::new(),
-        }
-    }
 }
 
 fn instance_key(world: &World, e: Entity) -> Option<(String, String)> {

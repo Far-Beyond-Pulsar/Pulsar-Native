@@ -161,6 +161,14 @@ impl SaveFlow {
         self.running.is_some() || !self.waiting.is_empty()
     }
 
+    /// Read what play changed. To be called while the world is played, for a
+    /// change that is not read in time makes every object count as changed.
+    pub(super) fn follow(&mut self, world: &World) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.follow(world);
+        }
+    }
+
     /// Bring parts of the level in and out of `world` with `step`: what it does
     /// is not a change of play's. `is_out` says of an object's id that its part
     /// is out afterwards.
@@ -171,9 +179,7 @@ impl SaveFlow {
         step: impl FnOnce(&mut World, &mut S),
         is_out: impl Fn(&World, &S, &str) -> bool,
     ) {
-        if let Some(tracker) = &mut self.tracker {
-            tracker.follow(world);
-        }
+        self.follow(world);
         step(world, parts);
         if let Some(tracker) = &mut self.tracker {
             // Nothing of the session streams.

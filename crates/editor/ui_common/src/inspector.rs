@@ -116,7 +116,7 @@ impl Element for PinEditorOverlay {
     ) -> Hitbox {
         let mut origin = self.chip.origin;
         origin.y += (self.chip.size.height - bounds.size.height) * 0.5;
-        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+        window.with_content_mask(Some(self.canvas_mask), |window| {
             let hitbox =
                 window.insert_hitbox(Bounds::new(origin, bounds.size), HitboxBehavior::BlockMouse);
             window.with_element_offset(origin - bounds.origin, |window| {
@@ -140,7 +140,7 @@ impl Element for PinEditorOverlay {
     ) {
         let close = self.close.clone();
         window.on_mouse_down_outside_subtree(hitbox, move |_, window, cx| close(window, cx));
-        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+        window.with_content_mask(Some(self.canvas_mask), |window| {
             window.with_rem_size(Some(self.rem_size), |window| self.child.paint(window, cx));
         });
     }

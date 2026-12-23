@@ -25,7 +25,7 @@ pub mod scan;
 pub mod service;
 pub mod state;
 
-pub use companion::{nearby_images, offers_for, register_companion, CompanionOffer};
+pub use companion::{nearby_images, offers_for, CompanionOffer, ImportCompanionRegistration};
 pub use db::{ImportDb, ImportOutput, ImportRecord, LinkStatus};
 pub use importer::{
     importer_by_id, importer_for, Imported, ImportedPart, Importer, ImporterRegistration,

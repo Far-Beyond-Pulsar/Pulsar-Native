@@ -2,7 +2,6 @@
 //! camera, and flying it or moving the selection.
 
 use super::*;
-use crate::scene::lock::SceneLockExt as _;
 use crate::subsystems::render::helio_renderer::pad_control::{
     selection_speed, PadAction, PadDrive, PadRouter, AXIS_VIEW_ZOOM_RATE, LOOK_PITCH_RATE,
     LOOK_YAW_RATE, MOVE_REST_SECONDS,
