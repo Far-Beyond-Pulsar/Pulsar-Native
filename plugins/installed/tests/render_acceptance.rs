@@ -4140,7 +4140,7 @@ fn a_mirrored_mesh_shows_its_outside() {
     let mut renderer = harness.renderer(&state);
     let mailbox = renderer.editor_mailbox();
     mailbox.set_viewport_debug_mode(helio_pass_buffer_view::NORMALS_VIEW);
-    let plain = harness.frames(&mut renderer, || {});
+    let plain = harness.still_frames(&mut renderer, 0);
     plain.dump("mirror_plain_normals");
 
     for (what, scale) in [

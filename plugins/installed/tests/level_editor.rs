@@ -53,6 +53,20 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("sky", &["AtmosphereComponent"]),
         ("wind", &["WindComponent"]),
         ("sprite2d", &["Sprite2DComponent"]),
+        ("physics2d.static_collider", &["Collider2DComponent"]),
+        (
+            "physics2d.body",
+            &["RigidBody2DComponent", "Collider2DComponent"],
+        ),
+        ("physics2d.trigger", &["Collider2DComponent"]),
+        (
+            "physics2d.character",
+            &[
+                "RigidBody2DComponent",
+                "Collider2DComponent",
+                "Character2DComponent",
+            ],
+        ),
     ];
     let menu: Vec<&str> = expected.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
