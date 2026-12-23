@@ -286,6 +286,21 @@ impl Harness {
         let mut passes: Vec<_> = passes.into_iter().map(|(pass, times)| (pass, median(times))).collect();
         passes.retain(|(pass, ms)| *ms > 0.05 || pass.contains("MeshSet"));
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // Another budget draws every shadow face anew: the most a frame then takes.
+        let (mut worst, mut shadow) = (0.0f32, 0.0f32);
+        for budget in [23.0, 24.0] {
+            set_shadow_budget(budget);
+            for frame in 0..30 {
+                renderer.set_editor_camera_state(EditorCameraState { yaw: camera.yaw + 1e-3 * (frame % 2) as f32, ..camera });
+                renderer.render_frame(&self.device, &self.queue, &view, width, height, FORMAT);
+                self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                if let Some((total, times)) = renderer.gpu_timings() {
+                    worst = worst.max(total);
+                    times.iter().filter(|(pass, _)| *pass == "MeshSetShadow").for_each(|(_, ms)| shadow = shadow.max(*ms));
+                }
+            }
+        }
+        println!("REDRAWN {name}: at most {worst:.2} ms GPU, {shadow:.2} of it the sets' shadows");
         let stats = renderer.frame_stats().expect("drawn");
         let drawn = [
             helio_mesh_api::stats::SET_INSTANCES_DRAWN,
