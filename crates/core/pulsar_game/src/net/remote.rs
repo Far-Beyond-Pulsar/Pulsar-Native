@@ -1,19 +1,32 @@
 //! What a client knows of its server: the connection, the messages to apply
 //! and the newest state of each object. It touches no world.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
 use pulsar_net::game::{Event, HOST};
-use pulsar_state_sync::cells::{Ack, Mirror};
+use pulsar_state_sync::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
+use super::fields;
 use super::protocol::{decode, encode, ClientMessage, Report, ServerMessage, PROTOCOL};
 use super::{layout, schema, Lanes};
 
 /// A report goes with every tick that heard something, and this often anyway:
 /// one may be lost, and the player may have moved.
 const REPORT_US: u64 = 100_000;
+
+/// How many server ticks a value waits for the object it is of. A value may
+/// overtake its object, but not by much.
+const EARLY_TICKS: u32 = 2000;
+
+/// The newest of one thing an object says of itself.
+struct Held {
+    tick: u32,
+    /// It holds while the object is out of range too.
+    lasting: bool,
+    bytes: Arc<[u8]>,
+}
 
 struct Joined {
     mirror: Mirror,
@@ -35,6 +48,12 @@ pub(super) struct Remote {
     inbox: VecDeque<ServerMessage>,
     /// The newest state of each followed object, by server tick.
     states: HashMap<u32, Option<(u32, Lanes)>>,
+    /// What objects say of themselves, followed or not.
+    values: HashMap<u32, BTreeMap<u16, Held>>,
+    /// Those of followed objects that came since the last look.
+    fresh: Vec<(u32, u16)>,
+    /// The next tick to throw out values of objects that never came.
+    next_sweep: u32,
     view: [f64; 3],
     reported: Ack,
     next_report_us: u64,
@@ -47,6 +66,9 @@ impl Remote {
             joined: None,
             inbox: VecDeque::new(),
             states: HashMap::new(),
+            values: HashMap::new(),
+            fresh: Vec::new(),
+            next_sweep: 0,
             view: [0.0; 3],
             reported: Ack::default(),
             next_report_us: 0,
@@ -78,19 +100,53 @@ impl Remote {
 
     /// Keep the state of object `net` from now on.
     pub fn follow(&mut self, net: u32) {
-        let known = self.joined.as_mut().and_then(|joined| {
-            let (tick, values) = joined.mirror.find(net)?;
+        let place = self.values.get(&net).and_then(|v| v.get(&fields::PLACE));
+        let placed = place.and_then(|held| Some((held.tick, fields::read_place(&held.bytes)?)));
+        let known = placed.or_else(|| {
+            let (tick, values) = self.joined.as_mut()?.mirror.find(net)?;
             Some((tick, Lanes::try_from(values).ok()?))
         });
         self.states.insert(net, known);
     }
 
-    pub fn unfollow(&mut self, net: u32) {
+    /// The object went out of range as of `tick`. What lasts is kept, and what
+    /// was said since: it is back, and that is not said again.
+    pub fn unfollow(&mut self, net: u32, tick: u32) {
         self.states.remove(&net);
+        if let Some(values) = self.values.get_mut(&net) {
+            values.retain(|_, held| held.lasting || held.tick >= tick);
+            if values.is_empty() {
+                self.values.remove(&net);
+            }
+        }
+    }
+
+    /// The object is no more.
+    pub fn end(&mut self, net: u32) {
+        self.states.remove(&net);
+        self.values.remove(&net);
     }
 
     pub fn unfollow_all(&mut self) {
         self.states.clear();
+        self.fresh.clear();
+    }
+
+    /// What object `net` said of itself, except where it is.
+    pub fn values(&self, net: u32) -> impl Iterator<Item = (u16, &Arc<[u8]>)> {
+        let values = self.values.get(&net).into_iter().flatten();
+        values
+            .filter(|(field, _)| **field != fields::PLACE)
+            .map(|(field, held)| (*field, &held.bytes))
+    }
+
+    /// Which values of followed objects came since the last call.
+    pub fn take_fresh(&mut self) -> Vec<(u32, u16)> {
+        std::mem::take(&mut self.fresh)
+    }
+
+    pub fn value(&self, net: u32, field: u16) -> Option<&Arc<[u8]>> {
+        Some(&self.values.get(&net)?.get(&field)?.bytes)
     }
 
     /// The newest state of a followed object, once one arrived.
@@ -159,11 +215,30 @@ impl Remote {
                 if let Some(joined) = &mut self.joined {
                     joined.mirror.forget_before(*tick);
                 }
+                self.values.retain(|_, values| {
+                    values.retain(|_, held| held.tick >= *tick);
+                    !values.is_empty()
+                });
             }
             ServerMessage::Left { tick, segments, .. } => {
                 if let Some(joined) = &mut self.joined {
                     joined.mirror.forget(*tick, segments);
                 }
+            }
+            ServerMessage::Values {
+                tick,
+                lasting,
+                bytes,
+            } => {
+                if let Some(joined) = &self.joined {
+                    let (values, fresh) = (&mut self.values, &mut self.fresh);
+                    let keep = |said: Said<'_>| hold(values, fresh, &mut self.states, said);
+                    let read = joined.mirror.read_values(*tick, *lasting, bytes, keep);
+                    if let Err(error) = read {
+                        tracing::warn!(?error, "Unreadable values from the server");
+                    }
+                }
+                return;
             }
             _ => {}
         }
@@ -174,14 +249,32 @@ impl Remote {
         let Some(joined) = &mut self.joined else {
             return;
         };
-        let states = &mut self.states;
-        let result = joined.mirror.read(bytes, |net, tick, values| {
-            if let (Some(state), Ok(lanes)) = (states.get_mut(&net), Lanes::try_from(values)) {
-                *state = Some((tick, lanes));
-            }
-        });
+        let states = std::cell::RefCell::new(&mut self.states);
+        let (values, fresh) = (&mut self.values, &mut self.fresh);
+        let mut newest = 0;
+        let result = joined.mirror.read(
+            bytes,
+            |net, tick, lanes| {
+                let lanes = Lanes::try_from(lanes);
+                if let (Some(state), Ok(lanes)) = (states.borrow_mut().get_mut(&net), lanes) {
+                    *state = Some((tick, lanes));
+                }
+            },
+            |said| {
+                newest = newest.max(said.tick);
+                hold(values, fresh, &mut states.borrow_mut(), said);
+            },
+        );
         if let Err(error) = result {
             tracing::debug!(?error, "A state datagram could not be read");
+        }
+        if newest >= self.next_sweep {
+            self.next_sweep = newest + EARLY_TICKS;
+            let states = &self.states;
+            self.values.retain(|net, values| {
+                let stays = |held: &Held| held.lasting || held.tick + EARLY_TICKS >= newest;
+                states.contains_key(net) || values.values().any(stays)
+            });
         }
     }
 
@@ -204,5 +297,38 @@ impl Remote {
         self.connection.send(&encode(&ClientMessage::Bye));
         self.connection.flush(now);
         self.joined = None;
+    }
+}
+
+/// Keep what an object said, unless something newer is known.
+fn hold(
+    values: &mut HashMap<u32, BTreeMap<u16, Held>>,
+    fresh: &mut Vec<(u32, u16)>,
+    states: &mut HashMap<u32, Option<(u32, Lanes)>>,
+    said: Said<'_>,
+) {
+    let held = values.entry(said.object).or_default();
+    if let Some(known) = held.get_mut(&said.field) {
+        if known.tick >= said.tick {
+            return;
+        }
+        if *known.bytes == *said.bytes {
+            known.tick = said.tick;
+            return;
+        }
+    }
+    let value = Held {
+        tick: said.tick,
+        lasting: said.lasting,
+        bytes: said.bytes.into(),
+    };
+    held.insert(said.field, value);
+    let Some(state) = states.get_mut(&said.object) else {
+        return;
+    };
+    if said.field != fields::PLACE {
+        fresh.push((said.object, said.field));
+    } else if let Some(lanes) = fields::read_place(said.bytes) {
+        *state = Some((said.tick, lanes));
     }
 }

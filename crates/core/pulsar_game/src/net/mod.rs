@@ -16,6 +16,7 @@
 mod bot;
 mod client;
 mod delivery;
+mod fields;
 mod protocol;
 mod remote;
 mod server;

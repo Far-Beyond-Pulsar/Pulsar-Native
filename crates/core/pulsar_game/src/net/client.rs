@@ -2,28 +2,35 @@
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
 
+use super::fields;
 use super::protocol::ServerMessage;
 use super::remote::Remote;
 use super::shown::Shown;
 use super::{lanes_of, transform_of, Lanes};
 use crate::tick::TickLoop;
 
+#[derive(Clone, Copy)]
 struct Mirrored {
     entity: Entity,
     /// Made here because the server said so (not part of the level).
     created: bool,
 }
 
-/// An object the server introduced whose state is not here yet.
+/// An object the server introduced that is not all here yet.
 struct Expected {
     stable_id: String,
     name: String,
     class: String,
+    role: String,
+    /// How many values it needs.
+    values: u16,
+    schema: u32,
 }
 
 pub(super) struct Client {
@@ -72,6 +79,7 @@ impl Client {
             stable_id,
             name,
             class,
+            ..
         } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Mirrored {
@@ -121,25 +129,31 @@ impl Client {
                     stable_id,
                     name,
                     class,
+                    role,
+                    values,
+                    schema,
                 } => {
                     self.remote.follow(net);
                     let object = Expected {
                         stable_id,
                         name,
                         class,
+                        role,
+                        values,
+                        schema,
                     };
                     self.expected.insert(net, object);
                 }
-                ServerMessage::Left { objects, .. } => {
+                ServerMessage::Left { tick, objects, .. } => {
                     for net in objects {
-                        self.remote.unfollow(net);
-                        self.expected.remove(&net);
-                        if let Some(shown) = &mut self.shown {
-                            shown.forget(net);
-                        }
-                        if let Some(object) = self.objects.remove(&net).filter(|o| o.created) {
-                            Self::remove(game, &mut store.write_traced().world, object.entity);
-                        }
+                        self.remote.unfollow(net, tick);
+                        self.let_go(game, net);
+                    }
+                }
+                ServerMessage::Gone { objects, .. } => {
+                    for net in objects {
+                        self.remote.end(net);
+                        self.let_go(game, net);
                     }
                 }
                 ServerMessage::Destroyed { stable_id } => {
@@ -152,8 +166,27 @@ impl Client {
                     tracing::error!("The server refused: {reason}")
                 }
                 ServerMessage::Bye => tracing::info!("The server closed the session"),
-                ServerMessage::Welcome { .. } => {}
+                ServerMessage::Welcome { .. } | ServerMessage::Values { .. } => {}
             }
+        }
+    }
+
+    /// The server tells no more of object `net`.
+    fn let_go(&mut self, game: &mut TickLoop, net: u32) {
+        self.expected.remove(&net);
+        if let Some(shown) = &mut self.shown {
+            shown.forget(net);
+        }
+        let Some(object) = self.objects.remove(&net) else {
+            return;
+        };
+        if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.unmirror(net);
+        }
+        if object.created {
+            let store = game.scene_store.clone();
+            Self::remove(game, &mut store.write_traced().world, object.entity);
         }
     }
 
@@ -163,6 +196,10 @@ impl Client {
         self.shown = None;
         self.remote.unfollow_all();
         let objects = std::mem::take(&mut self.objects);
+        if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.unmirror_all();
+        }
         match level {
             Some(level) if game.current_level() != Some(level.as_str()) => {
                 game.request_level(level);
@@ -178,12 +215,15 @@ impl Client {
         }
     }
 
-    /// Make the expected objects whose state has arrived.
+    /// Make the expected objects whose state and values have arrived.
     fn spawn_arrived(&mut self, game: &mut TickLoop) {
         let remote = &self.remote;
         let arrived: Vec<_> = self
             .expected
-            .extract_if(|net, _| remote.state(*net).is_some())
+            .extract_if(|net, object| {
+                remote.state(*net).is_some()
+                    && remote.values(*net).count() >= usize::from(object.values)
+            })
             .collect();
         if arrived.is_empty() {
             return;
@@ -194,9 +234,51 @@ impl Client {
             let Some((_, lanes)) = self.remote.state(net) else {
                 continue;
             };
-            if let Some(object) = Self::spawn(game, &mut store.world, object, lanes) {
-                self.objects.insert(net, object);
+            let (role, schema) = (object.role.clone(), object.schema);
+            let world = &mut store.world;
+            let Some(object) = Self::spawn(game, world, object, lanes) else {
+                continue;
+            };
+            self.objects.insert(net, object);
+            if let Some(driver) = &game.scripts {
+                let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+                driver.mirror(net, object.entity, schema);
+                if !role.is_empty() {
+                    driver.adopt_role(world, object.entity, &role);
+                }
             }
+            for (field, bytes) in self.remote.values(net) {
+                Self::write(game, world, object.entity, field, bytes);
+            }
+        }
+    }
+
+    /// Hand on the values that came for objects that are here.
+    fn write_fresh(&mut self, game: &TickLoop) {
+        let mut fresh = self.remote.take_fresh();
+        if fresh.is_empty() {
+            return;
+        }
+        fresh.sort_unstable();
+        fresh.dedup();
+        let mut store = game.scene_store.write_traced();
+        for (net, field) in fresh {
+            // One that is only expected gets all its values when it is made.
+            let (Some(object), Some(bytes)) =
+                (self.objects.get(&net), self.remote.value(net, field))
+            else {
+                continue;
+            };
+            Self::write(game, &mut store.world, object.entity, field, bytes);
+        }
+    }
+
+    fn write(game: &TickLoop, world: &mut World, entity: Entity, field: u16, bytes: &Arc<[u8]>) {
+        if fields::is_property(field) {
+            fields::write_property(world, entity, field, bytes);
+        } else if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.hear(entity, field, bytes.clone());
         }
     }
 
@@ -248,6 +330,7 @@ impl Client {
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
+                self.write_fresh(game);
                 self.spawn_arrived(game);
                 self.enforce(&mut game.scene_store.write_traced().world, now);
             }
