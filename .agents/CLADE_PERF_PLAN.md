@@ -1334,6 +1334,25 @@ A fast pan for placements arriving late, and a slow dolly through the proxy swit
   Not known: the forest's frame time with every near plant a Clade, which plant types pass the derived gate,
   and how long their derivation takes.
 
+#### As built, derived plants from imported trees (derive revision 2, cook revision 11)
+
+Written 2026-12-23, measured on the CPU harness with `plant/build/examples/derive_plants.rs` (the editor's
+grouping, source, cook and gate on the command line). Nothing was drawn by the renderer yet.
+
+- **A leaf matches by its shape, not by the order its file lists it in** (`helio_vg_build::parts::canonical`): a
+  piece's corners get an order from their uvs and what surrounds them. `PartsOptions::plant_source` also leaves out
+  the second uv set (a Clade's vertices have one; imported trees keep a pivot a leaf there) and lets a part be placed
+  by any affine map, at 2% of the part's size.
+- **Every reader takes a 3x4 placement.** Normals go by the cofactor or inverse transpose, a mirrored matrix flips
+  the winding, the normal cone is not tested where the scale is not uniform, bounds and errors read the longest axis.
+  A shear reaches further than its longest axis says, so a fit where it does by more than 10% (`MAX_SHEAR`) is refused.
+- **Only a part that fills a cluster is placed** (`from_mesh::MIN_PLACED_TRIANGLES`). A smaller one is a piece of the
+  plant's own prototype: its levels are cooked once a kind, and it costs no placement, no rows and no cluster of its
+  own. The placed twig stays the unit the plan asks for; a single leaf never was.
+- **What is left of a plant of leaves only is one piece per connected piece.** It was one piece for the whole plant,
+  which could be neither thinned nor coarsened leaf by leaf.
+- **A strip of bark is no tube** (`cook::MAX_OFFSET_RATIO`): its widening moved it instead, without limit.
+
 ### P7. Shadows (R9), after P3 and P4
 
 `M:feature/shadow/src/*`, `M:api/src/shadow_proxies.rs` (the source seam), `F:feature/place/src/stored_shadow.rs`,
