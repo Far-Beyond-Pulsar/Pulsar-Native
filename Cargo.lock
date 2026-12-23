@@ -4911,33 +4911,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 
 [[package]]
-name = "fixture_dep_base"
-version = "0.0.0"
-dependencies = [
- "plugin_editor_api",
- "tracing",
- "ui",
-]
-
-[[package]]
-name = "fixture_dep_orphan"
-version = "0.0.0"
-dependencies = [
- "plugin_editor_api",
- "tracing",
- "ui",
-]
-
-[[package]]
-name = "fixture_dep_top"
-version = "0.0.0"
-dependencies = [
- "plugin_editor_api",
- "tracing",
- "ui",
-]
-
-[[package]]
 name = "flate2"
 version = "1.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10755,7 +10728,6 @@ dependencies = [
 name = "materials_editor"
 version = "0.1.0"
 dependencies = [
- "asset_import",
  "gpui-ce",
  "materials_graph_editor",
  "plugin_editor_api",
@@ -14420,7 +14392,6 @@ dependencies = [
  "reflection_dylib",
  "scenedb_api",
  "schemars",
- "semver",
  "serde",
  "serde_json",
  "tracing",
@@ -14447,9 +14418,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "env_logger",
- "fixture_dep_base",
- "fixture_dep_orphan",
- "fixture_dep_top",
  "gpui-ce",
  "helio-core",
  "inventory",
@@ -22159,7 +22127,6 @@ dependencies = [
  "ui_keybindings",
  "ui_level_editor",
  "ui_loading_screen",
- "ui_log_viewer",
  "ui_multiplayer",
  "ui_multiuser_status",
  "ui_plugin_manager",
@@ -24875,6 +24842,7 @@ dependencies = [
 name = "world_plugin_host"
 version = "0.0.0"
 dependencies = [
+ "asset_import",
  "libloading 0.9.0",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -24887,7 +24855,9 @@ dependencies = [
 name = "world_static_plugin"
 version = "0.0.0"
 dependencies = [
+ "asset_import",
  "engine_class_derive",
+ "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_world_registry",
