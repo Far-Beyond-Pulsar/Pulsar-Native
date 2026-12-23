@@ -41,6 +41,7 @@ jobs = 4
 
 [alias]
 set-logo = "run --manifest-path tools/set-logo/Cargo.toml --"
+repo-check = "run --quiet --locked --manifest-path tools/repo_check/Cargo.toml --"
 
 [env]
 AWS_LC_SYS_NO_PREFIX = "1"

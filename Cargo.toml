@@ -369,6 +369,8 @@ members = [
 # workspace members and `cargo test --all` races their identically named
 # `standalone` examples into the same output file.
 exclude = [
+    # A workspace of its own, so the checks build without the engine (`cargo repo-check`).
+    "tools/repo_check",
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",

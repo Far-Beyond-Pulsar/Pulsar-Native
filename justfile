@@ -12,7 +12,8 @@ project := "pulsar_engine"
 impls := "-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack"
 impl_features := "scenedb_impl/gpu"
 
-# Use PowerShell on Windows. Checks that depend on Unix tools have Windows recipes.
+# Windows has no `sh`; every recipe here is a plain command line, so PowerShell
+# runs them unchanged and no recipe needs a platform-specific variant.
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 # ── Build ────────────────────────────────────────────────────────────────────
@@ -193,46 +194,25 @@ clippy:
     cargo clippy --workspace -- -D warnings
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
-# tool and name no kind beyond architecture/kind-names.txt. Helio's checker, run
-# from the submodule; `--update` records fixed violations.
-[unix]
+# tool and name no kind beyond architecture/kind-names.txt; `--update` records
+# fixed violations. Then the file access gate: who lifts clippy.toml's ban on
+# std::fs is in architecture/std-fs-allowed.txt. Both are tools/repo_check.
 arch *args:
-    python3 crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
-    python3 crates/renderer/helio/scripts/architecture/check_fs.py --root .
-
-[windows]
-arch *args:
-    ./scripts/run-check.ps1 crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}; exit $LASTEXITCODE
-    ./scripts/run-check.ps1 crates/renderer/helio/scripts/architecture/check_fs.py --root .; exit $LASTEXITCODE
+    cargo repo-check arch {{args}}
 
 # Style ratchet (architecture/STYLE.md, architecture/style-baseline.json): function
 # and file length, process comments, println, unwrap, Result<_, String>. Counts
 # may only fall; `--update` lowers the baseline, `--report` prints the totals.
-[unix]
 style *args:
-    python3 scripts/style-check.py {{args}}
-
-[windows]
-style *args:
-    ./scripts/run-check.ps1 scripts/style-check.py {{args}}; exit $LASTEXITCODE
+    python scripts/style-check.py {{args}}
 
 # Pulsar-Native's own crates; submodules format in their own repos (#1375).
-[unix]
 fmt:
-    scripts/fmt-check.sh --fix
-
-[windows]
-fmt:
-    ./scripts/fmt-check.ps1 -Fix; exit $LASTEXITCODE
+    cargo repo-check fmt --fix
 
 # Fail on a formatting difference without modifying files.
-[unix]
 fmt-check:
-    scripts/fmt-check.sh
-
-[windows]
-fmt-check:
-    ./scripts/fmt-check.ps1; exit $LASTEXITCODE
+    cargo repo-check fmt
 
 # Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
 # Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.

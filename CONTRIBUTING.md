@@ -37,24 +37,18 @@ system packages (written for Ubuntu 24.04).
 Run `just --list` for the rest. CI also runs `scripts/fmt-check.sh` (rustfmt)
 and `todo_check` (TODOs need an issue reference).
 
-### Windows checks
+### Checks on Windows
 
-Use PowerShell 7.3 or newer (`pwsh`), Git, `just` and the pinned Rust toolchain.
-`just fmt-check` and `just fmt` use Cargo metadata and the Git index directly.
-They work without Bash, jq or Python.
+`just` runs every recipe with PowerShell 7 on Windows, so install it (`pwsh`)
+along with `just`:
 
-`just arch` and `just style` try `py -3`, `python` and `python3`. The layer
-check needs Python 3.11+ with `tomllib`. The style check accepts Python 3.8+.
-If none works, the first run downloads the
-[Windows embeddable package](https://www.python.org/downloads/release/python-31411/)
-from python.org into `target/tools` (under `CARGO_TARGET_DIR` if set). Each run
-checks the archive's SHA-256 before extracting it to a temporary directory.
-This leaves PATH and installed interpreters alone. To prevent downloads, set
-`$env:CARGO_NET_OFFLINE = 'true'` and use a cached archive or install Python
-with `winget install Python.Python.3.14`.
+```
+winget install Casey.Just Microsoft.PowerShell
+```
 
-Run `pwsh -NoProfile -File scripts/test-windows-checks.ps1` for the offline
-smoke test. It formats a temporary workspace and checks error reporting.
+Beyond that, `just fmt-check`, `just fmt` and `just arch` need only Git and the
+pinned Rust toolchain. They run `tools/repo_check` (`cargo repo-check`), which builds
+in seconds and needs no engine dependency. `just style` needs Python 3.
 
 ## Submodule merge order
 
@@ -83,7 +77,8 @@ Details: "Submodule pins" in `.agents/CRATES.md`.
   this repo), `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
 - `tools/`: developer utilities that are not part of the build. Rust tools
-  (`todo_check`, the CI TODO check; `set-logo`, run as `cargo set-logo
+  (`todo_check`, the CI TODO check; `repo_check`, the layer, file access and
+  format checks, run as `cargo repo-check`; `set-logo`, run as `cargo set-logo
   <png>`), and PowerShell/shell helpers: `pre-release-check.*` (mirrors the
   release pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`,
   `check_helio_scene_api_boundary.ps1`, `setup/init_mac.sh`.
