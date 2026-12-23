@@ -22,6 +22,7 @@ keyring = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
+rust-i18n = { workspace = true }
 similar = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
 image = { workspace = true, features = ["png", "jpeg"] }
@@ -30,9 +31,9 @@ smol = { workspace = true }
 tracing = { workspace = true }
 
 # Read-only Mockaco editor surfaces, the same editor the code editor plugin uses.
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e36ce16e76716b7494a7388e3ba51505111246b8", features = ["native-wgpui"] }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e36ce16e76716b7494a7388e3ba51505111246b8" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e36ce16e76716b7494a7388e3ba51505111246b8" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4", features = ["native-wgpui"] }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -618,7 +618,7 @@
             "continentality_km": 2000.0,
             "rain_shadow_m": 2000.0,
             "ocean": true,
-            "texel_km": 25.0
+            "texel_km": 50.0
           },
           "soil_depth_m": 4.0,
           "surface": "Grass",
@@ -716,9 +716,9 @@
             "outer_cone_angle": 45.0
           },
           "shadows": {
-            "cast_shadows": false,
-            "cast_static_shadows": false,
-            "cast_dynamic_shadows": false,
+            "cast_shadows": true,
+            "cast_static_shadows": true,
+            "cast_dynamic_shadows": true,
             "cast_volumetric_shadow": true,
             "cast_contact_shadows": false,
             "shadow_bias": 0.5,

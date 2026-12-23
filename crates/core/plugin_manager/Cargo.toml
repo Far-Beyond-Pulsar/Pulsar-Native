@@ -47,16 +47,16 @@ walkdir = { workspace = true }
 sha2 = { workspace = true }
 # Where the renamed copies of older plugins are kept (`imports::compat_copy`).
 pulsar_install_layout = { workspace = true }
+# Which symbols a library that will not load asks for in vain.
+pulsar_library_image = { workspace = true }
 
 [dev-dependencies]
+pulsar_library_image = { workspace = true, features = ["test-support"] }
 env_logger = "=0.11.11"
 # The headless suite builds real windows and a real (unstarted) language servers service.
 gpui-ce = { workspace = true, features = ["test-support"] }
 pulsar_lsp = { workspace = true }
 plugin_loader_fixture = { path = "tests/fixtures/plugin_loader_fixture" }
-fixture_dep_base = { path = "tests/fixtures/dependency_plugins/base" }
-fixture_dep_top = { path = "tests/fixtures/dependency_plugins/top" }
-fixture_dep_orphan = { path = "tests/fixtures/dependency_plugins/orphan" }
 tempfile = { workspace = true }
 
 [lints]

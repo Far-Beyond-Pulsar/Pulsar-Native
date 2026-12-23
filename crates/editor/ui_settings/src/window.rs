@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::{
     div, App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
-    Styled, WeakEntity, Window,
+    SharedString, Styled, WeakEntity, Window,
 };
 use ui::{v_flex, TitleBar};
 
@@ -40,16 +40,66 @@ struct OpenProjectScreen(Option<WeakEntity<SettingsScreen>>);
 
 impl Global for OpenProjectScreen {}
 
-fn title_bar(title: String) -> impl IntoElement {
-    TitleBar::new().child(
-        div()
-            .flex()
-            .items_center()
-            .px_2()
-            .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(title),
-    )
+/// The window's name in the question its close asks.
+const PROJECT_NAME: &str = "Project Settings";
+const EDITOR_NAME: &str = "Editor Settings";
+
+/// Make every way of closing the window ask first while `screen` holds unsaved
+/// changes, and tell the editor's quit about them.
+fn guard_close(
+    screen: &Entity<SettingsScreen>,
+    name: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let reported = screen.downgrade();
+    ui_common::close_hooks::report_unsaved(
+        window,
+        move |cx| {
+            let screen = reported.upgrade()?;
+            screen
+                .read(cx)
+                .has_pending_changes
+                .then(|| SharedString::from(name))
+        },
+        cx,
+    );
+    // The platform's close. The title bar's button asks in `title_bar`.
+    let guarded = screen.downgrade();
+    window.on_window_should_close(cx, move |window, cx| may_close(&guarded, name, window, cx));
+}
+
+fn may_close(
+    screen: &WeakEntity<SettingsScreen>,
+    name: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    screen
+        .update(cx, |screen, cx| screen.may_close(name.into(), window, cx))
+        .unwrap_or(true)
+}
+
+fn title_bar(
+    title: String,
+    name: &'static str,
+    screen: WeakEntity<SettingsScreen>,
+) -> impl IntoElement {
+    TitleBar::new()
+        .on_close_window(move |_, window, cx| {
+            if may_close(&screen, name, window, cx) {
+                window.remove_window();
+            }
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .px_2()
+                .text_sm()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(title),
+        )
 }
 
 // ── Project Settings ─────────────────────────────────────────────────────────
@@ -86,6 +136,7 @@ impl ProjectSettingsWindow {
             )
         });
         cx.set_global(OpenProjectScreen(Some(screen.downgrade())));
+        guard_close(&screen, PROJECT_NAME, window, cx);
         Self { screen }
     }
 
@@ -140,12 +191,12 @@ impl Render for ProjectSettingsWindow {
             .and_then(|p| p.file_name())
             .map(|name| name.to_string_lossy().to_string())
         {
-            Some(name) => format!("Project Settings \u{b7} {name}"),
-            None => "Project Settings".to_string(),
+            Some(name) => format!("{PROJECT_NAME} \u{b7} {name}"),
+            None => PROJECT_NAME.to_string(),
         };
         v_flex()
             .size_full()
-            .child(title_bar(title))
+            .child(title_bar(title, PROJECT_NAME, self.screen.downgrade()))
             .child(div().flex_1().min_h_0().child(self.screen.clone()))
     }
 }
@@ -191,20 +242,31 @@ impl EditorSettingsWindow {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         engine_state::register_default_settings();
-        let page = cx.try_global::<OpenEditorScreen>().and_then(|state| state.requested_page.clone());
+        let page = cx
+            .try_global::<OpenEditorScreen>()
+            .and_then(|state| state.requested_page.clone());
         let screen = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, page, window, cx));
-        cx.set_global(OpenEditorScreen { screen: Some(screen.downgrade()), requested_page: None });
+        cx.set_global(OpenEditorScreen {
+            screen: Some(screen.downgrade()),
+            requested_page: None,
+        });
+        guard_close(&screen, EDITOR_NAME, window, cx);
         Self { screen }
     }
 
     pub fn open_page(page: &str, cx: &mut App) {
         use ui_shell::PulsarWindowExt;
-        let screen = cx.try_global::<OpenEditorScreen>()
-            .and_then(|state| state.screen.as_ref()).and_then(WeakEntity::upgrade);
+        let screen = cx
+            .try_global::<OpenEditorScreen>()
+            .and_then(|state| state.screen.as_ref())
+            .and_then(WeakEntity::upgrade);
         if let Some(screen) = screen {
             screen.update(cx, |screen, cx| screen.show_page(page, cx));
         } else {
-            cx.set_global(OpenEditorScreen { screen: None, requested_page: Some(page.to_owned()) });
+            cx.set_global(OpenEditorScreen {
+                screen: None,
+                requested_page: Some(page.to_owned()),
+            });
         }
         Self::open((), cx);
     }
@@ -214,7 +276,11 @@ impl Render for EditorSettingsWindow {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .child(title_bar("Editor Settings".to_string()))
+            .child(title_bar(
+                EDITOR_NAME.to_string(),
+                EDITOR_NAME,
+                self.screen.downgrade(),
+            ))
             .child(div().flex_1().min_h_0().child(self.screen.clone()))
     }
 }

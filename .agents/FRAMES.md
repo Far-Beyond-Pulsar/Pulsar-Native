@@ -39,7 +39,8 @@ grouping work.
   `Parent`**, or to the world when it has none. A flat scene is unchanged.
 - `ObjectParent` (`components.rs`): a derived packed GPU row (`object_parent`,
   one `u32` per entity: parent entity index + 1, 0 = none), derived from
-  `Parent` the same way `ObjectHidden` is derived from `Visibility`.
+  `Parent` (`ObjectHidden` is derived the same way, from the `NotShown`
+  marker).
 - `HierarchyResolve` (`helio-default-passes/src/hierarchy_resolve.rs`, shader
   `shaders/hierarchy_resolve.wgsl`): a `SceneDerivation` installed **before**
   the scene and environment joins. Per object it walks the parent chain
@@ -53,7 +54,7 @@ grouping work.
   buffer, because a parent's move changes rows the flush never named.
 - CPU twin: `pulsar_scene_model::hierarchy_transform` — `world_transform_of`,
   `world_matrix_of`, `set_world_transform`, `local_for_world`,
-  `reparent_keeping_world`, `descendants_of`, legacy conversion. Same Euler
+  `reparent_keeping_world`, legacy conversion. Same Euler
   convention (YXZ, degrees) as the shaders; verified GPU-vs-CPU by
   `the_gpu_composes_a_parent_chain_like_the_cpu`.
 - Editor: the gizmo works in world space and writes local values;

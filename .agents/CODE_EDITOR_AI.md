@@ -137,12 +137,14 @@ reported in the expansion rather than silently read.
 - A floating "Ask / Edit" affordance on selection (`SelectionChanged` exists).
 - Passing the selection / active file to the chat panel automatically.
 
-## Dev wiring
+## Changing Mockaco
 
-Mockaco changes live on its `ai-inline-integration` branch. Until it is pushed
-and the `rev` in `plugins/vendor/code_editor/Cargo.toml` re-pinned, the root
-`Cargo.toml` and the plugin's own manifest carry a local `[patch]` to the
-checkout under `Documents/GitHub/Mockaco`. Remove both when re-pinning.
+Mockaco is its own repository, pinned by `rev` in `plugins/vendor/code_editor`,
+`crates/editor/ui_git_manager` and `crates/editor/ui_session_sync`: the same
+commit in all three, one that is on Mockaco's main. A local
+`[patch."https://github.com/Far-Beyond-Pulsar/Mockaco"]` in the root
+`Cargo.toml` is for trying edits only. Never commit it: the workspace then
+loads on one machine.
 
 ## Chat panel: nothing blocks the UI thread
 

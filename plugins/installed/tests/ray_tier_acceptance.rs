@@ -743,6 +743,64 @@ fn a_deforming_static_mesh_is_refit_when_its_vertices_change_in_place() {
     assert!(rebuilt.builds > idle.builds, "{idle:?} -> {rebuilt:?}");
 }
 
+/// #1749: two renderers of one level on one device (split viewports) hold each
+/// static mesh's BLAS once between them and keep their own TLAS; the second
+/// builds nothing, and closing the first leaves the second tracing.
+#[test]
+fn two_viewports_hold_one_blas_per_static_mesh() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let frames = Frames::new(device, queue);
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        sun(&mut world, [-0.9, 0.3, 0.0]);
+        for (name, key, at) in [("ground", 0xb1_0001, -0.5), ("box", 0xb1_0002, 1.0)] {
+            place(
+                &mut world,
+                name,
+                [0.0, at, 0.0],
+                mesh_box(key, Vec3::ZERO, Vec3::splat(0.5), "", [0.8; 3]),
+            );
+        }
+    }
+    let traced = |renderer: &HelioRenderer| {
+        renderer
+            .host_part::<installed_plugins::meshes_plugin::meshes_component::host_part::MeshesHostPart>()
+            .and_then(|part| part.ray_scene())
+            .map(|rays| {
+                (
+                    rays.shared_blas_memory(),
+                    rays.own_blas_memory(),
+                    rays.blas_counters().builds,
+                    rays.instance_count(),
+                )
+            })
+            .expect("the ray-traced scene")
+    };
+
+    let mut first = renderer_for(&state);
+    frames.render(&mut first, 6);
+    let (alone, own, builds, instances) = traced(&first);
+    assert_eq!(instances, 2);
+    assert_eq!((alone.count, own.count), (2, 0), "{alone:?} {own:?}");
+    assert!(alone.bytes > 0);
+
+    let mut second = renderer_for(&state);
+    frames.render(&mut second, 6);
+    let (both, own, builds_after, instances) = traced(&second);
+    assert_eq!(instances, 2, "the second view traces them too");
+    assert_eq!((both.count, own.count), (2, 0), "{both:?} {own:?}");
+    assert_eq!(builds_after, builds, "and built nothing");
+    assert_eq!(both.bytes_before_compaction, alone.bytes_before_compaction);
+
+    drop(first);
+    frames.render(&mut second, 4);
+    let (left, _, _, instances) = traced(&second);
+    assert_eq!((left.count, instances), (2, 2), "the last view keeps them");
+}
+
 /// A device configured with `hardware_ray_queries: false` (no env var), as a
 /// no-ray-query GPU exposes itself to Helio.
 fn device_without_ray_queries() -> Option<(wgpu::Device, wgpu::Queue)> {

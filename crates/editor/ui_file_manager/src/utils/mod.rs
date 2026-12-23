@@ -2,7 +2,9 @@
 //! file operations of the file manager.
 
 pub mod actions;
+pub(crate) mod asset_switches;
 mod drag_drop;
+pub(crate) mod export;
 pub mod fs_metadata;
 pub mod git_integration;
 pub mod helpers;
@@ -11,7 +13,7 @@ pub(crate) mod import_state;
 pub mod operations;
 mod project_files;
 mod rename;
-mod state;
+pub(crate) mod state;
 pub mod sync_badge;
 mod thumbnails;
 pub mod tree;

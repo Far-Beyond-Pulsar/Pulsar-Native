@@ -57,6 +57,14 @@ pub(super) fn sections(fields: &[FieldState]) -> Vec<&'static str> {
     out
 }
 
+/// The title of the card `section`, as its first field gives it.
+pub(super) fn section_title(fields: &[FieldState], section: &str) -> String {
+    fields
+        .iter()
+        .find(|state| state.field.section == section)
+        .map_or_else(|| section.to_owned(), |state| (state.field.section_title)())
+}
+
 /// A number field's value: stored, else its default.
 fn number(settings: &WorldSettingsData, field: &WorldSettingField, default: f64) -> f64 {
     settings
@@ -265,7 +273,7 @@ impl WorldSettingsPanelImpl {
                                 vec!["None".to_string()],
                                 asset_label,
                             )
-                            .with_empty_text(format!("No {} files found", field.label))
+                            .with_empty_text(format!("No {} files found", (field.label)()))
                             .with_max_width(px(360.0))
                             .with_max_height(px(320.0))
                         });
@@ -445,7 +453,7 @@ impl WorldSettingsPanelImpl {
             .flex_1()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .child(field.label);
+            .child((field.label)());
         match (&state.widget, field.kind) {
             (FieldWidget::Toggle, WorldSettingKind::Toggle { default }) => {
                 let value = toggle(settings, field, default);
@@ -542,7 +550,7 @@ impl WorldSettingsPanelImpl {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(asset_message(catalog, &selected, extensions, help)),
+                            .child(asset_message(catalog, &selected, extensions, &help())),
                     )
                     .into_any_element()
             }

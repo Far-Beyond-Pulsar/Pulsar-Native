@@ -3,28 +3,22 @@ name = "pulsar_state_sync"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Game-grade replication core: quantised lanes, baseline/ack delta frames, interest, budgets, tick snapshots, prediction, fields. No editor, no engine, no transport."
+description = "Game-grade replication core: quantised lanes, lock-free segments per grid cell for many players, baseline/ack delta frames, tick interpolation, prediction. No editor, no engine, no transport."
 
 [lib]
 doctest = false
 
-[features]
-# Builds `tests/scenedb_shared.rs`, which runs the shared-access seams against a real SceneDB world. The library
-# itself never depends on SceneDB; this only pulls it in for that test (it needs the implementation libraries
-# built with the same package selection, see .agents/MULTIUSER_EDITING_PLAN.md section 17.8).
-scenedb = ["dep:pulsar_scenedb"]
-
 [dependencies]
-pulsar_scenedb = { workspace = true, optional = true }
-
-[[test]]
-name = "scenedb_shared"
-path = "tests/integration/scenedb_shared.rs"
-required-features = ["scenedb"]
+rayon = "1"
+rustc-hash = "2"
 
 [[bench]]
-name = "replication"
+name = "cells"
 harness = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 
 [lints]
 workspace = true

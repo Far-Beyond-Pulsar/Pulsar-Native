@@ -164,8 +164,9 @@ pub struct NavSidebar {
     extensions_view: Option<Entity<ui_plugin_manager::PluginManagerWindow>>,
     /// The Agents pane's view (the agent chat panel), made on first open.
     agents_view: Option<Entity<crate::app::agent_chat_panel::AgentChatPanel>>,
-    /// The Tasks pane's view, made the first time its section opens.
-    tasks_view: Option<Entity<ui_log_viewer::TaskQueuePanel>>,
+    /// The Tasks pane's view, made the first time its section opens (from the
+    /// tool that provides one, `ui_common::editor_tools::tasks_view`).
+    tasks_view: Option<gpui::AnyView>,
     /// The editors pane's rows, set each time the drawer is drawn.
     editor_list: std::rc::Rc<render::EditorList>,
     previews: HashMap<TabKey, Arc<gpui::RenderImage>>,
@@ -497,10 +498,8 @@ impl NavSidebar {
         if delta == 0. && self.model.drawer_width.is_none() {
             return;
         }
-        let width = (drag.start_width + delta).clamp(
-            render::MIN_DRAWER_WIDTH,
-            render::MAX_DRAWER_WIDTH,
-        );
+        let width =
+            (drag.start_width + delta).clamp(render::MIN_DRAWER_WIDTH, render::MAX_DRAWER_WIDTH);
         if self.model.drawer_width != Some(width) {
             self.model.drawer_width = Some(width);
             cx.notify();
@@ -1091,8 +1090,9 @@ impl PulsarApp {
         if !open.panel.closable(cx) {
             return;
         }
+        // With unsaved changes, the group asks first.
         open.tabs.update(cx, |tabs, cx| {
-            tabs.remove_panel(open.panel.clone(), window, cx)
+            tabs.close_panels(vec![open.panel.clone()], window, cx)
         });
         self.refresh_open_editor_snapshot(cx);
         cx.notify();

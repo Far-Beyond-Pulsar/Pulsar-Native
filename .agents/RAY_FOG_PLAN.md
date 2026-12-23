@@ -89,13 +89,13 @@ exists for lens and exposure settings. Local ray fog volumes are the bounded, bl
 | `max_distance` (m, default 120) | the march ends here; also the radius the sun visibility must cover |
 | `height_falloff`, `height` | optional exponential density with height (ground haze that holds shafts low) |
 | `light_filter` | which lights take part: sun only (default), plus lights outside any volume |
-| `shaft_cap` (default 0.25) | the brightness cap, section 3 |
+| `max_brightness` (default 0.25) | the brightness cap, section 3 (the setting `shaft_cap` can lower it) |
 
 **`RayFogVolumeComponent` (local).** Shape: box, sphere or ellipsoid, from the owner's full transform
 (rotation and non-uniform scale included; the existing local fog volume collapses to a world AABB, which
 loses rotated boxes). The row stores the inverse affine transform (3 rows of vec4), so the test is one
 transform into the unit cube or unit sphere and the edge falloff is a distance in that normalised space.
-Convex shapes beyond these (up to 8 planes) are a later extension of the row, not v1.
+Convex shapes beyond these (up to 8 planes) are dropped from the plan.
 
 | Field | Meaning |
 |---|---|
@@ -104,10 +104,12 @@ Convex shapes beyond these (up to 8 planes) are a later extension of the row, no
 | `edge_falloff` (0..1, fraction of the half extent) | smooth fade at the boundary |
 | `lights` | `SunOnly`, `LocalLightsOnly`, `All` (default `All`) |
 | `mode` | `Uniform` or `Wispy` |
+| `quality_bias` | 0.5-2, multiplies the volume's steps |
 | wisp: `scale` (m), `speed` (m/s), `contrast`, `warp`, `detail`, `drift` (vec3), `wind_follow` (0..1) | the smoke mode |
 
-Overlaps add, the total clamped by the cap. Max 64 volumes per frame (a constant shared by CPU and WGSL);
-more are counted in a stat and dropped farthest-first, never looped over unbounded.
+Overlaps add, the total clamped by the cap. A view marches at most 64 volumes (a constant shared by CPU and
+WGSL): those its rays can cross, nearest first, then the denser. The others are counted, reported and dropped
+(section 9, "Volumes, presets and limits").
 
 **Wispy mode.** Density = base x `wisp(p)`, `wisp` a contrast-shaped tiling 3D noise. Choice: one
 **64^3 R8 tiling noise texture generated at startup by a small compute pass** (deterministic; no shipped
@@ -182,7 +184,7 @@ at `x_t` (section 4), `phase_g` Henyey-Greenstein, `atten_i` the light's own fal
 
 Far field, past the shaft provider's reach: the sun's visibility falls back to the canopy cover grid
 dimming (`helio_mesh_api::RAY_CANOPY_COVER`, the same stand-in `sun_far_cover` uses,
-`sun_rays.wgsl` `far_sun`, and `canopy_sky.rs`), and past that to 1 (unshadowed, analytic). That keeps the
+`CANOPY_COVER_SNIPPET`, and `canopy_sky.rs`), and past that to 1 (unshadowed, analytic). That keeps the
 integral bounded without a second visibility structure.
 
 ### Cost model (4090, internal 2760x1220 for a 3440x1440 output; quarter res = 690x305 = 210k pixels)
@@ -240,7 +242,7 @@ gaps**. Providers, behind one WGSL function `ray_fog_sun_visibility(x)`:
 |---|---|---|---|
 | **P-maps: the sun's cascade maps** (`shadow_map_visibility`) | trees present in the faces, both layers read | one or two comparison taps | the path the froxel fog uses; trees were absent when last checked (`FOLIAGE_STORED_PLAN.md:3195`); stored plants now list into the faces for non-surface readers (`stored_shadow.rs:20-30`), unverified |
 | **P-shaft: a dedicated near sun face** | one extra orthographic face (default 2048^2, 64 m window = 3 cm texel, static layer only) fed by the same `ShadowCasterSource` seam, with the traced-caster exclusion lifted for this one face | one tap | not built; costs a redraw of the window's casters when the sun or the window moves (the redraw spreading `static_triangles_per_frame` already bounds), 32 MiB if both layers |
-| **P-rays: hardware ray query** with cut-out alpha tests, reusing `sun_ray_clear` | the frame's acceleration structure; stored foliage and impostor crowns must be in it (unverified) | one query, tens of times a tap | the exact tier; only on devices with ray queries (`SunMode::traces`) |
+| **P-rays: hardware ray query** with cut-out alpha tests, reusing `RayOccluders` (`mesh_ray_through`) | the frame's acceleration structure; stored foliage and impostor crowns must be in it (unverified) | one query, tens of times a tap | the exact tier; only on devices with ray queries |
 | **P-cover: the canopy cover grid** | `RAY_CANOPY_COVER` | a few cell reads | far field only; coarse (a slab with a cover fraction) |
 
 **Recommendation.** Default provider `auto`: P-shaft where it exists, else P-maps near the camera, with
@@ -283,19 +285,27 @@ Details that decide quality:
 
 | Setting | Values | Default |
 |---|---|---|
-| `enabled` | on/off (off = the nodes do not exist) | off until P5 |
+| `enabled` | on/off (off = the nodes do not exist) | off |
+| `preset` | low, medium, high, custom; sets `resolution` and `steps` | custom (own values) |
 | `resolution` | quarter, third, half | quarter |
 | `steps` | 8, 12, 16, 24, 32 | 16 |
 | `max_distance` | 20-500 m | 120 |
-| `sun_visibility` | auto, maps, rays | auto |
+| `shaft_cap` | 0-2, a ceiling over every component's `max_brightness` | 0 (none) |
+| `sun_visibility` | auto, maps | auto |
+| `sun_maps` | on/off (with `auto` on a ray-query device) | off |
 | `local_lights` | on/off | on |
 | `temporal_blend` | 0.03-0.5 | 0.1 |
 | `flutter` | 0-0.3 | 0.1 |
-| `shaft_cap` | 0.05-1.0 | 0.25 |
 
-Per-volume overrides: `max_distance`, `density`, `lights`, `mode`, and a `quality_bias` (steps x0.5..x2)
-clamped to the setting's maximum. Presets: Low (half-count steps, quarter res, maps), Medium (default),
-High (24 steps, third res, rays where available).
+Presets are data: each follower setting lists its value per preset (`helio_settings::Follows`), no code reads
+the preset. Low is quarter and 8 steps, Medium quarter and 16, High third and 24. No preset changes
+`sun_visibility`: `auto` already takes rays where they exist, and forcing maps on a ray-query device for Low
+would build the shadow atlas. The default is `custom`, so a project's stored values are not overridden.
+
+Not built, and dropped: a `sun_visibility = rays` value (it is what `auto` does wherever rays exist).
+
+Per volume: `max_distance`, `density`, `lights`, `mode` (`wispy`) are the volume component's own fields;
+`quality_bias` (0.5-2, default 1) multiplies its steps, up to 32.
 
 **Regression** (`.agents/RENDER_REGRESSION.md`): add `plugins/vendor/fog/regression/cases.toml` and `refs/`
 with `ray_fog_off_baseline` (a canopy scene, the setting off, **pixel-identical** to the frame before the
@@ -305,10 +315,10 @@ components: identical), `ray_fog_canopy_shafts` (the shafts scene: an image metr
 mean and p99 radiance of the added term against the stored reference, the cap hit count 0), `ray_fog_local_beam`
 (a spot in a wispy volume). Noise floors and tolerances are blessed on a quiet machine per that document.
 
-**Debug views** (the fog category): ray-fog scatter alone, visibility provider used (colour per provider),
-steps used, taps cut (budget hits), history confidence, cap-hit mask, wisp density. **Stats**
-(`ray_fog.*`, counted like `impostors.traced_*`): pixels marched, taps, taps cut, volumes in/dropped, cap
-hits, provider, pass GPU ms.
+**Debug views** (the fog category): scatter alone, shadow provider, taps used, cap hits, volumes per pixel.
+The history-confidence and wisp-density views are dropped. **Stats** (`ray_fog.*`): `pixels`, `grid_pixels`,
+`taps`, `taps_cut`, `cap_hits`, `rays_cut`, `volumes`, `volumes_dropped`, `volume_rows_full`,
+`provider_maps`, `provider_rays`, `nonfinite`; the pass's GPU time is the renderer's own pass timing.
 
 **Tooling:** the settings and stats ride the generic surfaces (project settings window, the MCP stats and
 settings tools in `.agents/MCP.md`), so the engine MCP needs no tool of its own and a session reads pass
@@ -329,10 +339,10 @@ time (as the traced lookup's bound test).
 |---|---|---|
 | **P0 prototype and the provider question** | (a) A CPU or test-harness image of a canopy scene: march + HG + a sun visibility, from each provider, no editor. (b) On the 4090 through the lock, read whether the sun's maps hold the forest level's trees today, with the fog on; if not, why (`stored_sun_shadows`, `traced_shadows`). (c) the froxel arm: the existing fog with a scatter-only flag at Standard and High, the same scene. | Images of arms A/B per provider, shaft contrast and ms side by side; the default provider and the froxel fallback decided from numbers |
 | **P1 global** | the visibility snippet moved to `helio-light-api` (fog uses it, old copy deleted); `RayFogComponent`, rows, `helio-pass-ray-fog` resolve + march + composite with the sun only, settings group, off-identical test | off pixel-identical; canopy shafts visible; global <= 0.5 ms; no loop unbounded by constants |
-| **P2 local volumes** | `RayFogVolumeComponent`, transform join, the bounded volume list, edge falloff, editor entries and gizmo | volume rotated/scaled correct; 64-volume stress finishes bounded; overlap adds |
+| **P2 local volumes** | `RayFogVolumeComponent`, transform join, the bounded volume list, edge falloff, editor entries (a volume gizmo is not built) | volume rotated/scaled correct; 64-volume stress finishes bounded; overlap adds |
 | **P3 wispy** | the 64^3 noise generation, scroll, warp, wind read | no tiling visible at scale; wisp budget +0.1 ms; wind absent = still works |
-| **P4 point and spot lights** | per-volume light lists, equiangular sampling, light visibility from the atlas | beam shape against an analytic reference; shadowed beam through a gobo-less occluder; 32-tap budget stress |
-| **P5 temporal, quality, perf** | history, variance clip, bilateral upsample, flutter, presets, cap, stats, debug views, regression cases blessed, the measured table replaces section 2's | ghosting burst test (a flicker burst per the skill), measured ms in the forest level, whole-frame cost reported |
+| **P4 point and spot lights** | per-volume light lists, equiangular sampling, light visibility from the atlas | beam shape against an analytic reference; shadowed beam through a gobo-less occluder (dropped: no case); the 64-tap budget is a tested shader constant |
+| **P5 temporal, quality, perf** | history, variance clip, bilateral upsample, flutter, presets, cap, stats, debug views, regression cases blessed, the measured table replaces section 2's | ghosting burst test (`ray_fog_temporal_burst`), measured ms in the forest level and whole-frame cost (still open) |
 
 Decisions to confirm one by one before building (each is a trade-off, not to be batched):
 
@@ -379,7 +389,7 @@ default; the reasons per caster:
 | Caster | In cascade 0/1 faces by default? | Evidence |
 |---|---|---|
 | Entity meshes drawn as impostors, near meshes (all static meshes with a ready atlas) | **Yes, cascades 0 and 1.** The traced exclusion removes them only from faces `face % 6 >= first_cascade`, and `impostors.traced_shadow_first_cascade` defaults to 2, so cascade 0 (to 16 m) and 1 (to 80 m) keep the meshes' own shadows and cascades 2, 3 do not | `plugins/vendor/meshes/feature/shadow/shaders/caster_cull.wgsl:99-108` (`if face % 6u < traced_sun.cascades.x { return false; }` leaves them in); default 2 at `plugins/vendor/meshes/feature/impostor/src/settings.rs:261-268` and asserted at `:509`; `traced_near` at `.../impostor/src/traced.rs:374` (receivers nearer than split 80 m read the maps alone) |
-| Stored foliage plants (no entity) | **Yes, every sun face**, by default. `stored_sun_shadows` returns `faces: true` when the plants are traced, `stored_traced_in_maps` is on (default) and the primary view's sun is traced (`SunMode::traces`: default `Rays` on a ray-query device) | `plugins/vendor/foliage/feature/place/src/stored_shadow.rs:71-77`, defaults `settings.rs:116-119`, wiring `plugins/vendor/foliage/feature/gbuffer/src/feature.rs:249-264`; the unit test `traced_plants_reach_the_faces_only_where_rays_shadow_the_surfaces` (`stored_shadow.rs:619`) asserts the default pair |
+| Stored foliage plants (no entity) | **Yes, every sun face**, by default. `stored_sun_shadows` returns `faces: true` when the plants are traced, `stored_traced_in_maps` is on (default) and the primary view's sun is traced (default `Rays` on a ray-query device) | `plugins/vendor/foliage/feature/place/src/stored_shadow.rs:71-77`, defaults `settings.rs:116-119`, wiring `plugins/vendor/foliage/feature/gbuffer/src/feature.rs:249-264`; the unit test `traced_plants_reach_the_faces_only_where_rays_shadow_the_surfaces` (`stored_shadow.rs:619`) asserts the default pair |
 | Clade near plants | **No**, nothing casts yet (`CLADE_PLAN.md`, M4 revised), unchanged |  |
 | Wind-moving foliage | not in the static layer (`CLADE_PLAN.md` 3.6), unchanged |  |
 
@@ -403,21 +413,22 @@ fine, as section 0 item 5 estimated.
 ### (b) Are impostor crowns and stored foliage in the acceleration structure the ray-query sun uses?
 
 - **Entity meshes: yes, as their full geometry**, one TLAS instance per mesh whether or not the mesh is drawn
-  as an impostor, with leaves as masked (cut-out) segments the sun ray alpha-tests (up to 16, `SunMode::MAX_CUT_OUTS`,
-  `budget.rs:190`). A virtual-geometry mesh is traced through its error-bounded fallback or proxy. Evidence:
+  as an impostor, with leaves as masked (cut-out) segments the sun ray alpha-tests (up to 16, the meshes'
+  `MAX_CUT_OUTS`). A virtual-geometry mesh is traced through its error-bounded fallback or proxy. Evidence:
   `plugins/vendor/meshes/component/src/ray_scene.rs:13-24`, `plugins/vendor/meshes/host/src/ray_proxies.rs:1-41`,
-  `plugins/vendor/lights/feature/shadows/src/sun_rays.rs:25-29`. Impostor atlases are not in the TLAS and need
+  `plugins/vendor/meshes/api/src/shaders/ray_cut_out.wgsl`. Impostor atlases are not in the TLAS and need
   not be.
 - **Stored foliage plants: no.** `plugins/vendor/foliage` has no reference to the TLAS or the ray scene
   (grep for `TLAS`, `SCENE_RAYS`, `RAY_TRACING` in the plugin is empty), and `ray_scene.rs` projects
   `StaticMeshComponent` entities only. Stored plants shade surfaces through the impostor tracer's term
-  (`offer_traced`), which is a per-pixel march that exists for G-buffer receivers (`sun_rays.rs:1-23`: the
-  ray pass writes `DIRECTIONAL_VISIBILITY`, the occluders' term times the earlier traced term). A mid-air
+  (`offer_traced`), which is a per-pixel march that exists for G-buffer receivers (the
+  direct pass multiplies it into `DIRECTIONAL_VISIBILITY`). A mid-air
   ray query at a fog sample point therefore **misses every stored plant** and sees only entity-mesh trees.
-- `sun_ray_clear(origin, dir, width, seed, far)` (`sun_rays.wgsl:114`) takes an arbitrary origin, so the ray
-  provider can be called at mid-air points; it is not a G-buffer-only function.
+- `helio_mesh_api::RayOccluders` (`mesh_ray_through`) takes an arbitrary ray, so the provider can be called at
+  mid-air points. Built: both fogs shade their shafts with it where the frame has rays (Plugin_Fog,
+  `shaft_rays.wgsl`). Stored plants are still missing from it, as above: no shafts through them.
 - Cost class unchanged from section 2: a tap on the maps is a texture compare; a ray query is a traversal plus
-  up to 16 alpha reads under a canopy (`sun_rays.rs:31-34`).
+  up to 16 alpha reads under a canopy.
 
 ### (c) The image, and why there is none
 
@@ -450,7 +461,7 @@ optional exact tier with its stored-plant gap stated.** The numbers behind it:
    what cascade 0/1 already draw (up to 32 MiB with both layers, a caster redraw whenever its window moves).
 2. Rays alone are **wrong for the forest** as built: stored plants are not in the TLAS, so mid-air visibility
    from rays would show no shafts through stored foliage, only through entity trees. They also cost 10-50x a
-   tap and need ray-query hardware (`SunMode::traces`). Keep rays as the `sun_visibility = rays` setting for
+   tap and need ray-query hardware. Keep rays as the `sun_visibility = rays` setting for
    entity-mesh scenes, labelled with that gap.
 3. Texel: cascade 0 (about 1 cm, 0-16 m) is fine; cascade 1 (about 5 cm at a 2048 tile, 16-80 m) is marginal
    for 5-30 cm gaps. The first thing to try in P1 is the temporal average over the maps; the dedicated face
@@ -484,7 +495,7 @@ setting is off: the graph has no ray fog pass. On, it reads the current scene co
 Sun visibility uses `helio_light_api`'s `SHADOW_ATLAS_SNIPPET`, `SHADOW_LOOKUP_SNIPPET` and
 `SHADOW_VISIBILITY_SNIPPET` (D2: the cascades only). When no shadow pass publishes an atlas, a cleared fallback
 stands in, so everything is lit. The `sun_visibility = rays` tier from section 8 was not built. Loop bounds
-are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per pixel, 8 lights per volume,
+are constants shared with the shader: 8 global rows, 64 volumes a view of 1024 rows, 8 volumes per pixel, 8 lights per volume,
 2 suns, 256 lights scanned, 32 steps and 64 visibility taps per pixel (the rest are dropped and counted).
 
 **Settings** (`RAY_FOG` group, `settings.rs`; project settings, read in `src/runtime.rs`):
@@ -492,9 +503,13 @@ are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per p
 | Key | Default | Range |
 |---|---|---|
 | `enabled` | off | |
+| `preset` | custom | low, medium, high, custom (section 5) |
 | `resolution` | quarter | quarter, third, half |
 | `steps` | 16 | 8, 12, 16, 24, 32 (a component's own count replaces it) |
 | `max_distance` | 120 m | 20-500 m, a cap over every component |
+| `shaft_cap` | 0 (none) | 0-2, a ceiling over every component's `max_brightness` |
+| `sun_visibility` | auto | auto (rays where the device has them), maps |
+| `sun_maps` | off | ray tier: also read the sun's shadow maps (#17 below) |
 | `local_lights` | on | point and spot lights light local volumes |
 | `temporal_blend` | 0.1 | 0.03-0.5 |
 | `flutter` | 0.1 | 0-0.3, a slow noise that dims the sun's shafts |
@@ -503,13 +518,14 @@ are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per p
 `environment_ray_fog_volume`; rows from the plugin's derivation):
 - `RayFogComponent` (global): density, intensity, anisotropy, max distance, height falloff and height, steps
   (0 uses the setting), tint, and `max_brightness` (the soft cap).
-- `RayFogVolumeComponent` (local): shape (box or ellipsoid), size (scaled by the owner), which lights, uniform
+- `RayFogVolumeComponent` (local): `quality_bias` (its steps), shape (box or ellipsoid), size (scaled by the owner), which lights, uniform
   or wispy mode, and the wisp controls (speed, contrast, warp, detail, drift, wind follow).
 
 There is no extinction (D3): nothing behind the fog is dimmed.
 
 **Debug views** 400-404: Scatter, Shadow Provider, Taps Used, Cap Hits, Volumes. Stats: `ray_fog.pixels`,
-`taps`, `taps_cut`, `cap_hits`, `grid_pixels`.
+`taps`, `taps_cut`, `cap_hits`, `grid_pixels`, `rays_cut`, `volumes`, `volumes_dropped`, `volume_rows_full`,
+`provider_maps`, `provider_rays`, `nonfinite`.
 
 **Regression cases** (`plugins/vendor/fog/regression/cases.toml`; `ray_fog_probe` at 640x360). All six were
 blessed with 3 runs each, every run giving the same value:
@@ -529,7 +545,30 @@ blessed with 3 runs each, every run giving the same value:
 - The final-state gates (clippy, `just arch`, `plugin_pass_lists`, `one_owner`, `installed_plugins`, a
   re-bless): #2280.
 - Non-Windows backends.
-- Whether the fog shader's old copy of the visibility functions was deleted (section 6, P1) was not checked.
+- The fog shader's old copy of the visibility lookup was still there at this commit; #15 below removed it.
+
+### Ray tier: cut-outs (#2453; written from code, not built or run)
+
+With ray queries the march also traces the frame's TLAS before the terrain sun-occlusion maps
+(`shaders/ray_fog_rays.wgsl`). Its query loop never confirmed a candidate, so light went through every
+alpha-tested mesh. A cut-out candidate now stops the ray where the meshes' `cut_out_shadow` says the surface is
+(`helio_mesh_api::RAY_CUT_OUT_SNIPPET`, the materials' `vg_alpha`, as the sun's surface rays), from either
+side. At most 32 candidates a ray and 16 alpha tests (`MAX_CUT_OUTS`); past either the ray is blocked and
+counted in `ray_fog.rays_cut`. Sheets and canopy volumes still pass. Opaque triangles are never candidates and
+a scene without cut-outs reads no material or texture. Worst case per pixel: 64 taps x 16 alpha reads.
+The ray march binds 11 more storage buffers (19 in all, as many as the adapter's limits allow sun rays).
+Stored foliage is still not in the TLAS.
+
+### Shadow reach on the atlas tier (#2380; written from code and a CPU model, not built or run)
+
+The sun cascades are fitted to the visible surfaces (`view_depth_bounds.wgsl`: far split = farthest surface x 1.1).
+The march samples them in mid-air to the fog distance, against the sky too, and a sample outside its cascade reads
+as lit: looking up under a canopy, a straight-edged region of unshadowed fog, on the side the sun's azimuth
+decides. The reader now says how far it samples (`ShadowAtlasDemand::media_reader`, a `MediaReach` set each
+frame), which floors the last split only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
+distance is past the farthest surface, cascade 3 is coarser and draws more casters. The froxel fog
+(`volumetric_fog.wgsl`) had the same hole and now asks too (see below). The ray tier reads no sun cascade unless `ray_fog.sun_maps` is on (see below).
+Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shadow-matrix`).
 
 ### Fixes after "as built" (2026-12-18; written from code, not built or run)
 
@@ -539,6 +578,13 @@ blessed with 3 runs each, every run giving the same value:
   it to 0). `helio-core` now follows every pass's `publish_alias` declarations transitively
   (`resource_lifetime.rs`, `published_names`), and both composites declare theirs. A pass that publishes its
   input as its output must declare it.
+- **Nothing non-finite reaches the history (#14; written from code, not built or run).** The march tests its
+  sums, caps and result by their exponent bits (`v == v` may be folded away). A pixel that fails adds nothing and
+  is counted (`ray_fog.nonfinite`, a Problems panel line); a finite result past a half-float texel is stored as
+  65504; a large sum goes through the knee instead of being dropped at 60000. The temporal step reads a
+  non-finite current texel as 0 and rejects a non-finite history tap (`feature/ray/tests/bad_inputs.rs`).
+  The composite only adds, so ray fog cannot darken a pixel: a black frame with it on is its input being lost
+  (the alias fault above), or the frame not being submitted (a GPU validation error or lost device in the log).
 - **Wind.** The row join copies the level's global wind (the foliage api's `WIND_SOURCES_BUFFER`) into one
   row, `ray_fog_wind` (zero without a wind or without the foliage plugin); the march reads it, turns it into
   each volume's axes and adds `wind_follow` of it to the authored drift. `wisp_speed` scales the authored
@@ -553,6 +599,75 @@ blessed with 3 runs each, every run giving the same value:
 on a ray-tier device (sun traced) the whole shadow system is built even with no ray fog component, and while
 rows are live `SUN_SHADOW_MAPS` asks for all the sun's cascades (to 1400 m) although the march ends at 120 m.
 That cost is in the shadow passes, not in `RayFog`. Not measured.
+
+### Cost and the shared lookup (Plugin_Fog#16, #15; written from code, not built or run)
+
+**The +7 ms (#16).** Not measured again. The case's stored wall-clock `frame_ms` (not GPU time, and builds
+differ) went 11.9 (`74c2847`), 28.2 (`6630532`, the shadow atlas requested on the ray tier), 4.24
+(`9c1d811`, after `77be9d5` dropped the atlas on the ray tier for TLAS rays). So the atlas on the ray tier is
+the likely cause and is gone there; it needs the paired GPU timing to be confirmed.
+
+**Waste removed, same picture.** A medium that scatters nothing or that nothing lights walks no steps; the
+global row's height terms are read once a pixel, not once a step; an empty volume row is skipped by its flag;
+the composite reads the march's info only for a debug view (4 loads a pixel fewer in the image).
+
+**Sun reach (both fogs).** A medium asks for its reach only while it holds rows (`MediaReach::set`, zero while
+quiet), so a graph with fog on and no fog does not coarsen cascade 3. The froxel fog asks for the project's
+`fog.max_distance` (default 1000 m), at most 2000 m. Not covered: a view row or a local volume that grows the
+grid past the project's distance (only the GPU resolves that range).
+
+**One lookup (#15).** `volumetric_fog.wgsl` reads the maps through `shadow_visibility.wgsl`
+(`shadow_map_offset_point`, its froxel-sized slide in metres; `shadow_map_face`; `shadow_map_lit`). Its glass
+tint stays its own.
+
+### Stored foliage on the ray tier: `ray_fog.sun_maps` (Plugin_Fog#17; written from code, not built or run)
+
+On a ray-query device the march asks the TLAS and the terrain occlusion pages, and stored foliage is in
+neither, so it makes no shafts. The sun's shadow faces do hold stored plants (their impostor atlases, every
+face, `stored_sun_shadows`). With `ray_fog.sun_maps` on (**default off**) a sun sample the rays leave lit is
+also compared against those maps (`march_rt_source`, the atlas tier's own lookup), and the pass demands the
+atlas, the sun's maps and their reach to `ray_fog.max_distance`. Entity trees past cascade 1 are still cut by
+the rays, so the 80 m limit of the maps does not limit them.
+
+**Cost, not measured.**
+
+- Memory: the whole shadow atlas, up to the shadow memory budget (160 MiB by default), and the stored plants'
+  face rows, grown to the busiest face up to `foliage.stored_shadow_row_budget_mb` (256 MiB by default).
+- GPU, march: per lit sun sample one matrix read and a comparison against each of the two atlases. At quarter
+  resolution and 16 steps that is up to 3.4 M samples a frame at 690x305 (section 2 models 0.1-0.2 ms).
+- GPU, shadow passes: the atlas system runs for every shadow-casting light, not the sun alone. Faces are cached
+  and redrawn when the sun, a cascade window or a caster moves, within the per-frame shadow budgets. This is
+  likely the larger part: the probe case's wall-clock frame went from 4.24 to 28.2 ms between two builds that
+  differed by the atlas on the ray tier, among other things (#16 above).
+
+**Not covered.** It adds nothing where stored plants are kept out of the maps: with the surfaces' sun on maps
+(`sun_mode`), with `stored_shadows` or `stored_traced_in_maps` off, and on devices without ray queries while
+`stored_traced_shadows` is on (that tier's fog reads the maps already). Lamps get no stored plants (sun faces
+only). Plants without a ready atlas and Clade near plants cast nothing.
+
+**Alternatives not taken.** Stored plants in the TLAS costs an instance record and build work per plant.
+Querying the impostor tracer from mid-air marches an atlas per sample, millions a frame. The canopy cover grid
+has no leaf gaps, so it makes no shafts.
+
+To measure (forest level, one view up under a crown): `RayFog` and shadow pass GPU times and video memory with
+the setting off and on, `ray_fog.taps`, and `StoredShadowSource::last_faces`.
+
+**Decided 2026-12-22 (#2453).** Stored trees make shafts on the ray tier through the sun's shadow maps, not by
+entering the ray-traced scene. That is the path above, so no code follows from the decision. It stays off by
+default: a project that wants the shafts turns on `ray_fog.sun_maps` (Project Settings, "Ray Fog Sun Maps").
+
+### Volumes, presets and limits (Plugin_Fog#18; written from code, not built or run)
+
+- **More than 64 volumes.** The row join now packs up to 1024 volume rows (`MAX_SCENE_VOLUMES`, 160 KiB;
+  it packed 64 in row order, silently). `cs_resolve` picks the view's list once a frame: rows outside the four
+  side planes of the frustum are skipped, and of more than 64 the nearest to the camera are kept (distance to
+  the volume's bounding sphere, 0 inside), the denser first at a tie. The list is in row order, so a level with
+  64 or fewer draws as before; the march loops over the list only. Drops are counted and reported in the
+  Problems panel (`RayFogPass::diagnostics`). Per pixel the march still takes the first 8 of the list that the
+  ray crosses, in row order.
+- **Quality bias** is a fourth vec4 of the volume row (now 40 words).
+- **Tests:** `feature/ray/tests/volume_stress.rs` (the resolve on a GPU: order, frustum, 4096 rows bounded),
+  `ray_fog_volume_stress` and `ray_fog_temporal_burst` in the plugin's regression cases (not blessed yet).
 
 ## Sources (technique references; not fetched beyond the search listings unless noted)
 

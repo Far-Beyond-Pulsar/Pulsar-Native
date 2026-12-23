@@ -36,18 +36,42 @@ pub struct Person {
 pub enum Ctrl {
     /// First message of a participant, and again after a reconnect. `key` is
     /// random per process so a reconnect keeps its participant number.
-    Hello { protocol: u32, name: String, color: u32, key: u64 },
-    Welcome { id: u32, people: Vec<Person> },
-    Reject { reason: String },
-    People { people: Vec<Person> },
+    Hello {
+        protocol: u32,
+        name: String,
+        color: u32,
+        key: u64,
+    },
+    Welcome {
+        id: u32,
+        people: Vec<Person>,
+    },
+    Reject {
+        reason: String,
+    },
+    People {
+        people: Vec<Person>,
+    },
     /// A participant opened (closed) a level in an editor.
-    LevelOpen { path: String },
-    LevelClose { path: String },
+    LevelOpen {
+        path: String,
+    },
+    LevelClose {
+        path: String,
+    },
     /// Who holds a level: sent to everyone who has it open. `generation` moves
     /// when the authority does, and frames of another generation are dropped.
-    Level { path: String, channel: u16, generation: u32, authority: u32, members: Vec<u32> },
+    Level {
+        path: String,
+        channel: u16,
+        generation: u32,
+        authority: u32,
+        members: Vec<u32>,
+    },
     /// A participant chose another colour.
-    Color { color: u32 },
+    Color {
+        color: u32,
+    },
     /// Leaving on purpose.
     Bye,
 }
@@ -71,9 +95,19 @@ pub const LEVEL_HEADER: usize = 11;
 
 /// `peer` is the other end of the level session: the destination when the frame
 /// goes to the session host, the source when it comes from it.
-pub fn level_frame(channel: u16, generation: u32, peer: u32, payload: &[u8], lane: Lane) -> Vec<u8> {
+pub fn level_frame(
+    channel: u16,
+    generation: u32,
+    peer: u32,
+    payload: &[u8],
+    lane: Lane,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(LEVEL_HEADER + payload.len());
-    out.push(if lane == Lane::Lossy { CH_LEVEL_LOSSY } else { CH_LEVEL });
+    out.push(if lane == Lane::Lossy {
+        CH_LEVEL_LOSSY
+    } else {
+        CH_LEVEL
+    });
     out.extend(channel.to_le_bytes());
     out.extend(generation.to_le_bytes());
     out.extend(peer.to_le_bytes());
@@ -96,7 +130,10 @@ pub fn level_parts(bytes: &[u8]) -> Option<(u16, u32, u32, &[u8])> {
 /// A project-relative level path as the session names it: forward slashes, no
 /// leading slash, nothing that leaves the project.
 pub fn valid_level_path(path: &str) -> bool {
-    !path.is_empty() && path.len() <= 512 && !path.starts_with('/') && !path.split('/').any(|p| p == ".." || p.contains(':'))
+    !path.is_empty()
+        && path.len() <= 512
+        && !path.starts_with('/')
+        && !path.split('/').any(|p| p == ".." || p.contains(':'))
 }
 
 /// A name as it is shown: trimmed, bounded, never empty.

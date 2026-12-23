@@ -116,7 +116,7 @@ impl Element for PinEditorOverlay {
     ) -> Hitbox {
         let mut origin = self.chip.origin;
         origin.y += (self.chip.size.height - bounds.size.height) * 0.5;
-        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+        window.with_content_mask(Some(self.canvas_mask), |window| {
             let hitbox =
                 window.insert_hitbox(Bounds::new(origin, bounds.size), HitboxBehavior::BlockMouse);
             window.with_element_offset(origin - bounds.origin, |window| {
@@ -140,7 +140,7 @@ impl Element for PinEditorOverlay {
     ) {
         let close = self.close.clone();
         window.on_mouse_down_outside_subtree(hitbox, move |_, window, cx| close(window, cx));
-        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+        window.with_content_mask(Some(self.canvas_mask), |window| {
             window.with_rem_size(Some(self.rem_size), |window| self.child.paint(window, cx));
         });
     }
@@ -251,11 +251,37 @@ pub struct InspectorCarry {
     search: String,
 }
 
+/// The search box's hint: fixed text, or a translation read when shown so
+/// that a language switch applies to an inspector that is already open.
+#[derive(Clone, Copy)]
+pub enum SearchPlaceholder {
+    Fixed(&'static str),
+    Translated(fn() -> String),
+}
+
+impl SearchPlaceholder {
+    /// The hint in the current language.
+    pub fn text(self) -> SharedString {
+        match self {
+            Self::Fixed(text) => text.into(),
+            Self::Translated(text) => text().into(),
+        }
+    }
+}
+
+impl From<&'static str> for SearchPlaceholder {
+    fn from(text: &'static str) -> Self {
+        Self::Fixed(text)
+    }
+}
+
 pub struct Inspector<V: 'static> {
     search: Entity<InputState>,
     query: Query,
     collapse: CollapseState,
     cards: Vec<CardDesc>,
+    /// Status lines, by card key ([`Inspector::set_card_status`]).
+    statuses: std::collections::HashMap<String, String>,
     items: Vec<InspectorItem>,
     list_state: ListState,
     scroll_state: ScrollbarState,
@@ -263,6 +289,7 @@ pub struct Inspector<V: 'static> {
     id: SharedString,
     accessor: fn(&mut V) -> &mut Inspector<V>,
     _search_subscription: Subscription,
+    _language_subscription: Subscription,
 }
 
 /// Parses a CSS-style hex colour (`#RRGGBB` or `#RRGGBBAA`).
@@ -281,13 +308,22 @@ impl<V: Render + 'static> Inspector<V> {
     /// number of host-owned rows before the cards.
     pub fn new(
         id: impl Into<SharedString>,
-        placeholder: &'static str,
+        placeholder: impl Into<SearchPlaceholder>,
         leading: usize,
         accessor: fn(&mut V) -> &mut Inspector<V>,
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let placeholder = placeholder.into();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.text()));
+        // A language change is applied with the rest of the appearance
+        // settings, which writes the theme global.
+        let language_subscription =
+            cx.observe_global_in::<ui::Theme>(window, move |this, window, cx| {
+                accessor(this).search.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder.text(), window, cx)
+                });
+            });
         let subscription = cx.subscribe_in(
             &search,
             window,
@@ -308,6 +344,7 @@ impl<V: Render + 'static> Inspector<V> {
             query: Query::default(),
             collapse: CollapseState::default(),
             cards: Vec::new(),
+            statuses: Default::default(),
             items: Vec::new(),
             // Overdraw keeps rows just outside the viewport measured, so a
             // scroll does not pop rows in.
@@ -317,6 +354,7 @@ impl<V: Render + 'static> Inspector<V> {
             id: id.into(),
             accessor,
             _search_subscription: subscription,
+            _language_subscription: language_subscription,
         }
     }
 
@@ -365,6 +403,33 @@ impl<V: Render + 'static> Inspector<V> {
         prop.extra_rows = count;
         self.relayout();
         true
+    }
+
+    /// Set the warning line under card `card_key`'s title; returns whether it
+    /// changed.
+    pub fn set_card_note(&mut self, card_key: &str, note: Option<String>) -> bool {
+        match self.cards.iter_mut().find(|c| c.key == card_key) {
+            Some(card) if card.note != note => {
+                card.note = note;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Set the status line under card `card_key`'s title; returns whether it
+    /// changed. Kept by card key, so it outlives [`Self::set_cards`].
+    pub fn set_card_status(&mut self, card_key: &str, status: Option<String>) -> bool {
+        match status {
+            Some(status) => {
+                if self.statuses.get(card_key) == Some(&status) {
+                    return false;
+                }
+                self.statuses.insert(card_key.to_string(), status);
+                true
+            }
+            None => self.statuses.remove(card_key).is_some(),
+        }
     }
 
     pub fn card(&self, ix: usize) -> Option<&CardDesc> {
@@ -512,6 +577,12 @@ impl<V: Render + 'static> Inspector<V> {
                                     .child(card.props.len().to_string()),
                             ),
                     )
+                    .children(self.statuses.get(&card.key).map(|status| {
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(status.clone())
+                    }))
                     .children(
                         card.note
                             .clone()
@@ -695,5 +766,28 @@ impl<V: Render + 'static> Inspector<V> {
     /// Total number of list entries, leading rows included.
     pub fn item_count(&self) -> usize {
         self.list_state.item_count()
+    }
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::SearchPlaceholder;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_translated_hint_is_read_each_time_it_is_shown() {
+        static SWITCHED: AtomicBool = AtomicBool::new(false);
+        let hint = SearchPlaceholder::Translated(|| {
+            if SWITCHED.load(Ordering::Relaxed) {
+                "Suchen"
+            } else {
+                "Search"
+            }
+            .to_owned()
+        });
+        assert_eq!(hint.text(), "Search");
+        SWITCHED.store(true, Ordering::Relaxed);
+        assert_eq!(hint.text(), "Suchen");
+        assert_eq!(SearchPlaceholder::from("Find").text(), "Find");
     }
 }

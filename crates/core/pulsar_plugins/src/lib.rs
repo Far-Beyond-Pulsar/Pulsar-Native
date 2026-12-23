@@ -101,6 +101,13 @@ pub struct PluginDescriptor {
     /// the root without its `editor` feature, and the editor with it.
     #[serde(default)]
     pub editor_only: bool,
+    /// Something a dedicated server has no use for (it only draws): a game
+    /// links it, the game's server does not. It has no component classes: a
+    /// server must know every class a level holds, so a plugin with classes
+    /// leaves its drawing to its default features instead, which a server
+    /// builds without.
+    #[serde(default)]
+    pub client_only: bool,
 }
 
 fn enabled_by_default() -> bool {
@@ -287,19 +294,19 @@ mod builder;
 mod handled;
 pub mod library;
 pub mod shared;
-pub use builder::{PluginBuilder, add_foreign, builds, built, import_library};
+pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
 pub use handled::Handled;
 
 mod icon;
-pub use icon::{IconFormat, PluginIcon, icon_of};
+pub use icon::{icon_of, IconFormat, PluginIcon};
 mod contracts;
 pub use contracts::{AbsentOptional, ContractKind, Problem, ProvidedContract, RequiredContract};
 
 #[doc(hidden)]
 pub mod contribution;
 pub use contribution::{
-    Contribution, ContributionSource, Summary, active_contributions, active_summaries,
-    all_summaries, contributions, linked_contributions,
+    active_contributions, active_summaries, all_summaries, contributions, linked_contributions,
+    Contribution, ContributionSource, Summary,
 };
 
 /// A registration a plugin's root crate can submit (`inventory`): it names
@@ -680,6 +687,38 @@ struct Active {
 }
 
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
+
+/// Plugins that belong to one project, by id, with that project's folder
+/// ([`restrict_to_project`]).
+static RESTRICTED: RwLock<BTreeMap<String, std::path::PathBuf>> = RwLock::new(BTreeMap::new());
+
+/// Say that plugin `id` belongs to the project at `project_root`: every other
+/// project activates with it off, whatever its `Pulsar.toml` says. A loaded
+/// library is never unloaded, so this is what keeps one project's own plugins
+/// out of the next. Call it before the plugin is installed.
+pub fn restrict_to_project(id: &str, project_root: &Path) {
+    RESTRICTED
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .insert(id.to_owned(), project_root.to_path_buf());
+}
+
+/// `project`, with every plugin that belongs to a project other than the one
+/// at `project_root` turned off.
+fn without_other_projects_plugins(
+    project_root: &Path,
+    mut project: ProjectPlugins,
+) -> ProjectPlugins {
+    let restricted = RESTRICTED
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner());
+    for (id, owner) in restricted.iter() {
+        if owner != project_root {
+            project.listed.insert(id.clone(), false);
+        }
+    }
+    project
+}
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn normalized(package: &str) -> String {
@@ -755,6 +794,7 @@ pub fn activate_project(
         tracing::error!("the project's plugin list: {error}; using every plugin's default");
         ProjectPlugins::default()
     });
+    let project = without_other_projects_plugins(project_root, project);
     let resolution = resolve(installed(), &project);
     for problem in &resolution.problems {
         tracing::warn!("{problem}");

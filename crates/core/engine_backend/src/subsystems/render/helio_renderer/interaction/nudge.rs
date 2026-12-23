@@ -35,9 +35,7 @@ fn snapped_travel(pivot: DVec3, travel: DVec3, step: f64) -> DVec3 {
 }
 
 fn movable(world: &World, entity: Entity) -> bool {
-    world
-        .get::<Visibility>(entity)
-        .is_some_and(|v| v.visible && !v.locked)
+    world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
 }
 
 impl SceneInteraction {

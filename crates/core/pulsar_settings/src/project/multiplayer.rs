@@ -42,7 +42,7 @@ pub const MAX_PLAYERS: Entry = (
     "Multiplayer / Session",
     16,
     1,
-    256,
+    4096,
 );
 pub const SEND_RATE_HZ: Entry = (
     "send_rate_hz",
@@ -52,6 +52,33 @@ pub const SEND_RATE_HZ: Entry = (
     30,
     1,
     240,
+);
+pub const TICK_RATE_HZ: Entry = (
+    "tick_rate_hz",
+    "Server Tick Rate (Hz)",
+    "How often a dedicated server simulates the world",
+    "Multiplayer / Rates",
+    30,
+    1,
+    240,
+);
+pub const LOG_LIMIT_MB: Entry = (
+    "server_log_limit_mb",
+    "Server Log Limit (MB)",
+    "Most disk a dedicated server's log file takes",
+    "Multiplayer / Session",
+    50,
+    1,
+    10_000,
+);
+pub const KEEP_WORLD_S: Entry = (
+    "keep_world_every_s",
+    "Keep the World Every (s)",
+    "A server that keeps its world writes what changed this often; a crash loses no more than that",
+    "Multiplayer / Session",
+    10,
+    1,
+    3600,
 );
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
@@ -89,10 +116,19 @@ pub const MARGIN_M: Entry = (
     0,
     1_000_000,
 );
+pub const CELL_M: Entry = (
+    "relevance_cell_m",
+    "Cell Size (m)",
+    "Objects are sent by cells this big, whole cells at a time; about a third of the radius is best",
+    "Multiplayer / Interest",
+    50,
+    1,
+    100_000,
+);
 pub const MAX_ENTITIES: Entry = (
     "max_entities_per_player",
     "Most Objects per Player",
-    "The nearest win; 0 is no limit",
+    "The nearest cells win; 0 is no limit",
     "Multiplayer / Interest",
     0,
     0,
@@ -115,10 +151,14 @@ pub fn register(cfg: &'static ConfigManager) {
         TIMEOUT_S,
         MAX_PLAYERS,
         SEND_RATE_HZ,
+        TICK_RATE_HZ,
+        LOG_LIMIT_MB,
+        KEEP_WORLD_S,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,
         MARGIN_M,
+        CELL_M,
         MAX_ENTITIES,
         POSITION_STEP_MM,
     ] {

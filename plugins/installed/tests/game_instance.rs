@@ -31,7 +31,11 @@ use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+
+#[path = "common/blueprint_game.rs"]
+mod blueprint_game;
+use blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
 
 /// Sessions, the plugin set and the installed content are process-wide.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -41,247 +45,6 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 // ── The Blueprint graphs ────────────────────────────────────────────────────
-
-fn data(base: &str) -> Value {
-    json!({ "Data": { "base_type": base, "wrappers": [], "is_wildcard": false } })
-}
-
-#[derive(Default)]
-struct Graph {
-    nodes: Vec<(
-        String,
-        String,
-        Value,
-        Vec<(String, Value)>,
-        Vec<(String, Value)>,
-    )>,
-    edges: Vec<(String, String, String, String, bool)>,
-}
-
-impl Graph {
-    fn node(
-        &mut self,
-        id: &str,
-        node_type: &str,
-        props: Value,
-        inputs: &[(&str, &str)],
-        outputs: &[(&str, &str)],
-    ) {
-        let pins = |pins: &[(&str, &str)]| {
-            pins.iter()
-                .map(|(name, ty)| {
-                    let ty = match *ty {
-                        "exec" => json!("Execution"),
-                        base => data(base),
-                    };
-                    (name.to_string(), ty)
-                })
-                .collect()
-        };
-        self.nodes.push((
-            id.into(),
-            node_type.into(),
-            props,
-            pins(inputs),
-            pins(outputs),
-        ));
-    }
-
-    fn then(&mut self, from: &str, pin: &str, to: &str) {
-        self.edges
-            .push((from.into(), pin.into(), to.into(), "exec".into(), true));
-    }
-
-    fn wire(&mut self, from: &str, pin: &str, to: &str, to_pin: &str) {
-        self.edges
-            .push((from.into(), pin.into(), to.into(), to_pin.into(), false));
-    }
-
-    // Recipes.
-
-    fn event(&mut self, id: &str, node_type: &str, outputs: &[(&str, &str)]) {
-        let mut all = vec![("Body", "exec")];
-        all.extend_from_slice(outputs);
-        self.node(id, node_type, json!({ "scope": "self" }), &[], &all);
-    }
-
-    fn component_event(&mut self, id: &str, class: &str, member: &str) {
-        self.node(
-            id,
-            &format!("event::on_component::{class}.{member}"),
-            json!({ "component_type": class }),
-            &[],
-            &[("Body", "exec")],
-        );
-    }
-
-    fn get(&mut self, id: &str, variable: &str, ty: &str) {
-        self.node(
-            id,
-            &format!("get_{variable}"),
-            json!({}),
-            &[],
-            &[("value", ty)],
-        );
-    }
-
-    fn set(&mut self, id: &str, variable: &str, ty: &str, props: Value) {
-        self.node(
-            id,
-            &format!("set_{variable}"),
-            props,
-            &[("exec", "exec"), ("value", ty)],
-            &[("exec_out", "exec")],
-        );
-    }
-
-    /// `variable += 1`, as nodes `<id>_get`, `<id>_add` and `<id>` (the set).
-    fn increment(&mut self, id: &str, variable: &str) {
-        self.get(&format!("{id}_get"), variable, "i64");
-        self.node(
-            &format!("{id}_add"),
-            "add",
-            json!({ "b": 1 }),
-            &[("a", "i64"), ("b", "i64")],
-            &[("result", "i64")],
-        );
-        self.set(id, variable, "i64", json!({}));
-        self.wire(&format!("{id}_get"), "value", &format!("{id}_add"), "a");
-        self.wire(&format!("{id}_add"), "result", id, "value");
-    }
-
-    fn concat(&mut self, id: &str, props: Value) {
-        self.node(
-            id,
-            "string_concat",
-            props,
-            &[("a", "String"), ("b", "String")],
-            &[("result", "String")],
-        );
-    }
-
-    /// `order = order + text` (a literal), as `<id>_get`, `<id>_cat` and `<id>`.
-    fn note(&mut self, id: &str, text: &str) {
-        self.get(&format!("{id}_get"), "order", "String");
-        self.concat(&format!("{id}_cat"), json!({ "b": text }));
-        self.set(id, "order", "String", json!({}));
-        self.wire(&format!("{id}_get"), "value", &format!("{id}_cat"), "a");
-        self.wire(&format!("{id}_cat"), "result", id, "value");
-    }
-
-    fn native(&mut self, id: &str, name: &str, props: Value, params: &[(&str, &str)]) {
-        let mut inputs = vec![("exec", "exec")];
-        inputs.extend_from_slice(params);
-        self.node(
-            id,
-            &format!("native::{name}"),
-            props,
-            &inputs,
-            &[("exec_out", "exec")],
-        );
-    }
-
-    /// `if variable == value`, as `<id>_get`, `<id>_eq` and `<id>` (a branch).
-    fn when_equals(&mut self, id: &str, variable: &str, value: i64) {
-        self.get(&format!("{id}_get"), variable, "i64");
-        self.node(
-            &format!("{id}_eq"),
-            "equals",
-            json!({ "b": value }),
-            &[("a", "i64"), ("b", "i64")],
-            &[("result", "bool")],
-        );
-        self.node(
-            id,
-            "branch",
-            json!({}),
-            &[("exec", "exec"), ("condition", "bool")],
-            &[("True", "exec"), ("False", "exec")],
-        );
-        self.wire(&format!("{id}_get"), "value", &format!("{id}_eq"), "a");
-        self.wire(&format!("{id}_eq"), "result", id, "condition");
-    }
-
-    fn blueprint(&self, variables: &[(&str, &str, &str)], traits: &[&str]) -> Value {
-        let ids: Vec<String> = (0..self.edges.len()).map(|i| format!("c{i}")).collect();
-        let wires = |node: &str, pin: &str, output: bool| -> Vec<&String> {
-            self.edges
-                .iter()
-                .zip(&ids)
-                .filter(|((from, from_pin, to, to_pin, _), _)| {
-                    if output {
-                        from == node && from_pin == pin
-                    } else {
-                        to == node && to_pin == pin
-                    }
-                })
-                .map(|(_, id)| id)
-                .collect()
-        };
-        let mut nodes = Map::new();
-        for (index, (id, node_type, props, inputs, outputs)) in self.nodes.iter().enumerate() {
-            let pins = |pins: &[(String, Value)], output: bool| -> Vec<Value> {
-                pins.iter()
-                    .map(|(name, ty)| {
-                        json!({
-                            "id": name, "name": name,
-                            "pin_type": if output { "Output" } else { "Input" },
-                            "data_type": ty,
-                            "connected_to": wires(id, name, output),
-                        })
-                    })
-                    .collect()
-            };
-            nodes.insert(
-                id.clone(),
-                json!({
-                    "id": id, "node_type": node_type,
-                    "position": { "x": (index % 8) * 260, "y": (index / 8) * 180 },
-                    "properties": props,
-                    "inputs": pins(inputs, false),
-                    "outputs": pins(outputs, true),
-                }),
-            );
-        }
-        let connections: Vec<Value> = self
-            .edges
-            .iter()
-            .zip(&ids)
-            .map(|((from, pin, to, to_pin, exec), id)| {
-                json!({
-                    "id": id, "source_node": from, "source_pin": pin,
-                    "target_node": to, "target_pin": to_pin,
-                    "connection_type": if *exec { "Execution" } else { "Data" },
-                })
-            })
-            .collect();
-        let variables: Vec<Value> = variables
-            .iter()
-            .map(|(name, ty, default)| {
-                json!({
-                    "id": format!("var_{name}"), "name": name, "data_type": data(ty),
-                    "default_value": default, "description": "",
-                })
-            })
-            .collect();
-        json!({
-            "format_version": 2,
-            "main_graph": {
-                "nodes": nodes,
-                "connections": connections,
-                "metadata": { "name": "EventGraph", "description": "", "version": "1.0.0",
-                    "created_at": "2026-11-26T00:00:00Z", "modified_at": "2026-11-26T00:00:00Z" },
-                "comments": [],
-                "custom_event_defs": {}
-            },
-            "subgraphs": [], "local_events": [], "variables": variables,
-            "blueprint_metadata": {
-                "blueprint_type": "Generic", "description": "", "category": "Test",
-                "tags": [], "implemented_trait_ids": traits
-            }
-        })
-    }
-}
 
 /// The game instance: notes the order of what it hears, switches levels from
 /// its widget button and its tick, then quits.
@@ -425,50 +188,6 @@ fn prop_graph() -> Value {
 
 // ── The project ─────────────────────────────────────────────────────────────
 
-fn write(path: &Path, text: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn write_class(root: &Path, name: &str, id: &str, graph: &Value, components: Value) {
-    let dir = root.join(format!("classes/{name}.class"));
-    write(
-        &dir.join("class.json"),
-        &json!({ "class_id": id }).to_string(),
-    );
-    write(&dir.join("graph_save.json"), &graph.to_string());
-    if components.as_array().is_some_and(|c| !c.is_empty()) {
-        write(
-            &dir.join("prefab.json"),
-            &json!({ "prefab_version": 1, "name": name, "components": components }).to_string(),
-        );
-    }
-}
-
-fn object(id: &str, y: f64) -> Value {
-    json!({
-        "id": id, "name": id, "object_type": "Empty",
-        "transform": { "position": [0.0, y, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] },
-        "parent": null, "visible": true, "locked": false, "props": {}
-    })
-}
-
-fn component(class: &str, data: Value) -> Value {
-    json!({ "class_name": class, "enabled": true, "data": data })
-}
-
-fn level(objects: Vec<Value>, components: Value, settings: Value) -> String {
-    let mut world_settings = json!({ "pipeline_version": 1 });
-    for (key, value) in settings.as_object().unwrap() {
-        world_settings[key] = value.clone();
-    }
-    json!({
-        "version": "2.2", "objects": objects, "components": components,
-        "metadata": {}, "world_settings": world_settings
-    })
-    .to_string()
-}
-
 const MAIN_ID: &str = "9a000000-0000-4000-8000-000000000001";
 const PROP_ID: &str = "9a000000-0000-4000-8000-000000000002";
 
@@ -533,13 +252,6 @@ fn project(root: &Path) {
     );
 }
 
-fn package_loose(project: &Path, out: &Path) -> pulsar_package::PackageReport {
-    let mut options = pulsar_package::PackageOptions::new(project, out);
-    options.loose = true;
-    options.skip_build = true;
-    pulsar_package::package(&options).unwrap_or_else(|e| panic!("packaging failed: {e}"))
-}
-
 // ── Observing a run ─────────────────────────────────────────────────────────
 
 /// What the world held after one tick.
@@ -590,7 +302,10 @@ fn snapshot(game: &TickLoop) -> Snapshot {
         .into_iter()
         .filter_map(|id| {
             let entity = world.entity_for(id)?;
-            Some((id.to_owned(), world.get::<Transform>(entity)?.load().position[1]))
+            Some((
+                id.to_owned(),
+                world.get::<Transform>(entity)?.load().position[1],
+            ))
         })
         .collect();
     Snapshot {

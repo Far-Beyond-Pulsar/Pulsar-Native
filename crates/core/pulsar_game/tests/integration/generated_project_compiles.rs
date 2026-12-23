@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use pulsar_project::{EngineSdk, SyncOptions, SyncReport, sync_with};
+use pulsar_project::{sync_with, EngineSdk, SyncOptions, SyncReport};
 use pulsar_script_vm::{BinOp, Constant, Function, Instr, Module, Type, Variable};
 
 /// A class folder holding this file is compiled to Rust.
@@ -89,7 +89,7 @@ fn counter_class(name: &str) -> Module {
 
 /// The package a platform building a program makes over `project`'s game.
 fn entry_package(project: &Path) -> pulsar_platforms::Preparation {
-    use pulsar_platforms::entry::{Entry, EntryKind, prepare, standalone_main};
+    use pulsar_platforms::entry::{prepare, standalone_main, Entry, EntryKind};
     prepare(
         &pulsar_platforms::TargetContext {
             platform: engine_state::build_config::TargetPlatform::host().expect("a known host"),

@@ -296,13 +296,14 @@ fn count_artifacts(metadata: &serde_json::Value) -> Option<u32> {
 }
 
 /// Run `cargo check` or `cargo build`, following its JSON messages for
-/// progress and collecting compiler errors.
+/// progress and collecting compiler errors. Gives back the messages that say
+/// what was built.
 pub fn run_compiling(
     invocation: &Invocation,
     project_root: &Path,
     progress: &Progress,
     cancel: &Arc<AtomicBool>,
-) -> Result<(), StepError> {
+) -> Result<Vec<serde_json::Value>, StepError> {
     progress.status(t!("Build.Progress.Resolving"));
     let total = expected_artifacts(invocation, project_root);
 
@@ -363,6 +364,7 @@ pub fn run_compiling(
     // been seen (it then crawls towards 94 % rather than knowing the end).
     let mut expected = total.map_or(4.0, |total| total as f32);
     let mut errors: Vec<String> = Vec::new();
+    let mut built: Vec<serde_json::Value> = Vec::new();
     for line in stdout.lines().map_while(Result::ok) {
         if !line.contains(r#""reason""#) {
             continue;
@@ -394,7 +396,9 @@ pub fn run_compiling(
                     let name = message["target"]["name"].as_str().unwrap_or("?");
                     progress.status(t!("Build.Progress.Compiling", name = name));
                 }
+                built.push(message);
             }
+            Some("build-script-executed") => built.push(message),
             _ => {}
         }
     }
@@ -410,7 +414,7 @@ pub fn run_compiling(
     match status {
         Ok(status) if status.success() => {
             progress.set(100);
-            Ok(())
+            Ok(built)
         }
         Ok(_) => {
             let detail = if errors.is_empty() {

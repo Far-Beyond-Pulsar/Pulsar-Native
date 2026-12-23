@@ -1,8 +1,8 @@
 //! Writes the default player character's Blueprint
 //! (`plugins/vendor/gameplay/assets/classes/PlayerCharacter.class/graph_save.json`).
 //!
-//! The graph is laid out in five commented sections (trait, move, jump, sprint,
-//! look); this keeps every node, pin and wire consistent and the layout on a grid.
+//! The graph is laid out in six commented sections (trait, move, jump, sprint,
+//! look, crouch); this keeps every node, pin and wire consistent and the layout on a grid.
 //! Regenerate with:
 //!
 //! ```text
@@ -32,14 +32,6 @@ fn pin(id: &str, ty: Value) -> PinSpec {
     PinSpec {
         id: id.into(),
         name: id.into(),
-        ty,
-    }
-}
-
-fn named(id: &str, name: &str, ty: Value) -> PinSpec {
-    PinSpec {
-        id: id.into(),
-        name: name.into(),
         ty,
     }
 }
@@ -293,17 +285,6 @@ fn pure_native(
     );
 }
 
-fn getter(g: &mut Graph, id: &str, variable: &str, at: (f64, f64)) {
-    g.node(
-        id,
-        &format!("get_{variable}"),
-        at,
-        json!({}),
-        vec![],
-        vec![named("value", variable, data("f64"))],
-    );
-}
-
 fn build() -> Value {
     let mut g = Graph {
         nodes: Vec::new(),
@@ -413,25 +394,22 @@ fn build() -> Value {
         ("Pressed", "bool", "bool:value"),
         (0.0, 2300.0),
     );
-    getter(&mut g, "sp_fast_speed", "sprint_speed", (640.0, 2300.0));
-    getter(&mut g, "sp_slow_speed", "walk_speed", (640.0, 2560.0));
-    for (id, at, source) in [
-        ("sp_fast", (1180.0, 2300.0), "sp_fast_speed"),
-        ("sp_slow", (1180.0, 2560.0), "sp_slow_speed"),
+    for (id, at, sprint) in [
+        ("sp_fast", (640.0, 2300.0), true),
+        ("sp_slow", (640.0, 2560.0), false),
     ] {
         g.node(
             id,
-            "comp_set_prop::CharacterComponent::walk_speed",
+            "comp_set_prop::CharacterComponent::sprint",
             at,
-            json!({}),
+            json!({ "value": sprint }),
             vec![
                 pin_exec("exec"),
                 pin("component_ref", data("CharacterComponent")),
-                pin("value", data("f32")),
+                pin("value", data("bool")),
             ],
             vec![pin_exec("exec_out")],
         );
-        g.wire(source, "value", id, "value");
     }
     for phase in ["Started", "Triggered"] {
         g.exec("sp", phase, "sp_fast");
@@ -486,10 +464,46 @@ fn build() -> Value {
     g.wire("lk", "Value", "lk_y", "v");
     g.wire("lk_x", "result", "lk_turn", "x");
     g.wire("lk_y", "result", "lk_turn", "y");
+
+    // ── 6. Crouch: IA_Crouch ─────────────────────────────────────────────────────────
+    on_action(
+        &mut g,
+        "cr",
+        "IA_Crouch",
+        "6c0d3e4a-1b52-4a8f-9d21-0e7f5a3c6b05",
+        ("Pressed", "bool", "bool:value"),
+        (0.0, 4700.0),
+    );
+    // The Character component lowers and raises the controller and the camera, and knows
+    // when there is no room to stand, so holding the key is all the graph says.
+    for (id, at, held) in [
+        ("cr_down", (640.0, 4700.0), true),
+        ("cr_up", (640.0, 4960.0), false),
+    ] {
+        g.node(
+            id,
+            "comp_set_prop::CharacterComponent::crouch",
+            at,
+            json!({ "value": held }),
+            vec![
+                pin_exec("exec"),
+                pin("component_ref", data("CharacterComponent")),
+                pin("value", data("bool")),
+            ],
+            vec![pin_exec("exec_out")],
+        );
+    }
+    for phase in ["Started", "Triggered"] {
+        g.exec("cr", phase, "cr_down");
+    }
+    for phase in ["Completed", "Canceled"] {
+        g.exec("cr", phase, "cr_up");
+    }
+
     // ── Comments: the title, then one box per section ─────────────────────────────────
     g.comment(
         "title",
-        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump and IA_Sprint\nraise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look.",
+        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump, IA_Sprint\nand IA_Crouch raise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look,\nCrouch.",
         (-40.0, -330.0),
         (2900.0, 200.0),
         yellow,
@@ -521,11 +535,11 @@ fn build() -> Value {
     );
     g.comment(
         "sec_sprint",
-        "4. SPRINT  (IA_Sprint: held)\nWhile held the walk speed is the sprint speed; released or canceled it goes back to the walk speed. Both speeds are\nvariables of this class (Variables panel), so they are changed in one place.",
+        "4. SPRINT  (IA_Sprint: held)\nWhile held the character's sprint property is on: it walks at its sprint_speed. Released or canceled, it walks at its\nwalk_speed again. Both speeds are the Character component's own.",
         (-40.0, 2140.0),
-        (1780.0, 800.0),
+        (1380.0, 800.0),
         purple,
-        &["sp", "sp_fast_speed", "sp_slow_speed", "sp_fast", "sp_slow"],
+        &["sp", "sp_fast", "sp_slow"],
     );
     g.comment(
         "sec_look",
@@ -539,6 +553,14 @@ fn build() -> Value {
             "lk_y",
             "lk_turn",
         ],
+    );
+    g.comment(
+        "sec_crouch",
+        "6. CROUCH  (IA_Crouch: held)\nWhile held the character's crouch property is on: its controller gets its crouch_height, it walks at its\ncrouch_speed (sprint or not) and its camera comes down with it. Released, it stands up where there is room\nand stays low under a ceiling until it is out.",
+        (-40.0, 4540.0),
+        (1380.0, 760.0),
+        green,
+        &["cr", "cr_down", "cr_up"],
     );
 
     json!({
@@ -555,22 +577,7 @@ fn build() -> Value {
             },
             { "uid": "on_unpossessed", "name": "on_unpossessed", "fields": [], "return_type": "" }
         ],
-        "variables": [
-            {
-                "id": "v_walk",
-                "name": "walk_speed",
-                "data_type": data("f64"),
-                "default_value": "4.0",
-                "description": "Metres per second at full input, restored when sprint ends."
-            },
-            {
-                "id": "v_sprint",
-                "name": "sprint_speed",
-                "data_type": data("f64"),
-                "default_value": "7.0",
-                "description": "Metres per second while IA_Sprint is held."
-            }
-        ],
+        "variables": [],
         "editor_state": {
             "open_tab_ids": ["main"],
             "active_tab_index": 0,

@@ -33,7 +33,10 @@
 
 use std::cell::RefCell;
 
-use pulsar_scenedb::Entity;
+use engine_backend::scene::attachments;
+use engine_backend::scene::hierarchy_transform::world_transform_of;
+use pulsar_class::ClassInstance;
+use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
 /// One deferred world change.
@@ -48,16 +51,34 @@ pub enum WorldCommand {
         /// f64, as `Transform.position`: a planet's surface is millions of
         /// metres out.
         position: [f64; 3],
+        /// The object whose script asked for it.
+        by: Option<Entity>,
     },
     /// End the scripts on `entity` and its descendants, then despawn them.
     Destroy { entity: Entity },
     /// The local player's view follows `entity` (`Entity::DANGLING` clears
     /// it). See `ScriptDriver::set_view_target`.
     SetViewTarget { entity: Entity },
+    /// Replace the character of `player` (the one at this machine when
+    /// `None`) with a new one, possessed again (`game::respawn_player`).
+    RespawnPlayer { player: Option<i64> },
+    /// Where the player's character spawns from now on in this level.
+    SetSpawnPoint { position: [f64; 3] },
+    /// The match is over (`game::end_match`).
+    EndMatch { won: bool },
     /// A request to the host (a level load, the input mode, quitting): the
     /// `game::` natives. The driver keeps it for the tick loop
     /// (`ScriptDriver::take_host_requests`).
     Host(crate::game_control::HostRequest),
+    /// Call an event on another machine ([`super::remote`]).
+    Remote(super::remote::RemoteCall),
+    /// Call a trait method on `target` (`trait::call`).
+    CallTrait {
+        target: Entity,
+        trait_ref: String,
+        method: String,
+        args: Vec<pulsar_script_vm::Value>,
+    },
 }
 
 thread_local! {
@@ -70,6 +91,8 @@ thread_local! {
 pub(crate) struct CommandScope {
     previous: Option<Vec<WorldCommand>>,
     finished: bool,
+    /// What `trait::implements` reads while this frame runs.
+    traits: Option<super::traits::ViewGuard>,
 }
 
 impl CommandScope {
@@ -78,7 +101,12 @@ impl CommandScope {
         Self {
             previous,
             finished: false,
+            traits: None,
         }
+    }
+
+    pub(crate) fn set_traits(&mut self, view: super::traits::ViewGuard) {
+        self.traits = Some(view);
     }
 
     /// Everything queued so far; the scope keeps collecting afterwards.
@@ -125,6 +153,51 @@ pub(crate) fn queue(command: WorldCommand) -> bool {
     })
 }
 
+/// Whether this driver frame will destroy `entity` when it ends.
+fn being_destroyed(entity: Entity) -> bool {
+    QUEUE.with(|q| {
+        q.borrow().as_ref().is_some_and(|queue| {
+            queue
+                .iter()
+                .any(|command| *command == WorldCommand::Destroy { entity })
+        })
+    })
+}
+
+/// The objects of `class` (its name or GUID), in entity order. One queued
+/// for destruction is gone already; one spawned in this script phase is not
+/// an instance yet.
+fn of_class(world: &World, class: &str) -> Vec<Entity> {
+    let mut found: Vec<Entity> = world
+        .query::<&ClassInstance>()
+        .filter(|(_, instance)| {
+            instance.class_name.trim_end_matches(".class") == class
+                || instance.class.as_str() == class
+        })
+        // `ClassInstance` is a component of the object.
+        .filter_map(|(component, _)| attachments::owner_of(world, component))
+        .filter(|entity| !being_destroyed(*entity))
+        .collect();
+    found.sort_unstable_by_key(|entity| entity.bits());
+    found.dedup();
+    found
+}
+
+/// The object of `class` nearest to `from`, other than `from` itself.
+fn nearest_of_class(world: &World, class: &str, from: Entity) -> Entity {
+    let position = |entity| world_transform_of(world, entity).map(|t| t.position);
+    let Some(origin) = position(from) else {
+        return Entity::DANGLING;
+    };
+    let distance = |p: [f64; 3]| (0..3).map(|i| (p[i] - origin[i]).powi(2)).sum::<f64>();
+    of_class(world, class)
+        .into_iter()
+        .filter(|entity| *entity != from)
+        .filter_map(|entity| Some((distance(position(entity)?), entity)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(Entity::DANGLING, |(_, entity)| entity)
+}
+
 fn has_queue() -> bool {
     QUEUE.with(|q| q.borrow().is_some())
 }
@@ -140,6 +213,7 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
             return Entity::DANGLING;
         }
     }
+    let by = host.bound_entity();
     let Ok(world) = host.world_mut() else {
         tracing::warn!(class = %class, "world::spawn needs write access; nothing spawned");
         return Entity::DANGLING;
@@ -150,6 +224,7 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
         class,
         parent,
         position,
+        by,
     });
     entity
 }
@@ -229,6 +304,62 @@ inventory::submit! {
                     if !queue(WorldCommand::SetViewTarget { entity }) {
                         tracing::warn!("world::set_view_target called outside a script driver frame; the view is unchanged");
                     }
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::find_all_of_class")
+                .doc(
+                    "Every object in the world that is an instance of a class (its name or \
+                     its GUID): every door, every enemy left. Objects destroyed this frame \
+                     are left out; ones spawned this frame appear next frame.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Find All Objects of Class")
+                .params(["class"])
+                .build(|host: &mut Host<'_>, class: String| of_class(host.world(), &class))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::count_of_class")
+                .doc(
+                    "How many instances of a class (its name or its GUID) are in the world, \
+                     counted as Find All Objects of Class does.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Count Objects of Class")
+                .params(["class"])
+                .build(|host: &mut Host<'_>, class: String| {
+                    of_class(host.world(), &class).len() as i64
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::nearest_of_class")
+                .doc(
+                    "The instance of a class nearest to an object (not the object itself); a \
+                     null entity when there is none.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Find Nearest Object of Class")
+                .params(["class", "from"])
+                .build(|host: &mut Host<'_>, class: String, from: Entity| {
+                    nearest_of_class(host.world(), &class, from)
                 })
         },
     }

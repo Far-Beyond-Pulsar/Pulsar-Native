@@ -31,7 +31,7 @@ use engine_backend::subsystems::render::{
 };
 use parking_lot::RwLock;
 use pulsar_pie_abi::{
-    EngineContext as PieContext, INIT_ERR, INIT_OK, InputEvent, LOG_ERROR, LOG_INFO, LogFn,
+    EngineContext as PieContext, InputEvent, LogFn, INIT_ERR, INIT_OK, LOG_ERROR, LOG_INFO,
     PIE_ABI_VERSION,
 };
 
@@ -65,6 +65,8 @@ pub struct PieSession {
     _class_reloads: Option<pulsar_events::AssetSubscription>,
     /// Problems not yet taken by the host.
     problems: Vec<pulsar_events::ScriptProblem>,
+    /// When the fixed steps are due, however often the host calls.
+    pacer: crate::host_pacing::StepPacer,
 }
 
 impl PieSession {
@@ -97,7 +99,42 @@ impl PieSession {
             tick_loop,
             _class_reloads: class_reloads,
             problems: Vec::new(),
+            pacer: Default::default(),
         }
+    }
+
+    /// Run the simulation frames due at `now`: none, one or several, so game
+    /// time follows the wall clock at any call rate. While paused it is one
+    /// [`tick`](Self::tick), which runs a pending step. Returns the game time
+    /// that passed.
+    pub fn tick_due(&mut self, now: crate::clock::Instant) -> std::time::Duration {
+        let paused = self.tick_loop.is_paused();
+        let Some(step) = self.tick_loop.fixed_step().filter(|_| !paused) else {
+            self.pacer.restart();
+            return self.tick().delta;
+        };
+        let started = crate::clock::Instant::now();
+        let mut passed = std::time::Duration::ZERO;
+        while self.pacer.step_due(step, now) {
+            passed += self.tick().delta;
+            // The host pauses on a script error and stops on a quit before
+            // the game's next frame.
+            let host_acts = self.tick_loop.control().quit_requested()
+                || self
+                    .problems
+                    .iter()
+                    .any(|p| p.severity == pulsar_events::ProblemSeverity::Error);
+            if host_acts {
+                break;
+            }
+            // Steps slower than the time they simulate never catch up: run
+            // what fits and let the game be slow, not the host.
+            if started.elapsed() > passed {
+                self.pacer.restart();
+                break;
+            }
+        }
+        passed
     }
 
     /// Run one simulation frame (nothing while paused, unless a step is
@@ -394,7 +431,7 @@ impl EmbeddedGame {
         let scene_store = Arc::clone(&tick_loop.scene_store);
         // The level's pipeline, as a game chooses it (only game renderers
         // read this slot; the editor viewport has the level's own setting).
-        crate::standalone::select_level_pipeline(&project_root, scene_path.as_deref());
+        crate::level_pipeline::select_level_pipeline(&project_root, scene_path.as_deref());
         let mut options = SceneRendererOptions::game(DeviceOwner::Host, false);
         options.pipeline_build = pipeline_build;
         let renderer = SceneRenderer::new(
@@ -638,9 +675,23 @@ impl EmbeddedGame {
         }
     }
 
-    /// Advance simulation and render one frame into the offscreen target.
+    /// A [`pulsar_pie_abi::control`] command.
+    fn control(&mut self, command: u32, arg: u64) -> u64 {
+        if command != pulsar_pie_abi::control::SET_DRAWING {
+            return self.session.control(command, arg);
+        }
+        match (arg != 0, self.runtime.is_paused()) {
+            (true, true) => self.runtime.resume(),
+            (false, false) => self.runtime.pause(),
+            _ => {}
+        }
+        1
+    }
+
+    /// Advance simulation to now and render one frame into the offscreen
+    /// target (none while the runtime is paused).
     fn tick(&mut self) {
-        // 1. Game logic — one ECS/blueprint tick.
+        // 1. Game logic — the ECS/blueprint ticks that are due.
         //
         // Locking note (ABI v2): under PIE this whole call IS the
         // guest's tick slice -- it runs on the editor's render thread inside
@@ -650,14 +701,14 @@ impl EmbeddedGame {
         // the transferred Arc (identical by single-workspace builds); the
         // host's lock callbacks remain the policy/witness surface for
         // guests that don't share that universe.
-        let time = self.session.tick();
+        let passed = self.session.tick_due(crate::clock::Instant::now());
         self.follow_levels();
         // The game's animation (foliage wind, particles, shader-graph
         // `time`) runs on the game clock: it stops while the game is paused
         // and advances by exactly a stepped frame.
         self.renderer
             .renderer
-            .set_frame_clock_delta(Some(time.delta.as_secs_f32()));
+            .set_frame_clock_delta(Some(passed.as_secs_f32()));
 
         // 2. Advance the shared world's authoritative SceneDB state and flush
         //    its GPU mirror. Helio's scene join reads the mirrored rows
@@ -669,6 +720,10 @@ impl EmbeddedGame {
         engine_backend::scene::pump_assets(&self.scene_store);
         self.renderer
             .step_scene(&mut self.scene_store.write_traced());
+        // Nobody sees the frame: preparing one would only queue uploads.
+        if self.runtime.is_paused() {
+            return;
+        }
 
         // 3. Camera. The shared world's camera drives the view when present
         //    (the view target's, the best CameraComponent, a Camera-typed
@@ -904,7 +959,7 @@ impl InEditorGame {
         self.game.as_mut().expect("started")
     }
 
-    /// Advance the game one frame and draw it.
+    /// Advance the game to now and draw a frame.
     pub fn tick(&mut self) {
         profiling::profile_scope!("PIE::in_editor_tick");
         self.game_mut().tick();
@@ -925,7 +980,7 @@ impl InEditorGame {
 
     /// A [`pulsar_pie_abi::control`] command.
     pub fn control(&mut self, command: u32, arg: u64) -> u64 {
-        self.game_mut().session.control(command, arg)
+        self.game_mut().control(command, arg)
     }
 
     pub fn is_paused(&self) -> bool {
@@ -1001,9 +1056,9 @@ where
     }
 }
 
-/// Advance and render one frame. No-op if not initialized on this thread.
-/// `dt` is retained for ABI stability; the frame's simulation step is the
-/// tick loop's own clocked tick.
+/// Advance to now and render one frame. No-op if not initialized on this
+/// thread. `dt` is retained for ABI stability; the game keeps its own clock
+/// and runs the steps due since the last call.
 pub fn pie_tick(dt: f32) {
     profiling::profile_scope!("PIE::pie_tick");
     let _ = dt;
@@ -1075,7 +1130,7 @@ pub fn pie_control(command: u32, arg: u64) -> u64 {
     GAME.with(|g| {
         g.borrow_mut()
             .as_mut()
-            .map_or(0, |game| game.session.control(command, arg))
+            .map_or(0, |game| game.control(command, arg))
     })
 }
 

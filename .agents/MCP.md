@@ -27,10 +27,15 @@ the crates that own the systems they touch (`ui_build`, `ui_log_viewer`, `ui_cor
 ## Security
 
 - Binds `127.0.0.1` only (never all interfaces).
-- **Bearer token**, 256 random bits, generated per server start and written with the URL to
-  `<app data>/mcp/endpoint.json` (Windows: `%APPDATA%\Pulsar\Pulsar_Engine\data\mcp\endpoint.json`),
-  not into the project (projects are under version control). The file also holds a ready-made
-  `.mcp.json` entry. It is deleted when the server stops. Compared in constant time; `401` otherwise.
+- **Bearer token**, 256 random bits, generated per server start and written with the URL, the
+  process id and the open project's path to the editor's endpoint file
+  `<app data>/mcp/endpoint-<pid>.json` (Windows:
+  `%APPDATA%\Pulsar\Pulsar_Engine\data\mcp\endpoint-<pid>.json`), not into the project (projects
+  are under version control). One file per editor process, so a second editor started with MCP on
+  does not hide the first: `pulsar_mcp::list_endpoints()` reads them all and a client picks the
+  project it wants. The file also holds a ready-made `.mcp.json` entry. It is deleted when its
+  server stops, or, after a crash, when the next server starts. If the configured port is taken the server binds a free one and the file names the
+  port it got. Compared in constant time; `401` otherwise.
 - **DNS-rebinding defence**: the `Host` header must be `127.0.0.1`, `localhost` or `[::1]` with the
   server's own port, and an `Origin`, when sent, must be a loopback origin (`403` otherwise).
 - Tools carry **annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`; `openWorldHint` is
@@ -46,20 +51,29 @@ the crates that own the systems they touch (`ui_build`, `ui_log_viewer`, `ui_cor
 
 ## Connecting a client
 
-Start the editor with the server on, then read the endpoint file:
+Start the editor with the server on, then read the editor's endpoint file
+(`endpoint-<pid>.json`, one per editor process):
 
 ```json
 { "url": "http://127.0.0.1:47832/mcp", "token": "<64 hex>", "pid": 1234,
+  "project": "D:/projects/forest",
   "client_config": { "mcpServers": { "pulsar": { "type": "http", "url": "http://127.0.0.1:47832/mcp",
                      "headers": { "Authorization": "Bearer <64 hex>" } } } } }
 ```
+
+With several editors running, the `mcp` directory holds one file each; pick the one whose
+`project` is the editor you mean (or list them all with `pulsar_mcp::list_endpoints()`, which
+reads the directory). A file whose editor died without removing it stays until its pid is reused.
 
 Copy `client_config` into the project's (or your user's) `.mcp.json`. The token changes with each
 server start, so refresh it then. Claude Code: `claude mcp add --transport http pulsar <url> --header
 "Authorization: Bearer <token>"`. Without a client, any HTTP tool works:
 
 ```powershell
-$e = Get-Content "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp\endpoint.json" | ConvertFrom-Json
+$mcp = "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp"
+$e = Get-ChildItem $mcp -Filter 'endpoint-*.json' |
+  ForEach-Object { Get-Content $_.FullName | ConvertFrom-Json } |
+  Where-Object { $_.project -like '*forest*' } | Select-Object -First 1
 Invoke-RestMethod $e.url -Method Post -Headers @{ Authorization = "Bearer $($e.token)" } `
   -ContentType application/json `
   -Body '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build_status","arguments":{}}}'
@@ -99,11 +113,11 @@ data so a plugin library built with other `serde_json` features cannot disagree 
 | `memory_heap` | `ui_log_viewer/src/mcp.rs` | Where the process's memory is: `start` tracks the Rust allocator's live blocks of at least `min_kib` (default 64; `all_sizes` also counts call sites of every size, which slows loading a lot), `report` lists the `top` groups by call stack and the GPU allocator's report by resource name, `stop` ends it. Memory of other allocators (shared engine libraries built apart, the graphics driver) is not in it |
 | `memory_process` | `ui_log_viewer/src/mcp.rs` | The whole process's memory by what backs it and how much is in RAM (heap; GPU memory the driver put in system RAM, by allocation size; VRAM windows, which cost no RAM; mapped files; executables), DXGI local / non-local usage and budget, and each engine device's wgpu counters (command encoders, buffers, textures, allocator totals). Read-only, a few hundred ms. See `.agents/RAM_ATTRIBUTION.md` |
 | `tasks_list`, `threads_list`, `problems_list`, `plugins_list` | `ui_mcp/src/inspect.rs` | The Tasks window's tasks and threads, the Problems panel's findings, and every installed plugin: whether its library loaded, whether the project enables it, what it contributes, the plugin directory in use, and for each library file what loading did (loaded, or failed with the exact reason, and which needed its imports renamed for a shared library of another build) |
-| `show_performance` | `ui_mcp/src/performance.rs` | Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances, pass stats) for every render runtime (`engine_backend::services::render_runtimes::RenderRuntimes::performance`, which reads the runtimes' and renderers' published feeds, nothing new is counted). Rates are measured over `window_ms` (default 500) of real frames; a value the renderer does not report is null / `n/a`, never zero |
+| `show_performance` | `ui_mcp/src/performance.rs` | Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances, pass stats), and the drawn (internal) and output resolution with the upscaling preset in effect, for every render runtime (`engine_backend::services::render_runtimes::RenderRuntimes::performance`, which reads the runtimes' and renderers' published feeds, nothing new is counted). Rates are measured over `window_ms` (default 500) of real frames; a value the renderer does not report is null / `n/a`, never zero |
 | `profile_status`, `profile_start`, `profile_stop`, `profile_list_recordings`, `profile_query_sql`, `profile_top_scopes`, `profile_frame_times`, `profile_frame_breakdown`, `profile_threads`, `profile_gpu`, `profile_latency`, `profile_gaps`, `profile_compare`, `profile_export`, `profile_memory` | `ui_flamegraph/src/mcp.rs` | The profiler: record the running game or this editor with the Profiler window's recorder, read the recording through canned read-only queries. See "Profiling" below |
 | `editor_open_file` | `ui_core/src/app/mcp_tools.rs` | Open a file or class folder in its editor tab (what double-clicking in the Content browser does); a file that already has a tab gets that tab activated, not a second editor |
 | `session_status`, `session_host`, `session_join`, `session_leave`, `session_sync_mode`, `session_resolve` | `project_session/src/tools.rs` | The project-wide editing session: host (port, token), join (address, token, sync mode), leave, status (link, people, sync progress, the join preview), choose the sync mode, settle conflicts and accept a join plan. See `.agents/PROJECT_SESSION_PLAN.md` 7.3 |
-| `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. See "Screenshots" below |
+| `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. `camera: "play"`: the running game's frame instead. See "Screenshots" below |
 | `asset_import_options`, `asset_import_source` | `ui_file_manager/src/mcp.rs` | The import window without the window: a source file's importer, option fields and companions; import it (link or convert in place) as an editor task |
 | `level_editor_*`, `blueprint_*`, `code_editor_*` | existing AI tools, through the provider | Objects, components, hierarchy, selection, transforms, spawn and delete, undo and redo, save, play control, Blueprint graph editing, code editing |
 | `level_editor_set_camera`, `level_editor_get_camera` | `ui_level_editor/src/ai/tools/inspect.rs` | The viewport camera's pose: eye position (metres), yaw and pitch (radians). Set is applied and get is answered by the viewport on its next frame (`BuildDomain::pending_camera`, `pending_camera_query`, `apply_tool_requests`), so a script can place the camera and then `viewport_screenshot` |
@@ -212,6 +226,7 @@ renderer is released; Helio's `DebugDrawState` carries the grid and overlay swit
 
 | Argument | Meaning |
 |---|---|
+| `camera` | `editor` (default): the level viewport. `play`: the running game, see below |
 | `path` | File to write, `.png`, `.jpg` or `.jpeg` (picks the format); absolute, or relative to the project. Parent folders are created. Default `<project>/.pulsar/screenshots/shot-<ms>-<n>.png`. The server has no allowed-root policy, so none is applied |
 | `width`, `height` | Pixels, default 2560 x 1440, clamped to 16..16384 per side and to the device's 2D texture limit; the result says what was used (`clamped`). A very wide frame can still fail inside a Helio pass (a post-process texture over 2048 at 16384 x 100 on the test GPU): that comes back as a tile error, not a hang |
 | `viewport` | Which open level (its `.level` path); omitted, the only open one |
@@ -223,6 +238,21 @@ Errors name the cause: no level open or several open, the viewport has not drawn
 running, the viewport not drawing (minimised) within the timeout, the device lost or a tile failing, the
 encode or the write failing. A request needs a drawing viewport: it is served on a frame. Tests: the
 argument rules and the hand-over (a thread playing the viewport) in `screenshot_tool.rs`.
+
+**The play camera.** `viewport_screenshot {"camera": "play"}` writes the frame of the game Play is running
+(`ui_level_editor/src/ai/game_screenshot.rs`), with the Game tab in front, behind another tab or in a
+minimized window. It is the game's own picture, without the tab's status and Events chips, at the size the
+tab shows the game in: `width` and `height` are refused and the `hide_*` flags do nothing. `path`,
+`jpeg_quality`, `viewport` (which level's game) and `timeout_seconds` work as above. The call leaves a
+`GameScreenshotRequest` in the play state (`PieControl::pending_screenshot`); the Game tab takes it on the
+game's next tick (`game_viewport/screenshot.rs`), which draws even when nothing shows the game. The UI thread
+only submits a copy of the game's texture, under the surface's submit guard; an editor task, "Game screenshot
+(MCP)", waits for the GPU, encodes and writes. The texture is sRGB, so its bytes go into the file as they are.
+A frame over 256 MiB is refused. It fails at once when no game is running or it is still being built, and
+when the game stops first. The picture is one frame: right after Play it can still show the game loading. A
+game nobody sees draws 90 frames first (`SETTLING_FRAMES`), so its exposure and temporal effects settle, at
+the size its tab last had on screen (1280 x 720 when it never had one). Tests: the hand-over in
+`game_screenshot.rs`; the settling, the row layout and the size limit in `game_viewport/screenshot.rs`.
 
 Blog capture notes: the call is `viewport_screenshot {"path": "D:/shots/a.png", "width": 2560, "height": 1440,
 "viewport": "<.level path when several are open>"}` over `tools/call`; a 2560 x 1440 frame of a sample level
@@ -240,9 +270,11 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
 
 ## Tests
 
-- `pulsar_mcp`: protocol unit tests, and `tests/http.rs` over a real socket: initialize, list a
+- `pulsar_mcp`: protocol unit tests, `tests/http.rs` over a real socket: initialize, list a
   registered tool, call it, a missing argument, no/wrong/mis-schemed token (401), foreign Host or Origin
-  (403), `GET` (405), and the endpoint file.
+  (403), `GET` (405), and the endpoint file; `tests/endpoints.rs`: one file per editor process (two
+  servers keep their own, each naming its project), a taken port falls back to a free one, and the
+  listing skips what it cannot read.
 - `ui_log_viewer`: log filters, cursors, `logs_wait` (returns on arrival, times out empty).
 - `editor_task_queue`: a multi-line message is one log row per line.
 - Plugin-registered tool: see `plugins/installed/tests` (the fixture plugin).

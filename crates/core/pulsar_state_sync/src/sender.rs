@@ -1,17 +1,16 @@
 //! The sending half: current state, the peer's acknowledged baseline, and
 //! frames that carry everything still different from it.
 //!
-//! Scheduling: every frame, each entity that is due and allowed gains its
-//! `weight` in an accumulator; entities go into the frame highest accumulator
-//! first until the byte budget is spent, and a sent entity's accumulator
-//! resets. An entity the budget keeps leaving out therefore always overtakes
-//! the ones sent every frame: nothing starves, and a heavier weight is a
-//! proportionally larger share of a scarce budget.
+//! Scheduling: the entities that were left out of the most frames go first,
+//! until the byte budget is spent. An entity the budget keeps leaving out
+//! therefore always overtakes the ones sent every frame: nothing starves.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::wire::{put_varint, put_zigzag, varint_len, StateKey, ACK_WINDOW, KIND_STATE, MAX_SINCE_BASE};
+use crate::wire::{
+    put_varint, put_zigzag, varint_len, StateKey, ACK_WINDOW, KIND_STATE, MAX_SINCE_BASE,
+};
 use crate::Schema;
 
 struct Slot<K> {
@@ -21,18 +20,14 @@ struct Slot<K> {
     base: Option<(u32, Box<[i64]>, u32)>,
     /// Frames that carried this entity so far.
     sent_count: u32,
-    /// Frames that carried the current value (reset by a change).
-    sends_since_change: u32,
     def_acked: bool,
     /// Changed since it was last put in a frame.
     fresh: bool,
     sent_at: u64,
     /// Server tick at which `cur` was set.
     tick: u32,
-    /// Priority accumulator (see the module docs).
-    acc: f32,
-    /// Not replicated to this peer now (out of interest); `set` still tracks.
-    parked: bool,
+    /// Frames it was due in and left out of (see the module docs).
+    acc: u32,
 }
 
 struct Inflight {
@@ -53,24 +48,6 @@ pub struct SenderStats {
     pub deferred: u64,
 }
 
-/// Which entities a frame may carry, and how much each is worth. The interest
-/// and priority hook: [`StateSender::build_with`].
-pub trait Select<K> {
-    /// May this entity go to the peer now?
-    fn allow(&mut self, key: &K) -> bool;
-    /// Priority gained per frame the entity is due and left out (default 1).
-    fn weight(&mut self, _key: &K) -> f32 {
-        1.0
-    }
-}
-
-struct AllowFn<F>(F);
-impl<K, F: FnMut(&K) -> bool> Select<K> for AllowFn<F> {
-    fn allow(&mut self, key: &K) -> bool {
-        (self.0)(key)
-    }
-}
-
 /// Replicates the states `set` into it to one peer.
 pub struct StateSender<K: StateKey> {
     schema: Arc<Schema>,
@@ -84,17 +61,11 @@ pub struct StateSender<K: StateKey> {
     defs: Vec<u8>,
     body: Vec<u8>,
     keybuf: Vec<u8>,
-    cands: Vec<(f32, u32)>,
+    cands: Vec<(u32, u32)>,
     stats: SenderStats,
     /// An unacknowledged entity is sent again after this long (about one
     /// round trip and a half), not in every frame.
     pub resend_us: u64,
-    /// Lossy lanes: stop resending a value after this many frames carried it
-    /// (0: resend until acknowledged, the reliable class).
-    pub max_sends: u32,
-    /// Lossy lanes: once `max_sends` is spent, send the value again this
-    /// often anyway (a refresh bounds how long a lost value stays missing).
-    pub refresh_us: u64,
 }
 
 /// Unacknowledged frames remembered; older ones can no longer be acknowledged.
@@ -121,8 +92,6 @@ impl<K: StateKey> StateSender<K> {
             cands: Vec::new(),
             stats: SenderStats::default(),
             resend_us: 60_000,
-            max_sends: 0,
-            refresh_us: 1_000_000,
         }
     }
 
@@ -177,30 +146,26 @@ impl<K: StateKey> StateSender<K> {
                     cur: q[..n].into(),
                     base: None,
                     sent_count: 0,
-                    sends_since_change: 0,
                     def_acked: false,
                     fresh: true,
                     sent_at: 0,
                     tick: self.tick,
-                    acc: 0.0,
-                    parked: false,
+                    acc: 0,
                 }));
                 self.index.insert(key.clone(), i);
                 self.pending.insert(i);
                 return;
             }
         };
-        let Some(slot) = self.slots[idx as usize].as_mut() else { return };
+        let Some(slot) = self.slots[idx as usize].as_mut() else {
+            return;
+        };
         if *slot.cur == q[..n] {
             return;
         }
         slot.cur.copy_from_slice(&q[..n]);
         slot.fresh = true;
-        slot.sends_since_change = 0;
         slot.tick = self.tick;
-        if slot.parked {
-            return;
-        }
         if Self::differs_from_base(&slot.cur, &slot.base) {
             self.pending.insert(idx);
         } else {
@@ -217,43 +182,16 @@ impl<K: StateKey> StateSender<K> {
         }
     }
 
-    /// The peer stopped caring about `key` (out of interest): nothing is sent
-    /// or scanned for it until [`resume`](Self::resume).
-    pub fn park(&mut self, key: &K) {
-        if let Some(&i) = self.index.get(key) {
-            if let Some(s) = self.slots[i as usize].as_mut() {
-                s.parked = true;
-                s.acc = 0.0;
-            }
-            self.pending.remove(&i);
-        }
-    }
-
-    /// The peer cares again: the entity is sent in full (the peer dropped
-    /// what it knew when it was told the entity left).
-    pub fn resume(&mut self, key: &K) {
-        if let Some(&i) = self.index.get(key) {
-            if let Some(s) = self.slots[i as usize].as_mut() {
-                s.parked = false;
-                s.base = None;
-                s.fresh = true;
-                s.sends_since_change = 0;
-                self.pending.insert(i);
-            }
-        }
-    }
-
-    pub fn is_parked(&self, key: &K) -> bool {
-        self.index.get(key).and_then(|&i| self.slots[i as usize].as_ref()).is_some_and(|s| s.parked)
-    }
-
     /// Fold the peer's acknowledgement in: `ack` is the newest frame it got,
     /// bit `i` of `bits` says it also got frame `ack - 1 - i`.
     pub fn on_ack(&mut self, ack: u32, bits: u32) {
         if ack == 0 {
             return;
         }
-        let acked = |seq: u32| seq == ack || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0);
+        let acked = |seq: u32| {
+            seq == ack
+                || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0)
+        };
         let mut i = 0;
         while i < self.inflight.len() {
             let f = &self.inflight[i];
@@ -262,7 +200,10 @@ impl<K: StateKey> StateSender<K> {
                 self.stats.acked_frames += 1;
                 let n = self.schema.len();
                 for (k, &idx) in f.idx.iter().enumerate() {
-                    let Some(slot) = self.slots.get_mut(idx as usize).and_then(Option::as_mut) else { continue };
+                    let Some(slot) = self.slots.get_mut(idx as usize).and_then(Option::as_mut)
+                    else {
+                        continue;
+                    };
                     slot.def_acked = true;
                     let newer = slot.base.as_ref().is_none_or(|(s, _, _)| *s < f.seq);
                     if newer {
@@ -282,16 +223,16 @@ impl<K: StateKey> StateSender<K> {
     }
 
     fn due(&self, s: &Slot<K>, ts_us: u64) -> bool {
-        if s.fresh {
-            return true;
-        }
-        let wait = if self.max_sends > 0 && s.sends_since_change >= self.max_sends { self.refresh_us } else { self.resend_us };
-        ts_us >= s.sent_at + wait
+        s.fresh || ts_us >= s.sent_at + self.resend_us
     }
 
     /// Whether any entity is due to be (re)sent at `ts_us`.
     pub fn has_due(&self, ts_us: u64) -> bool {
-        self.pending.iter().any(|&i| self.slots[i as usize].as_ref().is_some_and(|s| self.due(s, ts_us)))
+        self.pending.iter().any(|&i| {
+            self.slots[i as usize]
+                .as_ref()
+                .is_some_and(|s| self.due(s, ts_us))
+        })
     }
 
     /// Build the next frame into `out` (cleared first). `ack`/`ack_bits` are
@@ -301,12 +242,15 @@ impl<K: StateKey> StateSender<K> {
     /// (a datagram or bandwidth budget; if even one entity does not fit,
     /// nothing is sent but a forced acknowledgement); the rest stay pending
     /// and the most starved go first next time. `allow` is the interest hook.
-    pub fn build(&mut self, ts_us: u64, ack: (u32, u32), force: bool, max_bytes: usize, out: &mut Vec<u8>, allow: impl FnMut(&K) -> bool) -> bool {
-        self.build_with(ts_us, ack, force, max_bytes, out, &mut AllowFn(allow))
-    }
-
-    /// [`build`](Self::build) with interest and priority from a [`Select`].
-    pub fn build_with(&mut self, ts_us: u64, ack: (u32, u32), force: bool, max_bytes: usize, out: &mut Vec<u8>, sel: &mut dyn Select<K>) -> bool {
+    pub fn build(
+        &mut self,
+        ts_us: u64,
+        ack: (u32, u32),
+        force: bool,
+        max_bytes: usize,
+        out: &mut Vec<u8>,
+        mut allow: impl FnMut(&K) -> bool,
+    ) -> bool {
         out.clear();
         let n = self.schema.len();
         let next_seq = self.seq.wrapping_add(1).max(1);
@@ -315,16 +259,15 @@ impl<K: StateKey> StateSender<K> {
         let mut cands = std::mem::take(&mut self.cands);
         cands.clear();
         for &idx in &self.pending {
-            let Some(slot) = self.slots[idx as usize].as_ref() else { continue };
-            if !self.due(slot, ts_us) || !sel.allow(&slot.key) {
+            let Some(slot) = self.slots[idx as usize].as_ref() else {
                 continue;
+            };
+            if self.due(slot, ts_us) && allow(&slot.key) {
+                cands.push((slot.acc.saturating_add(1), idx));
             }
-            let w = sel.weight(&slot.key);
-            let w = if w.is_finite() { w.clamp(0.001, 1.0e6) } else { 1.0 };
-            cands.push((slot.acc + w, idx));
         }
-        // Highest accumulated priority first; the index breaks ties.
-        cands.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        // Most starved first; the index breaks ties.
+        cands.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let limit = max_bytes.saturating_sub(HEADER_RESERVE);
         let mut used = 0usize;
         let mut misses = 0usize;
@@ -335,21 +278,30 @@ impl<K: StateKey> StateSender<K> {
         let mut sent_vals: Vec<i64> = Vec::new();
         let mut sent_counts: Vec<u32> = Vec::new();
         for &(acc, idx) in &cands {
-            let slot = self.slots[idx as usize].as_mut().expect("candidate slots exist");
+            let slot = self.slots[idx as usize]
+                .as_mut()
+                .expect("candidate slots exist");
             if chosen.len() >= crate::wire::MAX_ENTRIES || misses >= MAX_MISSES {
                 slot.acc = acc;
                 self.stats.deferred += 1;
                 continue;
             }
             let sent_count = slot.sent_count;
-            let use_base = slot.base.as_ref().filter(|(_, _, c)| sent_count - *c < MAX_SINCE_BASE);
+            let use_base = slot
+                .base
+                .as_ref()
+                .filter(|(_, _, c)| sent_count - *c < MAX_SINCE_BASE);
             let (base_seq, base): (u32, Option<&[i64]>) = match use_base {
                 Some((s, b, _)) => (*s, Some(b)),
                 None => (0, None),
             };
             let start = body.len();
             let tick_back = self.tick.wrapping_sub(slot.tick);
-            let age = if base.is_some() { u64::from(next_seq - base_seq) } else { 0 };
+            let age = if base.is_some() {
+                u64::from(next_seq - base_seq)
+            } else {
+                0
+            };
             put_varint(&mut body, (age << 1) | u64::from(tick_back != 0));
             if tick_back != 0 {
                 put_varint(&mut body, u64::from(tick_back));
@@ -389,11 +341,10 @@ impl<K: StateKey> StateSender<K> {
             }
             used += cost;
             slot.sent_count += 1;
-            slot.sends_since_change += 1;
             sent_counts.push(slot.sent_count);
             slot.fresh = false;
             slot.sent_at = ts_us;
-            slot.acc = 0.0;
+            slot.acc = 0;
             chosen.push((idx, start, body.len(), dstart, self.defs.len()));
         }
         self.cands = cands;
@@ -436,7 +387,12 @@ impl<K: StateKey> StateSender<K> {
         put_varint(out, chosen.len() as u64);
         out.extend_from_slice(&self.scratch);
         if !chosen.is_empty() {
-            self.inflight.push_back(Inflight { seq: next_seq, idx: sent_idx, vals: sent_vals, counts: sent_counts });
+            self.inflight.push_back(Inflight {
+                seq: next_seq,
+                idx: sent_idx,
+                vals: sent_vals,
+                counts: sent_counts,
+            });
         }
         while self.inflight.len() > MAX_INFLIGHT {
             self.inflight.pop_front();

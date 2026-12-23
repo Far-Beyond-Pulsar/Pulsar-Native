@@ -10,6 +10,7 @@ use crate::{
     widgets::{chip, color, icon_button, Cx},
 };
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use sprite_format::{
     composite::flatten_with,
     document::Document,
@@ -314,7 +315,7 @@ impl TimelineScene<'_> {
                     |list| {
                         let ink = if current { c.accent } else { c.text };
                         let shown = if layer.reference {
-                            format!("{} (ref)", layer.name)
+                            t!("Sprite.Timeline.Reference", name = layer.name).to_string()
                         } else {
                             layer.name.clone()
                         };
@@ -423,7 +424,13 @@ impl TimelineScene<'_> {
         let px = 1.0 / list.scale();
         list.fill(Rect::new(0.0, header - px, size.0, px), c.border);
         list.fill(Rect::new(geometry::GUTTER - px, 0.0, px, size.1), c.border);
-        list.text("Layers", 8.0, geometry::TAG_H + 8.0, c.dim, true);
+        list.text(
+            t!("Sprite.Panel.Layers").as_ref(),
+            8.0,
+            geometry::TAG_H + 8.0,
+            c.dim,
+            true,
+        );
 
         // Scroll bars, only where the content is bigger than the view.
         let (content, view) = (l.content(), l.viewport());
@@ -636,7 +643,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-first",
                 IconName::SkipPrev,
-                "First frame",
+                t!("Sprite.Timeline.First").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -647,7 +654,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-prev",
                 IconName::FastArrowLeft,
-                "Previous frame (,)",
+                t!("Sprite.Timeline.Previous").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.step_frame(-1, w, cx),
@@ -659,7 +666,7 @@ impl SpriteEditor {
                 } else {
                     IconName::Play
                 },
-                "Play / pause (Enter)",
+                t!("Sprite.Timeline.PlayPause").as_ref(),
                 playing,
                 cx,
                 |this, _, cx| this.toggle_play(cx),
@@ -667,7 +674,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-next",
                 IconName::FastArrowRight,
-                "Next frame (.)",
+                t!("Sprite.Timeline.Next").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.step_frame(1, w, cx),
@@ -675,7 +682,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-last",
                 IconName::SkipNext,
-                "Last frame",
+                t!("Sprite.Timeline.Last").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -688,17 +695,36 @@ impl SpriteEditor {
                     .px_2()
                     .text_xs()
                     .text_color(theme.foreground.opacity(0.8))
-                    .child(format!("Frame {} / {}", cur_frame + 1, n_frames)),
+                    .child(
+                        t!(
+                            "Sprite.Timeline.Position",
+                            current = cur_frame + 1,
+                            total = n_frames
+                        )
+                        .to_string(),
+                    ),
             )
-            .child(chip("tl-newf", "+ Frame", false, cx, |this, w, cx| {
-                this.new_frame(w, cx)
-            }))
-            .child(chip("tl-dupf", "Duplicate", false, cx, |this, w, cx| {
-                this.duplicate_frame(w, cx)
-            }))
-            .child(chip("tl-delf", "Delete", false, cx, |this, w, cx| {
-                this.delete_frame(w, cx)
-            }))
+            .child(chip(
+                "tl-newf",
+                t!("Sprite.Timeline.AddFrame").to_string(),
+                false,
+                cx,
+                |this, w, cx| this.new_frame(w, cx),
+            ))
+            .child(chip(
+                "tl-dupf",
+                t!("Sprite.Button.Duplicate").to_string(),
+                false,
+                cx,
+                |this, w, cx| this.duplicate_frame(w, cx),
+            ))
+            .child(chip(
+                "tl-delf",
+                t!("Sprite.History.Delete").to_string(),
+                false,
+                cx,
+                |this, w, cx| this.delete_frame(w, cx),
+            ))
             .child(
                 div()
                     .w(px(70.0))
@@ -713,7 +739,7 @@ impl SpriteEditor {
             .child(div().w(px(1.0)).h(px(18.0)).bg(theme.border))
             .child(chip(
                 "tl-onion",
-                "Onion skin",
+                t!("Sprite.View.OnionSkin").to_string(),
                 onion.enabled,
                 cx,
                 |this, _, cx| {
@@ -723,7 +749,7 @@ impl SpriteEditor {
             ))
             .child(chip(
                 "tl-onion-b",
-                format!("Before {}", onion.before),
+                t!("Sprite.Timeline.OnionBefore", count = onion.before).to_string(),
                 false,
                 cx,
                 |this, _, cx| {
@@ -733,7 +759,7 @@ impl SpriteEditor {
             ))
             .child(chip(
                 "tl-onion-a",
-                format!("After {}", onion.after),
+                t!("Sprite.Timeline.OnionAfter", count = onion.after).to_string(),
                 false,
                 cx,
                 |this, _, cx| {
@@ -747,8 +773,8 @@ impl SpriteEditor {
                     .text_xs()
                     .text_color(theme.foreground.opacity(0.7))
                     .child(match self.sel_tag.and_then(|i| s.tags.get(i)) {
-                        Some(t) => format!("Plays tag '{}'", t.name),
-                        None => "Plays all frames".to_owned(),
+                        Some(t) => t!("Sprite.Timeline.PlaysTag", name = t.name).to_string(),
+                        None => t!("Sprite.Timeline.PlaysAll").to_string(),
                     }),
             );
 
@@ -901,7 +927,14 @@ impl SpriteEditor {
                         div()
                             .text_xs()
                             .text_color(theme.foreground.opacity(0.6))
-                            .child(format!("{} ms, total {} ms", ms, s.total_duration_ms())),
+                            .child(
+                                t!(
+                                    "Sprite.Timeline.Duration",
+                                    ms = ms,
+                                    total = s.total_duration_ms()
+                                )
+                                .to_string(),
+                            ),
                     ),
             )
             .child(surface)

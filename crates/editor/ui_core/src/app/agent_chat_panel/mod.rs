@@ -4,10 +4,10 @@
 mod afk;
 mod avatar;
 mod builder;
-mod configuration;
 mod chat_history;
 mod chat_storage;
 mod commands;
+mod configuration;
 mod context;
 mod custom_provider_wizard;
 mod editor_llm;
@@ -19,12 +19,12 @@ mod next_steps;
 mod panel;
 mod prompt_ranking;
 mod provider_catalog;
+mod provider_form;
 mod provider_logo;
 mod provider_selection;
 mod render;
 mod render_header;
 mod render_items;
-mod provider_form;
 mod render_regions;
 mod request_prep;
 mod settings;
@@ -36,13 +36,11 @@ mod subagent;
 mod think_parser;
 pub mod types;
 
-pub use panel::AgentChatPanel;
 pub(crate) use configuration::build_ai_connections;
+pub use panel::AgentChatPanel;
 pub use types::*;
 
-use agent_chat_core::{
-    ChatMessage, ChatProvider, ChatRole, ProviderCrate, ProviderEntry,
-};
+use agent_chat_core::{ChatMessage, ChatProvider, ChatRole, ProviderCrate, ProviderEntry};
 use agent_chat_tools::ToolRegistry;
 use gpui::{prelude::FluentBuilder as _, *};
 use std::{
@@ -101,7 +99,7 @@ impl Render for AgentChatPanel {
             },
             |_, _, _, _| {},
         );
-        h_flex()
+        let content = h_flex()
             .size_full()
             .relative()
             .overflow_hidden()
@@ -154,6 +152,7 @@ impl Render for AgentChatPanel {
                     )
                     .child(self.render_input_area(window, cx)),
             )
-            .child(measurement.absolute().inset_0())
+            .child(measurement.absolute().inset_0());
+        self.confirm.wrap(content)
     }
 }

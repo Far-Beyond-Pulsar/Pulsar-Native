@@ -12,11 +12,42 @@ use super::GameViewport;
 use crate::state::PieStartRequest;
 
 impl GameViewport {
-    /// Load a pending game, honour a stop request, tick + blit the active game.
+    /// Drive the game while the tab is not painted (another tab in front, the
+    /// window minimized): requests are honoured and the simulation advances,
+    /// nothing is drawn unless a screenshot is asked for. Runs on the UI
+    /// thread, as painting does, which is the one thread a game may be called
+    /// from.
+    ///
+    /// A lost GPU device waits for the next paint, which has the window that
+    /// makes the new surface.
+    pub(super) fn drive_unpainted(&mut self) {
+        if self.last_painted.elapsed() < super::UNPAINTED_AFTER {
+            return;
+        }
+        let Some(surface) = self.surface.clone().filter(|s| !s.is_device_lost()) else {
+            return;
+        };
+        let (w, h) = surface.size();
+        self.drive(&surface, None, w, h);
+        // The game still writes to GPU buffers (loaded assets, components with
+        // lists), and wgpu holds what is written until a submit. In a
+        // minimized window nothing else on this device submits.
+        if self.game.is_some() {
+            if let Some(_permission) = surface.try_submit_guard() {
+                surface
+                    .queue()
+                    .submit(std::iter::empty::<wgpu::CommandBuffer>());
+            }
+        }
+    }
+
+    /// Load a pending game, honour a stop request, tick the active game and
+    /// blit it into `view` (`None`: nothing shows it, so it draws nothing but
+    /// the frame of a requested screenshot).
     pub(super) fn drive(
         &mut self,
         surface: &WgpuSurfaceHandle,
-        view: &wgpu::TextureView,
+        view: Option<&wgpu::TextureView>,
         w: u32,
         h: u32,
     ) {
@@ -29,8 +60,18 @@ impl GameViewport {
         if let Some(req) = pending {
             self.load_game(surface, req, w, h);
         }
-        self.tick_game(w, h);
-        self.blit_game(surface, view);
+        let screenshot = {
+            let state = self.shared_state.read();
+            state.play.pie.pending_screenshot.is_some()
+        };
+        let (size, ready) = self.unseen.plan(view.is_some(), (w, h), screenshot);
+        self.tick_game(size.0, size.1, view.is_some() || screenshot);
+        if screenshot && ready {
+            self.serve_screenshot(surface);
+        }
+        if let Some(view) = view {
+            self.blit_game(surface, view);
+        }
     }
 
     /// Take the stop flag and the pending start from the shared play state.
@@ -225,12 +266,12 @@ impl GameViewport {
                 req.level_name.as_deref(),
             )
         }
-        .map(RunningGame::Library)
+        .map(|host| RunningGame::Library(Box::new(host)))
     }
 
     /// Feed the running game its queued asset updates and pause/step
-    /// requests, then advance it one frame.
-    fn tick_game(&mut self, w: u32, h: u32) {
+    /// requests, then advance it to now, with a frame drawn if `draw`.
+    fn tick_game(&mut self, w: u32, h: u32, draw: bool) {
         let Some(host) = self.game.as_mut() else {
             return;
         };
@@ -260,7 +301,10 @@ impl GameViewport {
         if step > 0 {
             host.step(step);
         }
-        host.resize(w, h);
+        if draw {
+            host.resize(w, h);
+        }
+        host.set_drawing(draw);
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;

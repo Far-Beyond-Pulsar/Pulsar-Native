@@ -30,6 +30,11 @@ first scene is made (`engine_backend/src/scene/helio_bridge.rs`). Both run off
 the UI thread. A budget never removes its `keep_newest` entries or anything
 written within `min_idle`, so another running editor keeps its files.
 
+Not declared, because it is where the person running a dedicated server says: the
+world file of `--world` (`pulsar_world_store`). It holds the world as it is and
+no history, so it grows with the world and with how many players ever came, and
+its log is capped at 64 MB.
+
 ## The gate
 
 `crates/core/engine_fs/tests/disk_budget_gate.rs` (part of the workspace tests
@@ -75,6 +80,13 @@ A watcher must not wake on what the engine writes
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
 
+## Level copies
+
+`<level>.bak`, beside the level: the level as it was before the first editor save that put a class older editors
+cannot read into it (`pulsar_class::records::NewerFormatClassRegistration`). At most one per level file, the size of
+that file, never rewritten (`DoesNotAccumulate` in kind; the gate does not see project files). It is the user's: nothing
+deletes it.
+
 ## Generated files beside assets
 
 Impostor atlases (`meshes_component::impostor_store`) are written beside the `.mesh` they belong to: one file a mesh and a
@@ -103,6 +115,19 @@ with it. Each is rewritten in place when the source, the cook revision or the co
 accumulate (`DoesNotAccumulate` in kind); each file is bounded by `helio_clade_format::cooked::MAX_ASSET_BYTES`
 (256 MiB), refused on encode and decode (beech_B: 9.2 MB). A source whose folder cannot be written keeps its cooked
 file in `.pulsar/cache/clade/`, capped by `clade_store::CACHE` (8 GiB, 1 024 files, enforced after each save).
-The Clade editor's preview writes three files in `.pulsar/cache/clade_preview/`: `a.foliage` and `b.foliage` (the layer,
-alternating) and `preview.level.json`, rewritten in place by every edit (never more than three files); a `.plantedit`
-layer beside a plant's source is rewritten in place and bounded by `edit::MAX_EDIT_BYTES` (16 MiB).
+A mesh with no plant source beside it gets one derived from the mesh (`clade_store::source_for`, `derive`;
+`.agents/CLADE_PERF_PLAN.md`, "As built, P6"). Everything derived is in the same `.pulsar/cache/clade/`, under the
+same cap, since it can be made again from the mesh: at most five files a mesh under one name (the hash of the mesh's
+path in the project): the source (`.plantsrc`, bounded by `MAX_SOURCE_BYTES`), its stamp (`.cladederived`, a few lines
+of text, at most 16 KiB), the cooked plant, the composed plant and the cook report, each rewritten in place. A
+derived cook that fails the fidelity gate leaves only its stamp (the reason). `Store::save` enforces the cap for any
+file it writes into that folder.
+The Clade editor's viewport writes two files of a few KB a half in `.pulsar/cache/clade_preview/` (a one-plant layer and
+the level that names it), named by the plant, rewritten in place and held to 4 MiB and 64 files (`preview::CACHE`)
+after each write. Its layout is one file under 200 bytes, `configs/clade_editor_view.json`, rewritten in place.
+The Clade editor's pictures of whole trees (`clade_editor::pictures`: the plant at a distance, its original mesh, their
+difference) are files of `.pulsar/thumbnails/` (`clade-<hash>.png`, a few hundred KB each at most), under that folder's
+own budget (256 MB, 20 000 entries): at most 38 pictures a plant and size, named by a hash of the plant's bytes, its
+textures and its original, so a changed plant writes new ones and the sweep takes the old. Pictures of parts are drawn
+faster than a file is read and are never written. The drawer's own thumbnail of a `.clade` or `.plantsrc`
+(`clade_editor::thumbnail`, 128 px) is one more file of the shared thumbnail service there, under the same budget.

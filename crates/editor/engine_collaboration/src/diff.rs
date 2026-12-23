@@ -28,7 +28,14 @@ fn join(prefix: &str, key: &str) -> String {
 
 /// Leaf edits between two JSON values under `prefix`: objects recurse, every
 /// other value (numbers, strings, arrays such as a position) is one leaf.
-fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tags, out: &mut Vec<Edit>) {
+fn value_edits(
+    id: &str,
+    prefix: &str,
+    before: &Value,
+    after: &Value,
+    tags: &Tags,
+    out: &mut Vec<Edit>,
+) {
     match (before, after) {
         (Value::Object(b), Value::Object(a)) => {
             for (k, av) in a {
@@ -38,7 +45,11 @@ fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tag
                     Some(bv) => value_edits(id, &path, bv, av, tags, out),
                     None => {
                         if tags.replicates(&path) {
-                            out.push(Edit::Set { id: id.into(), path, value: av.to_string() });
+                            out.push(Edit::Set {
+                                id: id.into(),
+                                path,
+                                value: av.to_string(),
+                            });
                         }
                     }
                 }
@@ -47,12 +58,19 @@ fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tag
                 if !a.contains_key(k) {
                     let path = join(prefix, k);
                     if tags.replicates(&path) {
-                        out.push(Edit::Unset { id: id.into(), path });
+                        out.push(Edit::Unset {
+                            id: id.into(),
+                            path,
+                        });
                     }
                 }
             }
         }
-        (Value::Array(b), Value::Array(a)) if b.len() == a.len() && a.len() > SMALL_ARRAY && b.iter().zip(a).filter(|(x, y)| x != y).count() <= ARRAY_ELEMENT_EDITS => {
+        (Value::Array(b), Value::Array(a))
+            if b.len() == a.len()
+                && a.len() > SMALL_ARRAY
+                && b.iter().zip(a).filter(|(x, y)| x != y).count() <= ARRAY_ELEMENT_EDITS =>
+        {
             // A long array that changed in a few places (a sculpt stroke, a
             // list of weights) is sent as those elements, not whole.
             for (i, (bv, av)) in b.iter().zip(a).enumerate() {
@@ -64,7 +82,11 @@ fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tag
         _ if before == after => {}
         _ => {
             if tags.replicates(prefix) {
-                out.push(Edit::Set { id: id.into(), path: prefix.into(), value: after.to_string() });
+                out.push(Edit::Set {
+                    id: id.into(),
+                    path: prefix.into(),
+                    value: after.to_string(),
+                });
             }
         }
     }
@@ -73,12 +95,19 @@ fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tag
 fn component_ids(n: &Value) -> Vec<String> {
     n.get("components")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|c| instance_id(c).map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| instance_id(c).map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 fn component<'a>(n: &'a Value, iid: &str) -> Option<&'a Value> {
-    n.get("components")?.as_array()?.iter().find(|c| instance_id(c) == Some(iid))
+    n.get("components")?
+        .as_array()?
+        .iter()
+        .find(|c| instance_id(c) == Some(iid))
 }
 
 fn after_of(order: &[String], idx: usize) -> Option<String> {
@@ -87,21 +116,43 @@ fn after_of(order: &[String], idx: usize) -> Option<String> {
 
 /// The edits taking object `id` from `before` to `after` (either may be
 /// absent: a create or a remove).
-pub fn node_edits(id: &str, before: Option<&Value>, after: Option<&Value>, tags: &Tags) -> Vec<Edit> {
+pub fn node_edits(
+    id: &str,
+    before: Option<&Value>,
+    after: Option<&Value>,
+    tags: &Tags,
+) -> Vec<Edit> {
     let mut out = Vec::new();
     match (before, after) {
         (None, None) => {}
-        (None, Some(a)) => out.push(Edit::Create { id: id.into(), node: a.to_string() }),
+        (None, Some(a)) => out.push(Edit::Create {
+            id: id.into(),
+            node: a.to_string(),
+        }),
         (Some(_), None) => out.push(Edit::Remove { id: id.into() }),
         (Some(b), Some(a)) => {
             if parent_of(b) != parent_of(a) {
-                out.push(Edit::Reparent { id: id.into(), parent: parent_of(a).map(str::to_string) });
+                out.push(Edit::Reparent {
+                    id: id.into(),
+                    parent: parent_of(a).map(str::to_string),
+                });
             }
             // Fields other than identity, hierarchy and components.
-            let skip = ["id", "children", "parent", "components", crate::adapter::SIBLING_AFTER];
+            let skip = [
+                "id",
+                "children",
+                "parent",
+                "components",
+                crate::adapter::SIBLING_AFTER,
+            ];
             if let (Some(bm), Some(am)) = (b.as_object(), a.as_object()) {
                 let strip = |m: &serde_json::Map<String, Value>| {
-                    Value::Object(m.iter().filter(|(k, _)| !skip.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
+                    Value::Object(
+                        m.iter()
+                            .filter(|(k, _)| !skip.contains(&k.as_str()))
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect(),
+                    )
                 };
                 value_edits(id, "", &strip(bm), &strip(am), tags, &mut out);
             }
@@ -110,7 +161,10 @@ pub fn node_edits(id: &str, before: Option<&Value>, after: Option<&Value>, tags:
                 let key = crate::adapter::SIBLING_AFTER;
                 if let (Some(bs), Some(as_)) = (b.get(key), a.get(key)) {
                     if bs != as_ {
-                        out.push(Edit::MoveSibling { id: id.into(), after: as_.as_str().map(str::to_string) });
+                        out.push(Edit::MoveSibling {
+                            id: id.into(),
+                            after: as_.as_str().map(str::to_string),
+                        });
                     }
                 }
             }
@@ -124,11 +178,17 @@ fn component_edits(id: &str, b: &Value, a: &Value, tags: &Tags, out: &mut Vec<Ed
     let new = component_ids(a);
     let class = |n: &Value, iid: &str| component(n, iid).and_then(|c| c.get("class_name")).cloned();
     // A class change is a replacement.
-    let replaced: BTreeSet<&String> = new.iter().filter(|i| old.contains(i) && class(b, i) != class(a, i)).collect();
+    let replaced: BTreeSet<&String> = new
+        .iter()
+        .filter(|i| old.contains(i) && class(b, i) != class(a, i))
+        .collect();
     let mut cur: Vec<String> = Vec::new();
     for iid in &old {
         if !new.contains(iid) || replaced.contains(iid) {
-            out.push(Edit::RemoveComponent { id: id.into(), instance: iid.clone() });
+            out.push(Edit::RemoveComponent {
+                id: id.into(),
+                instance: iid.clone(),
+            });
         } else {
             cur.push(iid.clone());
         }
@@ -138,7 +198,11 @@ fn component_edits(id: &str, b: &Value, a: &Value, tags: &Tags, out: &mut Vec<Ed
             if pos != i {
                 let c = cur.remove(pos);
                 cur.insert(i.min(cur.len()), c);
-                out.push(Edit::MoveComponent { id: id.into(), instance: iid.clone(), after: after_of(&new, i) });
+                out.push(Edit::MoveComponent {
+                    id: id.into(),
+                    instance: iid.clone(),
+                    after: after_of(&new, i),
+                });
             }
             // Same component: its enabled flag and data.
             let (bc, ac) = (component(b, iid), component(a, iid));
@@ -148,17 +212,33 @@ fn component_edits(id: &str, b: &Value, a: &Value, tags: &Tags, out: &mut Vec<Ed
                     if let Some(v) = ac.get("enabled") {
                         let p = format!("{base}/enabled");
                         if tags.replicates(&p) {
-                            out.push(Edit::Set { id: id.into(), path: p, value: v.to_string() });
+                            out.push(Edit::Set {
+                                id: id.into(),
+                                path: p,
+                                value: v.to_string(),
+                            });
                         }
                     }
                 }
                 if let (Some(bd), Some(ad)) = (bc.get("data"), ac.get("data")) {
                     let strip = |v: &Value| match v {
-                        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| k.as_str() != INSTANCE_ID).map(|(k, v)| (k.clone(), v.clone())).collect()),
+                        Value::Object(m) => Value::Object(
+                            m.iter()
+                                .filter(|(k, _)| k.as_str() != INSTANCE_ID)
+                                .map(|(k, v)| (k.clone(), v.clone()))
+                                .collect(),
+                        ),
                         other => other.clone(),
                     };
                     let start = out.len();
-                    value_edits(id, &format!("{base}/data"), &strip(bd), &strip(ad), tags, out);
+                    value_edits(
+                        id,
+                        &format!("{base}/data"),
+                        &strip(bd),
+                        &strip(ad),
+                        tags,
+                        out,
+                    );
                     // A whole-value change of `data` itself is one leaf: fine as is.
                     let _ = start;
                 }
@@ -166,7 +246,11 @@ fn component_edits(id: &str, b: &Value, a: &Value, tags: &Tags, out: &mut Vec<Ed
         } else if let Some(c) = component(a, iid) {
             let at = i.min(cur.len());
             cur.insert(at, iid.clone());
-            out.push(Edit::AddComponent { id: id.into(), after: after_of(&new, i), component: c.to_string() });
+            out.push(Edit::AddComponent {
+                id: id.into(),
+                after: after_of(&new, i),
+                component: c.to_string(),
+            });
         }
     }
 }
@@ -187,7 +271,11 @@ fn depth(map: &BTreeMap<String, Value>, id: &str) -> usize {
 /// The edits taking a set of objects from `before` to `after` (maps of id to
 /// node): creates parents first, then field edits, then removes of the
 /// top-most removed objects (a remove takes its subtree).
-pub fn scene_edits(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Value>, tags: &Tags) -> Vec<Edit> {
+pub fn scene_edits(
+    before: &BTreeMap<String, Value>,
+    after: &BTreeMap<String, Value>,
+    tags: &Tags,
+) -> Vec<Edit> {
     let mut out = Vec::new();
     let mut created: Vec<&String> = after.keys().filter(|k| !before.contains_key(*k)).collect();
     created.sort_by_key(|k| (depth(after, k), (*k).clone()));
@@ -223,8 +311,19 @@ pub fn scene_edits(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Va
 /// placing an object right after a sibling that has not reached its place yet
 /// would leave it behind when that sibling moves on.
 pub fn order_moves(edits: Vec<Edit>) -> Vec<Edit> {
-    let (mut moves, mut rest): (Vec<Edit>, Vec<Edit>) = edits.into_iter().partition(|e| matches!(e, Edit::MoveSibling { .. }));
-    let moved: BTreeSet<String> = moves.iter().filter_map(|e| if let Edit::MoveSibling { id, .. } = e { Some(id.clone()) } else { None }).collect();
+    let (mut moves, mut rest): (Vec<Edit>, Vec<Edit>) = edits
+        .into_iter()
+        .partition(|e| matches!(e, Edit::MoveSibling { .. }));
+    let moved: BTreeSet<String> = moves
+        .iter()
+        .filter_map(|e| {
+            if let Edit::MoveSibling { id, .. } = e {
+                Some(id.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut placed: BTreeSet<String> = BTreeSet::new();
     while !moves.is_empty() {
         let ready = moves.iter().position(|e| match e {
@@ -246,7 +345,11 @@ pub fn order_moves(edits: Vec<Edit>) -> Vec<Edit> {
 /// (guest to host: nothing does, so the caller reports it).
 pub fn unsendable(edits: &[Edit]) -> Option<String> {
     if edits.len() > crate::ops::MAX_EDITS {
-        return Some(format!("{} edits in one change (an op holds {})", edits.len(), crate::ops::MAX_EDITS));
+        return Some(format!(
+            "{} edits in one change (an op holds {})",
+            edits.len(),
+            crate::ops::MAX_EDITS
+        ));
     }
     for e in edits {
         let (what, len) = match e {
@@ -256,7 +359,10 @@ pub fn unsendable(edits: &[Edit]) -> Option<String> {
             _ => continue,
         };
         if len > crate::ops::MAX_JSON_LEN {
-            return Some(format!("a value of {len} bytes on '{what}' (the bound is {})", crate::ops::MAX_JSON_LEN));
+            return Some(format!(
+                "a value of {len} bytes on '{what}' (the bound is {})",
+                crate::ops::MAX_JSON_LEN
+            ));
         }
     }
     None
@@ -266,20 +372,35 @@ pub fn unsendable(edits: &[Edit]) -> Option<String> {
 /// `before` to `after`. With a `before`, the leaves that differ (a long array
 /// that changed in a few places is sent per element); without one, one edit
 /// per top-level key, so no single value is bigger than it has to be.
-pub fn data_edits(id: &str, base: &str, before: Option<&Value>, after: &Value, tags: &Tags, out: &mut Vec<Edit>) {
+pub fn data_edits(
+    id: &str,
+    base: &str,
+    before: Option<&Value>,
+    after: &Value,
+    tags: &Tags,
+    out: &mut Vec<Edit>,
+) {
     match (before, after) {
         (Some(b), a) => value_edits(id, base, b, a, tags, out),
         (None, Value::Object(m)) => {
             for (k, v) in m {
                 let path = join(base, k);
                 if tags.replicates(&path) {
-                    out.push(Edit::Set { id: id.into(), path, value: v.to_string() });
+                    out.push(Edit::Set {
+                        id: id.into(),
+                        path,
+                        value: v.to_string(),
+                    });
                 }
             }
         }
         (None, a) => {
             if tags.replicates(base) {
-                out.push(Edit::Set { id: id.into(), path: base.into(), value: a.to_string() });
+                out.push(Edit::Set {
+                    id: id.into(),
+                    path: base.into(),
+                    value: a.to_string(),
+                });
             }
         }
     }

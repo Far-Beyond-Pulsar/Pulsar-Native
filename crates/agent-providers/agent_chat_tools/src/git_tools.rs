@@ -92,7 +92,10 @@ fn parse_paths(paths: &Option<Vec<String>>) -> Result<Option<Vec<PathBuf>>> {
             out.push(rel);
         }
     }
-    ensure!(!out.is_empty(), "Provide at least one path, or omit `paths` entirely.");
+    ensure!(
+        !out.is_empty(),
+        "Provide at least one path, or omit `paths` entirely."
+    );
     Ok(Some(out))
 }
 
@@ -108,7 +111,10 @@ fn head_commit(repo: &git2::Repository) -> Option<git2::Commit<'_>> {
         .and_then(|oid| repo.find_commit(oid).ok())
 }
 
-fn resolve_commit_tree<'repo>(repo: &'repo git2::Repository, rev: &str) -> Result<git2::Tree<'repo>> {
+fn resolve_commit_tree<'repo>(
+    repo: &'repo git2::Repository,
+    rev: &str,
+) -> Result<git2::Tree<'repo>> {
     let rev = rev.trim();
     ensure!(!rev.is_empty(), "Revision must not be empty.");
     let object = repo
@@ -185,7 +191,9 @@ fn ahead_behind_json(repo: &git2::Repository) -> Value {
 fn status_json(root: &Path) -> Result<Value> {
     let repo = open_repo(root)?;
     let (branch, detached, has_commits) = match repo.head() {
-        Ok(head) if head.is_branch() => (head.shorthand().unwrap_or("HEAD").to_string(), false, true),
+        Ok(head) if head.is_branch() => {
+            (head.shorthand().unwrap_or("HEAD").to_string(), false, true)
+        }
         Ok(head) => (
             head.target()
                 .map(|oid| short_hash(oid))
@@ -308,12 +316,19 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
     }
 
     if truncated {
-        out.push_str(&format!("\n... [diff truncated at {MAX_DIFF_BYTES} bytes]\n"));
+        out.push_str(&format!(
+            "\n... [diff truncated at {MAX_DIFF_BYTES} bytes]\n"
+        ));
     }
     Ok((out, truncated))
 }
 
-fn diff_json(root: &Path, base: Option<&str>, target: Option<&str>, path: Option<&str>) -> Result<Value> {
+fn diff_json(
+    root: &Path,
+    base: Option<&str>,
+    target: Option<&str>,
+    path: Option<&str>,
+) -> Result<Value> {
     let repo = open_repo(root)?;
     ensure!(
         !(base.is_none() && target.is_some()),
@@ -328,7 +343,10 @@ fn diff_json(root: &Path, base: Option<&str>, target: Option<&str>, path: Option
         options.pathspec(to_posix(&rel));
     }
 
-    let (diff, base_label, target_label) = match (base.map(str::trim).filter(|s| !s.is_empty()), target.map(str::trim).filter(|s| !s.is_empty())) {
+    let (diff, base_label, target_label) = match (
+        base.map(str::trim).filter(|s| !s.is_empty()),
+        target.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
         (None, None) => {
             // Everything against HEAD: staged, unstaged and untracked.
             let head_tree = head_commit(&repo)
@@ -407,8 +425,7 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
 
 fn log_json(root: &Path, limit: Option<i64>) -> Result<Value> {
     let repo = open_repo(root)?;
-    let head = head_commit(&repo)
-        .context("The repository has no commits yet.")?;
+    let head = head_commit(&repo).context("The repository has no commits yet.")?;
     let limit = limit.unwrap_or(DEFAULT_LOG_LIMIT).clamp(1, MAX_LOG_LIMIT);
 
     let mut revwalk = repo.revwalk()?;
@@ -440,7 +457,9 @@ fn log_json(root: &Path, limit: Option<i64>) -> Result<Value> {
 // real paths, not the project VFS.
 #[allow(clippy::disallowed_methods)]
 fn walk_files(dir: &Path, visit: &mut dyn FnMut(&Path)) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -585,10 +604,16 @@ pub fn commit_preview(args: &Value) -> String {
 }
 
 fn commit_preview_in(root: &Path, args: &Value) -> Result<String> {
-    let message = args.get("message").and_then(Value::as_str).unwrap_or("").trim();
+    let message = args
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let paths: Option<Vec<String>> = match args.get("paths") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(serde_json::from_value(value.clone()).context("`paths` is not a list")?),
+        Some(value) => {
+            Some(serde_json::from_value(value.clone()).context("`paths` is not a list")?)
+        }
     };
     let scoped = parse_paths(&paths)?;
     let repo = open_repo(root)?;
@@ -597,7 +622,13 @@ fn commit_preview_in(root: &Path, args: &Value) -> Result<String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.to_path_buf());
     let base_tree = head_commit(&repo).map(|head| head.tree()).transpose()?;
-    let tree = commit_tree(&repo, &workdir, base_tree.as_ref(), scoped.as_deref(), false)?;
+    let tree = commit_tree(
+        &repo,
+        &workdir,
+        base_tree.as_ref(),
+        scoped.as_deref(),
+        false,
+    )?;
     let tree = repo.find_tree(tree)?;
     let diff = repo.diff_tree_to_tree(base_tree.as_ref(), Some(&tree), None)?;
 
@@ -653,7 +684,14 @@ fn commit_json(root: &Path, message: String, paths: Option<Vec<String>>) -> Resu
     let tree = repo.find_tree(tree_oid)?;
     let parents: Vec<&git2::Commit> = head.iter().collect();
     let oid = repo
-        .commit(Some("HEAD"), &signature, &signature, &message, &tree, &parents)
+        .commit(
+            Some("HEAD"),
+            &signature,
+            &signature,
+            &message,
+            &tree,
+            &parents,
+        )
         .context("could not create the commit")?;
 
     // Keep the repository's own index consistent with what was just committed for
@@ -724,7 +762,10 @@ fn collect_tree_blobs(
 #[allow(clippy::disallowed_methods)] // real checkout; see `walk_files`
 fn restore_json(root: &Path, reference: String, paths: Option<Vec<String>>) -> Result<Value> {
     let reference = reference.trim().to_string();
-    ensure!(!reference.is_empty(), "A commit or ref to restore from is required.");
+    ensure!(
+        !reference.is_empty(),
+        "A commit or ref to restore from is required."
+    );
     let repo = open_repo(root)?;
     let workdir = repo
         .workdir()
@@ -853,7 +894,11 @@ pub fn git_status() -> Result<Value> {
 /// - `base` - commit, branch or ref to diff from. Omit to diff against HEAD.
 /// - `target` - second revision to diff to; requires `base`. Omit to diff against the working tree.
 /// - `path` - optional path filter relative to the repository root (a real path, not a glob).
-pub fn git_diff(base: Option<String>, target: Option<String>, path: Option<String>) -> Result<Value> {
+pub fn git_diff(
+    base: Option<String>,
+    target: Option<String>,
+    path: Option<String>,
+) -> Result<Value> {
     diff_json(
         &workspace_root()?,
         base.as_deref(),
@@ -959,7 +1004,10 @@ mod tests {
 
     #[test]
     fn validate_rel_path_refuses_escapes_and_absolute() {
-        assert_eq!(validate_rel_path("src/main.rs").unwrap(), Path::new("src/main.rs"));
+        assert_eq!(
+            validate_rel_path("src/main.rs").unwrap(),
+            Path::new("src/main.rs")
+        );
         assert!(validate_rel_path("../escape").is_err());
         assert!(validate_rel_path("/absolute/path").is_err());
         assert!(validate_rel_path("").is_err());
@@ -996,8 +1044,14 @@ mod tests {
                 )
             })
             .collect();
-        assert!(entries.contains(&("a.txt".into(), ".M".into())), "{entries:?}");
-        assert!(entries.contains(&("b.txt".into(), "??".into())), "{entries:?}");
+        assert!(
+            entries.contains(&("a.txt".into(), ".M".into())),
+            "{entries:?}"
+        );
+        assert!(
+            entries.contains(&("b.txt".into(), "??".into())),
+            "{entries:?}"
+        );
     }
 
     #[test]
@@ -1033,8 +1087,14 @@ mod tests {
                 )
             })
             .collect();
-        assert!(entries.contains(&("b.txt".into(), ".M".into())), "{entries:?}");
-        assert!(entries.contains(&("c.txt".into(), "??".into())), "{entries:?}");
+        assert!(
+            entries.contains(&("b.txt".into(), ".M".into())),
+            "{entries:?}"
+        );
+        assert!(
+            entries.contains(&("c.txt".into(), "??".into())),
+            "{entries:?}"
+        );
         assert!(!entries.iter().any(|(p, _)| p == "a.txt"), "{entries:?}");
 
         // The committed tree holds a=two and the old b=one.
@@ -1066,12 +1126,16 @@ mod tests {
 
         // No paths: every change.
         let all = commit_preview_in(&repo.dir, &json!({ "message": "wip\n\nbody" })).unwrap();
-        assert!(all.starts_with("message: wip\n3 file(s), every change"), "{all}");
+        assert!(
+            all.starts_with("message: wip\n3 file(s), every change"),
+            "{all}"
+        );
         for line in ["M a.txt", "D sub/b.txt", "A new.txt"] {
             assert!(all.lines().any(|l| l == line), "{line} missing from {all}");
         }
         // Scoped: only those.
-        let one = commit_preview_in(&repo.dir, &json!({ "message": "m", "paths": ["a.txt"] })).unwrap();
+        let one =
+            commit_preview_in(&repo.dir, &json!({ "message": "m", "paths": ["a.txt"] })).unwrap();
         assert!(one.contains("1 file(s), in: a.txt"), "{one}");
         assert!(one.contains("M a.txt") && !one.contains("new.txt"), "{one}");
 
@@ -1104,8 +1168,7 @@ mod tests {
         repo.write("a.txt", "two\n");
         repo.write("b.txt", "keep\n");
         let second = commit_json(&repo.dir, "second".into(), None).unwrap();
-        let first_hash = log_json(&repo.dir, Some(10))
-            .unwrap()["commits"][1]["hash"]
+        let first_hash = log_json(&repo.dir, Some(10)).unwrap()["commits"][1]["hash"]
             .as_str()
             .unwrap()
             .to_string();
@@ -1117,11 +1180,23 @@ mod tests {
         assert_eq!(diff["base"], "HEAD");
 
         // Between two revisions: unfiltered lists both files, the filter narrows to one.
-        let diff = diff_json(&repo.dir, Some(&first_hash), Some(second["hash"].as_str().unwrap()), None).unwrap();
+        let diff = diff_json(
+            &repo.dir,
+            Some(&first_hash),
+            Some(second["hash"].as_str().unwrap()),
+            None,
+        )
+        .unwrap();
         let text = diff["diff"].as_str().unwrap();
         assert!(text.contains("a.txt") && text.contains("b.txt"), "{text}");
 
-        let filtered = diff_json(&repo.dir, Some(&first_hash), Some(second["hash"].as_str().unwrap()), Some("a.txt")).unwrap();
+        let filtered = diff_json(
+            &repo.dir,
+            Some(&first_hash),
+            Some(second["hash"].as_str().unwrap()),
+            Some("a.txt"),
+        )
+        .unwrap();
         let text = filtered["diff"].as_str().unwrap();
         assert!(text.contains("a.txt"));
         assert!(!text.contains("b.txt"), "{text}");

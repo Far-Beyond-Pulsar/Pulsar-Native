@@ -25,9 +25,13 @@ pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObject
     scene_object_data(world, entity, &world.children_of(Some(entity)))
 }
 
-/// [`entity_to_scene_object_data`] for a caller that already has the children
-/// (finding them searches every object).
-pub(super) fn scene_object_data(world: &World, entity: Entity, children: &[Entity]) -> SceneObjectData {
+/// [`entity_to_scene_object_data`] with the children given: a caller that does
+/// not want them passes none.
+pub(super) fn scene_object_data(
+    world: &World,
+    entity: Entity,
+    children: &[Entity],
+) -> SceneObjectData {
     let transform = world
         .get::<WorldTransform>(entity)
         .map(|t| t.load())
@@ -80,45 +84,16 @@ fn scene_path(world: &World, entity: Entity) -> String {
     parts.join("/")
 }
 
-/// Every parent's children (roots under `None`), in `children_of` order, from
-/// one pass over the world.
-fn child_map(world: &World) -> std::collections::HashMap<Option<Entity>, Vec<Entity>> {
-    use engine_backend::scene::{Parent, SiblingIndex};
-
-    let mut children: std::collections::HashMap<Option<Entity>, Vec<(SiblingIndex, Entity)>> =
-        Default::default();
-    for (entity, _) in world.query::<&StableId>() {
-        let parent = world.get::<Parent>(entity).map(|parent| parent.0);
-        let order = world
-            .get::<SiblingIndex>(entity)
-            .copied()
-            .unwrap_or_default();
-        children.entry(parent).or_default().push((order, entity));
-    }
-    children
-        .into_iter()
-        .map(|(parent, mut kids)| {
-            kids.sort_by_key(|(order, entity)| (*order, entity.bits()));
-            (parent, kids.into_iter().map(|(_, entity)| entity).collect())
-        })
-        .collect()
-}
-
 // ── Queries ────────────────────────────────────────────────────────────────
 
 /// All objects in depth-first order.
 pub fn get_all_objects(world: &World) -> Vec<SceneObjectData> {
     profiling::profile_scope!("scene_edit::get_all_objects");
-    let children = child_map(world);
-    let of = |parent| children.get(&parent).map(Vec::as_slice).unwrap_or(&[]);
-    let mut out = Vec::new();
-    let mut stack: Vec<Entity> = of(None).iter().rev().copied().collect();
-    while let Some(entity) = stack.pop() {
-        let kids = of(Some(entity));
-        out.push(scene_object_data(world, entity, kids));
-        stack.extend(kids.iter().rev().copied());
-    }
-    out
+    world
+        .descendants_of(None)
+        .into_iter()
+        .map(|entity| entity_to_scene_object_data(world, entity))
+        .collect()
 }
 
 /// Root-level objects (no parent).
@@ -133,46 +108,25 @@ pub fn get_root_objects(world: &World) -> Vec<SceneObjectData> {
 /// Minimal hierarchy projection: component-backed object rows plus root ids.
 /// This is intentionally not a history snapshot and does not merge expensive
 /// component metadata; hierarchy editing reads those details on demand.
-///
-/// One pass over the world: the parent → ordered-children map is built from a
-/// single `StableId` query, then walked depth-first. (`children_of` scans every
-/// object, so calling it per object made this O(n²) -- seconds on a large level,
-/// paid on every selection change since selecting bumps the world revision.)
 pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection>, Vec<ObjectId>) {
     use std::collections::HashMap;
 
     profiling::profile_scope!("scene_edit::get_hierarchy_projection");
 
-    let children = child_map(world);
     let ids: HashMap<Entity, &str> = world
         .query::<&StableId>()
         .map(|(entity, stable_id)| (entity, stable_id.0.as_str()))
         .collect();
 
     let icons = crate::extend::object_icon_registrations();
-    let mut objects = Vec::with_capacity(ids.len());
-    let mut stack: Vec<Entity> = children
-        .get(&None)
-        .map(|roots| roots.iter().rev().copied().collect())
-        .unwrap_or_default();
-    while let Some(entity) = stack.pop() {
-        let kids = children.get(&Some(entity));
-        objects.push(hierarchy_row(
-            world,
-            entity,
-            &ids,
-            kids.map(Vec::as_slice).unwrap_or(&[]),
-            &icons,
-        ));
-        if let Some(kids) = kids {
-            stack.extend(kids.iter().rev().copied());
-        }
-    }
-
-    let root_ids = children
-        .get(&None)
+    let objects = world
+        .descendants_of(None)
         .into_iter()
-        .flatten()
+        .map(|entity| hierarchy_row(world, entity, &ids, &icons))
+        .collect();
+    let root_ids = world
+        .children_of(None)
+        .iter()
         .filter_map(|entity| ids.get(entity).map(|id| id.to_string()))
         .collect();
     (objects, root_ids)
@@ -262,6 +216,8 @@ pub struct HierarchyObjectProjection {
     pub name: String,
     pub object_type: ObjectType,
     pub visible: bool,
+    /// Its own flag says visible, but a parent hides it.
+    pub hidden_by_parent: bool,
     pub children: Vec<ObjectId>,
     pub icon_asset: Option<String>,
     /// The icon and colour a kind's components give the object
@@ -273,7 +229,6 @@ fn hierarchy_row(
     world: &World,
     entity: Entity,
     ids: &std::collections::HashMap<Entity, &str>,
-    children: &[Entity],
     icons: &[&'static crate::extend::ObjectIconRegistration],
 ) -> HierarchyObjectProjection {
     let visibility = world
@@ -296,7 +251,12 @@ fn hierarchy_row(
             .copied()
             .unwrap_or(ObjectType::Empty),
         visible: visibility.visible,
-        children: children.iter().filter_map(id_of).collect(),
+        hidden_by_parent: visibility.visible && !world.is_shown(entity),
+        children: world
+            .children_of(Some(entity))
+            .iter()
+            .filter_map(id_of)
+            .collect(),
         icon_asset,
         kind_icon: crate::extend::object_icon_with(icons, world, entity),
     }
@@ -358,14 +318,24 @@ pub fn get_children(world: &World, id: &str) -> Vec<ObjectId> {
 /// threads, not an error.
 pub fn select_object(world: &mut World, id: Option<&str>) {
     let entity = id.and_then(|id| world.entity_for(id));
-    world.select(entity);
+    set_selection(world, &entity.into_iter().collect::<Vec<_>>());
 }
 
 /// Select exactly `ids`, in pick order (the last is the primary). Unknown ids
 /// are skipped; an empty list deselects.
 pub fn select_objects(world: &mut World, ids: &[ObjectId]) {
     let entities: Vec<Entity> = ids.iter().filter_map(|id| world.entity_for(id)).collect();
-    world.select_all(&entities);
+    set_selection(world, &entities);
+}
+
+/// Selects `entities`. A selection that changes drops the sub-objects selected inside the last
+/// one; reselecting what is selected keeps them (the panels do that after a viewport click).
+fn set_selection(world: &mut World, entities: &[Entity]) {
+    let changed = world.selection() != entities;
+    world.select_all(entities);
+    if changed {
+        engine_backend::scene::pick::clear_instance_selection(world);
+    }
 }
 
 /// Every selected object's id, in pick order (the primary last).
@@ -574,8 +544,8 @@ pub fn remove_object(world: &mut World, id: &str) -> bool {
     true
 }
 
-/// Remove every object. Each one is despawned on its own: walking each tree
-/// would search the whole level once per object.
+/// Remove every object. Each one is despawned on its own, so one whose parent
+/// is gone goes too.
 pub fn clear(world: &mut World) {
     profiling::profile_scope!("scene_edit::clear");
     let objects: Vec<Entity> = world

@@ -1,11 +1,11 @@
 //! `TaskQueue`: submitting tasks, listing them and tuning the worker pools.
 
+use crate::clock::SystemTime;
 use parking_lot::{Condvar, Mutex};
 use std::future::Future;
 use std::panic::Location;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
 use tracing::Level;
 
 use crate::context::TaskContext;
@@ -262,6 +262,15 @@ impl TaskQueue {
             .records
             .get(&id)
             .map(|record| Arc::clone(&record.shared.log))
+    }
+
+    /// The progress (0 to 1) the task last reported.
+    pub fn progress(&self, id: TaskId) -> Option<f32> {
+        let state = self.inner.state.lock();
+        state
+            .records
+            .get(&id)
+            .and_then(|record| record.snapshot.progress)
     }
 
     pub fn revision(&self) -> u64 {

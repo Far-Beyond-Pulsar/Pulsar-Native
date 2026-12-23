@@ -8,16 +8,17 @@
 //! what it provides (on the thread that owns the manager). The editor drives
 //! both phases itself (see the `startup` module); [`PluginManager::load_plugins_from_dir`]
 //! and [`PluginManager::load_plugin`] are one-call conveniences with no callers
-//! in the workspace. `order_prepared_plugins` puts dependencies first.
+//! in the workspace. Order does not matter: a plugin names what it requires in its
+//! descriptor (`pulsar-plugin.toml`), which is resolved over every installed plugin.
 
 use crate::attach::{
     attach_engine_state, attach_event_bus, attach_helio, attach_parking_lot, attach_plugins,
-    attach_profiler, attach_settings, attach_sync_status, attach_world_runtime, read_manifest,
+    attach_profiler, attach_settings, attach_sync_status, attach_world_runtime,
 };
 use crate::permanent_library::PinnedLibrary;
 use crate::{
-    dependencies, panel_restorers, LoadedPlugin, PermanentLibrary, PermanentLibraryLoadError,
-    PluginManager, PluginManagerError, PreparedPlugin,
+    panel_restorers, LoadedPlugin, PermanentLibrary, PermanentLibraryLoadError, PluginManager,
+    PluginManagerError, PreparedPlugin,
 };
 use plugin_editor_api::*;
 use sha2::{Digest, Sha256};
@@ -53,7 +54,7 @@ impl PluginManager {
 
         tracing::info!("Loading plugins from: {:?}", dir);
 
-        // Prepare every library, then install them dependencies first.
+        // Prepare every library, then install them.
         for (path, prepared) in Self::prepare_plugins_in_dir(dir) {
             match prepared.and_then(|prepared| self.install_prepared_plugin(prepared, cx)) {
                 Ok(plugin_id) => {
@@ -102,9 +103,7 @@ impl PluginManager {
     /// Every plugin library in `dir`, prepared in parallel on worker threads.
     /// This is the slow, thread-safe half of loading (SHA-256 of the file,
     /// integrity manifest, OS library load); it touches no manager state and needs
-    /// no UI. Finish each with [`PluginManager::install_prepared_plugin`], in
-    /// the order returned: dependencies before the plugins that need them
-    /// (see [`PluginManager::order_prepared_plugins`]).
+    /// no UI. Finish each with [`PluginManager::install_prepared_plugin`].
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
     #[allow(clippy::disallowed_methods)]
@@ -172,7 +171,7 @@ impl PluginManager {
             dir,
             skipped.len()
         );
-        let prepared = std::thread::scope(|scope| {
+        let prepared: Vec<_> = std::thread::scope(|scope| {
             let workers: Vec<_> = paths
                 .iter()
                 .map(|path| scope.spawn(move || Self::prepare_plugin(path)))
@@ -193,11 +192,11 @@ impl PluginManager {
                     );
                     (path, result)
                 })
-                .collect::<Vec<_>>()
+                .collect()
         });
         // Once for all of them, here on the worker that waited for the loads.
         pulsar_world_registry::runtime::refresh_shared_libraries();
-        Self::order_prepared_plugins(prepared)
+        prepared
     }
 
     /// Verify the library at `path` against the integrity manifest, then load
@@ -282,9 +281,7 @@ impl PluginManager {
 
         // The ABI gate. Nothing of the plugin's own may run, and no Rust-ABI
         // value may cross the library boundary, before the library has proven
-        // it was built by this compiler for this engine: the manifest that
-        // `order_prepared_plugins` reads next is an `Option<PluginManifest>`
-        // laid out by the plugin's compiler. A stale build passes the
+        // it was built by this compiler for this engine. A stale build passes the
         // integrity check (its hash sits in an equally stale manifest), so
         // this check is what keeps it out.
         let version_fn: libloading::Symbol<extern "C" fn() -> VersionInfo> = unsafe {
@@ -321,7 +318,7 @@ impl PluginManager {
     /// thread that owns the manager (the plugin constructor takes the UI theme).
     ///
     /// Steps, in order (each depends on the ones before it):
-    /// 1. [`Self::check_compatibility`]: engine version and plugin dependencies.
+    /// 1. [`Self::check_compatibility`]: engine version and compiler.
     /// 2. [`Self::attach_host_state`]: share the host's runtimes with the library.
     /// 3. [`Self::construct_plugin`]: run the plugin constructor and `on_load`.
     /// 4. The `register_*` / `collect_*` steps: copy what the plugin
@@ -333,7 +330,7 @@ impl PluginManager {
         cx: &gpui::App,
     ) -> Result<PluginId, PluginManagerError> {
         let path = prepared.path.clone();
-        let result = self.install_prepared_inner(prepared, cx);
+        let result = self.install_prepared_inner(prepared, None, cx);
         match &result {
             Err(PluginManagerError::AlreadyLinked { plugin_ids, .. }) => {
                 crate::load_report::linked(&path, &plugin_ids.join(", "))
@@ -344,9 +341,29 @@ impl PluginManager {
         result
     }
 
+    /// [`Self::install_prepared_plugin`] for a project's own plugin `id`: the
+    /// library is refused whole, before anything of it is registered, when
+    /// this engine cannot read every registration or it brings another plugin.
+    pub fn install_project_plugin(
+        &mut self,
+        prepared: PreparedPlugin,
+        id: &str,
+        cx: &gpui::App,
+    ) -> Result<PluginId, PluginManagerError> {
+        let path = prepared.path.clone();
+        let result = self.install_prepared_inner(prepared, Some(id), cx);
+        let outcome = match &result {
+            Ok(id) => Ok(id.as_str()),
+            Err(error) => Err(error.to_string()),
+        };
+        crate::load_report::installed(&path, outcome);
+        result
+    }
+
     fn install_prepared_inner(
         &mut self,
         prepared: PreparedPlugin,
+        only: Option<&str>,
         cx: &gpui::App,
     ) -> Result<PluginId, PluginManagerError> {
         let PreparedPlugin { path, library } = prepared;
@@ -357,6 +374,13 @@ impl PluginManager {
         // the OS loaded it; registries built before then take them now, before
         // the plugin runs. Cheap when another install already took them.
         pulsar_world_registry::runtime::refresh_shared_libraries();
+        if let Some(id) = only {
+            crate::attach::check_plugins(&library, id).map_err(|message| {
+                PluginManagerError::PluginCreationFailed {
+                    message: format!("{}: {message}", path.display()),
+                }
+            })?;
+        }
         // The plugins the library carries, through their roots' builds:
         // descriptors to the installed set, registrations to the store.
         if let Some(imported) =
@@ -424,9 +448,9 @@ impl PluginManager {
         Ok(plugin_id)
     }
 
-    /// Step 1 of install: reject a library built for another engine/compiler,
-    /// or one whose required plugins are not installed yet. Nothing of the
-    /// plugin's own runs before this passes (only its version/manifest symbols).
+    /// Step 1 of install: reject a library built for another engine or
+    /// compiler. Nothing of the plugin's own runs before this passes (only
+    /// its version symbol).
     fn check_compatibility(
         &self,
         library: &PermanentLibrary,
@@ -474,13 +498,6 @@ impl PluginManager {
         }
 
         tracing::debug!("✅ Version check passed for plugin at {:?}", path);
-
-        // Every plugin this one requires must already be installed: that is
-        // what `order_prepared_plugins` arranges, and it also covers a
-        // dependency that was ordered first but failed to install.
-        if let Some(manifest) = read_manifest(library)? {
-            self.check_dependencies(&manifest)?;
-        }
 
         Ok(())
     }
@@ -799,90 +816,6 @@ impl PluginManager {
         }
 
         editor_factories
-    }
-
-    /// Fail unless every plugin `manifest` requires is installed in range.
-    fn check_dependencies(&self, manifest: &PluginManifest) -> Result<(), PluginManagerError> {
-        for dependency in &manifest.requires {
-            let reason = match self.plugins.get(&dependency.id) {
-                None => Some(format!(
-                    "requires plugin {} ({}), which is not loaded",
-                    dependency.id, dependency.requirement
-                )),
-                Some(loaded) => {
-                    let installed = PluginManifest::from_metadata(&loaded.metadata);
-                    (!plugin_editor_api::manifest::satisfies(&installed, dependency)).then(|| {
-                        format!(
-                            "requires plugin {} {}, found version {}",
-                            dependency.id, dependency.requirement, installed.version
-                        )
-                    })
-                }
-            };
-            if let Some(reason) = reason {
-                return Err(PluginManagerError::DependencyUnmet {
-                    plugin: manifest.id.clone(),
-                    reason,
-                });
-            }
-        }
-        Ok(())
-    }
-
-    /// Put prepared plugins in the order they must be installed: plugins
-    /// that export no manifest first (they cannot be depended on), then the
-    /// rest with dependencies before dependents. A plugin whose dependencies
-    /// cannot be met comes back as an error, last, with the reason.
-    ///
-    /// Reads manifests only; no plugin constructor runs.
-    pub fn order_prepared_plugins(
-        prepared: Vec<(PathBuf, Result<PreparedPlugin, PluginManagerError>)>,
-    ) -> Vec<(PathBuf, Result<PreparedPlugin, PluginManagerError>)> {
-        let mut unmanifested = Vec::new();
-        let mut manifested = Vec::new();
-        let mut manifests = Vec::new();
-        let mut failed = Vec::new();
-        for (path, result) in prepared {
-            match result {
-                Err(e) => failed.push((path, Err(e))),
-                Ok(plugin) => match read_manifest(&plugin.library) {
-                    Ok(Some(manifest)) => {
-                        manifests.push(manifest);
-                        manifested.push((path, plugin));
-                    }
-                    Ok(None) => unmanifested.push((path, Ok(plugin))),
-                    Err(e) => {
-                        tracing::error!("Plugin at {:?} not loaded: {}", path, e);
-                        failed.push((path, Err(e)));
-                    }
-                },
-            }
-        }
-
-        let plan = dependencies::plan_load_order(&manifests);
-        let mut slots: Vec<Option<(PathBuf, PreparedPlugin)>> =
-            manifested.into_iter().map(Some).collect();
-        let mut ordered = unmanifested;
-        for index in plan.order {
-            if let Some((path, plugin)) = slots[index].take() {
-                ordered.push((path, Ok(plugin)));
-            }
-        }
-        for (index, error) in plan.rejected {
-            if let Some((path, _library_stays_loaded)) = slots[index].take() {
-                let manifest = &manifests[index];
-                tracing::error!("Plugin {} not loaded: it {}", manifest.id, error);
-                failed.push((
-                    path,
-                    Err(PluginManagerError::DependencyUnmet {
-                        plugin: manifest.id.clone(),
-                        reason: error.to_string(),
-                    }),
-                ));
-            }
-        }
-        ordered.extend(failed);
-        ordered
     }
 
     /// Check the hash of the library file at `path` against the integrity

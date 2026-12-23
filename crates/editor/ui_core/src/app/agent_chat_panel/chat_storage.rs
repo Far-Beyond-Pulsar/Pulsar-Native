@@ -224,7 +224,10 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
         if let Some(user_message) = messages.iter().find(|m| m.role == ChatRole::User) {
             let title = user_message.content.trim();
             let title = if title.is_empty() {
-                user_message.images.first().map_or("New conversation", |image| image.name.as_str())
+                user_message
+                    .images
+                    .first()
+                    .map_or("New conversation", |image| image.name.as_str())
             } else {
                 title
             };
@@ -276,7 +279,7 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
             });
         }
 
-        entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
         entries
     }
 
@@ -382,7 +385,7 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
             updated_at: chat.updated_at,
         });
         self.chat_history_entries
-            .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
         self.chat_history_list.update(cx, |list, cx| {
             list.set_items(self.chat_history_entries.clone(), cx);
         });
@@ -602,7 +605,10 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
     pub(super) fn maybe_reload_chats_from_disk(&mut self, cx: &mut Context<Self>) {
         let current_root = engine_state::get_project_path().map(PathBuf::from);
         if self.is_request_in_flight {
-            if self.afk_running() && self.loaded_chat_project_root != current_root && self.cancel_tx.is_some() {
+            if self.afk_running()
+                && self.loaded_chat_project_root != current_root
+                && self.cancel_tx.is_some()
+            {
                 self.stop_request(cx);
             }
             return;

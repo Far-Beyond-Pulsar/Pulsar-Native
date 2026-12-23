@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use crate::common::{Engine, cargo, project, read, tree, write, write_module};
+use crate::common::{cargo, project, read, tree, write, write_module, Engine};
 use pulsar_project::sdk::SdkKind;
-use pulsar_project::{EngineSdk, SyncError, SyncOptions, SyncReport, sync_with};
+use pulsar_project::{sync_with, EngineSdk, SyncError, SyncOptions, SyncReport};
 
 /// Every string in `value` that is an absolute path on any platform.
 fn absolute_paths(value: &toml::Value) -> Vec<String> {
@@ -77,11 +77,8 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
             "{name} has absolute paths: {absolute:?}"
         );
     }
-    assert!(
-        root.contains(
-            "members = [\".pulsar/build/game\", \".pulsar/build/play\", \"scripts/fall\"]"
-        )
-    );
+    assert!(root
+        .contains("members = [\".pulsar/build/game\", \".pulsar/build/play\", \"scripts/fall\"]"));
     let play = read(&f.project.join(".pulsar/build/play/Cargo.toml"));
     assert!(play.contains("name = \"star_fall_pie\""), "{play}");
     assert!(
@@ -89,7 +86,9 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "{play}"
     );
     assert!(root.contains("exclude = [\".pulsar/sdk\"]"));
-    assert!(root.contains("pulsar_game = { path = \".pulsar/sdk/crates/pulsar_game\" }"));
+    assert!(root.contains(
+        "pulsar_game = { default-features = false, path = \".pulsar/sdk/crates/pulsar_game\" }"
+    ));
     assert!(root.contains("[patch.\"https://example.com/upstream\"]"));
     assert!(
         !root.contains("unused_editor"),
@@ -133,6 +132,10 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         sdk.join("crates/engine_class_derive/Cargo.toml").is_file(),
         "a local proc-macro crate is mirrored"
     );
+    assert!(
+        sdk.join("crates/hot_link/Cargo.toml").is_file(),
+        "what a build may turn on is mirrored"
+    );
     let render: toml::Table =
         toml::from_str(&read(&sdk.join("renderer/crates/render/Cargo.toml"))).unwrap();
     assert_eq!(
@@ -156,7 +159,12 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
     }
 
     let gitignore = read(&f.project.join(".gitignore"));
-    for line in ["/target/", "/.pulsar/sdk/", "/.pulsar/build/"] {
+    for line in [
+        "/target/",
+        "/.pulsar/sdk/",
+        "/.pulsar/build/",
+        "/.pulsar/saves/",
+    ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }
 
@@ -194,6 +202,66 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         assert!(names.contains(&expected), "{expected} not in {names:?}");
     }
     assert!(!names.contains(&"lights_editor"));
+}
+
+/// The packages the game `package` is built from, with `features`.
+fn graph(project: &Path, package: &str, features: &[&str]) -> Vec<String> {
+    let output = cargo()
+        .args(["tree", "--offline", "--prefix", "none", "--format", "{p}"])
+        .args(["-e", "normal,build", "-p", package, "--manifest-path"])
+        .arg(project.join("Cargo.toml"))
+        .args(features)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo tree -p {package}:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split(' ').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_dedicated_server_is_the_game_without_what_draws_it() {
+    let f = fixture();
+    // The project's own code names the plugins' components.
+    write(&f.project.join("src/door.stub"), "");
+    let report = sync(&f.project, &f.engine);
+
+    let game = graph(&f.project, &report.package, &[]);
+    let server = graph(&f.project, &report.package, &["--no-default-features"]);
+    let has = |graph: &[String], name: &str| graph.iter().any(|package| package == name);
+    for shared in [
+        "pulsar_game",
+        "lights_plugin",
+        "lights_component",
+        "weight_plugin",
+        "game_code",
+        "fall_scripts",
+    ] {
+        assert!(has(&game, shared), "{shared} not in the game: {game:?}");
+        assert!(
+            has(&server, shared),
+            "{shared} not in the server: {server:?}"
+        );
+    }
+    for drawing in ["render", "sparkle_plugin"] {
+        assert!(has(&game, drawing), "{drawing} not in the game: {game:?}");
+        assert!(
+            !has(&server, drawing),
+            "{drawing} is in the server: {server:?}"
+        );
+    }
+    let plugins = read(&f.project.join(".pulsar/build/game/src/plugins.rs"));
+    assert!(
+        plugins.contains("#[cfg(feature = \"client\")]\nuse sparkle_plugin as _;"),
+        "{plugins}"
+    );
 }
 
 #[test]
@@ -380,13 +448,11 @@ fn a_class_compiled_to_rust_is_generated_and_removed_with_its_setting() {
         "{\"compile_target\": \"vm\"}",
     );
     let report = sync(&f.project, &f.engine);
-    assert!(
-        report
-            .files
-            .deleted
-            .iter()
-            .any(|d| d.ends_with("classes/door.rs"))
-    );
+    assert!(report
+        .files
+        .deleted
+        .iter()
+        .any(|d| d.ends_with("classes/door.rs")));
     assert!(!game.join("src/classes").exists());
     assert!(!read(&game.join("Cargo.toml")).contains("engine_class_derive"));
 }
@@ -468,7 +534,10 @@ fn the_sources_in_src_are_built_as_a_crate_of_the_game() {
         "{lib}"
     );
     assert!(
-        lib.contains("pub mod plugins {\n    pub use lights_component::*;\n}"),
+        lib.contains(
+            "pub mod plugins {\n    pub use lights_component::*;\n    \
+             pub use weight_plugin::*;\n}"
+        ),
         "{lib}"
     );
     let code = read(&f.project.join(".pulsar/build/code/Cargo.toml"));
@@ -518,9 +587,7 @@ fn a_project_of_the_previous_builder_is_migrated() {
         old
     );
     assert!(!f.project.join("src/lib.rs").exists());
-    assert!(
-        read(&f.project.join("scripts/fall/Cargo.toml"))
-            .contains("pulsar_game = { workspace = true }")
-    );
+    assert!(read(&f.project.join("scripts/fall/Cargo.toml"))
+        .contains("pulsar_game = { workspace = true }"));
     assert!(report.problems.is_empty(), "{:?}", report.problems);
 }

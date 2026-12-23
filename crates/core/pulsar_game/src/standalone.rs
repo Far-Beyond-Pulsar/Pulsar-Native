@@ -35,7 +35,7 @@ use std::time::Duration;
 use pulsar_content::ContentRoot;
 /// The generated `main` installs the project's content key, which opens its
 /// packed content, before [`run`] finds it.
-pub use pulsar_content::{ContentKey, install_content_key};
+pub use pulsar_content::{install_content_key, ContentKey};
 use pulsar_core::TickMode;
 use serde::Serialize;
 
@@ -57,6 +57,9 @@ pub struct LaunchOptions {
     pub profile: bool,
     /// Host or join a multiplayer session (`--listen`, `--connect`).
     pub net: Option<crate::net::NetLaunch>,
+    /// Write what the program offers to scripts to this file and exit
+    /// (`--export-natives`), for the packager.
+    pub export_natives: Option<PathBuf>,
 }
 
 /// Headless frames when `--frames` is not given.
@@ -66,7 +69,8 @@ pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 /// tools and CI to find.
 pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
-pub const USAGE: &str = "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
+pub const USAGE: &str =
+    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
     \n              [--listen [PORT] | --connect HOST:PORT] [--password TEXT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
@@ -74,7 +78,8 @@ pub const USAGE: &str = "usage: <game> [--headless] [--frames N] [--content DIR]
     \n  --pulsar-profile let the editor's profiler record this process\
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --connect HOST:PORT  join a multiplayer session\
-    \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)";
+    \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
+    \n  --export-natives FILE  list what scripts can call in this program, then exit";
 
 impl LaunchOptions {
     /// Parse arguments (without the program name).
@@ -111,6 +116,9 @@ impl LaunchOptions {
                     );
                 }
                 "--content" => options.content = Some(PathBuf::from(value("--content")?)),
+                "--export-natives" => {
+                    options.export_natives = Some(PathBuf::from(value("--export-natives")?));
+                }
                 "--listen" => {
                     let raw = inline
                         .clone()
@@ -245,6 +253,8 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
     game.start_net();
     start_game_instance(game, content);
+    #[cfg(feature = "hot-reload")]
+    crate::hot_reload::go_on(game);
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }
@@ -300,6 +310,11 @@ pub fn run_with(
     options: LaunchOptions,
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
 ) -> Result<Option<HeadlessReport>, String> {
+    // Needs no content: it says what the program links, then exits.
+    if let Some(path) = &options.export_natives {
+        crate::scripting::write_native_manifest(path)?;
+        return Ok(None);
+    }
     #[cfg(feature = "alloc-profile")]
     crate::alloc_profile::start_reporter();
     // A shipped game doesn't edit shaders: keep Helio's file watcher (a
@@ -344,6 +359,26 @@ pub fn run_with(
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
+    run_windowed(setup, content, threads)
+}
+
+/// This build has no window to open.
+#[cfg(not(feature = "client"))]
+fn run_windowed(
+    _setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
+    _content: ContentRoot,
+    _threads: usize,
+) -> Result<Option<HeadlessReport>, String> {
+    Err("this program is a server build: it has no window or renderer".to_owned())
+}
+
+/// Open the game's window and run it until the window closes.
+#[cfg(feature = "client")]
+fn run_windowed(
+    setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
+    content: ContentRoot,
+    threads: usize,
+) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     let settings = content.settings();
@@ -462,7 +497,6 @@ pub fn run_headless_with(
     // same whatever the machine.
     game.set_blocking_level_loads(true);
     let control = game.control();
-    let settings = content.settings();
     let mut levels_loaded = Vec::new();
     let mut take_loaded = |control: &crate::game_control::GameControl| {
         for event in control.take_level_events() {
@@ -496,6 +530,19 @@ pub fn run_headless_with(
             after_tick(game, index);
         }
     }
+    Ok(finish_run(game, content, level, levels_loaded, ran))
+}
+
+/// End the session and say what it did: `frames` ticks from `level` on, with
+/// `levels_loaded` in order.
+pub(crate) fn finish_run(
+    game: &mut TickLoop,
+    content: &ContentRoot,
+    level: Option<String>,
+    levels_loaded: Vec<String>,
+    frames: u64,
+) -> HeadlessReport {
+    let settings = content.settings();
     let mut report = HeadlessReport {
         content: content.root().display().to_string(),
         packaged: content.is_packaged(),
@@ -504,8 +551,8 @@ pub fn run_headless_with(
         level,
         final_level: game.current_level().map(str::to_owned),
         levels_loaded,
-        quit: control.quit_requested(),
-        frames: ran,
+        quit: game.control().quit_requested(),
+        frames,
         scripts: game.script_stats().clone(),
         instances: Vec::new(),
         problems: game.take_script_problems(),
@@ -552,63 +599,7 @@ pub fn run_headless_with(
         problems = report.problems.len(),
         "Headless run finished"
     );
-    Ok(report)
-}
-
-/// The render pipeline a game runs for the level whose file text is `level`
-/// (its World Settings), or with no level the plugins' fallback
-/// (`pipelines::FallbackPipeline`, so a menu before any level still draws).
-/// A level that names no pipeline runs none: the renderer says so on screen.
-/// Offers the project's render graphs first (`content_root`, plugin folders
-/// included) when one is named; building them learns Helio's pins once.
-/// Reads the disk: the level flow calls it on its worker.
-pub fn level_pipeline_for(content_root: &std::path::Path, level: Option<&str>) -> Option<String> {
-    use engine_backend::subsystems::render::helio_renderer::pipelines;
-    let requested = match level {
-        Some(json) => pipelines::render_pipeline_of_level(json),
-        None => pipelines::fallback_pipeline(),
-    };
-    if requested.is_some() {
-        let report = pipelines::refresh_project_pipelines(content_root);
-        for (graph, error) in &report.failed {
-            tracing::warn!(graph = %graph, "Render graph not offered: {error}");
-        }
-    }
-    requested
-}
-
-/// The pipeline of a game with no level: see [`level_pipeline_for`].
-pub(crate) fn no_level_pipeline() -> Option<String> {
-    engine_backend::subsystems::render::helio_renderer::pipelines::fallback_pipeline()
-}
-
-/// Choose the render pipeline for the level file at `level` (see
-/// [`level_pipeline_for`]), for the renderers built after this: every host
-/// calls it before it builds one, since a game's renderer takes its pipeline
-/// when it is made (`SceneRendererOptions::game`). A level switch selects its
-/// own (`tick::levels`).
-pub fn select_level_pipeline(content_root: &std::path::Path, level: Option<&std::path::Path>) {
-    use engine_backend::subsystems::render::helio_renderer::pipelines;
-    let json = level.and_then(|path| {
-        engine_fs::virtual_fs::read_to_string(path)
-            .map_err(|error| {
-                tracing::warn!(level = %path.display(), "Level not read for its render pipeline: {error}");
-            })
-            .ok()
-    });
-    let requested = level_pipeline_for(content_root, json.as_deref());
-    tracing::info!(pipeline = ?requested, "Level render pipeline selected");
-    pipelines::set_level_pipeline(requested);
-}
-
-/// [`select_level_pipeline`] for the level `game` is about to load, or for no
-/// level.
-pub(crate) fn select_requested_level_pipeline(game: &TickLoop, content: &ContentRoot) {
-    let level = game
-        .requested_level()
-        .map(|level| content.path(&level))
-        .filter(|path| engine_fs::virtual_fs::is_file(path));
-    select_level_pipeline(content.root(), level.as_deref());
+    report
 }
 
 #[cfg(test)]
@@ -635,5 +626,11 @@ mod tests {
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());
+        assert_eq!(
+            LaunchOptions::from_args(["--export-natives", "/n.json"])
+                .unwrap()
+                .export_natives,
+            Some(PathBuf::from("/n.json"))
+        );
     }
 }

@@ -18,13 +18,14 @@
 //! and never interrupts a thread. Pools whose library gives no park/unpark
 //! hook (rayon) report [`ThreadState::Unknown`] rather than a guess.
 
+use crate::clock::SystemTime;
 use crate::{now_ms, TaskId};
 use parking_lot::Mutex;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// Exited threads kept so a thread that died is still visible.
 const MAX_EXITED: usize = 64;

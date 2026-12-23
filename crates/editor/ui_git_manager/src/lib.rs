@@ -11,6 +11,8 @@
 //! Diffs are shown in read-only Mockaco editors, the same editor the code
 //! editor plugin uses (see [`diff_pane`]).
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 mod auto_fetch;
 mod avatar_loader;
 mod components;
@@ -32,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use ui::confirm::ConfirmHost;
 use ui::{
     ActiveTheme as _, TitleBar,
     input::{InputEvent, InputState},
@@ -327,6 +330,8 @@ pub struct GitManager {
     pub(crate) auth_password_input: Entity<InputState>,
 
     focus_handle: FocusHandle,
+    /// Asks before a discard loses work.
+    confirm: ConfirmHost,
 }
 
 impl GitManager {
@@ -480,6 +485,7 @@ impl GitManager {
             auth_username_input,
             auth_password_input,
             focus_handle: cx.focus_handle(),
+            confirm: ConfirmHost::new(cx),
         };
         manager.refresh(true, cx);
         manager.start_polling(cx);
@@ -488,8 +494,10 @@ impl GitManager {
 }
 
 impl Focusable for GitManager {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -527,14 +535,14 @@ impl Render for GitManager {
             None
         };
 
-        v_flex()
+        let content = v_flex()
             .size_full()
             .relative()
             .bg(background)
             .key_context("GitManager")
             .on_action(
-                cx.listener(|this, action: &DiscardFileChanges, _window, cx| {
-                    this.discard_file_changes(&action.path, cx);
+                cx.listener(|this, action: &DiscardFileChanges, window, cx| {
+                    this.request_discard(&action.path, window, cx);
                 }),
             )
             .on_action(cx.listener(|this, action: &IgnoreFile, _window, cx| {
@@ -579,7 +587,8 @@ impl Render for GitManager {
             .child(top_bar)
             .child(banners)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
-            .children(menu)
+            .children(menu);
+        self.confirm.wrap(content)
     }
 }
 

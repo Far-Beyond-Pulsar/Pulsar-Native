@@ -23,6 +23,8 @@ pub mod classes;
 // What a level may hold only one of (one sky), checked by editors
 // before an edit and repaired on load.
 pub mod level_rules;
+// Which objects of a level are in the world, by distance.
+pub mod level_streaming;
 
 // World/Entity-backed scene store -- the live
 // authoritative store. See `world_store`'s own doc for the full picture.
@@ -43,24 +45,28 @@ pub use class_spec::ClassRows;
 pub use class_spec::{ClassSpec, ComponentsBuilder};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
+pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, EventCache,
-    SourceCx,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
+    EventCache, SourceCx,
 };
 pub use component_events::{
-    CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
 };
 #[cfg(feature = "render")]
 // Shared SceneDb <-> helio::Renderer seam: GPU mirror attach
 // and Helio's scene join over the authored rows.
 pub mod helio_bridge;
 pub mod sublevel_display;
-// Textures loaded again because the size their groups ask for changed.
 #[cfg(feature = "render")]
 pub mod sublevels;
+// Textures loaded again because the size their groups ask for changed.
+#[cfg(feature = "render")]
 pub mod texture_resize;
+// Relinking components when the file index changes what carries an asset id.
+pub mod asset_links;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;
@@ -68,9 +74,9 @@ pub mod texture_demand_feedback;
 #[cfg(feature = "render")]
 pub use helio_bridge::{
     ensure_gpu_mirror, environment_join, first_fixed_in_group, hierarchy_resolve,
-    hierarchy_resolve_keys, object_join_context, row_join_keys, scene_join, ObjectJoinContext,
-    ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer, SpaceProducerRegistration,
-    SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
+    hierarchy_resolve_keys, object_join_context, respond_to_low_memory, row_join_keys, scene_join,
+    ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer,
+    SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
 };
 #[cfg(feature = "render")]
 pub mod editor_postprocess;
@@ -91,9 +97,9 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 }
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
-    pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
-    SpawnObject, StableId, Transform, TransformValue, Visibility,
+    pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
+    ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
+    SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -146,20 +152,29 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// upload by every render loop (the editor viewport's, and the game's
 /// windowed and embedded ones), and at the end of every game tick, which
 /// also covers headless runs. See [`frame_asset_budget`].
+///
+/// Components are relinked here first when asset links changed
+/// ([`asset_links`]), so what they now name loads in the same call.
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
-    let resized;
+    if asset_links::take_change(shared) {
+        game_hooks::relink_assets(&mut shared.write_traced().world);
+    }
+    // A texture loaded at a size its groups no longer ask for is loaded
+    // again (`texture_resize`): that makes the asset work below.
+    #[cfg(feature = "render")]
+    let resized = texture_resize::pending(shared);
+    #[cfg(not(feature = "render"))]
+    let resized = false;
     {
         let scene = shared.read_traced();
         // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
         // creates no asset work by itself: queue the textures already bound at the
         // old bias for a staged upload at the new one, which makes work for the
         // pump below. Free when nothing is stale.
+        #[cfg(feature = "render")]
         if let Some(mirror) = scene.world.gpu_mirror() {
             helio_component::texture_assets::reconcile_detail(mirror);
         }
-        // A texture loaded at a size its groups no longer ask for is loaded
-        // again (`texture_resize`): that makes the asset work below.
-        resized = texture_resize::pending(shared);
         if !resized && !scene.world.asset_work_pending() {
             return pulsar_scenedb::AssetPumpReport::default();
         }
@@ -167,12 +182,14 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
     let mut scene = shared.write_traced();
+    #[cfg(feature = "render")]
     if resized {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
     let report = scene.world.pump_assets_within(budget);
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
+    #[cfg(feature = "render")]
     scene.world.advance_texture_uploads(frame_upload_budget());
     report
 }
@@ -182,6 +199,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
 /// `streaming.texture_upload_budget_ms` (default 1); 0 lifts that limit. A
 /// block-compressed 4096 x 4096 texture is 21 MB: it takes a few frames, and
 /// the frame it would have stalled stays flat.
+#[cfg(feature = "render")]
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
     // The cached policy, not the settings database: this runs every frame with
     // asset work.
@@ -196,23 +214,40 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
         } else {
             kb as usize * 1024
         },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
+/// How far the viewer moves, in metres, before a scene with no asset work is
+/// told: a streaming level ([`level_streaming`]) follows it then too.
+const VIEWER_NOTICE: f64 = 1.0;
+
+/// Whether the scene needs to hear that the viewer is at `eye`: always while
+/// asset work waits for it, else once it moved [`VIEWER_NOTICE`]. A viewer that
+/// stands still in a settled scene never takes the write lock.
+fn viewer_is_news(scene: &SharedScene, eye: [f64; 3]) -> bool {
+    let store = scene.read_traced();
+    let was = store.world.asset_focus();
+    store.world.asset_work_pending()
+        || [0, 1, 2]
+            .iter()
+            .any(|&axis| (eye[axis] - was[axis]).abs() > VIEWER_NOTICE)
+}
+
 /// Tell the scene where the viewer is, so loads start nearest first
-/// (`new_scene` installs the ranking). Free when no asset work is pending.
+/// (`new_scene` installs the ranking) and a streaming level follows it. Free
+/// while nothing waits for assets and the viewer stands still.
 pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
-    if scene.read_traced().world.asset_work_pending() {
+    if viewer_is_news(scene, eye) {
         scene.write_traced().world.set_asset_focus(eye);
     }
 }
 
 /// Tell the scene where the viewer is and which way it looks, so loads and
 /// texture uploads start with what is in view, nearest first ([`asset_priority`]).
-/// Free when no asset work is pending.
+/// Free as [`set_asset_focus`] is.
 pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
-    if scene.read_traced().world.asset_work_pending() {
+    if viewer_is_news(scene, view.eye) {
         scene.write_traced().world.set_asset_viewer(view);
     }
 }
@@ -225,7 +260,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
@@ -240,7 +275,10 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// by them. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world.get::<pulsar_scene_model::Transform>(entity)?.load().position;
+    let position = world
+        .get::<pulsar_scene_model::Transform>(entity)?
+        .load()
+        .position;
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();

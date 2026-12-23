@@ -167,8 +167,14 @@ struct Fixture {
 }
 
 fn open_fixture(cx: &mut TestAppContext, class_names: &[String]) -> Fixture {
+    open_fixture_on(cx, scene_with_components(class_names))
+}
+
+fn open_fixture_on(
+    cx: &mut TestAppContext,
+    state: Arc<parking_lot::RwLock<LevelEditorState>>,
+) -> Fixture {
     cx.update(|cx| ui::init(cx));
-    let state = scene_with_components(class_names);
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let panel = cx.new(|cx| PropertiesPanelWrapper::new(state.clone(), window, cx));
         Host { panel }
@@ -316,6 +322,51 @@ fn properties_panel_layout_budget(cx: &mut TestAppContext) {
         dirty_nodes <= PROPERTIES_PANEL_TAFFY_NODE_BUDGET,
         "Properties panel dirty frame built {dirty_nodes} taffy nodes (budget {PROPERTIES_PANEL_TAFFY_NODE_BUDGET})"
     );
+}
+
+/// Draws the panel for an object holding `known` and a component of a class this
+/// build does not register (a retired class, a disabled plugin's): the panel
+/// passes over it, and it keeps its data.
+fn panel_passes_over_an_unknown_component(cx: &mut TestAppContext, known: &[String]) {
+    use engine_backend::scene::SceneWorldExt as _;
+
+    let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = scene_with_components(known);
+    let data = serde_json::json!({ "file": "a.foliage" });
+    let id = {
+        let state = state.read();
+        let id = state.scene.selected_object().expect("selected");
+        let mut world = state.scene.world_mut();
+        let owner = world.entity_for(&id).expect("the object");
+        pulsar_world_registry::attach_unresolved(
+            &mut world,
+            owner,
+            engine_backend::scene::attachments::NewInstance::new("FoliageVolume"),
+            data.clone(),
+            "not registered".into(),
+        )
+        .expect("attached");
+        id
+    };
+    let mut f = open_fixture_on(cx, state.clone());
+    dirty_frame(&mut f);
+    idle_frame(&mut f);
+    let state = state.read();
+    let world = state.scene.world_mut();
+    assert_eq!(
+        crate::scene_edit::components::unresolved_payload(&world, &id, known.len()),
+        Some(data)
+    );
+}
+
+#[gpui::test]
+fn the_panel_passes_over_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &["LightComponent".to_string()]);
+}
+
+#[gpui::test]
+fn the_panel_shows_an_object_with_only_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &[]);
 }
 
 /// Measured at 73 nodes per dirty frame for the five heaviest classes; the
@@ -742,14 +793,17 @@ fn sculpt_stamps_do_not_rebuild_the_properties_section(cx: &mut TestAppContext) 
         edit_terrain(&|terrain| {
             terrain
                 .edits
-                .push(installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushEdit {
+                .push(
+                    0,
+                    installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushEdit {
                     center: [f64::from(x), 0.0, 0.0],
                     radius: 1.0,
                     shape: installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushShape::Sphere,
                     op: installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushOp::Remove,
                     material: 0,
                     height: Default::default(),
-                });
+                },
+                );
             terrain.source_revision += 1;
         });
     }

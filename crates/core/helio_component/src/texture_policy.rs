@@ -1,4 +1,5 @@
-//! The texture streaming settings, read once and kept.
+//! The streaming settings, read once and kept: how much asset work a frame may
+//! do, and how textures stream.
 //!
 //! Every tuning value of the texture path (the demand delay and margin, the
 //! dead band of the budget, eviction, slot reporting, the per-frame limits, the
@@ -50,6 +51,19 @@ impl Source {
         }
     }
 
+    /// The values again, although the owner did not change: what bounds them
+    /// did (a low-memory report). True when they differ.
+    fn reread(&mut self) -> bool {
+        READS.fetch_add(1, Ordering::Relaxed);
+        self.reads += 1;
+        let next = crate::device_memory::apply(StreamingPolicy::from_config(self.config));
+        let moved = next != *self.policy;
+        if moved {
+            self.policy = Arc::new(next);
+        }
+        moved
+    }
+
     /// The values now: read again from the database only when the owner changed
     /// since the last call. True in the second place when they differ.
     fn refresh(&mut self) -> (Arc<StreamingPolicy>, bool) {
@@ -57,7 +71,7 @@ impl Source {
         if self.watch.take() {
             READS.fetch_add(1, Ordering::Relaxed);
             self.reads += 1;
-            let next = StreamingPolicy::from_config(self.config);
+            let next = crate::device_memory::apply(StreamingPolicy::from_config(self.config));
             if next != *self.policy {
                 self.policy = Arc::new(next);
                 moved = true;
@@ -88,17 +102,33 @@ fn global() -> &'static Mutex<Source> {
 /// generation, so every store looks at its textures again.
 pub fn current() -> Arc<StreamingPolicy> {
     let Ok(mut source) = global().lock() else {
-        return Arc::new(StreamingPolicy::from_config(
+        return Arc::new(crate::device_memory::apply(StreamingPolicy::from_config(
             engine_state::settings::global_config(),
-        ));
+        )));
     };
     let (policy, moved) = source.refresh();
     drop(source);
     if moved {
-        GENERATION.fetch_add(1, Ordering::Release);
-        crate::texture_detail::bump_generation();
+        note_moved();
     }
     policy
+}
+
+/// Read the settings again and hold them to what the device can carry now
+/// ([`crate::device_memory`]); every store looks at its textures again if the
+/// values moved.
+pub(crate) fn reapply() {
+    let moved = global().lock().is_ok_and(|mut source| source.reread());
+    if moved {
+        note_moved();
+    }
+}
+
+/// The values differ now: every texture store looks at its textures again.
+fn note_moved() {
+    GENERATION.fetch_add(1, Ordering::Release);
+    #[cfg(feature = "gpu")]
+    crate::texture_detail::bump_generation();
 }
 
 /// Whether the `streaming` owner changed since [`current`] last read it: one

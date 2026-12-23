@@ -1053,7 +1053,6 @@ impl NetCore {
                 .collect(),
             active: true,
             name: self.name.clone(),
-            ..Default::default()
         };
         let id = self.id.clone();
         match &mut self.side {

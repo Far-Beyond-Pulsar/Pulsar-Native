@@ -67,8 +67,7 @@ fn settle_frames() -> usize {
 const PIXEL_THRESHOLD: u32 = 48;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     // Lavapipe loses the device compiling ray-query pipelines; nothing here needs them.
     let features = adapter.features() - wgpu::Features::EXPERIMENTAL_RAY_QUERY;
@@ -179,7 +178,8 @@ impl Frame {
             }
         }
         let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-        image::save_buffer(&path, &big, SIZE * k, SIZE * k, image::ColorType::Rgba8).expect("write dump");
+        image::save_buffer(&path, &big, SIZE * k, SIZE * k, image::ColorType::Rgba8)
+            .expect("write dump");
         println!("DUMP {}", path.display());
     }
 
@@ -293,6 +293,28 @@ impl Harness {
             depth: bytemuck_f32(&self.read_texture(depth, wgpu::TextureAspect::DepthOnly)),
             depth_width: depth.width(),
         }
+    }
+
+    /// [`Self::frames_at_least`] of a still scene once its meshes are in: they load in the
+    /// background, on a busy machine later than any fixed number of frames, so this waits until the
+    /// frame holds geometry and three captures in a row hold the same.
+    fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
+        let start = std::time::Instant::now();
+        let mut last = self.frames_at_least(renderer, || {}, least);
+        let mut same = 0;
+        while same < 3 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(60),
+                "the scene never came to rest"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let next = self.frames_at_least(renderer, || {}, least);
+            let drawn = next.depth.iter().any(|&d| depth_differs(d, next.depth[0]));
+            let still = drawn && next.difference(&last).depth_texels == 0;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+        last
     }
 
     /// Tightly packed texels of a 4-byte-per-texel texture.
@@ -1066,7 +1088,7 @@ fn environment_components_reach_the_frame() {
         let mut state = LevelEditorState::new();
         drop_mesh(&mut state);
         let mut renderer = harness.renderer(&state);
-        let before = harness.frames(&mut renderer, || {});
+        let before = harness.still_frames(&mut renderer, 0);
         before.dump(&format!("environment_{}_before", label.replace(' ', "_")));
         let added = execute_command(
             &mut state,
@@ -2392,6 +2414,111 @@ fn particle_emitters_reach_the_frame_from_one_pool() {
     );
 }
 
+/// The effects the particles plugin ships play from their files: each one's
+/// emitters spawn, move, meet the floor's collider and draw, lit by the scene.
+/// The one that plays once is over at the end; the others play on.
+#[test]
+fn the_shipped_particle_effects_play() {
+    use installed_plugins::lights_plugin::lights_component::LightType;
+    use installed_plugins::particles_plugin::particles_component::ParticleEmitterComponent;
+    use installed_plugins::physics_plugin::ColliderComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.6);
+    let mut state = LevelEditorState::new();
+    // A floor whose top is at 0, and the box physics has for it.
+    let floor = drop_matte_mesh(&mut state);
+    transform(&mut state, &floor, None, Some([0.2, 0.002, 0.2]));
+    move_to(&mut state, &floor, [0.0, -0.1, 0.0]);
+    let ground = add_object(&mut state, "ground", ObjectType::Empty);
+    move_to(&mut state, &ground, [0.0, -0.1, 0.0]);
+    components::add_component_value(
+        &mut state.scene.world_mut(),
+        &ground,
+        "ColliderComponent",
+        Some(Box::new(ColliderComponent {
+            half_extents: [8.0, 0.1, 8.0],
+            ..Default::default()
+        })),
+    )
+    .expect("collider attached");
+    let sun = add_light(&mut state, [0.0, 8.0, 0.0], LightType::Directional, 6.0);
+    transform(&mut state, &sun, Some([-50.0, -140.0, 0.0]), None);
+
+    let mut renderer = harness.renderer(&state);
+    renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The floor's mesh loads in the background.
+    let start = std::time::Instant::now();
+    let mut empty = harness.frames(&mut renderer, || {});
+    while empty
+        .depth
+        .iter()
+        .all(|&d| !depth_differs(d, empty.depth[0]))
+    {
+        assert!(start.elapsed().as_secs() < 60, "the floor never showed");
+        empty = harness.frames(&mut renderer, || {});
+    }
+    let empty = harness.frames_at_least(&mut renderer, || {}, 32);
+    empty.dump("effects_floor");
+
+    for (name, plays_on) in [
+        ("Fire", true),
+        ("Smoke", true),
+        ("Sparks", true),
+        ("Explosion", false),
+    ] {
+        let id = add_with_component(
+            &mut state,
+            name,
+            [0.0, 0.05, 0.0],
+            TypedComponent::new(ParticleEmitterComponent {
+                effect: format!("plugins/Particles/examples/{name}.particles").into(),
+                ..Default::default()
+            }),
+        );
+        // Its file loads in the background; then five seconds of it, looked
+        // at four times a second, and as many again for one that ends to.
+        let mut drawn = Vec::new();
+        let start = std::time::Instant::now();
+        while drawn.len() < 20 || (!plays_on && drawn.len() < 40 && drawn[drawn.len() - 1] > 20) {
+            let frame = harness.frames_at_least(&mut renderer, || {}, 14);
+            let change = frame.difference(&empty).color_pixels;
+            if drawn.is_empty() && change < 20 {
+                assert!(start.elapsed().as_secs() < 60, "{name} never showed");
+                continue;
+            }
+            frame.dump(&format!("effects_{name}_{:02}", drawn.len()));
+            drawn.push(change);
+        }
+        println!("EFFECT {name}: changed pixels {drawn:?}");
+        assert!(
+            drawn.iter().any(|&change| change > 200),
+            "{name} barely shows"
+        );
+        // Bursts leave gaps, so what plays on is looked for in its last second.
+        let seen = if plays_on { 4 } else { 1 };
+        let last = drawn[drawn.len() - seen..]
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        assert_eq!(last > 20, plays_on, "{name} at the end: {drawn:?}");
+        set_visible(&mut state, &id, false);
+        let gone = harness.frames(&mut renderer, || {}).difference(&empty);
+        assert!(gone.color_pixels < 20, "{name} hidden: {gone:?}");
+    }
+}
+
 /// Edit the level's global wind in place, as its World Settings rows do.
 fn set_global_wind(
     state: &mut LevelEditorState,
@@ -3023,12 +3150,13 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 
 /// The final image's RGBA at pixel `(x, y)`.
 /// Neural fog's simulation: a `Simulated` volume's density grid advects with
-/// the wind, and a collider physics flags `fog_obstacle` acts as a hard wall —
+/// the wind, and a collider with `affects_fluids` (a collision source for fluids,
+/// `helio_frame_api::collision`) acts as a hard wall —
 /// the voxels inside its shape hold no density while the fog piles against it.
 /// Reads the simulation's texture back through the pass (as the water cases
 /// read their sim), so it proves displacement on real frames, not just rows.
 #[test]
-fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
+fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
     use installed_plugins::neural_fog_plugin::neural_fog_component::{
         DensitySource, NeuralFogVolumeComponent,
     };
@@ -3083,7 +3211,7 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
         &wall,
         "ColliderComponent",
         Some(Box::new(ColliderComponent {
-            fog_obstacle: true,
+            affects_fluids: true,
             half_extents: [0.25, 1.5, 1.5],
             ..Default::default()
         })),
@@ -3104,8 +3232,8 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
     assert_eq!(side, 64, "the settings' default simulation resolution");
     // Band 0 (the only volume's row), one z-slice at a time.
     let row_bytes = side * 8;
-    let padded = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded =
+        row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let mut density = vec![0f32; (side * side * side as u32) as usize];
     for z in 0..side {
         let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
@@ -3137,15 +3265,19 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
             },
         );
         harness.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        harness.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         for y in 0..side {
             for x in 0..side {
                 let o = (y * padded as u32 + x * 8) as usize;
-                density[(z * side * side + y * side + x) as usize] = half_to_f32(
-                    u16::from_le_bytes([bytes[o], bytes[o + 1]]),
-                );
+                density[(z * side * side + y * side + x) as usize] =
+                    half_to_f32(u16::from_le_bytes([bytes[o], bytes[o + 1]]));
             }
         }
     }
@@ -3171,8 +3303,14 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
     let inside = mean_in(-0.2, 0.2);
     let upwind = mean_in(-1.3, -0.5);
     println!("SIMFOG inside {inside} upwind {upwind}");
-    assert!(inside < 0.01, "the collider did not carve the fog: {inside}");
-    assert!(upwind > 0.03, "no fog reached the wall's windward side: {upwind}");
+    assert!(
+        inside < 0.01,
+        "the collider did not carve the fog: {inside}"
+    );
+    assert!(
+        upwind > 0.03,
+        "no fog reached the wall's windward side: {upwind}"
+    );
 }
 
 /// An IEEE half float to `f32` (the simulation's density texels).
@@ -3470,7 +3608,7 @@ fn a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     let added = execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3557,7 +3695,7 @@ fn a_fisheye_lens_widens_the_render_and_the_lens_crops_it_back() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3807,6 +3945,176 @@ fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
     }
 }
 
+/// A changed graph setting reaches a viewport at rest that builds in the
+/// background, with nothing but the setting to wake it: the graph rebuilds
+/// behind the one that draws, so the view never goes back to the status
+/// screen, and the frames the renderer draws by itself install the new one.
+#[test]
+fn a_graph_setting_applies_to_a_viewport_at_rest() {
+    use engine_backend::services::render_runtimes::FrameKind;
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = harness.renderer(&state);
+    renderer.set_pipeline_build(PipelineBuildMode::Background);
+    let view = harness.texture.create_view(&Default::default());
+    // Only the frame: no camera, gizmo or debug view change to wake it.
+    let frame = |renderer: &mut HelioRenderer| {
+        renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let ready = |renderer: &HelioRenderer| {
+        renderer
+            .health()
+            .is_some_and(|(status, _)| status.is_ready())
+    };
+    let limit = std::time::Duration::from_secs(600);
+
+    let start = std::time::Instant::now();
+    while !ready(&renderer) || renderer.frame_kind() != FrameKind::Idle {
+        assert!(
+            start.elapsed() < limit,
+            "the viewport never came to rest: {:?}",
+            renderer.health()
+        );
+        frame(&mut renderer);
+    }
+
+    let before = renderer.graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    let start = std::time::Instant::now();
+    while renderer.graph_revision() == before {
+        assert!(
+            start.elapsed() < limit,
+            "the graph built from the new setting was never installed"
+        );
+        frame(&mut renderer);
+        assert!(
+            ready(&renderer),
+            "a changed setting took the picture away: {:?}",
+            renderer.health()
+        );
+    }
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
+}
+
+/// The same through the render runtimes' scheduler, with the window not
+/// focused: a viewport at rest, drawn at the background rate, applies a
+/// changed graph setting with nothing else touched (no camera, gizmo or debug
+/// view change) and keeps its picture meanwhile (#2283).
+#[test]
+fn a_graph_setting_applies_to_an_unfocused_runtime_at_rest() {
+    use engine_backend::services::gpu_renderer::GpuRendererBuilder;
+    use engine_backend::services::render_runtimes::{
+        self, FrameKind, OffscreenTarget, Presence, RuntimeDescription, UpdateMode,
+    };
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let Some(output) = OffscreenTarget::new(SIZE, SIZE) else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let output = std::sync::Arc::new(output);
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = GpuRendererBuilder::new(SIZE, SIZE)
+        .scene_db(state.scene.shared_scene())
+        .build();
+    renderer.set_editor_camera_state(harness.camera);
+    renderer
+        .editor_mailbox()
+        .expect("the renderer has a mailbox")
+        .set_render_pipeline(Some(shipped_pipeline()));
+    let renderer = std::sync::Arc::new(std::sync::Mutex::new(renderer));
+
+    let runtime = render_runtimes::global().create(
+        RuntimeDescription {
+            label: "acceptance: unfocused setting".into(),
+            origin: pulsar_plugins::engine_origin!(),
+            scene_label: "one mesh".into(),
+            priority: 0,
+            mode: UpdateMode::WhenVisible,
+        },
+        renderer.clone(),
+    );
+    runtime.set_presence(Presence {
+        focused: false,
+        minimized: false,
+    });
+    runtime.set_output(output.clone());
+
+    let limit = std::time::Duration::from_secs(600);
+    let wait_for = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed() < limit, "{what}: {:?}", runtime.state());
+            // The offscreen output is ready again once its readback is
+            // delivered, which this polls for.
+            let _ = output.take_image();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+
+    wait_for("the viewport never came to rest", &mut || {
+        renderer.lock().is_ok_and(|renderer| {
+            renderer.pipeline_ready() && renderer.frame_kind() == FrameKind::Idle
+        })
+    });
+    let before = renderer.lock().expect("the renderer").graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    wait_for(
+        "the graph built from the new setting was never installed",
+        &mut || {
+            let renderer = renderer.lock().expect("the renderer");
+            assert!(
+                renderer.pipeline_ready(),
+                "a changed setting took the picture away"
+            );
+            renderer.graph_revision() != before
+        },
+    );
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
+}
+
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the
 /// cube is symmetric about its pivot, so mirroring it in X must leave the
 /// frame's depth and the viewport's normals view as they were. A pass that
@@ -3832,7 +4140,7 @@ fn a_mirrored_mesh_shows_its_outside() {
     let mut renderer = harness.renderer(&state);
     let mailbox = renderer.editor_mailbox();
     mailbox.set_viewport_debug_mode(helio_pass_buffer_view::NORMALS_VIEW);
-    let plain = harness.frames(&mut renderer, || {});
+    let plain = harness.still_frames(&mut renderer, 0);
     plain.dump("mirror_plain_normals");
 
     for (what, scale) in [
@@ -4297,18 +4605,48 @@ fn portal_content_moves_without_a_tsr_smear() {
             .unwrap();
     };
     const STEPS: usize = 12;
+    // The pipeline is built and the meshes load in the background, on a busy machine later than any
+    // fixed number of frames: until both are in, a frame shows the status screen or an empty scene.
+    let settle = |renderer: &mut HelioRenderer, camera: EditorCameraState| {
+        let start = std::time::Instant::now();
+        let mut last = Vec::new();
+        let mut same = 0;
+        let mut changed = usize::MAX;
+        while same < 8 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(120),
+                "the scene never came to rest: {changed} pixels still change"
+            );
+            for _ in 0..settle_frames().max(8) {
+                render(renderer, camera);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let next = harness.read_texture(&harness.texture, wgpu::TextureAspect::All);
+            let ready = renderer
+                .health()
+                .is_some_and(|(status, _)| status.is_ready());
+            changed = next
+                .chunks_exact(4)
+                .zip(last.chunks_exact(4))
+                .filter(|(a, b): &(&[u8], &[u8])| {
+                    (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > PIXEL_THRESHOLD
+                })
+                .count();
+            // A temporal filter never holds every pixel still, so a few may change.
+            let still =
+                ready && last.len() == next.len() && changed <= (SIZE * SIZE / 200) as usize;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+    };
     let settled_at = |state: &LevelEditorState, camera: EditorCameraState| {
         let mut renderer = harness.renderer(state);
-        for _ in 0..settle_frames().max(8) {
-            render(&mut renderer, camera);
-        }
+        settle(&mut renderer, camera);
         harness.read_texture(&harness.texture, wgpu::TextureAspect::All)
     };
     let moved_in = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        for _ in 0..settle_frames().max(8) {
-            render(&mut renderer, at(0));
-        }
+        settle(&mut renderer, at(0));
         for i in 1..=STEPS {
             render(&mut renderer, at(i));
         }
@@ -4477,7 +4815,7 @@ fn a_portal_shows_the_decals_of_the_far_side() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames_at_least(&mut renderer, || {}, 32)
+        harness.still_frames(&mut renderer, 32)
     };
     let without = render(&scene(false));
     let with = render(&scene(true));
@@ -4608,7 +4946,9 @@ fn a_water_reflection_shows_meshes_and_decals_out_of_view() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames(&mut renderer, || {})
+        // The decal pipeline and its texture arrive on workers: a warm shader
+        // cache draws the usual number of frames before they do.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let empty = render(&scene(false, false));
     let mesh = render(&scene(true, false));
@@ -5019,7 +5359,8 @@ fn portal_content_is_lit_by_the_lights_of_its_own_world() {
             }
         }
         let mut renderer = harness.renderer(&state);
-        harness.frames(&mut renderer, || {})
+        // The meshes beyond the portal arrive over many frames.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let brightness = |frame: &Frame| {
         frame
@@ -5272,7 +5613,11 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
     let plain = harness.frames(&mut renderer, || {});
 
     // Another participant selects it: an outline in their color, no yellow.
-    let entity = state.scene.world().entity_for(&id).expect("the object exists");
+    let entity = state
+        .scene
+        .world()
+        .entity_for(&id)
+        .expect("the object exists");
     state
         .scene
         .world_mut()
@@ -5281,13 +5626,23 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
     remote.dump("selection_outline_remote");
     let blue = colored_outline_pixels(&remote, &plain, [0x20, 0x60, 0xFF]);
     println!("SELECTION remote outline pixels: {blue}");
-    assert!(blue >= 32, "a remote selection shows no outline in its color ({blue})");
-    assert_eq!(outline_pixels(&remote, &plain), 0, "a remote selection is outlined in yellow");
+    assert!(
+        blue >= 32,
+        "a remote selection shows no outline in its color ({blue})"
+    );
+    assert_eq!(
+        outline_pixels(&remote, &plain),
+        0,
+        "a remote selection is outlined in yellow"
+    );
 
     // We select it as well: ours wins.
     state.scene.select_object(Some(id.clone()));
     let both = harness.frames(&mut renderer, || {});
-    assert!(outline_pixels(&both, &plain) >= 32, "our selection is not yellow over theirs");
+    assert!(
+        outline_pixels(&both, &plain) >= 32,
+        "our selection is not yellow over theirs"
+    );
     assert_eq!(colored_outline_pixels(&both, &plain, [0x20, 0x60, 0xFF]), 0);
 
     // They let go: nothing of theirs stays.
@@ -5295,7 +5650,10 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
     state.scene.world_mut().remove::<RemoteSelected>(entity);
     let gone = harness.frames(&mut renderer, || {});
     let left = colored_outline_pixels(&gone, &plain, [0x20, 0x60, 0xFF]);
-    assert!(left * 10 < blue, "the remote outline stays after they deselect ({left} of {blue})");
+    assert!(
+        left * 10 < blue,
+        "the remote outline stays after they deselect ({left} of {blue})"
+    );
 }
 
 // ── Editor markers: another participant's camera, drawn in the scene ───────
@@ -5318,7 +5676,11 @@ fn changed_pixels_where(
 /// that differ from `reference`, and how many there are.
 fn mean_change(frame: &Frame, reference: &Frame) -> (f64, usize) {
     let (mut total, mut count) = (0u64, 0usize);
-    for (px, before) in frame.color.chunks_exact(4).zip(reference.color.chunks_exact(4)) {
+    for (px, before) in frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+    {
         let change: u32 = (0..3).map(|i| u32::from(px[i].abs_diff(before[i]))).sum();
         if change > PIXEL_THRESHOLD {
             total += u64::from(change);
@@ -5383,7 +5745,11 @@ struct AvatarPixels {
     pixels_per_metre: f32,
 }
 
-fn avatar_pixels(renderer: &HelioRenderer, position: glam::DVec3, forward: glam::DVec3) -> AvatarPixels {
+fn avatar_pixels(
+    renderer: &HelioRenderer,
+    position: glam::DVec3,
+    forward: glam::DVec3,
+) -> AvatarPixels {
     use glam::DVec3;
     let to_px = |point: DVec3| {
         let n = renderer.project_world_point(point).expect("on screen");
@@ -5414,11 +5780,18 @@ fn avatar_pixels(renderer: &HelioRenderer, position: glam::DVec3, forward: glam:
 /// change along the tint's deviation from grey, so a brightening of the whole
 /// image scores zero and a push toward the colour scores positive.
 fn tint_lean(px: &[u8], before: &[u8], tint: u32) -> f32 {
-    let t = [(tint >> 16 & 255) as f32, (tint >> 8 & 255) as f32, (tint & 255) as f32];
+    let t = [
+        (tint >> 16 & 255) as f32,
+        (tint >> 8 & 255) as f32,
+        (tint & 255) as f32,
+    ];
     let mean = (t[0] + t[1] + t[2]) / 3.0;
     let dev = [t[0] - mean, t[1] - mean, t[2] - mean];
     let norm = dev.iter().map(|d| d.abs()).sum::<f32>().max(1.0);
-    (0..3).map(|i| (f32::from(px[i]) - f32::from(before[i])) * dev[i]).sum::<f32>() / norm
+    (0..3)
+        .map(|i| (f32::from(px[i]) - f32::from(before[i])) * dev[i])
+        .sum::<f32>()
+        / norm
 }
 
 /// Pixels in `rect` (`x0, y0, x1, y1`) that moved toward `tint` by at least `min`.
@@ -5453,8 +5826,17 @@ fn count_changed(frame: &Frame, reference: &Frame, rect: [i32; 4]) -> usize {
 }
 
 /// Pixels along the segment `a`-`b` (and one pixel either side of it) that moved toward `tint`.
-fn count_leaning_along(frame: &Frame, reference: &Frame, a: [f32; 2], b: [f32; 2], tint: u32, min: f32) -> usize {
-    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1.0);
+fn count_leaning_along(
+    frame: &Frame,
+    reference: &Frame,
+    a: [f32; 2],
+    b: [f32; 2],
+    tint: u32,
+    min: f32,
+) -> usize {
+    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2))
+        .sqrt()
+        .max(1.0);
     let mut seen = std::collections::HashSet::new();
     for step in 0..=(length as u32 * 2) {
         let t = step as f32 / (length * 2.0);
@@ -5485,7 +5867,8 @@ const BLUE: u32 = 0x3E63DD;
 const RED: u32 = 0xE5484D;
 
 #[test]
-fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn() {
+fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn(
+) {
     use glam::DVec3;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
@@ -5541,7 +5924,9 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
         let middle = box_around(px.plane, [px.plane_half[0] * 0.6, px.plane_half[1] * 0.6]);
         let area = ((middle[2] - middle[0]) * (middle[3] - middle[1])) as usize;
         let tinted = count_leaning(&shown, &plain, middle, tint, 5.0);
-        println!("EDITOR MARKERS {name} plane: {tinted} of {area} middle pixels lean to the colour");
+        println!(
+            "EDITOR MARKERS {name} plane: {tinted} of {area} middle pixels lean to the colour"
+        );
         assert!(
             tinted * 100 >= area * 50,
             "the {name} participant's view plane is not drawn in its color ({tinted} of {area} pixels)"
@@ -5562,10 +5947,19 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
             "the {name} participant's view plane has no border ({border} pixels)"
         );
         // The head shows (frost white) beside the plane's fill, around the head's place.
-        let head_box = box_around(px.head, [0.55 * px.scale as f32 * px.pixels_per_metre, 0.7 * px.scale as f32 * px.pixels_per_metre]);
+        let head_box = box_around(
+            px.head,
+            [
+                0.55 * px.scale as f32 * px.pixels_per_metre,
+                0.7 * px.scale as f32 * px.pixels_per_metre,
+            ],
+        );
         let head = count_changed(&shown, &plain, head_box);
         println!("EDITOR MARKERS {name} head box changed pixels: {head}");
-        assert!(head >= 40, "the {name} participant's head is not drawn ({head} pixels)");
+        assert!(
+            head >= 40,
+            "the {name} participant's head is not drawn ({head} pixels)"
+        );
         // The tag: the name in the colour (lighter), above the head, no pill.
         let width = label_len as f32 * 14.0;
         let tag = [
@@ -5577,29 +5971,42 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
         let ink = count_leaning(&shown, &plain, tag, tint, 25.0);
         let halo = count_changed(&shown, &plain, tag);
         println!("EDITOR MARKERS {name} tag {tag:?}: {ink} text pixels, {halo} changed");
-        assert!(ink >= 20 * label_len / 3, "no readable text on the {name} participant's name tag ({ink} pixels in {tag:?})");
+        assert!(
+            ink >= 20 * label_len / 3,
+            "no readable text on the {name} participant's name tag ({ink} pixels in {tag:?})"
+        );
         // No solid pill: most of the tag box is untouched.
         let box_area = ((tag[2] - tag[0]) * (tag[3] - tag[1])) as usize;
         // The glyphs' dark halo and glow fill most of a text box this small; a
         // pill would fill all of it.
-        assert!(halo * 100 < box_area * 90, "the name tag is a solid block ({halo} of {box_area})");
+        assert!(
+            halo * 100 < box_area * 90,
+            "the name tag is a solid block ({halo} of {box_area})"
+        );
     }
 
     // The same participant seen from another side: turned right and up, so the
     // plane is seen at an angle, the laser rises.
     let turned = DVec3::new(0.62, 0.30, 0.72).normalize();
-    renderer.editor_mailbox().set_editor_markers(&[avatar(1, near, turned, BLUE, "Ada")]);
+    renderer
+        .editor_mailbox()
+        .set_editor_markers(&[avatar(1, near, turned, BLUE, "Ada")]);
     let side = harness.frames(&mut renderer, || {});
     side.dump_zoomed("editor_markers_turned", 3);
     let px = avatar_pixels(&renderer, near, turned);
     let side_plane = count_leaning(&side, &plain, box_around(px.plane, [6.0, 6.0]), BLUE, 5.0);
     println!("EDITOR MARKERS turned view plane centre pixels: {side_plane}");
-    assert!(side_plane >= 40, "the turned view plane is not where the camera looks ({side_plane} of 144)");
+    assert!(
+        side_plane >= 40,
+        "the turned view plane is not where the camera looks ({side_plane} of 144)"
+    );
 
     // A laser: a participant to the side, looking at the mesh from the viewer's side.
     let from = DVec3::new(1.9, 0.5, eye.z * 0.45);
     let aim = (DVec3::new(0.0, 0.0, 0.0) - from).normalize();
-    renderer.editor_mailbox().set_editor_markers(&[avatar(1, from, aim, RED, "Grace")]);
+    renderer
+        .editor_mailbox()
+        .set_editor_markers(&[avatar(1, from, aim, RED, "Grace")]);
     let laser = harness.frames(&mut renderer, || {});
     laser.dump_zoomed("editor_markers_laser", 3);
     let px = avatar_pixels(&renderer, from, aim);
@@ -5609,14 +6016,29 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
         .expect("on screen");
     let beam = count_leaning_along(&laser, &plain, px.plane, tip, RED, 30.0);
     println!("EDITOR MARKERS laser pixels along the look direction: {beam}");
-    assert!(beam >= 12, "no laser from the view plane along the look direction ({beam} pixels)");
+    assert!(
+        beam >= 12,
+        "no laser from the view plane along the look direction ({beam} pixels)"
+    );
 
     // Behind the mesh: the same avatar hides behind it, dimmed rather than gone.
     let front = eye + toward_mesh * (eye.length() - 1.4);
     let behind = eye + toward_mesh * (eye.length() + 1.6);
-    renderer.editor_mailbox().set_editor_markers(&[avatar(1, front, look_at_viewer(front), BLUE, "Ada")]);
+    renderer.editor_mailbox().set_editor_markers(&[avatar(
+        1,
+        front,
+        look_at_viewer(front),
+        BLUE,
+        "Ada",
+    )]);
     let in_front = harness.frames(&mut renderer, || {});
-    renderer.editor_mailbox().set_editor_markers(&[avatar(1, behind, look_at_viewer(behind), BLUE, "Ada")]);
+    renderer.editor_mailbox().set_editor_markers(&[avatar(
+        1,
+        behind,
+        look_at_viewer(behind),
+        BLUE,
+        "Ada",
+    )]);
     let hidden = harness.frames(&mut renderer, || {});
     in_front.dump_zoomed("editor_markers_in_front_of_mesh", 3);
     hidden.dump_zoomed("editor_markers_behind_mesh", 3);
@@ -5625,7 +6047,10 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
     println!(
         "EDITOR MARKERS in front: {count_front} px at {strength_front:.0}; behind the mesh: {count_hidden} px at {strength_hidden:.0}"
     );
-    assert!(count_hidden >= 60, "an avatar behind geometry is gone instead of dimmed ({count_hidden})");
+    assert!(
+        count_hidden >= 60,
+        "an avatar behind geometry is gone instead of dimmed ({count_hidden})"
+    );
     assert!(
         strength_hidden < strength_front * 0.8,
         "an avatar behind geometry is not dimmed ({strength_hidden:.0} against {strength_front:.0})"
@@ -5634,8 +6059,15 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
     // Eight avatars: the pass's GPU time, as the frame reports it.
     let eight: Vec<_> = (0..8)
         .map(|i| {
-            let at = near + right * (i as f64 - 3.5) * 0.7 + DVec3::Y * ((i % 2) as f64 * 0.3 - 0.1);
-            avatar(i, at, look_at_viewer(at), [BLUE, RED, 0x30A46C, 0xF5A524][(i % 4) as usize], "Participant")
+            let at =
+                near + right * (i as f64 - 3.5) * 0.7 + DVec3::Y * ((i % 2) as f64 * 0.3 - 0.1);
+            avatar(
+                i,
+                at,
+                look_at_viewer(at),
+                [BLUE, RED, 0x30A46C, 0xF5A524][(i % 4) as usize],
+                "Participant",
+            )
         })
         .collect();
     renderer.editor_mailbox().set_editor_markers(&eight);

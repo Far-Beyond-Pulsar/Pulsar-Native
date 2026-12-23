@@ -65,8 +65,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::module::{
-    Constant, DebugInfo, EventDecl, EventRef, Function, Import, Instr, Module, Reg, Subscription,
-    SubscriptionScope, Variable,
+    Constant, DebugInfo, EventDecl, EventRef, Function, Import, Instr, Module, Param, Reg, Remote,
+    ReplicateTo, Replicated, RunsOn, Signature, Subscription, SubscriptionScope, Variable, Watched,
+    REMOTE_NATIVE,
 };
 use crate::native::{NativeFn, NativeRegistry};
 use crate::types::{Type, TypeRegistry};
@@ -112,6 +113,9 @@ pub struct ModuleBuilder<'n> {
     events: Vec<EventDecl>,
     subscriptions: Vec<Subscription>,
     class_version: u32,
+    replicated: Vec<Replicated>,
+    watched: Vec<Watched>,
+    remote: Vec<Remote>,
 }
 
 impl<'n> ModuleBuilder<'n> {
@@ -131,6 +135,9 @@ impl<'n> ModuleBuilder<'n> {
             events: Vec::new(),
             subscriptions: Vec::new(),
             class_version: 0,
+            replicated: Vec::new(),
+            watched: Vec::new(),
+            remote: Vec::new(),
         }
     }
 
@@ -226,6 +233,22 @@ impl<'n> ModuleBuilder<'n> {
             id,
         });
         Ok(index)
+    }
+
+    /// In a multiplayer game the clients' variable `var` follows the server's.
+    /// [`finish`](Self::finish) refuses a type that means nothing elsewhere.
+    pub fn replicate_variable(&mut self, var: u32, to: ReplicateTo) {
+        let replicated = Replicated { variable: var, to };
+        self.replicated.push(replicated);
+    }
+
+    /// Run `handler`, which takes and returns nothing, when variable `var`
+    /// has another value than a tick before, whoever wrote it.
+    pub fn watch_variable(&mut self, var: u32, handler: FunctionHandle) {
+        self.watched.push(Watched {
+            variable: var,
+            handler: handler.0,
+        });
     }
 
     /// The index and type of the variable called `name`.
@@ -469,6 +492,48 @@ impl<'n> ModuleBuilder<'n> {
         Ok(dst)
     }
 
+    /// Say where calls of `function` run in a multiplayer game. Call it before
+    /// anything else is emitted into `f`, the function's body: the code that
+    /// asks ([`REMOTE_NATIVE`]) comes first.
+    pub fn open_remote(
+        &mut self,
+        f: &mut FunctionBuilder,
+        function: FunctionHandle,
+        runs_on: RunsOn,
+        reliable: bool,
+    ) -> Result<(), BuildError> {
+        let remote = Remote {
+            function: function.0,
+            runs_on,
+            reliable,
+        };
+        self.remote.push(remote);
+        let declared = &self.functions[function.0 as usize];
+        let (name, params) = (declared.name.clone(), declared.params.clone());
+        let (name, _) = self.load_constant(f, Constant::Str(name))?;
+        let (how, _) = self.load_constant(f, Constant::Int(remote.how()))?;
+        let args = (0..params.len()).map(|index| f.param_reg(index));
+        let args = [name, how].into_iter().chain(args).collect();
+        let types = [Type::Str, Type::Int].into_iter().chain(params);
+        self.imports.push(Import {
+            // One signature for each function: a tag tells them apart.
+            name: format!("{REMOTE_NATIVE}@{}", remote.function),
+            sig: Signature::new(types.map(Param::new), Type::Bool),
+        });
+        let here = f.new_reg(Type::Bool)?;
+        f.emit(Instr::CallNative {
+            import: (self.imports.len() - 1) as u32,
+            args,
+            dst: Some(here),
+        });
+        let (run, leave) = (f.new_label(), f.new_label());
+        f.branch(here, run, leave);
+        f.bind(leave);
+        f.ret(None);
+        f.bind(run);
+        Ok(())
+    }
+
     /// The finished module, verified. Every declared function must have a body.
     pub fn finish(self) -> Result<Module, BuildError> {
         let mut functions = Vec::with_capacity(self.functions.len());
@@ -488,6 +553,9 @@ impl<'n> ModuleBuilder<'n> {
         }
         let mut module = Module::new(self.name);
         module.class_version = self.class_version;
+        module.replicated = self.replicated;
+        module.watched = self.watched;
+        module.remote = self.remote;
         module.constants = self.constants;
         module.imports = self.imports;
         module.variables = self.variables;

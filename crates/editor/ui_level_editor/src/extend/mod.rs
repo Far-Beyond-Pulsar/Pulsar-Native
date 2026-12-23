@@ -116,16 +116,32 @@ pub struct LevelKindRegistration {
     pub id: &'static str,
     /// The file extension, without the dot (`"level2d"`).
     pub extension: &'static str,
-    /// What the file browser calls the file type.
-    pub display_name: &'static str,
+    /// What the file browser calls the file type, in the current language.
+    pub display_name: fn() -> String,
     /// Its icon and colour (`0xRRGGBB`).
     pub icon: fn() -> ui::IconName,
     pub color: u32,
     /// The view a level of this kind opens in.
     pub camera_mode: fn() -> crate::state::CameraMode,
+    /// The camera modes the viewport's picker offers for a level of this
+    /// kind: a 2D world is edited looking straight at its plane, so it offers
+    /// the front view only, not the 3D views.
+    pub camera_modes: fn() -> &'static [crate::state::CameraMode],
+    /// The objects a new file of this kind starts with (the level file's
+    /// `objects` array): a 2D world starts with a camera, not empty.
+    pub default_objects: fn() -> serde_json::Value,
     /// The pipeline a level of this kind runs when its file names none: the id
     /// a new file of the kind is written with.
     pub render_pipeline: fn() -> String,
+    /// The level components ([`LevelComponentSection::class_name`]) that only
+    /// make sense in a level of this kind: World Settings offers their
+    /// sections in such a level and in no other.
+    pub level_components: &'static [&'static str],
+    /// The panels a level of this kind shows in the left dock while the
+    /// active tool mode has none of its own (a 2D world's layers).
+    pub build_panels: fn(
+        &mut crate::tool_modes::ModePanelContext<'_, '_>,
+    ) -> Vec<std::sync::Arc<dyn ui::dock::PanelView>>,
 }
 
 /// Every registered level kind.
@@ -143,6 +159,38 @@ pub fn level_kind_for_path(path: &std::path::Path) -> Option<&'static LevelKindR
             && name.ends_with(kind.extension)
             && name[..name.len() - kind.extension.len()].ends_with('.')
     })
+}
+
+/// The camera modes the viewport's camera picker offers for the level whose
+/// current file is `current_scene`: a registered kind offers only the modes
+/// it names (a 2D world: the front view, not the 3D views); the editor's own
+/// kind (`.level`, `.level.json`, or no file yet) offers every mode.
+pub fn offered_camera_modes(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<crate::state::CameraMode> {
+    use crate::state::CameraMode;
+    let every = [
+        CameraMode::Perspective,
+        CameraMode::Orthographic,
+        CameraMode::Top,
+        CameraMode::Front,
+        CameraMode::Side,
+    ];
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => (kind.camera_modes)().to_vec(),
+        None => every.to_vec(),
+    }
+}
+
+/// The file name the Save As dialog starts with for a level whose current
+/// file is `current_scene`: `untitled.<the kind's extension>` for a
+/// registered kind's file (a 2D level: `untitled.level2d`), `untitled.level`
+/// for the editor's own kind and for no file yet.
+pub fn save_as_default_name(current_scene: Option<&std::path::Path>) -> String {
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => format!("untitled.{}", kind.extension),
+        None => "untitled.level".to_string(),
+    }
 }
 
 /// Whether `name` is a file the level editor opens: a `.level`,
@@ -205,10 +253,10 @@ pub struct CreateEntry {
     pub menu_label: Option<fn() -> String>,
     /// The environment mixer's "Add component" text (`None`: not offered
     /// there).
-    pub environment_label: Option<&'static str>,
+    pub environment_label: Option<fn() -> String>,
     /// The hierarchy header's quick-add button: `(icon, tooltip)` (`None`:
     /// no button).
-    pub quick_add: Option<(fn() -> ui::IconName, &'static str)>,
+    pub quick_add: Option<(fn() -> ui::IconName, fn() -> String)>,
     /// Place in the menu and the mixer; the Create menu groups entries by
     /// hundreds (objects 0.., lights 100.., meshes 200.., environment 300..).
     pub order: i32,
@@ -288,7 +336,7 @@ pub fn add_object(
 pub struct EnvironmentPreset {
     pub origin: &'static str,
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: fn() -> String,
     pub order: i32,
     pub apply: fn(&mut LevelEditorState) -> CommandResult,
 }
@@ -311,7 +359,7 @@ pub fn apply_environment_preset(state: &mut LevelEditorState, id: &str) -> Comma
 pub struct EnvironmentListing {
     pub origin: &'static str,
     pub class_name: &'static str,
-    pub label: &'static str,
+    pub label: fn() -> String,
     pub order: i32,
     /// The create entry the sidebar offers while the level has none.
     pub create_entry: Option<&'static str>,
@@ -331,11 +379,11 @@ pub fn environment_listings() -> Vec<&'static EnvironmentListing> {
 pub struct LevelComponentSection {
     pub origin: &'static str,
     /// The section's title ("Sky").
-    pub title: &'static str,
+    pub title: fn() -> String,
     /// The mixer sidebar's title ("Sky and Atmosphere").
-    pub sidebar_title: &'static str,
+    pub sidebar_title: fn() -> String,
     /// The mixer sidebar's subtitle while the level has none.
-    pub sidebar_missing: &'static str,
+    pub sidebar_missing: fn() -> String,
     pub order: i32,
     /// The component's class (its properties are shown by reflection).
     pub class_name: &'static str,
@@ -343,9 +391,9 @@ pub struct LevelComponentSection {
     /// method, e.g. the sky plugin's `level_atmosphere`).
     pub find: fn(&World) -> Option<(Entity, Entity)>,
     /// What the section says while the level has none.
-    pub missing_note: &'static str,
+    pub missing_note: fn() -> String,
     /// The create button's text.
-    pub create_label: &'static str,
+    pub create_label: fn() -> String,
     /// Create it (one undoable command).
     pub create: fn(&mut LevelEditorState) -> CommandResult,
     /// What the section says about the one it shows: `(object name, enabled)`.
@@ -355,6 +403,31 @@ pub struct LevelComponentSection {
 /// Every registered level component section, in order.
 pub fn level_component_sections() -> Vec<&'static LevelComponentSection> {
     sorted::<LevelComponentSection>(|section| section.order)
+}
+
+/// The level component sections World Settings offers for the level at
+/// `current_scene`: every section, less those another level kind claims
+/// ([`LevelKindRegistration::level_components`]).
+pub fn level_component_sections_for(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<&'static LevelComponentSection> {
+    let current = current_scene
+        .and_then(level_kind_for_path)
+        .map_or(&[][..], |kind| kind.level_components);
+    let claimed: Vec<&str> = level_kinds()
+        .into_iter()
+        .flat_map(|kind| kind.level_components.iter().copied())
+        .collect();
+    level_component_sections()
+        .into_iter()
+        .filter(|section| offered_in(section.class_name, &claimed, current))
+        .collect()
+}
+
+/// Whether a level whose kind claims `current` offers the section of
+/// `class_name`, `claimed` being every class some kind claims.
+fn offered_in(class_name: &str, claimed: &[&str], current: &[&str]) -> bool {
+    !claimed.contains(&class_name) || current.contains(&class_name)
 }
 
 /// Where a level's component lives: the object holding it and the
@@ -392,19 +465,19 @@ pub fn level_component(
 
 // ── Saving and loading ──────────────────────────────────────────────────────
 
-/// Work a level save does first, on the scene it saves (the voxel worlds
-/// fold old edits into their journals and keep their drawn chunks).
+/// Work a level save does first, on the scene it saves and with the level
+/// file's path (the voxel worlds write their new edits into files beside it).
 pub struct SaveHook {
     pub origin: &'static str,
-    /// Stable id within the plugin (`"voxel.journals"`): what the plugin catalog lists it by.
+    /// Stable id within the plugin (`"voxel.edits"`): what the plugin catalog lists it by.
     pub id: &'static str,
-    pub before_save: fn(&engine_backend::scene::SharedScene),
+    pub before_save: fn(&engine_backend::scene::SharedScene, &std::path::Path),
 }
 
-/// Run every registered save hook.
-pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene) {
+/// Run every registered save hook for the level saved to `path`.
+pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene, path: &std::path::Path) {
     for hook in pulsar_plugins::registered::<SaveHook>() {
-        (hook.before_save)(scene);
+        (hook.before_save)(scene, path);
     }
 }
 
@@ -577,7 +650,7 @@ pub enum WorldSettingKind {
     AssetPath {
         extensions: &'static [&'static str],
         /// Under the picker: what the chosen file is for.
-        help: &'static str,
+        help: fn() -> String,
     },
 }
 
@@ -595,9 +668,12 @@ pub struct WorldSettingField {
     pub origin: &'static str,
     /// Stable within the plugin (`"input.player_mapping"`).
     pub id: &'static str,
-    /// The card it is shown in (`"Input"`, `"Physics"`).
+    /// The card it is shown in (`"Input"`, `"Physics"`): fields with the
+    /// same name share a card. It names the card and is not shown.
     pub section: &'static str,
-    pub label: &'static str,
+    /// The card's title, in the current language.
+    pub section_title: fn() -> String,
+    pub label: fn() -> String,
     /// Its place in its section, lowest first.
     pub order: i32,
     /// Key in the level's `world_settings`.
@@ -614,16 +690,17 @@ pub fn world_setting_fields() -> Vec<&'static WorldSettingField> {
 }
 
 extension_point!(
-    LevelKindRegistration: "editor.level_kind", |r| r.id, r.display_name;
+    LevelKindRegistration: "editor.level_kind", |r| r.id, (r.display_name)();
     ObjectIconRegistration: "editor.object_icon", |r| r.id, r.id;
     ToolModeRegistration: "editor.tool_mode", |r| r.id, r.id;
     CreateEntry: "editor.create_entry", |r| r.id, r
         .menu_label
-        .map_or_else(|| r.environment_label.unwrap_or(r.id).to_string(), |label| label());
-    EnvironmentPreset: "editor.environment_preset", |r| r.id, r.label;
-    EnvironmentListing: "editor.environment_listing", |r| r.class_name, r.label;
-    LevelComponentSection: "editor.level_component_section", |r| r.class_name, r.title;
-    WorldSettingField: "editor.world_setting_field", |r| r.id, r.label;
+        .or(r.environment_label)
+        .map_or_else(|| r.id.to_string(), |label| label());
+    EnvironmentPreset: "editor.environment_preset", |r| r.id, (r.label)();
+    EnvironmentListing: "editor.environment_listing", |r| r.class_name, (r.label)();
+    LevelComponentSection: "editor.level_component_section", |r| r.class_name, (r.title)();
+    WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
     Interaction: "editor.interaction", |r| r.id, r.id;
@@ -649,4 +726,50 @@ pub fn level_file_extensions() -> Vec<&'static str> {
         .into_iter()
         .chain(level_kinds().into_iter().map(|kind| kind.extension))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The editor's own kind (no file, `.level`, `.level.json`) is no
+    /// registered kind: the picker offers every camera mode and Save As
+    /// defaults to `untitled.level`. A registered kind's own modes and
+    /// extension are the plugin's; the installed set's tests cover them with
+    /// the sprites plugin linked.
+    #[test]
+    fn the_unregistered_kind_offers_every_mode_and_the_level_default() {
+        let every = offered_camera_modes(None);
+        assert_eq!(every.len(), 5, "every camera mode");
+        assert!(every.contains(&crate::state::CameraMode::Perspective));
+        assert!(every.contains(&crate::state::CameraMode::Front));
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level"))).len(),
+            5
+        );
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level.json"))).len(),
+            5
+        );
+        assert_eq!(save_as_default_name(None), "untitled.level");
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level"))),
+            "untitled.level"
+        );
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level.json"))),
+            "untitled.level"
+        );
+    }
+
+    /// A section one level kind claims is offered in that kind's levels only;
+    /// an unclaimed one (the sky) in every level.
+    #[test]
+    fn a_claimed_level_section_shows_only_in_its_kind() {
+        let claimed = ["World2DComponent"];
+        assert!(offered_in("AtmosphereComponent", &claimed, &[]));
+        assert!(offered_in("AtmosphereComponent", &claimed, &claimed));
+        assert!(offered_in("World2DComponent", &claimed, &claimed));
+        assert!(!offered_in("World2DComponent", &claimed, &[]));
+    }
 }

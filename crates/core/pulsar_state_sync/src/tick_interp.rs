@@ -16,9 +16,9 @@
 //! it and is dropped.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 use std::sync::Arc;
 
-use crate::wire::StateKey;
 use crate::Schema;
 
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +39,14 @@ pub struct TickInterpConfig {
 
 impl Default for TickInterpConfig {
     fn default() -> Self {
-        TickInterpConfig { tick_hz: 60.0, delay_ticks: 2.0, max_extrapolate_ticks: 3.0, hold_ticks: 8.0, slew: 4.0, snap_ticks: 30.0 }
+        TickInterpConfig {
+            tick_hz: 60.0,
+            delay_ticks: 2.0,
+            max_extrapolate_ticks: 3.0,
+            hold_ticks: 8.0,
+            slew: 4.0,
+            snap_ticks: 30.0,
+        }
     }
 }
 
@@ -51,7 +58,7 @@ struct Track {
     shown: Option<Box<[f64]>>,
 }
 
-pub struct TickInterp<K: StateKey> {
+pub struct TickInterp<K: Clone + Eq + Hash> {
     schema: Arc<Schema>,
     cfg: TickInterpConfig,
     tracks: HashMap<K, Track>,
@@ -63,9 +70,19 @@ pub struct TickInterp<K: StateKey> {
     pub dropped_old: u64,
 }
 
-impl<K: StateKey> TickInterp<K> {
+impl<K: Clone + Eq + Hash> TickInterp<K> {
     pub fn new(schema: Arc<Schema>, cfg: TickInterpConfig) -> Self {
-        TickInterp { schema, cfg, tracks: HashMap::new(), newest_tick: 0, render_tick: 0.0, started: false, last_now: 0, scratch: Vec::new(), dropped_old: 0 }
+        TickInterp {
+            schema,
+            cfg,
+            tracks: HashMap::new(),
+            newest_tick: 0,
+            render_tick: 0.0,
+            started: false,
+            last_now: 0,
+            scratch: Vec::new(),
+            dropped_old: 0,
+        }
     }
 
     pub fn active(&self) -> usize {
@@ -84,7 +101,10 @@ impl<K: StateKey> TickInterp<K> {
     /// held for the entity is kept in order if it fits, else dropped.
     pub fn push(&mut self, key: &K, tick: u32, lanes: &[f64]) {
         self.newest_tick = self.newest_tick.max(tick);
-        let tr = self.tracks.entry(key.clone()).or_insert_with(|| Track { samples: VecDeque::new(), shown: None });
+        let tr = self.tracks.entry(key.clone()).or_insert_with(|| Track {
+            samples: VecDeque::new(),
+            shown: None,
+        });
         let pos = tr.samples.partition_point(|(t, _)| *t < tick);
         if tr.samples.get(pos).is_some_and(|(t, _)| *t == tick) {
             tr.samples[pos].1 = lanes.into();
@@ -128,7 +148,8 @@ impl<K: StateKey> TickInterp<K> {
                 self.render_tick = target;
             } else {
                 // Run at the tick rate, nudged toward the target; never backwards.
-                let rate = (1.0 + (err * self.cfg.slew / self.cfg.tick_hz).clamp(-0.5, 0.5)).max(0.0);
+                let rate =
+                    (1.0 + (err * self.cfg.slew / self.cfg.tick_hz).clamp(-0.5, 0.5)).max(0.0);
                 self.render_tick += dt * self.cfg.tick_hz * rate;
             }
         }
@@ -181,6 +202,9 @@ impl<K: StateKey> TickInterp<K> {
         for k in done {
             self.tracks.remove(&k);
         }
+        // With nothing in motion the clock has nothing to keep to: the next
+        // sample sets it.
+        self.started = !self.tracks.is_empty();
         written
     }
 }

@@ -14,7 +14,7 @@
 //! render_regress list                      the cases
 //! render_regress exes [cases]              the one cargo build of the tool and their executables
 //! render_regress run [cases]               run, judge, report (exit 1 on a failure)
-//! render_regress bless [cases]             new references from --runs runs (3) of this build
+//! render_regress bless [cases]             new references from --runs runs (3) of this committed build
 //! render_regress measure <dir>             a burst's temporal measures (shot_PP_*.png by pose)
 //! ```
 //!
@@ -96,6 +96,10 @@ struct RunOpts {
     /// Keep the captured frames (default: only each image's mean is kept).
     #[arg(long)]
     keep_frames: bool,
+    /// Fail a case whose GPU time is above its stored band: for the machine
+    /// that blessed the references, with nothing else on it.
+    #[arg(long)]
+    gpu_times: bool,
     /// Retakes of a run whose burst showed event frames.
     #[arg(long, default_value_t = 1)]
     retakes: u32,
@@ -125,15 +129,57 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// A repository's commit, `+changes` when its tracked files differ.
+/// Whether a checkout's sources differ from its commit. Not its submodules
+/// (each is asked itself, and named when off its pin), nor the stored
+/// references, which a bless is there to write.
+fn changed(dir: &Path) -> bool {
+    let refs = format!(":(exclude){}", manifest::REFS_DIR);
+    !git(
+        dir,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--ignore-submodules=all",
+            "--",
+            ".",
+            &refs,
+        ],
+    )
+    .is_empty()
+}
+
+/// A repository's commit, `+changes` when its sources differ.
 fn commit(dir: &Path) -> String {
     let head = git(dir, &["rev-parse", "--short", "HEAD"]);
-    let dirty = !git(dir, &["status", "--porcelain", "--untracked-files=no"]).is_empty();
-    format!("{head}{}", if dirty { " +changes" } else { "" })
+    format!("{head}{}", if changed(dir) { " +changes" } else { "" })
+}
+
+/// The checkouts a build is made of whose sources differ from their commits:
+/// the repository and its submodules.
+fn uncommitted(repo: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    if changed(repo) {
+        found.push("the repository itself".to_owned());
+    }
+    found.extend(
+        git(repo, &["submodule", "status", "--recursive"])
+            .lines()
+            // `-`: not checked out.
+            .filter(|l| !l.starts_with('-'))
+            .filter_map(|l| {
+                l.trim_start_matches(['+', 'U', ' '])
+                    .split_whitespace()
+                    .nth(1)
+            })
+            .filter(|path| changed(&repo.join(path)))
+            .map(str::to_owned),
+    );
+    found
 }
 
 /// The build under test: the repository's commit, each case's plugin's,
-/// and every submodule off the commit the repository pins.
+/// and every submodule off the commit the repository pins, with its own.
 fn describe(repo: &Path, cases: &[manifest::Found]) -> String {
     let name = repo.file_name().map_or_else(
         || repo.display().to_string(),
@@ -149,7 +195,8 @@ fn describe(repo: &Path, cases: &[manifest::Found]) -> String {
     let off: Vec<String> = git(repo, &["submodule", "status", "--recursive"])
         .lines()
         .filter(|l| l.starts_with('+'))
-        .filter_map(|l| l.split_whitespace().nth(1).map(str::to_owned))
+        .filter_map(|l| l.split_whitespace().nth(1))
+        .map(|path| format!("{path} {}", commit(&repo.join(path))))
         .collect();
     if !off.is_empty() {
         s.push_str(&format!(". Submodules off their pins: {}", off.join(", ")));
@@ -312,7 +359,9 @@ fn run_cases(
         println!("render_regress: {} ...", found.case.name);
         let outcome =
             suite::run_measured(&ctx, all, found, &case_out, opts.keep_frames, opts.retakes)
-                .and_then(|(ran, m, notes)| suite::judge(found, &case_out, &ran, m, notes))
+                .and_then(|(ran, m, notes)| {
+                    suite::judge(found, &case_out, &ran, m, notes, opts.gpu_times)
+                })
                 .unwrap_or_else(|error| suite::Outcome::error(found, &error.to_string()));
         println!(
             "render_regress: {} {} ({:.0} s)",
@@ -344,6 +393,19 @@ fn bless_cases(
     runs: Option<u32>,
     opts: &RunOpts,
 ) -> Result<i32> {
+    // A stored reference names the build it came from: one nobody can check
+    // out again explains nothing when the case fails later.
+    if opts.exe_dir.is_some() {
+        return Err("bless takes the checkout's own build, not `--exe-dir`".into());
+    }
+    let changed = uncommitted(repo);
+    if !changed.is_empty() {
+        return Err(format!(
+            "bless takes a committed build; uncommitted changes in: {}",
+            changed.join(", ")
+        )
+        .into());
+    }
     let (ctx, target) = context(repo, opts)?;
     let out = out_dir(&target, opts, "bless");
     virtual_fs::create_dir_all(&out)?;
@@ -432,7 +494,7 @@ fn bless_one(
         expect.values.len()
     );
     let (ran, case_out) = last.ok_or("no runs")?;
-    let mut outcome = suite::judge(found, &case_out, &ran, measured.pop(), Vec::new())?;
+    let mut outcome = suite::judge(found, &case_out, &ran, measured.pop(), Vec::new(), false)?;
     outcome.seconds = seconds;
     outcome
         .notes

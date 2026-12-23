@@ -10,11 +10,19 @@
 //! editor's collectors (which poll the engine's existing signals) and
 //! plugins, through a [`FindingSource`] registration the collector polls
 //! while the plugin is enabled. The store names no plugin and no kind.
+//!
+//! A finding's texts are English. One that carries a [`Message`] for them is
+//! shown in the editor's language where its publisher registered a
+//! [`FindingTranslator`] ([`Finding::shown_title`]).
 
+mod message;
 mod model;
 mod source;
 mod store;
 
-pub use model::{Action, Category, Finding, FindingAction, Location, SettingsWindow, Severity};
-pub use source::{FindingSource, collect_registered};
+pub use message::{Message, Value};
+pub use model::{
+    Action, Callback, Category, Finding, FindingAction, Location, SettingsWindow, Severity,
+};
+pub use source::{FindingSource, FindingTranslator, collect_registered};
 pub use store::{Published, generation, publish, snapshot};

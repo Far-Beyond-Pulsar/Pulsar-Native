@@ -57,6 +57,17 @@ pub struct DuplicateItem {
     pub item_path: String,
 }
 
+/// Copy a read-only class folder — a plugin's `<Name>.class`, served from its
+/// mount — into the project's classes directory as a new, editable class. The
+/// copy gets a fresh class id; the plugin's original is untouched. Empty
+/// `item_path`: the selection.
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct CopyClassToProject {
+    #[serde(default)]
+    pub item_path: String,
+}
+
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager, no_json)]
 pub struct CommitRename;
@@ -134,6 +145,29 @@ pub struct OpenTerminalHere {
 pub struct ReimportSource {
     #[serde(default)]
     pub item_path: String,
+}
+
+/// Export an asset as a standard file, through the exporter named (its id).
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct ExportAsset {
+    #[serde(default)]
+    pub item_path: String,
+    #[serde(default)]
+    pub exporter: String,
+}
+
+/// Put the assets in a state of a plugin's switch (its id and the state's
+/// index).
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct SetAssetSwitch {
+    #[serde(default)]
+    pub switch: String,
+    #[serde(default)]
+    pub choice: usize,
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 /// Import an importable file that has no link, through the import

@@ -3,11 +3,12 @@ use agent_chat_core::{ChatMessage, ChatRole, ProviderConfig, ProviderCrate};
 use gpui::*;
 use std::{collections::HashMap, sync::Arc};
 use ui::{
-    VirtualListScrollHandle,
+    confirm::ConfirmHost,
     dock::{DockArea, TabPanel},
     dropdown::{SearchableList, SearchableListEvent},
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
+    VirtualListScrollHandle,
 };
 
 use super::panel::AgentChatPanel;
@@ -212,7 +213,7 @@ impl AgentChatPanel {
             is_request_in_flight: false,
             streaming_message_ix: None,
             streaming_display_item_ix: None,
-            pending_rollback_confirm_ix: None,
+            confirm: ConfirmHost::new(cx),
             pending_tool_approvals: HashMap::new(),
             mode: Default::default(),
             active_mode: Default::default(),

@@ -6,8 +6,8 @@
 
 use helio::helio_settings::{self, Group, Resolved};
 
-/// `group`'s values in the project settings (defaults where unset or
-/// invalid). Resolved again only after a project setting changed
+/// `group`'s values in effect in the project settings: the stored ones
+/// (defaults where unset or invalid), and what the choices they follow give. Resolved again only after a project setting changed
 /// (`rendering.skip_unchanged_work`): passes and host parts ask every frame.
 pub fn resolved(group: &'static Group) -> Resolved {
     let config = engine_state::settings::global_config();
@@ -80,12 +80,7 @@ fn resolved_from(
     config: &engine_state::settings::ConfigManager,
     group: &'static Group,
 ) -> Resolved {
-    group.resolve(|key| {
-        config
-            .get(engine_state::settings::NS_PROJECT, group.key, key)
-            .ok()
-            .and_then(pulsar_settings::project::rendering::helio_value)
-    })
+    pulsar_settings::project::rendering::resolve(config, group)
 }
 
 /// The renderer's settings.
@@ -275,6 +270,32 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &changed));
         assert_eq!(changed.renderer.number("render_scale"), 0.5);
         assert!(Arc::ptr_eq(&changed, &cache.load()));
+    }
+
+    #[test]
+    fn the_viewport_field_of_view_changes_live() {
+        assert_eq!(
+            helio_settings::RENDERER
+                .defaults()
+                .number("camera_fov_y_degrees"),
+            45.0
+        );
+        let config = ConfigManager::new();
+        let rendering = config
+            .register(
+                "project",
+                "rendering",
+                NamespaceSchema::new("Rendering", "test")
+                    .setting("camera_fov_y_degrees", SchemaEntry::new("FOV", 45.0)),
+            )
+            .unwrap();
+        let mut cache = ProjectGraphSettingsCache::with_config(config, vec![]);
+        let first = cache.load();
+        rendering.set("camera_fov_y_degrees", 60.0).unwrap();
+        let changed = cache.load();
+        assert_eq!(changed.renderer.number("camera_fov_y_degrees"), 60.0);
+        // Read each frame: no renderer rebuild.
+        assert!(first.same_graph(&changed));
     }
 
     #[test]

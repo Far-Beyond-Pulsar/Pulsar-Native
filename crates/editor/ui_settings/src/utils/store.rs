@@ -6,12 +6,19 @@
 //! a project override, and writing the default value removes the override.
 
 use engine_state::plugin_settings;
-use engine_state::{global_config, ConfigValue};
+use engine_state::{global_config, ConfigValue, NS_PROJECT};
+use pulsar_settings::project::rendering;
 
 use super::model::SettingId;
 
-/// The value in effect now (`None`: the owner is not registered).
+/// The value in effect now (`None`: the owner is not registered): what the
+/// choice the setting follows gives it, else its own.
 pub fn read(id: &SettingId) -> Option<ConfigValue> {
+    if id.namespace == NS_PROJECT {
+        if let Some(value) = rendering::in_effect(global_config(), &id.owner, &id.key) {
+            return Some(value);
+        }
+    }
     global_config().get(&id.namespace, &id.owner, &id.key).ok()
 }
 
@@ -25,7 +32,23 @@ pub fn default_of(id: &SettingId) -> Option<ConfigValue> {
         .map(|info| info.default_value)
 }
 
-/// Write `value` (validated by the schema).
+/// The choice that decides the setting now and the option chosen, as labels
+/// (`None`: it has a value of its own).
+pub fn given_by(id: &SettingId) -> Option<(&'static str, &'static str)> {
+    (id.namespace == NS_PROJECT)
+        .then(|| rendering::given_by(global_config(), &id.owner, &id.key))
+        .flatten()
+}
+
+/// Whether writing the setting can change what others show: it is a choice they
+/// follow, or it follows one itself (which then turns to Custom).
+pub fn moves_others(id: &SettingId) -> bool {
+    id.namespace == NS_PROJECT
+        && (rendering::is_driver(&id.owner, &id.key) || given_by(id).is_some())
+}
+
+/// Write `value` (validated by the schema). A choice the setting follows turns
+/// to Custom, so that the value counts.
 pub fn write(id: &SettingId, value: ConfigValue) -> Result<(), String> {
     if id.is_plugin() {
         if default_of(id).as_ref() == Some(&value) {
@@ -34,6 +57,10 @@ pub fn write(id: &SettingId, value: ConfigValue) -> Result<(), String> {
         }
         return plugin_settings::set(&id.owner, &id.key, value)
             .map_err(|error| format!("{error:#}"));
+    }
+    if id.namespace == NS_PROJECT {
+        return rendering::set(global_config(), &id.owner, &id.key, value)
+            .map_err(|error| error.to_string());
     }
     global_config()
         .owner_handle(&id.namespace, &id.owner)
@@ -65,8 +92,60 @@ pub fn reset(id: &SettingId) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Whether the value differs from the default.
+/// What a write or reset of one setting can change, as it was before it: put
+/// back when the person discards their unsaved changes.
+pub struct Before {
+    id: SettingId,
+    value: Option<ConfigValue>,
+    /// A project setting's choices and followers, which a write can move.
+    held: Option<rendering::Held>,
+}
+
+impl Before {
+    pub fn of(id: &SettingId) -> Self {
+        Self {
+            id: id.clone(),
+            value: global_config().get(&id.namespace, &id.owner, &id.key).ok(),
+            held: (id.namespace == NS_PROJECT)
+                .then(|| rendering::Held::of(global_config(), &id.owner, &[id.key.as_str()])),
+        }
+    }
+
+    pub fn id(&self) -> &SettingId {
+        &self.id
+    }
+
+    pub fn restore(&self) {
+        if let Some(held) = &self.held {
+            held.restore(global_config());
+        }
+        let Some(value) = self.value.clone() else {
+            return;
+        };
+        let restored = if self.id.is_plugin() {
+            write(&self.id, value)
+        } else {
+            global_config()
+                .owner_handle(&self.id.namespace, &self.id.owner)
+                .ok_or_else(|| "not registered".to_string())
+                .and_then(|owner| {
+                    owner
+                        .set(&self.id.key, value)
+                        .map_err(|error| error.to_string())
+                })
+        };
+        if let Err(error) = restored {
+            tracing::warn!("{} was not put back: {error}", self.id.key_string());
+        }
+    }
+}
+
+/// Whether the project or person chose the value: it differs from the default,
+/// and no choice above it decides it.
 pub fn is_changed(id: &SettingId) -> bool {
+    if given_by(id).is_some() {
+        return false;
+    }
     match (read(id), default_of(id)) {
         (Some(value), Some(default)) => value != default,
         _ => false,

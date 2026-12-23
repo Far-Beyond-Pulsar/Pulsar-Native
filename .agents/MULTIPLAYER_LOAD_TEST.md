@@ -1,0 +1,132 @@
+# Load-testing a game's multiplayer server
+
+`tools/net_bots` connects headless players to a headless server and reports how long the server's ticks take, how
+much it sends and how much memory it holds. It needs no GPU and no window, and since 2026-12-23 it links no renderer,
+like a dedicated server.
+
+```
+just net-bots                                    50, 100 and 250 players, 1,000 moving objects, 5% loss
+just net-bots --bots 100 --objects 10000         another load
+just net-bots --moving 10                        one object in ten moves
+just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
+just net-bots --link-kb 10                       players on slow links, 10 kB/s each
+just net-bots --flood 50000                      50,000 fake joins a second meanwhile
+just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
+just net-bots --out <folder>                     also write report.md and report.json
+```
+
+`--help` lists the rest: loss, latency, jitter, objects in sight, respawns, rejoins, rate, duration.
+
+## What a case is
+
+- The **server** is a process with a `TickLoop::host`, the server a game runs. Objects walk about a square world;
+  some are destroyed and replaced each second. The world grows with the number of objects, so a player always has
+  about the same number in sight (`--in-sight`).
+- The **players** are `pulsar_game::net::Bot`s in a second process: the client's connection (`net::remote`) with no
+  game behind it. They join, look from a place that moves, acknowledge, leave and join again.
+- Between them is UDP on loopback. Each player's socket is wrapped in `pulsar_net::link_sim`, which loses and
+  delays datagrams both ways and keeps their order. With `--link-kb` it also has a narrowest part with a queue of
+  0.4 s, like a home router.
+- `--flood` is a third process (Linux and Windows: it uses the addresses 127.0.1.1 to 127.0.1.8). A third of its joins
+  are first hellos, a third have a cookie nobody gave, and a third bring their cookie back and go no further.
+- At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
+  (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
+  past the margin are not extra.
+
+The same bots run in `pulsar_game/tests/integration/net_bots.rs`, which checks the outcome and no timing.
+
+`ServerStats` (`TickLoop::server_stats`) is where the numbers come from. `capture` (finding what changed and
+publishing it) is in the game's tick. The rest is the network thread's, for one send: `receive`, `interest` (what each
+player is due), `encode` (each segment once per baseline), `state` (putting together, sealing and sending datagrams)
+and `reliable`.
+
+## Results (2026-12-22)
+
+A 4-core cloud machine shared by the server and the players, who keep up to three of the cores busy. 5% loss and 40 to
+50 ms each way, about 100 objects in sight, 10 respawns and 1 rejoin a second, 30 Hz asked for, everything moves.
+
+| Players | Objects | Tick, ms | 99% of ticks, ms | Of which capture, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Memory, MB | Cores |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 1,000 | 1.3 | 1.6 | 0.5 | 1.2 | 1.7 | 30.0 | 12.6 | 48 | 0.13 |
+| 100 | 1,000 | 1.1 | 1.5 | 0.4 | 1.7 | 2.3 | 30.0 | 12.4 | 48 | 0.15 |
+| 250 | 1,000 | 1.2 | 1.5 | 0.5 | 3.4 | 6.3 | 30.0 | 12.4 | 52 | 0.23 |
+| 50 | 10,000 | 10.7 | 13.5 | 4.1 | 1.7 | 2.7 | 30.1 | 13.5 | 99 | 0.44 |
+| 100 | 10,000 | 8.7 | 12.7 | 3.6 | 2.3 | 3.0 | 30.0 | 13.7 | 100 | 0.43 |
+| 250 | 10,000 | 10.6 | 15.1 | 4.2 | 5.0 | 10.1 | 30.0 | 13.7 | 104 | 0.59 |
+| 500 | 10,000 | 9.8 | 13.6 | 4.0 | 7.6 | 14.2 | 30.0 | 13.9 | 109 | 0.73 |
+| 1,000 | 10,000 | 9.4 | 15.4 | 3.9 | 17.7 | 33.4 | 30.0 | 14.4 | 121 | 1.01 |
+| 1,000 | 50,000 | 47.0 | 71.5 | 23.1 | 22.1 | 50.8 | 19.4 | 9.6 | 339 | 1.67 |
+| 500, all in one place | 1,000 | 1.2 | 2.4 | 0.5 | 14.2 | 29.7 | 30.0 | 59.0 | 81 | 0.54 |
+
+"Tick" and "send" are medians, "capture" the mean. About half of a tick is this tool moving the objects.
+
+- **It is correct.** In every case all players joined, none was lost, and each ended with exactly the server's objects.
+- **The tick does not depend on the number of players**, only on the number of objects.
+- 1,000 players and 10,000 moving objects hold 30 Hz here, with one core's worth of work. The time of a send is
+  measured while the players compete for the same cores; it was not measured on a machine of the server's own.
+- 50,000 moving objects do not hold 30 Hz: half of that tick is moving them, half is capture, which runs on one thread.
+
+The server without the renderer (2026-12-23), 10,000 moving objects, players on 3 threads. Everything, the players too,
+ran slower in that cloud session than for the table above, so only the memory can be compared with it:
+
+| Players | Tick, ms | 99% of ticks, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Memory, MB | Cores |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 14.3 | 18.6 | 3.5 | 6.9 | 30.0 | 13.8 | 81 | 0.65 |
+| 250 | 14.0 | 19.8 | 7.8 | 12.4 | 30.0 | 13.8 | 86 | 0.77 |
+| 1,000 | 14.2 | 27.2 | 22.7 | 47.9 | 30.0 | 14.8 | 105 | 1.29 |
+
+About 16 to 19 MB less than with the renderer linked.
+
+Before `pulsar_state_sync::cells` every changed object was copied into every player's session. The same cases then, on
+the same machine and day (main 4dd7ef40):
+
+| Players | Objects | Tick, ms | Sends per second | kB/s per player | Memory, MB |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 1,000 | 21.3 | 30.0 | 24.5 | 61 |
+| 100 | 1,000 | 39.2 | 24.0 | 18.9 | 79 |
+| 250 | 1,000 | 136.7 | 7.3 | 8.3 | 163 |
+| 50 | 10,000 | 233.5 | 4.3 | 4.9 | 163 |
+| 100 | 10,000 | 507.5 | 1.9 | 2.7 | 260 |
+| 250 | 10,000 | 1,161.4 | 0.9 | 3.6 | 554 |
+
+In the last one 116 connections broke. That server sent each object in sight as often as the budget let it; now far
+objects are sent less often (`MULTIPLAYER_GAME_PLAN.md`, section 14), which is part of why fewer bytes are needed.
+
+Runs in the lighter cases differ by about 10%, in the heavier ones by more. Compare a change with a run on the same
+machine on the same day.
+
+## Slow links and fake joins (2026-12-23)
+
+With the transport of `MULTIPLAYER_GAME_PLAN.md`, section 18. The same machine, 5% loss, everything moves.
+
+100 players and 2,000 objects, each player behind a link that is too narrow for them. "Without" is the same build with
+the congestion control's lowest rate set so high that it never acts. How old an object is counts from the newest send
+any player has seen:
+
+| Link, kB/s | Objects in sight | Sent, kB/s: without | with | Half are at most this old, ms: without | with | 99% are, ms: without | with |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6 | 100 | 18.0 | 4.6 | 233 | 233 | 3,434 | 1,600 |
+| 10 | 100 | 16.1 | 6.8 | 500 | 100 | 2,700 | 800 |
+| 20 | 300 | 42.8 | 16.4 | 467 | 100 | 6,634 | 600 |
+
+"Sent" leaves out IP and UDP headers. In every case each player ended with exactly the server's objects.
+
+Fake joins, players on links without a limit:
+
+| Players | Fake joins a second | Send, ms | Of which reading, ms | Half of the rejoins took, ms | Joins unanswered | Lost connections |
+|---:|---:|---:|---:|---:|---:|---:|
+| 200 | 0 | 3.5 | 1.0 | 364 | 0 | 0 |
+| 200 | 60,000 | 7.3 | 5.1 | 366 | 0 | 0 |
+| 200 | 200,000 | 15.5 | 13.2 | 366 | 0 | 0 |
+| 1,000 | 0 | 17.0 | 4.2 | 413 | 0 | 0 |
+| 1,000 | 100,000 | 24.9 | 11.3 | 410 | 0 | 0 |
+
+`net.core.rmem_max` was 4 MB there. With the 208 kB many systems have, a flood fills the socket's buffer while the
+server sends, and real datagrams are lost too: raise it on a server.
+
+## What it leaves out
+
+- Players send where they look from and nothing else: the server takes no gameplay input yet.
+- No physics, scripts or animation run on the server. This is the cost of the network session alone.
+- Loss is independent per datagram, not in bursts, and order is kept.
+- The players share the machine with the server.

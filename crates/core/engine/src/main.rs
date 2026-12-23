@@ -84,8 +84,8 @@ pub use ui::OpenSettings;
 pub mod appdata; // App data and resource directory management
 pub mod args; // Command-line argument parsing
 pub mod assets; // Asset embedding and management
-pub mod consts; // Engine constants (name, version, authors, etc.)
 mod compositor;
+pub mod consts; // Engine constants (name, version, authors, etc.)
 mod dev_bootstrap;
 pub mod discord; // Discord Rich Presence integration
 #[cfg(all(windows, target_arch = "aarch64"))]

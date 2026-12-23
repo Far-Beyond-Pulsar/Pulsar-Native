@@ -80,6 +80,11 @@
 
 // ── Modules ──────────────────────────────────────────────────────────────────
 
+/// Whether this program links the shared libraries a plugin library links: a
+/// static bundle does not, and must not load one (it would bring a second copy
+/// of the engine's statics).
+pub const SHARED_DYLIBS: bool = cfg!(feature = "shared-dylibs");
+
 #[cfg(feature = "editor")]
 pub mod actions;
 #[cfg(feature = "editor")]
@@ -87,6 +92,9 @@ pub mod ai;
 pub mod asset_events;
 #[cfg(feature = "editor")]
 pub mod asset_payload;
+/// Plugin-owned settings of assets, offered on a selection.
+#[cfg(feature = "editor")]
+pub mod asset_switches;
 pub mod component_events;
 #[cfg(feature = "editor")]
 pub mod components;
@@ -103,7 +111,6 @@ pub mod import_companion;
 mod library_plugin;
 #[cfg(feature = "editor")]
 pub mod llm;
-pub mod manifest;
 #[cfg(feature = "editor")]
 pub mod menus;
 pub mod metadata;
@@ -113,8 +120,6 @@ pub mod panel_restore;
 pub mod plugin;
 #[cfg(feature = "editor")]
 pub mod read_only;
-#[cfg(feature = "editor")]
-pub mod registrar;
 pub mod runtime;
 pub mod scripting;
 #[cfg(feature = "editor")]
@@ -141,6 +146,8 @@ pub use ai::*;
 pub use asset_events::*;
 #[cfg(feature = "editor")]
 pub use asset_payload::*;
+#[cfg(feature = "editor")]
+pub use asset_switches::*;
 pub use component_events::*;
 #[cfg(feature = "editor")]
 pub use components::*;
@@ -153,7 +160,6 @@ pub use file_types::*;
 pub use helpers::*;
 pub use identifiers::*;
 pub use import_companion::*;
-pub use manifest::{PluginDependency, PluginManifest};
 #[cfg(feature = "editor")]
 pub use menus::*;
 pub use metadata::*;
@@ -161,8 +167,6 @@ pub use metadata::*;
 pub use panel_restore::*;
 #[cfg(feature = "editor")]
 pub use plugin::*;
-#[cfg(feature = "editor")]
-pub use registrar::{Plugin, PluginAdapter, PluginBuilder, Registration};
 pub use runtime::*;
 pub use scripting::*;
 #[cfg(feature = "editor")]
@@ -192,11 +196,12 @@ pub use ui::dock::{Panel, PanelView};
 /// The `export_plugin!` macro references `$crate::JsonValue`.
 pub use serde_json::Value as JsonValue;
 
-/// `export_plugin!` binds a library's copy of the engine state to the host's engine context.
-pub use engine_state;
 /// `export_plugin!` binds a library's copy of the sync store to the host's.
 pub use engine_fs;
+/// `export_plugin!` binds a library's copy of the engine state to the host's engine context.
+pub use engine_state;
 /// `export_plugin_build!` exports the library's Helio attach through it.
+#[cfg(feature = "editor")]
 pub use helio_core;
 /// The shared UI framework, reflection, SceneDB and renderer libraries, linked through this crate when `shared-dylibs`
 /// is on: a crate that references them links them dynamically instead of embedding a copy.

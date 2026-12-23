@@ -1,0 +1,8 @@
+# Settings window translations - en
+
+# Temp files confirmation
+Settings.TempFiles.Title: "Delete temporary files?"
+Settings.TempFiles.DeleteOld: "Permanently delete files older than 30 days from %{selection}?"
+Settings.TempFiles.DeleteAll: "Permanently clear %{selection}?"
+Settings.TempFiles.AllFolders: "all project temp folders"
+Settings.TempFiles.Delete: "Delete files"

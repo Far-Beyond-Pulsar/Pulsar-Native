@@ -18,9 +18,7 @@ use super::cipher::{self, MAX_CONTAINERS};
 use super::format::{
     container_header, Block, Codec, Toc, TocEntry, CONTAINER_HEADER_LEN, MAX_BLOCK_LEN,
 };
-use super::{
-    container_file_name, container_index, content_hash, ContentKey, PakError, TOC_FILE_NAME,
-};
+use super::{container_file_name, container_index, ContentKey, PakError, PakInput, TOC_FILE_NAME};
 
 /// The single-file pak of format 1, replaced by a pak set.
 const LEGACY_PAK_FILE: &str = "game.pak";
@@ -118,6 +116,23 @@ pub fn write_pak_set(
     on_event: &mut dyn FnMut(PackEvent),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<PackReport, PakError> {
+    let inputs = files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), PakInput::bytes(bytes)))
+        .collect();
+    write_pak_set_from(dir, &inputs, key, settings, on_event, cancelled)
+}
+
+/// [`write_pak_set`] for files that need not be in memory: each is loaded
+/// only if the set does not hold it yet, one batch at a time.
+pub fn write_pak_set_from(
+    dir: &Path,
+    files: &BTreeMap<&str, PakInput<'_>>,
+    key: ContentKey,
+    settings: PackSettings,
+    on_event: &mut dyn FnMut(PackEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PackReport, PakError> {
     if settings.block_size == 0 || settings.block_size > MAX_BLOCK_LEN {
         return Err(PakError::Corrupt(format!(
             "block size {}",
@@ -127,10 +142,6 @@ pub fn write_pak_set(
     std::fs::create_dir_all(dir)?;
 
     let inputs = normalized_inputs(files)?;
-    let hashes: BTreeMap<&String, u128> = inputs
-        .par_iter()
-        .map(|(path, bytes)| (path, content_hash(bytes)))
-        .collect();
 
     // The previous set, if it can be built on.
     let (previous, mut rewrite) = match previous_set(dir, &key, settings.block_size) {
@@ -139,7 +150,7 @@ pub fn write_pak_set(
     };
     let mut reused: BTreeMap<String, TocEntry> = BTreeMap::new();
     if let Some(previous) = &previous {
-        reused = reusable_entries(previous, &inputs, &hashes);
+        reused = reusable_entries(previous, &inputs);
         if let Some(reason) =
             dead_space_rewrite(previous, &inputs, &reused, settings.max_dead_ratio)
         {
@@ -150,12 +161,12 @@ pub fn write_pak_set(
         reused.clear();
     }
 
-    let changed: Vec<(&String, &[u8])> = inputs
+    let changed: Vec<(&String, &PakInput<'_>)> = inputs
         .iter()
         .filter(|(path, _)| !reused.contains_key(*path))
-        .map(|(path, bytes)| (path, *bytes))
+        .map(|(path, input)| (path, *input))
         .collect();
-    let changed_bytes: u64 = changed.iter().map(|(_, b)| b.len() as u64).sum();
+    let changed_bytes: u64 = changed.iter().map(|(_, input)| input.len()).sum();
     on_event(PackEvent::Planned {
         entries: inputs.len(),
         reused: reused.len(),
@@ -197,7 +208,6 @@ pub fn write_pak_set(
         dir,
         key: &key,
         settings,
-        hashes: &hashes,
         changed: &changed,
         changed_bytes,
         toc,
@@ -220,14 +230,14 @@ pub fn write_pak_set(
 
 /// The input paths normalized, rejecting a path that is not content-relative,
 /// is too long, or appears twice once normalized.
-fn normalized_inputs(
-    files: &BTreeMap<String, Vec<u8>>,
-) -> Result<BTreeMap<String, &[u8]>, PakError> {
-    let mut inputs: BTreeMap<String, &[u8]> = BTreeMap::new();
-    for (path, bytes) in files {
-        let rel = crate::normalize_rel(path).ok_or_else(|| PakError::BadPath(path.clone()))?;
-        if rel.len() > usize::from(u16::MAX) || inputs.insert(rel, bytes).is_some() {
-            return Err(PakError::BadPath(path.clone()));
+fn normalized_inputs<'f, 'a>(
+    files: &'f BTreeMap<&str, PakInput<'a>>,
+) -> Result<BTreeMap<String, &'f PakInput<'a>>, PakError> {
+    let mut inputs: BTreeMap<String, &'f PakInput<'a>> = BTreeMap::new();
+    for (&path, input) in files {
+        let rel = crate::normalize_rel(path).ok_or_else(|| PakError::BadPath(path.to_owned()))?;
+        if rel.len() > usize::from(u16::MAX) || inputs.insert(rel, input).is_some() {
+            return Err(PakError::BadPath(path.to_owned()));
         }
     }
     Ok(inputs)
@@ -237,13 +247,12 @@ fn normalized_inputs(
 /// they are.
 fn reusable_entries(
     previous: &Toc,
-    inputs: &BTreeMap<String, &[u8]>,
-    hashes: &BTreeMap<&String, u128>,
+    inputs: &BTreeMap<String, &PakInput<'_>>,
 ) -> BTreeMap<String, TocEntry> {
     let mut reused = BTreeMap::new();
-    for (path, bytes) in inputs {
+    for (path, input) in inputs {
         if let Some(entry) = previous.entries.get(path) {
-            if entry.hash == hashes[path] && entry.len == bytes.len() as u64 {
+            if entry.hash == input.hash() && entry.len == input.len() {
                 reused.insert(path.clone(), entry.clone());
             }
         }
@@ -255,7 +264,7 @@ fn reusable_entries(
 /// would be dead bytes, if it would be.
 fn dead_space_rewrite(
     previous: &Toc,
-    inputs: &BTreeMap<String, &[u8]>,
+    inputs: &BTreeMap<String, &PakInput<'_>>,
     reused: &BTreeMap<String, TocEntry>,
     max_dead_ratio: f64,
 ) -> Option<String> {
@@ -268,7 +277,7 @@ fn dead_space_rewrite(
     let changed_raw: u64 = inputs
         .iter()
         .filter(|(path, _)| !reused.contains_key(*path))
-        .map(|(_, bytes)| bytes.len() as u64)
+        .map(|(_, input)| input.len())
         .sum();
     // The changed entries' stored size, estimated at the set's own
     // compression ratio: the dead share is of stored bytes throughout.
@@ -285,14 +294,13 @@ fn dead_space_rewrite(
     })
 }
 
-/// Packs the changed entries into new containers: compresses a batch in
-/// parallel, then encrypts and writes it, so memory holds one batch.
-struct Packer<'a, 'i> {
+/// Packs the changed entries into new containers: loads a batch, compresses it
+/// in parallel, then encrypts and writes it, so memory holds one batch.
+struct Packer<'a, 'i, 'c> {
     dir: &'a Path,
     key: &'a ContentKey,
     settings: PackSettings,
-    hashes: &'a BTreeMap<&'i String, u128>,
-    changed: &'a [(&'i String, &'i [u8])],
+    changed: &'a [(&'i String, &'i PakInput<'c>)],
     changed_bytes: u64,
     toc: Toc,
     report: PackReport,
@@ -309,7 +317,7 @@ const BATCH_BYTES: u64 = 64 * 1024 * 1024;
 /// One entry's blocks as compressed: stored bytes, raw length and codec.
 type CompressedBlocks = Vec<(Vec<u8>, u32, Codec)>;
 
-impl Packer<'_, '_> {
+impl Packer<'_, '_, '_> {
     fn pack_all(
         &mut self,
         on_event: &mut dyn FnMut(PackEvent),
@@ -344,13 +352,14 @@ impl Packer<'_, '_> {
         let mut end = start;
         let mut batch_bytes = 0u64;
         while end < self.changed.len() && (end == start || batch_bytes < BATCH_BYTES) {
-            batch_bytes += self.changed[end].1.len() as u64;
+            batch_bytes += self.changed[end].1.len();
             end += 1;
         }
         (end, batch_bytes)
     }
 
-    /// Compresses the entries `start..end` in parallel, then writes them in order.
+    /// Loads the entries `start..end`, compresses them in parallel, then writes
+    /// them in order.
     fn pack_batch(
         &mut self,
         start: usize,
@@ -359,17 +368,21 @@ impl Packer<'_, '_> {
     ) -> Result<(), PakError> {
         let settings = self.settings;
         let batch = &self.changed[start..end];
-        let compressed: Vec<Result<CompressedBlocks, PakError>> = batch
+        let loaded = batch
+            .iter()
+            .map(|(path, input)| input.load(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let compressed: Vec<Result<CompressedBlocks, PakError>> = loaded
             .par_iter()
-            .map(|(_, bytes)| {
+            .map(|bytes| {
                 bytes
                     .par_chunks(settings.block_size as usize)
                     .map(|raw| compress(raw, settings.compression_level))
                     .collect()
             })
             .collect();
-        for ((path, bytes), blocks) in batch.iter().zip(compressed) {
-            self.write_entry(path, bytes, blocks?, on_event)?;
+        for ((path, input), blocks) in batch.iter().zip(compressed) {
+            self.write_entry(path, input, blocks?, on_event)?;
         }
         Ok(())
     }
@@ -379,7 +392,7 @@ impl Packer<'_, '_> {
     fn write_entry(
         &mut self,
         path: &String,
-        bytes: &[u8],
+        input: &PakInput<'_>,
         blocks: CompressedBlocks,
         on_event: &mut dyn FnMut(PackEvent),
     ) -> Result<(), PakError> {
@@ -408,14 +421,14 @@ impl Packer<'_, '_> {
         self.toc.entries.insert(
             path.clone(),
             TocEntry {
-                len: bytes.len() as u64,
-                hash: self.hashes[path],
+                len: input.len(),
+                hash: input.hash(),
                 container: container.index,
                 blocks: entry_blocks,
             },
         );
         self.report.written += 1;
-        self.report.written_raw += bytes.len() as u64;
+        self.report.written_raw += input.len();
         self.report.written_stored += stored;
         Ok(())
     }

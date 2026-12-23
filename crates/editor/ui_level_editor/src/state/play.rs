@@ -8,21 +8,16 @@
 //! the game loop timing when the scene is played.
 
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+use super::build::{McpScreenshotOutcome, ScreenshotFormat};
 
 /// Playback domain — runtime parameters for scene simulation.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PlayDomain {
     /// Play-In-Editor control channel between the toolbar handlers (which start
     /// the build) and the viewport (which owns the non-`Send` `PieHost`).
     pub pie: PieControl,
-}
-
-impl Default for PlayDomain {
-    fn default() -> Self {
-        Self {
-            pie: PieControl::default(),
-        }
-    }
 }
 
 /// Cross-thread control for Play-In-Editor.
@@ -81,6 +76,20 @@ pub struct PieControl {
     /// time then. Pressing Play again reloads only the script classes when
     /// neither the sources nor this library changed since.
     pub loaded_artifact: Option<(PathBuf, std::time::SystemTime)>,
+    /// A screenshot of the running game a tool waits for, taken by the Game
+    /// tab on the game's next tick, painted or not.
+    pub pending_screenshot: Option<GameScreenshotRequest>,
+}
+
+/// A screenshot of the running game (`viewport_screenshot` with `camera`
+/// `"play"`), at the size the game is drawn in.
+#[derive(Clone, Debug)]
+pub struct GameScreenshotRequest {
+    /// Tells a call's own request from a later one's.
+    pub id: u64,
+    pub destination: PathBuf,
+    pub format: ScreenshotFormat,
+    pub reply: Sender<Result<McpScreenshotOutcome, String>>,
 }
 
 /// Problems kept in [`PieControl::problems`].

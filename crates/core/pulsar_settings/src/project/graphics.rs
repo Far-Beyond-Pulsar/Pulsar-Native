@@ -23,6 +23,21 @@ pub fn register(cfg: &'static ConfigManager) {
                     step: 0.1,
                 })
                 .validator(Validator::float_range(0.0, 5.0)),
+        )
+        .setting(
+            "frame_rate_cap",
+            SchemaEntry::new(
+                "Most frames a second a standalone game draws in each window. 0 is no cap: vsync (the window's present mode) is then the only limit. Scripts can change it while the game runs (Set Frame Rate Cap). The editor and Play-in-Editor are not capped",
+                0_i64,
+            )
+            .label("Frame Rate Cap (FPS)")
+            .page("Frame Rate")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(1000.0),
+                step: Some(1.0),
+            })
+            .validator(Validator::int_range(0, 1000)),
         );
 
     let _ = cfg.register(NS, OWNER, schema);

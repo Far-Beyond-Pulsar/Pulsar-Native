@@ -19,6 +19,7 @@
 //!
 //! [`SharedScene`]: super::SharedScene
 
+use crate::clock::Instant;
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ use std::ops::{Deref, DerefMut};
 use std::panic::Location;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use pulsar_scenedb::{SceneDb, World};
@@ -344,11 +345,7 @@ fn wait<G>(address: usize, access: Access, site: Site, block: impl FnOnce() -> G
         stats.wait += waited;
         stats.longest_wait = stats.longest_wait.max(waited);
         if let Some((kind, holder)) = blocker {
-            stats.blocked_by = Some(format!(
-                "{kind} {}:{}",
-                short(holder.file()),
-                holder.line()
-            ));
+            stats.blocked_by = Some(format!("{kind} {}:{}", short(holder.file()), holder.line()));
         }
     });
     guard
@@ -370,7 +367,7 @@ fn wait_name(access: Access, site: Site, blocker: Option<(&str, Site)>) -> &'sta
     }
     let mut names = lock_table(&NAMES);
     if let Some(known) = names.get(&name) {
-        return *known;
+        return known;
     }
     let leaked: &'static str = Box::leak(name.clone().into_boxed_str());
     profiling::declare(profiling::Declaration::Scope {
@@ -603,8 +600,7 @@ mod tests {
 
     #[test]
     fn a_blocked_reader_is_counted_and_names_the_writer() {
-        let scene: super::super::SharedScene =
-            Arc::new(RwLock::new(crate::scene::new_scene()));
+        let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
         let before = totals();
         let writer = scene.write_traced();
         let writer_line = line!() - 1;

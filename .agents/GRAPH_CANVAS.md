@@ -19,6 +19,9 @@ needs Pulsar's gpui and wgpu forks, so it has its own `[workspace]` and lockfile
 
 ## Rules
 
+- Nodes are painted in layers (`DrawData::layers`): a node overlapping an earlier one is one layer
+  up, and a backend draws each layer whole (boxes, tails, pins, text). A single text pass over all
+  cards shows a covered node's title through the card on top of it (#2343).
 - Drawing, text, wire endpoints and hit-testing all read `NodeLayout`; never
   compute a pin position anywhere else.
 - The editing session's only mutable document is the `GraphDescription` (owned
@@ -84,7 +87,7 @@ renderer, hit-testing, spatial index or input code of its own.
 `plugins/vendor/skm_editor` edits `.animgraph` on `GraphCanvas`; like Blueprint it has no renderer,
 hit-testing or input code of its own.
 
-- `views/anim_graph_canvas.rs` is the `GraphProfile` + `Presenter` (`AnimProfile`): the catalogue
+- `editor/src/editors/graph/canvas.rs` is the `GraphProfile` + `Presenter` (`AnimProfile`): the catalogue
   (`skeletal_assets::anim_graph::catalogue`) and node factory (`instantiate_node`), pin looks per
   animation pin type (pose, additive pose, float, ...), exact-type connection rules, sub-graph
   navigation (state machine -> state -> transition rule, reusable layers) as `MacroTarget`s, and
@@ -104,7 +107,7 @@ hit-testing or input code of its own.
   model after each edit (`push_to_canvas`), and canvas events (move, connect, delete, navigate)
   become model commands.
 - Inspector-only chrome (not canvas): properties by kind, parameter list, **bone masks** for
-  Layered Blend per Bone (`views/anim_graph_view/bone_mask_panel.rs`), live preview controls.
+  Layered Blend per Bone (`editors/graph/masks.rs`), live preview controls.
 - The profile's `render_slot` must not read the canvas entity (see the note under *Shared picker*).
 
 ## Render Graph (Phase 5): the second consumer

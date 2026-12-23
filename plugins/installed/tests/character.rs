@@ -23,6 +23,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::{
     self, NewInstance, UnresolvedComponent,
 };
+use pulsar_world_registry::pulsar_scene_model::motion::Course;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, Presentation, RequiredClass};
 
 use installed_plugins as _;
@@ -236,7 +237,11 @@ fn a_character_capsule_rests_on_a_static_collider() {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
+    world
+        .get_mut::<Transform>(ground)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -255,7 +260,11 @@ fn a_character_capsule_rests_on_a_static_collider() {
     .unwrap();
 
     let (owner, _instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 3.0, 0.0];
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 3.0, 0.0];
 
     let mut state = ComponentRuntimeState::default();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -284,6 +293,135 @@ fn a_character_capsule_rests_on_a_static_collider() {
         "the capsule's origin never went below the floor's top face (lowest {lowest})"
     );
     assert!(last >= 0.0, "it stands on the floor at y = {last}");
+}
+
+/// Crouching lowers the controller, the speed and the camera's eye; the character's feet
+/// and origin stay. It walks under a beam it cannot stand under, stays crouched there
+/// after letting go, and stands up by itself past it with the eye back where it was.
+#[test]
+fn a_character_crouches_under_a_beam_and_stands_up_past_it() {
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    // The floor's top is y = 0; the beam over x = 1..3 leaves 1.4 m.
+    for (id, position, half_extents) in [
+        ("ground", [0.0, -0.5, 0.0], [50.0, 0.5, 50.0]),
+        ("beam", [2.0, 1.9, 0.0], [1.0, 0.5, 5.0]),
+    ] {
+        let object = world
+            .spawn_object(SpawnObject::new(id).with_id(id))
+            .unwrap();
+        world
+            .get_mut::<Transform>(object)
+            .unwrap()
+            .get_mut()
+            .position = position;
+        let class = "ColliderComponent";
+        let new = NewInstance::new(class);
+        pulsar_world_registry::place_component(&mut world, object, new, ComponentPayload::Default)
+            .unwrap();
+        let extents = serde_json::json!(half_extents);
+        pulsar_world_registry::set_component_property(
+            &mut world,
+            object,
+            class,
+            0,
+            "half_extents",
+            extents,
+        )
+        .unwrap();
+    }
+    let (owner, instance) = character(&mut world);
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [-1.0, 0.92, 0.0];
+    let camera = NewInstance::new("CameraComponent");
+    pulsar_world_registry::place_component(&mut world, owner, camera, ComponentPayload::Default)
+        .unwrap();
+    let eye = serde_json::json!([0.0, 0.7, 0.0]);
+    pulsar_world_registry::set_component_property(
+        &mut world,
+        owner,
+        "CameraComponent",
+        0,
+        "eye_offset",
+        eye,
+    )
+    .unwrap();
+
+    let mut state = ComponentRuntimeState::default();
+    // Until `done`, or a minute: the simulation is on its own thread.
+    let mut until = |world: &mut World, what: &str, done: &dyn Fn(&World) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !done(world) {
+            assert!(Instant::now() < deadline, "{what}");
+            tick(world, &hub, &mut state, 1);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let number = |world: &World, class: &str, property: &str| -> serde_json::Value {
+        pulsar_world_registry::get_component_property(world, owner, class, 0, property).unwrap()
+    };
+    let height = |world: &World| {
+        number(world, "CharacterControllerComponent", "capsule_height")
+            .as_f64()
+            .unwrap() as f32
+    };
+    let grounded =
+        |world: &World| number(world, "CharacterControllerComponent", "grounded") == true;
+    let eye = |world: &World| {
+        number(world, "CameraComponent", "eye_offset")[1]
+            .as_f64()
+            .unwrap() as f32
+    };
+    let at = |world: &World| world.get::<Transform>(owner).unwrap().load().position;
+    let ask = |world: &mut World, crouch: bool, x: f32| {
+        let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
+        c.crouch = crouch;
+        c.move_input = [x, 0.0];
+    };
+
+    until(&mut world, "lands", &grounded);
+    let stood = at(&world);
+    ask(&mut world, true, 0.0);
+    until(&mut world, "crouches", &|w| {
+        height(w) == 1.2 && (eye(w) - 0.1).abs() < 1e-3
+    });
+    assert!(
+        (at(&world)[1] - stood[1]).abs() < 0.01,
+        "{stood:?} -> {:?}",
+        at(&world)
+    );
+    // A jump asked for while crouched is dropped, not kept for later.
+    world.get_mut::<CharacterComponent>(instance).unwrap().jump = true;
+    ask(&mut world, true, 1.0);
+    until(&mut world, "walks under the beam", &|w| at(w)[0] > 1.5);
+    assert!(!world.get::<CharacterComponent>(instance).unwrap().jump);
+    near(&desired(&world, owner), [2.0, 0.0, 0.0]);
+
+    ask(&mut world, false, 0.0);
+    let steps = std::cell::Cell::new(0);
+    until(&mut world, "waits under the beam", &|_| {
+        steps.replace(steps.get() + 1) > 60
+    });
+    assert_eq!(height(&world), 1.2, "no room to stand at {:?}", at(&world));
+    assert!(
+        (eye(&world) - 0.1).abs() < 1e-3,
+        "the eye is not in the beam: {}",
+        eye(&world)
+    );
+
+    ask(&mut world, false, 1.0);
+    until(&mut world, "stands up past the beam", &|w| {
+        height(w) == 1.8 && (eye(w) - 0.7).abs() < 1e-3
+    });
+    assert!(at(&world)[0] > 3.0, "{:?}", at(&world));
+    until(&mut world, "walks at its own speed again", &|w| {
+        desired(w, owner)[0] == 4.0
+    });
 }
 
 /// Run the movement system `ticks` times.
@@ -315,6 +453,12 @@ fn desired(world: &World, owner: Entity) -> Vec<f64> {
     .collect()
 }
 
+/// For a test of where it walks, not of how it gets to its speed.
+fn let_it_start_at_once(world: &mut World, instance: Entity) {
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.acceleration = 1000.0;
+}
+
 fn yaw(world: &World, owner: Entity) -> f32 {
     world.get::<Transform>(owner).unwrap().load().rotation[1]
 }
@@ -333,6 +477,7 @@ fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
     let mut world = World::new();
     let (owner, instance) = character(&mut world);
     let mut state = ComponentRuntimeState::default();
+    let_it_start_at_once(&mut world, instance);
     let set = |world: &mut World, yaw: f32, pitch: f32, input: [f32; 2]| {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.control_yaw = yaw;
@@ -370,6 +515,40 @@ fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
     near(&desired(&world, owner), [0.0, 0.0, 4.0]);
     tick(&mut world, &hub, &mut state, 1);
     near(&desired(&world, owner), [0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_character_gets_to_its_speed_and_says_where_it_goes() {
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    let (owner, instance) = character(&mut world);
+    let mut state = ComponentRuntimeState::default();
+    world.insert(owner, Course::default());
+    let mut ask = |world: &mut World, forward: f32, ticks: u32| {
+        let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+        character.move_input = [0.0, forward];
+        drop(character);
+        tick(world, &hub, &mut state, ticks);
+        let course = world.get::<Course>(owner).unwrap().clone();
+        assert!(course.is_said());
+        world.get_mut::<Course>(owner).unwrap().heard();
+        (desired(world, owner)[2], course)
+    };
+    // 4 m/s at 20 m/s²: a fifth of a second, twelve ticks.
+    let (speed, course) = ask(&mut world, 1.0, 6);
+    assert!((speed + 2.0).abs() < 1e-3, "{speed}");
+    assert_eq!((course.speed, course.acceleration), (4.0, 20.0));
+    let [far] = course.way[..] else {
+        panic!("one point: {:?}", course.way);
+    };
+    let at = world.get::<Transform>(owner).unwrap().load().position;
+    assert!(far.z < at[2] - 12.0 && (far.x - at[0]).abs() < 1e-3);
+    assert_eq!(ask(&mut world, 1.0, 7).0, -4.0);
+    let (speed, course) = ask(&mut world, 0.0, 6);
+    assert!((speed + 2.0).abs() < 1e-3 && course.way.is_empty());
+    assert_eq!(ask(&mut world, 0.0, 7).0, 0.0);
 }
 
 #[test]
@@ -436,6 +615,7 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
     let mut world = World::new();
     let (owner, instance) = character(&mut world);
     let mut state = ComponentRuntimeState::default();
+    let_it_start_at_once(&mut world, instance);
     {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.orient_rotation_to_movement = false;
@@ -477,7 +657,10 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
         .unwrap()
         .use_controller_rotation_pitch = true;
     tick(&mut world, &hub, &mut state, 1);
-    assert_eq!(world.get::<Transform>(owner).unwrap().load().rotation[0], 25.0);
+    assert_eq!(
+        world.get::<Transform>(owner).unwrap().load().rotation[0],
+        25.0
+    );
 }
 
 /// Walk for `seconds` of wall time on a floor, ticking at 60 Hz, turning the view by `turn`
@@ -490,7 +673,11 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
+    world
+        .get_mut::<Transform>(ground)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -508,7 +695,11 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     )
     .unwrap();
     let (owner, instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 1.5, 0.0];
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 1.5, 0.0];
     {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.move_input = [0.0, 1.0];

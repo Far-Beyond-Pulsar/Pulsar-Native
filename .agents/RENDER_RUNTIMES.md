@@ -161,6 +161,18 @@ host draws nothing. Moving a game's draw onto the scheduler would split its tick
 across threads (UE's game/render thread split, Bevy's pipelined rendering); that
 is a game-loop design of its own, not this service's.
 
+**Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) calls
+the game once per paint. While it gets no paint for 50 ms (another tab in front, the
+window minimized) a timer on the same UI thread calls it about 60 times a second
+(`drive_unpainted`), so every call keeps the one-thread contract of `pie_host.rs`. How
+often the host calls does not set the game's speed: `PieSession::tick_due` runs the
+fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
+call, at most 250 ms made up after a stall, no catching up when a step takes longer
+than the time it simulates), then draws once. An unpainted game does not draw: the host
+sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`. The exception is
+the 90 or so ticks a requested screenshot takes (`viewport_screenshot` with `camera` `play`,
+`game_viewport/screenshot.rs`).
+
 ## Who uses it
 
 | Owner | Runtime |
@@ -170,12 +182,49 @@ is a game-loop design of its own, not this service's.
 | `pulsar_game` `EmbeddedGame` (PIE) | "Play in Editor", driven by the PIE tick |
 | `pulsar_game` windowed app | "Game window N", driven by the window's event loop |
 
+A level editor tab has one "Level viewport", so there are as many as there are level tabs: the editor starts with
+one tab (the project's default level), and opening another level adds a tab. Opening a level that has a tab activates
+it, also while it still loads (`SceneDomain::tab_file` names the level from the request on; `current_scene` only once
+it is loaded). "Render graph preview" comes with a render graph's editor tab, not with a level.
+A layout restore gives the startup level's live editor to the saved tab that names its level (`may_claim`), also
+when another level tab is saved ahead of it; the other level tabs sleep, with no runtime, until shown.
+
 Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` are
 standalone tools (examples) that own their device as any host does; the editor's
 asset thumbnails use its CPU `render_preview`. The materials graph editor's
 preview, the SKM editor's viewport and Matter's canvas draw with their own wgpu
 code on the window's device (see the p23 section of
 `.agents/PLUGIN_API_REFACTOR_PLAN.md` for what moves next).
+
+## Camera captures (`live:` textures)
+
+A `CameraCaptureComponent` on a camera object (plugin `pulsar.post`) draws what
+that camera sees into a texture, in the game's own renderer: no second runtime
+and no second frame. As built (#2465):
+
+- **Names.** A widget image or a material graph's texture read names the picture
+  `live:<texture_name>`. `helio_component::live_textures` reserves one slot of
+  the scene's texture store for the name; a producer puts its texture under the
+  same handle. It knows no object kind, so any producer can use it.
+- **Component.** Size (16 to 2048, default 256), update mode (every frame, every
+  N frames, on demand with the script method `capture`), exposure in stops. The
+  lens and rig come from the object's camera component; turn that component's
+  `enabled` off when the camera must not become the game's view.
+- **Rendering.** The plugin's render-host part publishes the captures as a scene
+  payload; `CameraCapturePass` (display slot, once per frame) renders each due
+  one as a capture view (`helio_core::view`) and resolves it into the picture.
+  A capture shares the frame's shadows, object batches and probes, and owns an
+  HDR colour and a depth target of its own size. View passes' own resources are
+  allocated at that size.
+- **Cost.** Nothing without a consumer. While texture demand feedback arrives, a
+  picture the frame has not sampled for 2 s is not drawn and frees its targets
+  (the view graph stays). The view budget (16 views a frame) is shared with
+  reflections.
+- **Not built.** Choosing which objects a capture draws, a transparent
+  background, a reduced pipeline of its own, the frame's exposure and tone curve
+  (a fixed filmic curve is used), voxel worlds in the picture, `live:` names in
+  the editor's texture pickers and material preview, and sharp shadows for a
+  camera far from the view (the cascades fit the view).
 
 ## Editor selection guides
 
@@ -210,10 +259,19 @@ every tab and then sets the active index directly: before the reconcile the last
 switched to or from, never heard it was hidden, and a level viewport believes it is shown until told otherwise
 (`HelioViewport::editor_tab_active` starts true), so it drew at the unfocused rate behind another tab.
 
-One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the scheduler) of a
-runtime that is not being used (`Runtime::is_interactive`: shown, window focused, last frame interactive) stands
-aside while another runtime is being used, and draws anyway once a second (`pacing::yields_to_interactive`): a
-70 ms forest frame under wind no longer delays a 4 ms preview that is being dragged.
+One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the
+scheduler) of a viewport that is not being used (`Runtime::is_interactive`: shown, window focused, last frame
+interactive) stands aside while another runtime is being used (`pacing::heavy_turn`): a 70 ms forest frame under
+wind no longer delays a 4 ms preview that is being dragged. Once it has stood aside for
+`BACKGROUND_STARVE_LIMIT` (1 s) it is overdue: a pass draws at most one overdue frame, the longest waiting, after
+every other frame of the pass (`pacing::Overdue`). So with `n` heavy background viewports each draws within 1 s
+plus `n` passes, and between two frames of the interactive one there is at most one of theirs. Captures
+(`OnDemand`, `Always`), a headset's mirror and Play (a driven runtime) never stand aside, and with nothing in use
+nothing does. A renderer its owner holds at the moment of drawing keeps its turn.
+
+The trade-off of the 1 s floor: a heavy background view updates about once a second while another is in use, and
+each such update holds the interactive one up for that one frame (a visible hitch of the heavy frame's length,
+once a second for each heavy view). A longer limit hitches less and looks more frozen.
 
 For measuring GPU time at the display's pace without touching the shared setting, start the editor with
 `PULSAR_VIEWPORT_AMBIENT_FPS=0` (any rate; read once at startup, this process only, never persisted;
@@ -242,8 +300,33 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     `rendering.motion_blur_quality`, `rendering.tsr_quality`, `ray_tracing.canopy_return_model` (that change
     starts the same stall from a good state).
   - Cleared by: `level_editor_set_debug_view` to any mode and back to 0; the next capture is the lit view.
-  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, and whether the build is
-    still running or finished and unapplied. Suspects: a finished graph build that only a frame with
-    activity applies, while captures and setting changes do not count as activity; or a second rebuild
-    request superseding the first without restarting it.
+  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, why the build took over a
+    minute, and why a debug view change seemed to end it.
+  - From reading the code since (the repro was not run again): a graph-affecting setting then dropped the whole
+    renderer, and its replacement drew the card until its first build ended; every further change started that
+    over. Now the renderer stays and rebuilds only the graph (see "The scheduler"), and the card is drawn only
+    while a renderer with no working pipeline builds one, so a setting change on a lit viewport should not bring
+    it up. A build that never ends would now show as a setting that never lands.
+  - Not a finished build left unapplied: a capture always draws, and every drawn frame first installs a build that
+    ended (`helio::Renderer::advance_pipeline`). A superseded build does start again (`supersede_build`).
+  - If it comes back, the `helio::pipeline` log lines tell: `built in N ms` (slow), `its configuration changed`
+    over and over (superseded each time), or neither (never ran or never ended).
+  - One source of superseded rebuilds is fixed: under "Automatic" TSR a capture tile chose the preset from its own
+    size (`temporal_quality`, content that wants temporal resolve), so each capture asked for a rebuild and the
+    viewport's next frame asked for one back. A capture now keeps the preset in use
+    (`frame_temporal_quality`). Whether the 2026-12-10 forest run hit this is not known.
+  - Tests: `a_graph_setting_applies_to_a_viewport_at_rest` (the renderer) and
+    `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),
+    both in `plugins/installed/tests/render_acceptance.rs`.
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
+
+## After a device loss
+
+A lost device says nothing about which pass it was running (a frame's passes are
+one submission, and its GPU timestamps never arrive). The editor viewport's
+renderer built to replace one on a lost device therefore draws its first 120
+frames with GPU pass stepping, whatever `gpu_pass_stepping` says
+(`SceneRenderer::step_after_device_loss`): each pass is submitted and waited for,
+those frames are slow, and a pass that hangs is named in the log
+(`GPU pass stepping: still running after 500 ms: ...`). A hang that needs two
+passes in flight together does not show this way.

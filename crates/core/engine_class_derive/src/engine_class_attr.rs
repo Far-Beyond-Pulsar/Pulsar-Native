@@ -120,22 +120,10 @@ fn derive_additions(flags: &ClassFlags, item_struct: &ItemStruct) -> Vec<TokenSt
     // Pod/HasTypeToken/SceneColumnSet/GpuColumnSet codegen here. This targets
     // `pulsar_scenedb`'s `World`/`Entity`/`#[gpu(buffer = "...")]` storage
     // model, the one `World::insert`/`get_mut` and the GPU world-mirror
-    // actually use. Requires the consuming crate to depend on
-    // `pulsar_scenedb` (with the `gpu` feature on, for the GPU-column half);
-    // `#[gpu(...)]` per-field attributes on the struct are consumed by
-    // SceneStore's own attribute parsing (`attributes(gpu)`), not by this
-    // macro.
-    //
-    // GOTCHA for a `#[engine_class(scene_store, ...)]` struct with a
-    // `#[gpu(...)]` field: SceneStore's generated GPU-column methods are
-    // wrapped in `#[cfg(feature = "gpu")]`. That `cfg`, once spliced into the
-    // crate where the struct is actually DEFINED by macro expansion, checks
-    // THAT crate's own Cargo features -- not `pulsar_scenedb`'s. So the crate
-    // defining the struct (e.g. `helio_component`) needs its own feature named
-    // exactly "gpu", same as `engine_class_derive`'s own `[features] gpu`
-    // (Cargo.toml) exists solely to make this crate's own
-    // `tests/scene_store_delegation.rs` compile -- `helio-scenedb/Cargo.toml`
-    // documents the identical gotcha.
+    // actually use. `#[gpu(...)]` per-field attributes on the struct are
+    // consumed by SceneStore's own attribute parsing (`attributes(gpu)`), not
+    // by this macro; what they generate follows `pulsar_scenedb`'s `gpu`
+    // feature (`if_gpu!`), so the crate defining the struct needs none.
     //
     // `pulsar_scenedb::Pod` requires `Copy` (a GPU-mirrored/CellStorage-row
     // value is memcpy'd, never dropped in place) -- `scene_store` implies

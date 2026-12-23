@@ -24,8 +24,7 @@
 //! they are matched to the render view (`view_id`, 0 for these windows), not
 //! to the camera that is the view.
 
-use crate::freecam::FreeCam;
-use crate::window::RenderCamera;
+use crate::render_camera::RenderCamera;
 use engine_backend::scene::game_hooks::ViewTurn;
 use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt};
 use helio_component::components::{
@@ -76,30 +75,19 @@ fn render_camera(
     // owner's right axis (positive looks up), and an arm that stands it back
     // along the view direction. Without one the camera is the owner's pose.
     let (rotation, position) = match rig {
-        Some(rig) => {
-            // Following the control rotation, the view's yaw is the controller's
-            // (about the world's up) and the owner's own rotation is not the view's.
-            let base = match rig.control_yaw {
-                Some(yaw) => glam::Quat::from_rotation_y(yaw),
-                None => owner_rotation,
-            };
-            let pitched = base * glam::Quat::from_rotation_x(rig.pitch);
-            let eye = position + (base * glam::Vec3::from(rig.eye_offset)).as_dvec3();
-            let back = (pitched * glam::Vec3::NEG_Z).as_dvec3() * f64::from(rig.arm_length);
-            (pitched, eye - back)
-        }
+        Some(rig) => rig.stand(owner_rotation, position),
         None => (owner_rotation, position),
     };
-    let free = FreeCam::default();
+    let (fov_y, near, far) = RenderCamera::PLAIN_LENS;
     let space = engine_backend::scene::frames::space_of(world, owner);
     let mut camera = RenderCamera {
         position,
         coordinate_space: (space != 0).then_some(space),
         forward: rotation * glam::Vec3::NEG_Z,
         up: rotation * glam::Vec3::Y,
-        fov_y: free.fov_y,
-        near: free.near,
-        far: free.far,
+        fov_y,
+        near,
+        far,
         orthographic_half_height: None,
     };
     match lens {
@@ -439,6 +427,7 @@ mod tests {
         );
         let seen = select_world_camera(&store, None).unwrap();
         assert_eq!(seen.orthographic_half_height, Some(12.0));
+        #[cfg(feature = "client")]
         assert!(matches!(
             seen.frame_view(1.5).projection,
             engine_backend::subsystems::render::FrameProjection::Orthographic { half_height }
@@ -449,12 +438,9 @@ mod tests {
         let mut legacy_store = engine_backend::scene::new_scene();
         let legacy = placed(&mut legacy_store, "Legacy", [0.0; 3]);
         legacy_store.world.insert(legacy, ObjectType::Camera);
-        let lens = FreeCam::default();
+        let lens = RenderCamera::PLAIN_LENS;
         let seen = select_world_camera(&legacy_store, None).unwrap();
-        assert_eq!(
-            (seen.fov_y, seen.near, seen.far),
-            (lens.fov_y, lens.near, lens.far)
-        );
+        assert_eq!((seen.fov_y, seen.near, seen.far), lens);
     }
 
     /// A camera under a moving, turning object follows it through the

@@ -2,7 +2,7 @@
 # directly: `#[allow(clippy::disallowed_methods)]` in them, with the reason
 # here. Everything else goes through `engine_fs::virtual_fs` (the root
 # clippy.toml). This list may only shrink; checked by
-# crates/core/engine_fs/tests/std_fs_allow_list.rs.
+# tools/repo_check (`just arch`).
 #
 # path | reason
 
@@ -31,8 +31,6 @@ crates/core/engine/src/logging.rs | the engine's own per-user log folder, outsid
 crates/core/engine/src/macos_permissions.rs | the engine's own prompt-state file in the user dir (cfg macos)
 crates/core/engine/src/settings/engine_settings.rs | the engine's own per-user config file, outside any project
 crates/core/engine/src/steps/settings.rs | reads the engine's own per-user config file, outside any project
-crates/core/engine_backend/build.rs | build script: reads the engine source tree
-crates/core/engine_backend/src/services/core_project_builder.rs | resolves the engine's own source checkout, not a project path
 crates/core/engine_backend/src/services/pie_host.rs | loads and removes a temp copy of the built game dylib (libloading needs a real path)
 crates/core/engine_backend/src/services/pie_host/loader.rs | copies the built game dylib to a temp file (libloading needs a real path)
 crates/core/engine_fs/src/providers/local.rs | the local provider: the one place a project's files meet the disk
@@ -42,7 +40,7 @@ crates/core/plugin_manager/src/loading.rs | the engine's own plugin install dir 
 crates/core/plugin_manager/src/permanent_library.rs | opens the native library itself to hash and load it from one handle (no swap between check and load)
 crates/core/pulsar-relay/src/config.rs | the standalone relay server's config file on its host, no project
 crates/core/pulsar-relay/src/transport/quic.rs | the standalone relay server's TLS certificate and key files on its host
-crates/core/pulsar_auth/src/lib.rs | the user's token and profile cache in the machine's per-user data dir, never routed through a project's provider
+crates/core/pulsar_auth/src/native.rs | the user's token and profile cache in the machine's per-user data dir, never routed through a project's provider
 crates/core/pulsar_content/src/pak/writer.rs | the pak set: the packaged game's output containers and table of contents on the real machine, seekable files renamed into place atomically
 crates/core/pulsar_content/src/root.rs | asset_root_in unpacks pak assets into a machine cache dir for loaders that need OS paths
 crates/core/pulsar_docs/build.rs | build script
@@ -79,6 +77,16 @@ plugins/vendor/meshes/snapshot/src/renderer.rs | Helio-layer tool crate (no engi
 plugins/vendor/meshes/vg/stream/src/source.rs | Helio-layer: VgeoBytes::open takes a real path from a tool or example; Pulsar reads through open_reader (1 fn)
 plugins/vendor/sky/feature/src/sky_texture.rs | Helio-layer feature crate: polls the mtime of the real file the sky component registered, for hot reload (1 fn)
 plugins/vendor/voxel/world/src/planet_maps.rs | Helio-layer: the planet-map bake cache lives in the machine cache dir (LOCALAPPDATA/XDG), outside any project (load, store)
+tools/repo_check/src/disk.rs | a repository tool reading the checkout it checks and rewriting its ratchet lists (standalone: no engine_fs)
 tools/todo_check/src/main.rs | a repository tool reading the files git lists
 crates/core/pulsar_project/src/sdk/fs.rs | the engine SDK: reads the engine's checkout or install and writes its per-machine mirror under a project's .pulsar/sdk, which the local Cargo reads from the real disk
 crates/core/engine_fs/src/disk_budget.rs | trims the engine's own generated folders on the local disk, the per-user app data included
+plugins/vendor/terminal/shell/src/lib.rs | the terminal's shell: its commands (ls, cp, rm, redirections) see the disk the programs it starts see (the whole crate)
+tools/load_tester/src/main.rs | a test tool over an engine install on the real disk (the whole crate)
+plugins/vendor/lights/tools/ltc_gen/src/main.rs | a developer's generator: writes the lights' LTC table into the plugin's repository
+plugins/vendor/neural_fluids/sim/nf_neural/src/dump.rs | the standalone solver's headless tools: recorded cases at the paths their command lines name; the feature never calls it
+plugins/vendor/neural_fluids/sim/nf_neural/src/net.rs | the standalone solver's headless tools: network weights at the paths their command lines name; the feature never calls it
+plugins/vendor/neural_fluids/sim/nf_neural/src/bin/train/main.rs | the standalone solver's trainer: weights, logs and cases at the paths its command line names (the whole binary)
+plugins/vendor/neural_fluids/sim/nf_solver/src/casedump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): recorded cases
+plugins/vendor/neural_fluids/sim/nf_solver/src/imgdump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): slice pictures
+plugins/vendor/neural_fluids/sim/nf_solver/src/projection.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): one projection case (1 fn)

@@ -81,18 +81,19 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
             },
         ];
         // The kinds of level plugins bring: the same file, their extension
-        // and the pipeline they run.
+        // and the pipeline they run. A kind's new files start with the
+        // objects it names (a 2D world: a camera), not empty.
         for kind in ui_level_editor::extend::level_kinds() {
             types.push(FileTypeDefinition {
                 id: FileTypeId::new(kind.extension),
                 extension: kind.extension.to_string(),
-                display_name: kind.display_name.to_string(),
+                display_name: (kind.display_name)(),
                 icon: (kind.icon)(),
                 color: gpui::rgb(kind.color).into(),
                 structure: FileStructure::Standalone,
                 default_content: serde_json::json!({
                     "version": "2.0",
-                    "objects": [],
+                    "objects": (kind.default_objects)(),
                     "metadata": {
                         "created": "",
                         "modified": "",

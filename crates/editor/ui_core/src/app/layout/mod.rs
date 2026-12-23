@@ -135,11 +135,12 @@ mod commit;
 mod dormant;
 mod format;
 mod owned;
+mod probe;
 mod resolve;
 mod store;
 mod window_geometry;
 
-pub(crate) use resolve::lazy_builder;
+pub(crate) use resolve::{lazy_builder, lazy_probe};
 
 use std::time::Duration;
 
@@ -252,13 +253,29 @@ impl PulsarApp {
             let this = this.clone();
             move |window, cx| {
                 let bounds = window.window_bounds();
-                _ = this.update(cx, |app, cx| {
+                this.update(cx, |app, cx| {
+                    if !app.may_close(window, cx) {
+                        return false;
+                    }
                     app.note_window_bounds(bounds);
                     app.flush_layout_for_close(cx);
-                });
-                true
+                    true
+                })
+                .unwrap_or(true)
             }
         });
+        // The title-bar close button asks the same question.
+        ui_common::close_hooks::on_close_guard(
+            window,
+            {
+                let this = this.clone();
+                move |window, cx| {
+                    this.update(cx, |app, cx| app.may_close(window, cx))
+                        .unwrap_or(true)
+                }
+            },
+            cx,
+        );
         // The title-bar close button removes the window without a close request,
         // so it runs this hook instead.
         ui_common::close_hooks::on_before_close(
@@ -280,12 +297,13 @@ impl PulsarApp {
     /// Restore the saved layout and start saving it. Called when the plugins
     /// are ready, which is after the window has painted.
     pub(super) fn restore_layout_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The plugins are loaded, so every default binding exists: bind the
-        // project's own keybindings over them.
-        if let Some(root) = self.state.project_path.clone() {
-            ui_keybindings::apply_project_keybindings(&root, cx);
-        }
         self.restore_layout(window, cx);
+    }
+
+    /// The rest of start-up once the saved layout, if any, is in place. Nothing
+    /// is saved before this, so a layout is never overwritten by the default
+    /// one while it is being read.
+    fn layout_restored(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.layout_ready = true;
         self.start_tab_sleep_sweeper(window, cx);
         cx.notify();
@@ -537,7 +555,6 @@ impl PulsarApp {
             },
             popouts,
             dormant,
-            ..Default::default()
         };
         // Owned panels (an editor's inner panels) get the rank that lets a restore
         // pick the same one again.
@@ -619,34 +636,117 @@ impl PulsarApp {
     }
 }
 
+// The layout file is read on the loading screen: the editor window's geometry
+// is asked for on the UI thread before the window exists.
+pulsar_plugins::inventory::submit! {
+    ui_common::editor_tools::ProjectOpenedRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "editor.layout",
+        label: || "Reading editor layout".to_string(),
+        run: |project| {
+            LayoutStore::global().prime(project);
+            "read".to_string()
+        },
+    }
+}
+
 // ── Restore ──────────────────────────────────────────────────────────────────
 
-impl PulsarApp {
-    fn restore_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.state.project_path.clone() else {
-            return;
-        };
-        let Some(slot) = self.state.layout_slot else {
-            return;
-        };
-        // A window with no recorded slot (a new secondary) keeps its defaults.
-        let Some(mut layout) = LayoutStore::global().read_slot(&root, slot) else {
-            return;
-        };
-        layout.absolutize(&root);
+/// What restoring needs from the file system, read in one task.
+struct SavedRestore {
+    layout: SavedWindowLayout,
+    probed: probe::Probed,
+    /// The file manager's folder, if it was recorded and is still there.
+    file_manager_folder: Option<std::path::PathBuf>,
+}
+
+impl SavedRestore {
+    fn read(root: &std::path::Path, slot: u32) -> Option<Self> {
+        let mut layout = LayoutStore::global().read_slot(root, slot)?;
+        layout.absolutize(root);
         // Offer tabs shelved last time again; they resolve with everything else.
         layout.reinsert_dormant();
-        // Chrome is plain flags; applying it cannot fail (heights are clamped).
-        self.state.chrome.restore(&layout.chrome);
-        // The drawer reopens in the folder the user left it in, if it is
-        // still there.
-        if let Some(folder) = layout
+        let probed = probe::Probed::default();
+        layout.probe(&probed);
+        let file_manager_folder = layout
             .chrome
             .file_manager_folder
             .as_deref()
             .map(|relative| root.join(relative))
-            .filter(|folder| engine_fs::virtual_fs::is_dir(folder))
-        {
+            .filter(|folder| engine_fs::virtual_fs::is_dir(folder));
+        Some(Self {
+            layout,
+            probed,
+            file_manager_folder,
+        })
+    }
+}
+
+impl PulsarApp {
+    /// Read the saved layout, ask which of its files exist and read the
+    /// project's keybindings in an editor task; then put them in place. The
+    /// plugins are loaded by now, so every default binding exists to be bound
+    /// over.
+    fn restore_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.state.project_path.clone().zip(self.state.layout_slot);
+        let Some((root, slot)) = target else {
+            if let Some(root) = self.state.project_path.clone() {
+                ui_keybindings::apply_project_keybindings(&root, cx);
+            }
+            self.layout_restored(window, cx);
+            return;
+        };
+        let (tx, rx) = smol::channel::bounded(1);
+        let project = root.clone();
+        editor_task_queue::global().submit(
+            editor_task_queue::TaskDescription::new(
+                "Read editor layout",
+                "layout",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |ctx| {
+                ctx.set_phase("Reading .pulsar/layout.json");
+                let keybindings = ui_keybindings::read_project_keybindings(&project);
+                let _ = tx.send_blocking((keybindings, SavedRestore::read(&project, slot)));
+                Ok::<(), String>(())
+            },
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            // A failed task leaves saving off, so the file stays as it was.
+            let Ok((keybindings, saved)) = rx.recv().await else {
+                return;
+            };
+            let _ = this.update_in(cx, |app, window, cx| {
+                keybindings.bind(cx);
+                // A window with no recorded slot (a new secondary) keeps its
+                // defaults.
+                if let Some(saved) = saved {
+                    app.apply_layout(root, slot, saved, window, cx);
+                }
+                app.layout_restored(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn apply_layout(
+        &mut self,
+        root: std::path::PathBuf,
+        slot: u32,
+        saved: SavedRestore,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let SavedRestore {
+            mut layout,
+            probed,
+            file_manager_folder,
+        } = saved;
+        // Chrome is plain flags; applying it cannot fail (heights are clamped).
+        self.state.chrome.restore(&layout.chrome);
+        // The drawer reopens in the folder the user left it in, if it is
+        // still there.
+        if let Some(folder) = file_manager_folder {
             self.state
                 .file_manager_drawer
                 .update(cx, |drawer, cx| drawer.show_folder(folder, cx));
@@ -668,7 +768,10 @@ impl PulsarApp {
         );
         // Resolve against a read-only snapshot; nothing live changes.
         let snapshot = resolve::LiveSnapshot::capture(&dock_area, &anchor, cx);
-        let resolved = resolve::resolve_layout(&layout, &snapshot, &root, &dock_area, window, cx);
+        let started = std::time::Instant::now();
+        let resolved =
+            resolve::resolve_layout(&layout, &snapshot, &root, &probed, &dock_area, window, cx);
+        let resolved_in = started.elapsed();
         // Whatever is still unbuildable is shelved again (and so saved again).
         self.state.layout_dormant = resolved.dormant.clone();
         self.state.layout_ghosts = resolved.ghost_popouts.clone();
@@ -681,6 +784,11 @@ impl PulsarApp {
             &snapshot.anchor_panels,
             window,
             cx,
+        );
+        tracing::info!(
+            resolve_ms = resolved_in.as_millis() as u64,
+            commit_ms = (started.elapsed() - resolved_in).as_millis() as u64,
+            "layout: restored"
         );
         // Seed the windowed size a restored maximized pop-out returns to.
         for (handle, id, restore) in popouts {

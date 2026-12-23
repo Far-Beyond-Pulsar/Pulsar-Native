@@ -1,7 +1,6 @@
 # Layer of every workspace crate (Pulsar-Native#1605: core and editor know no
-# kind, subsystem or tool). Checked by Helio's layer gate, run from the
-# submodule over this file: `just arch`
-# (python crates/renderer/helio/scripts/architecture/check_layers.py --root .).
+# kind, subsystem or tool). Checked by the layer gate: `just arch`
+# (tools/repo_check, `cargo repo-check layers`).
 #
 # A crate's layer is its [crates] entry, else the longest [paths] prefix that
 # contains it. A crate may depend on the layers in `may_use` of its own layer.
@@ -20,6 +19,22 @@ dev_dependencies = true
 # Directories whose .rs/.wgsl files are read for kind names (only crates of
 # layers without `names_kinds` count).
 dirs = ["crates", "tools"]
+
+[fs]
+# Who may touch the real disk (`cargo repo-check fs`): the
+# trees whose Rust files are read, and the trees inside them with their own
+# rules (a clippy.toml of their own): the vendored and shared repositories (why
+# the UI framework is one: .agents/FILESYSTEM.md, "The UI framework") and the web
+# demos' host tool. The root clippy.toml bans the methods;
+# architecture/std-fs-allowed.txt lists the files that may use them.
+dirs = ["crates", "plugins", "tools"]
+own_rules = [
+    "crates/ui",
+    "crates/renderer",
+    "crates/external",
+    "crates/third-party",
+    "plugins/vendor/meshes/web-demos",
+]
 
 [layers.foundation]
 about = "UI framework, vendored and external crates, the renderer core (Helio). Knows no engine crate."
@@ -113,6 +128,7 @@ decals = ["decal", "decals"]
 particles = ["particle", "particles", "corona"]
 sprites = ["sprite", "sprites"]
 portals = ["portal", "portals"]
+npcs = ["npc", "npcs", "navmesh", "navmeshes"]
 splines = ["spline", "splines"]
 gi = ["gi", "ddgi"]
 physics = ["physics", "rapier", "collider", "colliders", "rigidbody", "rigid body", "ragdoll", "physasset"]

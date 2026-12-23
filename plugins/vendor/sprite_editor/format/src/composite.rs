@@ -99,19 +99,10 @@ pub fn blend_buffer(dst: &mut [u8], src: &[u8], mode: BlendMode, opacity: f32) {
 }
 
 /// What to leave in or out when flattening.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct FlattenOptions {
     pub include_hidden: bool,
     pub include_reference: bool,
-}
-
-impl Default for FlattenOptions {
-    fn default() -> Self {
-        Self {
-            include_hidden: false,
-            include_reference: false,
-        }
-    }
 }
 
 /// The frame as one RGBA image: layers bottom to top, hidden ones left out.

@@ -1,0 +1,207 @@
+//! The project's own plugins (`extensions/`): built into the game only once
+//! the user allowed them, and a broken one never takes the sync with it.
+
+use std::path::{Path, PathBuf};
+
+use crate::common::{cargo, project, read, write, Engine};
+use pulsar_project::local_plugins::{self, TrustStore};
+use pulsar_project::{sync_trusting, EngineSdk, SyncOptions, SyncReport};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    engine: Engine,
+    project: PathBuf,
+    trust: TrustStore,
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new(dir.path().join("engine"));
+    let project_dir = dir.path().join("game");
+    project(&project_dir);
+    let trust = TrustStore::at(dir.path().join("appdata/trust.json"));
+    Fixture {
+        _dir: dir,
+        engine,
+        project: project_dir,
+        trust,
+    }
+}
+
+impl Fixture {
+    fn sync(&self) -> SyncReport {
+        let sdk = EngineSdk::at(&self.engine.root).expect("the fixture is an engine checkout");
+        sync_trusting(&self.project, &sdk, SyncOptions::default(), &self.trust).expect("sync")
+    }
+
+    fn game_manifest(&self) -> String {
+        read(&self.project.join(".pulsar/build/game/Cargo.toml"))
+    }
+
+    fn game_plugins(&self) -> String {
+        read(&self.project.join(".pulsar/build/game/src/plugins.rs"))
+    }
+}
+
+/// A plugin of one crate in `extensions/<folder>`.
+fn plugin(project: &Path, folder: &str, id: &str, package: &str, dependencies: &str) {
+    let dir = project.join("extensions").join(folder);
+    write(
+        &dir.join("pulsar-plugin.toml"),
+        &format!("id = \"{id}\"\nname = \"{folder}\"\nroot = \"{package}\"\n"),
+    );
+    write(
+        &dir.join("Cargo.toml"),
+        &format!(
+            "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\n{dependencies}"
+        ),
+    );
+    write(&dir.join("src/lib.rs"), "");
+}
+
+fn spinner(project: &Path) {
+    plugin(
+        project,
+        "spinner",
+        "game.spinner",
+        "spinner_plugin",
+        "pulsar_game = { workspace = true }\n",
+    );
+}
+
+#[test]
+fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
+    let f = fixture();
+    spinner(&f.project);
+
+    let report = f.sync();
+    assert!(!f.game_manifest().contains("spinner_plugin"));
+    assert!(!f.game_plugins().contains("spinner_plugin"));
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("game.spinner") && p.contains("not been allowed")),
+        "{:?}",
+        report.problems
+    );
+    assert_eq!(local_plugins::awaiting_consent(&f.project, &f.trust), 1);
+
+    f.trust.allow(&f.project).unwrap();
+    assert_eq!(local_plugins::awaiting_consent(&f.project, &f.trust), 0);
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(f
+        .game_manifest()
+        .contains("spinner_plugin = { path = \"../../../extensions/spinner\" }"));
+    assert!(f.game_plugins().contains("use spinner_plugin as _;"));
+    let output = cargo()
+        .args([
+            "metadata",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(f.project.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo metadata:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    f.trust.revoke(&f.project).unwrap();
+    f.sync();
+    assert!(!f.game_manifest().contains("spinner_plugin"));
+}
+
+#[test]
+fn a_disabled_project_plugin_is_not_built() {
+    let f = fixture();
+    spinner(&f.project);
+    f.trust.allow(&f.project).unwrap();
+    write(
+        &f.project.join("Pulsar.toml"),
+        "[project]\nname = \"Star Fall\"\n\n[plugins]\n\"game.spinner\" = false\n",
+    );
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(!f.game_manifest().contains("spinner_plugin"));
+}
+
+#[test]
+fn a_broken_project_plugin_is_left_out_and_the_others_are_built() {
+    let f = fixture();
+    spinner(&f.project);
+    write(
+        &f.project.join("extensions/garbled/pulsar-plugin.toml"),
+        "id = ",
+    );
+    // Takes an engine plugin's id.
+    plugin(&f.project, "lamps", "pulsar.lights", "lamps_plugin", "");
+    // Needs something the engine does not give games.
+    plugin(
+        &f.project,
+        "needy",
+        "game.needy",
+        "needy_plugin",
+        "unused_editor = { workspace = true }\n",
+    );
+    // Would be a workspace of its own.
+    plugin(&f.project, "own", "game.own", "own_plugin", "[workspace]\n");
+    // The descriptor names another package.
+    plugin(&f.project, "renamed", "game.renamed", "renamed_plugin", "");
+    write(
+        &f.project.join("extensions/renamed/pulsar-plugin.toml"),
+        "id = \"game.renamed\"\nname = \"Renamed\"\nroot = \"other_plugin\"\n",
+    );
+    // Not a plugin at all.
+    write(&f.project.join("extensions/notes/readme.txt"), "notes");
+
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    for folder in ["garbled", "lamps", "needy", "own", "renamed"] {
+        let dir = format!("extensions/{folder}:");
+        assert!(
+            report.problems.iter().any(|p| p.starts_with(&dir)),
+            "{folder}: {:?}",
+            report.problems
+        );
+    }
+    assert_eq!(report.problems.len(), 5, "{:?}", report.problems);
+    let manifest = f.game_manifest();
+    assert!(manifest.contains("spinner_plugin"), "{manifest}");
+    for left_out in [
+        "lamps_plugin",
+        "needy_plugin",
+        "own_plugin",
+        "renamed_plugin",
+    ] {
+        assert!(!manifest.contains(left_out), "{left_out}: {manifest}");
+    }
+}
+
+#[test]
+fn nothing_in_a_project_allows_its_own_plugins() {
+    let f = fixture();
+    spinner(&f.project);
+    write(
+        &f.project.join(".pulsar").join(local_plugins::TRUST_FILE),
+        "{}",
+    );
+    assert!(!f.trust.allows(&f.project));
+
+    // Allowing one project allows no other, and a damaged list allows none.
+    let other = f.project.parent().unwrap().join("other");
+    project(&other);
+    f.trust.allow(&other).unwrap();
+    assert!(!f.trust.allows(&f.project));
+    write(
+        &f.project.parent().unwrap().join("appdata/trust.json"),
+        "not json",
+    );
+    assert!(!f.trust.allows(&other));
+}

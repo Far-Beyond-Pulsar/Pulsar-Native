@@ -44,7 +44,8 @@ fn axis_binding(
 ) -> super::bindings::field_bindings::NumberFieldBinding {
     use super::bindings::field_bindings::NumberFieldBinding;
 
-    NumberFieldBinding::new_with_db(
+    let snap_state = state_arc.clone();
+    let binding = NumberFieldBinding::new_with_db(
         move |id, db| {
             // Targeted component read, not `get_object`: this getter runs on
             // every scene revision bump under the current selection (gizmo
@@ -98,7 +99,18 @@ fn axis_binding(
             )
             .changed
         },
-    )
+    );
+    if !matches!(axis, Axis::Position) {
+        return binding;
+    }
+    binding.snapped_to(move || {
+        let state = snap_state.try_read()?;
+        state
+            .editor
+            .snap_typed_values
+            // The step as typed (0.1, not 0.1f32's digits).
+            .then(|| (f64::from(state.editor.location_snap) * 1e6).round() / 1e6)
+    })
 }
 
 /// Transform section component for the properties panel
@@ -238,11 +250,21 @@ impl TransformSection {
 
         // In a shared session each field has a name the others know it by.
         for (field, name) in [
-            (&position_x, "Position X"), (&position_y, "Position Y"), (&position_z, "Position Z"),
-            (&rotation_x, "Rotation X"), (&rotation_y, "Rotation Y"), (&rotation_z, "Rotation Z"),
-            (&scale_x, "Scale X"), (&scale_y, "Scale Y"), (&scale_z, "Scale Z"),
+            (&position_x, "Position X"),
+            (&position_y, "Position Y"),
+            (&position_z, "Position Z"),
+            (&rotation_x, "Rotation X"),
+            (&rotation_y, "Rotation Y"),
+            (&rotation_z, "Rotation Z"),
+            (&scale_x, "Scale X"),
+            (&scale_y, "Scale Y"),
+            (&scale_z, "Scale Z"),
         ] {
-            field.read(cx).input.clone().update(cx, |state, _| state.set_collab_field(name));
+            field
+                .read(cx)
+                .input
+                .clone()
+                .update(cx, |state, _| state.set_collab_field(name));
         }
         Self {
             position_x,

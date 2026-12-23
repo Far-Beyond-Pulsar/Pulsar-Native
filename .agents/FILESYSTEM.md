@@ -216,15 +216,43 @@ folder. Cost: a lookup over the mounted project roots per call (usually one).
 ## The rule: no `std::fs`
 
 The root `clippy.toml` lists `std::fs`'s functions, `File::open`/`create`,
-`OpenOptions::open` and the disk-asking `Path` methods (`exists`, `is_file`,
-`is_dir`, `metadata`, `read_dir`, `canonicalize`, ...) as `disallowed-methods`,
-and `[workspace.lints.clippy]` denies `disallowed_methods`. `just clippy` lints
-the libraries and binaries (tests are exempt). Code that must touch the real
-disk says `#[allow(clippy::disallowed_methods)]` and its file is listed with the
-reason in `architecture/std-fs-allowed.txt`, which only shrinks
-(`crates/core/engine_fs/tests/std_fs_allow_list.rs`): the local provider, build
-scripts, and tools that work on the real machine (the packager's output, the
-native-library loader, the engine's own install).
+`OpenOptions::open`, the disk-asking `Path` methods (`exists`, `is_file`,
+`is_dir`, `metadata`, `read_dir`, `canonicalize`, ...), the same functions of
+`tokio::fs`, and `memmap2`'s file mappings as `disallowed-methods`. CI denies
+the lint for every library and binary of the workspace, whether or not a crate
+inherits `[workspace.lints]`. Tests (`#[cfg(test)]` modules included), benches and
+examples may use the disk: CI lints them with that one lint allowed.
+
+Code that must touch the real disk says `#[allow(clippy::disallowed_methods)]`
+and its file is listed with the reason in `architecture/std-fs-allowed.txt`, which
+only shrinks: the local provider, build scripts, and tools that work on the
+real machine (the packager's output, the native-library loader, the engine's own
+install). Clippy cannot see that somebody lifted the ban, so
+`tools/repo_check` (`cargo repo-check fs`, run by `just arch`
+and CI's "layer gate" job; Helio runs its `check_fs.py`, with the same rules) reads the sources. It fails on an attribute that lifts
+it in a file not listed (`allow`, `expect` or `warn` of the lint, of `clippy::all`,
+`clippy::style` or `warnings`), on a listed file that no longer does, on a
+`clippy.toml` that shadows the root one outside the trees of `[fs]` in
+`architecture/layers.toml`, and on a method missing from the root one. Code
+that allows a whole group for another reason (generated scripts) puts the ban
+back with `#[deny(clippy::disallowed_methods)]`.
+
+Helio has the same ban, its own list and the same gate; its host gives it bytes
+or readers.
+
+### The UI framework
+
+`crates/ui` (`wgpui`, `wgpui-base`, `wgpui-component`) is outside the rule. It is a
+general UI framework in its own repositories, below the engine: it cannot depend
+on `engine_fs`, and what it opens itself belongs to the machine (theme files and
+state, the editor's per-user settings, a dictionary, the single-instance lock).
+What matters is that a project's file never reaches it as a path, because it
+would open the path on the local disk. So the root `clippy.toml` bans its
+functions that take one (`gpui::Resource::Path`, `Svg::external_path`,
+`CodeEditor::load_file` and `save`, `UiParser::parse_file` and `parse_document`):
+read the bytes through `virtual_fs` and give it an `Image` or the text (the widget
+editor's `ProjectImage` is an example). One way round is left that clippy cannot
+name: `img()` also converts a `Path` or `PathBuf`. Do not pass it one.
 
 Files that belong to the **machine**, not a project (the user's config and
 credentials, the editor's logs, the Downloads folder, profiling databases,

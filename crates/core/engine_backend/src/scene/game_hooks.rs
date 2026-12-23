@@ -2,10 +2,12 @@
 //! headless report: a phase before the game's systems (the skeletal meshes'
 //! animation), a publication after the scripts (the animation notifies they
 //! collected), its part in a session and a possession (the player's input),
-//! and a line in the headless run's report (how many meshes bound). The
+//! a line in the headless run's report (how many meshes bound), and
+//! scripts it runs itself ([`ScriptPhaseRegistration`]). The
 //! plugin's root crate submits a [`TickPhaseRegistration`], a
 //! [`GameSessionRegistration`], a [`ContentReportRegistration`] or an
-//! [`AssetChangedRegistration`]; the game loop names no kind.
+//! [`AssetChangedRegistration`] (or, for resolved asset links, an
+//! [`AssetLinksChangedRegistration`]); the game loop names no kind.
 //!
 //! How others do it: another engine's tick groups (`TG_PrePhysics`, ...) that
 //! components register into; Bevy's schedule labels plugins add systems
@@ -13,6 +15,7 @@
 
 use pulsar_events::EventHub;
 use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::pulsar_script_vm::Value as ScriptValue;
 
 /// Maps a script instance's entity variable: the entity `owner`'s script
 /// holds in its variable `variable`, if any.
@@ -51,6 +54,97 @@ pulsar_plugins::registration!(TickPhaseRegistration);
 /// Every enabled tick phase, in name order.
 pub fn tick_phases() -> Vec<&'static TickPhaseRegistration> {
     let mut phases: Vec<_> = pulsar_plugins::registered::<TickPhaseRegistration>().collect();
+    phases.sort_by_key(|phase| phase.name);
+    phases
+}
+
+/// A plugin that simulates contact and reports it
+/// (`pulsar_events::EventHub::report_contacts`). While none is enabled, the
+/// events only a producer raises (`pulsar_events::contacts::EVENT_NAMES`)
+/// are not offered to scripts.
+pub struct ContactProducerRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    pub name: &'static str,
+}
+
+impl pulsar_plugins::Contribution for ContactProducerRegistration {
+    const CATEGORY: &'static str = "game.contact_producer";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ContactProducerRegistration);
+
+/// Whether an enabled plugin reports contacts.
+pub fn contacts_produced() -> bool {
+    pulsar_plugins::registered::<ContactProducerRegistration>()
+        .next()
+        .is_some()
+}
+
+/// The game's script runtime, as a plugin that runs scripts of its own sees
+/// it: a compiled module started on an object, read, and ended by the plugin,
+/// beside the scripts the object has itself.
+///
+/// An instance lives until `end`: its waits resume and its `tick` runs as any
+/// script's do.
+pub trait ScriptHost {
+    /// Make a compiled module known; loaded again, running instances move to
+    /// the new one. `path` names it in errors.
+    fn load(&mut self, module: &[u8], path: &std::path::Path) -> Result<(), String>;
+    /// Start class `class` as `id` on `object` and run its `begin_play`, with
+    /// these variables set. After an `Err` nothing of it is left.
+    fn start(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        class: &str,
+        object: Entity,
+        variables: &[(String, ScriptValue)],
+    ) -> Result<(), String>;
+    /// Run an exported function, if the class has it.
+    fn call(&mut self, world: &mut World, id: &str, function: &str);
+    fn read(&self, id: &str, variable: &str) -> Option<ScriptValue>;
+    /// Whether a script error stopped something of it since it started.
+    fn has_failed(&self, id: &str) -> bool;
+    fn end(&mut self, world: &mut World, id: &str);
+}
+
+/// A plugin's work in the script phase of a frame, with the scripts at hand:
+/// after `begin_play` and queued events, before scripts tick. It runs only
+/// where the game decides (alone, or on the server), never on a client.
+pub struct ScriptPhaseRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// For diagnostics; phases run in name order.
+    pub name: &'static str,
+    pub run: fn(world: &mut World, scripts: &mut dyn ScriptHost, delta_seconds: f32),
+}
+
+impl pulsar_plugins::Contribution for ScriptPhaseRegistration {
+    const CATEGORY: &'static str = "game.script_phase";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ScriptPhaseRegistration);
+
+/// Every enabled script phase, in name order.
+pub fn script_phases() -> Vec<&'static ScriptPhaseRegistration> {
+    let mut phases: Vec<_> = pulsar_plugins::registered::<ScriptPhaseRegistration>().collect();
     phases.sort_by_key(|phase| phase.name);
     phases
 }
@@ -185,6 +279,42 @@ pulsar_plugins::registration!(AssetChangedRegistration);
 pub fn notify_asset_changed(world: &mut World, path: &std::path::Path) -> usize {
     pulsar_plugins::registered::<AssetChangedRegistration>()
         .map(|registration| (registration.on_changed)(world, path))
+        .sum()
+}
+
+/// A plugin's components that keep resolved asset links: the file index
+/// changed what carries an asset id (a rename, a removal, an asset indexed
+/// late), so each resolves its links again and writes the ones that differ.
+/// Run by [`pump_assets`](super::pump_assets) when [`super::asset_links`]
+/// sees a change, never for an ordinary frame or write.
+pub struct AssetLinksChangedRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog (`<kind>.<what>`).
+    pub name: &'static str,
+    /// Returns how many components changed.
+    pub relink: fn(world: &mut World) -> usize,
+}
+
+impl pulsar_plugins::Contribution for AssetLinksChangedRegistration {
+    const CATEGORY: &'static str = "game.asset_links";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(AssetLinksChangedRegistration);
+
+/// Run every enabled [`AssetLinksChangedRegistration`]. Returns how many
+/// components changed.
+pub fn relink_assets(world: &mut World) -> usize {
+    pulsar_plugins::registered::<AssetLinksChangedRegistration>()
+        .map(|registration| (registration.relink)(world))
         .sum()
 }
 

@@ -478,9 +478,9 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
    deleted. A class with no player input component has no mapping to narrow by, and still gets
    the project-wide actions (decision 13). A class that has one now sees both the family node
    and the flat entries.
-3. **Families carry `events`, not per-choice cost.** The compiler's known-event list still gets
-   every event of every family (5 per action); it is a flat conversion, not a per-frame cost,
-   but it is O(actions) per compile. Resolving only the used nodes (design 3.3) is not done.
+3. **Families carry `events`, not per-choice cost.** A compile converts only the events
+   the graph's nodes name (`blueprint_compiler::referenced_events`, #2037). The source hash
+   (`module_inputs`) still lists every declared event, so it is O(actions).
 4. **The properties panel uses chips, not dropdowns.** A mapping with many actions will wrap
    to many rows. A searchable picker would be the next step.
 5. **No `Reflectable::asset_kind()` method.** The hint registry is what fits how reflection
@@ -503,17 +503,46 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
   (`EventDescriptor::dynamic_in`) so the compiler treats it as asset-owned; the component raises
   it itself by that name. Tests: `value_dependent::*`.
 
+- **Dependencies of a compiled Blueprint** (#2017). A source names the assets its events come
+  from (`SourceCx::depend_on_asset`; a source that names none depends on the asset it was asked
+  about), `AssetEvents.assets` carries them, and a Blueprint compile records them as edges of
+  the class (`blueprint_editor_plugin`, `asset_events::record_dependencies`, kind
+  `blueprint_class`). The module's source hash covers the declared events and the families'
+  options besides the files (`pulsar_class::modules::source_hash_with`), so a renamed or
+  retyped action makes the module stale on every compile path, and a project compile reads the
+  class's family nodes against today's mapping. Tests: `plugin_contracts::blueprint_event_assets`.
+- **Budgets as a ratchet** (#2015): `plugins/installed/tests/plugin_contracts/event_budgets.txt`,
+  measured and held by `event_budgets.rs` (cache cold and warm over 1 and 100 actions and a
+  50-component prefab, a palette rebuild, a project compile). Sources asked are exact; times are
+  ceilings of an optimized build, with 20 times as much for an unoptimized one.
+
+  Measured (2026-12-22, unoptimized test build, 4 cores of a cloud container; no optimized
+  numbers yet, so the ceilings above are the plan's or a guess to tighten):
+
+  | What | Sources asked | Time |
+  |---|---|---|
+  | cold, 1 action | 1 | 30 to 37 ms |
+  | cold, 100 actions | 1 | 27 to 32 ms |
+  | cold, 50 components | 50 | 1.64 to 1.67 s |
+  | hit, 1 action | 0 | 3.9 µs |
+  | hit, 100 actions | 0 | 4.2 µs |
+  | hit, 50 components | 0 | 195 µs |
+  | palette rebuild, hit | | 8.6 ms |
+  | compile the project, hit | | 232 ms |
+
 ### Not built
 
-- **Baseline measurements and a benchmark harness.** Only the loose guard in
-  `a_cache_hit_is_cheap`. No numbers for palette rebuild or compile were taken, so the
-  section 5 budgets are still targets.
+- **The cold read of a mapping still walks the project.** `input_plugin::event_source::declare`
+  scans every input file of the project (`Library::scan`), not the mapping and its action
+  files, so a cold read costs the same for 1 and 100 actions and a prefab with 50 different
+  mappings pays it 50 times (see "Measured" above).
 - **The orphaned-node UI.** A family node keeps its pins, wires and snapshot when its action
   goes away (`family_commands` returns nothing for parameters that do not resolve), and the
   parameter panel shows why; the Blueprint problems list and the compile error do not yet
   name the missing action (the compile says the event is not declared).
-- **Asset dependency edges** (`replace_asset_deps`): a Blueprint using a family is not marked
-  stale when an action is renamed.
+- **Marking dependants stale on an asset edit.** The edges are recorded (above), so "Used By"
+  answers, but nothing recompiles a class when an action is saved: the next compile or Play
+  finds it stale.
 - **The `just arch` gate was not run** (no Python in this shell). Checked by hand: no kernel
   file names a kind word in an identifier or string; comments were reworded to be safe.
 - **Not run in the editor:** the palette, the node, the chips and pin reshaping are covered by
@@ -537,17 +566,54 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
 Submodule changes merge dependency-first (`CRATES.md`, "Submodule pins"): reflection, then
 the plugins, then the Pulsar pin bump.
 
+## 14. Calls: what a script can do with an asset (#1176 step 1, 2026-12-22)
+
+Built, not yet compiled or run at the time of writing. The same source that
+declares an asset's events may offer calls:
+`SourceCx::offer_call(CatalogCall { key, label, view, method, bound })`.
+`method` is a registered method of the component, `bound` the string arguments
+the node fills in itself. They are cached with the catalog and reach the
+editor as `AssetEvents::calls`. They sit beside the catalog, not in it, so a
+source that builds `ComponentEventCatalog` with a struct literal keeps
+compiling.
+
+- Blueprint draws each as `asset_call::<Component>::<method>::<key>`
+  (`asset_events::call_node_definitions`): pins from the method's registered
+  signature, a side-effect-free method without exec pins, `component_ref`
+  unwired means this object's component. The compiler lowers it as a method
+  call.
+- A saved call whose key is no longer offered, or is offered with another
+  method, is a compile error naming the asset
+  (`asset_events::check_asset_calls`). With the plugin that owns the method
+  disabled, the compiler's "not available to scripts" names the plugin instead
+  and the file is untouched.
+- A class is stale when a call its graph makes changes
+  (`asset_events::module_inputs`). Calls record no dependency in the file
+  index: a widget is named by path, as for its events.
+- The widget source offers a set and a get per parameter, bound to
+  `#<id>@<widget id>`. The widget id is there so that a node wired (or
+  defaulted) to a component that shows another widget reports it instead of
+  setting that widget's parameter of the same number. Margins have no script
+  method; the two-number getter returns a type scripts cannot see, so only its
+  set node exists.
+- Step 2 (TypeScript, general to any component): `@ownComponent` fields read
+  the variable the engine already binds (`__component:<class>`), `@on` and
+  `@onComponent` methods subscribe. TypeScript does not check an event's name
+  or payload at compile time (the linker and the driver report them), and no
+  typings list a widget's buttons, so its event names are copied by hand.
+- Not built: those typings, driving a widget on another object, widget traits
+  (step 3).
+
 ## Issues
 
 1. **`pulsar_reflection` `world_state` tests fail** (`process_wide_state_goes_through_the_runtime`,
    `unlisted_state_is_reported`), with and without these changes. Not investigated.
 2. **`blueprint_editor_plugin` lib tests need `--features builtin`**; without it the crate's
    own tests do not compile (`traits/source.rs` tests use feature-gated functions).
-3. **Legacy single-sequence animators.** The old palette also offered events for a component
-   that named a single animation sequence under the `animation` key (the one-release
-   compatibility field, not a reflected property). A reflection walk cannot see it, so those
-   notifies are no longer offered through the palette for such components. The field's own
-   doc says it goes when the window closes; if it must stay, give it an `AssetPathSlot`.
+3. **Legacy single-sequence animators** (#2019, fixed). The `animation` key is not a reflected
+   property, so a reflection walk missed it. The animation plugin registers it as an
+   `AssetPathSlot` (the saved value is the sequence's id) and an `AssetEventSource` for the
+   sequence kind; both go with the field.
 4. **`on_each` and the family node share one compile path**, and the spike's duplicated
    registration tail in `declare_each_event` should be folded into `declare_events`.
 5. **`ProjectFileIndex::path_for_asset_id_kind` is one query per id** (design finding 7); the

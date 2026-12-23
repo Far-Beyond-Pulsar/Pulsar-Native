@@ -223,11 +223,13 @@ impl AgentChatPanel {
                                                     )
                                                     // Only while the request is live; a restored
                                                     // row must not claim to be waiting forever.
-                                                    .child(if call.awaiting_approval && actionable {
-                                    "waiting for approval\u{2026}"
-                                } else {
-                                    "running\u{2026}"
-                                }),
+                                                    .child(
+                                                        if call.awaiting_approval && actionable {
+                                                            "waiting for approval\u{2026}"
+                                                        } else {
+                                                            "running\u{2026}"
+                                                        },
+                                                    ),
                                             )
                                         })
                                 })),
@@ -258,7 +260,9 @@ impl AgentChatPanel {
         use super::stream_event::ApprovalDecision;
 
         let (accent, icon, headline) = match decision {
-            Some(ToolApprovalDecision::Approved) => (cx.theme().success, IconName::CircleCheck, "Approved"),
+            Some(ToolApprovalDecision::Approved) => {
+                (cx.theme().success, IconName::CircleCheck, "Approved")
+            }
             Some(ToolApprovalDecision::AlwaysAllowed) => (
                 cx.theme().success,
                 IconName::CircleCheck,
@@ -1010,11 +1014,14 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let attachments = self.messages.get(message_index).map(|message| message.images.as_slice()).unwrap_or_default();
+        let attachments = self
+            .messages
+            .get(message_index)
+            .map(|message| message.images.as_slice())
+            .unwrap_or_default();
         let image_only = is_user && content.is_empty() && !attachments.is_empty();
         let content: SharedString = content.into();
         let msg_index = message_index;
-        let confirming = self.pending_rollback_confirm_ix == Some(ix);
         let in_flight = self.is_request_in_flight;
         let body = if is_user || is_streaming {
             div()
@@ -1160,25 +1167,7 @@ impl AgentChatPanel {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(time)
-            }))
-            .when(confirming, |el| {
-                el.child(
-                    Button::new(("agent-chat-rollback-confirm", ix))
-                        .primary()
-                        .label("Confirm rollback")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.rollback_chat_to_message(ix, msg_index, cx)
-                        })),
-                )
-                .child(
-                    Button::new(("agent-chat-rollback-cancel", ix))
-                        .ghost()
-                        .label("Cancel")
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.cancel_rollback_confirmation(cx)),
-                        ),
-                )
-            });
+            }));
         let rollback_panel = panel.clone();
         div()
             .relative()
@@ -1241,7 +1230,13 @@ impl AgentChatPanel {
                                             .py(px(10.))
                                     })
                                     .when(!image_only, |el| el.child(body))
-                                    .when(is_user, |el| el.children(attachments.iter().map(|image| self.render_chat_image(image, false, cx)))),
+                                    .when(is_user, |el| {
+                                        el.children(
+                                            attachments.iter().map(|image| {
+                                                self.render_chat_image(image, false, cx)
+                                            }),
+                                        )
+                                    }),
                             )
                             .when(!is_streaming, |el| el.child(actions)),
                     ),
@@ -1249,8 +1244,10 @@ impl AgentChatPanel {
             .id(("agent-chat-message", ix))
             .context_menu(move |menu, _, _| {
                 let panel = rollback_panel.clone();
-                menu.menu_handler("Rollback to this message", move |_, cx| {
-                    panel.update(cx, |this, cx| this.request_rollback_confirmation(ix, cx));
+                menu.menu_handler("Rollback to this message", move |window, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.request_rollback_confirmation(ix, window, cx)
+                    });
                 })
             })
             .into_any_element()

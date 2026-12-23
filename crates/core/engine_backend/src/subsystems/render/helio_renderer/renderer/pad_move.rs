@@ -1,7 +1,6 @@
 //! Applying the game controller (`pad_control`) to a frame: turning the
 //! camera, and flying it or moving the selection.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::*;
 use crate::subsystems::render::helio_renderer::pad_control::{
     selection_speed, PadAction, PadDrive, PadRouter, AXIS_VIEW_ZOOM_RATE, LOOK_PITCH_RATE,
@@ -175,10 +174,11 @@ impl HelioRenderer {
                 self.configure_gizmo_view();
                 let (origin, direction) = self.build_pick_ray(CROSSHAIR[0], CROSSHAIR[1]);
                 let Some(inner) = &self.inner else { return };
-                let target =
-                    inner
-                        .interaction
-                        .pick(&self.scene_store.read_traced().world, origin, direction);
+                let target = inner.interaction.pick(
+                    &self.scene_store.read_traced().world,
+                    origin,
+                    direction,
+                );
                 self.select_object_atomic(target);
             }
             // A box of no size is a Shift-click: it adds or removes.

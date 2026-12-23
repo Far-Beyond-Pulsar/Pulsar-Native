@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_backend::services::gpu_renderer::{RenderTally, RendererStats, RendererStatsFeed};
+use engine_backend::subsystems::render::{DrawnFieldOfView, DrawnResolution};
 use gpui::SharedString;
 
 /// How often the text sections (headline, rendering, input) refresh.
@@ -68,6 +69,36 @@ pub struct LiveStats {
     /// The renderer's newest details say GPU pass stepping is on: its frame
     /// rate and GPU time measure the stepping, not the scene.
     pub pass_stepping: bool,
+    /// The field of view the renderer's newest details report, and what set it.
+    pub field_of_view: Option<DrawnFieldOfView>,
+    /// The resolutions and upscaling preset the newest details report.
+    pub resolution: Option<DrawnResolution>,
+}
+
+/// The resolution as the overlay shows it, internal then output, and the
+/// upscaling preset.
+pub fn resolution_text(drawn: Option<DrawnResolution>) -> [String; 2] {
+    let Some(drawn) = drawn else {
+        return ["—".to_owned(), "—".to_owned()];
+    };
+    let ([width, height], [out_width, out_height]) = (drawn.internal, drawn.output);
+    [
+        format!("{width}×{height} → {out_width}×{out_height}"),
+        drawn.upscaling.to_owned(),
+    ]
+}
+
+/// A field of view as the overlay shows it, with what set it: `45.0° (project)`
+/// for the project setting, else the plugin's part of the registration's name
+/// (`optics` of `optics.field_of_view`), which overrides the setting.
+pub fn field_of_view_text(drawn: Option<DrawnFieldOfView>) -> String {
+    let Some(drawn) = drawn else {
+        return "—".to_owned();
+    };
+    let source = drawn.set_by.map_or("project", |name| {
+        name.split_once('.').map_or(name, |(plugin, _)| plugin)
+    });
+    format!("{:.1}° ({source})", drawn.radians.to_degrees())
 }
 
 /// One reader's position in [`LiveStats`].
@@ -406,6 +437,8 @@ impl FrameSampler {
         }
         if let Some(details) = renderer.details {
             stats.pass_stepping = details.pass_stepping;
+            stats.field_of_view = details.field_of_view;
+            stats.resolution = details.resolution;
             if let Some(gpu_ms) = details.profiler.as_ref().and_then(|p| p.total_gpu_ms) {
                 stats.record(Metric::GpuMs, f64::from(gpu_ms));
             }
@@ -456,6 +489,23 @@ impl EngineFrameSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_field_of_view_says_what_set_it() {
+        let drawn = |degrees: f32, set_by| {
+            field_of_view_text(Some(DrawnFieldOfView {
+                radians: degrees.to_radians(),
+                set_by,
+            }))
+        };
+        assert_eq!(drawn(45.0, None), "45.0° (project)");
+        assert_eq!(
+            drawn(27.0, Some("optics.field_of_view")),
+            "27.0° (optics)",
+            "a plugin that overrides the setting is named"
+        );
+        assert_eq!(field_of_view_text(None), "—", "an orthographic view");
+    }
 
     #[::core::prelude::v1::test]
     fn readers_each_get_the_mean_since_they_last_looked() {

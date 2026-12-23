@@ -247,7 +247,9 @@ fn reveal_asset_opens_the_unpinned_content_tree(cx: &mut TestAppContext) {
             .read_with(&ed.cx, |nav, _| nav.selected_path().map(Path::to_path_buf)),
         Some(arena)
     );
-    assert!(!ed.app.read_with(&ed.cx, |app, _| app.state.chrome.drawer_open));
+    assert!(!ed
+        .app
+        .read_with(&ed.cx, |app, _| app.state.chrome.drawer_open));
 
     set("unified_sidebar", false);
     ed.cx.update(|window, _| window.remove_window());
@@ -524,7 +526,8 @@ fn walk(cx: &mut TestAppContext, shots: Option<PathBuf>) {
         .update(&mut ed.cx, |nav, cx| nav.open_in_drawer(maps.clone(), cx));
     ed.draw();
     assert!(
-        !ed.app.read_with(&ed.cx, |app, _| app.state.chrome.drawer_open),
+        !ed.app
+            .read_with(&ed.cx, |app, _| app.state.chrome.drawer_open),
         "no file drawer to open in"
     );
     shots.save(cx, "3-hover-drawer-again");

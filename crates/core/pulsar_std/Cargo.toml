@@ -5,7 +5,8 @@ edition = "2021"
 
 [features]
 default = ["native", "script-natives"]
-# native: full stdlib including threading and the linkme registry
+# native: full stdlib including threading and node registration (`linkme` is
+# no longer used; dropping it would change what every build compiles).
 native = ["dep:linkme"]
 # script-natives: register `#[blueprint]` functions as script VM natives.
 script-natives = ["native", "dep:pulsar_script_vm"]
@@ -21,6 +22,10 @@ pulsar_script_vm = { workspace = true, optional = true }
 tracing        = { workspace = true }
 rand           = { workspace = true, features = [] }
 
+
+# `rand`'s source in a browser: getrandom has no backend there unless asked for.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 serde = { workspace = true, features = ["derive"] }

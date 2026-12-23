@@ -164,6 +164,7 @@ impl LanguageServers {
             if server.awaiting_first_start() {
                 server.start(cx);
             }
+            server.prepare_for(path, cx);
         });
         Some(server)
     }
@@ -249,18 +250,45 @@ impl LanguageServers {
             StartSetting::FirstFile => false,
             StartSetting::Auto => spec.eager,
         };
-        if !eager || !project_has_config(language, project_root) {
+        if !eager {
             return;
         }
-        let Some(root) = spec.roots.root_for(&project_root.join("_"), project_root) else {
-            return;
-        };
-        let server = self.ensure_server(language, spec, root, settings, cx);
-        server.update(cx, |server, cx| {
-            if matches!(server.status(), ServerStatus::Idle) {
-                server.start(cx);
+        // Looking for the config files and the root reads the disk.
+        let project = project_root.to_path_buf();
+        let looked = cx.background_executor().spawn({
+            let project = project.clone();
+            async move {
+                let description = editor_task_queue::TaskDescription::foreground(
+                    format!("Look for a {} project", spec.display_name),
+                    "language-server",
+                );
+                editor_task_queue::scope(description, |_| {
+                    Ok::<_, String>(eager_root(language, spec, &project))
+                })
             }
         });
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(root)) = looked.await else {
+                return;
+            };
+            let _ = this.update(cx, |service, cx| {
+                // The project or the settings may have changed meanwhile.
+                let (chosen, settings) = configured(language, base);
+                if service.project_root.as_ref() != Some(&project)
+                    || !std::ptr::eq(chosen, spec)
+                    || !settings.enabled
+                {
+                    return;
+                }
+                let server = service.ensure_server(language, spec, root, settings, cx);
+                server.update(cx, |server, cx| {
+                    if matches!(server.status(), ServerStatus::Idle) {
+                        server.start(cx);
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     fn remove_all(&mut self, reason: StopReason, cx: &mut Context<Self>) {
@@ -463,6 +491,19 @@ fn configured(
     (settings.spec_for(language.origin, base), settings)
 }
 
+/// The root an eager server of `spec` starts in: `None` when the project has
+/// nothing for it. Reads the disk.
+fn eager_root(
+    language: &Language,
+    spec: &LanguageServerSpec,
+    project_root: &Path,
+) -> Option<PathBuf> {
+    if !project_has_config(language, project_root) {
+        return None;
+    }
+    spec.roots.root_for(&project_root.join("_"), project_root)
+}
+
 /// Whether the project has what the spec's server works on (its config
 /// files); a spec with none always does.
 fn project_has_config(language: &Language, project_root: &Path) -> bool {
@@ -541,6 +582,7 @@ mod tests {
         assert!(!project_has_config(&LANGUAGE, &root));
         std::fs::write(root.join("workspace.tl"), "").unwrap();
         assert!(project_has_config(&LANGUAGE, &root));
+        assert_eq!(eager_root(&LANGUAGE, &SPEC, &root), Some(root.clone()));
         let _ = std::fs::remove_dir_all(&root);
     }
 

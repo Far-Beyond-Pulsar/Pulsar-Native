@@ -25,6 +25,9 @@ pulsar_scenedb        = { workspace = true }
 pulsar_world_registry = { workspace = true }
 # Its plugin, registered through its root's build and exported as a library.
 pulsar_plugins        = { workspace = true }
+# An import companion, to show that one reaches the host from a library.
+asset_import          = { workspace = true }
+plugin_editor_api     = { workspace = true }
 serde                 = { workspace = true }
 serde_json            = { workspace = true }
 tracing               = { workspace = true }

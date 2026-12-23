@@ -26,11 +26,13 @@
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
 pub mod disk_budget;
-pub mod project_temp;
+pub mod edit_journal;
 pub mod events;
+#[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
 pub mod import_options;
 pub mod picker;
+pub mod project_temp;
 pub mod providers;
 pub mod sync;
 pub mod sync_plan;
@@ -39,15 +41,18 @@ pub mod virtual_fs;
 pub mod watchers;
 
 pub use file_index::{
-    move_open_project_file_indexes, open_project_file_index, project_file_index_for_path,
-    update_open_project_file_indexes, AssetDep, AssetDependent, FileIndexQuery, FileIndexSort,
-    FileTypeClassifier, IndexedFile, ProjectFileIndex,
+    asset_id_manifest, asset_link_generation, first_unresolved, move_open_project_file_indexes,
+    open_project_file_index, project_file_index_for_path, update_open_project_file_indexes,
+    AssetDep, AssetDependent, FileIndexQuery, FileIndexSort, FileTypeClassifier, IndexedFile,
+    ProjectFileIndex, ASSET_ID_MANIFEST,
 };
+#[cfg(target_arch = "wasm32")]
+pub use providers::fetch_over_http;
 #[cfg(feature = "p2p")]
 pub use providers::P2pFsProvider;
 pub use providers::{
     is_unindexed_dir, FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider, ManifestEntry,
-    ReadSeek, UNINDEXED_DIRS,
+    PackagedFsProvider, ReadSeek, PACKAGED_INDEX_FILE, UNINDEXED_DIRS,
 };
 #[cfg(feature = "remote")]
 pub use providers::{RemoteConfig, RemoteFsProvider};

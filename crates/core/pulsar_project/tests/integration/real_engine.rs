@@ -13,7 +13,6 @@
 //! (an empty or missing directory), to inspect or re-check by hand. The check
 //! runs with `--keep-going`, so one failing crate does not hide the others.
 
-
 use std::path::{Path, PathBuf};
 
 use crate::common::{cargo, write, write_module};

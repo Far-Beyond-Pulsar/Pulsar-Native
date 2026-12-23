@@ -1,4 +1,6 @@
+mod cells;
 mod common;
 
-mod game_sim;
 mod net_sim;
+mod predict;
+mod tick_interp;

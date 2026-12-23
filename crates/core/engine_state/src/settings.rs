@@ -28,6 +28,9 @@ pub use pulsar_config::{
     SettingInfo, Validator, TAG_REQUIRES_RESTART,
 };
 
+/// Reading and writing a renderer setting that a quality choice can decide.
+pub use pulsar_settings::project::rendering as renderer_settings;
+
 // ─── Global manager ───────────────────────────────────────────────────────────
 
 static GLOBAL_CONFIG: std::sync::LazyLock<ConfigManager> =
@@ -121,6 +124,7 @@ impl GpuPreference {
         }
     }
 
+    #[cfg(feature = "gpu")]
     pub fn power(self) -> wgpu::PowerPreference {
         match self {
             Self::HighPerformance => wgpu::PowerPreference::HighPerformance,
@@ -211,9 +215,10 @@ impl DevicePolicy {
                 .ok()
                 .and_then(|value| value.as_bool().ok())
                 .unwrap_or(keys::HARDWARE_RAY_QUERIES_DEFAULT),
-            static_blas_build: StaticBlasBuild::parse(&text(keys::STATIC_BLAS_BUILD).unwrap_or_else(
-                || keys::STATIC_BLAS_BUILD_DEFAULT.to_owned(),
-            )),
+            static_blas_build: StaticBlasBuild::parse(
+                &text(keys::STATIC_BLAS_BUILD)
+                    .unwrap_or_else(|| keys::STATIC_BLAS_BUILD_DEFAULT.to_owned()),
+            ),
             backend: BackendPreference::parse(
                 &text(keys::BACKEND_PREFERENCE)
                     .unwrap_or_else(|| keys::BACKEND_PREFERENCE_DEFAULT.to_owned()),
@@ -236,6 +241,7 @@ impl DevicePolicy {
     /// the same GPU through DX12 compiles every pipeline again through
     /// Direct3D's shader compiler); without a Vulkan adapter every backend is
     /// available.
+    #[cfg(feature = "gpu")]
     pub fn backends(self) -> wgpu::Backends {
         match self.backend {
             BackendPreference::Vulkan => wgpu::Backends::VULKAN,
@@ -271,6 +277,7 @@ impl DevicePolicy {
         }
     }
 
+    #[cfg(feature = "gpu")]
     pub fn power_preference(self) -> wgpu::PowerPreference {
         self.gpu.power()
     }
@@ -592,6 +599,27 @@ pub(crate) fn config_value_to_toml(value: &ConfigValue) -> toml::Value {
     }
 }
 
+/// The config value a TOML value stands for by itself (`None`: a kind no
+/// setting holds). A replaced key has no schema that says its type.
+fn untyped_config_value(value: &toml::Value) -> Option<ConfigValue> {
+    Some(match value {
+        toml::Value::Boolean(b) => ConfigValue::Bool(*b),
+        toml::Value::Integer(i) => ConfigValue::Int(*i),
+        toml::Value::Float(f) => ConfigValue::Float(*f),
+        toml::Value::String(s) => ConfigValue::String(s.clone()),
+        toml::Value::Table(_) => {
+            let like = ConfigValue::Color(Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 0,
+            });
+            toml_to_config_value(value, &like)?
+        }
+        _ => return None,
+    })
+}
+
 /// Split an owner path string into segments for use with `toml_path`.
 fn owner_segs_from_path(owner_path: &str) -> Vec<String> {
     owner_path
@@ -634,16 +662,53 @@ impl ProjectSettings {
         }
     }
 
+    /// Load the project's files into the database. The renderer's groups are
+    /// read together and brought up to date first
+    /// (`pulsar_settings::project::rendering::upgrade`): one group's old key can
+    /// need another's value, and a choice of one leads settings of another.
     pub fn load_all(&self) {
+        use pulsar_settings::project::rendering;
+        let mut files = Vec::new();
         for (ns, owner_segs) in global_config().list_all_owners() {
             if ns != NS_PROJECT {
                 continue;
             }
             let owner_path = owner_segs.join("/");
-            if let Some(handle) = global_config().owner_handle(&ns, &owner_path) {
+            if rendering::is_group(&owner_path) {
+                let Some(table) = self.read_table(&owner_path) else {
+                    continue;
+                };
+                files.extend(table.iter().filter_map(|(key, value)| {
+                    Some((
+                        (owner_path.clone(), key.clone()),
+                        untyped_config_value(value)?,
+                    ))
+                }));
+            } else if let Some(handle) = global_config().owner_handle(&ns, &owner_path) {
                 let _ = self.store.load(&handle);
             }
         }
+        for ((owner, key), value) in rendering::upgrade(files) {
+            if let Some(handle) = global_config().owner_handle(NS_PROJECT, &owner) {
+                if let Err(error) = handle.set(&key, value) {
+                    tracing::warn!("project settings: {owner}.{key} was not loaded: {error}");
+                }
+            }
+        }
+    }
+
+    /// What `owner`'s file holds (`None`: there is none, or it does not parse).
+    fn read_table(&self, owner: &str) -> Option<toml::Table> {
+        let path = self
+            .store
+            .toml_path(NS_PROJECT, &owner_segs_from_path(owner));
+        if !engine_fs::virtual_fs::is_file(&path) {
+            return None;
+        }
+        let read = engine_fs::virtual_fs::read_to_string(&path)
+            .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?));
+        read.inspect_err(|error| tracing::warn!("project settings: {}: {error:#}", path.display()))
+            .ok()
     }
 
     /// Save every project owner to disk (`<project>/.pulsar/project/<owner>.toml`).
@@ -704,7 +769,24 @@ impl ProjectSettings {
                     changed.insert(info.key.clone(), config_value_to_toml(&info.current_value));
                 }
             }
+            // A replaced key was read into its new one: it goes.
+            let replaced = pulsar_settings::project::rendering::replaced_keys(&owner_path);
+            known.extend(replaced.into_iter().map(str::to_owned));
             owner_files.insert(owner_path, OwnerFile { known, changed });
+        }
+        // A choice at its default is written where settings under it hold values
+        // of their own: the file says that the choice is in effect, not them.
+        let pinned = pulsar_settings::project::rendering::pinned(|owner, key| {
+            owner_files
+                .get(owner)
+                .is_some_and(|file| file.changed.contains_key(key))
+        });
+        for (owner, key) in pinned {
+            let value = global_config().get(NS_PROJECT, owner, key);
+            if let (Some(file), Ok(value)) = (owner_files.get_mut(owner), value) {
+                file.changed
+                    .insert(key.to_owned(), config_value_to_toml(&value));
+            }
         }
 
         // Write each owner's changes
@@ -1243,7 +1325,10 @@ unknown_extension = "keep me"
 
         let owner = format!("tests/device_policy_{}", std::process::id());
         let before = DevicePolicy::from_config(global_config(), NS_PROJECT, &owner);
-        assert!(before.hardware_ray_queries, "ray tracing is the default tier");
+        assert!(
+            before.hardware_ray_queries,
+            "ray tracing is the default tier"
+        );
         assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
         assert_eq!(before.backend, BackendPreference::Auto);
         assert_eq!(before.gpu, GpuPreference::HighPerformance);
@@ -1343,5 +1428,42 @@ unknown_extension = "keep me"
             !table.contains_key("alpha"),
             "a reset key is not written: {table:?}"
         );
+    }
+
+    /// A renderer group is brought up to date as it loads: a value out of range is clamped (it was silently
+    /// dropped by the validator), the rest of the file keeps its values and a save writes what was loaded.
+    #[test]
+    fn a_renderer_groups_file_is_brought_up_to_date_as_it_loads() {
+        use pulsar_settings::project::rendering;
+        rendering::register(global_config());
+        let dir =
+            std::env::temp_dir().join(format!("pulsar_renderer_group_{}", std::process::id()));
+        let settings = ProjectSettings::new(&dir).expect("create project settings");
+        let path = settings
+            .store
+            .toml_path(NS_PROJECT, &[rendering::OWNER.to_owned()]);
+        fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        fs::write(
+            &path,
+            "render_scale = 4\nencode_workers = 3\nplanar_reflections = true\nmine = \"kept\"\n",
+        )
+        .expect("write");
+        settings.load_all();
+        let value = |key: &str| rendering::in_effect(global_config(), rendering::OWNER, key);
+        assert_eq!(value("render_scale"), Some(ConfigValue::Float(1.0)));
+        assert_eq!(value("encode_workers"), Some(ConfigValue::Float(3.0)));
+        assert_eq!(value("planar_reflections"), Some(ConfigValue::Bool(true)));
+        settings.save_all().expect("save");
+        let table: toml::Table =
+            toml::from_str(&fs::read_to_string(&path).expect("read")).expect("parse");
+        assert_eq!(table["render_scale"].as_float(), Some(1.0));
+        assert_eq!(table["mine"].as_str(), Some("kept"));
+        for key in ["render_scale", "encode_workers", "planar_reflections"] {
+            let _ = global_config()
+                .owner_handle(NS_PROJECT, rendering::OWNER)
+                .expect("handle")
+                .reset_to_default(key);
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

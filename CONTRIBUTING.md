@@ -30,10 +30,25 @@ system packages (written for Ubuntu 24.04).
 | `just clippy` | clippy over the workspace with `-D warnings` |
 | `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt` |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
-| `just fmt` | format Pulsar-Native's own crates (`scripts/fmt-check.sh --fix`) |
+| `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
+| `just fmt` | apply the same formatting changes |
+| `just style` | check the style baseline (`--report` for totals) |
 
 Run `just --list` for the rest. CI also runs `scripts/fmt-check.sh` (rustfmt)
 and `todo_check` (TODOs need an issue reference).
+
+### Checks on Windows
+
+`just` runs every recipe with PowerShell 7 on Windows, so install it (`pwsh`)
+along with `just`:
+
+```
+winget install Casey.Just Microsoft.PowerShell
+```
+
+Beyond that, `just fmt-check`, `just fmt` and `just arch` need only Git and the
+pinned Rust toolchain. They run `tools/repo_check` (`cargo repo-check`), which builds
+in seconds and needs no engine dependency. `just style` needs Python 3.
 
 ## Submodule merge order
 
@@ -62,7 +77,8 @@ Details: "Submodule pins" in `.agents/CRATES.md`.
   this repo), `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
 - `tools/`: developer utilities that are not part of the build. Rust tools
-  (`todo_check`, the CI TODO check; `set-logo`, run as `cargo set-logo
+  (`todo_check`, the CI TODO check; `repo_check`, the layer, file access and
+  format checks, run as `cargo repo-check`; `set-logo`, run as `cargo set-logo
   <png>`), and PowerShell/shell helpers: `pre-release-check.*` (mirrors the
   release pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`,
   `check_helio_scene_api_boundary.ps1`, `setup/init_mac.sh`.

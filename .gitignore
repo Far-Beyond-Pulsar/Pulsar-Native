@@ -16,6 +16,8 @@ profile.json.gz
 /crates/pulsar_docs/target
 PROMPT.md
 /plugins/editor
+# A project's plugin, while `plugin_builder --plugin-dir` builds it
+/plugins/.project/
 engine_out.txt
 *.dll
 *.dll
@@ -25,6 +27,7 @@ crates/ui/target/rust-analyzer/flycheck0/stderr
 crates/ui/target/rust-analyzer/flycheck0/stdout
 out.txt
 /tools/set-logo/target
+/tools/repo_check/target
 composed_shader_debug.wgsl
 /.vscode/fastsearch
 .cargo_metadata_full.json

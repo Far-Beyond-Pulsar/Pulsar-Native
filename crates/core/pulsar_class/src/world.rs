@@ -415,7 +415,10 @@ pub fn expand_from_template(
             .as_ref()
             .and_then(|slot| spawned.iter().find(|(s, _)| s == slot).map(|(_, e)| *e))
             .unwrap_or(root);
-        let visible = world.get::<Visibility>(root).copied().unwrap_or_default();
+        // A child is shown with its root (the hierarchy), so it carries no
+        // copy of the root's flag: that copy would keep it hidden after the
+        // root is shown again. The lock is its own, so it is copied.
+        let locked = world.get::<Visibility>(root).is_some_and(|v| v.locked);
         let slot_id = child.component.slot_id.clone();
         let wanted_id = child_stable_id(&root_id, &slot_id);
         let spec = SpawnObject {
@@ -424,7 +427,10 @@ pub fn expand_from_template(
             name: child.component.class_name.clone(),
             parent: Some(parent),
             transform: as_transform(&child.local),
-            visibility: visible,
+            visibility: Visibility {
+                visible: true,
+                locked,
+            },
             object_type: ObjectType::Empty,
         };
         let entity = match world.spawn_object(spec) {

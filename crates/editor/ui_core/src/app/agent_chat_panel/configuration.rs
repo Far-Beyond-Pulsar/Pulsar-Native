@@ -1,8 +1,9 @@
 use super::*;
 use super::{provider_form::ProviderForm, provider_selection::ModelDiscovery};
 use pulsar_settings::editor::ai;
+use rust_i18n::t;
 use ui::{
-    ContextModal as _,
+    confirm::{ConfirmHost, Confirmation},
     input::{InputEvent, InputState},
     popup_menu::PopupMenuExt as _,
 };
@@ -44,7 +45,11 @@ pub(super) fn show_settings(panel: Entity<AgentChatPanel>, cx: &mut App) {
     cx.defer(move |cx| ui_settings::EditorSettingsWindow::open_page(ai::TITLE, cx));
 }
 
-pub(crate) fn build_ai_connections(window: &mut Window, cx: &mut App) -> AnyView {
+pub(crate) fn build_ai_connections(
+    confirm: ConfirmHost,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     if cx.try_global::<ChatPanels>().is_none() {
         cx.set_global(ChatPanels::default());
     }
@@ -66,6 +71,7 @@ pub(crate) fn build_ai_connections(window: &mut Window, cx: &mut App) -> AnyView
         })
         .detach();
         let mut page = AiConnections {
+            confirm,
             view: ProviderView::default(),
             search,
             provider_search,
@@ -100,6 +106,8 @@ impl ProviderView {
 }
 
 pub(super) struct AiConnections {
+    /// The settings window's prompts.
+    confirm: ConfirmHost,
     pub(super) view: ProviderView,
     search: Entity<InputState>,
     provider_search: Entity<InputState>,
@@ -362,73 +370,197 @@ impl AiConnections {
                     || model.id.to_lowercase().contains(&query)
             })
             .collect::<Vec<_>>();
-        v_flex().gap_2().min_w_0()
-            .child(h_flex().gap_2().justify_between().flex_wrap()
-                .child(h_flex().gap_2().min_w_0().child(Self::provider_mark(provider, &theme))
-                    .child(div().font_semibold().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(provider.label)))
-                .when(ready && !busy, |el| el.child(Button::new("ai-discover-models").small().label(if loading { "Discovering…" } else { "Refresh models" }).disabled(loading)
-                    .on_click(cx.listener(move |this,_,_,cx| {
-                        if let Some(panel) = this.panel.as_ref().and_then(WeakEntity::upgrade) { panel.update(cx, |panel,cx| {
-                            if let Some(index) = panel.provider_catalog.iter().position(|provider| provider.id == id) {
-                                panel.fetch_models_in_background(index,cx);
-                            }
-                        }); }
-                    }))))
-                .when(!busy && can_configure, |el| el
-                    .child(Button::new("ai-set-up").small().label(if template {"Add connection"} else if state == Some(&ProviderState::Ready) {"Edit setup"} else {"Set up"})
-                        .on_click(cx.listener(move |this,_,window,cx| {
-                            if let Some(panel) = this.panel.as_ref().and_then(WeakEntity::upgrade) {
-                                this.provider_search.update(cx, |input, cx| input.set_value("", window, cx));
-                                this.setup = Some(panel.update(cx, |panel,cx| ProviderForm::new(panel,id,window,cx)));
-                                cx.notify();
-                            }
-                        }))))
-                .when(!busy && saved, |el| el.child(Button::new("ai-remove-connection").small().ghost().icon(IconName::Trash)
-                    .tooltip("Remove connection")
-                    .on_click(cx.listener(move |this,_,window,cx| {
-                        let Some(panel) = this.panel.as_ref().and_then(WeakEntity::upgrade) else { return };
-                        let view = cx.entity().downgrade();
-                        window.open_modal(cx,move |modal,_,_| {
-                            let panel = panel.clone();
-                            let view = view.clone();
-                            modal.title("Remove connection?").confirm()
-                                .child(div().child("The saved connection will be removed from this editor."))
-                                .on_ok(move |_,_,cx| {
-                                    let result = panel.update(cx, |panel,cx| panel.delete_custom_provider(id,cx));
-                                    let _ = view.update(cx, |view,cx| {
+        v_flex()
+            .gap_2()
+            .min_w_0()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .min_w_0()
+                            .child(Self::provider_mark(provider, &theme))
+                            .child(
+                                div()
+                                    .font_semibold()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(provider.label),
+                            ),
+                    )
+                    .when(ready && !busy, |el| {
+                        el.child(
+                            Button::new("ai-discover-models")
+                                .small()
+                                .label(if loading {
+                                    "Discovering…"
+                                } else {
+                                    "Refresh models"
+                                })
+                                .disabled(loading)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(panel) =
+                                        this.panel.as_ref().and_then(WeakEntity::upgrade)
+                                    {
+                                        panel.update(cx, |panel, cx| {
+                                            if let Some(index) = panel
+                                                .provider_catalog
+                                                .iter()
+                                                .position(|provider| provider.id == id)
+                                            {
+                                                panel.fetch_models_in_background(index, cx);
+                                            }
+                                        });
+                                    }
+                                })),
+                        )
+                    })
+                    .when(!busy && can_configure, |el| {
+                        el.child(
+                            Button::new("ai-set-up")
+                                .small()
+                                .label(if template {
+                                    "Add connection"
+                                } else if state == Some(&ProviderState::Ready) {
+                                    "Edit setup"
+                                } else {
+                                    "Set up"
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if let Some(panel) =
+                                        this.panel.as_ref().and_then(WeakEntity::upgrade)
+                                    {
+                                        this.provider_search.update(cx, |input, cx| {
+                                            input.set_value("", window, cx)
+                                        });
+                                        this.setup = Some(panel.update(cx, |panel, cx| {
+                                            ProviderForm::new(panel, id, window, cx)
+                                        }));
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                    })
+                    .when(!busy && saved, |el| {
+                        el.child(
+                            Button::new("ai-remove-connection")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Trash)
+                                .tooltip("Remove connection")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let Some(panel) =
+                                        this.panel.as_ref().and_then(WeakEntity::upgrade)
+                                    else {
+                                        return;
+                                    };
+                                    let what = Confirmation::new(
+                                        t!("AiConnections.Remove.Title").to_string(),
+                                    )
+                                    .message(t!("AiConnections.Remove.Message").to_string())
+                                    .ok_text(t!("AiConnections.Remove.Remove").to_string())
+                                    .danger();
+                                    this.confirm.ask(what, window, cx, move |view, _, cx| {
+                                        let result = panel.update(cx, |panel, cx| {
+                                            panel.delete_custom_provider(id, cx)
+                                        });
                                         view.error = result.err().map(|err| err.to_string());
                                         cx.notify();
                                     });
-                                    true
-                                })
-                        });
-                    })))))
+                                })),
+                        )
+                    }),
+            )
             .children(match discovery {
-                Some(ModelDiscovery::Failed(error)) => Some(div().text_sm().text_color(theme.danger).whitespace_normal().child(error.clone())),
+                Some(ModelDiscovery::Failed(error)) => Some(
+                    div()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .whitespace_normal()
+                        .child(error.clone()),
+                ),
                 _ => None,
             })
-            .when(!ready, |el| el.child(div().text_sm().text_color(theme.muted_foreground)
-                .child(if template { "Create a named connection using this template." }
-                    else if can_configure { "Complete provider setup to discover its models." }
-                    else { "This provider is unavailable in the editor." })))
-            .when(ready && !provider.models.is_empty(), |el| el.child(TextInput::new(&self.search).w_full().small()))
-            .when(ready && models.is_empty(), |el| el.child(div().text_sm().text_color(theme.muted_foreground)
-                .child(if loading { "Discovering models…" } else if provider.models.is_empty() { "No models discovered yet." } else { "No matching models." })))
-            .when(ready, |el| el.child(v_flex().id("ai-model-results").max_h(px(240.)).overflow_y_scroll().gap_1()
-                .children(models.into_iter().map(|model| {
-                    let model_id = model.id;
-                    let is_chat = chat_model == Some((id,model_id));
-                    let is_helper = helper.as_ref().map_or(is_chat, |(p,m)| p == id && m == model_id);
-                    let usage = match (is_chat, is_helper) {
-                        (true, true) => Some("Chat and Suggestions"),
-                        (true, false) => Some("Chat"),
-                        (false, true) => Some("Suggestions"),
-                        _ => None,
-                    };
-                    v_flex().w_full().min_w_0().gap_1().p_2().border_1().border_color(theme.border).rounded(theme.radius)
-                        .child(div().w_full().min_w_0().whitespace_normal().line_clamp(2).child(model.label))
-                        .children(usage.map(|usage| div().text_xs().text_color(theme.muted_foreground).child(usage)))
-                }))))
+            .when(!ready, |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(if template {
+                            "Create a named connection using this template."
+                        } else if can_configure {
+                            "Complete provider setup to discover its models."
+                        } else {
+                            "This provider is unavailable in the editor."
+                        }),
+                )
+            })
+            .when(ready && !provider.models.is_empty(), |el| {
+                el.child(TextInput::new(&self.search).w_full().small())
+            })
+            .when(ready && models.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(if loading {
+                            "Discovering models…"
+                        } else if provider.models.is_empty() {
+                            "No models discovered yet."
+                        } else {
+                            "No matching models."
+                        }),
+                )
+            })
+            .when(ready, |el| {
+                el.child(
+                    v_flex()
+                        .id("ai-model-results")
+                        .max_h(px(240.))
+                        .overflow_y_scroll()
+                        .gap_1()
+                        .children(models.into_iter().map(|model| {
+                            let model_id = model.id;
+                            let is_chat = chat_model == Some((id, model_id));
+                            let is_helper = helper
+                                .as_ref()
+                                .map_or(is_chat, |(p, m)| p == id && m == model_id);
+                            let usage = match (is_chat, is_helper) {
+                                (true, true) => Some("Chat and Suggestions"),
+                                (true, false) => Some("Chat"),
+                                (false, true) => Some("Suggestions"),
+                                _ => None,
+                            };
+                            v_flex()
+                                .w_full()
+                                .min_w_0()
+                                .gap_1()
+                                .p_2()
+                                .border_1()
+                                .border_color(theme.border)
+                                .rounded(theme.radius)
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .whitespace_normal()
+                                        .line_clamp(2)
+                                        .child(model.label),
+                                )
+                                .children(usage.map(|usage| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(usage)
+                                }))
+                        })),
+                )
+            })
             .into_any_element()
     }
 

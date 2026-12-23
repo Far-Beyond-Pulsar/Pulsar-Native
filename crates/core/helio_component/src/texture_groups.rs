@@ -69,7 +69,9 @@
 //! (no file or lock-heavy work on the frame thread). The per-texture file is
 //! read at most once a second from a thread that is not the UI thread (the
 //! loaders), checked by size and modified time, and the last good copy is kept
-//! when the file is unreadable or invalid. A group change applies to a
+//! when the file is unreadable or invalid (the Problems panel says so). The
+//! project's file watcher reads it again as soon as it changes on disk, and the
+//! editor changes one texture's entry with [`save_override_entry`]. A group change applies to a
 //! texture's floor and bias at once; a changed `max_size` applies when the
 //! texture is next loaded, and only textures whose `max_size` changed have a
 //! different cook key, so only they are cooked again.
@@ -82,6 +84,7 @@ use std::sync::{Arc, Mutex};
 use engine_state::settings::{
     ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
 };
+use pulsar_findings::{Action, Category, Finding, FindingSource, Location, Severity};
 use serde::Deserialize;
 
 use crate::cooked_texture::{CookFormat, NormalFormat, TextureUse};
@@ -893,12 +896,14 @@ struct OverridesCache {
     /// Size and modified time (ns) of the file the copy was parsed from;
     /// `None`: no file.
     stamp: Option<(u64, u128)>,
-    checked: Option<std::time::Instant>,
+    checked: Option<crate::clock::Instant>,
     /// A thread is reading the file now.
     reading: bool,
     /// The size limit (bytes) the stamp was judged under: a changed limit makes
     /// a file that was too big, or now is, be looked at again.
     limit: u64,
+    /// Why the file on disk is not the copy in use; `None` when it is.
+    error: Option<String>,
     value: Arc<Overrides>,
 }
 
@@ -915,18 +920,8 @@ pub const MAX_OVERRIDES_BYTES: u64 =
 /// no lock is held while the file is read, so a slow file system stalls only
 /// the reader.
 pub fn overrides() -> Arc<Overrides> {
-    // Static: asked from loader threads, which have no engine context.
-    static CACHE: std::sync::OnceLock<Mutex<OverridesCache>> = std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| {
-        Mutex::new(OverridesCache {
-            project: None,
-            stamp: None,
-            checked: None,
-            reading: false,
-            limit: MAX_OVERRIDES_BYTES,
-            value: Arc::default(),
-        })
-    });
+    watch_overrides();
+    let cache = overrides_cache();
     let project = engine_state::get_project_path().map(PathBuf::from);
     let policy = crate::texture_policy::current();
     let check = std::time::Duration::from_millis(policy.overrides_check_ms);
@@ -941,12 +936,13 @@ pub fn overrides() -> Arc<Overrides> {
             held.stamp = None;
             held.checked = None;
             held.value = Arc::default();
+            held.error = None;
             GENERATION.fetch_add(1, Ordering::Release);
         }
         held.note_limit(max_bytes);
         let due = held.checked.is_none_or(|at| at.elapsed() >= check);
         let job = if due && !held.reading && !editor_task_queue::threads::on_ui_thread() {
-            held.checked = Some(std::time::Instant::now());
+            held.checked = Some(crate::clock::Instant::now());
             held.project.clone().map(|root| {
                 held.reading = true;
                 (root, held.stamp)
@@ -971,6 +967,61 @@ pub fn overrides() -> Arc<Overrides> {
     Arc::clone(&guard.value)
 }
 
+fn overrides_cache() -> &'static Mutex<OverridesCache> {
+    // Static: asked from loader threads, which have no engine context.
+    static CACHE: std::sync::OnceLock<Mutex<OverridesCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(OverridesCache {
+            project: None,
+            stamp: None,
+            checked: None,
+            reading: false,
+            limit: MAX_OVERRIDES_BYTES,
+            value: Arc::default(),
+            error: None,
+        })
+    })
+}
+
+/// The kind of asset update a change of the overrides file is.
+const CHANGE_KIND: &str = "pulsar.texture_overrides";
+
+/// Whether `path` is a project's overrides file, for the project watcher.
+fn overrides_change(path: &Path) -> Option<ui_types_common::AssetKind> {
+    path.ends_with(OVERRIDES_FILE)
+        .then(|| ui_types_common::AssetKind::Custom(CHANGE_KIND.to_string()))
+}
+
+inventory::submit! {
+    engine_fs::AssetChangeKind {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "texture_overrides",
+        kind_of: overrides_change,
+    }
+}
+
+/// Read the file again when the watcher says it changed. Subscribed once, by
+/// the first reader, and kept for the life of the process.
+fn watch_overrides() {
+    static WATCH: std::sync::Once = std::sync::Once::new();
+    WATCH.call_once(|| {
+        let kind = ui_types_common::AssetKind::Custom(CHANGE_KIND.to_string());
+        // Forgotten: dropping the subscription would unsubscribe.
+        std::mem::forget(pulsar_events::subscribe_asset_updates(Some(kind), |_| {
+            reload_overrides()
+        }));
+    });
+}
+
+/// Look at the file now rather than at the next check. Not from the UI thread
+/// (there it only makes the next check due).
+pub fn reload_overrides() {
+    if let Ok(mut held) = overrides_cache().lock() {
+        held.checked = None;
+    }
+    let _ = overrides();
+}
+
 /// What looking at the file found.
 enum Read {
     /// The same file as before.
@@ -979,9 +1030,9 @@ enum Read {
     Absent,
     /// A new file.
     Loaded((u64, u128), Overrides),
-    /// A file that cannot be used (too big, unreadable, invalid): the last good
-    /// copy stays; the file is not looked at again until it changes.
-    Unusable((u64, u128)),
+    /// A file that cannot be used (too big, unreadable, invalid) and why: the
+    /// last good copy stays; the file is not looked at again until it changes.
+    Unusable((u64, u128), String),
 }
 
 /// Look at `file` (no lock held): the stamp says whether it changed.
@@ -1005,12 +1056,12 @@ fn read_overrides(file: &Path, root: &Path, previous: Option<(u64, u128)>, max_b
         return Read::Unchanged;
     }
     if meta.size > max_bytes {
-        tracing::warn!(
-            "{} is {} bytes, over the {max_bytes} byte limit (Streaming: Texture Overrides File Limit); keeping the last good copy",
-            file.display(),
+        let reason = format!(
+            "it is {} bytes, over the {max_bytes} byte limit (Streaming: Texture Overrides File Limit)",
             meta.size
         );
-        return Read::Unusable(stamp);
+        tracing::warn!("{}: {reason}; keeping the last good copy", file.display());
+        return Read::Unusable(stamp, reason);
     }
     match engine_fs::virtual_fs::read_to_string(file)
         .map_err(|error| error.to_string())
@@ -1022,7 +1073,7 @@ fn read_overrides(file: &Path, root: &Path, previous: Option<(u64, u128)>, max_b
         }
         Err(error) => {
             tracing::warn!("{}: {error}; keeping the last good copy", file.display());
-            Read::Unusable(stamp)
+            Read::Unusable(stamp, error)
         }
     }
 }
@@ -1089,18 +1140,216 @@ fn apply(cache: &mut OverridesCache, read: Read) {
         Read::Absent => {
             cache.stamp = None;
             cache.value = Arc::default();
+            cache.error = None;
         }
-        Read::Unusable(stamp) => {
+        Read::Unusable(stamp, reason) => {
             cache.stamp = Some(stamp);
+            cache.error = Some(reason);
             return;
         }
         Read::Loaded(stamp, parsed) => {
             cache.stamp = Some(stamp);
             cache.value = Arc::new(parsed);
+            cache.error = None;
         }
     }
     GENERATION.fetch_add(1, Ordering::Release);
     crate::texture_detail::bump_generation();
+}
+
+// ---------------------------------------------------------------------------
+// The finding for a file that is not used
+// ---------------------------------------------------------------------------
+
+fn unused_file_finding(file: PathBuf, reason: &str) -> Finding {
+    Finding::new(
+        "texture-overrides",
+        Category::Project,
+        Severity::Warning,
+        "The texture settings file is not used",
+    )
+    .detail(format!(
+        "{OVERRIDES_FILE}: {reason}. The values last read from it stay in effect; fix the file \
+         to apply it."
+    ))
+    .subject(OVERRIDES_FILE)
+    .location(Location::File {
+        path: file.clone(),
+        line: 0,
+        column: 0,
+    })
+    .action(
+        "Open file",
+        Action::OpenFile {
+            path: file,
+            line: 1,
+            column: 1,
+        },
+    )
+}
+
+/// Run by the editor's collector (a worker, about once a second). The read it
+/// asks for is throttled like any other, and also notices a deleted file, which
+/// the watcher does not report.
+fn override_findings() -> Vec<Finding> {
+    let _ = overrides();
+    let Ok(held) = overrides_cache().lock() else {
+        return Vec::new();
+    };
+    match (&held.project, &held.error) {
+        (Some(project), Some(reason)) => {
+            vec![unused_file_finding(project.join(OVERRIDES_FILE), reason)]
+        }
+        _ => Vec::new(),
+    }
+}
+
+inventory::submit! {
+    FindingSource {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "texture_overrides",
+        label: "Texture settings",
+        collect: override_findings,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Editing one texture's entry
+// ---------------------------------------------------------------------------
+
+/// The key of the texture at `source` in the overrides file: its path below the
+/// open project. `None` without a project, and for a texture outside it (a
+/// path of one machine does not belong in a project file).
+pub fn override_key(source: &str) -> Option<String> {
+    engine_state::get_project_path()?;
+    let relative = relative_to_project(source);
+    (!Path::new(&relative).is_absolute()).then_some(relative)
+}
+
+/// The ids of the registered texture groups, what an entry's `group` can name.
+pub fn group_ids() -> Vec<&'static str> {
+    quality().groups.iter().map(|group| group.id).collect()
+}
+
+/// One texture's own entry, and whether a rule of the file matches it too.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OverrideEntry {
+    pub values: Override,
+    pub rule_matches: bool,
+}
+
+fn entry_in(text: Option<&str>, key: &str) -> Result<OverrideEntry, String> {
+    let parsed = match text {
+        Some(text) => Overrides::parse(text)?,
+        None => Overrides::default(),
+    };
+    let (entry, rule) = parsed.find(key);
+    Ok(OverrideEntry {
+        values: entry.cloned().unwrap_or_default(),
+        rule_matches: rule.is_some(),
+    })
+}
+
+/// The file's text with the entry of `key` set to `entry`; a field that is
+/// `None` is removed, and an entry with nothing left is removed. Rules, other
+/// entries and keys this module does not know are kept. A file that does not
+/// parse is not rewritten.
+fn with_entry(text: Option<&str>, key: &str, entry: &Override) -> Result<String, String> {
+    use serde_json::{Map, Value};
+
+    let mut root = match text {
+        Some(text) => {
+            Overrides::parse(text)?;
+            serde_json::from_str::<Value>(text).map_err(|error| error.to_string())?
+        }
+        None => Value::Object(Map::new()),
+    };
+    let root_object = root
+        .as_object_mut()
+        .ok_or("the file is not a JSON object")?;
+    let textures = root_object
+        .entry("textures")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or("\"textures\" is not an object")?;
+    // The file may spell the path another way (case on Windows, backslashes).
+    let wanted = normal(key);
+    let spelled: Vec<String> = textures
+        .keys()
+        .filter(|existing| normal(existing) == wanted)
+        .cloned()
+        .collect();
+    let mut name = key.to_string();
+    let mut fields = Map::new();
+    // The last spelling is the one `parse` kept.
+    for existing in spelled {
+        if let Some(Value::Object(old)) = textures.remove(&existing) {
+            fields = old;
+            name = existing;
+        }
+    }
+    let mut entry = entry.clone();
+    entry.clamp();
+    let mut set = |field: &str, value: Option<Value>| match value {
+        Some(value) => {
+            fields.insert(field.to_string(), value);
+        }
+        None => {
+            fields.remove(field);
+        }
+    };
+    set("group", entry.group.map(Value::from));
+    set("max_size", entry.max_size.map(Value::from));
+    set(
+        "min_resident_mip_size",
+        entry.min_resident_mip_size.map(Value::from),
+    );
+    set("mip_bias", entry.mip_bias.map(Value::from));
+    set("coarse_size", entry.coarse_size.map(Value::from));
+    if !fields.is_empty() {
+        textures.insert(name, Value::Object(fields));
+    }
+    let mut out = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())?;
+    out.push('\n');
+    Ok(out)
+}
+
+/// The file's text, `None` when there is no file. An unreadable file is an
+/// error, never "no file": a save must not replace what it could not read.
+fn overrides_text(file: &Path) -> Result<Option<String>, String> {
+    if !engine_fs::virtual_fs::exists(file).map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    engine_fs::virtual_fs::read_to_string(file)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+/// The entry of `key` in the overrides file of the project at `root`. Blocks on
+/// the file system: call it from a task.
+pub fn read_override_entry(root: &Path, key: &str) -> Result<OverrideEntry, String> {
+    let text = overrides_text(&root.join(OVERRIDES_FILE))?;
+    entry_in(text.as_deref(), key)
+}
+
+/// Write `entry` as the entry of `key` in the overrides file of the project at
+/// `root` and apply it. Refused when the file is invalid or the result would be
+/// over the size limit. Blocks on the file system: call it from a task, one save
+/// at a time.
+pub fn save_override_entry(root: &Path, key: &str, entry: &Override) -> Result<(), String> {
+    let file = root.join(OVERRIDES_FILE);
+    let text = overrides_text(&file)?;
+    let next = with_entry(text.as_deref(), key, entry)?;
+    let limit = crate::texture_policy::current().overrides_max_kb * 1024;
+    if next.len() as u64 > limit {
+        return Err(format!(
+            "the file would be over the {limit} byte limit (Streaming: Texture Overrides File Limit)"
+        ));
+    }
+    engine_fs::virtual_fs::write_file_atomically(&file, next.as_bytes())
+        .map_err(|error| error.to_string())?;
+    reload_overrides();
+    Ok(())
 }
 
 /// `refresh` under another size limit.
@@ -2543,6 +2792,7 @@ mod tests {
             reading: false,
             limit: MAX_OVERRIDES_BYTES,
             value: Arc::default(),
+            error: None,
         };
         let write = |text: &str| engine_fs::virtual_fs::write_file(&file, text.as_bytes()).unwrap();
 
@@ -2567,29 +2817,108 @@ mod tests {
         refresh(&mut cache, &file);
         assert_eq!(generation(), settled);
 
-        // A broken file keeps the last good copy.
+        // A broken file keeps the last good copy, and says why it is not used.
         write(r#"{"textures": [oops"#);
         refresh(&mut cache, &file);
         assert_eq!(
             cache.value.find("a.png").0.and_then(|e| e.max_size),
             Some(256)
         );
+        let reason = cache.error.clone().expect("the invalid file is reported");
+        let finding = unused_file_finding(file.clone(), &reason);
+        assert!(finding.detail.contains(&reason), "{}", finding.detail);
+        assert_eq!(finding.category, Category::Project);
 
         // A good one replaces it, and removing the file clears it.
         write(r#"{"textures":{"a.png":{"max_size":512,"mip_bias":2}}}"#);
         refresh(&mut cache, &file);
         let entry = cache.value.find("a.png").0.cloned().unwrap();
         assert_eq!((entry.max_size, entry.mip_bias), (Some(512), Some(2)));
+        assert_eq!(cache.error, None, "a good file clears the report");
         engine_fs::virtual_fs::delete_path(&file).unwrap();
         refresh(&mut cache, &file);
         assert_eq!(*cache.value, Overrides::default());
     }
 
     #[test]
+    fn only_a_projects_overrides_file_is_a_watched_change() {
+        let kind = Some(ui_types_common::AssetKind::Custom(CHANGE_KIND.to_string()));
+        assert_eq!(
+            overrides_change(Path::new("/p/.pulsar/texture_groups.json")),
+            kind
+        );
+        assert_eq!(
+            overrides_change(Path::new("/p/Content/texture_groups.json")),
+            None
+        );
+        assert_eq!(
+            overrides_change(Path::new("/p/.pulsar/keybindings.json")),
+            None
+        );
+    }
+
+    #[test]
+    fn saving_one_entry_keeps_the_rest_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join(OVERRIDES_FILE);
+        let entry = |max_size, mip_bias| Override {
+            max_size,
+            mip_bias,
+            ..Override::default()
+        };
+
+        // No file yet: it is made.
+        save_override_entry(root, "Content/A.png", &entry(Some(512), None)).unwrap();
+        assert_eq!(
+            read_override_entry(root, "Content/A.png").unwrap().values,
+            entry(Some(512), None)
+        );
+
+        engine_fs::virtual_fs::write_file(
+            &file,
+            br#"{"note":"kept","rules":[{"glob":"Content/**","mip_bias":1}],
+                "textures":{"Content/A.png":{"max_size":512,"extra":7},"Content/B.png":{"max_size":64}}}"#,
+        )
+        .unwrap();
+        save_override_entry(root, "Content/A.png", &entry(None, Some(2))).unwrap();
+        let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["note"], "kept");
+        assert_eq!(json["rules"][0]["mip_bias"], 1);
+        assert_eq!(json["textures"]["Content/B.png"]["max_size"], 64);
+        assert_eq!(
+            json["textures"]["Content/A.png"],
+            serde_json::json!({"mip_bias": 2, "extra": 7})
+        );
+        let read = read_override_entry(root, "Content/A.png").unwrap();
+        assert!(read.rule_matches);
+
+        // Nothing left in an entry removes it.
+        save_override_entry(root, "Content/B.png", &Override::default()).unwrap();
+        let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("B.png"), "{text}");
+    }
+
+    #[test]
+    fn an_invalid_file_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(OVERRIDES_FILE);
+        let broken = br#"{"textures": [oops"#;
+        engine_fs::virtual_fs::write_file(&file, broken).unwrap();
+        let entry = Override {
+            max_size: Some(64),
+            ..Override::default()
+        };
+        assert!(save_override_entry(dir.path(), "a.png", &entry).is_err());
+        assert_eq!(engine_fs::virtual_fs::read_file(&file).unwrap(), broken);
+    }
+
+    #[test]
     fn a_hostile_glob_does_not_backtrack_and_values_are_clamped() {
         let hostile = format!("**/{}b", "*a".repeat(60));
         let text = format!("{}/{}", "a".repeat(200), "a".repeat(300));
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         assert!(!glob_match(&hostile, &text));
         assert!(
             glob_match(&format!("**/{}", "*a".repeat(60)), &text),
@@ -2627,6 +2956,7 @@ mod tests {
             reading: false,
             limit: MAX_OVERRIDES_BYTES,
             value: Arc::default(),
+            error: None,
         };
         engine_fs::virtual_fs::write_file(&file, br#"{"textures":{"a.png":{"max_size":64}}}"#)
             .unwrap();
@@ -2655,7 +2985,7 @@ mod tests {
         assert_eq!(MAX_OVERRIDES_BYTES, 1024 * 1024);
         let small = text.len() as u64 - 1;
         let refused = read_overrides(&file, root, None, small);
-        let Read::Unusable(stamp) = refused else {
+        let Read::Unusable(stamp, _) = refused else {
             panic!("a file over the limit is refused");
         };
         assert!(matches!(
@@ -2671,10 +3001,11 @@ mod tests {
         let mut cache = OverridesCache {
             project: None,
             stamp: Some(stamp),
-            checked: Some(std::time::Instant::now()),
+            checked: Some(crate::clock::Instant::now()),
             reading: false,
             limit: small,
             value: Arc::default(),
+            error: None,
         };
         cache.note_limit(small);
         assert!(cache.stamp.is_some(), "the same limit leaves it");

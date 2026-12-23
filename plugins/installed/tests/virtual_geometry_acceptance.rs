@@ -60,8 +60,7 @@ const PIXEL_THRESHOLD: u32 = 48;
 const RADIUS: f32 = 40.0;
 
 fn device(rt: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     // With `rt`, the hardware ray queries the editor uses when the adapter
     // has them (the ray-traced scene, its proxies).
@@ -227,6 +226,12 @@ impl Frame {
         }
     }
 
+    /// Whether geometry covers a good part of the frame: texels whose depth is
+    /// not the corner's, which is the background.
+    fn has_geometry(&self) -> bool {
+        self.depth.iter().filter(|d| **d != self.depth[0]).count() > 1000
+    }
+
     fn dump(&self, name: &str) {
         let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") else {
             return;
@@ -372,6 +377,21 @@ impl Harness {
         data
     }
 
+    /// Render until `drawn` says the frame shows what the test compares with,
+    /// then settle. A classic mesh waits for its pipeline, compiled on a worker:
+    /// a fixed number of frames can pass before it is drawn at all.
+    fn until_drawn(&self, renderer: &mut HelioRenderer, drawn: impl Fn(&Frame) -> bool) -> Frame {
+        let start = Instant::now();
+        while !drawn(&self.frames(renderer, 4)) {
+            assert!(
+                start.elapsed() < Duration::from_secs(240),
+                "the reference was never drawn"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.frames(renderer, 12)
+    }
+
     /// Render until the virtual-geometry runtime has an asset ready (the
     /// `.vgeo` is built on a worker thread), then settle.
     fn until_ready(&self, renderer: &mut HelioRenderer) -> Frame {
@@ -490,7 +510,7 @@ fn virtual_geometry_matches_the_classic_render_and_off_restores_it() {
         &mut classic_renderer,
         Some(vg_settings(VirtualGeometryMode::Auto)),
     );
-    let classic = harness.frames(&mut classic_renderer, 12);
+    let classic = harness.until_drawn(&mut classic_renderer, Frame::has_geometry);
     classic.dump("classic");
     assert!(
         classic.difference(&classic).covered > 1000,
@@ -569,21 +589,10 @@ fn virtual_geometry_matches_the_classic_render_and_off_restores_it() {
 
 #[test]
 fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
-    let Some(harness) = setup() else { return };
+    let Some(mut harness) = setup() else { return };
     let near_distance = glam::DVec3::from_array(harness.camera.position).length() as f32;
     let far = harness.camera.position[2] * 2.0;
-    let far_camera = EditorCameraState {
-        position: [0.0, far / 6.0, far],
-        ..harness.camera
-    };
-    // `frames` resets the pose each frame, so the far view needs its own harness.
-    let harness = Harness {
-        held: harness.held.clone(),
-        device: harness.device.clone(),
-        queue: harness.queue.clone(),
-        texture: harness.texture.clone(),
-        camera: far_camera,
-    };
+    harness.camera.position = [0.0, far / 6.0, far];
 
     let build = || {
         let (state, id) = scene(Some(VirtualGeometryComponent::default()));
@@ -609,7 +618,8 @@ fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
     // authored cube (LOD applied, VG not active).
     let (sphere_state, _) = scene(None);
     let mut sphere_renderer = harness.renderer(&sphere_state);
-    let sphere = harness.frames(&mut sphere_renderer, 12);
+    let sphere = harness.until_drawn(&mut sphere_renderer, Frame::has_geometry);
+    sphere.dump("lod_classic");
 
     // VG globally Off: the LOD applies, the cube replaces the sphere.
     let off_state = build();
@@ -629,11 +639,7 @@ fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
 
     // VG Auto: once the asset is ready the instance is VG-active and the LOD is inert.
     let state = build();
-    let mut renderer = harness.renderer(&state);
-    installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
-        &mut renderer,
-        Some(vg_settings(VirtualGeometryMode::Auto)),
-    );
+    let mut renderer = vg_renderer(&harness, &state);
     let _ = harness.until_ready(&mut renderer);
     let active = harness.frames(&mut renderer, 16);
     active.dump("lod_active");
@@ -957,18 +963,19 @@ fn virtual_geometry_shows_through_a_portal() {
             portal_pair(state, [0.0, 0.0], ["near", "far"], [5, link]);
         })
     };
-    let render = |state: &LevelEditorState, vg: bool| {
+    let render = |state: &LevelEditorState, unlinked: Option<&Frame>| {
         let mut renderer = vg_renderer(&harness, state);
-        let frame = if vg {
-            harness.until_ready(&mut renderer)
-        } else {
-            harness.frames(&mut renderer, 16)
+        let frame = match unlinked {
+            None => harness.until_ready(&mut renderer),
+            Some(unlinked) => harness.until_drawn(&mut renderer, |frame| {
+                frame.difference(unlinked).depth_texels > 1000
+            }),
         };
         (frame, renderer.graph_members())
     };
-    let (unlinked, _) = render(&portal_scene(true, 6), true);
-    let (linked, members) = render(&portal_scene(true, 5), true);
-    let (classic, _) = render(&portal_scene(false, 5), false);
+    let (unlinked, _) = render(&portal_scene(true, 6), None);
+    let (linked, members) = render(&portal_scene(true, 5), None);
+    let (classic, _) = render(&portal_scene(false, 5), Some(&unlinked));
     linked.dump("portal");
     classic.dump("portal_classic");
     let d = linked.difference(&unlinked);
@@ -1493,7 +1500,7 @@ fn the_full_classic_geometry_leaves_the_gpu_and_comes_back() {
     let Some(harness) = setup() else { return };
     let (classic_state, _) = scene(None);
     let mut classic_renderer = harness.renderer(&classic_state);
-    let classic = harness.frames(&mut classic_renderer, 12);
+    let classic = harness.until_drawn(&mut classic_renderer, Frame::has_geometry);
 
     let (mut state, id) = scene(Some(VirtualGeometryComponent::default()));
     let mut renderer = harness.renderer(&state);

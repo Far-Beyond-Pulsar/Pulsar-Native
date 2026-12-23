@@ -1,7 +1,8 @@
 //! The project model: everything the generated files are made from, read
 //! from the project's inputs. Rendering ([`crate::render`]) touches no file.
 //!
-//! Inputs: `Pulsar.toml` (identity, plugins), the scripts crates under
+//! Inputs: `Pulsar.toml` (identity, plugins), the project's own plugins
+//! under `extensions/`, the scripts crates under
 //! `scripts/` (their manifests), the classes whose compile target is Rust
 //! (their compiled modules and prefabs), and the SDK index (which plugins
 //! exist, which crate names are taken).
@@ -11,9 +12,11 @@ use std::path::Path;
 
 use engine_fs::virtual_fs;
 use pulsar_language::{Language, LanguageRegistry, NativeLanguage, NativeSources};
+use pulsar_plugins::{ContractKind, PluginDescriptor};
 
 use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
+use crate::local_plugins::{self, LocalPlugin, TrustStore};
 use crate::paths;
 use crate::sdk::SdkIndex;
 
@@ -30,6 +33,14 @@ pub struct ProjectModel {
     pub plugin_roots: Vec<String>,
     /// Their component crates, which game code can name.
     pub component_crates: Vec<String>,
+    /// The enabled plugins of the project's own (`extensions/`), sorted by
+    /// package; none until the user allowed them.
+    pub local_plugins: Vec<LocalDependency>,
+    /// The plugins of both lists a dedicated server leaves out.
+    pub client_only: BTreeSet<String>,
+    /// The runtime, plugin and component crates that have default features:
+    /// what a client has and a dedicated server does not.
+    pub client_features: BTreeSet<String>,
     /// Sorted by directory.
     pub scripts: Vec<ScriptCrate>,
     /// The crate of the project's `src/`, if it has code.
@@ -64,6 +75,14 @@ impl GameCode {
     }
 }
 
+/// A project plugin's root crate, linked into the game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalDependency {
+    pub package: String,
+    /// Its folder, project-relative.
+    pub dir: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScriptCrate {
     /// Its package name.
@@ -93,21 +112,72 @@ impl ProjectModel {
         project_root: &Path,
         descriptor: &ProjectDescriptor,
         index: &SdkIndex,
+        trust: &TrustStore,
     ) -> Result<Self, SyncError> {
         let mut problems = Vec::new();
 
-        let installed = index.plugin_descriptors().map_err(SyncError::Sdk)?;
+        let mut installed = index.plugin_descriptors().map_err(SyncError::Sdk)?;
+        let scripts = scripts_crates(project_root, index, &mut problems)?;
+        let (local, left_out) = usable_local_plugins(
+            project_root,
+            index,
+            &installed,
+            &scripts,
+            trust,
+            &mut problems,
+        );
+        installed.extend(local.iter().map(|plugin| plugin.descriptor.clone()));
+        installed.sort_by(|a, b| a.id.cmp(&b.id));
         let resolution = pulsar_plugins::resolve(&installed, &descriptor.plugins);
-        problems.extend(resolution.problems.iter().map(|p| p.to_string()));
-        let mut plugin_roots: Vec<String> = resolution
-            .runtime_roots(&installed)
+        // A project plugin left out is installed, just not built: its own
+        // problem above says why.
+        problems.extend(
+            resolution
+                .problems
+                .iter()
+                .filter(|problem| {
+                    !matches!(problem, pulsar_plugins::Problem::NotInstalled { plugin }
+                        if left_out.contains(plugin))
+                })
+                .map(|p| p.to_string()),
+        );
+        let mut plugin_roots = Vec::new();
+        let mut local_dependencies = Vec::new();
+        for root in resolution.runtime_roots(&installed) {
+            match local.iter().find(|plugin| plugin.descriptor.root == root) {
+                Some(plugin) => local_dependencies.push(LocalDependency {
+                    package: root.to_owned(),
+                    dir: plugin.dir.clone(),
+                }),
+                None => plugin_roots.push(root.to_owned()),
+            }
+        }
+        plugin_roots.sort();
+        local_dependencies.sort_by(|a, b| a.package.cmp(&b.package));
+        let component_crates = component_crates(index, &installed, &plugin_roots);
+        let client_only = installed
+            .iter()
+            .filter(|plugin| plugin.client_only)
+            .map(|plugin| plugin.root.clone())
+            .collect();
+        let client_features = [crate::render::GAME_CRATE]
             .into_iter()
+            .chain(plugin_roots.iter().map(String::as_str))
+            .chain(component_crates.iter().map(String::as_str))
+            .filter(|name| {
+                index
+                    .package_by_name(name)
+                    .is_some_and(|package| package.default_features)
+            })
+            .chain(
+                local
+                    .iter()
+                    .flat_map(|plugin| &plugin.crates)
+                    .filter(|krate| krate.default_features)
+                    .map(|krate| krate.name.as_str()),
+            )
             .map(str::to_owned)
             .collect();
-        plugin_roots.sort();
-        let component_crates = component_crates(index, &plugin_roots);
-
-        let scripts = scripts_crates(project_root, index, &mut problems)?;
 
         let folder = project_root
             .file_name()
@@ -119,6 +189,11 @@ impl ProjectModel {
             .iter()
             .map(String::as_str)
             .chain(scripts.iter().map(|s| s.name.as_str()))
+            .chain(
+                local
+                    .iter()
+                    .flat_map(|plugin| plugin.crates.iter().map(|c| c.name.as_str())),
+            )
             .chain([CODE_PACKAGE])
             .collect();
         let package = package_ident(&name, &taken);
@@ -151,12 +226,108 @@ impl ProjectModel {
             version,
             plugin_roots,
             component_crates,
+            local_plugins: local_dependencies,
+            client_only,
+            client_features,
             scripts,
             code,
             classes,
             problems,
         })
     }
+}
+
+/// The project's own plugins that can go into its game, and the ids of those
+/// left out. A plugin that cannot is a problem, never an error: the game still
+/// builds without it.
+fn usable_local_plugins(
+    project_root: &Path,
+    index: &SdkIndex,
+    engine: &[PluginDescriptor],
+    scripts: &[ScriptCrate],
+    trust: &TrustStore,
+    problems: &mut Vec<String>,
+) -> (Vec<LocalPlugin>, BTreeSet<String>) {
+    let found = local_plugins::discover(project_root);
+    problems.extend(
+        found
+            .broken
+            .iter()
+            .map(|broken| format!("{}: {}", broken.dir, broken.message)),
+    );
+    let mut usable = Vec::new();
+    let mut left_out = BTreeSet::new();
+    if found.plugins.is_empty() {
+        return (usable, left_out);
+    }
+    if !trust.allows(project_root) {
+        problems.push(format!(
+            "this project's own plugins ({}) are left out: they are native code and have not \
+             been allowed on this machine. Allow them in the Extensions window, or package with \
+             --allow-project-plugins",
+            found
+                .plugins
+                .iter()
+                .map(|plugin| plugin.descriptor.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        left_out.extend(found.plugins.into_iter().map(|plugin| plugin.descriptor.id));
+        return (usable, left_out);
+    }
+    for plugin in found.plugins {
+        match conflict_with_engine(&plugin, index, engine, scripts) {
+            Some(why) => {
+                problems.push(format!("{}: {why}", plugin.dir));
+                left_out.insert(plugin.descriptor.id);
+            }
+            None => usable.push(plugin),
+        }
+    }
+    (usable, left_out)
+}
+
+/// Why `plugin` cannot be part of a game built from this engine.
+fn conflict_with_engine(
+    plugin: &LocalPlugin,
+    index: &SdkIndex,
+    engine: &[PluginDescriptor],
+    scripts: &[ScriptCrate],
+) -> Option<String> {
+    let id = &plugin.descriptor.id;
+    if engine.iter().any(|installed| &installed.id == id) {
+        return Some(format!(
+            "the engine already has a plugin with the id `{id}`"
+        ));
+    }
+    for krate in &plugin.crates {
+        let name = krate.name.as_str();
+        if index.crates.contains(name)
+            || index.workspace.dependencies.contains_key(name)
+            || name == CODE_PACKAGE
+        {
+            return Some(format!(
+                "its crate name `{name}` is an engine crate's; rename the package"
+            ));
+        }
+        if scripts.iter().any(|script| script.name == name) {
+            return Some(format!("its crate name `{name}` is also a scripts crate's"));
+        }
+        // What the generated workspace offers a `{ workspace = true }`
+        // dependency (`render::root`).
+        let provided = |dependency: &str| {
+            index.workspace.dependencies.contains_key(dependency)
+                && (index.crates.contains(dependency)
+                    || crate::render::engine_dependencies().any(|named| named == dependency))
+        };
+        if let Some(missing) = krate.engine_dependencies.iter().find(|d| !provided(d)) {
+            return Some(format!(
+                "`{name}` depends on `{missing}` from the engine, which the engine SDK does not \
+                 provide to games"
+            ));
+        }
+    }
+    None
 }
 
 /// Every directory under `scripts/` with a `Cargo.toml`. A manifest that
@@ -248,14 +419,28 @@ fn is_absolute_anywhere(path: &str) -> bool {
         || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
-/// The component crate of each plugin that has one: the package in its root
-/// crate's `component/` folder, if the engine's workspace provides it.
-fn component_crates(index: &SdkIndex, plugin_roots: &[String]) -> Vec<String> {
+/// The crate with each plugin's components, if the engine's workspace
+/// provides it: the package in its root crate's `component/` folder, or the
+/// root itself when it has no such folder and provides classes (physics,
+/// input).
+fn component_crates(
+    index: &SdkIndex,
+    installed: &[PluginDescriptor],
+    plugin_roots: &[String],
+) -> Vec<String> {
+    let has_classes = |root: &str| {
+        installed.iter().any(|plugin| {
+            let mut provided = plugin.provides.iter();
+            plugin.root == root && provided.any(|it| it.kind == ContractKind::Class)
+        })
+    };
     plugin_roots
         .iter()
         .filter_map(|root| {
-            let dir = format!("{}/component", index.package_by_name(root)?.dir);
-            index.packages.iter().find(|package| package.dir == dir)
+            let package = index.package_by_name(root)?;
+            let dir = format!("{}/component", package.dir);
+            let own = index.packages.iter().find(|package| package.dir == dir);
+            own.or_else(|| has_classes(root).then_some(package))
         })
         .map(|package| package.name.clone())
         .filter(|name| index.workspace.dependencies.contains_key(name))
@@ -263,7 +448,7 @@ fn component_crates(index: &SdkIndex, plugin_roots: &[String]) -> Vec<String> {
 }
 
 /// Whether the project has code of its own to compile: sources in `src/`,
-/// scripts crates, or classes compiled to Rust. Without any, it plays on the
+/// scripts crates, allowed plugins of its own, or classes compiled to Rust. Without any, it plays on the
 /// engine as it is.
 pub fn has_code(project_root: &Path) -> bool {
     let descriptor = ProjectDescriptor::default();
@@ -275,6 +460,8 @@ pub fn has_code(project_root: &Path) -> bool {
             .flatten()
             .any(|entry| virtual_fs::is_file(&scripts.join(entry.name).join("Cargo.toml")))
         || !rust_classes(project_root, &mut problems).is_empty()
+        || (!local_plugins::discover(project_root).plugins.is_empty()
+            && TrustStore::user().allows(project_root))
 }
 
 /// The crate for `src/`: the files of the enabled [`NativeLanguage`], laid out

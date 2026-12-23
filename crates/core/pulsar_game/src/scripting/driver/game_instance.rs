@@ -27,7 +27,6 @@ use pulsar_traits::builtin::{GAME_INSTANCE_TRAIT_ID, GAME_MODE_ROLE, GAME_MODE_T
 
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, MAX_COMMAND_ROUNDS};
-use crate::scripting::commands::CommandScope;
 use crate::scripting::traits::TraitCheck;
 
 /// Marks the game instance's object (what `game::instance` finds).
@@ -51,18 +50,13 @@ impl ScriptDriver {
     /// The scene objects the session keeps across levels: the game instance's
     /// object and everything under it.
     pub fn game_instance_objects(&self, world: &World) -> HashSet<Entity> {
-        let mut objects = HashSet::new();
-        let mut next: Vec<Entity> = self
-            .game_instance
+        self.game_instance
             .into_iter()
             .filter(|entity| world.is_alive(*entity))
-            .collect();
-        while let Some(object) = next.pop() {
-            if objects.insert(object) {
-                next.extend(world.children_of(Some(object)));
-            }
-        }
-        objects
+            .flat_map(|instance| {
+                std::iter::once(instance).chain(world.descendants_of(Some(instance)))
+            })
+            .collect()
     }
 
     /// Spawn the game instance of `class` (a class folder or asset path, a
@@ -89,7 +83,7 @@ impl ScriptDriver {
             report.failures.push(message);
             return report;
         };
-        let mut scope = CommandScope::begin();
+        let mut scope = self.command_scope();
         let entity = world.spawn();
         self.spawn_instance(
             world,
@@ -204,8 +198,8 @@ impl ScriptDriver {
     pub fn end_level(&mut self, world: &mut World) -> DriverReport {
         profiling::profile_scope!("Script::end_level");
         let mut report = DriverReport::default();
-        let scope = CommandScope::begin();
-        self.end_possession(world, &mut report);
+        let scope = self.command_scope();
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
             self.call_trait(
                 world,
@@ -241,6 +235,11 @@ impl ScriptDriver {
         self.roles_held = true;
         self.game_began_pending = false;
         self.level_loaded_pending = false;
+        self.saved_level = None;
+        self.records.clear();
+        if let Some(kept) = &mut self.kept {
+            kept.begin_era();
+        }
         self.noted.clear();
         self.level = String::new();
         if let Some(events) = self.events.as_mut() {
@@ -257,7 +256,7 @@ impl ScriptDriver {
         let Some(entity) = self.game_instance.filter(|e| world.is_alive(*e)) else {
             return report;
         };
-        let scope = CommandScope::begin();
+        let scope = self.command_scope();
         self.call_trait(
             world,
             entity,

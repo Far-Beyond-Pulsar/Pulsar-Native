@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 use ui::{
+    confirm::ConfirmHost,
     dock::{DockArea, DockItem, Panel, PanelEvent, TabPanel},
     dropdown::SearchableList,
     input::InputState,
@@ -47,7 +48,7 @@ pub struct AgentChatPanel {
     pub(crate) is_request_in_flight: bool,
     pub(crate) streaming_message_ix: Option<usize>,
     pub(crate) streaming_display_item_ix: Option<usize>,
-    pub(crate) pending_rollback_confirm_ix: Option<usize>,
+    pub(super) confirm: ConfirmHost,
     /// Waiters for tool approvals the worker is blocked on, keyed by call id;
     /// the approval cards resolve them.
     pub(super) pending_tool_approvals: HashMap<String, super::stream_event::ApprovalWaiter>,
@@ -137,26 +138,21 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let center_tabs = self.center_tabs.clone();
+        let dock = self.dock_area.clone();
         let project_path = engine_state::get_project_path().map(PathBuf::from);
         let update_result = cx.update_window(self.parent_window_handle, |_root, window, cx| {
-            let pm_lock = plugin_manager::global()
-                .ok_or_else(|| "Global plugin manager not available".to_string())?;
-            let mut pm = pm_lock.write();
-
-            pm.set_project_root(project_path);
-            super::super::refresh_plugin_editor_settings(&mut pm);
-            let panel = pm
-                .create_editor_for_file(&path, window, cx)
-                .map_err(|err| err.to_string())?;
-
-            center_tabs.update(cx, |tabs, cx| {
-                tabs.add_panel(panel, window, cx);
-            });
-            Ok::<(), String>(())
+            super::super::mcp_tools::show_file_in(
+                &center_tabs,
+                &dock,
+                &path,
+                project_path,
+                window,
+                cx,
+            )
         });
 
         match update_result {
-            Ok(Ok(())) => {
+            Ok(Ok(_)) => {
                 self.refresh_open_editor_snapshot(cx);
                 Ok(())
             }
@@ -236,8 +232,10 @@ impl AgentChatPanel {
 impl EventEmitter<PanelEvent> for AgentChatPanel {}
 
 impl Focusable for AgentChatPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 

@@ -2,8 +2,7 @@
 
 Status: phase 1 in progress (see "Phases"). Camera and device capture, a
 streaming take file format (`.mocap`) and its editor, as one project plugin at
-`plugins/vendor/mocap` (in-tree, like `trait_editor`; it can become its own
-`Plugin_Mocap` repository when it ships).
+`plugins/vendor/mocap` (its own repository, `Plugin_Mocap`, a submodule here).
 
 The goal is AAA use: a performance capture session an animator can trust
 (low latency live preview, no dropped samples on disk, calibrate once, retarget
@@ -168,6 +167,9 @@ gap. The overlay draws them on that camera's tile.
   about 0.15 s. `tract` was tried first and rejected: 0.21.10 runs out of memory
   (8 GB and growing) typing this MoveNet file. `PULSAR_MOCAP_POSE_SCALE`
   (`unit`, `signed`) sets the input range when it is not 0..255.
+- ONNX Runtime has no build for Intel macOS or 32-bit x86 and ARM. There `ort` is not a
+  dependency (`capture/Cargo.toml`, `build.rs` cfg `onnx_runtime`), and
+  `OnnxPoseEstimator` only reports that body tracking is not available.
 - The model is built in: `capture/build.rs` fetches MoveNet SinglePose Lightning
   (Apache-2.0, Xenova's ONNX conversion, pinned revision and SHA-256, cached in
   `~/.cargo/pulsar-mocap-models`) and embeds it; offline builds set

@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::sender::Select;
 use crate::wire::{DecodeError, StateKey};
 use crate::{Header, Schema, StateReceiver, StateSender};
 
@@ -15,7 +14,11 @@ pub struct Endpoint<K: StateKey> {
 
 impl<K: StateKey> Endpoint<K> {
     pub fn new(schema: Arc<Schema>) -> Self {
-        Endpoint { tx: StateSender::new(schema.clone()), rx: StateReceiver::new(schema), ack_owed: false }
+        Endpoint {
+            tx: StateSender::new(schema.clone()),
+            rx: StateReceiver::new(schema),
+            ack_owed: false,
+        }
     }
 
     /// Whether there is something to say at `now_us`: states due, or an acknowledgement owed.
@@ -30,19 +33,17 @@ impl<K: StateKey> Endpoint<K> {
 
     /// The next datagram, if there is something to say: pending states, or an
     /// acknowledgement owed for a frame that carried states.
-    pub fn build(&mut self, ts_us: u64, max_bytes: usize, out: &mut Vec<u8>, allow: impl FnMut(&K) -> bool) -> bool {
+    pub fn build(
+        &mut self,
+        ts_us: u64,
+        max_bytes: usize,
+        out: &mut Vec<u8>,
+        allow: impl FnMut(&K) -> bool,
+    ) -> bool {
         let ack = self.rx.ack();
-        let sent = self.tx.build(ts_us, ack, self.ack_owed, max_bytes, out, allow);
-        if sent {
-            self.ack_owed = false;
-        }
-        sent
-    }
-
-    /// [`build`](Self::build) with interest and priority from a [`Select`].
-    pub fn build_with(&mut self, ts_us: u64, max_bytes: usize, out: &mut Vec<u8>, sel: &mut dyn Select<K>) -> bool {
-        let ack = self.rx.ack();
-        let sent = self.tx.build_with(ts_us, ack, self.ack_owed, max_bytes, out, sel);
+        let sent = self
+            .tx
+            .build(ts_us, ack, self.ack_owed, max_bytes, out, allow);
         if sent {
             self.ack_owed = false;
         }
@@ -51,14 +52,24 @@ impl<K: StateKey> Endpoint<K> {
 
     /// Feed a received datagram: the peer's acknowledgement goes to the
     /// sender, its states to `sink`.
-    pub fn receive(&mut self, bytes: &[u8], now_us: u64, sink: impl FnMut(&K, u64, &[f64])) -> Result<Header, DecodeError> {
+    pub fn receive(
+        &mut self,
+        bytes: &[u8],
+        now_us: u64,
+        sink: impl FnMut(&K, u64, &[f64]),
+    ) -> Result<Header, DecodeError> {
         let h = self.rx.receive(bytes, now_us, sink)?;
         self.after(h);
         Ok(h)
     }
 
     /// [`receive`](Self::receive) with the server tick of each state.
-    pub fn receive_ticked(&mut self, bytes: &[u8], now_us: u64, sink: impl FnMut(&K, u64, u32, &[f64])) -> Result<Header, DecodeError> {
+    pub fn receive_ticked(
+        &mut self,
+        bytes: &[u8],
+        now_us: u64,
+        sink: impl FnMut(&K, u64, u32, &[f64]),
+    ) -> Result<Header, DecodeError> {
         let h = self.rx.receive_ticked(bytes, now_us, sink)?;
         self.after(h);
         Ok(h)

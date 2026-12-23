@@ -23,8 +23,8 @@ jobs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
-    # Experimental platforms report but do not fail the run: wgpu's DX12 shader compiler has no 32-bit
-    # Windows build, and the shared libraries have not been built with `cross`.
+    # Experimental platforms report but do not fail the run: the shared libraries have not been built
+    # with `cross`. There is no 32-bit Windows editor: wgpu's DX12 shader compiler has no build for it.
     continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
@@ -32,13 +32,12 @@ jobs:
         include:
           - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
           - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
-          - { platform: windows-i686, os: windows-latest, target: i686-pc-windows-msvc, experimental: true }
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true }
           - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
           - { platform: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
-          - { platform: linux-i686, os: ubuntu-latest, target: i686-unknown-linux-gnu, builder: cross, openssl_arch: i386, experimental: true }
-          - { platform: linux-armv7, os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, builder: cross, openssl_arch: armhf, experimental: true }
+          - { platform: linux-i686, os: ubuntu-latest, target: i686-unknown-linux-gnu, builder: cross, deb_arch: i386, multiarch: i386-linux-gnu, experimental: true }
+          - { platform: linux-armv7, os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, builder: cross, deb_arch: armhf, multiarch: arm-linux-gnueabihf, experimental: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -70,18 +69,31 @@ jobs:
           brew install cmake pkg-config openssl@3 protobuf
           echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
 
+      # The image has the cross compiler only. It needs lld (.cargo/config.toml), the host tools of the
+      # Linux step above and the target's copy of each system library the editor links. A failed install
+      # fails the job here. No package that runs a target binary when installed (libglib2.0-dev pulls
+      # python3): the image cannot run one.
       - name: Install cross
         if: matrix.builder == 'cross'
+        env:
+          TARGET: ${{ matrix.target }}
+          MULTIARCH: ${{ matrix.multiarch }}
         run: |
           cargo install cross --locked --git https://github.com/cross-rs/cross
           cat > Cross.toml <<EOF
           [target.${{ matrix.target }}]
           pre-build = [
-              "dpkg --add-architecture ${{ matrix.openssl_arch }}",
+              "dpkg --add-architecture ${{ matrix.deb_arch }}",
               "apt-get update",
-              "apt-get install -y libssl-dev:${{ matrix.openssl_arch }} libglib2.0-dev:${{ matrix.openssl_arch }} libxkbcommon-x11-0:${{ matrix.openssl_arch }} libxkbcommon-x11-dev:${{ matrix.openssl_arch }} || true"
+              "apt-get install -y --no-install-recommends lld clang libclang-dev",
+              "apt-get install -y --no-install-recommends libasound2-dev:${{ matrix.deb_arch }} libudev-dev:${{ matrix.deb_arch }} libfontconfig-dev:${{ matrix.deb_arch }} libxkbcommon-x11-dev:${{ matrix.deb_arch }}"
           ]
+
+          [target.${{ matrix.target }}.env]
+          passthrough = ["PKG_CONFIG_ALLOW_CROSS", "PKG_CONFIG_PATH_${TARGET//-/_}"]
           EOF
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH_${TARGET//-/_}=/usr/lib/$MULTIARCH/pkgconfig" >> "$GITHUB_ENV"
 
       # No shared-library SDK: it serves crates compiled from the Helio commit it was released at,
       # also when the engine's pin has moved on without a version bump, and the build then fails

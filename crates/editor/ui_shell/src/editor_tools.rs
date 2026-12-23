@@ -100,6 +100,39 @@ pub fn task_log_view(
     Some((registration.view)(log, cx))
 }
 
+/// A view of every editor task (running and finished), for the sidebar's Tasks
+/// pane. Mission Control (`ui_log_viewer`) submits one; without it the pane
+/// says that nothing shows tasks.
+pub struct TasksViewRegistration {
+    /// The submitting package.
+    pub origin: &'static str,
+    /// Stable id (`tool.mission_control.tasks`).
+    pub id: &'static str,
+    /// The view, embedded: without a window's own controls.
+    pub view: fn(&mut Window, &mut App) -> AnyView,
+}
+
+impl pulsar_plugins::Contribution for TasksViewRegistration {
+    const CATEGORY: &'static str = "editor.tasks_view";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.id.to_string()
+    }
+}
+
+pulsar_plugins::registration!(TasksViewRegistration);
+
+/// The tasks view of the first enabled tool that provides one (by id).
+pub fn tasks_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let registration = pulsar_plugins::registered::<TasksViewRegistration>()
+        .min_by_key(|registration| registration.id)?;
+    Some((registration.view)(window, cx))
+}
+
 /// Initialize every enabled tool (once, when the editor starts).
 pub fn init_editor_tools(cx: &mut App) {
     for tool in editor_tools() {

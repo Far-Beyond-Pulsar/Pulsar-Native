@@ -1,0 +1,708 @@
+//! The server's network thread: it owns the connections, and tells every
+//! player what the game published. It never holds up the game: a tick that is
+//! published while the last one is still being sent is sent next, and one that
+//! was overtaken is left out.
+
+use crate::clock::Instant;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
+use pulsar_net::reliable::MAX_MESSAGE;
+use pulsar_scene_model::piloted::Ask;
+use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
+use rayon::prelude::*;
+
+use super::protocol::{
+    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
+    PROTOCOL,
+};
+use super::{NetSettings, ServerStats, StepTimes};
+
+/// How long the thread waits for the game before it looks at the socket.
+const POLL: Duration = Duration::from_millis(1);
+/// Reliable messages go out with every send, and this often when there is none.
+const FLUSH_US: u64 = 20_000;
+/// Destroyed objects of the level a late joiner is told about.
+const MAX_DESTROYED: usize = 4096;
+/// Objects and segments one message says left: it has to fit
+/// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
+pub(super) const MAX_LEFT: usize = 4096;
+/// Calls a player may make each second; as many may come at once.
+const CALLS_PER_S: f64 = 60.0;
+/// The same for datagrams with what they ask of their character. They send
+/// one for each step at most, 60 a second.
+const ASKS_PER_S: f64 = 120.0;
+/// Bytes the transport adds to a state datagram: IP and UDP headers, the
+/// session, its counter and the seal.
+const OVERHEAD: usize = 28 + pulsar_net::udp::MAX_DATAGRAM - pulsar_net::game::MAX_STATE;
+
+/// What the game tells the network thread, in order.
+pub(super) enum Order {
+    /// The objects as of a tick are in the arena.
+    Publish(Publication),
+    /// The game is on another level, or on none.
+    Level { tick: u32, level: Option<String> },
+    /// An object of the level was destroyed.
+    Destroyed { stable_id: String },
+}
+
+pub(super) struct Publication {
+    pub tick: u32,
+    pub changes: Vec<Change>,
+    /// New objects.
+    pub made: Vec<Made>,
+    /// What objects say of themselves that they did not say before.
+    pub values: Vec<Value>,
+    pub gone: Vec<u32>,
+    /// Encoded messages for one player each, after what is new for them.
+    pub mail: Vec<(u32, Vec<u8>)>,
+    pub calls: Vec<Passed>,
+    /// How players' characters stand, each for its player.
+    pub stood: Vec<(u32, Stood)>,
+    /// Where players are who have a character. The others say themselves
+    /// where they look from.
+    pub views: Vec<(u32, [f64; 3])>,
+}
+
+/// A call that runs on players' machines.
+pub(super) struct Passed {
+    pub net: u32,
+    /// `None`: everyone who has the object.
+    pub to: Option<u32>,
+    pub reliable: bool,
+    pub call: Call,
+}
+
+/// What the network thread tells the game.
+pub(super) enum Heard {
+    /// The player has loaded the level that began at tick `since`.
+    Ready {
+        player: u32,
+        since: u32,
+        /// Who it is, from one session to the next.
+        identity: String,
+    },
+    Left {
+        player: u32,
+    },
+    Call {
+        player: u32,
+        call: Call,
+    },
+    /// What the player asks of the character they got in turn `turn`.
+    Asks {
+        player: u32,
+        turn: u32,
+        first: u32,
+        asks: Vec<Ask>,
+    },
+}
+
+pub(super) struct Made {
+    pub net: u32,
+    /// Its encoded [`ServerMessage::Spawn`].
+    pub spawn: Vec<u8>,
+    /// Every player has it, wherever they are.
+    pub everywhere: bool,
+}
+
+/// What the game can see of the network thread.
+#[derive(Default)]
+pub(super) struct Shown {
+    pub players: usize,
+    pub stats: ServerStats,
+}
+
+struct Player {
+    /// Who it is, once it proved that.
+    identity: Option<String>,
+    viewer: Viewer,
+    /// Whether it said where it looks from; nothing is in range before.
+    looks: bool,
+    /// The game says where it looks from, not the player.
+    placed: bool,
+    /// It stopped acknowledging.
+    lost: bool,
+    calls: Allowance,
+    asks: Allowance,
+}
+
+/// How often a player may say something: so many a second, and as many at
+/// once.
+struct Allowance {
+    per_s: f64,
+    left: f64,
+    as_of_us: u64,
+}
+
+impl Allowance {
+    fn new(per_s: f64, now: u64) -> Self {
+        Self {
+            per_s,
+            left: per_s,
+            as_of_us: now,
+        }
+    }
+
+    /// Whether it may be said once more now.
+    fn take(&mut self, now: u64) -> bool {
+        let since = now.saturating_sub(std::mem::replace(&mut self.as_of_us, now));
+        self.left = (self.left + since as f64 * 1e-6 * self.per_s).min(self.per_s);
+        let may = self.left >= 1.0;
+        if may {
+            self.left -= 1.0;
+        }
+        may
+    }
+}
+
+pub(super) struct Delivery {
+    host: Host,
+    settings: NetSettings,
+    orders: Receiver<Order>,
+    heard: Sender<Heard>,
+    shown: Arc<Mutex<Shown>>,
+    started: Instant,
+    world: Fanout,
+    players: BTreeMap<u32, Player>,
+    /// How each object is introduced to a player.
+    spawns: HashMap<u32, Vec<u8>>,
+    /// The same for those every player has.
+    everywhere: BTreeMap<u32, Vec<u8>>,
+    destroyed: VecDeque<String>,
+    level: Option<String>,
+    /// The tick at which it began.
+    since: u32,
+    /// Published and not sent yet, and what changed since the last send.
+    due: Option<u32>,
+    changes: Vec<Change>,
+    values: Vec<Value>,
+    gone: Vec<u32>,
+    mail: Vec<(u32, Vec<u8>)>,
+    calls: Vec<Passed>,
+    stood: Vec<(u32, Stood)>,
+    tick: u32,
+    flushed_us: u64,
+    times: StepTimes,
+}
+
+/// The time since `since`, which becomes now.
+pub(super) fn lap(since: &mut Instant) -> Duration {
+    let now = Instant::now();
+    now - std::mem::replace(since, now)
+}
+
+impl Delivery {
+    pub fn new(
+        host: Host,
+        settings: NetSettings,
+        world: Fanout,
+        (orders, heard): (Receiver<Order>, Sender<Heard>),
+        shown: Arc<Mutex<Shown>>,
+        started: Instant,
+    ) -> Self {
+        Self {
+            host,
+            settings,
+            orders,
+            heard,
+            shown,
+            started,
+            world,
+            players: BTreeMap::new(),
+            spawns: HashMap::new(),
+            everywhere: BTreeMap::new(),
+            destroyed: VecDeque::new(),
+            level: None,
+            since: 0,
+            due: None,
+            changes: Vec::new(),
+            values: Vec::new(),
+            gone: Vec::new(),
+            mail: Vec::new(),
+            calls: Vec::new(),
+            stood: Vec::new(),
+            tick: 0,
+            flushed_us: 0,
+            times: StepTimes::default(),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.started.elapsed().as_micros() as u64
+    }
+
+    /// Serve the players until the game lets go of its end.
+    pub fn run(mut self, beat: impl Fn()) {
+        while self.take_orders() {
+            beat();
+            let mut since = Instant::now();
+            self.receive();
+            self.times.receive += lap(&mut since);
+            let sent = self.due.take().map(|tick| self.deliver(tick));
+            if self.now() >= self.flushed_us + FLUSH_US {
+                let mut since = Instant::now();
+                self.flushed_us = self.now();
+                self.host.flush(self.flushed_us);
+                self.times.reliable += lap(&mut since);
+            }
+            self.show(sent.is_some());
+        }
+        self.tell_all(&ServerMessage::Bye);
+        self.host.flush(self.now());
+    }
+
+    /// `false` when there is no game any more.
+    fn take_orders(&mut self) -> bool {
+        match self.orders.recv_timeout(POLL) {
+            Ok(order) => self.obey(order),
+            Err(RecvTimeoutError::Timeout) => return true,
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+        loop {
+            match self.orders.try_recv() {
+                Ok(order) => self.obey(order),
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => return false,
+            }
+        }
+    }
+
+    fn obey(&mut self, order: Order) {
+        match order {
+            Order::Publish(publication) => self.publish(publication),
+            Order::Level { tick, level } => {
+                // What is due is about the level that ended.
+                self.due = None;
+                self.level = level.clone();
+                self.since = tick;
+                self.mail.clear();
+                self.calls.clear();
+                self.stood.clear();
+                self.destroyed.clear();
+                self.spawns.clear();
+                self.everywhere.clear();
+                self.values.clear();
+                self.gone.clear();
+                self.world.clear_values();
+                for player in self.players.values_mut() {
+                    player.viewer.reset();
+                    player.placed = false;
+                }
+                self.tell_all(&ServerMessage::Level { tick, level });
+            }
+            Order::Destroyed { stable_id } => {
+                if self.destroyed.len() == MAX_DESTROYED {
+                    self.destroyed.pop_front();
+                }
+                self.destroyed.push_back(stable_id.clone());
+                self.tell_all(&ServerMessage::Destroyed { stable_id });
+            }
+        }
+    }
+
+    fn publish(&mut self, publication: Publication) {
+        self.due = Some(publication.tick);
+        self.tick = publication.tick;
+        self.changes.extend(publication.changes);
+        self.values.extend(publication.values);
+        for net in &publication.gone {
+            self.spawns.remove(net);
+        }
+        let mut ended = publication.gone.clone();
+        ended.retain(|net| self.everywhere.remove(net).is_some());
+        for objects in ended.chunks(MAX_LEFT) {
+            self.tell_all(&ServerMessage::Gone {
+                tick: publication.tick,
+                objects: objects.to_vec(),
+            });
+        }
+        self.gone.extend(publication.gone);
+        self.mail.extend(publication.mail);
+        self.calls.extend(publication.calls);
+        // A newer one is all they need.
+        self.stood = publication.stood;
+        for player in self.players.values_mut() {
+            player.placed = false;
+        }
+        for (player, place) in publication.views {
+            if let Some(player) = self.players.get_mut(&player) {
+                player.viewer.look_from(place);
+                player.placed = true;
+                player.looks = true;
+            }
+        }
+        let (everywhere, near): (Vec<Made>, Vec<Made>) =
+            publication.made.into_iter().partition(|m| m.everywhere);
+        self.spawns
+            .extend(near.into_iter().map(|m| (m.net, m.spawn)));
+        for made in everywhere {
+            for player in self.players.keys().copied().collect::<Vec<_>>() {
+                self.tell(player, &made.spawn);
+            }
+            self.everywhere.insert(made.net, made.spawn);
+        }
+    }
+
+    fn show(&mut self, sent: bool) {
+        let mut shown = self.shown.lock();
+        shown.players = self.players.len();
+        shown.stats.traffic = self.host.traffic();
+        if sent {
+            shown.stats.sends += 1;
+            shown.stats.times = std::mem::take(&mut self.times);
+        }
+    }
+
+    fn tell(&mut self, player: u32, bytes: &[u8]) {
+        if !self.host.send(player, Channel::Main, bytes) {
+            tracing::warn!(player, "Player stopped answering; disconnected");
+            self.host.disconnect(player, 0);
+            self.forget(player);
+        }
+    }
+
+    fn say(&self, heard: Heard) {
+        // The game stops listening only when it ends.
+        let _ = self.heard.send(heard);
+    }
+
+    /// `false` when there was no such player.
+    fn forget(&mut self, player: u32) -> bool {
+        self.world.forget_player(player);
+        let known = self.players.remove(&player).is_some();
+        if known {
+            self.say(Heard::Left { player });
+        }
+        known
+    }
+
+    fn tell_all(&mut self, message: &ServerMessage) {
+        let bytes = encode(message);
+        for player in self.players.keys().copied().collect::<Vec<_>>() {
+            self.tell(player, &bytes);
+        }
+    }
+
+    fn turn_away(&mut self, id: u32, reason: &str) {
+        let reason = reason.to_owned();
+        let refused = encode(&ServerMessage::Refused { reason });
+        self.host.send(id, Channel::Main, &refused);
+        self.host.disconnect(id, self.now());
+        self.forget(id);
+    }
+
+    /// The player says who it is.
+    fn meet(&mut self, id: u32, proof: &[u8]) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let proven = match (&player.identity, self.host.binding(id)) {
+            (None, Some(binding)) => pulsar_net::player::proven(&binding, proof),
+            _ => None,
+        };
+        match proven {
+            Some(identity) => {
+                tracing::info!(player = id, identity, "Player known");
+                player.identity = Some(identity.clone());
+                // Whoever plays has what is theirs once. The other one is
+                // gone before this one is let in.
+                let others = self.players.iter().filter(|(other, player)| {
+                    **other != id && player.identity.as_ref() == Some(&identity)
+                });
+                for other in others.map(|(other, _)| *other).collect::<Vec<_>>() {
+                    self.turn_away(other, "You joined again from somewhere else");
+                }
+            }
+            None => self.turn_away(id, "The proof of who you are does not hold"),
+        }
+    }
+
+    /// The player has loaded the level that began at tick `since`.
+    fn admit(&mut self, id: u32, since: u32) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        match player.identity.clone() {
+            Some(identity) => self.say(Heard::Ready {
+                player: id,
+                since,
+                identity,
+            }),
+            None => self.turn_away(id, "The server has to know who you are"),
+        }
+    }
+
+    fn join(&mut self, id: u32) {
+        if self.players.len() >= self.settings.max_players {
+            self.turn_away(id, "The server is full");
+            return;
+        }
+        let now = self.now();
+        self.players.insert(
+            id,
+            Player {
+                identity: None,
+                viewer: Viewer::new([0.0; 3], id),
+                looks: false,
+                placed: false,
+                lost: false,
+                calls: Allowance::new(CALLS_PER_S, now),
+                asks: Allowance::new(ASKS_PER_S, now),
+            },
+        );
+        tracing::info!(player = id, "Player joined");
+        let mut messages = vec![encode(&ServerMessage::Welcome {
+            protocol: PROTOCOL,
+            player: id,
+            level: self.level.clone(),
+            since: self.since,
+            position_step: self.settings.position_step,
+            cell_size: self.settings.cell_size,
+            send_hz: 1e6 / self.settings.send_interval_us as f64,
+        })];
+        messages.extend(self.destroyed.iter().map(|stable_id| {
+            encode(&ServerMessage::Destroyed {
+                stable_id: stable_id.clone(),
+            })
+        }));
+        messages.extend(self.everywhere.values().cloned());
+        for bytes in together(messages.iter().map(Vec::as_slice)) {
+            self.tell(id, &bytes);
+        }
+    }
+
+    fn receive(&mut self) {
+        let mut events = Vec::new();
+        self.host.poll(self.now(), &mut events);
+        for event in events {
+            match event {
+                Event::Connected(id) => self.join(id),
+                Event::Disconnected(id) => {
+                    if self.forget(id) {
+                        tracing::info!(player = id, "Player lost");
+                    }
+                }
+                Event::Message(id, bytes) => match decode(&bytes).next().flatten() {
+                    Some(ClientMessage::Bye) => {
+                        self.host.disconnect(id, self.now());
+                        self.forget(id);
+                        tracing::info!(player = id, "Player left");
+                    }
+                    Some(ClientMessage::Player { proof }) => self.meet(id, &proof),
+                    Some(ClientMessage::Ready { since }) => self.admit(id, since),
+                    Some(ClientMessage::Call(call)) => self.pass_on(id, call),
+                    None => tracing::warn!(player = id, "Unreadable message"),
+                },
+                Event::Loose(id, bytes) => self.hear_loose(id, &bytes),
+                Event::State(id, bytes) => {
+                    let (Some(player), Some(report)) =
+                        (self.players.get_mut(&id), Report::from_bytes(&bytes))
+                    else {
+                        continue;
+                    };
+                    player.viewer.acknowledge(report.ack, self.tick);
+                    if !player.placed {
+                        player.viewer.look_from(report.view);
+                        player.looks = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn hear_loose(&mut self, id: u32, bytes: &[u8]) {
+        let now = self.now();
+        match decode(bytes).next().flatten() {
+            Some(Loose::Call(call)) => self.pass_on(id, call),
+            Some(Loose::Asks { turn, first, asks }) => {
+                let player = self.players.get_mut(&id);
+                let may = player.is_some_and(|player| player.asks.take(now));
+                if let Some(asks) = read_asks(&asks).filter(|_| may) {
+                    self.say(Heard::Asks {
+                        player: id,
+                        turn,
+                        first,
+                        asks,
+                    });
+                }
+            }
+            Some(Loose::Stood(_)) | None => tracing::debug!(player = id, "Unreadable datagram"),
+        }
+    }
+
+    /// Hand a player's call to the game, which decides whether they may make
+    /// it.
+    fn pass_on(&mut self, id: u32, call: Call) {
+        let now = self.now();
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if call.args.len() <= MAX_CALL && player.calls.take(now) {
+            self.say(Heard::Call { player: id, call });
+        } else {
+            tracing::warn!(player = id, "Too many calls, or too long; one is dropped");
+        }
+    }
+
+    /// Send what is for one player alone, and the calls that run on players'
+    /// machines. They know the objects by now.
+    fn post(&mut self) {
+        for (player, bytes) in std::mem::take(&mut self.mail) {
+            if self.players.contains_key(&player) {
+                self.tell(player, &bytes);
+            }
+        }
+        let now = self.now();
+        for (player, stood) in std::mem::take(&mut self.stood) {
+            let bytes = encode(&Loose::Stood(stood));
+            self.host.send_loose(player, &bytes, now);
+        }
+        for passed in std::mem::take(&mut self.calls) {
+            let everywhere = self.everywhere.contains_key(&passed.net);
+            let players = self.players.iter().filter(|(id, player)| match passed.to {
+                Some(to) => **id == to,
+                None => everywhere || player.viewer.knows(passed.net),
+            });
+            let players: Vec<u32> = players.map(|(id, _)| *id).collect();
+            let loose = (!passed.reliable).then(|| encode(&Loose::Call(passed.call.clone())));
+            match loose.filter(|bytes| bytes.len() <= pulsar_net::game::MAX_STATE) {
+                Some(bytes) => {
+                    for player in players {
+                        self.host.send_loose(player, &bytes, now);
+                    }
+                }
+                None => {
+                    let bytes = encode(&ServerMessage::Call(passed.call));
+                    for player in players {
+                        self.tell(player, &bytes);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Send every player what is new for it as of `tick`.
+    fn deliver(&mut self, tick: u32) {
+        let mut since = Instant::now();
+        let (changes, values) = (self.changes.drain(..), self.values.drain(..));
+        self.world.begin(tick, changes, values, self.gone.drain(..));
+        let world = &self.world;
+        let mut looking: Vec<&mut Player> = self.players.values_mut().filter(|p| p.looks).collect();
+        looking
+            .par_iter_mut()
+            .for_each(|player| player.viewer.select(world));
+        self.times.interest += lap(&mut since);
+        self.introduce(tick);
+        self.post();
+        self.times.reliable += lap(&mut since);
+        self.world.encode();
+        self.times.encode += lap(&mut since);
+        self.send();
+        self.times.state += lap(&mut since);
+    }
+
+    /// Tell the players about the objects that came into and went out of
+    /// their range.
+    fn introduce(&mut self, tick: u32) {
+        let mut messages = Vec::new();
+        for (&id, player) in &self.players {
+            let viewer = &player.viewer;
+            let spawns = viewer.entered().iter().filter_map(|n| self.spawns.get(n));
+            messages.extend(together(spawns.map(Vec::as_slice)).map(|bytes| (id, bytes)));
+            let most = viewer.left().len().max(viewer.dropped().len());
+            for from in (0..most).step_by(MAX_LEFT) {
+                let part = |all: &[u32]| all.iter().skip(from).take(MAX_LEFT).copied().collect();
+                let left = ServerMessage::Left {
+                    tick,
+                    objects: part(viewer.left()),
+                    segments: part(viewer.dropped()),
+                };
+                messages.push((id, encode(&left)));
+            }
+        }
+        for (id, bytes) in messages {
+            self.tell(id, &bytes);
+        }
+    }
+
+    /// Seal and send everyone's datagrams, on every core.
+    fn send(&mut self) {
+        let now = self.now();
+        self.flushed_us = now;
+        let budget = Budget {
+            bytes_per_s: self.settings.bytes_per_s,
+            burst: self.settings.burst_bytes,
+            datagram: pulsar_net::game::MAX_STATE,
+            overhead: OVERHEAD,
+        };
+        let world = &self.world;
+        let (outlets, sockets) = self.host.split(rayon::current_num_threads());
+        let mut outlets: HashMap<u32, Outlet<'_>> =
+            outlets.into_iter().map(|o| (o.peer(), o)).collect();
+        let mut pairs: Vec<(Outlet<'_>, &mut Player)> = self
+            .players
+            .iter_mut()
+            .filter_map(|(id, player)| Some((outlets.remove(id)?, player)))
+            .collect();
+        let share = pairs.len().div_ceil(sockets.len()).max(1);
+        let send = |(pairs, socket): (&mut [(Outlet<'_>, &mut Player)], &mut Socket)| {
+            for (outlet, player) in pairs {
+                outlet.flush(socket, now);
+                if player.looks {
+                    let lost = &mut player.lost;
+                    let limit = outlet.allowance(now);
+                    let send = |parcel: Parcel<'_>| match parcel {
+                        Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
+                        Parcel::Values {
+                            tick,
+                            lasting,
+                            bytes,
+                        } => {
+                            let bytes = bytes.to_vec();
+                            let values = ServerMessage::Values {
+                                tick,
+                                lasting,
+                                bytes,
+                            };
+                            // Long, and nothing waits for it.
+                            *lost |= !outlet.send(Channel::Bulk, &encode(&values));
+                        }
+                    };
+                    if player.viewer.pack(world, &budget, limit, now, send) {
+                        outlet.held_back();
+                    }
+                    outlet.flush(socket, now);
+                }
+            }
+        };
+        pairs
+            .par_chunks_mut(share)
+            .zip(sockets.par_iter_mut())
+            .for_each(send);
+        let lost = self.players.iter().filter(|(_, player)| player.lost);
+        for id in lost.map(|(id, _)| *id).collect::<Vec<_>>() {
+            tracing::warn!(player = id, "Player stopped answering; disconnected");
+            self.host.disconnect(id, now);
+            self.forget(id);
+        }
+    }
+}
+
+/// Join encoded messages into as few as the transport takes.
+fn together<'a>(messages: impl Iterator<Item = &'a [u8]>) -> impl Iterator<Item = Vec<u8>> {
+    let mut joined: Vec<Vec<u8>> = Vec::new();
+    for message in messages {
+        match joined.last_mut() {
+            Some(last) if last.len() + message.len() <= MAX_MESSAGE => {
+                last.extend_from_slice(message);
+            }
+            _ => joined.push(message.to_vec()),
+        }
+    }
+    joined.into_iter()
+}

@@ -14,6 +14,22 @@ use crate::{events, FsChangeKind};
 
 static STAGING_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Take the exclusive lock of the file at `path`, creating it: `None` while
+/// someone else holds it. Released when the file is dropped or the process ends.
+pub fn try_lock_file(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// Standard local-disk implementation of [`FsProvider`].
 ///
 /// # Security
@@ -374,7 +390,9 @@ impl LocalFsProvider {
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
             // A name that is not Unicode cannot travel.
-            let Ok(name) = entry.file_name().into_string() else { continue };
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
             // `DirEntry::metadata` does not follow links, and costs no extra
             // system call on Windows.
             let Ok(meta) = entry.metadata() else { continue };
@@ -399,7 +417,11 @@ impl LocalFsProvider {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut file = OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
         file.seek(std::io::SeekFrom::Start(offset))?;
         file.write_all(bytes)?;
         Ok(())
@@ -428,7 +450,13 @@ impl LocalFsProvider {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        Ok(BlockFile(OpenOptions::new().write(true).create(true).truncate(false).open(path)?))
+        Ok(BlockFile(
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(path)?,
+        ))
     }
 
     /// Flush an existing file to disk.
@@ -439,7 +467,11 @@ impl LocalFsProvider {
 
     /// Cut or extend an existing file to `len`, and flush it to disk.
     pub(crate) fn set_len_and_sync(&self, path: &Path, len: u64) -> Result<()> {
-        let file = OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
         file.set_len(len)?;
         file.sync_all()?;
         Ok(())

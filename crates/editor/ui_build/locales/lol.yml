@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Use dis config 4 teh Build buttun"
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Copeh"
 Build.Configurator.Delete: "Deleet"
-Build.Configurator.ConfirmDelete: "Clik again 2 deleet"
 
 # General section
 Build.General.Title: "Generul"
@@ -159,3 +158,12 @@ Build.Game.LaunchFailed: "Cud not launch teh gaem: %{error}"
 Build.Game.NonZeroExit: "Teh gaem exitd wif a non-zero status code."
 Build.Game.Crashed: "Teh gaem crashd:\n%{output}"
 Build.Game.CrashedWithReport: "Teh gaem crashd.\nReport savd 2 %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "INSTALL"
+Build.Requirements.Installing: "DOWNLOADIN… %{percent}%"
+Build.Requirements.Offer: "%{name}: %{size} DOWNLOAD, %{licence} LICENSE, FRUM"
+Build.Requirements.InstallTask: "INSTALLIN %{name}"
+Build.Requirements.Downloading: "DOWNLOADIN %{source}"
+Build.Requirements.InstallFailed: "CANT INSTALL %{name}: %{error}"
+Build.Requirements.InstallStopped: "INSTALL STOPPD; LOOK AT TASKS WINDOW"

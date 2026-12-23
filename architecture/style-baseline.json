@@ -314,7 +314,7 @@
    "plugins/installed/tests/fixtures/lifecycle_plugin/src/lib.rs": 1
   },
   "println": {
-   "crates/core/pulsar_auth/src/lib.rs": 2
+   "crates/core/pulsar_auth/src/native.rs": 2
   },
   "unwrap": {
    "crates/core/engine_state/src/settings.rs": 1

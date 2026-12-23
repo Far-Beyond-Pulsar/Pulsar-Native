@@ -11,6 +11,7 @@ use ui::dock::{LazyPanel, PanelState, PanelView, TabPanel};
 
 use super::super::dormant::{DormantRoot, PendingDormant};
 use super::super::owned;
+use super::super::probe::Probed;
 
 use super::*;
 
@@ -31,8 +32,25 @@ pub(super) struct Resolver<'a> {
     /// Files some saved tab names as its owner. Such an editor is built now so
     /// its inner panels can be claimed.
     pub(super) owners: &'a HashSet<String>,
+    /// Files the saved tabs of this root name (see [`may_claim`]).
+    pub(super) saved_files: &'a HashSet<String>,
+    /// Which files exist, asked before this resolve started.
+    pub(super) probed: &'a Probed,
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut App,
+}
+
+impl Resolver<'_> {
+    /// Whether the saved tab `panel_name` showing `file` may take `live`.
+    fn claimable(&self, live: &LivePanel, panel_name: &str, file: Option<&str>) -> bool {
+        !self.claims.contains(live.id())
+            && live.panel.panel_name(self.cx) == panel_name
+            && may_claim(
+                file,
+                live.panel.panel_file_path(self.cx).as_deref(),
+                self.saved_files,
+            )
+    }
 }
 
 /// Build one sleeping tab from its saved state. Nothing live is claimed: a
@@ -40,6 +58,7 @@ pub(super) struct Resolver<'a> {
 pub(super) fn build_deferred(
     state: &PanelState,
     project_root: &std::path::Path,
+    probed: &Probed,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Arc<dyn PanelView>, Unresolved> {
@@ -58,14 +77,41 @@ pub(super) fn build_deferred(
         dormant: &mut dormant,
         root: DormantRoot::Center,
         owners: &owners,
+        saved_files: &owners,
+        probed,
         window,
         cx,
     };
     resolve_in_order(&mut resolver, state)
 }
 
+/// Asks whether a sleeping tab's file is still there before it is built, in an
+/// editor task. The builder made with the same `probed` reads the answer.
+pub(crate) fn lazy_probe(probed: Probed) -> ui::dock::LazyPrepare {
+    Arc::new(move |state, cx| {
+        let (probed, state) = (probed.clone(), state.clone());
+        let (tx, rx) = smol::channel::bounded::<()>(1);
+        editor_task_queue::global().submit(
+            editor_task_queue::TaskDescription::new(
+                "Find the tab's file",
+                "tabs",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |_| {
+                probed.probe_tree(&state);
+                let _ = tx.send_blocking(());
+                Ok::<(), String>(())
+            },
+        );
+        cx.spawn(async move |_| {
+            // Closed means the task failed: the builder then asks itself.
+            let _ = rx.recv().await;
+        })
+    })
+}
+
 /// How a sleeping tab rebuilds its panel when it is displayed.
-pub(crate) fn lazy_builder(project_root: PathBuf) -> ui::dock::LazyBuilder {
+pub(crate) fn lazy_builder(project_root: PathBuf, probed: Probed) -> ui::dock::LazyBuilder {
     // A tab that was never built still shows its file type's icon.
     ui::dock::set_icon_resolver(|path| {
         let manager = plugin_manager::global()?;
@@ -74,14 +120,16 @@ pub(crate) fn lazy_builder(project_root: PathBuf) -> ui::dock::LazyBuilder {
             .get_file_type_for_path(path)
             .map(|ft| ft.icon.clone())
     });
-    Arc::new(move |state, window, cx| build_deferred(state, &project_root, window, cx).ok())
+    Arc::new(move |state, window, cx| {
+        build_deferred(state, &project_root, &probed, window, cx).ok()
+    })
 }
 
 impl LeafSources for Resolver<'_> {
     type Leaf = Arc<dyn PanelView>;
 
     fn owned(&mut self, panel_name: &str, owner_file: &str, nth: usize) -> OwnedStep<Self::Leaf> {
-        if !owned::owner_exists(owner_file) {
+        if !self.probed.exists(std::path::Path::new(owner_file)) {
             tracing::info!("layout: the owner {owner_file} of a {panel_name} tab is gone");
             return OwnedStep::OwnerGone;
         }
@@ -107,13 +155,15 @@ impl LeafSources for Resolver<'_> {
         }
     }
 
-    fn singleton(&mut self, panel_name: &str) -> Option<Self::Leaf> {
+    fn singleton(&mut self, panel_name: &str, file: Option<&str>) -> Option<Self::Leaf> {
         if !self.claim_live {
             return None;
         }
-        let live = self.snapshot.panels.iter().find(|live| {
-            !self.claims.contains(live.id()) && live.panel.panel_name(self.cx) == panel_name
-        })?;
+        let live = self
+            .snapshot
+            .panels
+            .iter()
+            .find(|live| self.claimable(live, panel_name, file))?;
         self.claims.0.insert(live.id());
         Some(live.panel.clone())
     }
@@ -134,7 +184,7 @@ impl LeafSources for Resolver<'_> {
 
     fn open_file(&mut self, file: &str) -> FileStep<Self::Leaf> {
         let path = PathBuf::from(file);
-        if !engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
+        if !self.probed.exists(&path) {
             tracing::info!("layout: skipping {} (no longer exists)", path.display());
             return FileStep::Gone;
         }
@@ -201,11 +251,13 @@ impl LeafResolver for Resolver<'_> {
                 .snapshot
                 .panels
                 .iter()
-                .any(|live| live.panel.panel_name(self.cx) == leaf.panel_name);
+                .any(|live| self.claimable(live, &leaf.panel_name, leaf.file()));
         eligible.then(|| {
-            LazyPanel::sleeping(
+            let probed = Probed::default();
+            LazyPanel::sleeping_after(
                 leaf.clone(),
-                lazy_builder(self.project_root.clone()),
+                lazy_probe(probed.clone()),
+                lazy_builder(self.project_root.clone(), probed),
                 self.cx,
             )
         })

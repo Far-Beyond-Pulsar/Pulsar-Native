@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[features]
+# The settings a device is made with, as wgpu's types.
+gpu = ["dep:wgpu"]
+
 [dependencies]
 # The project's plugins, activated when a project is set.
 pulsar_plugins = { workspace = true }
@@ -11,7 +15,6 @@ pulsar_plugins = { workspace = true }
 # Thread-safe data structures
 dashmap = { workspace = true }
 parking_lot = { workspace = true }
-smol = { workspace = true }
 event-listener = { workspace = true }
 
 # Error handling
@@ -19,10 +22,6 @@ anyhow = { workspace = true }
 
 # Logging
 tracing.workspace = true
-
-# Discord Rich Presence
-# Use the local cross-platform version until it's pushed to the repo
-rust-discord-activity = { git = "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS", rev = "2f07922277bc3632fd124e46d28008fc542367fc"}
 
 # Settings system (PulsarConfig)
 pulsar-config.workspace = true
@@ -40,8 +39,14 @@ pulsar_auth.workspace = true
 pulsar-multiplayer-core = { path = "../pulsar-multiplayer-core" }
 engine_fs = { workspace = true }
 futures = { workspace = true }
-# The renderer backends the settings select (`settings::renderer_backends`).
-wgpu.workspace = true
+# What the graphics settings are for wgpu (`DevicePolicy`): only with `gpu`.
+wgpu = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+smol = { workspace = true }
+# Discord Rich Presence (a local IPC socket: a browser has none, src/discord_web.rs).
+# Use the local cross-platform version until it's pushed to the repo
+rust-discord-activity = { git = "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS", rev = "2f07922277bc3632fd124e46d28008fc542367fc"}
 
 [lints]
 workspace = true

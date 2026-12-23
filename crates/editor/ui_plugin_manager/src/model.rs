@@ -10,10 +10,10 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
-use plugin_manager::{
-    CatalogPlugin, CatalogSnapshot, DependencyState, PluginDetails, Provider, RequirementState,
-};
-use pulsar_plugins::Summary;
+use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
+use pulsar_plugins::{ProjectPlugins, Summary};
+use pulsar_project::local_plugins::editor::{LoadState, Status};
+use pulsar_project::local_plugins::LocalPlugins;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +24,8 @@ pub enum EntryKind {
     EditorTool,
     /// A plugin library loaded at runtime.
     Library,
+    /// A plugin of the open project's own (`extensions/`).
+    Project,
     /// The engine's own registrations.
     Engine,
 }
@@ -34,6 +36,7 @@ impl EntryKind {
             Self::Plugin => "Plugin",
             Self::EditorTool => "Editor tool",
             Self::Library => "Library",
+            Self::Project => "Project",
             Self::Engine => "Engine",
         }
     }
@@ -232,6 +235,112 @@ impl Extensions {
         }
     }
 
+    /// List the open project's own plugins. They are not in the catalog: the
+    /// game built from the project links them; a loaded one is in the catalog
+    /// already (`apply_build_status`).
+    /// `allowed`: whether the user allowed this project's plugins; `listed`:
+    /// its `Pulsar.toml` `[plugins]`.
+    pub fn add_project_plugins(
+        &mut self,
+        local: &LocalPlugins,
+        allowed: bool,
+        listed: &ProjectPlugins,
+    ) {
+        for plugin in &local.plugins {
+            let descriptor = &plugin.descriptor;
+            // The catalog does not know it, so listing it in Pulsar.toml is
+            // not "not installed".
+            let not_installed = pulsar_plugins::Problem::NotInstalled {
+                plugin: descriptor.id.clone(),
+            }
+            .to_string();
+            self.unattributed_problems
+                .retain(|problem| *problem != not_installed);
+            let taken = self.entry(&descriptor.id).is_some();
+            let mut problems = Vec::new();
+            if taken {
+                problems.push(format!(
+                    "the id `{}` is taken by another extension, so this one is not built",
+                    descriptor.id
+                ));
+            }
+            if !allowed {
+                problems.push(
+                    "Not built: this project's plugins are not allowed on this machine".to_owned(),
+                );
+            }
+            let wanted = listed
+                .listed
+                .get(&descriptor.id)
+                .copied()
+                .unwrap_or(descriptor.enabled_by_default);
+            self.entries.push(Entry {
+                id: if taken {
+                    plugin.dir.clone()
+                } else {
+                    descriptor.id.clone()
+                },
+                name: descriptor.name.clone(),
+                description: descriptor.description.clone(),
+                kind: EntryKind::Project,
+                enabled: wanted && allowed && !taken,
+                source: plugin.dir.clone(),
+                groups: Vec::new(),
+                provides: descriptor.provides.iter().map(|c| c.id.clone()).collect(),
+                requirements: Vec::new(),
+                required_by: Vec::new(),
+                problems,
+            });
+        }
+        for broken in &local.broken {
+            self.entries.push(Entry {
+                id: broken.dir.clone(),
+                name: broken.dir.clone(),
+                description: "A plugin of this project that cannot be built.".into(),
+                kind: EntryKind::Project,
+                enabled: false,
+                source: broken.dir.clone(),
+                groups: Vec::new(),
+                provides: Vec::new(),
+                requirements: Vec::new(),
+                required_by: Vec::new(),
+                problems: vec![broken.message.clone()],
+            });
+        }
+    }
+
+    /// How the project's plugins stand in the editor: a loaded one is shown
+    /// as the project's, a failed one with why.
+    pub fn apply_build_status(&mut self, statuses: &[Status]) {
+        for status in statuses {
+            let Some(entry) = self.entries.iter_mut().find(|entry| {
+                entry.id == status.id || entry.id == status.dir || entry.source == status.dir
+            }) else {
+                continue;
+            };
+            match &status.state {
+                LoadState::Loaded => {
+                    entry.kind = EntryKind::Project;
+                    entry.enabled = true;
+                    entry.source = status.dir.clone();
+                }
+                LoadState::NeedsBuild => {
+                    entry
+                        .problems
+                        .push("Needs building for the editor (the Build button above).".into());
+                }
+                LoadState::Building => {
+                    entry.description = format!("{} (building for the editor)", entry.description);
+                }
+                LoadState::Failed(why) => {
+                    entry
+                        .problems
+                        .push(format!("Not loaded in the editor: {why}"));
+                }
+            }
+        }
+    }
+
     pub fn entry(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
@@ -392,9 +501,8 @@ fn merge_libraries(entries: &mut Vec<Entry>, libraries: impl IntoIterator<Item =
 }
 
 /// Fold the loaded library of `plugin` into its entry: what the library's
-/// editor plugin brings joins the plugin's contributions, its file is part
-/// of the entry's source, and the plugins it depends on or that depend on it
-/// join the requirements and `required_by` (without repeating a row).
+/// editor plugin brings joins the plugin's contributions, and its file is part
+/// of the entry's source.
 fn fold_library(plugin: &mut Entry, library: Entry) {
     for group in library.groups {
         match plugin
@@ -414,20 +522,6 @@ fn fold_library(plugin: &mut Entry, library: Entry) {
     }
     plugin.groups.sort_by(|a, b| a.category.cmp(&b.category));
     plugin.source = format!("{} · {}", plugin.source, library.source);
-    for row in library.requirements {
-        if !plugin
-            .requirements
-            .iter()
-            .any(|have| have.contract == row.contract)
-        {
-            plugin.requirements.push(row);
-        }
-    }
-    for id in library.required_by {
-        if !plugin.required_by.contains(&id) {
-            plugin.required_by.push(id);
-        }
-    }
 }
 
 fn library_entry(library: &PluginDetails) -> Entry {
@@ -455,34 +549,6 @@ fn library_entry(library: &PluginDetails) -> Entry {
     .into_iter()
     .filter(|group| !group.items.is_empty())
     .collect();
-    let requirements = library
-        .dependencies
-        .iter()
-        .map(|dependency| {
-            let (state, note) = match &dependency.state {
-                DependencyState::Satisfied { version } => {
-                    (RowState::Met, format!("loaded, version {version}"))
-                }
-                DependencyState::VersionMismatch { found } => (
-                    RowState::Unmet,
-                    format!(
-                        "version {found} does not satisfy {}",
-                        dependency.dependency.requirement
-                    ),
-                ),
-                DependencyState::Missing if dependency.optional => {
-                    (RowState::Absent, "not installed (optional)".to_string())
-                }
-                DependencyState::Missing => (RowState::Unmet, "not installed".to_string()),
-            };
-            RequirementRow {
-                contract: dependency.dependency.id.to_string(),
-                optional: dependency.optional,
-                state,
-                note,
-            }
-        })
-        .collect();
     let metadata = &library.metadata;
     Entry {
         id: metadata.id.to_string(),
@@ -493,12 +559,8 @@ fn library_entry(library: &PluginDetails) -> Entry {
         source: library.library_path.display().to_string(),
         groups,
         provides: Vec::new(),
-        requirements,
-        required_by: library
-            .required_by
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
+        requirements: Vec::new(),
+        required_by: Vec::new(),
         problems: Vec::new(),
     }
 }
@@ -563,6 +625,10 @@ pub fn title_of(category: &str) -> String {
         "editor.provider" => Some("Editors"),
         "editor.create_entry" => Some("Create menu entries"),
         "asset.importer" => Some("Importers"),
+        "asset.import_companion" => Some("Import companions"),
+        "asset.exporter" => Some("Exporters"),
+        "asset.surface_reader" => Some("Surface readers"),
+        "asset.switch" => Some("Asset switches"),
         "fs.file_providers" => Some("Plugin folders"),
         "gameplay.roles" => Some("Gameplay roles"),
         "traits.definition" => Some("Traits"),
@@ -578,6 +644,54 @@ pub fn title_of(category: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod project_plugin_tests {
+    use pulsar_project::local_plugins::{BrokenPlugin, LocalPlugin};
+
+    use super::*;
+
+    fn local() -> LocalPlugins {
+        LocalPlugins {
+            plugins: vec![LocalPlugin {
+                dir: "extensions/spinner".into(),
+                descriptor: pulsar_plugins::PluginDescriptor::parse(
+                    "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
+                )
+                .unwrap(),
+                crates: Vec::new(),
+            }],
+            broken: vec![BrokenPlugin {
+                dir: "extensions/garbled".into(),
+                message: "no descriptor".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_project_plugin_is_listed_as_the_projects_and_waits_to_be_allowed() {
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local(), false, &ProjectPlugins::default());
+        let spinner = model.entry("game.spinner").unwrap();
+        assert_eq!(spinner.kind, EntryKind::Project);
+        assert!(!spinner.enabled && spinner.needs_attention());
+        let broken = model.entry("extensions/garbled").unwrap();
+        assert_eq!(broken.problems, ["no descriptor"]);
+
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local(), true, &ProjectPlugins::default());
+        let spinner = model.entry("game.spinner").unwrap();
+        assert!(spinner.enabled && !spinner.needs_attention());
+
+        model.apply_build_status(&[Status {
+            id: "game.spinner".into(),
+            dir: "extensions/spinner".into(),
+            state: LoadState::Failed("no sources".into()),
+        }]);
+        let spinner = model.entry("game.spinner").unwrap();
+        assert!(spinner.problems[0].contains("no sources"));
     }
 }
 
@@ -720,7 +834,7 @@ mod tests {
             }],
             provides: Vec::new(),
             requirements: Vec::new(),
-            required_by: vec!["p.viewer".into()],
+            required_by: Vec::new(),
             problems: Vec::new(),
         };
         merge_libraries(
@@ -741,7 +855,6 @@ mod tests {
             .groups
             .iter()
             .any(|g| g.category == "editor.editor" && g.items[0].label == "Fog Editor"));
-        assert_eq!(fog.required_by, ["p.viewer"]);
         // Its own contributions are still there.
         assert!(fog.groups.iter().any(|g| g.category == "render.feature"));
         let bundle = entries.iter().find(|e| e.id == "bundle.x").unwrap();

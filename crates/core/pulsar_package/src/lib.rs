@@ -16,8 +16,10 @@
 //!    `prefab.json`, the module in the binary encoding), levels (class
 //!    GUIDs resolved, editor-only data dropped, asset paths
 //!    content-relative), `Pulsar/scripting.json`, a cooked
-//!    `Pulsar/project.json` (profile, startup level) and every referenced
-//!    asset, with `Pulsar/asset_registry.json`.
+//!    `Pulsar/project.json` (profile, startup level), the project's trait
+//!    index (`.pulsar/trait_index.json`), the input assets the levels and
+//!    classes name, and every referenced asset, with
+//!    `Pulsar/asset_registry.json`.
 //!    No shipped file may name an absolute path or `CARGO_MANIFEST_DIR`.
 //! 3. **Write** the pak set in `<out>/Content/` (`pulsar_content::pak`:
 //!    compressed, encrypted with the project's content key, in containers
@@ -29,9 +31,14 @@
 //! The packaged game finds `Content/` next to its executable
 //! (`pulsar_content::ContentRoot::discover`).
 
+mod asset_ids;
+mod client_only;
 pub mod compile;
 mod content;
 pub mod cook;
+mod project_natives;
+mod saved_settings;
+mod shipped;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.
@@ -40,6 +47,7 @@ use installed_plugins as _;
 
 use content::cook_content;
 pub use content::machine_path_in;
+use shipped::{AssetHashes, Content};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,8 +56,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    BuildProfile, CONTENT_DIR_NAME, ContentKey, PROJECT_SETTINGS_FILE, PackSettings,
-    ProjectSettings, TOC_FILE_NAME, write_pak_set,
+    write_pak_set_from, BuildProfile, ContentKey, PackSettings, PakError, ProjectSettings,
+    CONTENT_DIR_NAME, PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -71,6 +79,9 @@ pub struct PackageOptions {
     pub loose: bool,
     /// Do not build the game binary (content only).
     pub skip_build: bool,
+    /// Make the game's dedicated server instead of the game: its program, and
+    /// the content without what only a client shows or plays.
+    pub server: bool,
     /// The startup level (project-relative), overriding the project's.
     pub startup_level: Option<String>,
     /// The engine's built-in assets directory (primitives referenced by
@@ -88,6 +99,7 @@ impl PackageOptions {
             target: None,
             loose: false,
             skip_build: false,
+            server: false,
             startup_level: None,
             engine_assets: None,
         }
@@ -107,8 +119,13 @@ pub enum PackageError {
     AbsolutePaths(Vec<String>),
     #[error("writing content failed: {0}")]
     Write(String),
+    /// A file was edited between the cook and the write.
+    #[error("`{0}` changed while the project was packed; build again")]
+    Changed(String),
     #[error("building the game failed: {0}")]
     Build(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// What [`package`] produced.
@@ -148,10 +165,32 @@ pub fn build_scripts(
 ) -> Result<compile::CompileOutput, PackageError> {
     pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
     let settings = project_settings(project, profile)?;
+    let output = project_natives::compile_scripts(
+        project,
+        &settings,
+        plugin_editor_api::CookOptimization::Fast,
+        false,
+    )?;
+    if output.has_errors() {
+        return Err(PackageError::Scripts(output.problems));
+    }
+    Ok(output)
+}
+
+/// [`build_scripts`] against a list of what the project's game offers that
+/// the caller already has, building nothing.
+pub fn build_scripts_with_natives(
+    project: &Path,
+    profile: BuildProfile,
+    natives: &pulsar_script_vm::NativeManifest,
+) -> Result<compile::CompileOutput, PackageError> {
+    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    let settings = project_settings(project, profile)?;
     let output = compile::compile_project(
         project,
         &settings,
         plugin_editor_api::CookOptimization::Fast,
+        Some(natives),
     );
     if output.has_errors() {
         return Err(PackageError::Scripts(output.problems));
@@ -184,34 +223,52 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         optimization: options.optimization,
         ..Default::default()
     };
-    let content = cook_content(&project, options, &mut report)?;
+    // A game shipped without the project's own plugins would be missing what
+    // its levels use, so it is not built without them.
+    let waiting = pulsar_project::local_plugins::awaiting_consent(
+        &project,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    );
+    if waiting > 0 && !options.skip_build {
+        return Err(PackageError::Project(format!(
+            "this project has {waiting} plugin(s) of its own in extensions/ that have not been \
+             allowed on this machine. They are native code: allow them in the editor's \
+             Extensions window, or pass --allow-project-plugins"
+        )));
+    }
+    // `build_game` below builds in release, so a build made to list the
+    // project's natives is reused.
+    let content = cook_content(&project, options, &mut report, true, &|| false)?;
 
     // 3. Write.
     let content_dir = options.out.join(CONTENT_DIR_NAME);
     if options.loose {
         reset_output_dir(&content_dir)
             .map_err(|e| PackageError::Write(format!("{}: {e}", content_dir.display())))?;
-        for (rel, bytes) in &content {
-            write_loose(&content_dir, rel, bytes)?;
+        for (rel, file) in &content {
+            let bytes = file
+                .load()
+                .map_err(|e| PackageError::Write(e.to_string()))?;
+            if !file.is(&bytes) {
+                AssetHashes::forget(&project);
+                return Err(PackageError::Changed(rel.clone()));
+            }
+            write_loose(&content_dir, rel, &bytes)?;
         }
     } else {
-        let key =
-            ContentKey::load_or_create(&project).map_err(|e| PackageError::Write(e.to_string()))?;
-        let pack = write_pak_set(
+        write_pack(
+            &project,
             &content_dir,
             &content,
-            key,
-            pack_settings(options.profile),
-            &mut |event| log_pack_event(&event),
+            options.profile,
+            &mut |_| {},
             &|| false,
-        )
-        .map_err(|e| PackageError::Write(e.to_string()))?;
-        log_pack_report(&pack);
+        )?;
         report.pak = Some(content_dir.join(TOC_FILE_NAME));
     }
     report.files = content
         .iter()
-        .map(|(rel, bytes)| (rel.clone(), bytes.len() as u64))
+        .map(|(rel, file)| (rel.clone(), file.len))
         .collect();
     report.out = options.out.clone();
 
@@ -219,14 +276,55 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if options.skip_build {
         tracing::warn!("--skip-build: the game executable was not built");
     } else {
-        pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
+        let synced =
+            pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
+        report.warnings.extend(synced.problems);
         report.executable = Some(build_game(
             &project,
             &options.out,
             options.target.as_deref(),
+            options.server,
         )?);
     }
     Ok(report)
+}
+
+/// Write `content` as the pak set in `content_dir`, logging what is done.
+fn write_pack(
+    project: &Path,
+    content_dir: &Path,
+    content: &Content,
+    profile: BuildProfile,
+    on_event: &mut dyn FnMut(&PackEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PackReport, PackageError> {
+    let key =
+        ContentKey::load_or_create(project).map_err(|e| PackageError::Write(e.to_string()))?;
+    let inputs = content
+        .iter()
+        .map(|(rel, file)| (rel.as_str(), file.pak_input()))
+        .collect();
+    let pack = write_pak_set_from(
+        content_dir,
+        &inputs,
+        key,
+        pack_settings(profile),
+        &mut |event| {
+            log_pack_event(&event);
+            on_event(&event);
+        },
+        cancelled,
+    )
+    .map_err(|error| match error {
+        PakError::Changed(rel) => {
+            // The record may be what is wrong: the next cook reads every file.
+            AssetHashes::forget(project);
+            PackageError::Changed(rel)
+        }
+        error => PackageError::Write(error.to_string()),
+    })?;
+    log_pack_report(&pack);
+    Ok(pack)
 }
 
 /// What [`pack_content`] did.
@@ -244,7 +342,7 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while packing.
+/// while assets are prepared and cooked, and while packing.
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
@@ -258,7 +356,8 @@ pub fn pack_content(
     options.profile = profile;
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
-    let content = cook_content(&project, &options, &mut report)?;
+    let release = profile == BuildProfile::Shipping;
+    let content = cook_content(&project, &options, &mut report, release, cancelled)?;
     for warning in &report.warnings {
         tracing::warn!(target: "pack", "{warning}");
     }
@@ -270,21 +369,14 @@ pub fn pack_content(
         report.assets,
         content.len()
     );
-    let key =
-        ContentKey::load_or_create(&project).map_err(|e| PackageError::Write(e.to_string()))?;
-    let pack = write_pak_set(
+    let pack = write_pack(
+        &project,
         content_dir,
         &content,
-        key,
-        pack_settings(profile),
-        &mut |event| {
-            log_pack_event(&event);
-            on_event(&event);
-        },
+        profile,
+        on_event,
         cancelled,
-    )
-    .map_err(|e| PackageError::Write(e.to_string()))?;
-    log_pack_report(&pack);
+    )?;
     Ok(PackContentReport {
         pack,
         warnings: report.warnings,
@@ -417,31 +509,59 @@ fn write_loose(content_dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Packag
         .map_err(|e| PackageError::Write(format!("{}: {e}", path.display())))
 }
 
-/// `cargo build --release` of the project's game binary, copied to `out`.
-fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBuf, PackageError> {
-    // The project holds no program: the platform producing it gives the game
-    // its entry point.
-    let platform = match target {
+/// The project's game program, built by Cargo where Cargo puts it.
+struct BuiltProgram {
+    platform: TargetPlatform,
+    preparation: pulsar_platforms::Preparation,
+    bin: String,
+    exe_name: String,
+    /// The folder of this target and profile.
+    dir: PathBuf,
+    target_dir: PathBuf,
+}
+
+/// The platform of a target triple; this machine's without one.
+fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
+    match target {
         Some(triple) => TargetPlatform::ALL
             .iter()
             .copied()
             .find(|platform| platform.triple() == Some(triple)),
         None => TargetPlatform::host(),
     }
-    .ok_or_else(|| PackageError::Build("no platform builds this target".into()))?;
+}
+
+/// `cargo build` of the project's game binary.
+fn build_program(
+    project: &Path,
+    target: Option<&str>,
+    release: bool,
+    server: bool,
+) -> Result<BuiltProgram, PackageError> {
+    // The project holds no program: the platform producing it gives the game
+    // its entry point.
+    let platform = platform_of(target)
+        .ok_or_else(|| PackageError::Build("no platform builds this target".into()))?;
     let prepare = pulsar_platforms::support_for(platform)
-        .and_then(|support| support.prepare)
+        .and_then(|support| match server {
+            // The same program on every platform that runs a program.
+            true => Some(pulsar_platforms::entry::prepare_server as _),
+            false => support.prepare,
+        })
         .ok_or_else(|| {
             PackageError::Build(format!(
                 "no enabled platform plugin gives a game its entry point for {}",
                 platform.label()
             ))
         })?;
-    let preparation = prepare(&pulsar_platforms::TargetContext {
+    let context = pulsar_platforms::TargetContext {
         platform,
         project_root: project,
-    })
-    .map_err(PackageError::Build)?;
+    };
+    let preparation = prepare(&context).map_err(PackageError::Build)?;
+    // What the platform has every Cargo command of it told (Linux: where the
+    // program looks for its libraries).
+    let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let doc: toml::Table = manifest
@@ -458,8 +578,9 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
     let mut command = Command::new(cargo);
     command
         .arg("build")
-        .arg("--release")
+        .args(release.then_some("--release"))
         .args(preparation.cargo_args())
+        .envs(settings.env)
         .current_dir(project);
     if let Some(target) = target {
         command.arg("--target").arg(target);
@@ -469,7 +590,7 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
     // can fail with EBADF before Cargo starts. Capture output so the CLI and
     // editor can still report Cargo's diagnostics through the package result.
     command.stdin(Stdio::null());
-    tracing::info!(bin = %bin, "Building the game binary (cargo build --release)");
+    tracing::info!(bin = %bin, release, "Building the game binary (cargo build)");
     let output = command
         .output()
         .map_err(|e| PackageError::Build(format!("cannot run cargo: {e}")))?;
@@ -493,16 +614,42 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
         )));
     }
 
-    let mut built = preparation.target_dir.clone();
+    let target_dir = preparation.target_dir.clone();
+    let mut dir = target_dir.clone();
     if let Some(target) = target {
-        built.push(target);
+        dir.push(target);
     }
-    built.push("release");
+    dir.push(if release { "release" } else { "debug" });
     let exe_name = if target.map_or(cfg!(windows), |t| t.contains("windows")) {
         format!("{bin}.exe")
     } else {
         bin.clone()
     };
+    Ok(BuiltProgram {
+        platform,
+        preparation,
+        bin,
+        exe_name,
+        dir,
+        target_dir,
+    })
+}
+
+/// `cargo build --release` of the project's game binary, copied to `out`.
+fn build_game(
+    project: &Path,
+    out: &Path,
+    target: Option<&str>,
+    server: bool,
+) -> Result<PathBuf, PackageError> {
+    let BuiltProgram {
+        platform,
+        preparation,
+        bin,
+        exe_name,
+        dir: built,
+        target_dir: _,
+    } = build_program(project, target, true, server)?;
     let dest = out.join(&exe_name);
     let source = built.join(&exe_name);
     copy_executable(&source, &dest)

@@ -2,10 +2,12 @@
 //! it (the MCP `show_performance` tool, and so `pulsar show performance` in a
 //! command-line client). It reads what the runtimes and their renderers
 //! already publish and counts nothing of its own.
+use crate::clock::Instant;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::service::RenderRuntimes;
+use crate::subsystems::render::DrawnResolution;
 
 /// One runtime at the moment it was read.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +33,8 @@ pub struct RuntimePerformance {
     pub passes: Vec<(String, f64)>,
     /// Bytes the device's allocator holds, when the backend reports it.
     pub gpu_memory_bytes: Option<u64>,
+    /// The internal and output resolutions and the upscaling preset.
+    pub resolution: Option<DrawnResolution>,
     /// The newest frame's named statistics (`helio::stats`), by name.
     pub stats: Vec<(String, u64)>,
     /// The renderer's active render-graph warnings.
@@ -121,6 +125,7 @@ impl RenderRuntimes {
                         })
                         .unwrap_or_default(),
                     gpu_memory_bytes: details.as_ref().and_then(|d| d.gpu_memory_bytes),
+                    resolution: details.as_ref().and_then(|d| d.resolution),
                     stats: details
                         .as_ref()
                         .and_then(|d| d.frame_stats.as_ref())

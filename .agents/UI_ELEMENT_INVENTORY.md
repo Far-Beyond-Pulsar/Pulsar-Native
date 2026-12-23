@@ -366,12 +366,10 @@ Rule that covers most canvases: a canvas closure is new on every `render` and ca
 - D38, D39 `editor/src/panels/viewport.rs:188, 190` skeleton and keypoint overlay canvases over the video surface. Pt: joints/bones, mirror, accent; tiles (index, count, video size, points), bounds. mech (data changes every frame while live). T-eq with synthetic source.
 
 ### Group D-K: plugin skm_editor
-- D40 `editor/src/anim_editors/views/blend_space_view.rs:269` canvas. P: writes `plot_bounds` (read :152-196). Pt: asset, sample/preview state, theme, bounds. fin (bounds). Test: T-move then drag a sample.
-- D41 `anim_editors/views/montage_view.rs:337` measure canvas: P writes `origin` (pointer to time, :172,:176); Pt no-op. Dep: window origin, **including horizontal/vertical scroll of the parent** (scroll = transform-only). fin. Test: scroll timeline, then click ruler; time must match.
-- D42 `anim_editors/views/montage_view.rs:839` section link arrows. Pt: link geometry, bounds. mech.
-- D43 `anim_editors/views/skeleton_canvas.rs:62` shared helper (5 call sites). P: writes caller's bounds Cell (click picking). Pt: projection, colours, overlays, rings, selected. fin (bounds). Test: T-move then pick a bone.
-- D44 `rendering/timeline/panel.rs:1124` driver canvas. P: writes `canvas_origin/size`, creates/drops wgpu surface (device lost), notifies. Pt: reads panel + editor entity (rows, scene, scroll_x, palette), renders into the surface and swaps. Dep: editor revision, panel view state, size, surface/device identity; safest "always run when panel renders". Also `render` pushes scroll_y into the gutter entity (cached view). fin. Test: scrub/scroll/edit keys redraw; resize; idle then playback; device loss not testable.
-- D45 `rendering/viewport/panel.rs:1117` driver canvas. P: writes `last_origin/last_size` (ray picking, label layout in render), surface create/drop. Pt: camera, geometry, gizmo, options into surface. Same dep/test as D44 with camera orbit and animation playback. fin.
+- D40-D45 are gone: the animation editors were rebuilt on `editor/src/studio/`. Two driver canvases replace them,
+  both writing their bounds, owning a wgpu surface and handling move, up and hit tests in paint:
+  `studio/surface.rs` (`Canvas2d`: lanes, blend space map, state machine) and `studio/stage.rs` (the 3D stage).
+  Dep: the editor's revision, view, hover, theme, clock. fin (bounds). Test: T-move then drag a sample; pick a bone.
 
 ### Group D-L: plugin sprite_editor
 - D46 `editor/src/gpu/mod.rs:543` `surface_element` canvas, used 4-5 times (canvas.rs:339, palette.rs:95, timeline.rs:760,848). Pt: `view.prepare(bounds)` + caller's `paint` closure (GPU draw, reads document; callers' closures not audited), requests another frame until final. Effects: view records its placement (used for input; not traced). Dep: document revision + tool/selection/zoom state per caller, bounds, surface identity; "not final" = never cache. fin. Test: paint a pixel, pan/zoom, switch frame, playback, palette edit, resize.

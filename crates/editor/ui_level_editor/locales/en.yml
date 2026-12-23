@@ -1,5 +1,6 @@
 # Level Editor - en
 
+LevelEditor.UntitledLevel: "the unsaved level"
 LevelEditor.Toolbar.SimulationRunning: "Simulation Running"
 LevelEditor.Toolbar.PauseSimulation: "Pause Simulation (F6)"
 LevelEditor.Toolbar.ResumeSimulation: "Resume Simulation (F6)"
@@ -318,3 +319,9 @@ LevelEditor.Menu.NewScene: "New Scene"
 LevelEditor.Menu.OpenScene: "Open Scene"
 LevelEditor.Menu.SaveScene: "Save Scene"
 LevelEditor.Menu.SaveSceneAs: "Save Scene As…"
+LevelEditor.Streaming.Title: "Level Streaming"
+LevelEditor.Streaming.StreamDistant: "Stream Distant Objects"
+LevelEditor.Streaming.LoadRange: "Load Range"
+LevelEditor.Streaming.CellSize: "Cell Size"
+LevelEditor.Properties.Search: "Search properties…"
+LevelEditor.WorldSettings.Search: "Search world settings…"

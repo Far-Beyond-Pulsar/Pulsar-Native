@@ -13,7 +13,7 @@ use pulsar_game::embed::InEditorGame;
 use pulsar_pie_abi::{control, InputEvent};
 
 pub(super) enum RunningGame {
-    Library(PieHost),
+    Library(Box<PieHost>),
     Editor(Box<EditorHosted>),
 }
 
@@ -151,6 +151,20 @@ impl RunningGame {
                     game.control(control::STEP, u64::from(frames)) == 1
                 })
                 .unwrap_or(false),
+        }
+    }
+
+    /// Whether a tick also draws; off while nothing shows the game.
+    pub(super) fn set_drawing(&mut self, drawing: bool) {
+        match self {
+            Self::Library(host) => {
+                host.set_drawing(drawing);
+            }
+            Self::Editor(host) => {
+                host.with("a drawing change", |game| {
+                    game.control(control::SET_DRAWING, u64::from(drawing))
+                });
+            }
         }
     }
 

@@ -2,95 +2,65 @@
 //!
 //! This crate knows no editor, no scene, no transport and no GPUI. A host (a
 //! game server, a game client, the level editor's net thread) feeds it
-//! *entity states* (a fixed number of numeric lanes per entity: a transform,
-//! a light's intensity, anything a policy allows to be quantised) and carries
-//! the datagrams it produces on any lossy channel. Structural and exact data
+//! *states* (a fixed number of numeric lanes per entity: a transform, a
+//! light's intensity, anything that may be quantised) and carries the
+//! datagrams it produces on any lossy channel. Structural and exact data
 //! (spawn, despawn, property sets that must not lose a bit) are not its job:
 //! they stay on the reliable ordered path of the layer above.
 //!
-//! # Contract
+//! A state is `schema.len()` integer lanes, each `round(value / step)`; a lane
+//! with `wrap` is cyclic (angles). Two sides holding the same lanes hold
+//! bit-identical values.
 //!
-//! * **Unit of state**: a *key* (`K: StateKey`, a `u64` entity handle in a
-//!   game, a string id in the editor) maps to `schema.len()` integer lanes.
-//!   A lane is `round(value / step)`; a lane with `wrap` is cyclic (angles).
-//!   Two peers holding the same lanes hold bit-identical values.
-//! * **Ordering**: frames carry a sequence number. Frames may be lost,
-//!   duplicated and reordered; a receiver never applies an older state of an
-//!   entity over a newer one (per-entity newest-sequence-wins).
-//! * **Reliability**: none per frame. Convergence comes from *redundancy by
-//!   construction*: every frame carries every entity that still differs from
-//!   what the peer has *acknowledged*, so a lost frame is repaired by the next
-//!   one with no retransmit queue.
-//! * **Compression**: each entity is delta-coded lane by lane against the last
-//!   value the peer acknowledged (zig-zag varints, a lane mask, nothing for an
-//!   unchanged lane or entity). With no acknowledged baseline it is coded
-//!   against zero.
-//! * **Cost**: `set` is O(lanes); a frame is O(entities that differ from the
-//!   acked baseline); an idle entity costs nothing, on the wire or per tick.
-//!   Hot paths do not allocate once warm (scratch buffers are reused).
-//! * **Bounds**: every count read off the wire is checked before it sizes
-//!   anything; a frame decodes with no panic for any input.
-//! * **Authority and policy** are the caller's: the core replicates what it is
-//!   given. `build`'s `allow` closure is the interest/relevance hook (an
-//!   entity it refuses stays pending for that peer and is not sent).
+//! There are two ways to carry them, for two shapes of session:
 //!
-//! # Pieces
+//! * [`cells`]: a game server and many players. The world is split into
+//!   segments of a grid, each published lock-free and encoded once for
+//!   everyone; a player costs what is near it.
+//! * [`Endpoint`] ([`StateSender`] and [`StateReceiver`]): a few peers that
+//!   each send what they change (shared editing). Any key, no positions.
+//!   Every frame carries what still differs from what the peer acknowledged,
+//!   so a lost frame is repaired by the next with no retransmit queue, and a
+//!   receiver never applies an older state of an entity over a newer one.
+//!   A frame costs O(entities that differ) and keeps to a byte limit; what
+//!   does not fit goes first the next time.
 //!
-//! Core (one schema, one direction each):
+//! For the side that shows the states:
 //!
-//! * [`StateSender`] / [`StateReceiver`], paired as an [`Endpoint`] (acknowledgements
-//!   piggybacked on frames). `build_with` takes a [`Select`]: which entities a peer
-//!   may be sent and what each is worth. Frames are cut to an exact byte budget and
-//!   entities go by *accumulated priority* (a starved entity gains priority every
-//!   frame it is left out). `park`/`resume` take an entity out of a peer's interest
-//!   without scanning it.
-//! * Every state carries the server *tick* it was set at (`set_tick`,
-//!   `receive_ticked`): timelines use ticks, not send or arrival times.
-//! * [`Interp`]: time-stamped interpolation (kept for the editor). [`TickInterp`]:
-//!   interpolation keyed by tick with a steered render tick, capped extrapolation
-//!   and exact settling.
+//! * [`Interp`]: interpolation by time (the editor). [`TickInterp`]: by server
+//!   tick, with a steered render tick, capped extrapolation and exact settling.
+//! * [`Predictor`] + [`Simulation`]: prediction of what the player controls,
+//!   replay on a server correction, a decaying visual error, snap on teleport,
+//!   bounded input history.
 //!
-//! Game layer (many properties, many peers):
-//!
-//! * [`Session`]: one peer's datagram stream: several [`GroupSpec`] groups (each its own
-//!   [`Schema`], quantisation per lane, [`Reliability`] class), byte-string fields
-//!   ([`FieldSender`]: reliable, prefix/suffix delta coded), interest
-//!   ([`InterestMap`], [`PeerInterest`], [`Viewer`], [`RelevanceSet`]: radius with
-//!   hysteresis, nearest-N cap, always/never sets, owner boost, distance priority), a
-//!   token-bucket bandwidth budget per peer, and the input stream of prediction.
-//! * [`Predictor`] + [`Simulation`]: client-side prediction, replay on server
-//!   correction, exponentially decaying visual error, snap on teleport, bounded input
-//!   history.
-//! * [`shared`]: the seams for a shared world (SceneDB `SharedWorld`): [`shared::ChangeSource`]
-//!   (capture through a coalesced change cursor), [`shared::StateStore`] (apply through
-//!   shared writes), [`shared::SpatialSource`] (interest inside `par_for_each`), and the
-//!   parallel helpers `par_update_interest`, `par_fan_out`, `par_apply`,
-//!   `par_for_each_mut`. No dependency on SceneDB: a host adapts it behind the traits.
-//!
-//! Everything is bounded: frames, in-flight history (64), per-entity versions (8),
-//! field versions (8) and length (4096), inputs (32), pending interest changes (65,536),
-//! per-entity interpolation samples (32). Nothing is written to disk.
+//! Everything is bounded, and every count read off the wire is checked before
+//! it sizes anything: no input makes a decoder panic. Nothing is written to
+//! disk.
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+/// Only tests read it today; new code here must not use `std::time` directly.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
+pub mod cells;
 mod endpoint;
-mod fields;
-mod interest;
 mod interp;
 mod predict;
 mod receiver;
 mod sender;
-mod session;
-pub mod shared;
 mod tick_interp;
 mod wire;
 
 pub use endpoint::Endpoint;
 pub use interp::{Interp, InterpConfig};
-pub use receiver::{Header, ReceiverStats, StateReceiver};
-pub use sender::{Select, SenderStats, StateSender};
-pub use fields::{FieldReceiver, FieldSender, FieldStats, FIELD_HISTORY, MAX_FIELD_BYTES};
-pub use interest::{Candidate, Change, InterestMap, PeerId, PeerInterest, Pos, RelevanceSet, Viewer};
 pub use predict::{PredictConfig, PredictStats, Predictor, Simulation};
-pub use session::{GroupSpec, Reliability, Session, SessionConfig, SessionStats};
+pub use receiver::{Header, ReceiverStats, StateReceiver};
+pub use sender::{SenderStats, StateSender};
 pub use tick_interp::{TickInterp, TickInterpConfig};
 pub use wire::{DecodeError, Reader, StateKey};
 
@@ -110,7 +80,10 @@ impl Lane {
         Lane { step, wrap: None }
     }
     pub const fn angle_degrees(step: f64) -> Self {
-        Lane { step, wrap: Some(360.0) }
+        Lane {
+            step,
+            wrap: Some(360.0),
+        }
     }
 }
 
@@ -127,8 +100,14 @@ pub const MAX_LANES: usize = 32;
 
 impl Schema {
     pub fn new(lanes: Vec<Lane>) -> Arc<Self> {
-        assert!(!lanes.is_empty() && lanes.len() <= MAX_LANES, "1..=32 lanes");
-        let periods = lanes.iter().map(|l| l.wrap.map_or(0, |w| ((w / l.step).round() as i64).max(1))).collect();
+        assert!(
+            !lanes.is_empty() && lanes.len() <= MAX_LANES,
+            "1..=32 lanes"
+        );
+        let periods = lanes
+            .iter()
+            .map(|l| l.wrap.map_or(0, |w| ((w / l.step).round() as i64).max(1)))
+            .collect();
         Arc::new(Schema { lanes, periods })
     }
 
@@ -160,7 +139,11 @@ impl Schema {
 
     pub fn quantise(&self, lane: usize, v: f64) -> i64 {
         let l = self.lanes[lane];
-        let q = if v.is_finite() { (v / l.step).round() as i64 } else { 0 };
+        let q = if v.is_finite() {
+            (v / l.step).round() as i64
+        } else {
+            0
+        };
         match l.wrap {
             Some(_) => q.rem_euclid(self.periods[lane]),
             None => q,

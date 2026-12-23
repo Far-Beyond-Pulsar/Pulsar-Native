@@ -167,6 +167,7 @@ pub(super) fn render_grid_item(
     } else {
         vec![item.path.clone()]
     };
+    let menu_selection = paths.clone();
     let dd = DraggedFile {
         paths,
         is_folder: item.is_folder,
@@ -359,15 +360,18 @@ pub(super) fn render_grid_item(
                                     m, w, cx,
                                 )
                             } else if let Some(mount) = read_only.clone() {
-                                crate::components::context_menus::read_only_context_menu(mount)(
-                                    m, w, cx,
-                                )
+                                crate::components::context_menus::read_only_context_menu(
+                                    mount,
+                                    ip.clone(),
+                                    cls,
+                                )(m, w, cx)
                             } else {
                                 crate::components::context_menus::item_context_menu(
                                     ip.clone(),
                                     hc,
                                     cls,
                                     import.clone(),
+                                    menu_selection.clone(),
                                 )(m, w, cx)
                             }
                         })

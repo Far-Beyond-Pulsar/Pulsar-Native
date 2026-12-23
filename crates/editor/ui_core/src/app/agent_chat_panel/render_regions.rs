@@ -169,7 +169,12 @@ impl AgentChatPanel {
                             .bg(theme.muted)
                             .text_xs()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("AFK mode"))
-                            .child(div().truncate().text_color(theme.muted_foreground).child(detail)),
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_color(theme.muted_foreground)
+                                    .child(detail),
+                            ),
                     )
                     .into_any_element();
             }
@@ -353,7 +358,8 @@ impl AgentChatPanel {
         let compact = self.panel_width < px(492.);
         let in_flight = self.is_request_in_flight;
         let model_status = self.saved_chat_model_status().or_else(|| {
-            self.afk_requires_tool_model().then_some("AFK needs a model that supports tool calls.")
+            self.afk_requires_tool_model()
+                .then_some("AFK needs a model that supports tool calls.")
         });
         let focused = self
             .prompt_input
@@ -409,7 +415,9 @@ impl AgentChatPanel {
                             .rounded(theme.radius_lg)
                             .border_1()
                             .border_color(if focused { theme.ring } else { theme.input })
-                            .when(!self.draft_images().is_empty(), |el| el.child(self.render_image_drafts(cx)))
+                            .when(!self.draft_images().is_empty(), |el| {
+                                el.child(self.render_image_drafts(cx))
+                            })
                             .child(
                                 TextInput::new(&self.prompt_input)
                                     .w_full()
@@ -418,7 +426,12 @@ impl AgentChatPanel {
                                     .bordered(false)
                                     .focus_bordered(false),
                             )
-                            .children(self.image_status.clone().or_else(|| model_status.map(str::to_owned)).map(|status| div().px_2().text_xs().child(status)))
+                            .children(
+                                self.image_status
+                                    .clone()
+                                    .or_else(|| model_status.map(str::to_owned))
+                                    .map(|status| div().px_2().text_xs().child(status)),
+                            )
                             .child(
                                 h_flex()
                                     .w_full()
@@ -432,7 +445,9 @@ impl AgentChatPanel {
                                             .min_w(px(25.))
                                             .child(attachment_icon(theme.foreground))
                                             .tooltip("Attach image")
-                                            .on_click(cx.listener(|this, _, _, cx| this.pick_chat_images(cx))),
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.pick_chat_images(cx)
+                                            })),
                                     )
                                     .child(
                                         Button::new("agent-chat-mode")
@@ -441,26 +456,37 @@ impl AgentChatPanel {
                                             .icon(IconName::ChevronDown)
                                             .tooltip(mode.description())
                                             .disabled(in_flight)
-                                            .popup_menu_with_anchor(Corner::BottomLeft, move |mut menu, _, _| {
-                                                for option in ChatMode::ALL {
-                                                    let panel = panel.clone();
-                                                    let select = move |_: &mut Window, cx: &mut App| {
-                                                        panel.update(cx, |this, cx| {
-                                                            if !this.is_request_in_flight {
-                                                                this.mode = option;
-                                                                cx.notify();
-                                                            }
-                                                        });
-                                                    };
-                                                    menu = if mode == option {
-                                                        menu.menu_handler_with_icon(option.label(), IconName::Check, select)
-                                                    } else {
-                                                        menu.menu_handler(option.label(), select)
-                                                    };
-                                                    menu = menu.label(option.description());
-                                                }
-                                                menu
-                                            }),
+                                            .popup_menu_with_anchor(
+                                                Corner::BottomLeft,
+                                                move |mut menu, _, _| {
+                                                    for option in ChatMode::ALL {
+                                                        let panel = panel.clone();
+                                                        let select =
+                                                            move |_: &mut Window, cx: &mut App| {
+                                                                panel.update(cx, |this, cx| {
+                                                                    if !this.is_request_in_flight {
+                                                                        this.mode = option;
+                                                                        cx.notify();
+                                                                    }
+                                                                });
+                                                            };
+                                                        menu = if mode == option {
+                                                            menu.menu_handler_with_icon(
+                                                                option.label(),
+                                                                IconName::Check,
+                                                                select,
+                                                            )
+                                                        } else {
+                                                            menu.menu_handler(
+                                                                option.label(),
+                                                                select,
+                                                            )
+                                                        };
+                                                        menu = menu.label(option.description());
+                                                    }
+                                                    menu
+                                                },
+                                            ),
                                     )
                                     .child(div().flex_1())
                                     .when(in_flight, |el| {
@@ -469,7 +495,12 @@ impl AgentChatPanel {
                                                 .xsmall()
                                                 .ghost()
                                                 .min_w(px(25.))
-                                                .child(div().size(px(9.)).rounded(px(1.)).bg(theme.foreground))
+                                                .child(
+                                                    div()
+                                                        .size(px(9.))
+                                                        .rounded(px(1.))
+                                                        .bg(theme.foreground),
+                                                )
                                                 .tooltip("Stop")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.stop_request(cx);
@@ -481,7 +512,12 @@ impl AgentChatPanel {
                                             .primary()
                                             .icon(IconName::Send)
                                             .label("Send")
-                                            .disabled(in_flight || self.image_batches != 0 || (empty && self.draft_images().is_empty()) || model_status.is_some())
+                                            .disabled(
+                                                in_flight
+                                                    || self.image_batches != 0
+                                                    || (empty && self.draft_images().is_empty())
+                                                    || model_status.is_some(),
+                                            )
                                             .tooltip("Send message (Enter)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.send_prompt(window, cx)

@@ -26,10 +26,10 @@ runs, tools and tests: `RuntimeLevel::load_into[_with_classes]`, `load`,
 | Path | Before | Now |
 |---|---|---|
 | Editor open / default level (`ui_level_editor` `lifecycle.rs`) | Already async: parse on a worker, per-object write batches, asset wait as an async timer with the lock released | unchanged |
-| Sublevel displays from the render loop (`helio_bridge::sync`) | **Blocking.** Read file + class scan + parse + hydrate under the world write lock, on the frame thread | File prepared by a worker (`sublevel-prepare`); the frame applies it when ready. `needs_level_instance_sync` is false while a file is pending |
+| Sublevel displays from the render loop (`helio_bridge::sync`) | **Blocking.** Read file + class scan + parse + hydrate under the world write lock, on the frame thread | File prepared by a worker (`sublevel-prepare`); the frame applies it when ready. `needs_level_instance_sync` is false while a file is pending. While a game runs, its tick applies it and the frame does not (`set_game_paced`) |
 | Sublevel displays after an edit (`commands/executor.rs`) and undo restore (`state/scene.rs`) | **Blocking** on the UI thread (same work) | Deferred sync |
 | Editor hydration finish (`level_io::finish_prepared_hydration`) | Read sublevel files under the write lock on the loader worker | Deferred sync |
-| Game level loads and switches, every host (`pulsar_game::tick::levels`) | **Blocking** the winit event loop: class scan, parse, hydrate, up to 120 s asset wait (startup only; no switching) | One flow in the tick loop: a `level-prepare` worker reads, parses, validates (`PreparedLevelFile::validate`: version, ids, every component's data decodes) and resolves roles and pipeline while the current level runs; at a tick boundary the old level ends and `LevelHydration::step` spends 4 ms a tick, objects appearing as they spawn, with **no gameplay tick** on the partial level. Headless runs load blocking inside the tick (deterministic). See `GAMEPLAY.md`, "The game instance and level switching" |
+| Game level loads and switches, every host (`pulsar_game::tick::levels`) | **Blocking** the winit event loop: class scan, parse, hydrate, up to 120 s asset wait (startup only; no switching) | One flow in the tick loop: a `level-prepare` worker reads, parses, validates (`PreparedLevelFile::validate`: version, ids, every component's data decodes) and resolves roles and pipeline while the current level runs; at a tick boundary the old level ends and `LevelHydration::step` spends 4 ms a tick, objects appearing as they spawn, with **no gameplay tick** on the partial level. Headless runs load blocking inside the tick (deterministic). See `GAMEPLAY.md`, "The game instance and level switching". A level with `level_streaming` on hydrates what stays and the cells around its start, then streams the rest (`LEVEL_STREAMING_PLAN.md`) |
 | Render-graph preview (`render_bps` `preview.rs`) | **Blocking** UI thread: load plus 120 s asset wait | `prepare` + `apply_prepared`, no asset wait |
 | Hierarchy refresh for a sublevel that lands in a frame | n/a (was synchronous) | `sublevel_display::applied_generation` polled by the level editor's 50 ms loop bumps the scene revision |
 
@@ -42,7 +42,7 @@ unbounded call, on every frame thread:
 |---|---|
 | Waiting for a load | A loop that waits for `asset_work_pending` to clear pumps with `scene::pump_assets`, never `pump_assets_within` alone: staged texture uploads count as pending work, and only `advance_texture_uploads` drains them. The editor's load loop once left them to the viewport, which stops drawing when idle, so levels waited out `LEVEL_ASSET_WAIT`. |
 | Budget | `scene::pump_assets` applies and binds at most `streaming.asset_bind_max_per_frame` (8) assets and stops after `streaming.asset_bind_budget_ms` (2 ms); 0 lifts a limit. The rest waits in the world; `AssetPumpReport::pending` counts it (loads waiting, in flight, finished but unapplied, upgrades, unbound). One asset's dependents bind together, so a texture shared by thousands of entities is one indivisible step. Headless and test callers keep `pump_assets()` (unlimited) and `resolve_assets_blocking` (waits for every tier). |
-| Priority | `new_scene` installs `asset_priority`: an asset ranks by the distance from `World::asset_focus` (the render camera's eye, set by `SceneRenderer::upload` through `scene::set_asset_focus`) to the nearest entity referencing it, using its `Transform` position (a parent-relative transform ranks by its local position). At most `2 x loader threads` loads run at once, nearest first; scores are rescored every 30 pumps while requests wait, and finished loads are applied nearest first. |
+| Priority | `new_scene` installs `asset_priority`: an asset ranks by the distance from `World::asset_focus` (the render camera's eye, set by `SceneRenderer::upload` through `scene::set_asset_focus`, while asset work is pending or once it moved 1 m) to the nearest entity referencing it, using its `Transform` position (a parent-relative transform ranks by its local position). At most `2 x loader threads` loads run at once, nearest first; scores are rescored every 30 pumps while requests wait, and finished loads are applied nearest first. |
 | Size changes | A texture's size is part of its cook. When the groups that claim a source ask for another size than a bound texture was loaded at (a second component claimed a larger group after it loaded, a claim was released, the preset or `.pulsar/texture_groups.json` changed), `reconcile_detail` notes the source (`texture_groups::note_stale_source`) and `scene::pump_assets` reads it through the scene's `StaleCursor` (`scene/texture_resize.rs`) and calls `World::asset_source_changed`: the world loads the texture again under the frame's asset budget (at most `streaming.asset_bind_max_per_frame` assets, and 1024 sources a call) and goes straight to the full size, not through the coarse tier. Every world has its own cursor, so a preview and the editor both reload it. Claims are per owner (`claim_texture_group`/`release_texture_claim`); the size follows the groups still held. Idle cost: one atomic load and the cursor table lookup. |
 | Quality tiers | A kind registered with `register_tiered_loader` loads coarse first: each tier is bound as it arrives (`AssetView::tier`/`complete`, version bumps) and the next tier is requested only after every first tier has been started and only while the asset is referenced. Textures: tier 0 is cooked at `streaming.coarse_texture_size` (128; 0 = off), tier 1 at `max_texture_size`; an image within the coarse size is complete at tier 0. The GPU copy is replaced in the same slot on the version change. How much of its mip chain is resident is separate (the budget sets the finest level any texture may hold, per-texture demand holds some below that; `MEMORY.md`, "Detail budget and per-texture demand"): `texture_assets::reconcile_detail` applies a change of either a few textures a frame, never waiting for a cook, and is called from `scene::pump_assets` before its no-work early return. |
 
@@ -95,10 +95,35 @@ still runs on the frame thread.
 A load does a few things per object; any of them that scans the world makes it quadratic.
 
 - Id lookups (`entity_for`, `attachments::instance_by_id`) go through a per-world index that follows the change journal (`pulsar_scene_model` `id_index`, held in SceneDB `World::extension`).
-- `children_of` still scans every object. Clearing a level and listing every object (`get_all_objects`, so saving and history) build the child lists in one pass instead.
+- Children come from an index of the same kind (`child_index`): `children_of` reads one ordered set, `descendants_of` walks a
+  tree depth first, and `despawn_tree` reads the tree once and takes it apart from its leaves. Use these; never build a
+  parent to children map from a query.
+- Both follow the journals through `journal_follower::JournalFollower`. Use it for anything else derived from components: it
+  hands back the entities written since the last look, or says to scan when a journal lost entries.
+- The component tick follows the journals too (`COMPONENT_LIFECYCLE_PLAN.md`, "Live instances").
 - The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
 
-Not measured on a real level yet. Single-object deletes still pay one `children_of` scan each.
+Per-frame code must follow changes, not instances: a load changes the world every frame, so "recompute when the world changed"
+walks everything on every frame of it. Fixed that way (#2231): virtual geometry's wanted contents (kept by the change journal),
+the animated-mesh check (materials first), the camera's ground providers (their kinds' journals). A stored foliage file is
+bound by sharing the loader's arrays; its content id comes from the file's checksum, never from encoding it again.
+
+Known to still scale with instances during a load: SceneDB's `bind_dependents` and load-priority scoring walk a component
+column per bind chunk (cost is assets times instances), and the impostor findings are rebuilt from every noted instance on a
+frame that changed one.
+
+Measured on empty objects in a world with no renderer (release, 4-core cloud machine; walking every tree with `children_of`,
+then `despawn_tree` on every root, which is what ending a level does):
+
+| Objects | Scanning | Index |
+|---|---|---|
+| 5,000 | 0.6 s | 7 ms |
+| 10,000 | 2.4 s | 13 ms |
+| 20,000 | 9.7 s | 25 ms |
+| 100,000 | not run (about 4 minutes by the trend) | 140 ms |
+| 1,000,000 | not run | 1.7 s |
+
+Not measured on a real level: components, their GPU rows and `end_play` come on top.
 
 ## Still blocking or not yet done
 

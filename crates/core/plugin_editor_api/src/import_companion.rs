@@ -160,6 +160,34 @@ pub struct SourceFactors {
     pub clearcoat_roughness: f32,
 }
 
+/// What a surface that states nothing has (glTF's neutral values): white,
+/// dielectric, half rough, opaque.
+impl Default for SourceFactors {
+    fn default() -> Self {
+        Self {
+            base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 0.5,
+            emissive: [0.0; 3],
+            alpha: SourceAlpha::Opaque,
+            transmission: 0.0,
+            specular_transmission: 0.0,
+            ior: 1.5,
+            thickness: 0.0,
+            attenuation_color: [1.0; 3],
+            attenuation_distance: 0.0,
+            double_sided: false,
+            sheen_color: [0.0; 3],
+            sheen_roughness: 0.0,
+            unlit: false,
+            specular_color: [1.0; 3],
+            specular_weight: 1.0,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.0,
+        }
+    }
+}
+
 /// One surface slot of an imported source (an FBX material) and the image
 /// files found for it.
 #[derive(Clone, Debug)]
@@ -171,6 +199,10 @@ pub struct SourceSurface {
     /// `None` where the format's constants are not a complete description of
     /// the surface; its images then speak for themselves.
     pub factors: Option<SourceFactors>,
+    /// The source states that this surface is seen from both sides, for a
+    /// format that says so without `factors` (which state it themselves).
+    /// `false` is also what a source that says nothing gives.
+    pub double_sided: bool,
 }
 
 /// What the host knows before the user decides, cheap to compute.

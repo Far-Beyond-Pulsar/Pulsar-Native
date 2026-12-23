@@ -14,9 +14,17 @@ use parking_lot::Mutex;
 use crate::net::Cmd;
 
 pub(crate) enum SyncCmd {
-    Connect { peer: u32, authority: bool },
-    Receive { peer: u32, bytes: Vec<u8> },
-    Disconnect { peer: u32 },
+    Connect {
+        peer: u32,
+        authority: bool,
+    },
+    Receive {
+        peer: u32,
+        bytes: Vec<u8>,
+    },
+    Disconnect {
+        peer: u32,
+    },
     /// Something in the status store asks for a poll (a save, a choice).
     Wake,
     Stop,
@@ -24,11 +32,17 @@ pub(crate) enum SyncCmd {
 
 /// Small enough that a whole window of answers fits a connection's outbox.
 fn options() -> Options {
-    Options { window: 32, batch_bytes: 8 << 20, ..Options::default() }
+    Options {
+        window: 32,
+        batch_bytes: 8 << 20,
+        ..Options::default()
+    }
 }
 
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The previous session's sync thread: the next one waits for it to have saved
@@ -38,15 +52,16 @@ static CLOSING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 pub(crate) fn retire(handle: editor_task_queue::ServiceHandle<()>) {
     let mut closing = CLOSING.lock();
     let before = closing.take();
-    *closing = std::thread::Builder::new()
-        .name("Session sync close".into())
-        .spawn(move || {
-            if let Some(before) = before {
-                let _ = before.join();
-            }
-            let _ = handle.join();
-        })
-        .ok();
+    let spec =
+        editor_task_queue::ThreadSpec::new("Session sync close", editor_task_queue::ThreadRole::Io)
+            .owner("project session");
+    *closing = editor_task_queue::spawn_thread(spec, move || {
+        if let Some(before) = before {
+            let _ = before.join();
+        }
+        let _ = handle.join();
+    })
+    .ok();
 }
 
 pub(crate) fn wait_for_previous() {
@@ -79,7 +94,14 @@ pub(crate) fn spawn(args: SyncArgs) -> std::io::Result<editor_task_queue::Servic
 }
 
 fn run(args: SyncArgs, ctx: &editor_task_queue::TaskContext) {
-    let SyncArgs { root, authority, store, commands, wake, net } = args;
+    let SyncArgs {
+        root,
+        authority,
+        store,
+        commands,
+        wake,
+        net,
+    } = args;
     wait_for_previous();
     ctx.set_phase("reading the project");
     let waker = Mutex::new(wake);
@@ -90,7 +112,9 @@ fn run(args: SyncArgs, ctx: &editor_task_queue::TaskContext) {
         Ok(replica) => replica,
         Err(error) => {
             tracing::error!("session: could not open the project for sync: {error:#}");
-            let _ = net.send(Cmd::SyncFailed(format!("could not open the project for sync: {error:#}")));
+            let _ = net.send(Cmd::SyncFailed(format!(
+                "could not open the project for sync: {error:#}"
+            )));
             return;
         }
     };
@@ -119,7 +143,11 @@ fn run(args: SyncArgs, ctx: &editor_task_queue::TaskContext) {
             }
             handled += 1;
             // Answers leave between bursts rather than after the whole queue.
-            next = if handled < 256 { commands.try_recv().ok() } else { None };
+            next = if handled < 256 {
+                commands.try_recv().ok()
+            } else {
+                None
+            };
         }
         for (peer, bytes) in replica.poll(now_ms()) {
             if net.send(Cmd::SyncOut(peer, bytes)).is_err() {

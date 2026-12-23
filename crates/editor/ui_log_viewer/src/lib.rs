@@ -11,11 +11,11 @@ mod utils;
 
 pub use components::log_drawer::LogDrawer;
 // The Tasks window's panel, also embedded in the unified sidebar's activity bar.
-pub use components::task_panel::TaskQueuePanel;
 pub use components::panels::{
     AdvancedMetricsPanel, CallerSitesPanel, GpuMetricsPanel, LogsPanel, MemoryBreakdownPanel,
     MemoryExplorerPanel, ResourceMonitorPanel, SystemInfoPanel,
 };
+pub use components::task_panel::TaskQueuePanel;
 pub use screen::MissionControlPanel;
 pub use utils::atomic_memory_tracking::{AllocationEntry, SizeBucket, ATOMIC_MEMORY_COUNTERS};
 pub use utils::large_allocs::{
@@ -69,6 +69,18 @@ inventory::submit! {
             let drawer = cx.new(|cx| LogDrawer::for_task(log, cx));
             drawer.update(cx, |drawer, cx| drawer.start_monitoring(cx));
             drawer.into()
+        },
+    }
+}
+
+// Every editor task, in the sidebar's Tasks pane.
+inventory::submit! {
+    ui_common::editor_tools::TasksViewRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "tool.mission_control.tasks",
+        view: |window, cx| {
+            use gpui::AppContext as _;
+            cx.new(|cx| TaskQueuePanel::new_embedded(window, cx)).into()
         },
     }
 }

@@ -668,6 +668,7 @@ fn spawning_an_unknown_class_releases_the_entity() {
             class: "Nope".into(),
             parent: None,
             position: [0.0; 3],
+            by: None,
         }],
         &mut report,
     );
@@ -1023,6 +1024,7 @@ mod script_events {
                 entity: a.bits(),
                 other: b.bits(),
                 impulse: 3.0,
+                ..Default::default()
             },
         );
         game.tick_once();
@@ -1101,6 +1103,7 @@ mod script_events {
                 entity: b.bits(),
                 other: 0,
                 impulse: 1.0,
+                ..Default::default()
             },
         );
         game.scene_store.write().world.despawn_tree(b);
@@ -1173,6 +1176,7 @@ mod script_events {
                     entity: a.bits(),
                     other: 0,
                     impulse: 1.0,
+                    ..Default::default()
                 },
             );
             game.end_scripts();
@@ -1264,6 +1268,7 @@ mod script_events {
 
 // ---- Play-in-Editor sessions ------------------------------------------
 
+#[cfg(feature = "client")]
 mod pie_session {
     use super::*;
     use crate::embed::PieSession;
@@ -1900,6 +1905,25 @@ mod roles {
         );
     }
 
+    /// Nobody plays on a dedicated server: the game's rules run, and no player
+    /// joins them, is spawned or gives input.
+    #[test]
+    fn a_dedicated_server_runs_the_rules_and_has_no_player() {
+        let project = role_project();
+        let level = level(project.path(), &[]);
+        let (mut game, log) = standalone(project.path(), &level);
+        game.set_world_roles(all_roles());
+        game.serve(([127, 0, 0, 1], 0).into(), None, Some(4))
+            .expect("listens");
+        assert_eq!(game.net_role(), crate::net::NetRole::DedicatedServer);
+        for _ in 0..4 {
+            game.tick_once();
+        }
+        assert_eq!(names(&log), ["mode:start", "state:init"]);
+        let roles: Vec<_> = role_entities(&game).iter().map(|(role, _)| *role).collect();
+        assert_eq!(roles, [GAME_MODE_ROLE, GAME_STATE_ROLE]);
+    }
+
     #[test]
     fn unset_roles_do_nothing_and_a_missing_class_is_a_failure_not_a_panic() {
         let project = role_project();
@@ -1957,9 +1981,7 @@ mod roles {
         // level flow reads the process's content; this test installs its own
         // (and puts the previous one back) instead of racing the other tests.
         let content_before = pulsar_content::current();
-        pulsar_content::set_current(Some(pulsar_content::ContentRoot::project(
-            project.path(),
-        )));
+        pulsar_content::set_current(Some(pulsar_content::ContentRoot::project(project.path())));
         // Non-blocking (the default): the level is read on a worker.
         game.request_level("test.level");
         let started = std::time::Instant::now();
@@ -2363,5 +2385,46 @@ mod roles {
         driver.run_frame(&mut world, 0.0);
         driver.run_frame(&mut world, 0.0);
         assert_eq!(names(&log), ["pad:possess"]);
+    }
+
+    /// A pawn whose class has no compiled script is never possessed; the
+    /// report says possession waits on it, once, instead of waiting in
+    /// silence (#2392).
+    #[test]
+    fn possession_of_a_scriptless_class_says_why_it_waits() {
+        let project = role_project();
+        // A class with a Blueprint that declares the character trait but no
+        // compiled module: nothing runs for it.
+        write_class(project.path(), "Bare", "Bare-guid", None, None);
+        std::fs::write(
+            project.path().join("src/classes/Bare/graph_save.json"),
+            json!({
+                "format_version": 1, "main_graph": {}, "variables": [],
+                "blueprint_metadata": { "implemented_trait_ids": [PLAYER_CHARACTER_TRAIT_ID] },
+            })
+            .to_string(),
+        )
+        .unwrap();
+        pulsar_traits::TraitIndex::rebuild(project.path()).unwrap();
+
+        let (mut driver, log) = driver_over(project.path());
+        driver.set_world_roles(WorldRoles::resolve(
+            &selection(&[(PLAYER_CHARACTER_ROLE, "Bare")]),
+            None,
+        ));
+        let mut world = World::new();
+        let mut failures = driver.run_frame(&mut world, 0.0).failures;
+        failures.extend(driver.run_frame(&mut world, 0.0).failures);
+        assert!(names(&log).is_empty(), "no possession: {:?}", names(&log));
+        let waits: Vec<_> = failures
+            .iter()
+            .filter(|f| f.contains("no running script"))
+            .collect();
+        assert_eq!(waits.len(), 1, "the wait is reported once: {failures:?}");
+        assert!(
+            waits[0].contains("Bare"),
+            "the message names the class: {}",
+            waits[0]
+        );
     }
 }

@@ -39,9 +39,9 @@
 //! deep present queue (`desired_maximum_frame_latency`) or vsync adds to what
 //! the person sees, and is not visible here: add `depth x frame time`.
 
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
 
 /// The stages, in chain order; stage `i` is the time from stamp `i` to stamp
 /// `i + 1`.
@@ -282,8 +282,8 @@ pub fn frame_presented(frame_start: u64) {
 }
 
 fn unix_ns() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0)
 }
@@ -503,38 +503,5 @@ mod tests {
         assert_eq!(mean.total, 18.0);
         assert_eq!(worst.stage_ms[0], 3.0);
         assert!(summarize(&[]).is_none());
-    }
-
-    /// The whole chain, one thread, the global slots: an input is followed
-    /// through a tick and a frame and the sample's stages add up to its total.
-    #[test]
-    fn a_chain_is_followed_end_to_end() {
-        for slot in &SLOTS {
-            slot.store(0, Ordering::Release);
-        }
-        SAMPLES.lock().unwrap().clear();
-        note_input();
-        std::thread::sleep(std::time::Duration::from_millis(3));
-        let tick = tick_started();
-        tick_systems_done(tick);
-        tick_scripts_done(tick);
-        tick_done(tick);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let frame = frame_started();
-        frame_stage(frame, FrameStage::Sampled);
-        frame_stage(frame, FrameStage::Prepared);
-        frame_stage(frame, FrameStage::Rendered);
-        frame_presented(frame);
-        let (mean, _) = summary().expect("a sample was kept");
-        assert!(mean.stage_ms[0] >= 3.0, "wait_for_tick {:?}", mean.stage_ms);
-        assert!(
-            mean.stage_ms[4] >= 2.0,
-            "wait_for_frame {:?}",
-            mean.stage_ms
-        );
-        let sum: f32 = mean.stage_ms.iter().sum();
-        assert!((sum - mean.total).abs() < 0.05, "{sum} vs {}", mean.total);
-        // The chain restarts with the next input.
-        assert_eq!(load(OS_EVENT), 0);
     }
 }

@@ -18,6 +18,9 @@ engine_state = { workspace = true }
 engine_backend = { workspace = true }
 # Generates the game project's crates before Cargo builds them.
 pulsar_project = { workspace = true }
+# Hot reload: the changed code as a patch, and the running game's end of it.
+hot_patch = { workspace = true }
+pulsar_hot_reload = { workspace = true }
 editor_task_queue = { workspace = true }
 # The target platforms: their requirements, build settings and devices.
 pulsar_platforms = { workspace = true }

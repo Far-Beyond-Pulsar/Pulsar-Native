@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Usa questa configurazione per il pulsante 
 Build.Configurator.Active: "Attiva"
 Build.Configurator.Duplicate: "Duplica"
 Build.Configurator.Delete: "Elimina"
-Build.Configurator.ConfirmDelete: "Fai di nuovo clic per eliminare"
 
 # General section
 Build.General.Title: "Generale"
@@ -168,3 +167,12 @@ Build.Game.LaunchFailed: "Impossibile avviare il gioco: %{error}"
 Build.Game.NonZeroExit: "Il gioco è terminato con un codice di errore."
 Build.Game.Crashed: "Il gioco si è bloccato:\n%{output}"
 Build.Game.CrashedWithReport: "Il gioco si è bloccato.\nReport salvato in %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Installa"
+Build.Requirements.Installing: "Download in corso… %{percent}%"
+Build.Requirements.Offer: "%{name}: download di %{size}, licenza %{licence}, da"
+Build.Requirements.InstallTask: "Installazione di %{name}"
+Build.Requirements.Downloading: "Download di %{source}"
+Build.Requirements.InstallFailed: "Impossibile installare %{name}: %{error}"
+Build.Requirements.InstallStopped: "L'installazione si è interrotta; vedi la finestra delle attività"

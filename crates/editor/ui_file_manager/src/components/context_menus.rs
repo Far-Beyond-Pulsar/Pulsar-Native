@@ -8,9 +8,12 @@ use crate::utils::actions::*;
 use crate::utils::types::FileItem;
 
 /// What a path inside a read-only mount offers: copying it out, and a line
-/// saying why nothing else is offered.
+/// saying why nothing else is offered. A class folder additionally offers
+/// copying it into the project as a new, editable class.
 pub fn read_only_context_menu(
     mount: String,
+    path: PathBuf,
+    is_class: bool,
 ) -> impl Fn(
     ui::popup_menu::PopupMenu,
     &mut Window,
@@ -18,13 +21,24 @@ pub fn read_only_context_menu(
 ) -> ui::popup_menu::PopupMenu
        + 'static {
     move |menu, _window, _cx| {
-        menu.label(format!("Read-only: served by '{mount}'"))
+        let mut menu = menu
+            .label(format!("Read-only: served by '{mount}'"))
             .separator()
             .menu_with_icon(
                 t!("FileManager.Copy").to_string(),
                 ui::Icon::new(ui::IconName::Copy),
                 Box::new(Copy),
-            )
+            );
+        if is_class {
+            menu = menu.menu_with_icon(
+                t!("FileManager.CopyClassToProject").to_string(),
+                ui::Icon::new(ui::IconName::Copy),
+                Box::new(CopyClassToProject {
+                    item_path: path.to_string_lossy().to_string(),
+                }),
+            );
+        }
+        menu
     }
 }
 
@@ -309,6 +323,7 @@ pub fn item_context_menu(
     has_clipboard: bool,
     is_class: bool,
     import: Option<asset_import::FileImportState>,
+    selection: Vec<PathBuf>,
 ) -> impl Fn(
     ui::popup_menu::PopupMenu,
     &mut Window,
@@ -377,6 +392,14 @@ pub fn item_context_menu(
             .separator();
 
         menu = import_items(menu, &path_for_submenu, import.as_ref());
+        menu = crate::utils::export::export_items(menu, &path_for_submenu);
+        menu = crate::utils::asset_switches::switch_items(
+            menu,
+            &path_for_submenu,
+            &selection,
+            window,
+            cx,
+        );
 
         menu = menu
             .menu_with_icon(

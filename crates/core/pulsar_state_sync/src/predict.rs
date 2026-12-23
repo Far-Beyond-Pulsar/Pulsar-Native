@@ -43,7 +43,12 @@ pub struct PredictConfig {
 
 impl Default for PredictConfig {
     fn default() -> Self {
-        PredictConfig { max_history: 256, smooth_half_life_s: 0.08, deadband: 1e-4, snap_distance: 5.0 }
+        PredictConfig {
+            max_history: 256,
+            smooth_half_life_s: 0.08,
+            deadband: 1e-4,
+            snap_distance: 5.0,
+        }
     }
 }
 
@@ -71,7 +76,16 @@ pub struct Predictor<S: Simulation> {
 
 impl<S: Simulation> Predictor<S> {
     pub fn new(sim: S, initial: &[f64], cfg: PredictConfig) -> Self {
-        Predictor { sim, cfg, state: initial.to_vec(), offset: vec![0.0; initial.len()], history: VecDeque::new(), acked: 0, scratch: Vec::new(), stats: PredictStats::default() }
+        Predictor {
+            sim,
+            cfg,
+            state: initial.to_vec(),
+            offset: vec![0.0; initial.len()],
+            history: VecDeque::new(),
+            acked: 0,
+            scratch: Vec::new(),
+            stats: PredictStats::default(),
+        }
     }
 
     pub fn stats(&self) -> PredictStats {
@@ -157,8 +171,3 @@ impl<S: Simulation> Predictor<S> {
         self.offset.iter().fold(0.0, |m, v| m.max(v.abs()))
     }
 }
-
-/// Most inputs kept for redundant sending.
-pub const MAX_INPUTS_OUT: usize = 32;
-/// Longest single input (bytes).
-pub const MAX_INPUT_BYTES: usize = 64;

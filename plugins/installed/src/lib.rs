@@ -36,6 +36,7 @@ pub use default_pipelines_plugin;
 pub use editor_table_plugin;
 #[cfg(feature = "editor")]
 pub use editor_terminal;
+pub use fluids_plugin;
 pub use fog_plugin;
 pub use foliage_plugin;
 pub use gameplay_plugin;
@@ -48,10 +49,14 @@ pub use materials_plugin;
 pub use meshes_plugin;
 #[cfg(feature = "editor")]
 pub use mocap_plugin;
+pub use neural_fluids_plugin;
 pub use neural_fog_plugin;
+pub use npcs_plugin;
 pub use particles_plugin;
-pub use physics_plugin;
 pub use physics2d_plugin;
+pub use physics_plugin;
+#[cfg(feature = "editor")]
+pub use plant_species_plugin;
 #[cfg(feature = "editor")]
 pub use platform_android_plugin;
 #[cfg(feature = "editor")]

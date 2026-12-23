@@ -47,7 +47,12 @@ impl Session {
         let store = Arc::new(SyncStatusStore::default());
         let stall = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
-        let driver = std::thread::spawn({
+        let spec = editor_task_queue::ThreadSpec::new(
+            "Session sync test transport",
+            editor_task_queue::ThreadRole::Other,
+        )
+        .owner("ui_session_sync tests");
+        let driver = editor_task_queue::spawn_named(spec, {
             let (store, stall, stop) = (store.clone(), stall.clone(), stop.clone());
             let (host, guest) = (host.path().to_path_buf(), guest.path().to_path_buf());
             move || {

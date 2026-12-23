@@ -10,6 +10,10 @@
 //! loop already runs. The game is set up and its windows open once it is done,
 //! since its setup reads the content.
 //!
+//! A headset build ([`run_headset`]) opens no window: the same loop pumps the
+//! activity's events and draws the game into the headset
+//! ([`crate::headset`]).
+//!
 //! The game ends by returning from `android_main`, which finishes the
 //! activity. Ending the process instead would have the system start the
 //! activity again, over and over for a game that fails to start.
@@ -34,6 +38,7 @@ use winit::window::WindowId;
 
 pub use winit::platform::android::activity::AndroidApp;
 
+use crate::headset::{HeadsetGame, Turn};
 use crate::standalone::ContentKey;
 use crate::tick::TickLoop;
 use crate::window::{WindowCommand, WindowDescriptor};
@@ -41,17 +46,41 @@ use crate::windowed_app::PulsarApp;
 
 /// How often the event loop looks whether the content is ready.
 const LOADING_POLL: Duration = Duration::from_millis(100);
+/// How often a headset game looks for its session while it has none.
+const HEADSET_POLL: Duration = Duration::from_millis(20);
 /// Where the packaged assets are unpacked, in the app's storage.
 const ASSET_CACHE_DIR: &str = "asset-cache";
 
 type Setup = Box<dyn FnOnce(&mut TickLoop) -> Result<(), String>>;
 
-/// Run the game in `app`'s activity, until it ends or fails.
+/// Run the game in `app`'s activity, in a window, until it ends or fails.
 pub fn run(
     app: AndroidApp,
     key: ContentKey,
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String> + 'static,
 ) {
+    run_in(Host::Window, app, key, Box::new(setup));
+}
+
+/// Run the game in the headset of a standalone headset, until it ends or
+/// fails. The app's package needs the headset's OpenXR loader
+/// (`libopenxr_loader.so`) and the manifest of an immersive app.
+pub fn run_headset(
+    app: AndroidApp,
+    key: ContentKey,
+    setup: impl FnOnce(&mut TickLoop) -> Result<(), String> + 'static,
+) {
+    run_in(Host::Headset, app, key, Box::new(setup));
+}
+
+/// What the game is drawn into.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Window,
+    Headset,
+}
+
+fn run_in(host: Host, app: AndroidApp, key: ContentKey, setup: Setup) {
     // A process runs one game once: an activity opened again in a process that
     // already ran it needs a new process, which the system makes for it.
     static RAN: AtomicBool = AtomicBool::new(false);
@@ -60,7 +89,7 @@ pub fn run(
     }
     start_logging();
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_game(app, key, Box::new(setup))
+        run_game(host, app, key, setup)
     }));
     match ran {
         Ok(Ok(())) => tracing::info!("{}", device_log::ENDED),
@@ -69,12 +98,28 @@ pub fn run(
     }
 }
 
-fn run_game(app: AndroidApp, key: ContentKey, setup: Setup) -> Result<(), String> {
+/// Point `ndk_context`, which OpenXR reads, at the activity: the activity
+/// glue fills it in with the application object, which a runtime's instance is
+/// not created for. Called before any thread of the game exists.
+fn use_activity_context(app: &AndroidApp) {
+    // SAFETY: both pointers are the running activity's own, alive as long as
+    // `android_main` runs, and the context the glue set is released first, as
+    // `ndk_context` requires. Nothing reads it meanwhile.
+    unsafe {
+        ndk_context::release_android_context();
+        ndk_context::initialize_android_context(app.vm_as_ptr(), app.activity_as_ptr());
+    }
+}
+
+fn run_game(host: Host, app: AndroidApp, key: ContentKey, setup: Setup) -> Result<(), String> {
     let data = app
         .internal_data_path()
         .ok_or("the app has no storage of its own")?;
     set_environment(&data)?;
     crate::standalone::install_content_key(key);
+    if host == Host::Headset {
+        use_activity_context(&app);
+    }
 
     let event_loop: EventLoop<WindowCommand> = EventLoop::with_user_event()
         .with_android_app(app.clone())
@@ -100,12 +145,14 @@ fn run_game(app: AndroidApp, key: ContentKey, setup: Setup) -> Result<(), String
     .map_err(|error| format!("Failed to start the content thread: {error}"))?;
 
     let mut startup = Startup {
+        host,
         proxy: event_loop.create_proxy(),
         display: Some(event_loop.owned_display_handle()),
         setup: Some(setup),
         loaded,
         resumed: false,
         app: None,
+        headset: None,
         failure: None,
     };
     event_loop
@@ -114,6 +161,9 @@ fn run_game(app: AndroidApp, key: ContentKey, setup: Setup) -> Result<(), String
     if let Some((mut app, running)) = startup.app.take() {
         running.store(false, std::sync::atomic::Ordering::SeqCst);
         app.join_ecs_thread(&running);
+    }
+    if let Some(headset) = startup.headset.take() {
+        headset.finish();
     }
     startup.failure.map_or(Ok(()), Err)
 }
@@ -216,6 +266,7 @@ fn unpack(app: &AndroidApp, data: &Path, index: &BundleIndex) -> Result<PathBuf,
 
 /// The event loop's handler: waits for the content, then is the game's.
 struct Startup {
+    host: Host,
     proxy: EventLoopProxy<WindowCommand>,
     display: Option<winit::event_loop::OwnedDisplayHandle>,
     /// The game's setup, until the game is started.
@@ -224,6 +275,8 @@ struct Startup {
     /// The activity has a window to draw in.
     resumed: bool,
     app: Option<(PulsarApp, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    /// The game in a headset build.
+    headset: Option<HeadsetGame>,
     failure: Option<String>,
 }
 
@@ -254,8 +307,16 @@ impl Startup {
             return self.fail(event_loop, format!("Level setup failed: {error}"));
         }
         let settings = content.settings();
+        let title = settings.window_title(env!("CARGO_PKG_NAME"));
+        if self.host == Host::Headset {
+            match HeadsetGame::start(game, self.proxy.clone(), content, &title) {
+                Ok(headset) => self.headset = Some(headset),
+                Err(error) => self.fail(event_loop, format!("The headset: {error:#}")),
+            }
+            return;
+        }
         let window = WindowDescriptor {
-            title: settings.window_title(env!("CARGO_PKG_NAME")),
+            title,
             width: settings.window.width,
             height: settings.window.height,
             fullscreen: true,
@@ -264,6 +325,24 @@ impl Startup {
         let (mut app, running) = game.into_app(self.proxy.clone(), display, window, content);
         app.resumed(event_loop);
         self.app = Some((app, running));
+    }
+
+    /// Draw the next headset frame, or wait for the session.
+    fn headset_turn(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(headset) = &mut self.headset else {
+            return;
+        };
+        if self.failure.is_some() {
+            return;
+        }
+        match headset.turn() {
+            Ok(Turn::Frame) => event_loop.set_control_flow(ControlFlow::Poll),
+            Ok(Turn::Wait) => {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + HEADSET_POLL))
+            }
+            Ok(Turn::Over) => event_loop.exit(),
+            Err(error) => self.fail(event_loop, format!("The headset: {error:#}")),
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: String) {
@@ -276,6 +355,10 @@ impl Startup {
 impl ApplicationHandler<WindowCommand> for Startup {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.resumed = true;
+        if let Some(headset) = &mut self.headset {
+            headset.set_paused(false);
+            return;
+        }
         match &mut self.app {
             Some((app, _)) => app.resumed(event_loop),
             None => self.start_when_ready(event_loop),
@@ -286,6 +369,18 @@ impl ApplicationHandler<WindowCommand> for Startup {
         self.resumed = false;
         if let Some((app, _)) = &mut self.app {
             app.suspended(event_loop);
+        }
+        if let Some(headset) = &mut self.headset {
+            headset.set_paused(true);
+        }
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some((app, _)) = &mut self.app {
+            app.memory_warning(event_loop);
+        }
+        if let Some(headset) = &mut self.headset {
+            headset.memory_warning();
         }
     }
 
@@ -308,6 +403,9 @@ impl ApplicationHandler<WindowCommand> for Startup {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.headset.is_some() {
+            return self.headset_turn(event_loop);
+        }
         match &mut self.app {
             Some((app, _)) => app.about_to_wait(event_loop),
             None => self.start_when_ready(event_loop),
