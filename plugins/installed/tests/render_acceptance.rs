@@ -305,7 +305,7 @@ impl Harness {
         while same < 3 {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(60),
-                "the scene never came to rest: {changed} pixels still change"
+                "the scene never came to rest"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
             let next = self.frames_at_least(renderer, || {}, least);
