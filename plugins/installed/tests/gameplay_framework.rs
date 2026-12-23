@@ -459,3 +459,74 @@ fn interact_reaches_what_is_in_front_and_only_that() {
     // The door is gone, so nothing is focused any more.
     assert_eq!(get("prompt"), Some(Script::Str("".into())), "{seen:?}");
 }
+
+#[test]
+fn the_match_clock_stops_and_the_result_can_be_asked_for() {
+    let mut mode = mode_graph();
+    value_node(&mut mode, "now", "game::match_time", &[], "f64");
+    mode.when_equals("sixth", "ticks", 6);
+    mode.then("counted", "exec_out", "sixth");
+    mode.set("first", "at_end", "f64", json!({}));
+    mode.wire("now", "result", "first", "value");
+    mode.then("sixth", "True", "first");
+    mode.native(
+        "win",
+        "game::end_match",
+        json!({ "won": true }),
+        &[("won", "bool")],
+    );
+    mode.then("first", "exec_out", "win");
+    mode.when_equals("twelfth", "ticks", 12);
+    mode.then("sixth", "False", "twelfth");
+    value_node(&mut mode, "again", "game::match_time", &[], "f64");
+    value_node(&mut mode, "over", "game::match_over", &[], "bool");
+    value_node(&mut mode, "won", "game::match_won", &[], "bool");
+    mode.set("later", "later", "f64", json!({}));
+    mode.wire("again", "result", "later", "value");
+    mode.set("is_over", "is_over", "bool", json!({}));
+    mode.wire("over", "result", "is_over", "value");
+    mode.set("is_won", "is_won", "bool", json!({}));
+    mode.wire("won", "result", "is_won", "value");
+    mode.then("twelfth", "True", "later");
+    mode.then("later", "exec_out", "is_over");
+    mode.then("is_over", "exec_out", "is_won");
+
+    let seen = run(
+        vec![Class {
+            name: "Rules",
+            graph: mode.blueprint(
+                &[
+                    ("ticks", "i64", "0"),
+                    ("at_end", "f64", "0.0"),
+                    ("later", "f64", "0.0"),
+                    ("is_over", "bool", "false"),
+                    ("is_won", "bool", "false"),
+                ],
+                &["pulsar.GameMode"],
+            ),
+            components: json!([]),
+        }],
+        vec![],
+        json!({}),
+        json!({ "game_mode_blueprint": SETTINGS_MODE }),
+        16,
+        &[
+            (GAME_MODE_ROLE, "at_end"),
+            (GAME_MODE_ROLE, "later"),
+            (GAME_MODE_ROLE, "is_over"),
+            (GAME_MODE_ROLE, "is_won"),
+        ],
+    );
+    let get = |name: &str| seen.get(&(GAME_MODE_ROLE, name.to_owned())).cloned();
+    assert_eq!(get("is_over"), Some(Script::Bool(true)), "{seen:?}");
+    assert_eq!(get("is_won"), Some(Script::Bool(true)), "{seen:?}");
+    let (Some(Script::Float(at_end)), Some(Script::Float(later))) = (get("at_end"), get("later"))
+    else {
+        panic!("the times were not read: {seen:?}");
+    };
+    let step = HEADLESS_STEP.as_secs_f64();
+    assert!(at_end > 2.0 * step, "it ran: {at_end}");
+    // The match ended at the end of the frame that asked: six frames later
+    // the clock still says so.
+    assert!((later - at_end).abs() < 1.5 * step, "{at_end} then {later}");
+}

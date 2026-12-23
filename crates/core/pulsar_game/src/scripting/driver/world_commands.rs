@@ -47,7 +47,7 @@ impl ScriptDriver {
                 WorldCommand::Host(request) => self.host_requests.push(request),
                 WorldCommand::RespawnPlayer => self.respawn_player(world, report),
                 WorldCommand::SetSpawnPoint { position } => self.spawn_point = Some(position),
-                WorldCommand::EndMatch { won } => self.end_match(won),
+                WorldCommand::EndMatch { won } => self.end_match(world, won),
             }
         }
     }
