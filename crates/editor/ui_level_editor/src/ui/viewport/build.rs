@@ -356,6 +356,7 @@ impl ViewportPanel {
         state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         snapshot: Option<EngineFrameSnapshot>,
+        plugin_panels: Vec<ui::panel_canvas::RndPanel>,
         gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
         action_context: FocusHandle,
         cx: &mut Context<V>,
@@ -418,7 +419,7 @@ impl ViewportPanel {
             .when(self.shows_crosshair(), |viewport| {
                 viewport.child(controller::crosshair())
             })
-            .child(self.render_overlays(state, state_arc, gpu_engine, cx))
+            .child(self.render_overlays(state, state_arc, plugin_panels, gpu_engine, cx))
             .child(popup_element)
             .id("level-editor-viewport-context-menu")
     }
