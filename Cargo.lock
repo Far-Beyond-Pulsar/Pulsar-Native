@@ -22122,7 +22122,6 @@ dependencies = [
  "ui_keybindings",
  "ui_level_editor",
  "ui_loading_screen",
- "ui_log_viewer",
  "ui_multiplayer",
  "ui_multiuser_status",
  "ui_plugin_manager",
