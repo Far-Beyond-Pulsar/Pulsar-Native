@@ -1522,8 +1522,8 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 | birch `betula_pendula` | A / B / C | 15.32 / 15.50 / 15.24 (15.6) | 3.48 / 3.28 / 3.20 (3.2) | 2.88 / 2.58 / 2.99 (3.0) | 7.8 k to 9.3 k | 2.9 to 3.5 M | 15 k to 27 k | 1.2 to 2.0 |
 | heather `calluna_vulgaris` | A / B / C | 0.56 / 0.60 / 0.61 (0.61) | 0.42 / 0.42 / 0.46 (0.45) | 2.56 / 2.55 / 2.34 (2.5) | 3.7 k to 4.1 k | 1.6 to 1.8 M | 29 k to 54 k | 1.9 to 3.4 |
 
-  Generation takes 0.1 to 0.4 s a plant (release). Known gaps: heather's lowest foliage is 4 to 9 cm below the
-  ground plane (twigs on low stems point down); pine's bark is one material (the plan's split by height is not
+  Generation takes 0.1 to 0.4 s a plant (release). Known gaps: (heather's foliage below the ground is fixed:
+  a twig that would reach under it grows upward, tested); pine's bark is one material (the plan's split by height is not
   built); spruce needles are crossed ribbons, not four-sided prisms.
 - **The cook on generated species** (folder `cook_species\`, same study, variant A, pe 0.5):
 
@@ -2227,6 +2227,19 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
 - `Tuning::DEFAULT` and `Tuning::to_gpu` (the `MpTuning` row) in `helio_clade_format::thinning`, asked for by the
   M3 writer; `Thinning::DEFAULT` and `DEFAULT_PIXEL_ERROR` read from it (one owner). `cook::drawn_positions` and
   `cook::principal_axis` are public (the M3 part-chain cook bakes drawn positions through them).
+
+#### Generator changes for the species gate (not yet re-measured)
+
+The numbers above predate the closed skeleton, cook revisions 5 to 9 (outline, merged and whole-plant levels) and
+these changes, so no species' current standing is known until the harness is run again.
+
+- Spruce's needle is one triangle of the blade's area (base 1.3 widths, same length, same plane), so needle
+  triangles halve: about 13.0 M drawn in full becomes about 7.2 M, and the hand-over's 1.36 M about 0.71 M
+  (computed, still over the 364 k budget). Pine keeps the two-triangle blade.
+- Birch's species states `twig_px` 0.75, which saving writes to `<name>.plantedit` (the harness equivalent is the
+  config key `twig=0.75`; `m2_budget_study` reads no edit layer).
+- Oak's mesh has no lobes: 4.5 lobes sampled at 8 segments alias to one waist at mid-length. Its texture draws
+  the same outline. Not changed (a visible change that needs more triangles).
 
 #### M3 slice (2026-12-10, third session, afternoon): the piece decision, one rule on CPU and GPU
 
