@@ -666,8 +666,8 @@ fn a_call_of_a_method_the_trait_does_not_have_is_refused() {
         &g.blueprint(&[], &[]),
         json!([]),
     );
-    let settings = pulsar_package::ProjectSettings::default();
-    let output = pulsar_package::compile_project(
+    let settings = pulsar_content::ProjectSettings::default();
+    let output = pulsar_package::compile::compile_project(
         root,
         &settings,
         plugin_editor_api::CookOptimization::Fast,
