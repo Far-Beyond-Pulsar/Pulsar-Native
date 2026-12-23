@@ -205,8 +205,8 @@ Project Settings, group `mesh_instances`; all act at once, without a restart. A 
 | `shadow_triangles` | 24 (millions) | 1 to 200 | triangles in one shadow map; statistics `meshes.set_shadow_triangles` against `_limit` |
 | `share_shadows` | on | | past that, some small instances cast for the others; off: the smallest cast none and the ground gets lighter |
 | `max_instances` | 1,048,576 | 65,536 to 4,194,304 | instances a frame draws, once a material section; `meshes.set_instances_drawn` against `meshes.set_instances_limit` |
-| `classic_triangles` | 64 (millions) | 1 to 512 | triangles a frame draws without virtual geometry |
-| `ray_instances` | 4,096 | 0 to 16,384 | instances traced light sees |
+| `classic_triangles` | 64 (millions) | 1 to 512 | triangles a frame draws without virtual geometry; `meshes.set_classic_triangles` against `_limit` |
+| `ray_instances` | 4,096 | 0 to 16,384 | instances traced light sees; `meshes.set_ray_instances` against `_limit` |
 
 Clusters have no limit of their own: `virtual_geometry.max_visible_clusters` holds for the sets' run as for the others.
 

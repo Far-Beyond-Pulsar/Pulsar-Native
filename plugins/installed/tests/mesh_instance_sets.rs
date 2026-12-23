@@ -491,6 +491,11 @@ fn set_shadow_budget(millions: f64) {
         .expect("set");
 }
 
+/// The triangles of the sets in the shadow face with most.
+fn shadow_triangles(renderer: &HelioRenderer) -> u64 {
+    renderer.frame_stats().and_then(|stats| stats.get(helio_mesh_api::stats::SET_SHADOW_TRIANGLES)).unwrap_or(0)
+}
+
 /// `mesh_instances.share_shadows`.
 fn set_share_shadows(on: bool) {
     engine_state::settings::global_config()
@@ -532,11 +537,16 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     let mut renderer = harness.renderer(&state);
     let truth = harness.picture_of(&mut renderer, true, "budget_all");
     assert_eq!(left_out(&renderer)[0], 0, "every caster is drawn");
+    let all_triangles = shadow_triangles(&renderer);
     set_shadow_budget(24.0);
     let budget = harness.picture_of(&mut renderer, true, "budget_default");
     let [casters, texels] = left_out(&renderer);
+    let triangles = shadow_triangles(&renderer);
+    println!("{triangles} triangles in the fullest shadow map, {all_triangles} without a limit");
+    assert!(triangles <= 24_000_000 && triangles < all_triangles);
     set_share_shadows(false);
     let dropped = harness.picture_of(&mut renderer, true, "budget_dropped");
+    assert_ne!(left_out(&renderer)[0], casters, "other casters are drawn");
     set_share_shadows(true);
     for step in (1..=20).chain((0..20).rev()) {
         harness.aside.set(f64::from(step) * 0.2);
