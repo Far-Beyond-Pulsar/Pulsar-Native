@@ -8,6 +8,7 @@ use pulsar_scenedb::World;
 use super::world_commands::discard_commands;
 use super::{DriverReport, LockTimes, ScriptDriver, MAX_COMMAND_ROUNDS};
 use crate::scripting::commands::CommandScope;
+use crate::scripting::traits::ViewGuard;
 use pulsar_events::builtin::BeginPlay;
 use pulsar_events::entity_channel;
 
@@ -92,6 +93,14 @@ impl ScriptDriver {
         report
     }
 
+    /// A command scope that also answers `trait::implements`.
+    pub(super) fn command_scope(&mut self) -> CommandScope {
+        let mut scope = CommandScope::begin();
+        let view = self.traits.view(&self.project_root, &self.registry);
+        scope.set_traits(ViewGuard::install(view));
+        scope
+    }
+
     /// The first part of a frame, with exclusive access: reload native
     /// libraries, reconcile instances with the world, run `begin_play`
     /// and queued event handlers. Returns the scope that collects the
@@ -102,7 +111,7 @@ impl ScriptDriver {
         report: &mut DriverReport,
     ) -> CommandScope {
         self.reload_changed_native_libraries();
-        let mut scope = CommandScope::begin();
+        let mut scope = self.command_scope();
         if let Some(events) = &self.events {
             events.bridge().set_time(self.runtime.time());
         }

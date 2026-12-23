@@ -530,3 +530,259 @@ fn the_match_clock_stops_and_the_result_can_be_asked_for() {
     // the clock still says so.
     assert!((later - at_end).abs() < 1.5 * step, "{at_end} then {later}");
 }
+
+/// A `trait::call` node: `target` (unwired: this object) and `player_id`.
+fn call_player_added(g: &mut Graph, id: &str, player_id: i64) {
+    g.node(
+        id,
+        "trait::call::pulsar.GameState::on_player_added",
+        json!({ "player_id": player_id }),
+        &[("exec", "exec"), ("target", "entity"), ("player_id", "u32")],
+        &[("exec_out", "exec")],
+    );
+}
+
+/// A node asking whether the object `entity_node` names implements `name`, then
+/// the variable it is kept in.
+fn keep_implements(g: &mut Graph, id: &str, name: &str, entity_node: &str, variable: &str) {
+    value_node(
+        g,
+        &format!("{id}_is"),
+        "trait::implements",
+        &[("entity", "entity"), ("trait", "String")],
+        "bool",
+    );
+    g.property(&format!("{id}_is"), "trait", json!(name));
+    g.wire(entity_node, "result", &format!("{id}_is"), "entity");
+    g.set(id, variable, "bool", json!({}));
+    g.wire(&format!("{id}_is"), "result", id, "value");
+}
+
+#[test]
+fn a_trait_method_is_called_on_another_object() {
+    let mut mode = mode_graph();
+    value_node(&mut mode, "board", "game::state", &[], "entity");
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    call_player_added(&mut mode, "on_board", 7);
+    mode.wire("board", "result", "on_board", "target");
+    mode.then("third", "True", "on_board");
+    // This object does not implement the Game State trait: nothing happens.
+    call_player_added(&mut mode, "on_self", 9);
+    mode.then("on_board", "exec_out", "on_self");
+    keep_implements(&mut mode, "yes", "pulsar.GameState", "board", "is_state");
+    keep_implements(&mut mode, "no", "pulsar.GameMode", "board", "is_mode");
+    mode.then("on_self", "exec_out", "yes");
+    mode.then("yes", "exec_out", "no");
+
+    let mut state = Graph::default();
+    state.event("init", "event::on::Board.on_init", &[]);
+    state.event(
+        "added",
+        "event::on::Board.on_player_added",
+        &[("player_id", "u32")],
+    );
+    state.event(
+        "removed",
+        "event::on::Board.on_player_removed",
+        &[("player_id", "u32")],
+    );
+    state.increment("counted", "calls");
+    state.set("noted", "last", "i64", json!({}));
+    state.wire("added", "player_id", "noted", "value");
+    state.then("added", "Body", "counted");
+    state.then("counted", "exec_out", "noted");
+
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("is_state", "bool", "false"),
+                        ("is_mode", "bool", "true"),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([]),
+            },
+            Class {
+                name: "Board",
+                graph: state.blueprint(
+                    &[("calls", "i64", "0"), ("last", "i64", "-1")],
+                    &["pulsar.GameState"],
+                ),
+                components: json!([]),
+            },
+        ],
+        vec![],
+        json!({}),
+        json!({ "game_mode_blueprint": SETTINGS_MODE, "game_state_blueprint": SETTINGS_STATE }),
+        12,
+        &[
+            (GAME_MODE_ROLE, "is_state"),
+            (GAME_MODE_ROLE, "is_mode"),
+            (GAME_STATE_ROLE, "calls"),
+            (GAME_STATE_ROLE, "last"),
+        ],
+    );
+    assert_eq!(seen[&(GAME_STATE_ROLE, "last".into())], Script::Int(7));
+    // The session's own `on_player_added(0)` and the call.
+    assert_eq!(seen[&(GAME_STATE_ROLE, "calls".into())], Script::Int(2));
+    assert_eq!(
+        seen[&(GAME_MODE_ROLE, "is_state".into())],
+        Script::Bool(true)
+    );
+    assert_eq!(
+        seen[&(GAME_MODE_ROLE, "is_mode".into())],
+        Script::Bool(false)
+    );
+}
+
+#[test]
+fn a_call_of_a_method_the_trait_does_not_have_is_refused() {
+    let _one = ONE_GAME.lock().unwrap_or_else(|p| p.into_inner());
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Framework Game\"\nengine_version = \"nightly\"\n",
+    );
+    let mut g = Graph::default();
+    g.event("start", "begin_play", &[]);
+    g.node(
+        "call",
+        "trait::call::pulsar.GameState::no_such_method",
+        json!({}),
+        &[("exec", "exec"), ("target", "entity")],
+        &[("exec_out", "exec")],
+    );
+    g.then("start", "Body", "call");
+    write_class(
+        root,
+        "Caller",
+        "9d000000-0000-4000-8000-000000000001",
+        &g.blueprint(&[], &[]),
+        json!([]),
+    );
+    let settings = pulsar_package::ProjectSettings::default();
+    let output = pulsar_package::compile_project(
+        root,
+        &settings,
+        plugin_editor_api::CookOptimization::Fast,
+        None,
+    );
+    let messages: Vec<_> = output.problems.iter().map(|p| p.message.clone()).collect();
+    assert!(
+        messages
+            .join("\n")
+            .contains("has no method `no_such_method`"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn the_score_and_the_clock_reach_a_widgets_parameters() {
+    // Nothing binds a widget to a value by itself: the game sets the parameter
+    // when the value changes, and every tick for the clock.
+    let mut mode = mode_graph();
+    value_node(&mut mode, "board", "game::state", &[], "entity");
+    component_of(&mut mode, "points", "ScoreComponent", "board");
+    component_of(&mut mode, "hud", "WidgetComponent", "board");
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    mode.native(
+        "scored",
+        "ScoreComponent::add_points",
+        json!({ "points": 5 }),
+        &[("self", "component"), ("points", "i64")],
+    );
+    mode.wire("points", "component_ref", "scored", "self");
+    mode.then("third", "True", "scored");
+
+    value_node(&mut mode, "time", "game::match_time", &[], "f64");
+    mode.native(
+        "clock",
+        "WidgetComponent::set_number",
+        json!({ "name": "time" }),
+        &[("self", "component"), ("name", "String"), ("value", "f64")],
+    );
+    mode.wire("hud", "component_ref", "clock", "self");
+    mode.wire("time", "result", "clock", "value");
+    mode.then("third", "False", "clock");
+
+    mode.global_event("changed", "event::on::ScoreChanged", &[("score", "i64")]);
+    mode.native(
+        "shown",
+        "WidgetComponent::set_integer",
+        json!({ "name": "score" }),
+        &[("self", "component"), ("name", "String"), ("value", "i64")],
+    );
+    mode.wire("hud", "component_ref", "shown", "self");
+    mode.wire("changed", "score", "shown", "value");
+    mode.then("changed", "Body", "shown");
+
+    // Read both back from the widget.
+    mode.when_equals("late", "ticks", 8);
+    mode.then("clock", "exec_out", "late");
+    value_node(
+        &mut mode,
+        "score_shown",
+        "WidgetComponent::get_integer",
+        &[("self", "component"), ("name", "String")],
+        "i64",
+    );
+    mode.property("score_shown", "name", json!("score"));
+    mode.wire("hud", "component_ref", "score_shown", "self");
+    mode.set("kept_score", "on_screen", "i64", json!({}));
+    mode.wire("score_shown", "result", "kept_score", "value");
+    value_node(
+        &mut mode,
+        "time_shown",
+        "WidgetComponent::get_number",
+        &[("self", "component"), ("name", "String")],
+        "f64",
+    );
+    mode.property("time_shown", "name", json!("time"));
+    mode.wire("hud", "component_ref", "time_shown", "self");
+    mode.set("kept_time", "clock_on_screen", "f64", json!({}));
+    mode.wire("time_shown", "result", "kept_time", "value");
+    mode.then("late", "True", "kept_score");
+    mode.then("kept_score", "exec_out", "kept_time");
+
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("on_screen", "i64", "0"),
+                        ("clock_on_screen", "f64", "0.0"),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([]),
+            },
+            Class {
+                name: "Board",
+                graph: state_graph().blueprint(&[], &["pulsar.GameState"]),
+                components: json!([slot(0xc1, "ScoreComponent"), slot(0xc2, "WidgetComponent")]),
+            },
+        ],
+        vec![],
+        json!({}),
+        json!({ "game_mode_blueprint": SETTINGS_MODE, "game_state_blueprint": SETTINGS_STATE }),
+        12,
+        &[
+            (GAME_MODE_ROLE, "on_screen"),
+            (GAME_MODE_ROLE, "clock_on_screen"),
+        ],
+    );
+    assert_eq!(seen[&(GAME_MODE_ROLE, "on_screen".into())], Script::Int(5));
+    let Script::Float(time) = seen[&(GAME_MODE_ROLE, "clock_on_screen".into())] else {
+        panic!("{seen:?}");
+    };
+    assert!(time > 0.0, "{time}");
+}
