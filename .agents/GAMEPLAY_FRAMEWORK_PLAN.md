@@ -72,6 +72,14 @@ Tests: `plugins/installed/tests/game_loop.rs` (packaged, headless, Blueprints on
 | `On Interacted` (entity, instigator) | What was used (`Self`-scoped on it) and global |
 | `Get Match Time`, `Is Match Over`, `Was Match Won` | The clock starts with the game mode and stops at End Match. A time limit is `Get Match Time` or a `delay` in the game mode |
 
+The events are the plugin's (`plugins/vendor/gameplay/src/events.rs`), each offered by a
+`ComponentEventRegistration` of the component that raises it, the engine's seam for a plugin's
+events: a name without a `Class.` part gets `On` / `Send` / `Broadcast` nodes like a built-in one.
+With the plugin disabled they are on no hub and in no palette, and a Blueprint that names one fails
+to compile saying which plugin it needs (`explain_disabled_plugin`;
+`plugins/installed/tests/disabled_plugin_events.rs`). `MatchEnded` and the match clock are the
+core's: the match result and the game mode role live in the core game loop.
+
 Interaction wiring: an input action of the project, `On <action>` on the character, then
 `InteractorComponent.interact`. The default character does not have the component or the action.
 
