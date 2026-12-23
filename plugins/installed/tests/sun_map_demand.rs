@@ -1,14 +1,14 @@
 //! The sun's shadow maps are drawn only while something samples them (Plugin_Lights#18).
 //!
-//! While rays shadow the sun, the shadow allocator (`ShadowMatrixPass`) skips its maps
+//! While the direct pass shadows the sun, the shadow allocator (`ShadowMatrixPass`) skips its maps
 //! unless a pass of the frame names `SUN_SHADOW_MAPS` in `declare_frame_demands`. A
 //! consumer that forgets loses its shadows silently; one that always asks keeps the maps
 //! alive for nothing. Each consumer here is the real pass of its plugin, driven as the
 //! graph drives it (every pass declares, then every pass prepares), beside the real
 //! allocator: idle it lets the maps go, working it brings them back.
 //!
-//! No ray hardware is needed: the allocator is told that rays trace the sun, as the sun's
-//! ray pass tells it. Two consumers decide by what they drew and are held in their own
+//! No ray hardware is needed: the allocator is told that the direct pass was built, as
+//! that pass tells it. Two consumers decide by what they drew and are held in their own
 //! crates: transparent surfaces (`helio-pass-transparent`) and the atlas's transmittance
 //! (`helio-pass-shadow-matrix`, with the allocator's own cases).
 
@@ -16,8 +16,8 @@ use helio_core::{
     BufferHandle, BufferKey, FrameDemands, GpuCameraUniforms, PrepareContext, RenderPass,
     ResourceKey, ResourceRegistry, SceneBufferProjection, FRAME_DEMANDS,
 };
-use helio_light_api::{DIRECTIONAL_LIGHTS, SUN_SHADOW_MAPS};
-use helio_pass_shadow_matrix::{ShadowMatrixPass, SunTraced};
+use helio_light_api::{DirectBuilt, DirectQuality, DIRECTIONAL_LIGHTS, SUN_SHADOW_MAPS};
+use helio_pass_shadow_matrix::ShadowMatrixPass;
 use installed_plugins as _;
 
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -51,13 +51,13 @@ impl Rig {
                 mapped_at_creation: false,
             })
         };
-        let traced = SunTraced::default();
-        traced.set(true);
+        let direct = DirectBuilt::default();
+        direct.set(DirectQuality::Resampled);
         let (lights, matrices, camera) = (buffer(), buffer(), buffer());
         let (dirty, hashes) = (buffer(), buffer());
         let allocator =
             ShadowMatrixPass::new(&device, &lights, &matrices, &camera, &dirty, &hashes, 1024)
-                .with_sun_traced(traced);
+                .with_direct(direct);
         let storage = buffer();
         Self {
             device,

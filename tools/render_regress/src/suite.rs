@@ -1,7 +1,7 @@
 //! Measuring a case's run, judging it against its stored values, and
 //! blessing new references from several runs of one build.
 
-use crate::expect::{self, Expect, Value, Verdict};
+use crate::expect::{self, Expect, Meaning, Value, Verdict};
 use crate::frames::{self, Linear};
 use crate::manifest::{Found, MetricKind};
 use crate::metrics;
@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 /// What one run of a case measured.
 pub struct Measured {
-    /// `<metric id>.<value>` and its value.
-    pub values: Vec<(String, f64, bool)>,
+    /// `<metric id>.<value>`, its value and what it says.
+    pub values: Vec<(String, f64, Meaning)>,
     /// Each image metric's reduced mean, by metric id.
     pub images: Vec<(String, Linear)>,
     /// The path-traced references' reduced images used, by metric id.
@@ -122,7 +122,7 @@ pub fn measure(
                         .ok_or("path_traced needs a reference")?;
                     let reference = frames::load_linear(&path_traced_reference(all, name)?)?;
                     for (value, v) in metrics::path_traced(&reduced, &reference)? {
-                        m.values.push((format!("{id}.{value}"), v, false));
+                        m.values.push((format!("{id}.{value}"), v, Meaning::Truth));
                     }
                     for region in &metric.regions {
                         let mask = frames::load_linear(&path_traced_reference(all, &region.mask)?)?;
@@ -142,8 +142,11 @@ pub fn measure(
                         for (value, v) in
                             metrics::path_traced_in(&reduced, &reference, Some(&inside))?
                         {
-                            m.values
-                                .push((format!("{id}.{}.{value}", region.name), v, false));
+                            m.values.push((
+                                format!("{id}.{}.{value}", region.name),
+                                v,
+                                Meaning::Truth,
+                            ));
                         }
                     }
                     m.path_traced.push((id, reduced));
@@ -154,8 +157,12 @@ pub fn measure(
             MetricKind::Temporal => {
                 let burst = frames::load_all(&files)?;
                 for (value, v) in metrics::temporal(&burst)? {
-                    let report = metrics::TEMPORAL_REPORTED.contains(&value);
-                    m.values.push((format!("{id}.{value}"), v, report));
+                    let meaning = if metrics::TEMPORAL_REPORTED.contains(&value) {
+                        Meaning::Machine
+                    } else {
+                        Meaning::Change
+                    };
+                    m.values.push((format!("{id}.{value}"), v, meaning));
                 }
             }
             MetricKind::Log => {
@@ -167,7 +174,12 @@ pub fn measure(
                 if v.is_nan() {
                     m.notes.push(format!("{id}: no line holds {prefix:?}"));
                 }
-                m.values.push((id, v, metric.report_only));
+                let meaning = if metric.report_only {
+                    Meaning::Machine
+                } else {
+                    Meaning::Change
+                };
+                m.values.push((id, v, meaning));
             }
         }
     }
@@ -218,13 +230,15 @@ pub fn run_measured(
     }
 }
 
-/// Judges a run against the case's stored values (`refs/<case>/`).
+/// Judges a run against the case's stored values (`refs/<case>/`). With
+/// `gpu_times` a GPU time (`*_ms`) above its band is a failure.
 pub fn judge(
     found: &Found,
     out: &Path,
     ran: &Ran,
     m: Option<Measured>,
     mut notes: Vec<String>,
+    gpu_times: bool,
 ) -> Result<Outcome> {
     let refs = found.refs();
     let stored: Option<Expect> = match virtual_fs::read_to_string(&refs.join("expect.toml")) {
@@ -242,24 +256,30 @@ pub fn judge(
                 continue;
             };
             for (value, v) in metrics::image(image, &reference)? {
-                values.push((format!("{id}.{value}"), v, false));
+                values.push((format!("{id}.{value}"), v, Meaning::Change));
             }
             frames::save_difference(image, &reference, &out.join(format!("difference_{id}.png")))?;
         }
-        for (name, measured, report_only) in values {
+        for (name, measured, meaning) in values {
+            // Judged by what the value says today, not by what it was blessed as.
             let value = stored
                 .as_ref()
                 .and_then(|e| e.values.iter().find(|v| v.name == name))
-                .cloned();
+                .map(|v| Value {
+                    check: expect::check_for(&name, meaning),
+                    ..v.clone()
+                });
             let limit = limit_of(found, &name);
             let mut verdict = match &value {
-                Some(_) if report_only => Verdict::Report,
                 Some(v) => expect::judge(v, measured),
                 // A reference's own images are blessed without a noise floor.
-                None if report_only || found.case.reference_only => Verdict::Report,
+                None if meaning == Meaning::Machine || found.case.reference_only => Verdict::Report,
                 None => Verdict::Fail,
             };
             if limit.is_some_and(|max| measured.is_nan() || measured > max) {
+                verdict = Verdict::Fail;
+            }
+            if gpu_times && verdict == Verdict::Above && name.ends_with("_ms") {
                 verdict = Verdict::Fail;
             }
             rows.push(Row {
@@ -295,6 +315,25 @@ fn limit_of(found: &Found, name: &str) -> Option<f64> {
         .and_then(|m| m.max.get(value).or_else(|| m.max.get(id)).copied())
 }
 
+/// The values some run of `runs` has past the case's bounds.
+fn past_bounds(found: &Found, runs: &[Measured]) -> Vec<String> {
+    let mut past = Vec::new();
+    let first = runs.first().map_or(&[][..], |m| &m.values);
+    for (k, (name, _, _)) in first.iter().enumerate() {
+        let Some(max) = limit_of(found, name) else {
+            continue;
+        };
+        let worst = runs
+            .iter()
+            .map(|m| m.values[k].1)
+            .find(|v| v.is_nan() || *v > max);
+        if let Some(worst) = worst {
+            past.push(format!("{name} {worst:.4}, at most {max}"));
+        }
+    }
+    past
+}
+
 /// Blesses `found` from `runs` measured runs of one build: the stored
 /// images are the runs' mean, each value's noise the largest leave-one-out
 /// deviation (`expect`).
@@ -304,16 +343,24 @@ pub fn bless(
     build: &str,
     set_aside: Vec<String>,
 ) -> Result<Expect> {
+    let past = past_bounds(found, runs);
+    if !past.is_empty() {
+        return Err(format!(
+            "not blessed: past the case's own bounds ({}). A bound is what the case is for: \
+             fix the build, or change the bound in `cases.toml` and say why",
+            past.join("; ")
+        )
+        .into());
+    }
     let refs = found.refs();
     virtual_fs::create_dir_all(&refs)?;
     let mut values: Vec<Value> = Vec::new();
     let first = runs.first().ok_or("no runs")?;
-    for (k, (name, _, report_only)) in first.values.iter().enumerate() {
+    for (k, (name, _, meaning)) in first.values.iter().enumerate() {
         let per_run: Vec<f64> = runs.iter().map(|m| m.values[k].1).collect();
-        let short = name.rsplit('.').next().unwrap_or(name);
         values.push(expect::from_runs(
             name,
-            expect::check_for(short, *report_only),
+            expect::check_for(name, *meaning),
             per_run,
         ));
     }
@@ -342,10 +389,9 @@ pub fn bless(
             }
         }
         for (name, per_run) in per_value {
-            let short = name.rsplit('.').next().unwrap_or(&name).to_owned();
             values.push(expect::from_runs(
                 &name,
-                expect::check_for(&short, false),
+                expect::check_for(&name, Meaning::Change),
                 per_run,
             ));
         }
