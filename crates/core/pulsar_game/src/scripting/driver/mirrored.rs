@@ -41,7 +41,8 @@ struct Heard {
 
 #[derive(Default)]
 struct MirroredObject {
-    /// What the server says of the class ([`replicated_schema`]).
+    /// What the server says of the class ([`replicated_schema`]), 0 when
+    /// nothing runs for it there.
     schema: u32,
     /// By their place in `Module::replicated`.
     variables: BTreeMap<u16, Heard>,
@@ -53,9 +54,11 @@ struct MirroredObject {
     refused: bool,
 }
 
-/// What a client's scripts know of the server.
+/// What scripts know of the network: the objects by their numbers, and on a
+/// client what the server says of them.
 #[derive(Default)]
 pub(super) struct Mirror {
+    /// Which object each of the session's numbers is.
     names: HashMap<u32, Entity>,
     objects: HashMap<Entity, MirroredObject>,
     /// An object came since the last frame.
@@ -64,8 +67,8 @@ pub(super) struct Mirror {
     turn: usize,
 }
 
-/// What both sides must agree on to number a class's replicated variables:
-/// their names, types and order.
+/// What both sides must agree on to number a class's replicated variables and
+/// the functions they call on each other: their names, types and order.
 pub(crate) fn replicated_schema(module: &Module) -> u32 {
     let mut hash = 0x811C_9DC5u32;
     let mut add = |text: &str| {
@@ -79,7 +82,28 @@ pub(crate) fn replicated_schema(module: &Module) -> u32 {
             add(&variable.ty.to_string());
         }
     }
+    for remote in &module.remote {
+        if let Some(function) = module.functions.get(remote.function as usize) {
+            add(&function.name);
+            for ty in &function.params {
+                add(&ty.to_string());
+            }
+        }
+    }
     hash
+}
+
+impl Mirror {
+    /// Whether the server's version of `entity`'s class is another one.
+    pub fn refuses(&self, entity: Entity) -> bool {
+        self.objects
+            .get(&entity)
+            .is_some_and(|object| object.refused)
+    }
+
+    pub fn names(&self) -> &HashMap<u32, Entity> {
+        &self.names
+    }
 }
 
 impl MirroredObject {
@@ -94,7 +118,8 @@ impl MirroredObject {
             return;
         };
         self.fresh = false;
-        if !self.refused && replicated_schema(&module) != self.schema {
+        let known = self.schema != 0;
+        if known && !self.refused && replicated_schema(&module) != self.schema {
             self.refused = true;
             tracing::error!(
                 class = %module.name,
@@ -177,19 +202,34 @@ impl ScriptDriver {
 
     /// `entity`, which the server made, plays `role` here too.
     pub(crate) fn adopt_role(&mut self, world: &mut World, entity: Entity, role: &str) {
-        let known = pulsar_traits::roles::role(role);
-        let Some(role) = known.filter(|role| !crate::roles::is_players(role.id)) else {
+        let Some(role) = pulsar_traits::roles::role(role) else {
             return;
         };
+        let player = crate::roles::is_players(role.id).then(|| self.local_player_id());
         self.role_entities.retain(|owned| owned.role != role.id);
         self.role_entities.push(SessionRole {
             role: role.id,
+            player,
             entity,
         });
         world.insert(entity, RoleEntity { role: role.id });
         if role.id == GAME_STATE_ROLE {
             self.queue_hook(entity, GAME_STATE_TRAIT_ID, "on_init", vec![]);
         }
+    }
+
+    /// A server's own numbers of the objects it replicates: these are new,
+    /// those are not used any more.
+    pub(crate) fn number(&mut self, new: impl Iterator<Item = (u32, Entity)>, gone: &[u32]) {
+        self.mirror.names.extend(new);
+        for net in gone {
+            self.mirror.names.remove(net);
+        }
+    }
+
+    /// The object number `net`.
+    pub(crate) fn numbered(&self, net: u32) -> Option<Entity> {
+        self.mirror.names.get(&net).copied()
     }
 
     /// `entity` is the server's object number `net`, whose class has this
