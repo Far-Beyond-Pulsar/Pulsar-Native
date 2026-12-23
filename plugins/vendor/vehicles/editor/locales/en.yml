@@ -131,3 +131,60 @@ Vehicles.Surface.Add: Add surface
 Vehicles.Surface.Remove: Remove
 Vehicles.Surface.NoMaterials: No other physics material in the project
 Vehicles.Surface.Note: Physics material, and grip as a share of the values above.
+Vehicles.Engine.FileType: Engine
+Vehicles.Engine.Editor: Engine Editor
+Vehicles.Engine.ViewTorque: Torque
+Vehicles.Engine.ViewPull: Pull per gear
+Vehicles.Engine.Gears: Gears
+Vehicles.Engine.Shifting: Shifting
+Vehicles.Engine.Automatic: Automatic
+Vehicles.Engine.Sequential: Sequential
+Vehicles.Engine.Manual: Manual
+Vehicles.Engine.Gear: "Gear %{number}"
+Vehicles.Engine.GearRatio: Gear ratio
+Vehicles.Engine.FirstGear: First gear
+Vehicles.Engine.AddGear: Add gear
+Vehicles.Engine.RemoveGear: Remove top gear
+Vehicles.Engine.Reverse: Reverse
+Vehicles.Engine.ReverseGear: "Reverse %{number}"
+Vehicles.Engine.ShiftTime: Shift time
+Vehicles.Engine.Speeds: Engine speed
+Vehicles.Engine.Idle: Idle
+Vehicles.Engine.RedLine: Red line
+Vehicles.Engine.ShiftGentle: Shift up, gentle
+Vehicles.Engine.ShiftFull: Shift up, full
+Vehicles.Engine.SoundTitle: Sound
+Vehicles.Engine.Sound: Engine sound
+Vehicles.Engine.ShiftSound: Shift sound
+Vehicles.Engine.RecordedAt: Sound recorded at
+Vehicles.Engine.Kind: Kind
+Vehicles.Engine.Combustion: Combustion
+Vehicles.Engine.Electric: Electric
+Vehicles.Engine.Inertia: Inertia
+Vehicles.Engine.DragFixed: Braking, fixed
+Vehicles.Engine.DragRising: Braking per RPM
+Vehicles.Engine.Efficiency: Gearbox efficiency
+Vehicles.Engine.HoldTime: Hold gear at least
+Vehicles.Engine.Stall: Stall below
+Vehicles.Engine.ClutchTorque: Clutch holds
+Vehicles.Engine.ClutchTime: Clutch engages in
+Vehicles.Engine.AdvancedNote: Braking is what the engine does with the throttle closed.
+Vehicles.Engine.EditTorque: Torque curve
+Vehicles.Engine.Speed: engine speed, RPM
+Vehicles.Engine.RoadSpeed: road speed, km/h
+Vehicles.Engine.GentleMark: shift, gentle
+Vehicles.Engine.FullMark: shift, full
+Vehicles.Engine.RedLineMark: red line
+Vehicles.Engine.TorqueTitle: "Torque, N·m · %{most} at %{at}"
+Vehicles.Engine.PowerTitle: "Power, kW · %{most} at %{at}"
+Vehicles.Engine.PullTitle: Pull at the wheels, kN. Drag the end of a gear to change its ratio.
+Vehicles.Engine.PullNeedsCar: The pull at the wheels needs a vehicle that can be tested.
+Vehicles.Engine.DragFlat: drag on the flat
+Vehicles.Engine.Grade: "%{grade}% grade"
+Vehicles.Engine.Top: "top %{speed}"
+Vehicles.Points.Paste: Paste points
+Vehicles.Points.Title: Paste torque points
+Vehicles.Points.How: "One point on each line: RPM, N·m."
+Vehicles.Points.Wrong: Each line needs RPM and N·m, with RPM rising, and at least two lines.
+Vehicles.Points.Replace: Replace curve
+Vehicles.Points.Cancel: Cancel

@@ -18,12 +18,11 @@ use rust_i18n::t;
 use ui::button::{Button, ButtonGroup, ButtonVariants as _};
 use ui::confirm::ConfirmHost;
 use ui::dock::{Panel, PanelEvent};
-use ui::menu::{PopupMenuExt as _, PopupMenuItem};
 use ui::{ActiveTheme as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
-use vehicles_assets::{Document as _, WheelFile};
+use vehicles_assets::WheelFile;
 use vehicles_sim::bench::Outcome;
 
-use crate::common::bench::{Bench, BenchEvent, Drive, Part, TestCar, Try};
+use crate::common::bench::{Bench, BenchEvent, Drive, Part, Try};
 use crate::common::chrome;
 use crate::common::document::Document;
 use crate::common::project::{self, Project};
@@ -124,8 +123,6 @@ pub struct WheelEditor {
     pub(crate) view: View,
     /// Its tab is in front.
     active: bool,
-    /// Which reading of the file the bench has as "before".
-    loads: usize,
     width: Width,
     confirm: ConfirmHost,
     focus: FocusHandle,
@@ -174,7 +171,6 @@ impl WheelEditor {
             project: Arc::default(),
             view: VIEWS[0].0,
             active: true,
-            loads: 0,
             width: Width::default(),
             confirm: ConfirmHost::new(cx),
             focus: cx.focus_handle(),
@@ -187,15 +183,11 @@ impl WheelEditor {
     fn edited(&mut self, cx: &mut Context<Self>) {
         let doc = self.doc.read(cx);
         if doc.is_open() {
-            let (text, stage) = (doc.value().save(), stage(doc.value()));
+            let stage = stage(doc.value());
             let gone = self.chart.read(cx).surface.clone();
             let gone = gone.filter(|name| !doc.value().surfaces.contains_key(name));
-            let loads = doc.loads();
-            let read = std::mem::replace(&mut self.loads, loads) != loads;
-            self.bench.update(cx, |bench, cx| match read {
-                true => bench.opened(text, cx),
-                false => bench.edited(text, cx),
-            });
+            self.bench
+                .update(cx, |bench, cx| bench.follow(&self.doc, cx));
             self.viewport.update(cx, |view, cx| view.show(stage, cx));
             if gone.is_some() {
                 self.select_surface(None, cx);
@@ -258,45 +250,7 @@ impl WheelEditor {
                     })),
             )
             .child(div().flex_1())
-            .child(self.car_menu(cx))
-    }
-
-    /// The vehicle the wheel is tested on.
-    fn car_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let bench = self.bench.read(cx);
-        let name = bench.car_name().unwrap_or_default();
-        let label = if name.is_empty() {
-            t!("Vehicles.Bench.Car").to_string()
-        } else {
-            t!("Vehicles.Bench.TestedIn", name = name).to_string()
-        };
-        let (project, chosen, bench) = (
-            self.project.clone(),
-            bench.car().clone(),
-            self.bench.clone(),
-        );
-        Button::new("test-car")
-            .ghost()
-            .small()
-            .label(label)
-            .tooltip(t!("Vehicles.Bench.CarTip").to_string())
-            .popup_menu(move |mut menu, _, _| {
-                let files = project.vehicles.iter().map(|path| {
-                    let name = path.rsplit('/').next().unwrap_or(path);
-                    (name.to_owned(), TestCar::File(path.clone()))
-                });
-                let any = (t!("Vehicles.Bench.AnyCar").to_string(), TestCar::Any);
-                let shipped = (t!("Vehicles.Bench.Example").to_string(), TestCar::Example);
-                for (name, car) in std::iter::once(any).chain(files).chain([shipped]) {
-                    let bench = bench.clone();
-                    let item = PopupMenuItem::new(name).checked(chosen == car);
-                    menu = menu.item(item.on_click(move |_, _, cx| {
-                        let car = car.clone();
-                        bench.update(cx, |bench, cx| bench.set_car(car, cx));
-                    }));
-                }
-                menu.scrollable()
-            })
+            .child(chrome::car_menu(&self.bench, cx))
     }
 
     fn centre(&self, cx: &App) -> gpui::AnyElement {

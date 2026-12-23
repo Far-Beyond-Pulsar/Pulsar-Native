@@ -36,6 +36,16 @@ impl Asset for vehicles_assets::WheelFile {
     }
 }
 
+impl Asset for vehicles_assets::EngineFile {
+    fn id(&mut self) -> &mut String {
+        &mut self.id
+    }
+
+    fn findings(&self) -> Vec<Finding> {
+        self.validate()
+    }
+}
+
 /// Edits of one field closer together than this are one gesture.
 const GESTURE: Duration = Duration::from_millis(900);
 /// A burst of file events (a save, a checkout) is one change.

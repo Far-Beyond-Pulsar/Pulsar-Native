@@ -6,9 +6,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, DispatchPhase, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    Styled as _, Subscription, Window, canvas, div, point, px,
+    App, Bounds, Context, Entity, IntoElement, Pixels, Point, Render, Subscription, Window, point,
+    px,
 };
 use rust_i18n::t;
 use ui::ActiveTheme as _;
@@ -21,9 +20,7 @@ use vehicles_sim::tire::steady;
 use crate::common::bench::{Bench, Drive};
 use crate::common::chart::{Align, Axis, Plot, dashed, dot, line, text};
 use crate::common::document::Document;
-
-/// How close to a point the pointer takes hold of it.
-const REACH: f32 = 16.0;
+use crate::common::drag::{self, DragChart};
 
 /// Which way the tire pushes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +206,16 @@ impl GripChart {
             ),
         ]
     }
+}
+
+impl DragChart for GripChart {
+    fn bounds(&self) -> &Rc<Cell<Bounds<Pixels>>> {
+        &self.bounds
+    }
+
+    fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
 
     fn press(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let doc = self.doc.read(cx);
@@ -216,16 +223,7 @@ impl GripChart {
             return;
         }
         let axes = axes(doc.value(), self.way);
-        let far = |to: Point<Pixels>| {
-            let off = at - to;
-            f32::from(off.x).hypot(f32::from(off.y))
-        };
-        let nearest = self
-            .handles(cx)
-            .into_iter()
-            .map(|(handle, place)| (handle, far(place)))
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((handle, _)) = nearest.filter(|(_, far)| *far <= REACH) {
+        if let Some(handle) = drag::nearest(self.handles(cx), at) {
             self.drag = Some(Drag { handle, axes });
             cx.notify();
         }
@@ -337,50 +335,7 @@ impl GripChart {
 
 impl Render for GripChart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (view, cell) = (cx.entity(), self.bounds.clone());
-        let id = view.entity_id();
-        let dragging = self.drag.is_some();
-        div()
-            .id("grip-chart")
-            .debug_selector(|| "grip-chart".into())
-            .size_full()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| this.press(event.position, cx)),
-            )
-            .child(
-                canvas(
-                    move |bounds, window, _| {
-                        if cell.replace(bounds) != bounds {
-                            window.on_next_frame(move |_, cx| cx.notify(id));
-                        }
-                    },
-                    move |_, (), window, cx| {
-                        // The chart is read here only; nothing is changed.
-                        view.update(cx, |this, cx| this.paint(window, cx));
-                        if !dragging {
-                            return;
-                        }
-                        // Followed over the whole window until let go.
-                        let pulled = view.clone();
-                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Capture {
-                                pulled.update(cx, |this, cx| match event.pressed_button {
-                                    Some(MouseButton::Left) => this.pull(event.position, cx),
-                                    _ => this.let_go(cx),
-                                });
-                            }
-                        });
-                        let freed = view.clone();
-                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Capture {
-                                freed.update(cx, |this, cx| this.let_go(cx));
-                            }
-                        });
-                    },
-                )
-                .size_full(),
-            )
+        drag::element(self, "grip-chart", cx)
     }
 }
 

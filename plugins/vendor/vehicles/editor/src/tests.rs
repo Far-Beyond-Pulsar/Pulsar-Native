@@ -5,18 +5,21 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
-    size,
+    AppContext as _, Context, Entity, Modifiers, MouseButton, Pixels, Point, Render,
+    TestAppContext, VisualTestContext, Window, point, px, size,
 };
-use ui::dock::Panel as _;
-use vehicles_assets::{Files as _, WheelFile};
+use ui::dock::Panel;
+use vehicles_assets::{EngineFile, Files as _, WheelFile};
 
-use crate::common::bench::TestCar;
+use crate::common::bench::{Bench, TestCar};
+use crate::common::document::{Asset, Document};
 use crate::common::project::Example;
 use crate::common::words;
+use crate::engine::{self, EngineEditor, Handle};
 use crate::wheel::{View, Way, WheelEditor};
 
 const WHEEL: &str = "examples/wheels/road16.vwheel";
+const ENGINE: &str = "examples/engines/small_petrol.vengine";
 
 fn draw(cx: &mut VisualTestContext) {
     for _ in 0..2 {
@@ -40,38 +43,42 @@ fn until(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTestCo
     }
 }
 
-struct Open {
+struct Open<V> {
     folder: tempfile::TempDir,
     path: PathBuf,
-    editor: Entity<WheelEditor>,
+    editor: Entity<V>,
 }
 
-/// The shipped wheel, with `change` made to its text, in an editor `width`
-/// pixels wide.
-fn open(
-    cx: &mut TestAppContext,
+/// The shipped file `shipped`, with `change` made to its text, in the editor
+/// `make` makes for it, `width` pixels wide.
+fn show<'a, V: Render>(
+    cx: &'a mut TestAppContext,
     width: f32,
+    shipped: &str,
     change: impl FnOnce(&mut serde_json::Value),
-) -> (Open, &mut VisualTestContext) {
+    make: impl FnOnce(PathBuf, &mut Window, &mut Context<V>) -> V + 'static,
+) -> (Open<V>, &'a mut VisualTestContext) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         ui::init(cx);
         ui::themes::init(cx);
     });
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("test.vwheel");
-    let text = Example.text(WHEEL).unwrap();
+    let path = folder.path().join(shipped.rsplit('/').next().unwrap());
+    let text = Example.text(shipped).unwrap();
     let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
     change(&mut file);
     write(&path, &file);
     let mut editor = None;
     let opened = path.clone();
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| WheelEditor::new(opened, None, None, "tests", window, cx));
+        let view = cx.new(|cx| make(opened, window, cx));
         editor = Some(view.clone());
         ui::Root::new(view.into(), window, cx)
     });
-    cx.simulate_resize(size(px(width), px(1000.0)));
+    // One column is longer than two.
+    let height = if width < 640.0 { 3000.0 } else { 1000.0 };
+    cx.simulate_resize(size(px(width), px(height)));
     let editor = editor.unwrap();
     let open = Open {
         folder,
@@ -79,6 +86,26 @@ fn open(
         editor,
     };
     (open, cx)
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    width: f32,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> (Open<WheelEditor>, &mut VisualTestContext) {
+    show(cx, width, WHEEL, change, |path, window, cx| {
+        WheelEditor::new(path, None, None, "tests", window, cx)
+    })
+}
+
+fn open_engine(
+    cx: &mut TestAppContext,
+    width: f32,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> (Open<EngineEditor>, &mut VisualTestContext) {
+    show(cx, width, ENGINE, change, |path, window, cx| {
+        EngineEditor::new(path, None, None, window, cx)
+    })
 }
 
 fn write(path: &Path, file: &serde_json::Value) {
@@ -93,20 +120,51 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     draw(cx);
 }
 
-impl Open {
+/// What the tests ask of every editor.
+trait Editor: Panel {
+    type File: Asset;
+    fn doc(&self) -> &Entity<Document<Self::File>>;
+    fn bench(&self) -> &Entity<Bench>;
+}
+
+impl Editor for WheelEditor {
+    type File = WheelFile;
+
+    fn doc(&self) -> &Entity<Document<WheelFile>> {
+        &self.doc
+    }
+
+    fn bench(&self) -> &Entity<Bench> {
+        &self.bench
+    }
+}
+
+impl Editor for EngineEditor {
+    type File = EngineFile;
+
+    fn doc(&self) -> &Entity<Document<EngineFile>> {
+        &self.doc
+    }
+
+    fn bench(&self) -> &Entity<Bench> {
+        &self.bench
+    }
+}
+
+impl<V: Editor> Open<V> {
     fn settle(&self, cx: &mut VisualTestContext) {
         until(cx, "the test was driven", |cx| {
             self.editor.read_with(cx, |editor, cx| {
-                editor.doc.read(cx).is_open()
-                    && editor.bench.read(cx).is_settled()
-                    && editor.bench.read(cx).shown().is_some()
+                let bench = editor.bench().read(cx);
+                editor.doc().read(cx).is_open() && bench.is_settled() && bench.shown().is_some()
             })
         });
     }
 
+    /// The result before and now.
     fn said(&self, cx: &mut VisualTestContext) -> (String, String) {
         self.editor.read_with(cx, |editor, cx| {
-            let shown = editor.bench.read(cx).shown().cloned().unwrap();
+            let shown = editor.bench().read(cx).shown().cloned().unwrap();
             let [before, now] = [shown.before, shown.now].map(|driven| match driven {
                 Ok(drive) => words::sentence(&drive).text,
                 Err(why) => panic!("not driven: {why}"),
@@ -115,9 +173,9 @@ impl Open {
         })
     }
 
-    fn value(&self, cx: &mut VisualTestContext) -> WheelFile {
+    fn value(&self, cx: &mut VisualTestContext) -> V::File {
         self.editor
-            .read_with(cx, |editor, cx| editor.doc.read(cx).value().clone())
+            .read_with(cx, |editor, cx| editor.doc().read(cx).value().clone())
     }
 
     fn dirty(&self, cx: &mut VisualTestContext) -> bool {
@@ -130,14 +188,25 @@ impl Open {
         serde_json::from_str(&text).unwrap()
     }
 
-    fn edit(&self, cx: &mut VisualTestContext, change: impl FnOnce(&mut WheelFile)) {
-        self.editor.update(cx, |editor, cx| {
-            let doc = editor.doc.clone();
-            doc.update(cx, |doc, cx| {
-                doc.edit("Vehicles.Wheel.Cornering", "", cx, change);
-            });
+    fn edit(&self, cx: &mut VisualTestContext, change: impl FnOnce(&mut V::File)) {
+        let doc = self.editor.read_with(cx, |editor, _| editor.doc().clone());
+        doc.update(cx, |doc, cx| {
+            doc.edit("Vehicles.Wheel.Cornering", "", cx, change);
         });
     }
+}
+
+/// Presses at `from` and lets go at `to`, both in the window.
+fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    draw(cx);
+    for share in [0.3, 1.0] {
+        cx.simulate_mouse_move(from + (to - from) * share, MouseButton::Left, none);
+        draw(cx);
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    draw(cx);
 }
 
 #[gpui::test]
@@ -279,15 +348,7 @@ fn the_peak_is_dragged_as_one_step(cx: &mut TestAppContext) {
         .editor
         .read_with(cx, |editor, cx| editor.chart.read(cx).handles(cx)[0].1);
     let to = peak + point(px(60.0), px(30.0));
-    let none = Modifiers::default();
-    cx.simulate_mouse_down(peak, MouseButton::Left, none);
-    draw(cx);
-    cx.simulate_mouse_move(peak + point(px(20.0), px(5.0)), MouseButton::Left, none);
-    draw(cx);
-    cx.simulate_mouse_move(to, MouseButton::Left, none);
-    draw(cx);
-    cx.simulate_mouse_up(to, MouseButton::Left, none);
-    draw(cx);
+    drag(cx, peak, to);
     let value = open.value(cx);
     assert!(value.tire.peak_angle > 8.0 && value.tire.grip[1] < 1.0);
     let there = open
@@ -348,4 +409,125 @@ fn every_test_is_driven_in_a_narrow_pane(cx: &mut TestAppContext) {
         .editor
         .read_with(cx, |editor, cx| editor.bench.read(cx).car_name());
     assert_eq!(car.as_deref(), Some("hatchback.vehicle"));
+}
+
+#[gpui::test]
+fn an_engine_is_edited_driven_again_undone_and_saved(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, |file| {
+        file["from_the_future"] = serde_json::json!("kept");
+        file["gearbox"]["also_new"] = serde_json::json!([3]);
+    });
+    open.settle(cx);
+    let (_, first) = open.said(cx);
+    assert!(!open.dirty(cx));
+
+    // Half the torque, pasted.
+    click(cx, "paste-points");
+    let card = open
+        .editor
+        .read_with(cx, |editor, _| editor.points.as_ref().unwrap().0.clone());
+    let input = card.read_with(cx, |card, _| card.input.clone());
+    let paste = |cx: &mut VisualTestContext, text: &str| {
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value(text.to_owned(), window, cx);
+            });
+        });
+        click(cx, "replace-points");
+    };
+    paste(cx, "1000, 50\nnot a point");
+    assert_eq!(open.value(cx).torque.len(), 5, "not taken");
+    paste(cx, "1000, 50\n4500, 70\n6500, 50");
+    assert_eq!(
+        open.value(cx).torque,
+        [[1000.0, 50.0], [4500.0, 70.0], [6500.0, 50.0]]
+    );
+    assert!(open.dirty(cx));
+    open.settle(cx);
+    let (before, now) = open.said(cx);
+    assert_eq!(before, first);
+    assert_ne!(now, first, "half the torque is slower");
+
+    click(cx, "undo");
+    open.settle(cx);
+    assert!(!open.dirty(cx));
+    assert_eq!(open.said(cx).1, first);
+
+    click(cx, "redo");
+    click(cx, "save");
+    until(cx, "saved", |cx| !open.dirty(cx));
+    let saved = open.on_disk();
+    assert_eq!(saved["torque"][1][1], 70.0);
+    assert_eq!(saved["from_the_future"], "kept");
+    assert_eq!(saved["gearbox"]["also_new"][0], 3);
+}
+
+#[gpui::test]
+fn points_shift_speeds_and_gears_are_dragged(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, |_| ());
+    open.settle(cx);
+    let place = |cx: &mut VisualTestContext, handle: Handle| {
+        let handles = open
+            .editor
+            .read_with(cx, |editor, cx| editor.chart.read(cx).handles(cx));
+        let found = handles.into_iter().find(|(h, _)| *h == handle);
+        found.unwrap_or_else(|| panic!("{handle:?} is not there")).1
+    };
+
+    let from = place(cx, Handle::Point(2));
+    drag(cx, from, from + point(px(0.0), px(80.0)));
+    let value = open.value(cx);
+    assert_eq!(value.torque[2][0], 4500.0);
+    assert!(value.torque[2][1] < 140.0);
+    // No further than its neighbour.
+    let from = place(cx, Handle::Point(2));
+    drag(cx, from, from + point(px(600.0), px(0.0)));
+    assert_eq!(open.value(cx).torque[2][0], 5950.0);
+    click(cx, "undo");
+    click(cx, "undo");
+    assert_eq!(open.value(cx).torque[2], [4500.0, 140.0]);
+
+    let from = place(cx, Handle::Full);
+    drag(cx, from, from - point(px(60.0), px(0.0)));
+    assert!(open.value(cx).gearbox.power_rpm < 5900.0);
+    // A manual box has no shift speeds.
+    click(cx, "mode-2");
+    let handles = open
+        .editor
+        .read_with(cx, |editor, cx| editor.chart.read(cx).handles(cx));
+    assert_eq!(handles.len(), 5);
+    assert!(cx.debug_bounds("field-gearbox.power_rpm").is_none());
+
+    open.settle(cx);
+    open.editor
+        .update(cx, |editor, cx| editor.show_view(engine::View::Pull, cx));
+    draw(cx);
+    let from = place(cx, Handle::Gear(4));
+    drag(cx, from, from - point(px(40.0), px(0.0)));
+    let ratio = open.value(cx).gearbox.ratios[4];
+    assert!(ratio > 0.82 && ratio < 1.03, "a slower top gear: {ratio}");
+    assert!((place(cx, Handle::Gear(4)).x - from.x + px(40.0)).abs() < px(5.0));
+    open.settle(cx);
+}
+
+#[gpui::test]
+fn gears_come_and_go_and_a_motor_has_no_idle(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 420.0, |_| ());
+    open.settle(cx);
+    click(cx, "add-gear");
+    let gears = open.value(cx).gearbox.ratios;
+    assert!(gears.len() == 6 && gears[5] < gears[4]);
+    assert!(cx.debug_bounds("field-gearbox.ratios[5]").is_some());
+    click(cx, "remove-gear");
+    assert_eq!(open.value(cx).gearbox.ratios.len(), 5);
+    assert!(cx.debug_bounds("field-gearbox.ratios[5]").is_none());
+
+    assert!(cx.debug_bounds("field-idle").is_some());
+    open.edit(cx, |file| {
+        file.kind = vehicles_assets::engine::EngineKind::Electric
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("field-idle").is_none());
+    open.settle(cx);
+    assert!(!open.said(cx).1.is_empty(), "a motor drives too");
 }

@@ -8,9 +8,12 @@ use gpui::{
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window, div, px,
 };
 use rust_i18n::t;
+use ui::button::{Button, ButtonVariants as _};
 use ui::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
-use ui::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use ui::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
+use vehicles_assets::Finding;
 
+use super::chrome::findings_at;
 use super::document::{Asset, Document};
 
 type Get<A> = Rc<dyn Fn(&A) -> Option<f64>>;
@@ -23,6 +26,10 @@ pub struct NumberSpec<A> {
     pub field: String,
     /// A locale key.
     pub label: &'static str,
+    /// Which of several alike it is, for its label.
+    pub number: usize,
+    /// A locale key: what the undo menu calls a change of it.
+    pub step_label: &'static str,
     pub unit: &'static str,
     pub step: f64,
     pub min: f64,
@@ -56,6 +63,8 @@ impl<A> NumberSpec<A> {
         Self {
             field: field.into(),
             label,
+            number: 0,
+            step_label: label,
             unit: "",
             step,
             min,
@@ -70,6 +79,12 @@ impl<A> NumberSpec<A> {
     /// Shown in `unit`, multiplied by `scale`, with this many decimals.
     pub fn shown(mut self, unit: &'static str, scale: f64, decimals: usize) -> Self {
         (self.unit, self.scale, self.decimals) = (unit, scale, decimals);
+        self
+    }
+
+    /// One of several alike: `label` has a `%{number}`, `step_label` has none.
+    pub fn numbered(mut self, number: usize, step_label: &'static str) -> Self {
+        (self.number, self.step_label) = (number, step_label);
         self
     }
 
@@ -102,7 +117,9 @@ impl<A: Asset> NumberField<A> {
                     let now = (spec.get)(doc.value());
                     if now.is_some_and(|now| spec.text(now) != spec.text(value)) {
                         let set = spec.set.clone();
-                        doc.edit(spec.label, spec.field.clone(), cx, |file| set(file, value));
+                        doc.edit(spec.step_label, spec.field.clone(), cx, |file| {
+                            set(file, value)
+                        });
                     }
                 });
             }
@@ -153,6 +170,11 @@ impl<A: Asset> NumberField<A> {
 
     pub fn field(&self) -> &str {
         &self.spec.field
+    }
+
+    /// Whether the file has the value now.
+    pub fn is_in(&self, file: &A) -> bool {
+        (self.spec.get)(file).is_some()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -211,7 +233,8 @@ impl<A: Asset> NumberField<A> {
         cx: &mut App,
     ) -> AnyElement {
         let input = self.input(doc, 118.0, window, cx);
-        row(t!(self.spec.label).to_string(), marked, input, cx)
+        let label = t!(self.spec.label, number = self.spec.number).to_string();
+        row(label, marked, input, cx)
     }
 }
 
@@ -231,4 +254,65 @@ pub fn row(
         .child(div().flex_1().min_w_0().text_sm().child(label.into()))
         .child(control)
         .into_any_element()
+}
+
+/// A row whose control needs more room than a number does.
+pub fn wide_row(label: String, control: AnyElement) -> AnyElement {
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(div().flex_none().text_sm().child(label))
+        .child(div().flex_1().min_w_0().child(control))
+        .into_any_element()
+}
+
+pub fn note(text: String, cx: &App) -> AnyElement {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+/// The rows of `fields` the file has, each with what is wrong with it.
+pub fn rows<A: Asset>(
+    fields: &[NumberField<A>],
+    doc: &Entity<Document<A>>,
+    findings: &[Finding],
+    pointed: Option<&str>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let mut rows = Vec::new();
+    for field in fields {
+        if !field.is_in(doc.read(cx).value()) {
+            continue;
+        }
+        rows.push(field.row(doc, pointed == Some(field.field()), window, cx));
+        rows.extend(findings_at(findings, field.field(), cx));
+    }
+    rows
+}
+
+/// The part of an inspector only few authors open, closed until asked for.
+pub fn advanced_button<V: 'static>(
+    open: bool,
+    cx: &mut Context<V>,
+    toggle: fn(&mut V),
+) -> impl IntoElement + use<V> {
+    let icon = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    Button::new("advanced")
+        .debug_selector(|| "advanced".into())
+        .ghost()
+        .small()
+        .icon(icon)
+        .label(t!("Vehicles.Advanced").to_string())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            toggle(this);
+            cx.notify();
+        }))
 }

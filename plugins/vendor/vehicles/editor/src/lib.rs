@@ -5,7 +5,7 @@
 //! |---|---|
 //! | [`common`] | what the editors share: the document, the fields, the asset slots, the test bench, the charts, the 3D view |
 //! | [`wheel`] | the Wheel editor (`.vwheel`) |
-//! | [`engine`] | the Engine editor (`.vengine`), not built yet |
+//! | [`engine`] | the Engine editor (`.vengine`) |
 //! | [`vehicle`] | the Vehicle editor (`.vehicle`), not built yet |
 //!
 //! Nothing here is a second source of a result: every number comes from

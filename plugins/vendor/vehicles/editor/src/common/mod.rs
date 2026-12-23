@@ -7,6 +7,7 @@ pub mod bench;
 pub mod chart;
 pub mod chrome;
 pub mod document;
+pub mod drag;
 pub mod fields;
 pub mod picture;
 pub mod project;

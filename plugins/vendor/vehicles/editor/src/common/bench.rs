@@ -1,7 +1,7 @@
 //! The strip under every vehicle editor: a test, how it went before the
 //! change and how it goes now, and a picture of both.
 //!
-//! The editor hands over its file's text after every edit ([`Bench::edited`]).
+//! It follows the editor's document ([`Bench::follow`]).
 //! The runs are made in one editor task at a time, for what was asked last: an
 //! edit during a run is run next, and the results of anything older never
 //! replace a newer one's. When nothing waits, the other four tests are run
@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div, px,
+    Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
@@ -24,6 +24,7 @@ use vehicles_assets::{Document as _, Overrides, Reference, VehicleFile, resolve}
 use vehicles_sim::VehicleSpec;
 use vehicles_sim::bench::{Run, Test, run};
 
+use super::document::{Asset, Document};
 use super::project::{EXAMPLE, Edited, Example, Project};
 use super::{picture, words};
 
@@ -164,6 +165,8 @@ pub struct Bench {
     waiting: bool,
     /// The run of "before" that is shown is not of what is asked for now.
     before_is_old: bool,
+    /// Which reading of the file "before" is.
+    loads: usize,
 }
 
 impl EventEmitter<BenchEvent> for Bench {}
@@ -190,6 +193,7 @@ impl Bench {
             running: None,
             waiting: false,
             before_is_old: true,
+            loads: 0,
         }
     }
 
@@ -209,6 +213,24 @@ impl Bench {
     pub fn car_name(&self) -> Option<String> {
         let shown = self.shown.as_ref()?;
         shown.now.as_ref().ok().map(|drive| drive.car.clone())
+    }
+
+    /// Follows the file: what was read from disk is "before", an edit "now".
+    pub fn follow<A: Asset>(&mut self, doc: &Entity<Document<A>>, cx: &mut Context<Self>) {
+        let doc = doc.read(cx);
+        if !doc.is_open() {
+            return;
+        }
+        let (text, loads) = (doc.value().save(), doc.loads());
+        if std::mem::replace(&mut self.loads, loads) == loads {
+            self.edited(text, cx);
+        } else {
+            self.opened(text, cx);
+        }
+    }
+
+    pub fn project(&self) -> &Arc<Project> {
+        &self.setup.project
     }
 
     /// The file was read from disk: what "before" means until told otherwise.

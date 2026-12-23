@@ -38,6 +38,9 @@ pub fn open_button(id: impl Into<SharedString>, path: Option<PathBuf>) -> Button
         })
 }
 
+/// What the audio plugin reads.
+pub const SOUNDS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
+
 pub struct AssetSlot {
     id: &'static str,
     root: Option<PathBuf>,

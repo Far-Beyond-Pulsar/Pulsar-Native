@@ -9,23 +9,20 @@ use gpui::{
 use rust_i18n::t;
 use ui::button::{Button, ButtonGroup, ButtonVariants as _};
 use ui::menu::{PopupMenuExt as _, PopupMenuItem};
-use ui::{
-    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
-};
+use ui::{Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use vehicles_assets::wheel::{Contact, SurfaceData};
 use vehicles_assets::{Finding, Reference, WheelFile};
 
 use super::WheelEditor;
 use crate::common::chrome::{findings_at, section};
 use crate::common::document::{Asset as _, Document};
-use crate::common::fields::{NumberField, NumberSpec, row};
-use crate::common::slot::{AssetSlot, open_button};
+use crate::common::fields::{self, NumberField, NumberSpec, note, row, wide_row};
+use crate::common::slot::{AssetSlot, SOUNDS, open_button};
 
 type Doc = Entity<Document<WheelFile>>;
 type Field = NumberField<WheelFile>;
 
 const MESHES: [&str; 5] = ["mesh", "fbx", "gltf", "glb", "obj"];
-const SOUNDS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 
 /// The fields of one surface, by its name in the file.
 struct SurfaceFields {
@@ -303,14 +300,9 @@ impl WheelEditor {
         let findings = if open { file.findings() } else { Vec::new() };
         let inspector = &self.inspector;
         let pointed = inspector.pointed;
+        let show = inspector.show_advanced;
         let rows = |fields: &[Field], window: &mut Window, cx: &mut Context<Self>| {
-            let mut rows = Vec::new();
-            for field in fields {
-                let marked = pointed == Some(field.field());
-                rows.push(field.row(&doc, marked, window, cx));
-                rows.extend(findings_at(&findings, field.field(), cx));
-            }
-            rows
+            fields::rows(fields, &doc, &findings, pointed, window, cx)
         };
 
         let mut size = rows(&inspector.size, window, cx);
@@ -323,21 +315,9 @@ impl WheelEditor {
 
         let surfaces = self.surface_rows(&file, &findings, open, window, cx);
 
-        let show = self.inspector.show_advanced;
-        let toggle = Button::new("advanced")
-            .debug_selector(|| "advanced".into())
-            .ghost()
-            .small()
-            .icon(if show {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(t!("Vehicles.Advanced").to_string())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.inspector.show_advanced = !this.inspector.show_advanced;
-                cx.notify();
-            }));
+        let toggle = fields::advanced_button(show, cx, |this: &mut Self| {
+            this.inspector.show_advanced = !this.inspector.show_advanced;
+        });
         let advanced = show.then(|| {
             let mut found = rows(&self.inspector.advanced, window, cx);
             found.push(note(t!("Vehicles.Wheel.InertiaNote").to_string(), cx));
@@ -524,22 +504,4 @@ impl WheelEditor {
             self.select_surface(next, cx);
         }
     }
-}
-
-fn note(text: String, cx: &App) -> AnyElement {
-    div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
-}
-
-/// A row whose control needs more room than a number does.
-fn wide_row(label: String, control: AnyElement) -> AnyElement {
-    h_flex()
-        .w_full()
-        .gap_2()
-        .child(div().flex_none().text_sm().child(label))
-        .child(div().flex_1().min_w_0().child(control))
-        .into_any_element()
 }
