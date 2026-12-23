@@ -12199,6 +12199,7 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "helio",
  "npcs_component",
@@ -12211,6 +12212,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",

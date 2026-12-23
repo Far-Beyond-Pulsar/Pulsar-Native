@@ -609,13 +609,24 @@ Players on other machines are noticed like the one here, and NPCs near any of th
 twenty lost. A guard on patrol and a group of six stay within 0.27 m of where the server has them, and a player who
 joins after the group's first is gone still gets the other five whole.
 
+### What NPCs may cost
+
+`project.npcs.frame_ms` (Project Settings > NPCs, 8 ms by default, shipped with a game) is the most milliseconds of a frame
+NPCs take; `npcs_component::budget` divides it: walking half, finding ways a quarter meanwhile, looking and deciding three
+sixteenths each, cutting the navmesh an eighth. Looking, deciding, finding ways and cutting stop when their time is up and
+go on in the next frame with who waited longest. Walking cannot stop: when a frame of it took longer than its half, NPCs more
+than 15 m from every player move in fewer, longer steps (`agent/turns.rs`), at most a quarter of a second apart, until it
+fits, and in more again when a quarter of the time is left. Up to 500 walkers all move every frame.
+Measured on four cores with 10,000 on their way and a player among them: 1.8 ms at 4 ms and at 16 ms, 1.3 ms at 1 ms, which
+is the least they can take.
+
 ### Not built
 
 - Watching a run in the behavior editor, and the timeline of decisions: a game is its own process and nothing carries this to
   the editor yet. In the game itself F9 shows it.
 - An editor for `Navigation.navtypes`; a change of it is seen when the level is opened again.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
-- MCP tools, one number per project for the time NPCs may take.
+- MCP tools.
 - Class macros are not offered inside task graphs.
 - Test Path shows length, not time. Crossing a link plays no animation.
 - An idle agent pushed aside does not walk back.
