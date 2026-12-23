@@ -2896,7 +2896,7 @@ against the code:
 
 | Candidate | State |
 |---|---|
-| A leaf section in an opaque bin | Handled: `try_cluster` sends alpha-tested and two-sided rows to the masked bins (`gpu_cull.rs`, the masked routing tests) |
+| A leaf section in an opaque bin | Handled: `try_cluster` sends alpha-tested rows to the cut-out bins and other two-sided rows to the two-sided ones (`gpu_cull.rs`, `each_surface_family_bins_the_same_clusters_by_their_triangle_count`) |
 | A part mapped to another section's material | Handled (#115, `map_materials` and its tests) |
 | A mirrored placement's winding | Handled: the rasters swap corners and `vg_shade` reads facing the same way (`reference.rs`, `back_face.rs`; composed one-sided case added to `gpu_composed_masked.rs`) |
 | A mirrored piece inside a prototype | Was open: the composed cook kept the source's winding and turned the normals inward, so a one-sided mirrored leaf showed from its other side. Fixed |
