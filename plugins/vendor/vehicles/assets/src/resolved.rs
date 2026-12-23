@@ -18,6 +18,8 @@ pub struct ResolvedVehicle {
     pub shapes: Vec<BodyShape>,
     /// The collision layer of [`shapes`](Self::shapes).
     pub layer: String,
+    /// Who changes gear.
+    pub shifting: Shifting,
     /// As [`VehicleSpec::wheels`].
     pub wheels: Vec<WheelLook>,
     /// The engine's; `None` for a trailer or a silent one.
@@ -103,4 +105,16 @@ pub struct Seat {
     pub at: Vec3,
     /// Where whoever sat there stands after getting out.
     pub exit: Vec3,
+}
+
+/// Who changes gear, as the engine's file says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shifting {
+    /// The gearbox picks the gear.
+    #[default]
+    Automatic,
+    /// The driver asks for one up or down; the clutch works by itself.
+    Sequential,
+    /// The driver works the clutch and picks the gear.
+    Manual,
 }

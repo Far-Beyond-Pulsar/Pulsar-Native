@@ -1,0 +1,77 @@
+{
+  "aero": { "center": [0, 0.55, 0], "drag_area": 0.55, "lift_area": [0, 0] },
+  "axles": [
+    {
+      "brake": 0.64,
+      "differential": { "coast": 0.15, "kind": "open", "power": 0.3, "preload": 80 },
+      "driven": false,
+      "handbrake": 0,
+      "name": "front",
+      "steer": 1,
+      "suspension": {
+        "anti_roll": 22000,
+        "damping": [0.3, 0.4],
+        "frequency": 1.5,
+        "travel": { "bump": 0.085, "droop": 0.1 }
+      },
+      "wheel": {
+        "hint": "examples/wheels/low_rolling17.vwheel",
+        "id": "7e1c0000-0001-4a00-9000-000000000005"
+      },
+      "wheels": [
+        { "mount": [-0.78, 0.32, -1.42], "name": "FL", "part": { "object": "Wheel_FL" } },
+        { "mount": [0.78, 0.32, -1.42], "name": "FR", "part": { "object": "Wheel_FR" } }
+      ]
+    },
+    {
+      "brake": 0.36,
+      "differential": { "coast": 0.15, "kind": "open", "power": 0.3, "preload": 80 },
+      "driven": true,
+      "handbrake": 1,
+      "name": "rear",
+      "steer": 0,
+      "suspension": {
+        "anti_roll": 12000,
+        "damping": [0.3, 0.4],
+        "frequency": 1.65,
+        "travel": { "bump": 0.085, "droop": 0.1 }
+      },
+      "wheel": {
+        "hint": "examples/wheels/low_rolling17.vwheel",
+        "id": "7e1c0000-0001-4a00-9000-000000000005"
+      },
+      "wheels": [
+        { "mount": [-0.78, 0.32, 1.42], "name": "RL", "part": { "object": "Wheel_RL" } },
+        { "mount": [0.78, 0.32, 1.42], "name": "RR", "part": { "object": "Wheel_RR" } }
+      ]
+    }
+  ],
+  "brakes": {
+    "abs": true,
+    "auto_hold": false,
+    "handbrake_torque": 2800,
+    "max_torque": 5600,
+    "traction_control": true
+  },
+  "center_differential": { "coast": 0.15, "kind": "none", "power": 0.3, "preload": 80 },
+  "center_of_mass": [0, 0.45, 0.05],
+  "engine": {
+    "hint": "examples/engines/electric_motor.vengine",
+    "id": "7e1c0000-0002-4a00-9000-000000000005"
+  },
+  "final_drive": 8.8,
+  "id": "7e1c0000-0003-4a00-9000-000000000005",
+  "inertia": [0, 0, 0],
+  "layer": "Vehicle",
+  "mass": 1750,
+  "mesh": { "hint": "", "id": "" },
+  "seats": [{ "at": [-0.37, 0.5, -0.15], "exit": [-1.5, 0, -0.15], "name": "driver" }],
+  "shapes": [{ "center": [0, 0.75, 0], "kind": "box", "size": [1.85, 0.85, 4.4] }],
+  "steering": {
+    "ackermann": 0.8,
+    "counter_steer": 0,
+    "max_angle": [[0, 35], [30, 12], [60, 5]],
+    "rate": 180
+  },
+  "version": 1
+}

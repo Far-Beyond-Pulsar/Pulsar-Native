@@ -1,0 +1,23 @@
+{
+  "clutch": { "engage_time": 0.35, "torque": 230 },
+  "drag": [10, 0.007],
+  "gearbox": {
+    "eco_rpm": 2300,
+    "efficiency": 0.92,
+    "hold_time": 0.8,
+    "mode": "automatic",
+    "power_rpm": 5900,
+    "ratios": [3.6, 2.05, 1.38, 1.03, 0.82],
+    "reverse": [3.4],
+    "shift_time": 0.3
+  },
+  "id": "7e1c0000-0002-4a00-9000-000000000001",
+  "idle": 850,
+  "inertia": 0.14,
+  "kind": "combustion",
+  "red_line": 6500,
+  "sound": { "rpm": 3000, "sound_asset": "", "volume": [[0, 0.5], [1, 1]] },
+  "stall": 500,
+  "torque": [[1000, 95], [2500, 130], [4500, 140], [6000, 125], [6500, 105]],
+  "version": 1
+}

@@ -1,0 +1,22 @@
+{
+  "drag": [20, 0.004],
+  "gearbox": {
+    "eco_rpm": 0,
+    "efficiency": 0.95,
+    "hold_time": 0,
+    "mode": "automatic",
+    "power_rpm": 0,
+    "ratios": [1],
+    "reverse": [1],
+    "shift_time": 0
+  },
+  "id": "7e1c0000-0002-4a00-9000-000000000005",
+  "idle": 0,
+  "inertia": 0.05,
+  "kind": "electric",
+  "red_line": 14000,
+  "sound": { "rpm": 6000, "sound_asset": "", "volume": [[0, 0.5], [1, 1]] },
+  "stall": 0,
+  "torque": [[0, 310], [5000, 310], [8000, 195], [11000, 140], [14000, 105]],
+  "version": 1
+}

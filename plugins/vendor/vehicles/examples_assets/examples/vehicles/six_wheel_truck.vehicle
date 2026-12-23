@@ -1,0 +1,99 @@
+{
+  "aero": { "center": [0, 1.8, 0], "drag_area": 5.2, "lift_area": [0, 0] },
+  "axles": [
+    {
+      "brake": 0.34,
+      "differential": { "coast": 0.15, "kind": "open", "power": 0.3, "preload": 80 },
+      "driven": false,
+      "handbrake": 0,
+      "name": "front",
+      "steer": 1,
+      "suspension": {
+        "anti_roll": 80000,
+        "damping": [0.35, 0.5],
+        "frequency": 1.8,
+        "travel": { "bump": 0.09, "droop": 0.1 }
+      },
+      "wheel": {
+        "hint": "examples/wheels/truck22.vwheel",
+        "id": "7e1c0000-0001-4a00-9000-000000000004"
+      },
+      "wheels": [
+        { "mount": [-1.03, 0.52, -2.4], "name": "FL", "part": { "object": "Wheel_FL" } },
+        { "mount": [1.03, 0.52, -2.4], "name": "FR", "part": { "object": "Wheel_FR" } }
+      ]
+    },
+    {
+      "brake": 0.33,
+      "differential": { "coast": 0.15, "kind": "limited_slip", "power": 0.3, "preload": 80 },
+      "driven": true,
+      "handbrake": 0.5,
+      "name": "middle",
+      "steer": 0,
+      "suspension": {
+        "anti_roll": 60000,
+        "damping": [0.35, 0.5],
+        "frequency": 2,
+        "travel": { "bump": 0.09, "droop": 0.1 }
+      },
+      "wheel": {
+        "hint": "examples/wheels/truck22.vwheel",
+        "id": "7e1c0000-0001-4a00-9000-000000000004"
+      },
+      "wheels": [
+        { "mount": [-1.03, 0.52, 1.4], "name": "ML", "part": { "object": "Wheel_ML" } },
+        { "mount": [1.03, 0.52, 1.4], "name": "MR", "part": { "object": "Wheel_MR" } }
+      ]
+    },
+    {
+      "brake": 0.33,
+      "differential": { "coast": 0.15, "kind": "limited_slip", "power": 0.3, "preload": 80 },
+      "driven": true,
+      "handbrake": 0.5,
+      "name": "rear",
+      "steer": 0,
+      "suspension": {
+        "anti_roll": 60000,
+        "damping": [0.35, 0.5],
+        "frequency": 2,
+        "travel": { "bump": 0.09, "droop": 0.1 }
+      },
+      "wheel": {
+        "hint": "examples/wheels/truck22.vwheel",
+        "id": "7e1c0000-0001-4a00-9000-000000000004"
+      },
+      "wheels": [
+        { "mount": [-1.03, 0.52, 2.75], "name": "RL", "part": { "object": "Wheel_RL" } },
+        { "mount": [1.03, 0.52, 2.75], "name": "RR", "part": { "object": "Wheel_RR" } }
+      ]
+    }
+  ],
+  "brakes": {
+    "abs": true,
+    "auto_hold": false,
+    "handbrake_torque": 30000,
+    "max_torque": 42000,
+    "traction_control": false
+  },
+  "center_differential": { "coast": 0.15, "kind": "none", "power": 0.3, "preload": 80 },
+  "center_of_mass": [0, 1.2, 0.2],
+  "engine": {
+    "hint": "examples/engines/truck_diesel.vengine",
+    "id": "7e1c0000-0002-4a00-9000-000000000004"
+  },
+  "final_drive": 4.3,
+  "id": "7e1c0000-0003-4a00-9000-000000000004",
+  "inertia": [0, 0, 0],
+  "layer": "Vehicle",
+  "mass": 9000,
+  "mesh": { "hint": "", "id": "" },
+  "seats": [{ "at": [-0.6, 2, -2.7], "exit": [-1.9, 0, -2.7], "name": "driver" }],
+  "shapes": [{ "center": [0, 1.8, 0], "kind": "box", "size": [2.45, 1.7, 7.4] }],
+  "steering": {
+    "ackermann": 0.8,
+    "counter_steer": 0,
+    "max_angle": [[0, 38], [15, 18], [30, 8]],
+    "rate": 180
+  },
+  "version": 1
+}

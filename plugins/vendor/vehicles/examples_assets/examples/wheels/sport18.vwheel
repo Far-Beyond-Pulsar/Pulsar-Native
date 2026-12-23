@@ -1,0 +1,28 @@
+{
+  "contact": "cylinder",
+  "id": "7e1c0000-0001-4a00-9000-000000000002",
+  "inertia": 0,
+  "mass": 21,
+  "mesh": { "hint": "", "id": "" },
+  "radius": 0.33,
+  "surfaces": {
+    "default": { "drag": 0, "grip": 1, "rolling": 1 },
+    "dirt": { "drag": 0, "grip": 0.65, "rolling": 2.5 },
+    "grass": { "drag": 0, "grip": 0.55, "rolling": 3 },
+    "ice": { "drag": 0, "grip": 0.12, "rolling": 1 },
+    "sand": { "drag": 200, "grip": 0.45, "rolling": 8 }
+  },
+  "tire": {
+    "grip": [1.2, 1.18],
+    "load_sensitivity": 0.14,
+    "peak_angle": 7,
+    "peak_slip": 0.09,
+    "reference_load": 3800,
+    "relaxation": 0.25,
+    "rolling_resistance": 0.014,
+    "skid_asset": "",
+    "slide": 0.72
+  },
+  "version": 1,
+  "width": 0.255
+}
