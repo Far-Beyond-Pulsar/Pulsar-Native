@@ -8,7 +8,7 @@
 //! Adapted from `dioxus-cli` 0.7.12, `src/build/patch.rs`
 //! (<https://github.com/DioxusLabs/dioxus>, MIT OR Apache-2.0), with these
 //! changes: x64 jumps on Windows keep RAX (`__chkstk` takes the frame size in
-//! it), the C runtime's thread local symbols stay each library's own, and what
+//! it), the C runtime's own symbols stay each library's own, and what
 //! cannot stand in is an error and not left out.
 
 use object::write::{Object, StandardSection, Symbol as NewSymbol, SymbolSection};
@@ -22,8 +22,9 @@ use crate::PatchError;
 /// there reaches the data of another crate.
 const ADDRESS_OF: &str = "__imp_";
 
-/// Every library on Windows has its own.
-const PER_LIBRARY: [&str; 2] = ["_tls_index", "_tls_used"];
+/// Every library on Windows has its own. `_fltused` is in all code that uses
+/// floats, and only says so to the C runtime.
+const PER_LIBRARY: [&str; 3] = ["_tls_index", "_tls_used", "_fltused"];
 
 /// Define what `objects` uses of `program`, which was loaded `slide` bytes after
 /// the addresses its file says. What neither has is left to the linker, which

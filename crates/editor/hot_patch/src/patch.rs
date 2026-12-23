@@ -170,12 +170,18 @@ fn missing_symbols(said: &str) -> Vec<String> {
     let mut missing: Vec<String> = said
         .lines()
         .filter_map(|line| {
-            // lld, GNU ld, link.exe.
-            let (_, name) = line
+            // lld, GNU ld.
+            let name = line
                 .split_once("undefined symbol: ")
                 .or_else(|| line.split_once("undefined reference to "))
-                .or_else(|| line.split_once("unresolved external symbol "))?;
-            let name = name.split(" referenced in ").next().unwrap_or(name);
+                .map(|(_, name)| name)
+                // link.exe, which writes in the language of its Visual Studio:
+                // the symbol is the first word there that is no prose.
+                .or_else(|| {
+                    line.split_once("LNK2019: ")
+                        .or_else(|| line.split_once("LNK2001: "))
+                        .and_then(|(_, said)| said.split(' ').find(|word| word.contains('_')))
+                })?;
             Some(name.trim_matches(['`', '\'', '"', ' ']).to_owned())
         })
         .collect();
@@ -208,6 +214,14 @@ mod tests {
                  function tick"
             ),
             ["engine_raycast"]
+        );
+        assert_eq!(
+            missing_symbols(
+                "game0.o : error LNK2001: símbolo externo não resolvido engine_raycast\n\
+                 game0.o : error LNK2019: símbolo externo não resolvido engine_sweep \
+                 referenciado na função tick"
+            ),
+            ["engine_raycast", "engine_sweep"]
         );
         assert!(missing_symbols("error: linker `cc` not found").is_empty());
     }
