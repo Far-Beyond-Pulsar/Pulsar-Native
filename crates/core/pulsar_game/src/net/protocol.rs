@@ -7,7 +7,7 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 6;
+pub(super) const PROTOCOL: u32 = 7;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -48,7 +48,8 @@ pub(super) struct Stood {
     /// [`ServerMessage::Controls::turn`].
     pub turn: u32,
     pub number: u32,
-    position: [f32; 3],
+    position: [f64; 3],
+    stance: Option<[f32; 4]>,
     velocity: [f32; 2],
     vertical: f32,
     grounded: bool,
@@ -59,6 +60,7 @@ impl Stood {
     pub fn new(turn: u32, number: u32, stand: Stand) -> Self {
         let Stand {
             position,
+            stance,
             velocity,
             vertical,
             grounded,
@@ -68,6 +70,7 @@ impl Stood {
             turn,
             number,
             position,
+            stance,
             velocity,
             vertical,
             grounded,
@@ -78,6 +81,7 @@ impl Stood {
     pub fn stand(&self) -> Stand {
         Stand {
             position: self.position,
+            stance: self.stance,
             velocity: self.velocity,
             vertical: self.vertical,
             grounded: self.grounded,

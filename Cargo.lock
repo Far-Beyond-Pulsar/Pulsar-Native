@@ -14044,6 +14044,7 @@ dependencies = [
  "profiling_api",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
