@@ -185,6 +185,7 @@ fn box_collider(half: [f32; 3], material: &str, layer: &str) -> ColliderComponen
         enabled: true,
         shape: ColliderShape::Box,
         center: [0.0; 3],
+        rotation: [0.0; 3],
         half_extents: half,
         radius: 0.5,
         height: 1.0,

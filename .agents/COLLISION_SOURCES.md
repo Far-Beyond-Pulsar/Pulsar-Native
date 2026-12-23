@@ -44,6 +44,15 @@ when it has its bit or `ALL`. The collider has a toggle for `FLUIDS` (**Affects 
 default: sparks land on what the player stands on). The others are reserved for the effects named and get a toggle when
 their consumer exists.
 
+### Turned colliders
+
+A row has a centre and an axis but no rotation of its own. `ColliderComponent::rotation` turns a shape about its centre
+in the owner's space, and the producer folds that in (`collision_source.rs`, `source_shape`): spheres and shapes turned
+by right angles stay exact, and any other turn becomes the box around the shape, along the owner's axes. A cone that
+points backwards along an axis is also its box. So nothing passes through a turned collider, but it takes more room than
+it has: a thin panel or a long pole at 45 degrees is a full block to fluids and particles. A rotation in the row (four
+words, read by `collision_place.wgsl`) would make them exact; nothing needs it yet.
+
 ### What is not in the row
 
 Edge softness and push strength: how a medium answers a wall is the medium's choice, so each consumer keeps its own
