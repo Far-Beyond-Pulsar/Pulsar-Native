@@ -4,11 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use engine_backend::scene::{ObjectType, SceneWorldExt, new_scene};
+use engine_backend::scene::{new_scene, ObjectType, SceneWorldExt};
 use installed_plugins as _;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use super::super::{SceneObjectData, components, level_io, objects};
+use super::super::{components, level_io, objects, SceneObjectData};
 
 fn object(name: &str) -> SceneObjectData {
     SceneObjectData {
