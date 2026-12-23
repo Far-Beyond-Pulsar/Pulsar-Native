@@ -75,6 +75,7 @@ mod config;
 mod event_hub;
 mod frame;
 mod game_instance;
+mod kept;
 mod mirrored;
 mod native_libs;
 mod player;
@@ -175,6 +176,8 @@ pub struct ScriptDriver {
     saved_level: Option<restore::SavedLevel>,
     /// The players who left this level, by who they are, each as they left.
     records: BTreeMap<String, Arc<SaveData>>,
+    /// The records are in a store, and only some of them here (`kept`).
+    kept: Option<kept::KeptRecords>,
     /// Those of them who came back and whose scripts have not begun.
     returning: Vec<returning::Returning>,
     /// The game instance's object (`game_instance`), kept across levels.
@@ -270,6 +273,7 @@ impl ScriptDriver {
             level_loaded_pending: false,
             saved_level: None,
             records: BTreeMap::new(),
+            kept: None,
             returning: Vec::new(),
             game_instance: None,
             host_requests: Vec::new(),
