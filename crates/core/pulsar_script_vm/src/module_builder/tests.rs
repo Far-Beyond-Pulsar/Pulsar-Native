@@ -457,3 +457,29 @@ fn engine_types_resolve_by_name() {
     let module = ModuleBuilder::new("T", &natives);
     assert_eq!(module.engine_type("No_Such_Type"), None);
 }
+
+#[test]
+fn replicated_and_watched_variables_are_checked() {
+    let natives = NativeRegistry::new();
+    let build = |ty: Type, params: Vec<Type>| {
+        let mut module = ModuleBuilder::new("T", &natives);
+        let variable = module.add_variable("v", ty, None, None).expect("new");
+        let handler = module
+            .declare_function("changed", params, Type::Unit, false)
+            .expect("new");
+        let mut f = module.begin_function(handler);
+        f.ret(None);
+        module.finish_function(handler, f).expect("whole");
+        module.replicate_variable(variable, ReplicateTo::Owner);
+        module.watch_variable(variable, handler);
+        module.finish()
+    };
+    let module = build(Type::Int, vec![]).expect("both are fine");
+    let read = Module::from_binary(&module.to_binary()).expect("just written");
+    assert_eq!(read, module);
+    let read = Module::from_json(&module.to_json().expect("text")).expect("just written");
+    assert_eq!(read, module);
+    // A component is of this process only, and a handler takes nothing.
+    assert!(build(Type::component("Door"), vec![]).is_err());
+    assert!(build(Type::Int, vec![Type::Int]).is_err());
+}

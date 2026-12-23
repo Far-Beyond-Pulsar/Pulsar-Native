@@ -10,7 +10,11 @@
 //! A gate sees `(&World, Entity)` and answers `Ok(())` when it has nothing
 //! against the move (including when the entity lacks its component: opting
 //! in must never change results).
+//!
+//! And where it is being moved to: whoever wants to know that of an object
+//! puts a [`Course`] on it, and whoever moves the object fills it in.
 
+use glam::{DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 /// A check run before an object's transform changes at runtime.
@@ -34,4 +38,73 @@ pub fn ensure_can_move(world: &World, entity: Entity) -> Result<(), String> {
             .map_err(|reason| format!("{} forbids moving {entity:?}: {reason}", gate.name))?;
     }
     Ok(())
+}
+
+/// Where whoever moves an object is taking it. An animation puts one on the
+/// object to see where its body is about to go; nobody else pays for it.
+///
+/// Whoever moves the object says it every frame ([`Course::say`]), and the
+/// first to say it in a frame is right: what sends a character along a path
+/// runs before the character that walks it, and knows further ahead. The one
+/// who put it there takes it ([`Course::heard`]) once a frame. When nobody
+/// has said anything, nothing is known.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Course {
+    /// What it goes through next, nearest first, in the world. It stops at
+    /// the last; with none it stops now.
+    pub way: Vec<DVec3>,
+    /// As fast as it goes, m/s, and how fast it gets there, m/s².
+    pub speed: f32,
+    pub acceleration: f32,
+    /// Where it looks, when that is not where it goes.
+    pub faces: Option<Vec3>,
+    said: bool,
+}
+
+impl Course {
+    /// Where it goes, from who moves it. `false`: someone who knows better
+    /// has said it in this frame.
+    pub fn say(
+        &mut self,
+        way: impl IntoIterator<Item = DVec3>,
+        speed: f32,
+        acceleration: f32,
+        faces: Option<Vec3>,
+    ) -> bool {
+        if self.said {
+            return false;
+        }
+        self.way.clear();
+        self.way.extend(way);
+        (self.speed, self.acceleration, self.faces) = (speed, acceleration, faces);
+        self.said = true;
+        true
+    }
+
+    pub fn is_said(&self) -> bool {
+        self.said
+    }
+
+    /// Everyone who wanted to know this frame's knows it.
+    pub fn heard(&mut self) {
+        self.said = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_to_say_where_it_goes_is_right_until_it_was_heard() {
+        let mut course = Course::default();
+        assert!(!course.is_said());
+        assert!(course.say([DVec3::X, DVec3::Z], 4.0, 8.0, None));
+        assert!(!course.say([], 1.0, 1.0, Some(Vec3::X)));
+        assert_eq!(course.way, [DVec3::X, DVec3::Z]);
+        assert_eq!((course.speed, course.faces), (4.0, None));
+        course.heard();
+        assert!(!course.is_said() && course.say([], 1.0, 1.0, None));
+        assert!(course.way.is_empty());
+    }
 }

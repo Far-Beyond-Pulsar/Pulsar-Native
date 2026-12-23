@@ -537,13 +537,13 @@ fn an_npc_sees_hears_and_forgets() {
         );
     };
     noise(&mut world, 5.0);
-    run(&mut world, 0.1);
+    run(&mut world, 0.2);
     assert_eq!(
         senses::fill(&world, guard, "heard", ValueType::Position),
         Value::None
     );
     noise(&mut world, 100.0);
-    run(&mut world, 0.1);
+    run(&mut world, 0.2);
     assert_eq!(
         senses::fill(&world, guard, "heard", ValueType::Position),
         Value::Position([-5.0, 0.0, 0.0])

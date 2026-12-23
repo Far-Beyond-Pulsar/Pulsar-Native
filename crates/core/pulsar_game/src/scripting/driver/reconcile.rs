@@ -405,6 +405,9 @@ impl ScriptDriver {
                     Some(world),
                     report,
                 );
+                if let Some(starts) = &mut self.starts {
+                    starts.push(entity);
+                }
                 report.started.push(id);
             }
             Err(error) => {

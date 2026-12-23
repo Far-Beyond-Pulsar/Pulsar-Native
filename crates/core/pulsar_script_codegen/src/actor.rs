@@ -156,6 +156,19 @@ fn reject_unsupported(class_name: &str, module: &Module) -> Result<(), ExportErr
             declaration.name
         )));
     }
+    let changes = module.replicated.iter().map(|r| (r.variable, "replicates"));
+    let watched = module.watched.iter();
+    let mut changes = changes.chain(watched.map(|w| (w.variable, "runs a function on a change")));
+    if let Some((variable, what)) = changes.next() {
+        let name = module
+            .variables
+            .get(variable as usize)
+            .map_or("?", |variable| variable.name.as_str());
+        return Err(ExportError::Unsupported(format!(
+            "`{class_name}` variable `{name}` {what}; exported actors have no session that follows their \
+             variables. Use the VM compile target for this class."
+        )));
+    }
     Ok(())
 }
 
