@@ -15,6 +15,8 @@ struct Way {
     noise: u64,
     /// What others send through it.
     others: f64,
+    /// Bytes of each datagram of the game.
+    datagram: usize,
     free_us: f64,
     rng: Rng,
 }
@@ -27,6 +29,7 @@ impl Way {
             trip_us: trip_ms * 1000,
             noise: 0,
             others: 0.0,
+            datagram: 1200,
             free_us: 0.0,
             rng: Rng(99),
         }
@@ -53,6 +56,8 @@ struct Outcome {
     queue: f64,
     longest: f64,
     lost: f64,
+    /// The lowest rate that was allowed.
+    slowest: f64,
 }
 
 /// Send `wanted` bytes a second for `seconds`, 30 times a second.
@@ -60,10 +65,13 @@ fn run(way: &mut Way, rate: &mut Congestion, wanted: f64, seconds: u64) -> Outco
     let mut back: VecDeque<(u64, u64, Option<usize>)> = VecDeque::new();
     let start = rate.filled_us;
     let half = start + seconds * 500_000;
-    let mut owed = 0.0;
+    let (mut owed, mut slowest) = (0.0, f64::INFINITY);
+    let bytes = way.datagram;
+    let size = bytes as f64;
     let (mut arrived, mut lost, mut sent, mut queue, mut longest) = (0, 0, 0u32, 0.0, 0.0f64);
     for step in 1..=seconds * 1000 {
         let now = start + step * 1000;
+        slowest = slowest.min(rate.rate());
         while let Some((_, sent_us, bytes)) = back.pop_front_if(|(at, ..)| *at <= now) {
             match bytes {
                 Some(bytes) => {
@@ -77,14 +85,14 @@ fn run(way: &mut Way, rate: &mut Congestion, wanted: f64, seconds: u64) -> Outco
         if step % 33 != 0 {
             continue;
         }
-        owed = (owed + wanted * 0.033).min(wanted * 0.1);
+        owed = (owed + wanted * 0.033).min((wanted * 0.1).max(size));
         let mut may = rate.allowance(now) as f64;
-        while owed >= 1200.0 && may >= 1200.0 {
-            owed -= 1200.0;
-            may -= 1200.0;
-            rate.spend(1200);
-            let answer = way.pass(1200, now);
-            let bytes = answer.map(|_| 1200);
+        while owed >= size && may >= size {
+            owed -= size;
+            may -= size;
+            rate.spend(bytes);
+            let answer = way.pass(bytes, now);
+            let bytes = answer.map(|_| bytes);
             // A loss shows when the next ones are back.
             let at = answer.unwrap_or(now + way.trip_us + 50_000);
             let place = back.partition_point(|(other, ..)| *other <= at);
@@ -98,7 +106,7 @@ fn run(way: &mut Way, rate: &mut Congestion, wanted: f64, seconds: u64) -> Outco
                 longest = longest.max(waits);
             }
         }
-        if owed >= 1200.0 {
+        if owed >= size {
             rate.held_back();
         }
     }
@@ -107,6 +115,7 @@ fn run(way: &mut Way, rate: &mut Congestion, wanted: f64, seconds: u64) -> Outco
         queue: queue / f64::from(sent.max(1)),
         longest,
         lost: f64::from(lost) / f64::from(sent.max(1)),
+        slowest,
     }
 }
 
@@ -204,5 +213,29 @@ fn a_quiet_game_keeps_its_rate() {
     let mut way = Way::new(1e6, 40);
     let mut rate = Congestion::new(0);
     run(&mut way, &mut rate, 14_000.0, 30);
+    assert_eq!(rate.rate(), START);
+}
+
+#[test]
+fn chance_does_not_starve_a_small_game() {
+    // A few objects: 60 datagrams of 100 bytes a second for five minutes, and
+    // one in ten is not answered.
+    let slowest = |seed: u64| {
+        let mut way = Way::new(1e6, 200);
+        way.noise = 10;
+        way.datagram = 100;
+        way.rng = Rng(seed * 7919 + 1);
+        let mut rate = Congestion::new(0);
+        run(&mut way, &mut rate, 6_000.0, 300).slowest
+    };
+    let starved = (0..100).filter(|seed| slowest(*seed) < 12_000.0).count();
+    assert!(starved <= 2, "{starved} of 100");
+}
+
+#[test]
+fn a_single_loss_is_no_outage() {
+    let mut rate = Congestion::new(0);
+    rate.lost();
+    rate.decide(2_000_000, 100_000);
     assert_eq!(rate.rate(), START);
 }
