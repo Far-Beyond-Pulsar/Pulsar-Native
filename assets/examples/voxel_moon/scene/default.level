@@ -510,7 +510,44 @@
               "far_height_m": 0.0
             }
           ],
-          "appearance_parameters": "{\"materials\":[{\"colour\":[0.78431374,0.0,0.78431374,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.41568628,0.49411765,0.26666668,0.94],\"patches\":[[0.627451,0.5882353,0.3764706],[0.41568628,0.49411765,0.26666668],[0.24313726,0.38431373,0.21960784]],\"lip\":2,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.5019608,0.3764706,0.25882354,0.96],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":1,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.52156866,0.54509807,0.5568628,0.84],\"patches\":[[0.627451,0.6156863,0.58431375],[0.52156866,0.54509807,0.5568628],[0.38431373,0.40784314,0.43137255]],\"lip\":null,\"fleck\":[2,0.125],\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.79607844,0.7372549,0.5921569,0.93],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":1,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.8509804,0.89411765,0.9254902,0.78],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.10980392,0.28235295,0.36078432,0.35],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.45490196,0.43529412,0.4,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.7254902,0.5568628,0.40784314,0.88],\"patches\":null,\"lip\":null,\"fleck\":[2,0.125],\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.32156864,0.34509805,0.37254903,0.82],\"patches\":[[0.54901963,0.5411765,0.5137255],[0.43137255,0.4509804,0.46666667],[0.32156864,0.34117648,0.36862746]],\"lip\":null,\"fleck\":[2,0.125],\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.39607844,0.29411766,0.20784314,0.97],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.23137255,0.4,0.20392157,0.94],\"patches\":[[0.3372549,0.4392157,0.19607843],[0.23137255,0.4,0.20392157],[0.15686275,0.3137255,0.15686275]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.65,\"emission\":0.0},{\"colour\":[0.60784316,0.44313726,0.34901962,0.92],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.5803922,0.3019608,0.24705882,0.86],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.61960787,0.46666667,0.30980393,0.86],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.4745098,0.49411765,0.50980395,0.85],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.5568628,0.54901963,0.5294118,0.95],\"patches\":[[0.61960787,0.6117647,0.5882353],[0.5568628,0.54901963,0.5294118],[0.4627451,0.45882353,0.44313726]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.32941177,0.32941177,0.3372549,0.95],\"patches\":[[0.38431373,0.38431373,0.3882353],[0.32941177,0.32941177,0.3372549],[0.26666668,0.26666668,0.2784314]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.76862746,0.7607843,0.7372549,0.93],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":16,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.4392157,0.43137255,0.41568628,0.85],\"patches\":[[0.50980395,0.5019608,0.48235294],[0.4392157,0.43137255,0.41568628],[0.3529412,0.34901962,0.3372549]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.22745098,0.23137255,0.24705882,0.8],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.65882355,0.6509804,0.61960787,0.85],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.16470589,0.26666668,0.1882353,0.9],\"patches\":[[0.24313726,0.32941177,0.21176471],[0.16470589,0.26666668,0.1882353],[0.11764706,0.21176471,0.16470589]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.5,\"emission\":0.0},{\"colour\":[0.83137256,0.8156863,0.76862746,0.8],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[0.57254905,0.5882353,0.45490196,0.92],\"patches\":[[0.6666667,0.6431373,0.4862745],[0.57254905,0.5882353,0.45490196],[0.45490196,0.49411765,0.3764706]],\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.4,\"emission\":0.0},{\"colour\":[0.43137255,0.36862746,0.30588236,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0},{\"colour\":[1.0,0.0,1.0,0.9],\"patches\":null,\"lip\":null,\"fleck\":null,\"speck_host\":null,\"transmission\":0.0,\"emission\":0.0}],\"detail\":[0.2,0.12,0.08,0.0]}"
+          "materials": [
+            {
+              "material": "regolith",
+              "texture": "assets/ground/MoonDust.material",
+              "tile_m": 3.1,
+              "colour_from_texture": false
+            },
+            {
+              "material": "mare",
+              "texture": "assets/ground/MoonDust.material",
+              "tile_m": 3.1,
+              "colour_from_texture": false
+            },
+            {
+              "material": "ejecta",
+              "texture": "assets/ground/MoonDust.material",
+              "tile_m": 3.1,
+              "colour_from_texture": false
+            },
+            {
+              "material": "boulder",
+              "texture": "assets/ground/Stone.material",
+              "tile_m": 3.6,
+              "colour_from_texture": false
+            },
+            {
+              "material": "anorthosite",
+              "texture": "assets/ground/Stone.material",
+              "tile_m": 3.6,
+              "colour_from_texture": false
+            },
+            {
+              "material": "basalt",
+              "texture": "assets/ground/DarkStone.material",
+              "tile_m": 4.0,
+              "colour_from_texture": false
+            }
+          ]
         }
       },
       {
