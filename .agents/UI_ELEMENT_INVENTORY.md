@@ -316,7 +316,7 @@ Rule that covers most canvases: a canvas closure is new on every `render` and ca
 - D1 `src/inspector.rs:82` `impl Element PinEditorOverlay` (wrapped in `deferred`). Layout: child under `rem_size`. P: props `chip`, `canvas_mask`, `rem_size`, own bounds; inserts BlockMouse hitbox; prepaints child offset to chip. Pt: `on_mouse_down_outside_subtree(hitbox, close)` registered each paint. Effects: hitbox + outside-click listener + the Escape key handler on the child. Dep: chip, canvas_mask, rem_size, child, close. fin. Test: T-move (pan graph with editor open), T-idle click-outside closes.
 - D2 `src/code_background.rs:113` canvas. Pt: captured `Arc<RenderImage>` (from global via entity at render), bounds. No effects. Dep: image identity (opacity/blur are baked into it), bounds. mech. Test: change background setting, image swaps without other change (note: the *view* must re-render for this today; not checked who notifies).
 - D3 `src/radial_menu.rs:248` canvas. Pt: n, selected, center, r, big_r, 4 theme colours; ignores bounds (draws at window-space `center`). Dep: all of those; node transform must NOT move it. mech. Test: T-eq hover selects another wedge.
-- (`src/frame_pump.rs` uses `on_next_frame`; not an element.)
+- (`src/frame_pump.rs` uses `watch_for_changes`; not an element.)
 
 ### Group D-B: ui_core (crates/editor/ui_core)
 - D4 `app/agent_chat_panel/mod.rs:88` canvas. P: bounds.width; writes `panel_width`, `history_open`, notifies. Read by render (compact layout, next_steps, header, padding). Dep: own width (run on every layout change). fin (skipped P = layout stuck at old width). Test: resize dock across 692/492/300 px.
@@ -335,7 +335,7 @@ Rule that covers most canvases: a canvas closure is new on every `render` and ca
 - D19 `src/ui/viewport/build_mouse.rs:316` pointer_tracking_canvas. Pt: registers `window.on_mouse_event` (capture phase) capturing **bounds**, box_select, capture atomics, pointer queue, owner_view. Effects are the listener itself. Dep: bounds (window space) + handle identities; node must own the listener and see new bounds on move. fin. Test: drag selection box outside viewport after moving/resizing dock; T-idle.
 - D20 `src/ui/viewport/build_mouse.rs:79` `on_frame` hook: writes `element_bounds` and camera_input viewport x/y/w/h (try_lock, can miss once). Read by all viewport mouse handlers and the renderer. The comment states it must run every frame, cached or not. Dep: window-space bounds, including moves by ancestors. fin. Test: T-move, then pick an object; try_lock contention then static UI.
 - D21 `src/ui/viewport/game_viewport.rs:613` canvas. P: writes `self.bounds` Cell (read at :193 by surface sizing/input). Dep: window bounds. mech (but same move hazard). Test: T-move, game input coordinates. Also render() drives the surface and calls `request_animation_frame` while running (view-level, not element).
-- (`helio_viewport/render_steps.rs:76`, `ui/panel/lifecycle.rs:22,112`, `frame_pump.rs`: `on_next_frame` from render/setup, not paint state.)
+- (`helio_viewport/render_steps.rs:76`, `ui/panel/lifecycle.rs:22,112`: `on_next_frame` from render/setup, not paint state.)
 
 ### Group D-E: small editor crates (one file each, independent)
 - D22 `ui_git_manager/src/views/commit_list.rs:334` graph_cell canvas. Pt: row (through/incoming/outgoing/lane/colour), lanes, merge, background, bounds. mech. T-eq, list row reuse when scrolling.

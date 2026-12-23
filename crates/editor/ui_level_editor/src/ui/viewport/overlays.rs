@@ -76,11 +76,13 @@ impl ViewportPanel {
     /// debug-view legend and the camera sync button stay fixed.
     ///
     /// `state` and `state_arc` are the editor's shared state; this viewport's
-    /// own settings are `self.view_state`.
+    /// own settings are `self.view_state`. `plugin_panels` are
+    /// [`Self::plugin_debug_overlays`].
     pub(super) fn render_overlays<V>(
         &self,
         state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
+        plugin_panels: Vec<RndPanel>,
         gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
         cx: &mut Context<V>,
     ) -> impl IntoElement
@@ -104,28 +106,36 @@ impl ViewportPanel {
         overlays = loading_card(overlays, state, cx);
         overlays = self.view_control_panels(overlays, state, &state_arc, view, &view_arc, cx);
 
-        // Filled by `sync_view_settings` on the frame pump; until then, one
-        // attempt at the renderer.
-        let mailbox = self.mailbox.clone().or_else(|| {
-            gpu_engine
-                .try_lock()
-                .ok()
-                .and_then(|engine| engine.editor_mailbox())
-        });
-        let overlay_context = crate::extend::viewport::OverlayContext {
-            state: &state_arc,
-            gpu_engine,
-            mailbox: mailbox.clone(),
-        };
-        overlays = self.plugin_debug_overlays(overlays, view, &overlay_context, cx);
+        for panel in plugin_panels {
+            overlays = overlays.panel(panel);
+        }
         overlays = self.performance_panels(overlays, view, &view_arc, gpu_engine, cx);
         overlays = self.diagnostics_panels(overlays, view, &view_arc, gpu_engine, cx);
-        overlays = debug_view_legend(overlays, view, mailbox.as_ref(), cx);
+        overlays = debug_view_legend(
+            overlays,
+            view,
+            self.renderer_mailbox(gpu_engine).as_ref(),
+            cx,
+        );
         if self.own_view {
             overlays = camera_sync_button(overlays, view, &view_arc);
         }
 
         overlays
+    }
+
+    /// The renderer's mailbox. Filled by `sync_view_settings` on the frame
+    /// pump; until then, one attempt at the renderer.
+    fn renderer_mailbox(
+        &self,
+        gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
+    ) -> Option<engine_backend::subsystems::render::HelioEditorMailbox> {
+        self.mailbox.clone().or_else(|| {
+            gpu_engine
+                .try_lock()
+                .ok()
+                .and_then(|engine| engine.editor_mailbox())
+        })
     }
 
     /// A reference to one of this viewport's overlay panels by id.
@@ -191,24 +201,37 @@ impl ViewportPanel {
     /// The plugins' debug overlays (the portals' links): each shown one
     /// docks its panel and does its per-frame work; the others clear what
     /// they gave the renderer.
-    fn plugin_debug_overlays<V>(
+    ///
+    /// Plugins read `state_arc` themselves, so call this with no lock on it.
+    pub(super) fn plugin_debug_overlays<V>(
         &self,
-        mut overlays: PanelCanvas,
-        view: &LevelEditorState,
-        overlay_context: &crate::extend::viewport::OverlayContext<'_>,
+        state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,
+        gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
         cx: &mut Context<V>,
-    ) -> PanelCanvas
+    ) -> Vec<RndPanel>
     where
         V: 'static + EventEmitter<ui::dock::PanelEvent> + Render,
     {
-        let perspective = view.editor.camera_mode == crate::state::CameraMode::Perspective;
+        let overlay_context = crate::extend::viewport::OverlayContext {
+            state: state_arc,
+            gpu_engine,
+            mailbox: self.renderer_mailbox(gpu_engine),
+        };
+        let (perspective, shown_ids) = {
+            let view = self.view_state.read();
+            (
+                view.editor.camera_mode == crate::state::CameraMode::Perspective,
+                view.overlays.state.debug_overlays.clone(),
+            )
+        };
+        let mut panels = Vec::new();
         for overlay in crate::extend::viewport::debug_overlays() {
-            let shown = view.overlays.state.debug_overlays.contains(&overlay.id);
+            let shown = shown_ids.contains(&overlay.id);
             if shown {
                 let id = self.overlay_panel(&format!("debug-overlay-{}", overlay.id));
-                let content = (overlay.panel)(overlay_context, cx);
+                let content = (overlay.panel)(&overlay_context, cx);
                 let grip = corner_grip(id.clone(), cx);
-                overlays = overlays.panel(
+                panels.push(
                     RndPanel::new(id)
                         .default_slot("right")
                         .w(px(320.0))
@@ -227,12 +250,12 @@ impl ViewportPanel {
                 );
             }
             if shown && perspective {
-                (overlay.perspective)(overlay_context);
+                (overlay.perspective)(&overlay_context);
             } else if let Some(mailbox) = overlay_context.mailbox() {
                 (overlay.hidden)(&mailbox);
             }
         }
-        overlays
+        panels
     }
 
     /// What the performance overlay samples, on its own timer: the renderer's
@@ -341,6 +364,7 @@ impl ViewportPanel {
             let id = self.overlay_panel("nerds");
             let content = render_nerds_overlay(
                 view_arc.clone(),
+                view.editor.camera_mode,
                 gpu_engine,
                 self.ui_frames.clone(),
                 self.input_state.clone(),

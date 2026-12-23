@@ -290,10 +290,17 @@ impl ComponentHierarchyPanel {
             })
             .collect();
 
-        let object_id = self.object_id.clone();
         let state_arc_for_root_drop = state_arc.clone();
         let state_arc_for_drop = state_arc.clone();
-        let state_arc_for_expand = state_arc.clone();
+        // Copied: the tree asks while it renders, under the caller's lock on
+        // the state, where reading it again can hang. A toggle re-renders.
+        let expanded: std::collections::HashSet<usize> = state
+            .hierarchy
+            .expanded_components
+            .iter()
+            .filter(|(id, _)| *id == self.object_id)
+            .map(|(_, idx)| *idx)
+            .collect();
         let state_arc_for_nest = state_arc.clone();
         let state_arc_for_select = state_arc.clone();
         let notify_entity = cx.entity().downgrade();
@@ -338,13 +345,7 @@ impl ComponentHierarchyPanel {
             disable_nesting: false, // Allow component nesting
 
             // Callbacks
-            is_expanded: Arc::new(move |idx: &usize| {
-                state_arc_for_expand
-                    .read()
-                    .hierarchy
-                    .expanded_components
-                    .contains(&(object_id.clone(), *idx))
-            }),
+            is_expanded: Arc::new(move |idx: &usize| expanded.contains(idx)),
             on_toggle_expand: Arc::new({
                 let object_id = self.object_id.clone();
                 let entity = notify_entity.clone();

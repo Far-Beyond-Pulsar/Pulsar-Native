@@ -253,6 +253,10 @@ helio-pass-water-sim = { workspace = true }
 # The simulated fog test (tests/render_acceptance.rs) reads the simulation's
 # density texture back through the pass.
 helio-pass-neural-fog = { workspace = true }
+# The effects in the meshes' shadow by rays (tests/traced_effect_shadows.rs).
+helio-pass-corona = { workspace = true }
+helio-pass-neural-fluids = { workspace = true }
+helio-lens-api = { workspace = true }
 # The traced impostor shadow tests (tests/impostor_acceptance.rs) read the
 # sun's cached faces back.
 helio-pass-shadow = { workspace = true }

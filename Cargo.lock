@@ -1153,27 +1153,61 @@ dependencies = [
 name = "audio_component"
 version = "0.1.0"
 dependencies = [
+ "audio_mixer",
  "bytemuck",
+ "cpal",
  "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "gpui-ce",
  "helio-scene-join",
  "profiling_api",
+ "pulsar_component_lifecycle",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_world_registry",
- "rodio",
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
+ "tracing-subscriber",
  "ui_common",
  "view-icons-api",
  "wgpu",
+]
+
+[[package]]
+name = "audio_editor"
+version = "0.1.0"
+dependencies = [
+ "audio_component",
+ "audio_mixer",
+ "editor_task_queue",
+ "engine_fs",
+ "gpui-ce",
+ "plugin_editor_api",
+ "plugin_manager",
+ "rust-i18n",
+ "serde_json",
+ "tempfile",
+ "ui",
+ "ui_common",
+]
+
+[[package]]
+name = "audio_mixer"
+version = "0.1.0"
+dependencies = [
+ "quasar-audio",
+ "quasar-core",
+ "quasar-dsp",
+ "symphonia",
 ]
 
 [[package]]
@@ -1181,12 +1215,20 @@ name = "audio_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_component",
+ "audio_editor",
  "engine_backend",
+ "engine_fs",
  "helio-scene-join",
  "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_component_lifecycle",
+ "pulsar_events",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "scenedb_api",
+ "tempfile",
  "wgpu",
 ]
 
@@ -7132,6 +7174,7 @@ dependencies = [
  "helio-gi-api",
  "helio-light-api",
  "helio-mats",
+ "helio-mesh-api",
  "helio-scene-join",
  "helio-settings",
  "naga",
@@ -7231,6 +7274,8 @@ dependencies = [
  "helio-frame-api",
  "helio-lens-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-lens",
  "helio-portal-api",
  "naga",
@@ -7580,6 +7625,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -7605,6 +7652,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -9277,17 +9326,20 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
+ "helio-lens-api",
  "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-buffer-view",
+ "helio-pass-corona",
  "helio-pass-deferred-light",
  "helio-pass-editor-markers",
  "helio-pass-flare",
  "helio-pass-foliage-place",
  "helio-pass-mesh-rays",
+ "helio-pass-neural-fluids",
  "helio-pass-neural-fog",
  "helio-pass-portal-cull",
  "helio-pass-ray-fog",
@@ -13577,6 +13629,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -13590,7 +13643,7 @@ dependencies = [
  "helio-pass-gi",
  "helio-pass-sky",
  "helio-presets",
- "image",
+ "helio_component",
  "log",
  "particles_component",
  "pollster 0.4.0",
@@ -17087,6 +17140,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "quasar-audio"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "log",
+ "quasar-backends",
+ "quasar-core",
+ "quasar-dsp",
+ "quasar-materials",
+]
+
+[[package]]
+name = "quasar-backends"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "quasar-core",
+ "quasar-materials",
+ "rayon",
+]
+
+[[package]]
+name = "quasar-core"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "quasar-dsp"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "quasar-core",
+]
+
+[[package]]
+name = "quasar-materials"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "bytemuck",
+ "quasar-core",
+]
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20418,6 +20520,7 @@ dependencies = [
  "lazy_static",
  "symphonia-bundle-flac",
  "symphonia-bundle-mp3",
+ "symphonia-codec-adpcm",
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
@@ -20448,6 +20551,16 @@ dependencies = [
  "log",
  "symphonia-core",
  "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-codec-adpcm"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2dddc50e2bbea4cfe027441eece77c46b9f319748605ab8f3443350129ddd07f"
+dependencies = [
+ "log",
+ "symphonia-core",
 ]
 
 [[package]]

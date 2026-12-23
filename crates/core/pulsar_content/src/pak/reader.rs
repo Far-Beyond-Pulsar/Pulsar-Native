@@ -4,12 +4,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 
 use super::cipher;
-use super::format::{Codec, Toc, TocEntry, CONTAINER_HEADER_LEN};
+use super::format::{Block, Codec, Toc, TocEntry, CONTAINER_HEADER_LEN};
 use super::{
     container_file_name, content_hash, ContentKey, PakEntry, PakError, CONTAINER_MAGIC,
     PAK_VERSION, TOC_FILE_NAME,
@@ -162,38 +163,75 @@ impl PakSet {
             .get(&rel)
             .ok_or_else(|| PakError::Missing(path.to_owned()))?;
         let mut out = Vec::with_capacity(entry.len as usize);
-        let mut stored = Vec::new();
-        {
-            let mut containers = self.containers.lock();
-            let file = match containers.entry(entry.container) {
-                std::collections::hash_map::Entry::Occupied(open) => open.into_mut(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(self.open_container(entry.container)?)
-                }
-            };
-            for block in &entry.blocks {
-                stored.resize(block.stored as usize, 0);
-                file.seek(SeekFrom::Start(block.offset))?;
-                file.read_exact(&mut stored)?;
-                cipher::apply(
-                    &self.key,
-                    cipher::block_stream(entry.container, block.offset),
-                    &mut stored,
-                );
-                match block.codec {
-                    Codec::Raw => out.extend_from_slice(&stored),
-                    Codec::Zstd => {
-                        let raw = zstd::bulk::decompress(&stored, block.raw as usize)
-                            .map_err(|_| PakError::HashMismatch(rel.clone()))?;
-                        out.extend_from_slice(&raw);
-                    }
-                }
-            }
+        for block in &entry.blocks {
+            out.extend_from_slice(&self.block(&rel, entry.container, block)?);
         }
         if out.len() as u64 != entry.len || content_hash(&out) != entry.hash {
             return Err(PakError::HashMismatch(rel));
         }
         Ok(out)
+    }
+
+    /// One block of the entry `rel`, decrypted and decompressed.
+    fn block(&self, rel: &str, container: u32, block: &Block) -> Result<Vec<u8>, PakError> {
+        let mut stored = vec![0; block.stored as usize];
+        {
+            let mut containers = self.containers.lock();
+            let file = match containers.entry(container) {
+                std::collections::hash_map::Entry::Occupied(open) => open.into_mut(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(self.open_container(container)?)
+                }
+            };
+            file.seek(SeekFrom::Start(block.offset))?;
+            file.read_exact(&mut stored)?;
+        }
+        cipher::apply(
+            &self.key,
+            cipher::block_stream(container, block.offset),
+            &mut stored,
+        );
+        let raw = match block.codec {
+            Codec::Raw => stored,
+            Codec::Zstd => zstd::bulk::decompress(&stored, block.raw as usize)
+                .map_err(|_| PakError::HashMismatch(rel.to_owned()))?,
+        };
+        if raw.len() != block.raw as usize {
+            return Err(PakError::HashMismatch(rel.to_owned()));
+        }
+        Ok(raw)
+    }
+
+    /// Open content-relative `path` to read a part of it at a time: one block
+    /// is in memory, not the entry.
+    pub fn open_entry(self: &Arc<Self>, path: &str) -> Result<PakFile, PakError> {
+        let rel = crate::normalize_rel(path).ok_or_else(|| PakError::BadPath(path.to_owned()))?;
+        let entry = self
+            .toc
+            .entries
+            .get(&rel)
+            .ok_or_else(|| PakError::Missing(path.to_owned()))?;
+        let mut end = 0;
+        let ends: Vec<u64> = entry
+            .blocks
+            .iter()
+            .map(|block| {
+                end += u64::from(block.raw);
+                end
+            })
+            .collect();
+        if end != entry.len {
+            return Err(PakError::HashMismatch(rel));
+        }
+        Ok(PakFile {
+            set: Arc::clone(self),
+            entry: entry.clone(),
+            rel,
+            ends,
+            position: 0,
+            block: None,
+            hash: Some(Default::default()),
+        })
     }
 
     fn open_container(&self, index: u32) -> Result<Box<dyn engine_fs::ReadSeek>, PakError> {
@@ -217,6 +255,77 @@ impl PakSet {
             )));
         }
         Ok(file)
+    }
+}
+
+/// An entry of a pak set, open for reading ([`PakSet::open_entry`]).
+///
+/// The entry's hash covers all of it, so it is checked when the entry was
+/// read from its start to its end; a damaged compressed block fails on its
+/// own.
+pub struct PakFile {
+    set: Arc<PakSet>,
+    entry: TocEntry,
+    rel: String,
+    /// Where each block ends in the entry.
+    ends: Vec<u64>,
+    position: u64,
+    /// The block in memory, by index.
+    block: Option<(usize, Vec<u8>)>,
+    /// Of the blocks so far, while they are read in order.
+    hash: Option<(usize, twox_hash::XxHash3_128)>,
+}
+
+impl PakFile {
+    fn load(&mut self, index: usize) -> Result<(), PakError> {
+        let block = &self.entry.blocks[index];
+        let raw = self.set.block(&self.rel, self.entry.container, block)?;
+        self.hash = match self.hash.take() {
+            Some((next, mut hash)) if next == index => {
+                hash.write(&raw);
+                if next + 1 == self.ends.len() && hash.finish_128() != self.entry.hash {
+                    return Err(PakError::HashMismatch(self.rel.clone()));
+                }
+                Some((next + 1, hash))
+            }
+            _ => None,
+        };
+        self.block = Some((index, raw));
+        Ok(())
+    }
+}
+
+impl Read for PakFile {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if out.is_empty() || self.position >= self.entry.len {
+            return Ok(0);
+        }
+        let index = self.ends.partition_point(|end| *end <= self.position);
+        if self.block.as_ref().is_none_or(|(held, _)| *held != index) {
+            self.load(index)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        }
+        let Some((_, raw)) = &self.block else {
+            return Ok(0);
+        };
+        let start = self.ends[index] - raw.len() as u64;
+        let rest = &raw[(self.position - start) as usize..];
+        let count = rest.len().min(out.len());
+        out[..count].copy_from_slice(&rest[..count]);
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for PakFile {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let position = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.entry.len.checked_add_signed(by),
+            SeekFrom::Current(by) => self.position.checked_add_signed(by),
+        };
+        self.position = position.ok_or(std::io::ErrorKind::InvalidInput)?;
+        Ok(self.position)
     }
 }
 
