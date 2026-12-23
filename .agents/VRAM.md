@@ -88,7 +88,8 @@ share. A block goes back to the driver when nothing is left in it, so what a loa
 (old pool buffers, staging, textures before their budget) leaves large blocks around, partly empty.
 **Video Memory Blocks** (`memory_blocks`, Renderer Device settings, after a restart) is how much is
 taken at a time: Small (16 MiB, doubling to 64 MiB; system memory half of that) by default, or Large
-(128 to 256 MiB). A resource above the block size gets memory of its own size either way. The MCP
+(128 to 256 MiB). `PULSAR_MEMORY_BLOCKS=small` or `large` picks for one run of the editor and saves
+nothing. A resource above the block size gets memory of its own size either way. The MCP
 tool `memory_heap` with `report` lists, by block size, how many there are and what is unused in them.
 
 ## A budget for ray structures (design note, not built)

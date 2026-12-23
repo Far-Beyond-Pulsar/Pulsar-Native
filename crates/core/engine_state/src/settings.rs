@@ -162,6 +162,9 @@ impl StaticBlasBuild {
     }
 }
 
+/// `small` or `large`: the editor's memory blocks for this run only.
+pub const MEMORY_BLOCKS_ENV: &str = "PULSAR_MEMORY_BLOCKS";
+
 /// How much video memory the device takes from the driver at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemoryBlocks {
@@ -223,13 +226,29 @@ pub struct DevicePolicy {
 }
 
 impl DevicePolicy {
-    /// This machine's editor, from `editor.renderer`.
+    /// This machine's editor, from `editor.renderer`. A scripted run picks the
+    /// memory blocks for itself with [`MEMORY_BLOCKS_ENV`], so two runs can be
+    /// compared without writing the saved settings.
     pub fn editor() -> Self {
-        Self::from_config(
+        let saved = Self::from_config(
             global_config(),
             NS_EDITOR,
             pulsar_settings::editor::renderer::OWNER,
-        )
+        );
+        saved.with_memory_blocks(std::env::var(MEMORY_BLOCKS_ENV).ok().as_deref())
+    }
+
+    /// This policy with the memory blocks `chosen` names, if it names any.
+    fn with_memory_blocks(self, chosen: Option<&str>) -> Self {
+        let memory_blocks = match chosen {
+            Some("small") => MemoryBlocks::Small,
+            Some("large") => MemoryBlocks::Large,
+            _ => self.memory_blocks,
+        };
+        Self {
+            memory_blocks,
+            ..self
+        }
     }
 
     /// The device a build runs, from `project.renderer_device`.
@@ -1415,6 +1434,11 @@ unknown_extension = "keep me"
 
         let policy = set(keys::MEMORY_BLOCKS, ConfigValue::String("large".to_owned()));
         assert_eq!(policy.memory_blocks, MemoryBlocks::Large);
+        // A run's own choice wins; anything else leaves the saved one.
+        let run = |chosen| policy.with_memory_blocks(chosen).memory_blocks;
+        assert_eq!(run(Some("small")), MemoryBlocks::Small);
+        assert_eq!(run(Some("other")), MemoryBlocks::Large);
+        assert_eq!(run(None), MemoryBlocks::Large);
 
         let policy = set(
             keys::BACKEND_PREFERENCE,
