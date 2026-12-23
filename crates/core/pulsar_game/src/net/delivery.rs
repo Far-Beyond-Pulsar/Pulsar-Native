@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use pulsar_net::game::{Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
-use pulsar_state_sync::cells::{Budget, Change, Fanout, Viewer};
+use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
 use super::protocol::{decode, encode, ClientMessage, Report, ServerMessage, PROTOCOL};
@@ -43,9 +43,19 @@ pub(super) enum Order {
 pub(super) struct Publication {
     pub tick: u32,
     pub changes: Vec<Change>,
-    /// New objects, each with its encoded [`ServerMessage::Spawn`].
-    pub made: Vec<(u32, Vec<u8>)>,
+    /// New objects.
+    pub made: Vec<Made>,
+    /// What objects say of themselves that they did not say before.
+    pub values: Vec<Value>,
     pub gone: Vec<u32>,
+}
+
+pub(super) struct Made {
+    pub net: u32,
+    /// Its encoded [`ServerMessage::Spawn`].
+    pub spawn: Vec<u8>,
+    /// Every player has it, wherever they are.
+    pub everywhere: bool,
 }
 
 /// What the game can see of the network thread.
@@ -59,6 +69,8 @@ struct Player {
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
+    /// It stopped acknowledging.
+    lost: bool,
 }
 
 pub(super) struct Delivery {
@@ -71,11 +83,15 @@ pub(super) struct Delivery {
     players: BTreeMap<u32, Player>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
+    /// The same for those every player has.
+    everywhere: BTreeMap<u32, Vec<u8>>,
     destroyed: VecDeque<String>,
     level: Option<String>,
     /// Published and not sent yet, and what changed since the last send.
     due: Option<u32>,
     changes: Vec<Change>,
+    values: Vec<Value>,
+    gone: Vec<u32>,
     tick: u32,
     flushed_us: u64,
     times: StepTimes,
@@ -105,10 +121,13 @@ impl Delivery {
             world,
             players: BTreeMap::new(),
             spawns: HashMap::new(),
+            everywhere: BTreeMap::new(),
             destroyed: VecDeque::new(),
             level: None,
             due: None,
             changes: Vec::new(),
+            values: Vec::new(),
+            gone: Vec::new(),
             tick: 0,
             flushed_us: 0,
             times: StepTimes::default(),
@@ -157,21 +176,17 @@ impl Delivery {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Publish(publication) => {
-                self.due = Some(publication.tick);
-                self.tick = publication.tick;
-                self.changes.extend(publication.changes);
-                self.spawns.extend(publication.made);
-                for net in publication.gone {
-                    self.spawns.remove(&net);
-                }
-            }
+            Order::Publish(publication) => self.publish(publication),
             Order::Level { tick, level } => {
                 // What is due is about the level that ended.
                 self.due = None;
                 self.level = level.clone();
                 self.destroyed.clear();
                 self.spawns.clear();
+                self.everywhere.clear();
+                self.values.clear();
+                self.gone.clear();
+                self.world.clear_values();
                 for player in self.players.values_mut() {
                     player.viewer.reset();
                 }
@@ -184,6 +199,35 @@ impl Delivery {
                 self.destroyed.push_back(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
             }
+        }
+    }
+
+    fn publish(&mut self, publication: Publication) {
+        self.due = Some(publication.tick);
+        self.tick = publication.tick;
+        self.changes.extend(publication.changes);
+        self.values.extend(publication.values);
+        for net in &publication.gone {
+            self.spawns.remove(net);
+        }
+        let mut ended = publication.gone.clone();
+        ended.retain(|net| self.everywhere.remove(net).is_some());
+        for objects in ended.chunks(MAX_LEFT) {
+            self.tell_all(&ServerMessage::Gone {
+                tick: publication.tick,
+                objects: objects.to_vec(),
+            });
+        }
+        self.gone.extend(publication.gone);
+        let (everywhere, near): (Vec<Made>, Vec<Made>) =
+            publication.made.into_iter().partition(|m| m.everywhere);
+        self.spawns
+            .extend(near.into_iter().map(|m| (m.net, m.spawn)));
+        for made in everywhere {
+            for player in self.players.keys().copied().collect::<Vec<_>>() {
+                self.tell(player, &made.spawn);
+            }
+            self.everywhere.insert(made.net, made.spawn);
         }
     }
 
@@ -201,8 +245,14 @@ impl Delivery {
         if !self.host.send(player, bytes) {
             tracing::warn!(player, "Player stopped answering; disconnected");
             self.host.disconnect(player, 0);
-            self.players.remove(&player);
+            self.forget(player);
         }
+    }
+
+    /// `false` when there was no such player.
+    fn forget(&mut self, player: u32) -> bool {
+        self.world.forget_player(player);
+        self.players.remove(&player).is_some()
     }
 
     fn tell_all(&mut self, message: &ServerMessage) {
@@ -225,6 +275,7 @@ impl Delivery {
             Player {
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
+                lost: false,
             },
         );
         tracing::info!(player = id, "Player joined");
@@ -240,6 +291,7 @@ impl Delivery {
                 stable_id: stable_id.clone(),
             })
         }));
+        messages.extend(self.everywhere.values().cloned());
         for bytes in together(messages.iter().map(Vec::as_slice)) {
             self.tell(id, &bytes);
         }
@@ -252,14 +304,14 @@ impl Delivery {
             match event {
                 Event::Connected(id) => self.join(id),
                 Event::Disconnected(id) => {
-                    if self.players.remove(&id).is_some() {
+                    if self.forget(id) {
                         tracing::info!(player = id, "Player lost");
                     }
                 }
                 Event::Message(id, bytes) => match decode(&bytes).next().flatten() {
                     Some(ClientMessage::Bye) => {
                         self.host.disconnect(id, self.now());
-                        self.players.remove(&id);
+                        self.forget(id);
                         tracing::info!(player = id, "Player left");
                     }
                     None => tracing::warn!(player = id, "Unreadable message"),
@@ -281,7 +333,8 @@ impl Delivery {
     /// Send every player what is new for it as of `tick`.
     fn deliver(&mut self, tick: u32) {
         let mut since = Instant::now();
-        self.world.begin(tick, self.changes.drain(..));
+        let (changes, values) = (self.changes.drain(..), self.values.drain(..));
+        self.world.begin(tick, changes, values, self.gone.drain(..));
         let world = &self.world;
         let mut looking: Vec<&mut Player> = self.players.values_mut().filter(|p| p.looks).collect();
         looking
@@ -344,9 +397,25 @@ impl Delivery {
             for (outlet, player) in pairs {
                 outlet.flush(socket, now);
                 if player.looks {
-                    player.viewer.pack(world, &budget, now, |datagram| {
-                        outlet.send_state(socket, datagram, now);
-                    });
+                    let lost = &mut player.lost;
+                    player
+                        .viewer
+                        .pack(world, &budget, now, |parcel| match parcel {
+                            Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
+                            Parcel::Values {
+                                tick,
+                                lasting,
+                                bytes,
+                            } => {
+                                let bytes = bytes.to_vec();
+                                let values = ServerMessage::Values {
+                                    tick,
+                                    lasting,
+                                    bytes,
+                                };
+                                *lost |= !outlet.send(&encode(&values));
+                            }
+                        });
                 }
             }
         };
@@ -354,6 +423,12 @@ impl Delivery {
             .par_chunks_mut(share)
             .zip(sockets.par_iter_mut())
             .for_each(send);
+        let lost = self.players.iter().filter(|(_, player)| player.lost);
+        for id in lost.map(|(id, _)| *id).collect::<Vec<_>>() {
+            tracing::warn!(player = id, "Player stopped answering; disconnected");
+            self.host.disconnect(id, now);
+            self.forget(id);
+        }
     }
 }
 
