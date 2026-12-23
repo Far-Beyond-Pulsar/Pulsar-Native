@@ -14,8 +14,8 @@ use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::interaction::SceneInteraction;
 use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::{
-    drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection, FrameView, PreparedFrame,
-    SceneRenderer, SceneRendererOptions, ViewWindow,
+    drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
+    FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
 };
 type GizmoMode = GizmoType;
 
