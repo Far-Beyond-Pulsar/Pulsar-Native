@@ -177,6 +177,8 @@ fn run(content: &Path, frames: u64) -> (HeadlessReport, Seen, usize) {
 #[test]
 fn a_levels_roles_are_spawned_into_the_game_and_their_scripts_hear_it() {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    // The game the other test ran serves plugin folders from its content.
+    engine_fs::virtual_fs::serve_packaged_folders(None);
     let project = tempfile::tempdir().unwrap();
     copy_dir(&fixture(), project.path());
     let out = tempfile::tempdir().unwrap();
@@ -259,6 +261,8 @@ fn a_levels_roles_are_spawned_into_the_game_and_their_scripts_hear_it() {
 #[test]
 fn a_level_that_names_no_roles_spawns_none() {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    // The game the other test ran serves plugin folders from its content.
+    engine_fs::virtual_fs::serve_packaged_folders(None);
     let project = tempfile::tempdir().unwrap();
     copy_dir(&fixture(), project.path());
     let level = project.path().join("scene/default.level");

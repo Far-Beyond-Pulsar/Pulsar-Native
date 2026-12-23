@@ -37,7 +37,14 @@ impl RootManifest {
             if !index.crates.contains(name) && !named_by_game.contains(&name.as_str()) {
                 continue;
             }
-            if let Some(spec) = in_mirror(spec, index) {
+            if let Some(mut spec) = in_mirror(spec, index) {
+                // Off here, since a member cannot turn them off: the client
+                // turns them on again (`game::client_features`).
+                if let (true, Some(spec)) =
+                    (model.client_features.contains(name), spec.as_table_mut())
+                {
+                    spec.insert("default-features".into(), false.into());
+                }
                 dependencies.insert(name.clone(), spec);
             }
         }

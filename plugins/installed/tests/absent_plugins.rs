@@ -482,7 +482,10 @@ fn level_editor_ui(present: bool) {
         .into_iter()
         .map(|section| section.class_name)
         .collect();
-    assert_eq!(sections, ["AtmosphereComponent", "WindComponent"]);
+    assert_eq!(
+        sections,
+        ["AtmosphereComponent", "WindComponent", "World2DComponent"]
+    );
 }
 
 fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {

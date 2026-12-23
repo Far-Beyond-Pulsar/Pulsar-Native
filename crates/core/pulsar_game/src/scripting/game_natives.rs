@@ -152,6 +152,47 @@ fn command(native: &str, command: WorldCommand) {
     }
 }
 
+/// How long the match has run, on the game mode's object: the server's and a
+/// lone game's, not saved.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MatchClock {
+    /// Game time when the game mode spawned, seconds.
+    pub started: f64,
+    /// The match's end: how long it ran and whether it was won.
+    pub ended: Option<(f64, bool)>,
+}
+
+impl MatchClock {
+    pub fn new(now: f64) -> Self {
+        Self {
+            started: now,
+            ended: None,
+        }
+    }
+
+    /// The first end counts.
+    pub fn end(&mut self, now: f64, won: bool) {
+        if self.ended.is_none() {
+            self.ended = Some(((now - self.started).max(0.0), won));
+        }
+    }
+
+    /// Seconds the match has run; it stops at the end.
+    pub fn elapsed(&self, now: f64) -> f64 {
+        match self.ended {
+            Some((ran, _)) => ran,
+            None => (now - self.started).max(0.0),
+        }
+    }
+}
+
+fn match_clock(host: &Host<'_>) -> Option<MatchClock> {
+    host.world()
+        .query::<&MatchClock>()
+        .next()
+        .map(|(_, clock)| *clock)
+}
+
 /// The session's object for `role`, or none.
 fn role_entity(host: &mut Host<'_>, role: &str) -> Entity {
     host.world()
@@ -294,6 +335,61 @@ inventory::submit! {
                 .attr("category", "Game")
                 .attr("display_name", "Restart Level")
                 .build(|| request("game::restart_level", HostRequest::RestartLevel))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_time")
+                .doc(
+                    "Seconds since the level's game mode started, stopping when the match \
+                     ends; 0 in a level with no game mode.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Time")
+                .build(|host: &mut Host<'_>| -> f64 {
+                    let now = host.time;
+                    match_clock(host).map_or(0.0, |clock| clock.elapsed(now))
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_over")
+                .doc(
+                    "Whether End Match was called in this level.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Match Over")
+                .build(|host: &mut Host<'_>| -> bool {
+                    match_clock(host).is_some_and(|clock| clock.ended.is_some())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_won")
+                .doc(
+                    "True once the match ended in a win; false while it runs and after a loss.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Was Match Won")
+                .build(|host: &mut Host<'_>| -> bool {
+                    match_clock(host)
+                        .and_then(|clock| clock.ended)
+                        .is_some_and(|(_, won)| won)
+                })
         },
     }
 }

@@ -735,8 +735,9 @@ fn to_identifier(text: &str) -> String {
     out
 }
 
-/// The asset registry record of a collected asset.
-pub fn asset_record(id: &str, source: &Path, project: &Path, bytes: &[u8]) -> AssetRecord {
+/// The asset registry record of a collected asset, `len` bytes long, whose
+/// `pulsar_content::pak::content_hash` is `hash`.
+pub fn asset_record(id: &str, source: &Path, project: &Path, len: u64, hash: u128) -> AssetRecord {
     let source = source
         .strip_prefix(canonical(project))
         .map(|p| p.to_string_lossy().replace('\\', "/"))
@@ -753,8 +754,8 @@ pub fn asset_record(id: &str, source: &Path, project: &Path, bytes: &[u8]) -> As
         id: id.to_owned(),
         kind: AssetKind::from_path(id),
         source,
-        size: bytes.len() as u64,
-        hash: pulsar_content::registry::hash_hex(pulsar_content::pak::content_hash(bytes)),
+        size: len,
+        hash: pulsar_content::registry::hash_hex(hash),
     }
 }
 

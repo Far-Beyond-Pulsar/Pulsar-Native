@@ -387,7 +387,7 @@ impl HelioRenderer {
         let (submission_index, render_succeeded) =
             self.submit_frame(inner, req, &camera, activity.realtime, &mut phases);
         self.gizmo_dirty = false;
-        self.view_window_changed = false;
+        self.view_changed = false;
         inner.has_rendered_frame = true;
         let render_ms = t_render.elapsed().as_secs_f64() * 1000.0;
         phases.mark("render");
@@ -464,7 +464,7 @@ impl HelioRenderer {
             || inner.scene.needs_frame()
             || self.gizmo_dirty
             || viewport_resized
-            || self.view_window_changed
+            || self.view_changed
             || changes.postprocess
             || changes.debug_view
             || changes.view_payloads
