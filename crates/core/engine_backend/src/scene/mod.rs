@@ -48,12 +48,12 @@ pub mod game_hooks;
 pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
     EventCache, SourceCx,
 };
 pub use component_events::{
-    CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
 };
 #[cfg(feature = "render")]
 // Shared SceneDb <-> helio::Renderer seam: GPU mirror attach

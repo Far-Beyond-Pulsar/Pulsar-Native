@@ -566,6 +566,39 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
 Submodule changes merge dependency-first (`CRATES.md`, "Submodule pins"): reflection, then
 the plugins, then the Pulsar pin bump.
 
+## 14. Calls: what a script can do with an asset (#1176 step 1, 2026-12-22)
+
+Built, not yet compiled or run at the time of writing. The same source that
+declares an asset's events may offer calls:
+`SourceCx::offer_call(CatalogCall { key, label, view, method, bound })`.
+`method` is a registered method of the component, `bound` the string arguments
+the node fills in itself. They are cached with the catalog and reach the
+editor as `AssetEvents::calls`. They sit beside the catalog, not in it, so a
+source that builds `ComponentEventCatalog` with a struct literal keeps
+compiling.
+
+- Blueprint draws each as `asset_call::<Component>::<method>::<key>`
+  (`asset_events::call_node_definitions`): pins from the method's registered
+  signature, a side-effect-free method without exec pins, `component_ref`
+  unwired means this object's component. The compiler lowers it as a method
+  call.
+- A saved call whose key is no longer offered, or is offered with another
+  method, is a compile error naming the asset
+  (`asset_events::check_asset_calls`). With the plugin that owns the method
+  disabled, the compiler's "not available to scripts" names the plugin instead
+  and the file is untouched.
+- A class is stale when a call its graph makes changes
+  (`asset_events::module_inputs`). Calls record no dependency in the file
+  index: a widget is named by path, as for its events.
+- The widget source offers a set and a get per parameter, bound to
+  `#<id>@<widget id>`. The widget id is there so that a node wired (or
+  defaulted) to a component that shows another widget reports it instead of
+  setting that widget's parameter of the same number. Margins have no script
+  method; the two-number getter returns a type scripts cannot see, so only its
+  set node exists.
+- Not built: TypeScript (step 2), driving a widget on another object, widget
+  traits (step 3).
+
 ## Issues
 
 1. **`pulsar_reflection` `world_state` tests fail** (`process_wide_state_goes_through_the_runtime`,
