@@ -16,6 +16,7 @@ use pulsar_game::tick::TickLoop;
 use pulsar_reflection::{AssetKind as _, SkeletalMeshAssetKind, SkeletonAssetKind};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::to_matrix;
 use pulsar_world_registry::{attach_value, place_component, ComponentPayload};
 use serde_json::{json, Value};
 use skeletal_assets::assets::SkeletonAsset;
@@ -315,10 +316,18 @@ fn bones_are_wheels() {
         level.set(&car, |car| car.steer = 0.0);
         level.run(1.5);
         let ground = level.with(|world| world.get::<Transform>(car.object).unwrap().load());
+        let lean = to_matrix(&ground)
+            .to_scale_rotation_translation()
+            .1
+            .as_quat();
         for (wheel, (name, mount, _)) in WHEELS.into_iter().enumerate() {
             let (at, turn) = level.wheel(&car, wheel);
-            let height = at.y + ground.position[1] as f32;
-            assert!((height - 0.31).abs() < 0.03, "{name}, {scale}: {height}");
+            // It may stand a little nose down.
+            let height = (lean * at).y + ground.position[1] as f32;
+            assert!(
+                (height - 0.31).abs() < 0.03,
+                "{name}, {scale}: {height}, {at} of {ground:?}"
+            );
             let aside = (at - Vec3::from(mount)) * Vec3::new(1.0, 0.0, 1.0);
             assert!(aside.length() < 0.02, "{name}, {scale}: {at}");
             assert!((turn * Vec3::X - Vec3::X).length() < 0.01, "{name}: {turn}");
