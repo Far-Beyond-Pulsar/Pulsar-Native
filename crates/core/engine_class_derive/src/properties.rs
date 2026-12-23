@@ -18,6 +18,8 @@ pub(crate) struct PropertyAttrOptions {
     /// `events = false`: the asset this property names raises no events for
     /// scripts through the component.
     pub(crate) no_events: bool,
+    /// `replicated`: a multiplayer server tells its clients of this property.
+    pub(crate) replicated: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +72,9 @@ pub(crate) fn parse_property_attr(field: &Field) -> PropertyAttrOptions {
             continue;
         };
         for arg in args {
+            if arg.path().is_ident("replicated") {
+                out.replicated = true;
+            }
             if let Meta::NameValue(name_value) = arg {
                 if name_value.path.is_ident("category")
                     && let Expr::Lit(expr_lit) = &name_value.value
@@ -247,6 +252,8 @@ pub(crate) fn generate_property_metadata(
         quote! { None }
     };
 
+    let replicated = property_attr.replicated;
+
     // Use Reflectable::type_info() to get runtime type information
     // This eliminates the need for PropertyType enum inference!
     let type_info_expr = quote! {
@@ -287,6 +294,7 @@ pub(crate) fn generate_property_metadata(
             category_color: #category_color_expr,
             category_default_collapsed: #category_default_collapsed_expr,
             category_order: #category_order_expr,
+            replicated: #replicated,
             type_info: #type_info_expr,
             getter: #getter,
             setter: #setter,

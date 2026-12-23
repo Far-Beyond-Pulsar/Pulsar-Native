@@ -10,6 +10,9 @@ use pulsar_scenedb::Entity;
 
 use crate::tick::TickLoop;
 
+#[path = "../scripting/test_fixtures.rs"]
+mod fixtures;
+
 /// A level with a door and a lamp, both at `x`.
 fn write_level(project: &std::path::Path, name: &str, x: f64) {
     let object = |id: &str| {
@@ -124,5 +127,356 @@ fn players_follow_the_server_to_another_level() {
     run_until(&mut games, "the door moves", |g| {
         g[1..].iter().all(|player| x(player, "door") == Some(24.0))
     });
+    let decides = |game: &TickLoop| {
+        pulsar_class::replication::has_authority(&game.scene_store.read_traced().world)
+    };
+    assert!(decides(&games[0]));
+    assert!(!decides(&games[1]) && !decides(&games[2]));
     pulsar_content::set_current(before);
+}
+
+mod values {
+    //! What objects say of themselves: variables of their classes and
+    //! properties of their components.
+
+    use std::path::Path;
+
+    use crate::roles::RoleEntity;
+    use engine_backend::scene::SpawnObject;
+    use pulsar_class::{ReplicationComponent, SeenBy};
+    use pulsar_script_vm::{
+        BinOp, Constant, Module, ModuleBuilder, NativeRegistry, ReplicateTo, Replicated, Type,
+        Value, Variable,
+    };
+    use pulsar_traits::builtin::{GAME_STATE_ROLE, GAME_STATE_TRAIT_ID};
+    use pulsar_traits::WorldRoles;
+
+    use super::fixtures::{level, role_module, selection, standalone, store_module};
+    use super::fixtures::{write_class, write_role_class};
+    use super::*;
+    use crate::test_probe::VmProbe;
+
+    const DOOR: (&str, &str) = ("Door-guid", "Door");
+
+    /// `heard` counts the changes of `open`, each side for itself.
+    fn door() -> Module {
+        let natives = NativeRegistry::new();
+        let mut module = ModuleBuilder::new("Door", &natives);
+        let mut add = |name: &str, ty: Type| {
+            let added = module.add_variable(name, ty, None, None);
+            added.expect("a new variable")
+        };
+        let heard = add("heard", Type::Int);
+        let open = add("open", Type::Bool);
+        let sign = add("sign", Type::Str);
+        let friend = add("friend", Type::Entity);
+        let secret = add("secret", Type::Int);
+        for variable in [open, sign, friend] {
+            module.replicate_variable(variable, ReplicateTo::Everyone);
+        }
+        module.replicate_variable(secret, ReplicateTo::Owner);
+        let changed = module
+            .declare_function("changed", vec![], Type::Unit, false)
+            .expect("new");
+        let mut f = module.begin_function(changed);
+        let before = module.load_var(&mut f, heard).expect("a register");
+        let (one, _) = module
+            .load_constant(&mut f, Constant::Int(1))
+            .expect("a register");
+        let sum = f.binary(BinOp::Add, before, one).expect("ok").expect("int");
+        module.store_var(&mut f, heard, sum).expect("an int");
+        f.ret(None);
+        module.finish_function(changed, f).expect("whole");
+        module.watch_variable(open, changed);
+        module.finish().expect("a module")
+    }
+
+    /// A project with doors and a game state that keeps the `score`.
+    fn project() -> tempfile::TempDir {
+        let project = tempfile::tempdir().expect("a folder");
+        let root = project.path();
+        write_class(root, DOOR.1, DOOR.0, Some(door()), None);
+        let hooks = [("on_init", vec![], "state:init")];
+        write_role_class(root, "State", &[GAME_STATE_TRAIT_ID], &hooks);
+        let mut state = role_module("State", &hooks);
+        state.variables.push(Variable {
+            name: "score".into(),
+            ty: Type::Int,
+            default: None,
+            id: None,
+        });
+        state.replicated.push(Replicated {
+            variable: 0,
+            to: ReplicateTo::Everyone,
+        });
+        let dir = root.join("src/classes/State");
+        store_module(root, &dir, "State-guid", &state);
+        pulsar_traits::TraitIndex::rebuild(root).expect("an index");
+        project
+    }
+
+    fn start(root: &Path) -> TickLoop {
+        pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        let level = level(root, &[("gate", None, Some(DOOR)), ("rock", None, None)]);
+        let (mut game, _) = standalone(root, &level);
+        let state = selection(&[(GAME_STATE_ROLE, "State")]);
+        game.set_world_roles(WorldRoles::resolve(&state, None));
+        game
+    }
+
+    fn variable(game: &TickLoop, entity: Entity, name: &str) -> Option<Value> {
+        let driver = game.scripts.as_ref()?.lock().ok()?;
+        let instance = driver.instance_of(entity)?;
+        driver.runtime().variable(instance, name).cloned()
+    }
+
+    fn of(game: &TickLoop, id: &str, name: &str) -> Option<Value> {
+        variable(game, entity(game, id)?, name)
+    }
+
+    fn set(game: &TickLoop, entity: Entity, name: &str, value: Value) {
+        let mut driver = game.scripts.as_ref().expect("scripts").lock().expect("ok");
+        let instance = driver.instance_of(entity).expect("it runs").to_owned();
+        let runtime = driver.runtime_mut();
+        runtime
+            .set_variable(&instance, name, value)
+            .expect("its type");
+    }
+
+    fn state(game: &TickLoop) -> Option<Entity> {
+        let driver = game.scripts.as_ref()?.lock().ok()?;
+        driver.role_entity(GAME_STATE_ROLE)
+    }
+
+    fn score(game: &TickLoop) -> Option<i64> {
+        variable(game, state(game)?, "score")?.as_int()
+    }
+
+    fn charges(game: &TickLoop, id: &str) -> Option<i32> {
+        let entity = entity(game, id)?;
+        let store = game.scene_store.read_traced();
+        let probes =
+            pulsar_scene_model::attachments::enabled_components_of::<VmProbe>(&store.world, entity);
+        Some(probes.first()?.1.charges)
+    }
+
+    fn attach_probe(game: &TickLoop, id: &str) -> Entity {
+        let entity = entity(game, id).expect("the level has it");
+        let world = &mut game.scene_store.write_traced().world;
+        pulsar_world_registry::attach_value(world, entity, VmProbe::default()).expect("attached")
+    }
+
+    #[test]
+    fn what_objects_say_reaches_every_player() {
+        let project = project();
+        let mut server = start(project.path());
+        let probe = attach_probe(&server, "rock");
+        let rock = entity(&server, "rock").expect("there");
+        server.replicate(rock);
+        server.tick_once();
+        let gate = entity(&server, "gate").expect("there");
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let join = || {
+            let mut client = start(project.path());
+            attach_probe(&client, "rock");
+            client.connect(&address, None).expect("connects");
+            client
+        };
+        let sign = Value::Str("x".repeat(6000).into());
+        set(&server, gate, "open", Value::Bool(true));
+        set(&server, gate, "sign", sign.clone());
+        set(&server, gate, "secret", Value::Int(7));
+        set(
+            &server,
+            state(&server).expect("there"),
+            "score",
+            Value::Int(3),
+        );
+        let mut games = vec![server, join(), join()];
+        let all =
+            |games: &[TickLoop], done: &dyn Fn(&TickLoop) -> bool| games[1..].iter().all(done);
+        run_until(&mut games, "the first values", |g| {
+            all(g, &|player| {
+                of(player, "gate", "open") == Some(Value::Bool(true))
+                    && of(player, "gate", "sign") == Some(sign.clone())
+                    && score(player) == Some(3)
+            })
+        });
+        for player in &games[1..] {
+            assert_eq!(of(player, "gate", "secret"), Some(Value::Int(0)));
+            assert!(state(player).is_some_and(|e| player
+                .scene_store
+                .read_traced()
+                .world
+                .stable_id_of(e)
+                .is_some()));
+        }
+
+        // Later changes, a value that names an object, and a property.
+        set(&games[0], gate, "open", Value::Bool(false));
+        set(&games[0], gate, "friend", Value::Entity(rock));
+        set(
+            &games[0],
+            state(&games[0]).expect("there"),
+            "score",
+            Value::Int(4),
+        );
+        {
+            let world = &mut games[0].scene_store.write_traced().world;
+            world.get_mut::<VmProbe>(probe).expect("there").charges = 9;
+        }
+        run_until(&mut games, "the changes", |g| {
+            all(g, &|player| {
+                let rock = entity(player, "rock").expect("there");
+                of(player, "gate", "open") == Some(Value::Bool(false))
+                    && of(player, "gate", "friend") == Some(Value::Entity(rock))
+                    && of(player, "gate", "heard") == Some(Value::Int(2))
+                    && score(player) == Some(4)
+                    && charges(player, "rock") == Some(9)
+            })
+        });
+
+        // Who joins later is told the same.
+        games.push(join());
+        run_until(&mut games, "a late player", |g| {
+            of(&g[3], "gate", "sign") == Some(sign.clone())
+                && score(&g[3]) == Some(4)
+                && charges(&g[3], "rock") == Some(9)
+        });
+
+        // What a player's own script sets stays a moment; the server's is back.
+        let theirs = entity(&games[1], "gate").expect("there");
+        set(&games[1], theirs, "open", Value::Bool(true));
+        for game in &mut games {
+            game.tick_once();
+        }
+        assert_eq!(of(&games[1], "gate", "open"), Some(Value::Bool(true)));
+        run_until(&mut games, "the server's value is back", |g| {
+            of(&g[1], "gate", "open") == Some(Value::Bool(false))
+        });
+        assert_eq!(of(&games[0], "gate", "open"), Some(Value::Bool(false)));
+    }
+
+    #[test]
+    fn a_component_says_which_players_have_an_object() {
+        let project = project();
+        let mut server = start(project.path());
+        let spawn = |game: &mut TickLoop, id: &str, x: f64| {
+            let at = pulsar_scene_model::TransformValue {
+                position: [x, 0.0, 0.0],
+                ..Default::default()
+            };
+            let object = SpawnObject::new(id).with_id(id).with_transform(at);
+            let world = &mut game.scene_store.write_traced().world;
+            world.spawn_object(object).expect("a new id")
+        };
+        let rule = |game: &TickLoop, object: Entity, rule: ReplicationComponent| {
+            let world = &mut game.scene_store.write_traced().world;
+            pulsar_world_registry::attach_value(world, object, rule).expect("attached")
+        };
+        let hidden = ReplicationComponent {
+            replicated: false,
+            ..Default::default()
+        };
+        let everywhere = ReplicationComponent {
+            seen_by: SeenBy::Everyone,
+            ..Default::default()
+        };
+        // Its class replicates, it does not.
+        let gate = entity(&server, "gate").expect("there");
+        let hides = rule(&server, gate, hidden);
+        // No player is near these two.
+        let far = spawn(&mut server, "far", 90_000.0);
+        server.replicate(far);
+        let sun = spawn(&mut server, "sun", 90_000.0);
+        rule(&server, sun, everywhere);
+        server.tick_once();
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let mut client = start(project.path());
+        client.connect(&address, None).expect("connects");
+        set(&server, gate, "open", Value::Bool(true));
+        let mut games = vec![server, client];
+        run_until(&mut games, "the sun is seen", |g| {
+            x(&g[1], "sun") == Some(90_000.0) && score(&g[1]) == Some(0)
+        });
+        // A moment for what must not come.
+        let until = Instant::now() + Duration::from_millis(300);
+        run_until(&mut games, "a moment", |_| Instant::now() > until);
+        assert_eq!(x(&games[1], "far"), None);
+        assert_eq!(of(&games[1], "gate", "open"), Some(Value::Bool(false)));
+
+        // It moves, and is destroyed.
+        {
+            let mut store = games[0].scene_store.write_traced();
+            let mut transform = store.world.get_mut::<Transform>(sun).expect("alive");
+            transform.get_mut().position[0] = -90_000.0;
+        }
+        run_until(&mut games, "the sun moves", |g| {
+            x(&g[1], "sun") == Some(-90_000.0)
+        });
+        games[0].scene_store.write_traced().world.despawn_tree(sun);
+        run_until(&mut games, "the sun goes", |g| x(&g[1], "sun").is_none());
+
+        // The component changes, and goes.
+        {
+            let world = &mut games[0].scene_store.write_traced().world;
+            let mut rule = world.get_mut::<ReplicationComponent>(hides).expect("there");
+            rule.replicated = true;
+        }
+        run_until(&mut games, "the gate is told of", |g| {
+            of(&g[1], "gate", "open") == Some(Value::Bool(true))
+        });
+        assert_eq!(games[0].net_status().objects, 3, "far, state and gate");
+    }
+
+    #[test]
+    fn an_object_a_script_makes_arrives_with_its_values() {
+        let project = project();
+        let mut server = start(project.path());
+        server.tick_once();
+        // The gate plays the host's own character: not the joining player's.
+        let host = entity(&server, "gate").expect("there");
+        let role = RoleEntity {
+            role: pulsar_traits::builtin::PLAYER_CHARACTER_ROLE,
+        };
+        server.scene_store.write_traced().world.insert(host, role);
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let mut client = start(project.path());
+        client.connect(&address, None).expect("connects");
+        let mut games = vec![server, client];
+        run_until(&mut games, "joined", |g| g[1].net_status().objects == 2);
+        let gate = entity(&games[1], "gate").expect("there");
+        let store = games[1].scene_store.clone();
+        assert!(store.read_traced().world.get::<RoleEntity>(gate).is_none());
+        let door = {
+            let mut driver = games[0].scripts.as_ref().expect("scripts").lock();
+            let driver = driver.as_mut().expect("ok");
+            let world = &mut games[0].scene_store.write_traced().world;
+            let door = world.spawn();
+            driver.spawn_mirrored(world, door, DOOR.1, "new".into(), [1.0, 2.0, 3.0]);
+            door
+        };
+        // It is named by another object before players have it.
+        let gate = entity(&games[0], "gate").expect("there");
+        set(&games[0], gate, "friend", Value::Entity(door));
+        games[0].tick_once();
+        set(&games[0], door, "open", Value::Bool(true));
+        run_until(&mut games, "the door is there", |g| {
+            let Some(door) = entity(&g[1], "new") else {
+                return false;
+            };
+            x(&g[1], "new") == Some(1.0)
+                && of(&g[1], "new", "open") == Some(Value::Bool(true))
+                && of(&g[1], "gate", "friend") == Some(Value::Entity(door))
+        });
+    }
 }

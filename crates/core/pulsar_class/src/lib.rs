@@ -20,6 +20,7 @@
 //! | [`migrate`] | level-file migration from `ScriptComponent`/`blueprint_bindings` |
 //! | [`records`] | component-record migrations at load (legacy shapes, projected props) |
 //! | [`save_rule`] | which objects a saved game keeps ([`SaveGameComponent`]) |
+//! | [`replication`] | which objects players of a multiplayer game have ([`ReplicationComponent`]) |
 //! | [`native_script`] | [`NativeScriptComponent`]: binds an object to a Rust script actor |
 //!
 //! Placed instances *reference* their class: a level stores the class GUID
@@ -42,6 +43,7 @@ pub mod plan;
 pub mod prefab;
 pub mod records;
 pub mod registry;
+pub mod replication;
 pub mod save_rule;
 pub mod template;
 pub mod world;
@@ -64,6 +66,7 @@ pub use registry::{
     ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
     VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
+pub use replication::{ReplicationComponent, SeenBy};
 pub use save_rule::SaveGameComponent;
 pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};

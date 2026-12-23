@@ -42,11 +42,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::Type;
 
-/// Bumped on any incompatible change to the format. Version 5 added
+/// Bumped on any incompatible change to the format. Version 6 added
+/// [`Module::replicated`] and [`Module::watched`]; version 5 added
 /// component-reference subscriptions; version 3 added [`Constant::Value`],
 /// [`Variable::id`] and [`Module::class_version`]; version 2 added
 /// [`Module::events`] and [`Module::subscriptions`].
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 /// The oldest format version this VM still reads. Version 1 modules have
 /// no events or subscriptions (both default to empty).
@@ -116,6 +117,44 @@ pub struct Module {
     /// way a `migrate` function should handle. See [`crate::migrate`].
     #[serde(default, skip_serializing_if = "is_zero")]
     pub class_version: u32,
+    /// The variables a multiplayer server tells its clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replicated: Vec<Replicated>,
+    /// The variables whose changes run a function.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watched: Vec<Watched>,
+}
+
+/// A variable whose value on the server becomes its value on the clients.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode, Decode)]
+pub struct Replicated {
+    /// Its index in [`Module::variables`].
+    pub variable: u32,
+    #[serde(default)]
+    pub to: ReplicateTo,
+}
+
+/// Which players are told.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Encode, Decode,
+)]
+pub enum ReplicateTo {
+    /// Everyone who has the object.
+    #[default]
+    Everyone,
+    /// The player who owns the object, alone.
+    Owner,
+}
+
+/// A variable whose changes run a function, whoever changed it: this
+/// object's script, another one, a loaded save or the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode, Decode)]
+pub struct Watched {
+    /// Its index in [`Module::variables`].
+    pub variable: u32,
+    /// The function's index in [`Module::functions`]. It takes nothing and
+    /// returns unit, and runs once a tick however often the value changed.
+    pub handler: u32,
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -134,6 +173,8 @@ impl Module {
             events: Vec::new(),
             subscriptions: Vec::new(),
             class_version: 0,
+            replicated: Vec::new(),
+            watched: Vec::new(),
         }
     }
 

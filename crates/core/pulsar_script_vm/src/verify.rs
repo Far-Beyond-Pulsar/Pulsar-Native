@@ -88,7 +88,56 @@ pub fn verify(module: &Module) -> Result<(), VerifyError> {
     for function in &module.functions {
         FunctionVerifier { module, function }.verify()?;
     }
+    verify_variable_rules(module)?;
     verify_events(module)
+}
+
+/// Replicated and watched variables.
+fn verify_variable_rules(module: &Module) -> Result<(), VerifyError> {
+    let variable = |index: u32, what: &str| {
+        module
+            .variables
+            .get(index as usize)
+            .ok_or_else(|| VerifyError::module(format!("{what} variable {index} is out of range")))
+    };
+    let mut seen = HashSet::new();
+    for replicated in &module.replicated {
+        let var = variable(replicated.variable, "replicated")?;
+        if !seen.insert(replicated.variable) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is replicated twice",
+                var.name
+            )));
+        }
+        if !var.ty.can_travel() {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is {} and cannot be replicated: a component means \
+                 nothing on another computer",
+                var.name, var.ty
+            )));
+        }
+    }
+    seen.clear();
+    for watched in &module.watched {
+        let var = variable(watched.variable, "watched")?;
+        if !seen.insert(watched.variable) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is watched twice",
+                var.name
+            )));
+        }
+        let fits = module
+            .functions
+            .get(watched.handler as usize)
+            .is_some_and(|f| f.params.is_empty() && f.ret == crate::types::Type::Unit);
+        if !fits {
+            return Err(VerifyError::module(format!(
+                "a change of variable `{}` has to run a function that takes and returns nothing",
+                var.name
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Declared events and subscriptions. A handler for an event the module
