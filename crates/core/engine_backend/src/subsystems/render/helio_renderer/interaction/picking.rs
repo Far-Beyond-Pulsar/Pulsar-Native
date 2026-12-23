@@ -1,11 +1,12 @@
 //! Picking in the viewport: the object under a ray, the objects inside a
 //! screen box, and the surface point a placement follows.
 use super::math::{ray_aabb, ray_plane_intersection, rotation_matrix};
-use super::pick::{local_bounds, local_hits, nearest_sub_object, sub_objects_of};
 use super::registrations::view_icon;
-use super::volume::{SelectionVolume, VolumeHits};
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
+use crate::scene::pick::{
+    local_bounds, local_hits, nearest_sub_object, sub_objects_of, SelectionVolume, VolumeHits,
+};
 use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
 use pulsar_scene_model::InstanceHandle;
@@ -256,7 +257,7 @@ fn local_ray(
     Some((inverse(origin - object_origin), inverse(direction)))
 }
 
-/// Test the ray against the object's content (every kind's [`super::pick::PickRegistration`]).
+/// Test the ray against the object's content (every kind's [`crate::scene::pick::PickRegistration`]).
 /// The AABB above is a broad phase only: treating it as the hit made empty
 /// space inside concave meshes selectable. The ray goes into the object's
 /// local space so the content's test stays well-conditioned under rotation
@@ -315,7 +316,7 @@ fn icon_hit(
 }
 
 /// Box of what the object draws, in `view`'s coordinates: its content's
-/// local boxes ([`super::pick::PickRegistration::shape`]: its enabled mesh
+/// local boxes ([`crate::scene::pick::PickRegistration::shape`]: its enabled mesh
 /// instances' bounding spheres); `None` without any.
 fn object_bounds(
     world: &World,
