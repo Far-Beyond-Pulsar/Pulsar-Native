@@ -604,7 +604,7 @@ Every NPC with a controller, or that was sent somewhere, is one players near it 
 otherwise). Players' machines do no AI work.
 
 The copies a group makes are not in the level, so each says which object it is a copy of (`CopyOf`), and a player's
-machine makes it from its own level file with all that is on it and in it (`MULTIPLAYER_GAME_PLAN.md`, section 21).
+machine makes it from its own level file with all that is on it and in it (`MULTIPLAYER_GAME_PLAN.md`, section 22).
 Players on other machines are noticed like the one here, and NPCs near any of them move most often.
 
 `plugins/installed/tests/npcs_multiplayer.rs`: a server and two players over 50 ms each way with one datagram in

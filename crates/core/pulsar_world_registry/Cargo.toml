@@ -10,6 +10,8 @@ pulsar_plugins = { workspace = true }
 pulsar_scenedb    = { workspace = true }
 # The lifecycle capability registry: tables by component id (L1; never reflected).
 pulsar_component_lifecycle = { workspace = true }
+# A class's code may be hot patched: its function pointers are called through this.
+pulsar_hot_code = { workspace = true }
 pulsar_events     = { workspace = true }
 pulsar_reflection = { workspace = true }
 serde_json        = { workspace = true }

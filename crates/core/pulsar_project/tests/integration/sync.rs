@@ -132,6 +132,10 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         sdk.join("crates/engine_class_derive/Cargo.toml").is_file(),
         "a local proc-macro crate is mirrored"
     );
+    assert!(
+        sdk.join("crates/hot_link/Cargo.toml").is_file(),
+        "what a build may turn on is mirrored"
+    );
     let render: toml::Table =
         toml::from_str(&read(&sdk.join("renderer/crates/render/Cargo.toml"))).unwrap();
     assert_eq!(

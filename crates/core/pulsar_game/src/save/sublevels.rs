@@ -21,7 +21,7 @@ use super::format::{ParentState, SaveData};
 
 /// The levels displays showed when a level was captured, by the id of the
 /// display's object.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Shown(Vec<(String, String)>);
 
 /// Every display whose object `id` could be in: `a/b/c` is in `a` and `a/b`.
@@ -51,11 +51,11 @@ impl Shown {
         if self.0.is_empty() {
             return Ok(());
         }
-        let parents = capture.objects.iter().filter_map(|o| match &o.parent {
+        let parents = capture.objects.values().filter_map(|o| match &o.parent {
             Some(ParentState::Object(id)) => Some(id),
             _ => None,
         });
-        let needed: HashSet<&str> = (capture.objects.iter().map(|object| &object.id))
+        let needed: HashSet<&str> = (capture.objects.values().map(|object| &object.id))
             .chain(parents)
             .chain(&capture.gone)
             .chain(capture.referred.values().map(|object| &object.id))
@@ -83,7 +83,7 @@ impl Shown {
     /// The ones `save` speaks of, and those with a script of `scripts` (ids),
     /// whose `begin_play` must not come after the saved game's.
     pub(crate) fn named_by(
-        self,
+        &self,
         save: &SaveData,
         scripts: &HashSet<String>,
     ) -> BTreeMap<String, String> {
@@ -96,9 +96,10 @@ impl Shown {
             .chain(scripts)
             .flat_map(|id| displays_of(id))
             .collect();
-        self.0
-            .into_iter()
+        let shown = self.0.iter();
+        shown
             .filter(|(owner, _)| named.contains(owner.as_str()))
+            .cloned()
             .collect()
     }
 }

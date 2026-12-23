@@ -12,7 +12,7 @@ use pulsar_traits::builtin::{
 use super::left::{enter, world_of, write_other_level};
 use super::*;
 
-const FIGHTER: &str = "Fighter-guid";
+pub(super) const FIGHTER: &str = "Fighter-guid";
 const SLOT: &str = "11111111-1111-4111-8111-111111111111";
 
 /// A character with a vault: `begin_play` sets `hits = 100` and spawns a
@@ -79,7 +79,7 @@ fn fighter() -> Module {
     m
 }
 
-fn project() -> Project {
+pub(super) fn project() -> Project {
     let dir = Project::over(role_project());
     let root = dir.path();
     let slot = |coins: i32| {
@@ -125,14 +125,14 @@ fn project() -> Project {
 }
 
 /// A game that is a server; with `slot`, that saved game.
-fn serve(root: &Path, slot: Option<&str>) -> TickLoop {
+pub(super) fn serve(root: &Path, slot: Option<&str>) -> TickLoop {
     let mut game = new_game(root);
     install_log(&mut game.scripts.as_ref().unwrap().lock().unwrap());
     begin(&mut game, slot);
     game
 }
 
-fn begin(game: &mut TickLoop, slot: Option<&str>) {
+pub(super) fn begin(game: &mut TickLoop, slot: Option<&str>) {
     match slot {
         Some(slot) => game.load_game(slot),
         None => game.request_level("test.level"),
@@ -141,14 +141,14 @@ fn begin(game: &mut TickLoop, slot: Option<&str>) {
     ticks(game);
 }
 
-fn ticks(game: &mut TickLoop) {
+pub(super) fn ticks(game: &mut TickLoop) {
     for _ in 0..4 {
         game.tick_once();
     }
 }
 
 /// These play now, each by number and by who they are.
-fn seat(game: &mut TickLoop, players: &[(PlayerId, &str)]) {
+pub(super) fn seat(game: &mut TickLoop, players: &[(PlayerId, &str)]) {
     let mut store = game.scene_store.write();
     for (player, identity) in players {
         set_identity(&mut store.world, *player, Some((*identity).to_owned()));
@@ -161,7 +161,7 @@ fn seat(game: &mut TickLoop, players: &[(PlayerId, &str)]) {
 }
 
 /// The StableIds of a player's character and controller.
-fn roles_of(game: &TickLoop, player: PlayerId) -> [String; 2] {
+pub(super) fn roles_of(game: &TickLoop, player: PlayerId) -> [String; 2] {
     let driver = game.scripts.as_ref().unwrap().lock().unwrap();
     let store = game.scene_store.read();
     [PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE].map(|role| {
@@ -171,21 +171,21 @@ fn roles_of(game: &TickLoop, player: PlayerId) -> [String; 2] {
 }
 
 /// Everything that is `player`'s, by id.
-fn theirs(game: &TickLoop, player: PlayerId) -> BTreeMap<String, serde_json::Value> {
+pub(super) fn theirs(game: &TickLoop, player: PlayerId) -> BTreeMap<String, serde_json::Value> {
     let mut all = world_of(game);
     let store = game.scene_store.read();
     all.retain(|id, _| owner_of(&store.world, entity(&store.world, id)) == Some(player));
     all
 }
 
-fn set_coins(game: &TickLoop, id: &str, coins: i32) {
+pub(super) fn set_coins(game: &TickLoop, id: &str, coins: i32) {
     let mut store = game.scene_store.write();
     let instance = vaults(&store.world, id)[0].0;
     let mut vault = store.world.get_mut::<VaultComponent>(instance).unwrap();
     vault.coins = coins;
 }
 
-fn put_under(game: &TickLoop, id: &str, parent: Option<&str>) {
+pub(super) fn put_under(game: &TickLoop, id: &str, parent: Option<&str>) {
     let mut store = game.scene_store.write();
     let world = &mut store.world;
     let (object, parent) = (entity(world, id), parent.map(|id| entity(world, id)));
@@ -194,7 +194,7 @@ fn put_under(game: &TickLoop, id: &str, parent: Option<&str>) {
 
 /// `player` played: they walked, were hit, spent, and carry the crate of the
 /// level. What is theirs.
-fn play_as(game: &TickLoop, player: PlayerId) -> BTreeMap<String, serde_json::Value> {
+pub(super) fn play_as(game: &TickLoop, player: PlayerId) -> BTreeMap<String, serde_json::Value> {
     let [hero, _] = roles_of(game, player);
     move_to(&game.scene_store.read().world, &hero, [30.0, 0.0, 40.0]);
     set_coins(game, &hero, 55);
@@ -210,7 +210,7 @@ fn play_as(game: &TickLoop, player: PlayerId) -> BTreeMap<String, serde_json::Va
 }
 
 /// `player` has what `before` says, and it works.
-fn assert_has(
+pub(super) fn assert_has(
     game: &TickLoop,
     player: PlayerId,
     before: &BTreeMap<String, serde_json::Value>,
@@ -309,6 +309,13 @@ fn a_saved_game_has_every_player() {
         assert_eq!(world_of(&game)["lid"]["parent"], json!("crate"));
         let again = save(&mut game, "down");
         assert!(again.objects["crate"].spawned.is_some());
+        // Whoever takes it has it, and the level does not.
+        seat(&mut game, &[(1, "bob")]);
+        put_under(&game, "crate", Some(&roles_of(&game, 1)[0]));
+        let taken = save(&mut game, "taken");
+        assert!(taken.destroyed.contains("crate"));
+        assert!(taken.players["bob"].objects.contains_key("crate"));
+        put_under(&game, "crate", None);
         let store = Arc::clone(&game.scene_store);
         let gone = entity(&store.read().world, "crate");
         store.write().world.despawn_tree(gone);
