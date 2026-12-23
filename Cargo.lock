@@ -2111,6 +2111,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
+ "rust-i18n",
  "ui",
 ]
 
