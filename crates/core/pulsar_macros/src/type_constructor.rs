@@ -44,26 +44,20 @@ pub(crate) fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     });
 
-    // Generate the registration const
-    let registry_ident = syn::Ident::new(
-        &format!("__TYPE_CONSTRUCTOR__{}", constructor_name.to_uppercase()),
-        type_name.span(),
-    );
-
     let expanded = quote! {
         #[allow(dead_code)]
         #input
 
         #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]
-        #[::linkme::distributed_slice(crate::registry::native_type_registry::TYPE_CONSTRUCTOR_REGISTRY)]
-        #[linkme(crate = ::linkme)]
-        static #registry_ident: crate::TypeConstructorMetadata = crate::TypeConstructorMetadata {
-            name: #constructor_name,
-            params_count: #params_count,
-            category: #category,
-            description: #description,
-            example: #example,
-        };
+        crate::registry::inventory::submit! {
+            crate::TypeConstructorMetadata {
+                name: #constructor_name,
+                params_count: #params_count,
+                category: #category,
+                description: #description,
+                example: #example,
+            }
+        }
     };
 
     TokenStream::from(expanded)

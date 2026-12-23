@@ -5,8 +5,16 @@ edition = "2021"
 publish = false
 description = "VR as the engine knows it, apart from any GPU, UI or headset: panels in space, what each hand points at, and moving panels between hands and the world"
 
+[features]
+# Reading a headset (`xr`), for the hosts that run an OpenXR session.
+openxr = ["dep:helio-xr", "dep:openxr"]
+
 [dependencies]
 glam = { workspace = true }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
+helio-xr = { workspace = true, optional = true }
+openxr = { version = "0.21", features = [], optional = true }
 
 [lints]
 workspace = true

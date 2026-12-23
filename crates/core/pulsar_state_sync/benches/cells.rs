@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-use pulsar_state_sync::cells::{Ack, Budget, Fanout, Layout, Place, Publisher, Range, Viewer};
+use pulsar_state_sync::cells::{
+    Ack, Budget, Fanout, Layout, Parcel, Place, Publisher, Range, Viewer,
+};
 use pulsar_state_sync::{Lane, Schema};
 use rayon::prelude::*;
 
@@ -123,7 +125,7 @@ fn run(players: usize, objects: usize, in_sight: usize) {
         }
         let changes = publisher.publish(tick);
         lap(&mut times[0]);
-        world.begin(tick, changes);
+        world.begin(tick, changes, [], []);
         lap(&mut times[1]);
         all.par_iter_mut()
             .zip(&state)
@@ -144,12 +146,17 @@ fn run(players: usize, objects: usize, in_sight: usize) {
             let (rng, number, received) =
                 (&mut player.rng, &mut player.number, &mut player.received);
             let (bytes, datagrams) = (&mut player.bytes, &mut player.datagrams);
-            player.viewer.pack(&world, &budget, now, |datagram| {
-                *number += 1;
-                *received = *received << 1 | u64::from(rng.unit() >= 0.05);
-                *bytes += datagram.len() + budget.overhead;
-                *datagrams += 1;
-            });
+            player
+                .viewer
+                .pack(&world, &budget, usize::MAX, now, |parcel| {
+                    let Parcel::Datagram(datagram) = parcel else {
+                        return;
+                    };
+                    *number += 1;
+                    *received = *received << 1 | u64::from(rng.unit() >= 0.05);
+                    *bytes += datagram.len() + budget.overhead;
+                    *datagrams += 1;
+                });
             player.acks.push_back(Ack {
                 newest: player.number,
                 received: player.received,

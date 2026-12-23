@@ -202,9 +202,9 @@ mod tests {
                     })
                 })
                 .collect();
-            let end = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            let end = crate::clock::Instant::now() + std::time::Duration::from_millis(500);
             let mut version = 0;
-            while std::time::Instant::now() < end {
+            while crate::clock::Instant::now() < end {
                 version += 1;
                 arena.write(0, version, version, &state(version));
                 newest.store(version, Ordering::Release);

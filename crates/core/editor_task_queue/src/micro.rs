@@ -6,12 +6,13 @@
 //! turns a single run that overruns [`SLOW_THRESHOLD`] into a finished task so
 //! the outlier is not lost in the average.
 
+use crate::clock::Instant;
 use crate::{global, TaskDescription};
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A micro run longer than this is also recorded as its own finished task.
 pub const SLOW_THRESHOLD: Duration = Duration::from_millis(50);

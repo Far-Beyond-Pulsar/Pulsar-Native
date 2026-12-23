@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use engine_backend::scene::PreparedLevelFile;
-use pulsar_class::{child_stable_id, plan_instance, ClassInstance, ClassTemplate, InstancePlan};
+use pulsar_class::{
+    child_stable_id, plan_instance, ClassInstance, ClassRegistry, ClassTemplate, InstancePlan,
+};
 use pulsar_scene::format::SceneObject;
 use pulsar_script_runtime::EntityName;
 use pulsar_world_registry::instances::{INSTANCE_ID_KEY, SLOT_ID_KEY};
@@ -266,29 +268,35 @@ fn encode_component(
 /// `level`, its sublevels' objects included.
 pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) -> SaveData {
     profiling::profile_scope!("save::encode");
+    // An object the level had, that a player took away and brought back, is
+    // one of play's now, under the same id.
+    let is_spawned = |object: &&CapturedObject| object.spawned.is_some();
+    let kept: BTreeSet<&str> = (capture.objects.iter().filter(is_spawned))
+        .map(|object| object.id.as_str())
+        .collect();
     let file: HashMap<&str, &SceneObject> = level
         .objects()
         .iter()
         .map(|object| (object.id.as_str(), object))
+        .filter(|(id, _)| !kept.contains(id))
         .collect();
     let captured: BTreeSet<&str> = capture.objects.iter().map(|o| o.id.as_str()).collect();
     let mut baseline = Baseline {
         level,
         templates: HashMap::new(),
-        records: level.component_records(&|id| captured.contains(id)),
+        records: level.component_records(&|id| captured.contains(id) && !kept.contains(id)),
     };
 
-    let gone: BTreeSet<&str> = capture.gone.iter().map(String::as_str).collect();
-    let mut destroyed: BTreeSet<String> = capture.gone.iter().cloned().collect();
+    let gone = capture.gone.iter().map(String::as_str);
+    let gone: BTreeSet<&str> = gone.filter(|id| !kept.contains(id)).collect();
+    let mut destroyed: BTreeSet<String> = gone.iter().map(|id| (*id).to_owned()).collect();
     let mut objects = BTreeMap::new();
-    let mut kept: BTreeSet<&str> = BTreeSet::new();
     for object in &capture.objects {
         let class = object
             .class
             .as_ref()
             .and_then(|class| baseline.class(class));
         if object.spawned.is_some() {
-            kept.insert(&object.id);
             // What its class would generate and play removed.
             for child in class.iter().flat_map(|class| &class.plan.children) {
                 let child = child_stable_id(&object.id, &child.component.slot_id);
@@ -324,6 +332,13 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         .filter(|(_, state)| !state.variables.is_empty())
         .collect();
     let ids = capture.scripts.into_iter().map(|(id, _)| id).collect();
+    let away = capture.away.into_iter();
+    let mut players: BTreeMap<String, SaveData> = away
+        .map(|(player, save)| (player, SaveData::clone(&save)))
+        .collect();
+    for (player, capture) in capture.players {
+        players.insert(player, encode_player(capture, level.registry()));
+    }
     let mut save = SaveData {
         level: name.to_owned(),
         // JSON has no number for the others.
@@ -335,10 +350,19 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         destroyed,
         objects,
         scripts,
+        players,
+        spawn_serial: capture.spawn_serial,
         ..SaveData::default()
     };
     save.sublevels = capture.sublevels.named_by(&save, &ids);
     save
+}
+
+/// A player as [`super::capture::capture_player`] found them. There is no level
+/// to compare with: each object is what it is made from and what differs from
+/// its class.
+pub(crate) fn encode_player(capture: Capture, registry: &ClassRegistry) -> SaveData {
+    encode(capture, "", &PreparedLevelFile::empty(registry))
 }
 
 fn encode_object(

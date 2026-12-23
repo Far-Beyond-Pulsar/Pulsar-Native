@@ -42,6 +42,15 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "PlayerInputComponent",
             ],
         ),
+        (
+            "npc",
+            &[
+                "NavAgentComponent",
+                "SensesComponent",
+                "NoticeableComponent",
+                "AiControllerComponent",
+            ],
+        ),
         ("light_point", &["LightComponent"]),
         ("light_spot", &["LightComponent"]),
         ("light_directional", &["LightComponent"]),
@@ -53,6 +62,20 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("sky", &["AtmosphereComponent"]),
         ("wind", &["WindComponent"]),
         ("sprite2d", &["Sprite2DComponent"]),
+        ("physics2d.static_collider", &["Collider2DComponent"]),
+        (
+            "physics2d.body",
+            &["RigidBody2DComponent", "Collider2DComponent"],
+        ),
+        ("physics2d.trigger", &["Collider2DComponent"]),
+        (
+            "physics2d.character",
+            &[
+                "RigidBody2DComponent",
+                "Collider2DComponent",
+                "Character2DComponent",
+            ],
+        ),
     ];
     let menu: Vec<&str> = expected.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
@@ -121,7 +144,14 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
         .collect();
     assert_eq!(
         modes,
-        ["level_edit", "spline", "voxel_sculpt", "terrain", "foliage"]
+        [
+            "level_edit",
+            "spline",
+            "voxel_sculpt",
+            "terrain",
+            "foliage",
+            "npcs.navigation"
+        ]
     );
     let sections: Vec<_> = extend::level_component_sections()
         .into_iter()
@@ -657,4 +687,68 @@ fn the_2d_level_kind_offers_its_view_its_extension_and_a_camera() {
         installed_plugins::sprites_plugin::sprites_editor::level2d::ORTHOGRAPHIC_HALF_HEIGHT,
         "the starter camera shows what the played view starts at"
     );
+}
+
+/// The names the plugins give the level editor are read when they are shown,
+/// so a language switch applies to them (Pulsar-Native#480). Every name
+/// resolves to a text, not to its key.
+#[test]
+fn the_plugins_names_follow_the_language() {
+    fn names() -> Vec<(String, String)> {
+        let mut names = Vec::new();
+        for preset in extend::environment_presets() {
+            names.push((preset.id.to_string(), (preset.label)()));
+        }
+        for listing in extend::environment_listings() {
+            names.push((listing.class_name.to_string(), (listing.label)()));
+        }
+        for section in extend::level_component_sections() {
+            for text in [
+                section.title,
+                section.sidebar_title,
+                section.sidebar_missing,
+                section.missing_note,
+                section.create_label,
+            ] {
+                names.push((section.class_name.to_string(), text()));
+            }
+        }
+        for field in extend::world_setting_fields() {
+            names.push((field.id.to_string(), (field.label)()));
+            names.push((field.id.to_string(), (field.section_title)()));
+        }
+        for entry in extend::create_entries() {
+            if let Some(label) = entry.environment_label {
+                names.push((entry.id.to_string(), label()));
+            }
+            if let Some((_, tooltip)) = entry.quick_add {
+                names.push((entry.id.to_string(), tooltip()));
+            }
+        }
+        for kind in extend::level_kinds() {
+            names.push((kind.id.to_string(), (kind.display_name)()));
+        }
+        names
+    }
+
+    ui_level_editor::set_locale("en");
+    let english = names();
+    for (id, name) in &english {
+        let is_key = name.contains('.') && !name.contains(' ');
+        assert!(!name.is_empty() && !is_key, "{id}: `{name}`");
+    }
+
+    ui_level_editor::set_locale("de");
+    let german = names();
+    ui_level_editor::set_locale("en");
+    for id in ["clear_day", "AtmosphereComponent", "streaming.load_range"] {
+        let first = |names: &[(String, String)]| {
+            names
+                .iter()
+                .find(|(name_id, _)| name_id == id)
+                .map(|(_, name)| name.clone())
+                .unwrap_or_else(|| panic!("{id} is registered"))
+        };
+        assert_ne!(first(&english), first(&german), "{id}");
+    }
 }

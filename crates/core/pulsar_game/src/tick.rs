@@ -136,6 +136,8 @@ pub struct TickLoop {
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
+    /// Who plays here, once a network asked.
+    pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -288,6 +290,7 @@ impl TickLoop {
             saves: Default::default(),
             net: None,
             net_launch: None,
+            player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -349,6 +352,7 @@ impl TickLoop {
             saves: Default::default(),
             net: None,
             net_launch: None,
+            player: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -676,7 +680,7 @@ impl TickLoop {
         // the ones after it (the simulation runs at its rate on average), and a
         // loop that fell far behind (a stall) starts over instead of racing to
         // catch up.
-        let mut due = std::time::Instant::now();
+        let mut due = crate::clock::Instant::now();
         let mut away = false;
         while self.running.load(Ordering::Relaxed) {
             // Nothing is simulated in the background, and the time away is not
@@ -688,11 +692,11 @@ impl TickLoop {
             }
             if std::mem::take(&mut away) {
                 self.clock.skip_to_now();
-                due = std::time::Instant::now();
+                due = crate::clock::Instant::now();
             }
             // Inside its window, the moment the tick ends just before the next
             // frame reads the world; when due without a prediction.
-            let now = std::time::Instant::now();
+            let now = crate::clock::Instant::now();
             match self
                 .pacer
                 .as_ref()
@@ -707,14 +711,14 @@ impl TickLoop {
                     }
                 }
             }
-            let start = std::time::Instant::now();
+            let start = crate::clock::Instant::now();
             self.tick_once();
             if let Some(pacer) = &self.pacer {
                 pacer.tick_finished(start.elapsed());
             }
             due += target_dt;
-            if due + target_dt * 4 < std::time::Instant::now() {
-                due = std::time::Instant::now();
+            if due + target_dt * 4 < crate::clock::Instant::now() {
+                due = crate::clock::Instant::now();
             }
         }
 

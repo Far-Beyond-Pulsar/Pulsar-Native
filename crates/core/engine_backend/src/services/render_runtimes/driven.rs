@@ -1,7 +1,8 @@
 //! Host-driven runtimes: a game's own loop draws, the service lists it.
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{owner_label, RuntimeDescription, RuntimeState, RUNTIME_CATEGORY};
 

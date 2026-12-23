@@ -138,3 +138,31 @@ allowed, so it can overlap them; assets the walk finds later are asked for one a
 - A game still compiles `helio-vg-build` (for `is_current_cook`) and the baker's code, which nothing there calls.
 - A plugin built as its own DLL has its own copy of the preparation queue.
 - Material programs compile once a session before the first bake (about 20 s in the user's forest).
+
+## Virtual geometry: how long a build takes, and building from the command line
+
+Nearly all of a build's time (97% on a terrain tile) is one stage: measuring each simplified group against the original
+surface (`vg/build/src/deviation.rs`). What it does not work out, without changing the stored error:
+
+- Nearest triangles come from a hierarchy of boxes (`nearest.rs`), which prunes only what cannot be nearest. Ties keep the
+  rule cooks have used since revision 13.
+- A group's error is the largest of its children's error, a floor, the position bound and the shading term. A term that is
+  shown to stay under another one is not computed further.
+- The fans around vertices, which bound a triangle between two sample points, are worked out once per group.
+
+The bytes are the same as before for every mesh compared (below, and one tile cooked by the editor), with 1, 7 and 20
+threads. One mesh at a time, 20 threads, other builds running beside, so the seconds are rough:
+
+| Mesh | Triangles | Before | Now | Processor time before, now | Peak memory before, now |
+|---|---|---|---|---|---|
+| Terrain tile, rough | 516,128 | 30.8 s | 3.8 s | 268 s, 50 s | 355 MiB, 332 MiB |
+| Terrain tile, flat | 516,128 | 24.4 s | 5.9 s | 373 s, 83 s | 309 MiB, 349 MiB |
+| Elderberry | 285,672 | 132.7 s | 2.2 s | 298 s, 30 s | 141 MiB, 133 MiB |
+| Hornbeam | 681,636 | 317.8 s | 5.4 s | 873 s, not taken | 309 MiB, 288 MiB |
+| Sticks and twigs | 106,224 | 10.6 s | 1.0 s | 67 s, 11 s | 92 MiB, 118 MiB |
+
+**Command line.** `cargo run --release -p helio-vg-build --example cook_meshes -- <files or folders>` prepares `.mesh` files
+as the editor does (the options are at the top of the example). It builds several at once, the largest that fits first,
+within a memory budget (`helio_vg_build::batch`): `--memory-gib`, or half of the free memory. The budget is spent on an
+estimate for each mesh (`build_memory`), so it is not a hard cap; seven meshes under 8 GiB peaked at 1.1 GiB. Files whose
+cluster data is current are skipped, so a stopped run goes on where it was. It reads `.mesh` version 5 only.

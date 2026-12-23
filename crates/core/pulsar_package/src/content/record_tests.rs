@@ -20,9 +20,11 @@ fn cooked(
         hashes: with_record.then(|| AssetHashes::read(root)),
         ..Default::default()
     };
+    let mut options = PackageOptions::new(root, root.join("out"));
+    options.optimization = plugin_editor_api::CookOptimization::Fast;
     collect_asset_dependencies(
         root,
-        plugin_editor_api::CookOptimization::Fast,
+        &options,
         &[],
         &resolver,
         &mut assets,

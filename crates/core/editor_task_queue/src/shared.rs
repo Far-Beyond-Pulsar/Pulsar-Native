@@ -1,8 +1,9 @@
 //! State shared between a task's record, its context and its future, and the task clock.
 
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tracing::Level;
 
 use crate::log;

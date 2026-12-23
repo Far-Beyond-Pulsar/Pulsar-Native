@@ -28,8 +28,8 @@ pub trait Replicator: Send + Sync {
             state: self
                 .serialize_state()
                 .map_err(|e| SessionError::Protocol(e))?,
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            timestamp: crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .map_err(|e| SessionError::Protocol(e.to_string()))?
                 .as_secs(),
         });

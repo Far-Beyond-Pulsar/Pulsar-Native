@@ -15,19 +15,25 @@ use engine_fs::{FsEntry, FsMetadata, FsProvider, LocalFsProvider};
 
 use crate::pak::PakSet;
 
-/// A local filesystem with a pak mounted (read-only) at `root`.
+/// A filesystem with a pak mounted (read-only) at `root`: the local disk, or in
+/// a browser the fetched content ([`over`](ContentFsProvider::over)).
 pub struct ContentFsProvider {
     root: PathBuf,
     pak: Arc<PakSet>,
-    local: LocalFsProvider,
+    local: Arc<dyn FsProvider>,
 }
 
 impl ContentFsProvider {
     pub fn new(root: PathBuf, pak: Arc<PakSet>) -> Self {
+        Self::over(root, pak, Arc::new(LocalFsProvider::new()))
+    }
+
+    /// The pak over `files` in place of the local disk.
+    pub fn over(root: PathBuf, pak: Arc<PakSet>, files: Arc<dyn FsProvider>) -> Self {
         Self {
             root,
             pak,
-            local: LocalFsProvider::new(),
+            local: files,
         }
     }
 

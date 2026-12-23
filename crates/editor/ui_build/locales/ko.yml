@@ -170,3 +170,12 @@ Build.Game.LaunchFailed: "게임을 실행할 수 없습니다: %{error}"
 Build.Game.NonZeroExit: "게임이 0이 아닌 상태 코드로 종료되었습니다."
 Build.Game.Crashed: "게임이 충돌했습니다:\n%{output}"
 Build.Game.CrashedWithReport: "게임이 충돌했습니다.\n보고서 저장 위치: %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "설치"
+Build.Requirements.Installing: "다운로드 중… %{percent}%"
+Build.Requirements.Offer: "%{name}: 다운로드 %{size}, %{licence} 라이선스, 출처"
+Build.Requirements.InstallTask: "%{name} 설치 중"
+Build.Requirements.Downloading: "%{source} 다운로드 중"
+Build.Requirements.InstallFailed: "%{name}을(를) 설치할 수 없습니다: %{error}"
+Build.Requirements.InstallStopped: "설치가 중단되었습니다. 작업 창을 확인하세요"

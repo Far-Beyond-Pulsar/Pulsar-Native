@@ -31,6 +31,14 @@ pub use pulsar_scenedb::{
     Archetype, ArchetypeId, ArchetypeKey, Component, Entity, QueryIter, Schedule, World, WorldQuery,
 };
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::{Instant, SystemTime, UNIX_EPOCH};
+}
+
 // The component lifecycle traits and the native script actors that run
 // through it (P5a of the component lifecycle plan).
 pub mod class;
@@ -69,6 +77,13 @@ pub mod embed;
 #[cfg(feature = "client")]
 mod host_pacing;
 
+// The game in a headset (OpenXR), for hosts on the platforms that have one.
+#[cfg(all(
+    feature = "client",
+    any(windows, target_os = "linux", target_os = "android")
+))]
+pub mod headset;
+
 // A generated game on Android: what its `android_main` calls.
 #[cfg(all(target_os = "android", feature = "client"))]
 pub mod android;
@@ -77,6 +92,10 @@ pub mod android;
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
 pub mod standalone;
+
+// A dedicated server: what a generated server's `main` calls.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod server;
 
 // Legacy tick loop (uses extracted primitives)
 pub mod tick;

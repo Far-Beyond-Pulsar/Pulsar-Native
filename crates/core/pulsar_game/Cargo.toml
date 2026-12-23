@@ -22,6 +22,8 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
+# A dedicated server's log (`src/server`).
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
 # functions it links as natives.
@@ -90,15 +92,27 @@ engine_backend  = { path = "../engine_backend", default-features = false }
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+# The headset (`src/headset`): OpenXR, where a headset's runtime exists.
+[target.'cfg(any(windows, target_os = "linux", target_os = "android"))'.dependencies]
+helio-xr = { workspace = true, optional = true }
+openxr = { version = "0.21", features = [], optional = true }
+pulsar_vr = { workspace = true, optional = true, features = ["openxr"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
+# Points OpenXR at the activity (`src/android.rs`).
+ndk-context = "0.1"
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
 winit = { workspace = true, optional = true, features = ["android-native-activity"] }
-# The game's log, written to Android's (`src/android.rs`).
-tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Ending a dedicated server cleanly when its process is told to stop.
+signal-hook = { version = "0.3", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 # UUIDs take their randomness from the browser.
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the
@@ -136,7 +150,10 @@ default = ["client"]
 client = [
     "dep:helio",
     "dep:helio-core",
+    "dep:helio-xr",
+    "dep:openxr",
     "dep:pollster",
+    "dep:pulsar_vr",
     "dep:wgpu",
     "dep:winit",
     "engine_backend/render",

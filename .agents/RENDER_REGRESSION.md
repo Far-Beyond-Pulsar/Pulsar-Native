@@ -75,17 +75,37 @@ what it guards and a row a value:
 | measured | this run's value |
 | reference | the stored value (for a distance to the stored image, the bless runs' mean distance) |
 | noise | the largest leave-one-out deviation over the bless runs of one build |
-| tolerance | `<= t` for a distance to the stored image, `± t` around the reference; `max m` a designed gate (the canopy's 20 speckle pixels) |
-| verdict | pass, **FAIL**, or *report*: GPU times and the continuous temporal measures (deviation, mean change), reported only, never a failure |
+| tolerance | `<= t` for a distance to the stored image, `no further + t` for a distance to the path tracer's (closer always passes), `± t` around the reference; `max m` the case's own bound (below) |
+| verdict | pass, **FAIL**, or *report*: GPU times and the continuous temporal measures (deviation, mean change), marked when above their band. With `--gpu-times` a GPU time above it fails: use it on the machine that blessed the references, with nothing else on it |
 
 A failure is a change: a fault, or an intended change that needs new references. Look at
-`difference_<id>.png` and `mean_<id>.png` in the case's folder before deciding which.
+`difference_<id>.png` and `mean_<id>.png` in the case's folder before deciding which. Where the
+case has a path-traced reference, its `ratio` and `mre` say whether the change went toward the
+truth or away from it.
+
+## Bounds
+
+The stored values say whether a picture changed, not whether it is right: whatever is blessed
+passes. What the picture may be from the truth is the case's own, in `cases.toml`:
+`max = { mre = 0.05 }`, required of every `path_traced` metric and of each of its regions
+(`"canopy.mre"`), beside designed gates such as the canopy's 20 speckle pixels. `bless` refuses a
+build past a bound and stores nothing. The error bounds both ways: light missing or doubled is an
+error as much as light in the wrong place, so a comparison of unlike images (a tone-mapped one
+with a raw one) cannot be blessed either.
+
+Set a bound from what the case should reach, a little above what a correct build reads. A build past
+it is a fault to fix. Raising one is a decision about quality: say why in the pull request.
 
 ## Refresh references after an intended change
 
 ```
 just render-regress bless <cases> --lock <gpu lock script> --who <name>
 ```
+
+The build must be committed: `bless` refuses one with changed sources in the repository or a
+submodule (stored references aside), and `--exe-dir`, because the build line it stores is how a
+later failure is traced to what changed. Submodules off their pins are allowed and named with
+their commits.
 
 Each case runs `runs` times (3; the noise floor needs at least 3). A run the others disagree
 with (its smallest `tile_max` to another run over three times the others': a fault some runs
@@ -118,6 +138,10 @@ A standalone example captures through Helio's `helio_capture::SurfaceCapture`
 (`HELIO_CAPTURE`, `_FRAME`, `_FRAMES`, `_EVERY`, `_TIMINGS`) and takes the reference path
 tracer's settings for a run through `helio_capture::reference_settings`
 (`HELIO_REFERENCE_MAX_DEPTH=1`: a direct-light reference for a lighting model's view 22).
+
+The path tracer's image is raw colour, so a case measured against it captures raw colour too
+(`HELIO_DEBUG_MODE=250`: a debug view number no pass answers, which leaves the lit image without
+exposure and tone mapping).
 
 A `path_traced` metric can also measure parts of the image (`regions`): each region is a
 mask another case stores (a reference-only case capturing a debug view of the same pose that

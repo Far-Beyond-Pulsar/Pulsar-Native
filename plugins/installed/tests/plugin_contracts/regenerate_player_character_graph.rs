@@ -36,14 +36,6 @@ fn pin(id: &str, ty: Value) -> PinSpec {
     }
 }
 
-fn named(id: &str, name: &str, ty: Value) -> PinSpec {
-    PinSpec {
-        id: id.into(),
-        name: name.into(),
-        ty,
-    }
-}
-
 struct NodeSpec {
     id: String,
     node_type: String,
@@ -293,17 +285,6 @@ fn pure_native(
     );
 }
 
-fn getter(g: &mut Graph, id: &str, variable: &str, at: (f64, f64)) {
-    g.node(
-        id,
-        &format!("get_{variable}"),
-        at,
-        json!({}),
-        vec![],
-        vec![named("value", variable, data("f64"))],
-    );
-}
-
 fn build() -> Value {
     let mut g = Graph {
         nodes: Vec::new(),
@@ -413,25 +394,22 @@ fn build() -> Value {
         ("Pressed", "bool", "bool:value"),
         (0.0, 2300.0),
     );
-    getter(&mut g, "sp_fast_speed", "sprint_speed", (640.0, 2300.0));
-    getter(&mut g, "sp_slow_speed", "walk_speed", (640.0, 2560.0));
-    for (id, at, source) in [
-        ("sp_fast", (1180.0, 2300.0), "sp_fast_speed"),
-        ("sp_slow", (1180.0, 2560.0), "sp_slow_speed"),
+    for (id, at, sprint) in [
+        ("sp_fast", (640.0, 2300.0), true),
+        ("sp_slow", (640.0, 2560.0), false),
     ] {
         g.node(
             id,
-            "comp_set_prop::CharacterComponent::walk_speed",
+            "comp_set_prop::CharacterComponent::sprint",
             at,
-            json!({}),
+            json!({ "value": sprint }),
             vec![
                 pin_exec("exec"),
                 pin("component_ref", data("CharacterComponent")),
-                pin("value", data("f32")),
+                pin("value", data("bool")),
             ],
             vec![pin_exec("exec_out")],
         );
-        g.wire(source, "value", id, "value");
     }
     for phase in ["Started", "Triggered"] {
         g.exec("sp", phase, "sp_fast");
@@ -557,11 +535,11 @@ fn build() -> Value {
     );
     g.comment(
         "sec_sprint",
-        "4. SPRINT  (IA_Sprint: held)\nWhile held the walk speed is the sprint speed; released or canceled it goes back to the walk speed. Both speeds are\nvariables of this class (Variables panel), so they are changed in one place.",
+        "4. SPRINT  (IA_Sprint: held)\nWhile held the character's sprint property is on: it walks at its sprint_speed. Released or canceled, it walks at its\nwalk_speed again. Both speeds are the Character component's own.",
         (-40.0, 2140.0),
-        (1780.0, 800.0),
+        (1380.0, 800.0),
         purple,
-        &["sp", "sp_fast_speed", "sp_slow_speed", "sp_fast", "sp_slow"],
+        &["sp", "sp_fast", "sp_slow"],
     );
     g.comment(
         "sec_look",
@@ -599,22 +577,7 @@ fn build() -> Value {
             },
             { "uid": "on_unpossessed", "name": "on_unpossessed", "fields": [], "return_type": "" }
         ],
-        "variables": [
-            {
-                "id": "v_walk",
-                "name": "walk_speed",
-                "data_type": data("f64"),
-                "default_value": "4.0",
-                "description": "Metres per second at full input, restored when sprint ends."
-            },
-            {
-                "id": "v_sprint",
-                "name": "sprint_speed",
-                "data_type": data("f64"),
-                "default_value": "7.0",
-                "description": "Metres per second while IA_Sprint is held."
-            }
-        ],
+        "variables": [],
         "editor_state": {
             "open_tab_ids": ["main"],
             "active_tab_index": 0,

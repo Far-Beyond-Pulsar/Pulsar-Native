@@ -460,11 +460,13 @@ held; Play-in-Editor switches and Stop restoring the world).
 `plugins/installed/tests/regenerate_player_character_graph.rs` (`REGENERATE_PLAYER_CHARACTER=1`).
 
 - **Move / jump / sprint**: `IA_Move`, `IA_Jump`, `IA_Sprint` drive `CharacterComponent` (`set_move`,
-  `request_jump`, `walk_speed`); its `pulsar.character.move` system turns them into the controller's
-  desired velocity and vertical speed.
+  `request_jump`, `sprint`, which walks at `sprint_speed`); its `pulsar.character.move` system turns them into the
+  controller's desired velocity and vertical speed. It gets to its speed, and to a stop, at `acceleration` (20 m/s² unless
+  set: a walk of 4 m/s in a fifth of a second), and tells an animation that asks where it goes (`.agents/ANIMATION.md`,
+  Pose Search).
 - **Crouch**: `IA_Crouch` (held: C, or the right face button) sets `CharacterComponent.crouch`, and the component
-  does the rest: the controller's `height` becomes `crouch_height`, the walk speed `crouch_speed` (a sprint changes
-  `walk_speed`, so it applies again standing), the camera's `eye_offset` comes down with the capsule's top, a jump is
+  does the rest: the controller's `height` becomes `crouch_height`, the walk speed `crouch_speed` (sprinting
+  or not), the camera's `eye_offset` comes down with the capsule's top, a jump is
   dropped. The controller changes size with its feet and its object's origin in place, and grows back only where it
   fits (`capsule_height` is what it has), so a character that lets go under a ceiling stays crouched until it is out.
   Not built: a crouched animation.

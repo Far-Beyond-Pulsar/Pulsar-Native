@@ -588,19 +588,28 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
 - **One wind:** the level's `foliage_wind` row as the foliage placement resolves it (also with no grass), handed to
   the stored passes (`StoredWind`). No meshes-to-foliage edge was needed.
 - **Sway is a shear of the model about the base**, written by the row producers (`stored_near.wgsl`,
-  `stored_expand.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry and the
-  impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
+  `stored_expand.wgsl`, `stored_vg.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry, virtual geometry
+  (ordinary types, Clade placements and proxies) and the impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
   replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
 - **Previous frame:** the row's previous transform is the lean at `t - dt`. A ground-conforming row keeps the change
   of the lean in the field that holds the ground (`instance_prev_model`).
 - **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
 - **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
   bounds sphere that keys the hand-over stays upright.
-- **Does not sway:** shadow casters (`stored_shadow`, traced sun), the ray scene, far points (under a few pixels),
-  layers of virtual geometry (Clade composed parts have no wind yet, so their impostors stand still too), and placed
-  objects that are not stored plants.
-- **Not built:** branch bend and leaf flutter, composed-part wind (M5's remaining work).
-- **Not checked:** in the editor (look, motion vectors under TSR, cost).
+- **Virtual geometry (Plugin_Meshes #47).** Every drawer of the foliage run reads the object row's matrices, so the
+  culls, rasters and shade follow with no new pass or binding; motion vectors come from the previous transform as
+  for any row. Three things had to know:
+  - The foliage run names instances by where they stand, so a leaning one would be new every frame (no occlusion
+    history, no level hysteresis). Its instances carry `VG_INST_SWAYS` while the wind blows and are named by what a
+    horizontal shear leaves alone (`sway_identity`, `vg_cull.wgsl`: one more row read a job, only then).
+  - A sheared matrix stretches a sphere past its longest column, so the instance context's `scale` is a stretch
+    bound where the columns are not orthogonal (`vg_model_stretch`; upright rows keep their value).
+  - The expansion's placement test and the `clade.cull = plant` sphere are widened by the lean.
+- **Does not sway:** shadow casters (`stored_shadow`, traced sun; so a leaning plant's shadow, and its shadow on
+  itself, is the upright plant's), the ray scene, far points (under a few pixels), and placed objects that are not
+  stored plants.
+- **Not built:** branch bend and leaf flutter (M5's remaining work).
+- **Not checked:** in the editor (look, motion vectors under TSR, shimmer at the hand-over, cost).
 
 ### 3.7 Lighting and transmission consistent with the impostor and point tiers
 
@@ -2218,10 +2227,12 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
   (52.3 k at the hand-over), 0.5, or `max_twig_len_px` 16 or 8. 0.75 costs the others nothing except beech: 363 k
   -> 391 k at the hand-over, over the budget. So the value is per plant (`PlantTuning::twig_px`, plant word bits
   23-24: 0 the setting alone, then 1, 0.75, 0.5; it scales the global `min_twig_px`, read by `mp_twig_px` in the
-  cull, the CPU twin and the cook's merged-level comparison). No format version or cook revision change: files
-  cooked before have those bits zero. It is set by hand, `"overrides": {"twig_px": 0.75}` in `<name>.plantedit`
-  (part of the cook key). **Not built:** the cook choosing the largest of 1, 0.75, 0.5 that passes. Birch stays at
-  12/16 at 25% until its `.plantedit` sets 0.75.
+  cull, the CPU twin and the cook's merged-level comparison). It can be set by hand, `"overrides":
+  {"twig_px": 0.75}` in `<name>.plantedit` (part of the cook key). **The cook chooses it too** (cook revision 10,
+  `plant_tuning`, step 4): where one of its four 25% views fails at the setting's width, the largest of 0.75 and
+  0.5 that passes all four, loses no hand-over or 50% view and fits the budget; otherwise the setting alone. The
+  cook measures 4 views at 25% with the source's base colours, not the harness's 16, so whether it picks 0.75
+  for birch is not verified (not built or run).
 - **Still failing, causes:** spruce (budget, above); birch at 25% without its `twig_px` (4 of 16 cameras, above); heather at
   one hand-over camera.
 - `Tuning::DEFAULT` and `Tuning::to_gpu` (the `MpTuning` row) in `helio_clade_format::thinning`, asked for by the
@@ -2879,6 +2890,24 @@ coverage per tier; (c) fix where (a) or (b) points, generic; the opaque bins tak
 per-row cull flag read in the vertex stage, collapsing a back-facing triangle of a one-sided row), or the pipeline
 culls nothing and the fragment tests, as the masked bin does.
 
+**As built (Plugin_Meshes#50 and #49, 2026-12-22; not compiled, not run, not measured).** The candidates above
+against the code:
+
+| Candidate | State |
+|---|---|
+| A leaf section in an opaque bin | Handled: `try_cluster` sends alpha-tested and two-sided rows to the masked bins (`gpu_cull.rs`, the masked routing tests) |
+| A part mapped to another section's material | Handled (#115, `map_materials` and its tests) |
+| A mirrored placement's winding | Handled: the rasters swap corners and `vg_shade` reads facing the same way (`reference.rs`, `back_face.rs`; composed one-sided case added to `gpu_composed_masked.rs`) |
+| A mirrored piece inside a prototype | Was open: the composed cook kept the source's winding and turned the normals inward, so a one-sided mirrored leaf showed from its other side. Fixed |
+| The tile tier | Handled: `vg_tri_setup` culls with the same flags |
+| The dense tier (`tier3`, off by default) | Open: the opaque peel (`peel.wgsl`, `setup_tri`) draws both windings. Cut-out leaves never reach it |
+
+The composed cook also gave every vertex any perpendicular of its normal as tangent, so normal maps lay at an
+arbitrary angle on each leaf; it now runs the importer's MikkTSpace over each level (`corner_tangents`).
+Composed file version 7: plants cook again. Whether either fix closes the measured gaps needs `clade_ab`: the
+beech looking up at 5-20 m (coverage) and the suite's colour poses. A source with no mirrored piece is unchanged in
+coverage. The merged and proxy gates still draw two-sided, so they cannot judge a one-sided material's levels.
+
 #### Item 5: a Clade cull mode, `clade.cull` (design 2026-12-11; built 2026-12-22, see "As built" below)
 
 User, 2026-12-11: culling should not take that long, and it should be disablable, since single parts were not culled
@@ -2943,7 +2972,8 @@ one more expansion for every live chain, instance and object-row buffers per cha
 words (4 B an instance); nothing while no portal is live. It should follow the stored cull's budget, shared across
 chains, not add one.
 
-**Ray-traced dense backend (not built).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
+**Ray-traced dense backend (not built, and not to be built on `vg-dense`: Plugin_Meshes PR #89 removes that
+tier, and with it this gap; no other ray path holds composed instances).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
 so a composed placement is its whole prototype: no thinning and no enlargement of survivors. The differences show
 only on dense tiles that take this tier. Options: (a) leave composed instances to the compute tier (send a tile with
 a composed cluster there): no memory, the compute tier's cost on those tiles; the smallest. (b) A structure per
@@ -3208,3 +3238,6 @@ Still different, each needing a measured decision:
   what the mean of one-leaf cosines does. Marking Clade's enlarged pieces broad (3.7) would switch per piece and needs
   the band harness to set and to check for popping; the crown-normal blend needs the same. Neither is built.
 - **F0** of a specular-workflow material, and emission in far points.
+- **Second uv set.** The composed cook writes none and `vg_shade` gives a graph the first set for both; classic gives the mesh's own.
+- **Graph cut-outs.** The virtual-geometry rasters test the base colour's alpha against the material's threshold; classic cuts
+  what the evaluated graph leaves, and may hash the threshold.

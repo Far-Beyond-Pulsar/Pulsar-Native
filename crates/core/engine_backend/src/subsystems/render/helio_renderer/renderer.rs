@@ -1,10 +1,10 @@
 //! Main HelioRenderer — wgpu + Helio scene renderer backed by SceneDB.
 
+use crate::clock::Instant;
 use crate::scene::lock::SceneLockExt as _;
 use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Instant;
 
 use super::core::{CameraInput, GpuProfilerData, RenderMetrics, RenderSpikeLogConfig};
 use crate::scene::{GizmoType, SceneWorldExt};

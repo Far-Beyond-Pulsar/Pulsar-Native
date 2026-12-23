@@ -180,7 +180,13 @@ jobs:
       # Every crate inside the shared libraries, already compiled by the library release (Helio's SDK covers the
       # whole chain: Helio, SceneDB, Reflection, UI, WGPUI and Profiling). The build below serves them from it
       # instead of compiling them, which is most of a plugin build.
+      #
+      # Not on macOS. The SDK names a shared library by crate name and its dependencies only (no version, no source),
+      # so it serves the library as it was when Helio was last released, also when the engine has moved on. ld64 then
+      # fails the plugin's link on a symbol the current library exports and the old one does not (`_tree_sitter_rust`,
+      # Pulsar-Native#2064). macOS compiles from the source being built, as the engine release does.
       - name: Fetch the shared libraries' SDK
+        if: runner.os != 'macOS'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -197,9 +203,12 @@ jobs:
         working-directory: pulsar
         shell: bash
         run: |
-          cargo sdk exec --sdk "$RUNNER_TEMP/sdk" --verbose -- \
-            cargo build -p "$ROOT" --release --target "${{ matrix.target }}" --features "$ROOT/dll" -p pulsar_workspace_hack \
-            2>&1 | tee "$RUNNER_TEMP/build.log"
+          build=(cargo build -p "$ROOT" --release --target "${{ matrix.target }}" --features "$ROOT/dll" -p pulsar_workspace_hack)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            "${build[@]}"
+            exit 0
+          fi
+          cargo sdk exec --sdk "$RUNNER_TEMP/sdk" --verbose -- "${build[@]}" 2>&1 | tee "$RUNNER_TEMP/build.log"
           served=$(grep -c 'sdk-rustc: served' "$RUNNER_TEMP/build.log" || true)
           echo "served from the SDK: $served"
           # A build the SDK does not match still succeeds, only slowly: say so.

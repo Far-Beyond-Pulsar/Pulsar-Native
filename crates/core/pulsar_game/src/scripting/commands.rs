@@ -59,9 +59,9 @@ pub enum WorldCommand {
     /// The local player's view follows `entity` (`Entity::DANGLING` clears
     /// it). See `ScriptDriver::set_view_target`.
     SetViewTarget { entity: Entity },
-    /// Replace the local player's character with a new one and possess it
-    /// (`game::respawn_player`).
-    RespawnPlayer,
+    /// Replace the character of `player` (the one at this machine when
+    /// `None`) with a new one, possessed again (`game::respawn_player`).
+    RespawnPlayer { player: Option<i64> },
     /// Where the player's character spawns from now on in this level.
     SetSpawnPoint { position: [f64; 3] },
     /// The match is over (`game::end_match`).
@@ -70,6 +70,8 @@ pub enum WorldCommand {
     /// `game::` natives. The driver keeps it for the tick loop
     /// (`ScriptDriver::take_host_requests`).
     Host(crate::game_control::HostRequest),
+    /// Call an event on another machine ([`super::remote`]).
+    Remote(super::remote::RemoteCall),
     /// Call a trait method on `target` (`trait::call`).
     CallTrait {
         target: Entity,

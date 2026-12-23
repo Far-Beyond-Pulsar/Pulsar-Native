@@ -5,7 +5,7 @@ use std::sync::Arc;
 use pulsar_scenedb::Entity;
 use pulsar_script_vm::{
     CapabilityPolicy, Continuation, DebugSnapshot, Debugger, EventCatalog, FuncId, Instance,
-    Latent, Module, NativeRegistry, Program, Type, Wake,
+    Latent, Module, NativeRegistry, Program, Type, Value, Wake,
 };
 
 use crate::RuntimeError;
@@ -74,6 +74,8 @@ pub(crate) struct ScriptInstance {
     pub(crate) class: String,
     pub(crate) state: Instance,
     pub(crate) entity: Option<Entity>,
+    /// The watched variables as they last were (`crate::watched`).
+    pub(crate) seen: Vec<Value>,
     /// Lifetime instructions executed by this instance, including calls
     /// that returned an error or suspended on a wait.
     pub(crate) instructions_executed: u64,

@@ -26,6 +26,8 @@ description = "Global and local fog media ..."
 enabled_by_default = true
 root = "fog_plugin"               # its root crate: the package in this directory
 # editor_only = true              # an editor tool: a game never links it
+# client_only = true              # it only draws or plays sound: a game links it, the game's
+                                  # dedicated server does not. It defines no component class.
 provides = [                      # contracts other plugins may require
     { id = "pulsar.fog.rows", kind = "buffer", members = ["global_fog_media", "local_fog_media"] },
 ]
@@ -41,6 +43,16 @@ below) and `activate_project` makes it the process's set. Every registration nam
 `pulsar_plugins::registered::<T>()`, which skips a registration whose origin is a disabled
 plugin's root. A disabled plugin is absent: its classes, features, settings and editors are
 not registered.
+
+### What a dedicated server leaves out
+
+A game's dedicated server has no renderer. A plugin with component classes keeps them there and
+puts what draws them behind the feature `gpu` of its component and root crates, on by default:
+`src/runtime.rs` registers what every game needs, `src/rendering.rs` (behind `gpu`) the rest. A
+plugin that is all drawing says `client_only = true` instead. A generated game turns both on
+through its own feature `client` (`pulsar_project`, `render/game.rs`), which the server's build
+leaves off. The gate is `plugins/installed/tests/server_build.rs`: a server with every plugin has
+no `helio`, `wgpu`, `naga` or `winit`.
 
 ### The root crate
 
@@ -322,7 +334,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `EditorToolRegistration`, `TitleBarItemRegistration`, `AccountMenuItemRegistration`, `ProjectOpenedRegistration` | `ui_common::editor_tools` | an optional editor tool's status-bar button and Tools menu entry, title-bar item, account-menu entry and loading-screen step (the engine's tools use them with `engine_origin!()`) |
 | `Language` | `pulsar_language` | a language, once: its id and display name, file extensions, the marker files of its classes (`class_markers`: what makes a directory a class of this language), an optional `ScriptLanguage` compiler and an optional `LanguageServerSpec`. The host routes through `LanguageRegistry` (files, classes, compilers, servers) and names no language; the one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from the registration. A disabled plugin's language, markers and server are absent. Replaces `LinkedScriptLanguage`, `EditorPluginScripting` and a no-editor provider. How to write a language plugin, the `ScriptLanguage` contract and `ModuleBuilder`: `.agents/SCRIPT_LANGUAGES.md`, skill `/add-language` |
 | `AgentProviderRegistration` | `agent_chat_core` | a chat provider |
-| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs, the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
+| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs (a requirement may offer an `Install`, which the build window runs only when the user clicks it), the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `Publisher` | `pulsar_platforms` | a store or host a build can be uploaded to, picked from the button at the right end of the editor's title bar: its id (also the owner of its project settings), the platforms it takes, what is still missing (`requirements`; the entry stays greyed until nothing is), where it would upload (`destination`, shown in the confirmation) and the upload itself (`publish`). Publishing runs the selected build configuration, which must build and pack content, then hands the packages to the publisher on an editor task with its own log. Configuration is in Project Settings > Plugins. The `publisher_*` plugins |
 | `engine_state::NewProjectContent` | the host | what a new project starts with (the editor binary's default level and its assets) |
 
