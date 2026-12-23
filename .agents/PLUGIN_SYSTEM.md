@@ -26,6 +26,8 @@ description = "Global and local fog media ..."
 enabled_by_default = true
 root = "fog_plugin"               # its root crate: the package in this directory
 # editor_only = true              # an editor tool: a game never links it
+# client_only = true              # it only draws or plays sound: a game links it, the game's
+                                  # dedicated server does not. It defines no component class.
 provides = [                      # contracts other plugins may require
     { id = "pulsar.fog.rows", kind = "buffer", members = ["global_fog_media", "local_fog_media"] },
 ]
@@ -41,6 +43,16 @@ below) and `activate_project` makes it the process's set. Every registration nam
 `pulsar_plugins::registered::<T>()`, which skips a registration whose origin is a disabled
 plugin's root. A disabled plugin is absent: its classes, features, settings and editors are
 not registered.
+
+### What a dedicated server leaves out
+
+A game's dedicated server has no renderer. A plugin with component classes keeps them there and
+puts what draws them behind the feature `gpu` of its component and root crates, on by default:
+`src/runtime.rs` registers what every game needs, `src/rendering.rs` (behind `gpu`) the rest. A
+plugin that is all drawing says `client_only = true` instead. A generated game turns both on
+through its own feature `client` (`pulsar_project`, `render/game.rs`), which the server's build
+leaves off. The gate is `plugins/installed/tests/server_build.rs`: a server with every plugin has
+no `helio`, `wgpu`, `naga` or `winit`.
 
 ### The root crate
 

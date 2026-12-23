@@ -4621,7 +4621,9 @@ fn portal_content_moves_without_a_tsr_smear() {
             }
             std::thread::sleep(std::time::Duration::from_millis(150));
             let next = harness.read_texture(&harness.texture, wgpu::TextureAspect::All);
-            let still = renderer.pipeline_ready()
+            let still = renderer
+                .health()
+                .is_some_and(|(status, _)| status.is_ready())
                 && last.len() == next.len()
                 && !next
                     .chunks_exact(4)

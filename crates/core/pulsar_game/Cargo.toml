@@ -22,6 +22,8 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
+# A dedicated server's log (`src/server`).
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
 # functions it links as natives.
@@ -103,8 +105,10 @@ ndk-context = "0.1"
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
 winit = { workspace = true, optional = true, features = ["android-native-activity"] }
-# The game's log, written to Android's (`src/android.rs`).
-tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Ending a dedicated server cleanly when its process is told to stop.
+signal-hook = { version = "0.3", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).

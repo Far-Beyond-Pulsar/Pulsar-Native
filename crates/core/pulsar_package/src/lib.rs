@@ -32,6 +32,7 @@
 //! (`pulsar_content::ContentRoot::discover`).
 
 mod asset_ids;
+mod client_only;
 pub mod compile;
 mod content;
 pub mod cook;
@@ -78,6 +79,9 @@ pub struct PackageOptions {
     pub loose: bool,
     /// Do not build the game binary (content only).
     pub skip_build: bool,
+    /// Make the game's dedicated server instead of the game: its program, and
+    /// the content without what only a client shows or plays.
+    pub server: bool,
     /// The startup level (project-relative), overriding the project's.
     pub startup_level: Option<String>,
     /// The engine's built-in assets directory (primitives referenced by
@@ -95,6 +99,7 @@ impl PackageOptions {
             target: None,
             loose: false,
             skip_build: false,
+            server: false,
             startup_level: None,
             engine_assets: None,
         }
@@ -278,6 +283,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             &project,
             &options.out,
             options.target.as_deref(),
+            options.server,
         )?);
     }
     Ok(report)
@@ -514,24 +520,34 @@ struct BuiltProgram {
     target_dir: PathBuf,
 }
 
-/// `cargo build` of the project's game binary.
-fn build_program(
-    project: &Path,
-    target: Option<&str>,
-    release: bool,
-) -> Result<BuiltProgram, PackageError> {
-    // The project holds no program: the platform producing it gives the game
-    // its entry point.
-    let platform = match target {
+/// The platform of a target triple; this machine's without one.
+fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
+    match target {
         Some(triple) => TargetPlatform::ALL
             .iter()
             .copied()
             .find(|platform| platform.triple() == Some(triple)),
         None => TargetPlatform::host(),
     }
-    .ok_or_else(|| PackageError::Build("no platform builds this target".into()))?;
+}
+
+/// `cargo build` of the project's game binary.
+fn build_program(
+    project: &Path,
+    target: Option<&str>,
+    release: bool,
+    server: bool,
+) -> Result<BuiltProgram, PackageError> {
+    // The project holds no program: the platform producing it gives the game
+    // its entry point.
+    let platform = platform_of(target)
+        .ok_or_else(|| PackageError::Build("no platform builds this target".into()))?;
     let prepare = pulsar_platforms::support_for(platform)
-        .and_then(|support| support.prepare)
+        .and_then(|support| match server {
+            // The same program on every platform that runs a program.
+            true => Some(pulsar_platforms::entry::prepare_server as _),
+            false => support.prepare,
+        })
         .ok_or_else(|| {
             PackageError::Build(format!(
                 "no enabled platform plugin gives a game its entry point for {}",
@@ -620,7 +636,12 @@ fn build_program(
 }
 
 /// `cargo build --release` of the project's game binary, copied to `out`.
-fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBuf, PackageError> {
+fn build_game(
+    project: &Path,
+    out: &Path,
+    target: Option<&str>,
+    server: bool,
+) -> Result<PathBuf, PackageError> {
     let BuiltProgram {
         platform,
         preparation,
@@ -628,7 +649,7 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
         exe_name,
         dir: built,
         target_dir: _,
-    } = build_program(project, target, true)?;
+    } = build_program(project, target, true, server)?;
     let dest = out.join(&exe_name);
     let source = built.join(&exe_name);
     copy_executable(&source, &dest)

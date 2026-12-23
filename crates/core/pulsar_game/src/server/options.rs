@@ -1,0 +1,168 @@
+//! A dedicated server's command line.
+
+use std::path::PathBuf;
+
+/// Command-line options of a dedicated server. What is not given is the
+/// project's (`project.multiplayer`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerOptions {
+    /// The UDP port to listen on.
+    pub port: Option<u16>,
+    /// The level to load, content-relative, instead of the startup level.
+    pub level: Option<String>,
+    pub max_players: Option<usize>,
+    /// Ticks per second.
+    pub tick_rate: Option<u32>,
+    /// The file that holds what players must know to join.
+    pub password_file: Option<PathBuf>,
+    /// Use this directory as the content instead of discovering it.
+    pub content: Option<PathBuf>,
+    /// Also write the log to this file.
+    pub log: Option<PathBuf>,
+    /// Stop after this many ticks and print a report.
+    pub ticks: Option<u64>,
+}
+
+/// Where a server without `--password-file` takes its password.
+const PASSWORD_VARIABLE: &str = "PULSAR_NET_PASSWORD";
+
+pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
+    \n                     [--tick-rate HZ] [--password-file FILE] [--content DIR]\
+    \n                     [--log FILE] [--ticks N]\n\
+    \n  --port N              the UDP port to listen on\
+    \n  --level LEVEL         the level to load, as a path in the content\
+    \n  --max-players N       most players connected at once\
+    \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
+    \n  --password-file FILE  who may join: players must give the text in FILE\
+    \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --content DIR         read content from DIR instead of <exe dir>/Content or the project\
+    \n  --log FILE            also write the log to FILE, up to the project's limit\
+    \n  --ticks N             run N ticks, print a report, then exit";
+
+fn number<T: std::str::FromStr>(flag: &str, raw: &str) -> Result<T, String> {
+    raw.parse()
+        .map_err(|_| format!("{flag}: `{raw}` is not a number it takes\n{USAGE}"))
+}
+
+impl ServerOptions {
+    /// Parse arguments (without the program name).
+    pub fn from_args<I, S>(args: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut options = Self::default();
+        let mut args = args.into_iter().map(Into::into);
+        while let Some(arg) = args.next() {
+            let (flag, inline) = match arg.split_once('=') {
+                Some((flag, value)) => (flag.to_owned(), Some(value.to_owned())),
+                None => (arg, None),
+            };
+            if matches!(flag.as_str(), "--help" | "-h") {
+                return Err(USAGE.to_owned());
+            }
+            let mut value = || {
+                inline
+                    .clone()
+                    .or_else(|| args.next())
+                    .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))
+            };
+            match flag.as_str() {
+                "--port" => options.port = Some(number(&flag, &value()?)?),
+                "--level" => options.level = Some(value()?),
+                "--max-players" => options.max_players = Some(number(&flag, &value()?)?),
+                "--tick-rate" => {
+                    let rate = number(&flag, &value()?)?;
+                    if !(1..=240).contains(&rate) {
+                        return Err(format!("--tick-rate: {rate} is not 1 to 240\n{USAGE}"));
+                    }
+                    options.tick_rate = Some(rate);
+                }
+                "--password-file" => options.password_file = Some(value()?.into()),
+                "--content" => options.content = Some(value()?.into()),
+                "--log" => options.log = Some(value()?.into()),
+                "--ticks" => options.ticks = Some(number(&flag, &value()?)?),
+                other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
+            }
+        }
+        Ok(options)
+    }
+
+    /// Parse this process's arguments.
+    pub fn from_env() -> Result<Self, String> {
+        Self::from_args(std::env::args().skip(1))
+    }
+
+    /// What players must know to join; `None` lets everyone in. A password
+    /// file that cannot be read or is empty is an error, never an open server.
+    pub fn password(&self) -> Result<Option<String>, String> {
+        let Some(path) = &self.password_file else {
+            return Ok(std::env::var(PASSWORD_VARIABLE)
+                .ok()
+                .filter(|password| !password.is_empty()));
+        };
+        let text = engine_fs::virtual_fs::read_to_string(path)
+            .map_err(|e| format!("--password-file {}: {e}", path.display()))?;
+        let password = text.trim_end_matches(['\r', '\n']);
+        if password.is_empty() {
+            return Err(format!("--password-file {}: it is empty", path.display()));
+        }
+        Ok(Some(password.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_line_parses() {
+        let none: [&str; 0] = [];
+        assert_eq!(ServerOptions::from_args(none), Ok(ServerOptions::default()));
+        let options = ServerOptions::from_args([
+            "--port",
+            "9000",
+            "--level=levels/arena.level",
+            "--max-players",
+            "64",
+            "--tick-rate=30",
+            "--ticks",
+            "1000",
+        ])
+        .unwrap();
+        assert_eq!(options.port, Some(9000));
+        assert_eq!(options.level.as_deref(), Some("levels/arena.level"));
+        assert_eq!(options.max_players, Some(64));
+        assert_eq!(options.tick_rate, Some(30));
+        assert_eq!(options.ticks, Some(1000));
+    }
+
+    #[test]
+    fn a_wrong_command_line_is_refused() {
+        for args in [
+            &["--port"][..],
+            &["--port", "70000"],
+            &["--tick-rate", "0"],
+            &["--tick-rate", "1000"],
+            &["--headless"],
+            &["--help"],
+        ] {
+            assert!(ServerOptions::from_args(args.iter().copied()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_password_file_that_says_nothing_never_opens_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("password");
+        let options = ServerOptions {
+            password_file: Some(path.clone()),
+            ..Default::default()
+        };
+        assert!(options.password().is_err(), "missing");
+        std::fs::write(&path, "\n").unwrap();
+        assert!(options.password().is_err(), "empty");
+        std::fs::write(&path, "open sesame\n").unwrap();
+        assert_eq!(options.password().unwrap().as_deref(), Some("open sesame"));
+    }
+}

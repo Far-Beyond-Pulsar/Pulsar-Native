@@ -132,6 +132,9 @@ editor = [
 
 [dev-dependencies]
 toml = { workspace = true }
+# A project's dedicated server, generated and built (tests/server_build.rs).
+pulsar_project = { workspace = true }
+pulsar_platforms = { workspace = true }
 # The absent-plugins test (tests/absent_plugins.rs): a project's levels,
 # registries and renderer, as the editor and the game run them.
 engine_backend = { path = "../../crates/core/engine_backend", default-features = false, features = ["render"] }
