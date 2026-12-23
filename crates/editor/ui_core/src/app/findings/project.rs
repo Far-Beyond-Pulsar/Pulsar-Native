@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use pulsar_project::local_plugins::editor::{self, LoadState, Status};
 use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 
 use pulsar_findings::{Action, Category, Finding, Severity};
@@ -30,10 +31,13 @@ pub(super) fn collect() -> Vec<Finding> {
             .as_deref()
             .is_some_and(|root| TrustStore::user().allows(root));
     out.extend(project_plugin_findings(&local, allowed));
+    if let Some(root) = root.as_deref() {
+        out.extend(load_findings(&editor::statuses(root)));
+    }
     if let Some(resolution) = pulsar_plugins::active_resolution() {
         for problem in &resolution.problems {
-            // The editor does not load the project's own plugins, so naming
-            // one in Pulsar.toml is not "not installed".
+            // The project's own plugins are installed late or not at all, so
+            // naming one in Pulsar.toml is not "not installed".
             if matches!(problem, pulsar_plugins::Problem::NotInstalled { plugin }
                 if local.plugins.iter().any(|local| &local.descriptor.id == plugin))
             {
@@ -68,6 +72,42 @@ pub(super) fn collect() -> Vec<Finding> {
         }
     }
     out
+}
+
+/// One finding per project plugin the editor could not load, and one for each
+/// it loaded after the project opened.
+fn load_findings(statuses: &[Status]) -> Vec<Finding> {
+    statuses
+        .iter()
+        .filter_map(|status| {
+            let (severity, title, detail) = match &status.state {
+                LoadState::Building => return None,
+                LoadState::Failed(why) => (
+                    Severity::Error,
+                    format!("{}: not loaded in the editor: {why}", status.dir),
+                    "Its components cannot be placed until this is fixed (Refresh in the \
+                     Extensions window tries again). Levels keep their data as it is.",
+                ),
+                LoadState::Loaded => (
+                    Severity::Info,
+                    format!("{}: loaded into the editor", status.dir),
+                    "A level opened before this keeps the plugin's components unchanged but \
+                     inactive: save it and open it again.",
+                ),
+            };
+            Some(
+                Finding::new(
+                    format!("project-plugin-load:{}", status.id),
+                    Category::Project,
+                    severity,
+                    title,
+                )
+                .detail(detail)
+                .subject("Plugins")
+                .action("Open Extensions", extensions()),
+            )
+        })
+        .collect()
 }
 
 /// One finding per project plugin that cannot be built, and one while the

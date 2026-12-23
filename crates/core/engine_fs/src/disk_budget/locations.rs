@@ -187,6 +187,8 @@ pub const USER_LOCATIONS: &[Location] = &[
     at("logs", capped(256 * MIB, 30, 5, HOUR)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
+    at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),

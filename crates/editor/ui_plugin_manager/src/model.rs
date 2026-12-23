@@ -14,6 +14,7 @@ use plugin_manager::{
     CatalogPlugin, CatalogSnapshot, DependencyState, PluginDetails, Provider, RequirementState,
 };
 use pulsar_plugins::{ProjectPlugins, Summary};
+use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
 
 /// What an entry is.
@@ -237,7 +238,8 @@ impl Extensions {
     }
 
     /// List the open project's own plugins. They are not in the catalog: the
-    /// editor does not load them, the game built from the project does.
+    /// game built from the project links them; a loaded one is in the catalog
+    /// already (`apply_build_status`).
     /// `allowed`: whether the user allowed this project's plugins; `listed`:
     /// its `Pulsar.toml` `[plugins]`.
     pub fn add_project_plugins(
@@ -306,6 +308,33 @@ impl Extensions {
                 required_by: Vec::new(),
                 problems: vec![broken.message.clone()],
             });
+        }
+    }
+
+    /// How the project's plugins stand in the editor: a loaded one is shown
+    /// as the project's, a failed one with why.
+    pub fn apply_build_status(&mut self, statuses: &[Status]) {
+        for status in statuses {
+            let Some(entry) = self.entries.iter_mut().find(|entry| {
+                entry.id == status.id || entry.id == status.dir || entry.source == status.dir
+            }) else {
+                continue;
+            };
+            match &status.state {
+                LoadState::Loaded => {
+                    entry.kind = EntryKind::Project;
+                    entry.enabled = true;
+                    entry.source = status.dir.clone();
+                }
+                LoadState::Building => {
+                    entry.description = format!("{} (building for the editor)", entry.description);
+                }
+                LoadState::Failed(why) => {
+                    entry
+                        .problems
+                        .push(format!("Not loaded in the editor: {why}"));
+                }
+            }
         }
     }
 
@@ -698,6 +727,14 @@ mod project_plugin_tests {
         model.add_project_plugins(&local(), true, &ProjectPlugins::default());
         let spinner = model.entry("game.spinner").unwrap();
         assert!(spinner.enabled && !spinner.needs_attention());
+
+        model.apply_build_status(&[Status {
+            id: "game.spinner".into(),
+            dir: "extensions/spinner".into(),
+            state: LoadState::Failed("no sources".into()),
+        }]);
+        let spinner = model.entry("game.spinner").unwrap();
+        assert!(spinner.problems[0].contains("no sources"));
     }
 }
 

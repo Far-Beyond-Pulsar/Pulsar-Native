@@ -680,6 +680,38 @@ struct Active {
 }
 
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
+
+/// Plugins that belong to one project, by id, with that project's folder
+/// ([`restrict_to_project`]).
+static RESTRICTED: RwLock<BTreeMap<String, std::path::PathBuf>> = RwLock::new(BTreeMap::new());
+
+/// Say that plugin `id` belongs to the project at `project_root`: every other
+/// project activates with it off, whatever its `Pulsar.toml` says. A loaded
+/// library is never unloaded, so this is what keeps one project's own plugins
+/// out of the next. Call it before the plugin is installed.
+pub fn restrict_to_project(id: &str, project_root: &Path) {
+    RESTRICTED
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .insert(id.to_owned(), project_root.to_path_buf());
+}
+
+/// `project`, with every plugin that belongs to a project other than the one
+/// at `project_root` turned off.
+fn without_other_projects_plugins(
+    project_root: &Path,
+    mut project: ProjectPlugins,
+) -> ProjectPlugins {
+    let restricted = RESTRICTED
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner());
+    for (id, owner) in restricted.iter() {
+        if owner != project_root {
+            project.listed.insert(id.clone(), false);
+        }
+    }
+    project
+}
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn normalized(package: &str) -> String {
@@ -755,6 +787,7 @@ pub fn activate_project(
         tracing::error!("the project's plugin list: {error}; using every plugin's default");
         ProjectPlugins::default()
     });
+    let project = without_other_projects_plugins(project_root, project);
     let resolution = resolve(installed(), &project);
     for problem in &resolution.problems {
         tracing::warn!("{problem}");

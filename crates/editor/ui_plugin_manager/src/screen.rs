@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
+use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
 use ui::{
@@ -53,18 +54,18 @@ pub struct PluginManagerWindow {
     /// What the shown data was loaded from: the plugin manager's revision
     /// and the project's enabled set (`pulsar_plugins::generation`). The
     /// window reloads when either changes ([`PluginManagerWindow::reload_if_changed`]).
-    loaded_from: (usize, u64),
+    loaded_from: (usize, u64, u64),
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
     _search_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
 
-/// The revision of what the window shows: the plugin manager's plugin set
-/// and the project's enabled plugins.
-fn current_revision() -> (usize, u64) {
+/// The revision of what the window shows: the plugin manager's plugin set,
+/// the project's enabled plugins and how its own plugins are loading.
+fn current_revision() -> (usize, u64, u64) {
     let installed = plugin_manager::global().map_or(0, |pm| pm.read().revision());
-    (installed, pulsar_plugins::generation())
+    (installed, pulsar_plugins::generation(), editor::revision())
 }
 
 /// The open project's own plugins, and whether the user allowed them.
@@ -94,7 +95,16 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     }
     let allowed = TrustStore::user().allows(&root);
     let listed = engine_state::project_plugins(&root).unwrap_or_default();
-    model.add_project_plugins(&local, allowed, &listed);
+    let statuses = editor::statuses(&root);
+    // One the editor has loaded is in the catalog already.
+    let mut unloaded = local.clone();
+    unloaded.plugins.retain(|plugin| {
+        !statuses
+            .iter()
+            .any(|status| status.id == plugin.descriptor.id && status.state == LoadState::Loaded)
+    });
+    model.add_project_plugins(&unloaded, allowed, &listed);
+    model.apply_build_status(&statuses);
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
@@ -132,7 +142,7 @@ impl PluginManagerWindow {
             search_query: String::new(),
             filter: Filter::All,
             sort: Sort::Name,
-            loaded_from: (0, 0),
+            loaded_from: (0, 0, 0),
             project: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
@@ -254,6 +264,8 @@ impl PluginManagerWindow {
             return;
         };
         let result = change(&TrustStore::user(), &root);
+        // Allowing builds them for the editor too (does nothing otherwise).
+        crate::load_project_plugins(cx);
         self.reload();
         if let (Err(error), Some(project)) = (result, self.project.as_mut()) {
             project.error = Some(error);
@@ -262,6 +274,8 @@ impl PluginManagerWindow {
     }
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        // Tries the ones that failed again.
+        crate::load_project_plugins(cx);
         self.reload();
         cx.notify();
     }
@@ -523,7 +537,7 @@ fn render_project_banner(
     let text = if project.allowed {
         format!(
             "{count} plugin(s) in this project's extensions/ folder are allowed on this \
-             machine and built into its game."
+             machine, built into its game and loaded into the editor."
         )
     } else {
         format!(

@@ -12,6 +12,7 @@
 //! ```text
 //! cargo run -p plugin_builder -- [--release] [--only <id>,..] [--out <dir>] [--no-host] [--check]
 //!     [--with <package>]..
+//! cargo run -p plugin_builder -- [--release] --plugin-dir <folder>.. --out <dir>
 //! ```
 //!
 //! 1. Reads every `plugins/vendor/*/pulsar-plugin.toml` (every plugin but
@@ -30,6 +31,15 @@
 //!
 //! `--check` builds and writes nothing: it fails when a plugin root is not set up
 //! to build as a library (no `dll` feature, or no `cdylib` crate type).
+//!
+//! `--plugin-dir <folder>` (repeatable, with `--out`) builds a project's own
+//! plugin instead, which the editor runs for a project whose plugins the user
+//! allowed (`pulsar_project::local_plugins::editor`): the folder is copied under
+//! `plugins/.project/` and listed in the workspace's members for this build
+//! only (both are undone when it ends, `Cargo.lock` too), because a library
+//! only loads into an editor when it was built in the same workspace. A plugin
+//! that would change the features of a package the editor already builds is
+//! refused before anything is built.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -38,7 +48,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use engine_fs::virtual_fs;
-use plugin_builder::{cargo, mirrored_features, repo_root, FEATURE_PIN, IMPLEMENTATION_LIBRARIES};
+use plugin_builder::{
+    cargo, changed_features, mirrored_features, repo_root, splice_members, strip_members,
+    FEATURE_PIN, IMPLEMENTATION_LIBRARIES, STAGE_DIR,
+};
 use pulsar_install_layout::{plugin_library_extension, InstallLayout, PluginRecord};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -84,6 +97,8 @@ struct Options {
     /// Packages built in the same invocation, so that their types are the
     /// libraries' (`load_tester`).
     with: Vec<String>,
+    /// Folders of project plugins to build instead of the engine's.
+    plugin_dirs: Vec<PathBuf>,
 }
 
 fn parse_options() -> Result<Options> {
@@ -94,6 +109,7 @@ fn parse_options() -> Result<Options> {
         with_host: true,
         check: false,
         with: Vec::new(),
+        plugin_dirs: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -109,6 +125,9 @@ fn parse_options() -> Result<Options> {
                 options.only = Some(list.split(',').map(str::to_owned).collect());
             }
             "--out" => options.out = Some(args.next().ok_or("--out needs a directory")?.into()),
+            "--plugin-dir" => options
+                .plugin_dirs
+                .push(args.next().ok_or("--plugin-dir needs a folder")?.into()),
             other => return Err(format!("unknown argument `{other}`").into()),
         }
     }
@@ -121,59 +140,64 @@ fn discover(root: &Path) -> Result<Vec<Plugin>> {
     let mut plugins = Vec::new();
     for entry in virtual_fs::list_dir(&vendor)? {
         let dir = vendor.join(&entry.name);
-        let descriptor = dir.join("pulsar-plugin.toml");
-        if !entry.is_dir || !virtual_fs::is_file(&descriptor) {
+        if !entry.is_dir || !virtual_fs::is_file(&dir.join("pulsar-plugin.toml")) {
             continue;
         }
-        let text = virtual_fs::read_to_string(&descriptor)?;
-        let table: toml::Table = text
-            .parse()
-            .map_err(|e| format!("{}: {e}", descriptor.display()))?;
-        let field = |key: &str| -> Result<String> {
-            Ok(table
-                .get(key)
-                .and_then(toml::Value::as_str)
-                .ok_or_else(|| format!("{}: no `{key}`", descriptor.display()))?
-                .to_owned())
-        };
-        let (id, name, root_crate) = (field("id")?, field("name")?, field("root")?);
-
-        let manifest = dir.join("Cargo.toml");
-        let manifest_text = virtual_fs::read_to_string(&manifest)?;
-        let manifest_table: toml::Table = manifest_text
-            .parse()
-            .map_err(|e| format!("{}: {e}", manifest.display()))?;
-        let package = manifest_table
-            .get("package")
-            .and_then(|package| package.get("name"))
-            .and_then(toml::Value::as_str);
-        if package != Some(root_crate.as_str()) {
-            return Err(format!(
-                "{}: root `{root_crate}` is not the package in {} ({package:?})",
-                descriptor.display(),
-                dir.display()
-            )
-            .into());
-        }
-        let has_dll_feature = manifest_table
-            .get("features")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|features| features.contains_key("dll"));
-        let has_cdylib = manifest_table
-            .get("lib")
-            .and_then(|lib| lib.get("crate-type"))
-            .and_then(toml::Value::as_array)
-            .is_some_and(|types| types.iter().any(|t| t.as_str() == Some("cdylib")));
-        plugins.push(Plugin {
-            id,
-            name,
-            root: root_crate,
-            manifest,
-            library_ready: has_dll_feature && has_cdylib,
-        });
+        plugins.push(read_plugin(&dir)?);
     }
     plugins.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(plugins)
+}
+
+/// The plugin in `dir`, by its descriptor and root manifest.
+fn read_plugin(dir: &Path) -> Result<Plugin> {
+    let descriptor = dir.join("pulsar-plugin.toml");
+    let text = virtual_fs::read_to_string(&descriptor)?;
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e| format!("{}: {e}", descriptor.display()))?;
+    let field = |key: &str| -> Result<String> {
+        Ok(table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| format!("{}: no `{key}`", descriptor.display()))?
+            .to_owned())
+    };
+    let (id, name, root_crate) = (field("id")?, field("name")?, field("root")?);
+
+    let manifest = dir.join("Cargo.toml");
+    let manifest_text = virtual_fs::read_to_string(&manifest)?;
+    let manifest_table: toml::Table = manifest_text
+        .parse()
+        .map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let package = manifest_table
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(toml::Value::as_str);
+    if package != Some(root_crate.as_str()) {
+        return Err(format!(
+            "{}: root `{root_crate}` is not the package in {} ({package:?})",
+            descriptor.display(),
+            dir.display()
+        )
+        .into());
+    }
+    let has_dll_feature = manifest_table
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|features| features.contains_key("dll"));
+    let has_cdylib = manifest_table
+        .get("lib")
+        .and_then(|lib| lib.get("crate-type"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|types| types.iter().any(|t| t.as_str() == Some("cdylib")));
+    Ok(Plugin {
+        id,
+        name,
+        root: root_crate,
+        manifest,
+        library_ready: has_dll_feature && has_cdylib,
+    })
 }
 
 /// A library cargo built, and where.
@@ -410,7 +434,7 @@ fn install_hashed_twins(file: &Path, destination_dir: &Path) -> Result<()> {
 fn install(
     layout: &InstallLayout,
     plugins: &[&Plugin],
-    buildable: &BTreeSet<String>,
+    buildable: Option<&BTreeSet<String>>,
     built: &[Built],
 ) -> Result<()> {
     virtual_fs::create_dir_all(&layout.plugins_dir())?;
@@ -441,6 +465,9 @@ fn install(
 
     // A library this tool installed whose plugin is no longer built (removed,
     // or now linked): take it out of the install.
+    let Some(buildable) = buildable else {
+        return Ok(());
+    };
     let current: BTreeSet<String> = buildable
         .iter()
         .map(|id| format!("{RECORD_PREFIX}{id}"))
@@ -470,9 +497,177 @@ fn verify(layout: &InstallLayout, plugins: &[&Plugin]) -> Result<()> {
     Ok(())
 }
 
+/// The project plugins of one build, copied into the workspace and listed in
+/// its members. Dropping it takes both out again and puts `Cargo.lock` back.
+struct Staged {
+    root: PathBuf,
+    dir: PathBuf,
+    lock: Option<Vec<u8>>,
+    plugins: Vec<PathBuf>,
+}
+
+impl Staged {
+    fn new(root: &Path, sources: &[PathBuf]) -> Result<Self> {
+        let manifest_path = root.join("Cargo.toml");
+        // A killed build may have left its lines and folders.
+        let manifest = strip_members(&virtual_fs::read_to_string(&manifest_path)?);
+        let stage = root.join(STAGE_DIR);
+        if virtual_fs::is_dir(&stage) {
+            virtual_fs::delete_path(&stage)?;
+        }
+        let mut staged = Self {
+            root: root.to_path_buf(),
+            dir: stage.clone(),
+            lock: virtual_fs::read_file(&root.join("Cargo.lock")).ok(),
+            plugins: Vec::new(),
+        };
+        let mut members = Vec::new();
+        for (index, source) in sources.iter().enumerate() {
+            let name = source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| format!("{} has no folder name", source.display()))?;
+            let folder = format!("{index}-{name}");
+            let destination = stage.join(&folder);
+            copy_sources(source, &destination)?;
+            members.push(format!("{STAGE_DIR}/{folder}"));
+            staged.plugins.push(destination);
+        }
+        let spliced = splice_members(&manifest, &members)
+            .ok_or("the workspace manifest has no `members = [` line")?;
+        virtual_fs::write_file_atomically(&manifest_path, spliced.as_bytes())?;
+        Ok(staged)
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let manifest_path = self.root.join("Cargo.toml");
+        let restored = virtual_fs::read_to_string(&manifest_path).and_then(|text| {
+            virtual_fs::write_file_atomically(&manifest_path, strip_members(&text).as_bytes())
+        });
+        if let Err(error) = restored {
+            // The folders stay, so the workspace still loads with the lines.
+            eprintln!(
+                "[plugin_builder] could not restore {}: {error:#}; remove the lines marked \
+                 as project plugins",
+                manifest_path.display()
+            );
+            return;
+        }
+        if let Some(lock) = &self.lock {
+            if let Err(error) =
+                virtual_fs::write_file_atomically(&self.root.join("Cargo.lock"), lock)
+            {
+                eprintln!("[plugin_builder] could not restore Cargo.lock: {error:#}");
+            }
+        }
+        let _ = virtual_fs::delete_path(&self.dir);
+    }
+}
+
+/// Copy a plugin's folder, without build output, version control or links.
+fn copy_sources(from: &Path, to: &Path) -> Result<()> {
+    virtual_fs::create_dir_all(to)?;
+    for entry in virtual_fs::list_dir(from)? {
+        let source = from.join(&entry.name);
+        if entry.name == "target"
+            || entry.name == ".git"
+            || virtual_fs::is_symlink(&source).unwrap_or(false)
+        {
+            continue;
+        }
+        if entry.is_dir {
+            copy_sources(&source, &to.join(&entry.name))?;
+        } else {
+            virtual_fs::copy(&source, &to.join(&entry.name))?;
+        }
+    }
+    Ok(())
+}
+
+/// The `cargo tree` of the shared libraries, with or without the plugins.
+fn feature_tree(selection: &[&str], features: &[String]) -> Result<String> {
+    let mut command = cargo();
+    command.args([
+        "tree",
+        "--edges",
+        "normal,build",
+        "--prefix",
+        "none",
+        "--format",
+        "{p}|{f}",
+    ]);
+    for package in selection {
+        command.args(["-p", package]);
+    }
+    if !features.is_empty() {
+        command.args(["--features", &features.join(",")]);
+    }
+    let output = command.stderr(Stdio::inherit()).output()?;
+    if !output.status.success() {
+        return Err("cargo tree could not resolve the plugin's dependencies".into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// Build a project's own plugins (`--plugin-dir`) into `--out`.
+fn run_project(root: &Path, mut options: Options) -> Result<()> {
+    let out = options.out.clone().ok_or("--plugin-dir needs --out")?;
+    // The running editor is not rebuilt: its libraries are what the plugin
+    // must be built against.
+    options.with_host = false;
+    let staged = Staged::new(root, &options.plugin_dirs)?;
+    let plugins = staged
+        .plugins
+        .iter()
+        .map(|dir| read_plugin(dir))
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(plugin) = plugins.iter().find(|plugin| !plugin.library_ready) {
+        return Err(format!(
+            "{}: needs a `dll` feature and a `cdylib` crate type",
+            plugin.id
+        )
+        .into());
+    }
+
+    let mut baseline: Vec<&str> = SHARED_LIBRARIES.to_vec();
+    baseline.extend(IMPLEMENTATION_LIBRARIES);
+    baseline.push(FEATURE_PIN);
+    let mut selection = baseline.clone();
+    selection.extend(plugins.iter().map(|plugin| plugin.root.as_str()));
+    let features: Vec<String> = plugins
+        .iter()
+        .map(|plugin| format!("{}/dll", plugin.root))
+        .collect();
+    let changed = changed_features(
+        &feature_tree(&baseline, &[])?,
+        &feature_tree(&selection, &features)?,
+    );
+    if !changed.is_empty() {
+        return Err(format!(
+            "the plugin would change the features of packages the editor is built with, so \
+             its library would not load: {}",
+            changed.join(", ")
+        )
+        .into());
+    }
+
+    let to_build: Vec<&Plugin> = plugins.iter().collect();
+    let output = build(&to_build, &options)?;
+    let layout = InstallLayout::new(out);
+    install(&layout, &to_build, None, &output.libraries)?;
+    verify(&layout, &to_build)?;
+    drop(staged);
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let options = parse_options()?;
     let root = repo_root();
+    if !options.plugin_dirs.is_empty() {
+        return run_project(&root, options);
+    }
     let all = discover(&root)?;
     let selected: Vec<&Plugin> = all
         .iter()
@@ -537,7 +732,7 @@ fn run() -> Result<()> {
         .or(output.editor_dir)
         .ok_or("no install directory: build the editor, or pass --out <dir>")?;
     let layout = InstallLayout::new(install_root);
-    install(&layout, &to_build, &buildable, &output.libraries)?;
+    install(&layout, &to_build, Some(&buildable), &output.libraries)?;
     // The shared libraries go beside the editor executable (the loader looks in the application
     // directory), which is not the install folder when `--out` or `PULSAR_INSTALL_DIR` points
     // elsewhere (a checkout whose libraries live in the repository root).
