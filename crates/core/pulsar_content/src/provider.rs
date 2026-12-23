@@ -20,15 +20,20 @@ use crate::pak::PakSet;
 pub struct ContentFsProvider {
     root: PathBuf,
     pak: Arc<PakSet>,
-    local: LocalFsProvider,
+    local: Arc<dyn FsProvider>,
 }
 
 impl ContentFsProvider {
     pub fn new(root: PathBuf, pak: Arc<PakSet>) -> Self {
+        Self::over(root, pak, Arc::new(LocalFsProvider::new()))
+    }
+
+    /// The pak over `files` in place of the local disk.
+    pub fn over(root: PathBuf, pak: Arc<PakSet>, files: Arc<dyn FsProvider>) -> Self {
         Self {
             root,
             pak,
-            local: LocalFsProvider::new(),
+            local: files,
         }
     }
 
