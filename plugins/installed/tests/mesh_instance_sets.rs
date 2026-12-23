@@ -138,7 +138,7 @@ fn set(state: &mut LevelEditorState, folder: &Path, mesh: &Path, matrices: &[gla
 }
 
 /// `records` as `parts` sets of the one mesh, an object each.
-fn split_sets(state: &mut LevelEditorState, folder: &Path, mesh: &Path, records: &[MeshInstanceRecord], parts: usize) {
+fn split_sets(state: &mut LevelEditorState, folder: &Path, mesh: &Path, records: &[MeshInstanceRecord], parts: usize, cast_shadows: bool) {
     let path = folder.join(format!("split_{}_{parts}.meshinstances", records.len()));
     let mut sets: Vec<(String, Vec<MeshInstanceRecord>)> =
         records.chunks(records.len().div_ceil(parts)).map(|part| ("piece.mesh".to_owned(), part.to_vec())).collect();
@@ -151,6 +151,7 @@ fn split_sets(state: &mut LevelEditorState, folder: &Path, mesh: &Path, records:
             mesh_asset: MeshAssetPath::new(mesh.to_string_lossy()),
             instances: path.to_string_lossy().into_owned(),
             set: at as u32,
+            cast_shadows,
             ..Default::default()
         };
         pulsar_world_registry::attach_value(&mut world, object, component).expect("attach set");
@@ -392,7 +393,7 @@ fn many_small_sets_draw_what_one_large_set_draws() {
         if parts > 0 {
             // Every so many: a smaller scene is as wide as the whole.
             let own: Vec<_> = records.iter().step_by(all / count).copied().take(count).collect();
-            split_sets(&mut state, &folder.0, &mesh, &own, parts);
+            split_sets(&mut state, &folder.0, &mesh, &own, parts, true);
         }
         let mut renderer = harness.renderer(&state);
         let picture = harness.picture_of(&mut renderer, parts > 0, &format!("split_{turn}_{count}_{parts}"));
@@ -401,6 +402,12 @@ fn many_small_sets_draw_what_one_large_set_draws() {
         }
         harness.cost(&mut renderer, &format!("{count} instances in {parts} sets"));
     }
+    // Far more casters than the shadow maps' budget: some are left out, never all.
+    let mut bare = state();
+    split_sets(&mut bare, &folder.0, &mesh, &records, 1, false);
+    let (shaded, _) = difference(&harness.picture(&bare, true, "split_bare"), &frames[0]);
+    println!("shadows change {shaded} pixels");
+    assert!(shaded > 1_000, "the pieces cast shadows: {shaded}");
     let (color, depth) = difference(&frames[0], &frames[1]);
     println!("{color} pixels and {depth} depths differ");
     let all = (SIZE * SIZE) as usize;
