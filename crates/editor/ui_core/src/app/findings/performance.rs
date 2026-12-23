@@ -37,6 +37,7 @@ impl Performance {
         if bias > 0 {
             out.push(texture_detail(
                 bias,
+                helio_component::texture_detail::balanced_native_bytes(),
                 helio_component::texture_detail::vram_budget_bytes(),
             ));
         }
@@ -101,21 +102,31 @@ fn load_budget(used: &pulsar_scenedb::LoadBudgetUse) -> Option<Finding> {
     })
 }
 
-fn texture_detail(bias: u32, budget_bytes: u64) -> Finding {
+fn texture_detail(bias: u32, full_bytes: u64, budget_bytes: u64) -> Finding {
+    const MB: u64 = 1024 * 1024;
+    let (full, budget) = (full_bytes.div_ceil(MB), budget_bytes / MB);
     let levels = if bias == 1 { "1 level" } else { "levels" };
     Finding::new("texture-detail", Category::Performance, Severity::Warning, "Textures are drawn below full detail")
         .detail(format!(
-            "The scene's textures do not fit the {} MB texture VRAM budget, so every texture is drawn {bias} mip {levels} lower (each level a quarter of the texels). Raise Texture VRAM Budget, lower Max Texture Size, or use fewer or smaller textures.",
-            budget_bytes / (1024 * 1024)
+            "At full detail the scene's textures take {full} MB and the texture VRAM budget is {budget} MB, so every texture is drawn {bias} mip {levels} lower (each level a quarter of the texels). Raise Texture VRAM Budget (MB) in Project Settings > Streaming > Textures, lower Max Texture Size, or use fewer or smaller textures."
         ))
         .subject("Textures")
-        .metric(format!("-{bias} mip"))
+        .metric(format!("-{bias} mip, {full} / {budget} MB"))
         .action("Open Streaming settings", streaming_settings())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_budget_finding_says_how_much_is_wanted_and_which_setting() {
+        const MB: u64 = 1024 * 1024;
+        let finding = texture_detail(1, 4000 * MB + 1, 3072 * MB);
+        assert!(finding.detail.contains("4001 MB"), "{}", finding.detail);
+        assert!(finding.detail.contains("3072 MB"));
+        assert!(finding.detail.contains("Texture VRAM Budget (MB)"));
+    }
 
     #[test]
     fn an_asset_past_the_load_budget_is_told_and_one_within_it_is_not() {
