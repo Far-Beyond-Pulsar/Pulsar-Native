@@ -400,11 +400,7 @@ impl LevelEditorPanel {
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
         // Text fields show the other participants' carets of a shared session.
-        cx.set_global(ui::input::CaretHub(Arc::new(
-            crate::core::collab::carets::SessionCarets {
-                state: Arc::clone(&shared_state),
-            },
-        )));
+        crate::core::collab::carets::SessionCarets::install(&shared_state, cx);
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
@@ -486,8 +482,9 @@ impl LevelEditorPanel {
                     break;
                 }
             }
-            // The tab is closed. The state outlives it (the caret hub holds it),
-            // so the level is given up here for the others to take over.
+            // The tab is closed. The state outlives it while a task still holds
+            // it (this one does), so the level is given up here for the others
+            // to take over.
             let mut state = collab_state.write();
             state.scene.shared_level = Default::default();
             if state.scene.collab.is_some() {

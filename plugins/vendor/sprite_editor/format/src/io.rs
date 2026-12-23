@@ -153,7 +153,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
                         ));
                     }
                     Some(Cel {
-                        pixels: img.into_raw(),
+                        pixels: img.into_raw().into(),
                     })
                 }
             });
@@ -306,7 +306,7 @@ pub fn import_image(bytes: &[u8]) -> Result<Sprite> {
     let mut s = Sprite::new(w, h)?;
     s.palette = Palette::extract(img.as_raw(), 64);
     s.layers[0].cels[0] = Some(Cel {
-        pixels: img.into_raw(),
+        pixels: img.into_raw().into(),
     });
     Ok(s)
 }
@@ -332,7 +332,7 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
             let sub =
                 image::imageops::crop_imm(&img, c * cell_w, r * cell_h, cell_w, cell_h).to_image();
             cels.push(Cel {
-                pixels: sub.into_raw(),
+                pixels: sub.into_raw().into(),
             });
         }
     }
@@ -373,7 +373,7 @@ pub fn import_gif(bytes: &[u8]) -> Result<Sprite> {
             duration_ms: (n / d.max(1)).max(10),
         });
         s.layers[0].cels.push(Some(Cel {
-            pixels: f.buffer().as_raw().clone(),
+            pixels: f.buffer().as_raw().clone().into(),
         }));
     }
     Ok(s)
@@ -435,7 +435,7 @@ mod tests {
         let back = import_sheet(&png, 8, 6).unwrap();
         // Two frames laid out on a 2x1 sheet: nothing trails.
         assert_eq!(back.frames.len(), 2);
-        assert_eq!(back.cel(0, 0).unwrap().pixels, flatten(&s, 0));
+        assert_eq!(*back.cel(0, 0).unwrap().pixels, flatten(&s, 0));
     }
 
     #[test]

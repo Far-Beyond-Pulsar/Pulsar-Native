@@ -223,6 +223,9 @@ impl Panel for LevelEditorPanel {
     }
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        if active {
+            crate::core::collab::carets::SessionCarets::install(&self.shared_state, cx);
+        }
         self.viewport
             .update(cx, |v, _| v.set_tab_active(true, active));
         // Split-off viewports are inside this tab too.
