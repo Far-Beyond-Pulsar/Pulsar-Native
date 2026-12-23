@@ -65,6 +65,8 @@ pub fn engine_device_descriptor<'a>(
     pulsar_scenedb::gpu::set_owner_hook(|| {
         Box::new(wgpu::wgt::allocation_owner::root_scope("SceneDB"))
     });
+    // A pool that grew is let go of by every bind group kept over it.
+    pulsar_scenedb::gpu::on_buffer_replaced(super::replaced_pools::replaced);
     let ray_query = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
     let adapter_features = helio::usable_adapter_features(adapter);
     let info = adapter.get_info();
