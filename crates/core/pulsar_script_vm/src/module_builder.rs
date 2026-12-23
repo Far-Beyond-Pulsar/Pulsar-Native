@@ -65,8 +65,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::module::{
-    Constant, DebugInfo, EventDecl, EventRef, Function, Import, Instr, Module, Reg, Subscription,
-    SubscriptionScope, Variable,
+    Constant, DebugInfo, EventDecl, EventRef, Function, Import, Instr, Module, Reg, ReplicateTo,
+    Replicated, Subscription, SubscriptionScope, Variable, Watched,
 };
 use crate::native::{NativeFn, NativeRegistry};
 use crate::types::{Type, TypeRegistry};
@@ -112,6 +112,8 @@ pub struct ModuleBuilder<'n> {
     events: Vec<EventDecl>,
     subscriptions: Vec<Subscription>,
     class_version: u32,
+    replicated: Vec<Replicated>,
+    watched: Vec<Watched>,
 }
 
 impl<'n> ModuleBuilder<'n> {
@@ -131,6 +133,8 @@ impl<'n> ModuleBuilder<'n> {
             events: Vec::new(),
             subscriptions: Vec::new(),
             class_version: 0,
+            replicated: Vec::new(),
+            watched: Vec::new(),
         }
     }
 
@@ -226,6 +230,22 @@ impl<'n> ModuleBuilder<'n> {
             id,
         });
         Ok(index)
+    }
+
+    /// In a multiplayer game the clients' variable `var` follows the server's.
+    /// [`finish`](Self::finish) refuses a type that means nothing elsewhere.
+    pub fn replicate_variable(&mut self, var: u32, to: ReplicateTo) {
+        let replicated = Replicated { variable: var, to };
+        self.replicated.push(replicated);
+    }
+
+    /// Run `handler`, which takes and returns nothing, when variable `var`
+    /// has another value than a tick before, whoever wrote it.
+    pub fn watch_variable(&mut self, var: u32, handler: FunctionHandle) {
+        self.watched.push(Watched {
+            variable: var,
+            handler: handler.0,
+        });
     }
 
     /// The index and type of the variable called `name`.
@@ -488,6 +508,8 @@ impl<'n> ModuleBuilder<'n> {
         }
         let mut module = Module::new(self.name);
         module.class_version = self.class_version;
+        module.replicated = self.replicated;
+        module.watched = self.watched;
         module.constants = self.constants;
         module.imports = self.imports;
         module.variables = self.variables;
