@@ -216,6 +216,8 @@ pub struct HierarchyObjectProjection {
     pub name: String,
     pub object_type: ObjectType,
     pub visible: bool,
+    /// Its own flag says visible, but a parent hides it.
+    pub hidden_by_parent: bool,
     pub children: Vec<ObjectId>,
     pub icon_asset: Option<String>,
     /// The icon and colour a kind's components give the object
@@ -249,6 +251,7 @@ fn hierarchy_row(
             .copied()
             .unwrap_or(ObjectType::Empty),
         visible: visibility.visible,
+        hidden_by_parent: visibility.visible && !world.is_shown(entity),
         children: world
             .children_of(Some(entity))
             .iter()
@@ -331,7 +334,7 @@ fn set_selection(world: &mut World, entities: &[Entity]) {
     let changed = world.selection() != entities;
     world.select_all(entities);
     if changed {
-        engine_backend::subsystems::render::helio_renderer::clear_instance_selection(world);
+        engine_backend::scene::pick::clear_instance_selection(world);
     }
 }
 

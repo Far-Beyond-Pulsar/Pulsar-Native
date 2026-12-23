@@ -2,8 +2,9 @@
 //! it (the MCP `show_performance` tool, and so `pulsar show performance` in a
 //! command-line client). It reads what the runtimes and their renderers
 //! already publish and counts nothing of its own.
+use crate::clock::Instant;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::service::RenderRuntimes;
 use crate::subsystems::render::DrawnResolution;

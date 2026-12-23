@@ -1,122 +1,102 @@
 //! A client's side: mirror what the server says into the local world.
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
-use pulsar_net::game::{Event, HOST};
+use pulsar_class::replication::{self, PlayerId};
+use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::motion::Mirrored;
+use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
-use pulsar_state_sync::Session;
 
-use super::protocol::{decode, encode, ClientMessage, ServerMessage, PROTOCOL};
-use super::{lanes_of, session_config, transform_of, Lanes};
+use super::fields;
+use super::protocol::{Call, ClientMessage, ServerMessage};
+use super::remote::Remote;
+use super::shown::Shown;
+use super::{lanes_of, transform_of, Lanes};
+use crate::scripting::ArrivedCall;
 use crate::tick::TickLoop;
 
-const VIEW_US: u64 = 100_000;
-/// States kept for objects whose spawn has not arrived.
-const MAX_STATES: usize = 65_536;
+/// Calls that wait for their objects to be here, at most.
+const MAX_HELD: usize = 256;
 
-struct Mirrored {
+#[derive(Clone, Copy)]
+struct Object {
     entity: Entity,
     /// Made here because the server said so (not part of the level).
     created: bool,
 }
 
-struct Joined {
-    session: Session<u64>,
-    position_step: f64,
+/// An object the server introduced that is not all here yet.
+struct Expected {
+    stable_id: String,
+    name: String,
+    class: String,
+    role: String,
+    /// How many values it needs.
+    values: u16,
+    schema: u32,
 }
 
 pub(super) struct Client {
-    connection: pulsar_net::game::Client,
-    joined: Option<Joined>,
-    inbox: VecDeque<ServerMessage>,
-    objects: HashMap<u32, Mirrored>,
-    /// The newest state of each object, by server tick.
-    states: HashMap<u32, (u32, Lanes)>,
-    view: Option<[f32; 3]>,
-    next_view_us: u64,
+    remote: Remote,
+    /// Who plays here, as servers know them.
+    identity: String,
+    expected: HashMap<u32, Expected>,
+    objects: HashMap<u32, Object>,
+    /// Since this side joined.
+    shown: Option<Shown>,
+    /// The number of the player here.
+    player: PlayerId,
+    /// The level is here, and the server does not know: when it began there.
+    ready: Option<u32>,
+    /// The objects that belong to the player here, by number.
+    owned: HashSet<u32>,
+    /// The one they control, 0 for none, and how many they had with it.
+    pawn: u32,
+    turn: u32,
+    /// The object here that does as they ask ([`Piloted`]).
+    piloted: Option<Entity>,
+    /// The number of the last ask that was sent.
+    asked: u32,
+    /// When the objects were last put where they belong.
+    enforced: u64,
+    /// How often their character was not where it should be.
+    corrections: usize,
+    /// Calls on objects that are expected.
+    held: Vec<Call>,
 }
 
 impl Client {
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: Arc<PlayerKey>) -> Self {
         Self {
-            connection,
-            joined: None,
-            inbox: VecDeque::new(),
+            identity: key.identity(),
+            remote: Remote::new(connection, key),
+            expected: HashMap::new(),
             objects: HashMap::new(),
-            states: HashMap::new(),
-            view: None,
-            next_view_us: 0,
+            shown: None,
+            player: 0,
+            ready: None,
+            owned: HashSet::new(),
+            pawn: 0,
+            turn: 0,
+            piloted: None,
+            asked: 0,
+            enforced: 0,
+            corrections: 0,
+            held: Vec::new(),
         }
     }
 
     pub fn counts(&self) -> (usize, usize) {
-        (usize::from(self.joined.is_some()), self.objects.len())
+        (usize::from(self.remote.joined()), self.objects.len())
     }
 
-    fn receive(&mut self, now: u64) {
-        let mut events = Vec::new();
-        self.connection.poll(now, &mut events);
-        for event in events {
-            match event {
-                Event::Connected(_) => {}
-                Event::Disconnected(_) => {
-                    tracing::warn!("Lost the server");
-                    self.joined = None;
-                }
-                Event::Message(HOST, bytes) => match decode::<ServerMessage>(&bytes) {
-                    // Read at once: state datagrams need the session.
-                    Some(ServerMessage::Welcome {
-                        protocol,
-                        level,
-                        position_step,
-                    }) => {
-                        if protocol != PROTOCOL || !(position_step > 0.0) {
-                            tracing::error!(protocol, "The server runs another version");
-                            self.close(now);
-                            return;
-                        }
-                        tracing::info!("Joined the server");
-                        self.joined = Some(Joined {
-                            session: Session::new(session_config(position_step)),
-                            position_step,
-                        });
-                        if let Some(level) = level {
-                            self.inbox.push_back(ServerMessage::Level { level });
-                        }
-                    }
-                    Some(message) => self.inbox.push_back(message),
-                    None => tracing::warn!("Unreadable message from the server"),
-                },
-                Event::State(_, bytes) => {
-                    let Some(joined) = &mut self.joined else {
-                        continue;
-                    };
-                    let states = &mut self.states;
-                    let result = joined.session.receive(
-                        &bytes,
-                        now,
-                        |_, &key, _, tick, values| {
-                            let (Ok(net), Ok(lanes)) =
-                                (u32::try_from(key), Lanes::try_from(values))
-                            else {
-                                return;
-                            };
-                            if states.len() < MAX_STATES || states.contains_key(&net) {
-                                states.insert(net, (tick, lanes));
-                            }
-                        },
-                        |_, _, _| {},
-                    );
-                    if let Err(error) = result {
-                        tracing::debug!(?error, "Bad state datagram");
-                    }
-                }
-                Event::Message(..) => {}
-            }
-        }
+    pub fn corrections(&self) -> usize {
+        self.corrections
     }
 
     fn remove(game: &mut TickLoop, world: &mut World, entity: Entity) {
@@ -136,13 +116,17 @@ impl Client {
     fn spawn(
         game: &mut TickLoop,
         world: &mut World,
-        stable_id: String,
-        name: String,
-        class: &str,
+        object: Expected,
         lanes: &Lanes,
-    ) -> Option<Mirrored> {
+    ) -> Option<Object> {
+        let Expected {
+            stable_id,
+            name,
+            class,
+            ..
+        } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
-            return Some(Mirrored {
+            return Some(Object {
                 entity,
                 created: false,
             });
@@ -154,7 +138,7 @@ impl Client {
                 driver.spawn_mirrored(
                     world,
                     entity,
-                    class,
+                    &class,
                     stable_id,
                     [lanes[0], lanes[1], lanes[2]],
                 );
@@ -169,7 +153,7 @@ impl Client {
                 .map_err(|error| tracing::warn!("Could not mirror an object: {error}"))
                 .ok()?,
         };
-        Some(Mirrored {
+        Some(Object {
             entity,
             created: true,
         })
@@ -179,56 +163,59 @@ impl Client {
     fn apply(&mut self, game: &mut TickLoop) {
         let store = game.scene_store.clone();
         while !game.level_load_pending() {
-            let Some(message) = self.inbox.pop_front() else {
+            let Some(message) = self.remote.next_message() else {
                 break;
             };
             match message {
-                ServerMessage::Level { level } => {
-                    // The load replaces the world's objects.
-                    self.objects.clear();
-                    self.states.clear();
-                    if game.current_level() != Some(level.as_str()) {
-                        game.request_level(level);
+                ServerMessage::Welcome {
+                    player,
+                    level,
+                    since,
+                    ..
+                } => {
+                    self.become_player(game, PlayerId::from(player));
+                    self.ready = Some(since);
+                    if level.is_some() {
+                        self.change_level(game, level);
                     }
+                }
+                ServerMessage::Level { tick, level } => {
+                    self.ready = Some(tick);
+                    self.change_level(game, level);
                 }
                 ServerMessage::Spawn {
                     net,
-                    tick,
                     stable_id,
                     name,
                     class,
-                    lanes,
+                    role,
+                    values,
+                    schema,
                 } => {
-                    if self.objects.contains_key(&net) {
-                        continue;
-                    }
-                    let mut store = store.write_traced();
-                    if let Some(object) =
-                        Self::spawn(game, &mut store.world, stable_id, name, &class, &lanes)
-                    {
-                        self.objects.insert(net, object);
-                        if self
-                            .states
-                            .get(&net)
-                            .is_none_or(|(newest, _)| *newest <= tick)
-                        {
-                            self.states.insert(net, (tick, lanes));
-                        }
+                    self.remote.follow(net);
+                    let object = Expected {
+                        stable_id,
+                        name,
+                        class,
+                        role,
+                        values,
+                        schema,
+                    };
+                    self.expected.insert(net, object);
+                }
+                ServerMessage::Left { tick, objects, .. } => {
+                    for net in objects {
+                        self.remote.unfollow(net, tick);
+                        self.let_go(game, net);
                     }
                 }
-                ServerMessage::Hide { net } => {
-                    self.states.remove(&net);
-                    if let Some(object) = self.objects.remove(&net) {
-                        if object.created {
-                            Self::remove(game, &mut store.write_traced().world, object.entity);
-                        }
+                ServerMessage::Gone { objects, .. } => {
+                    for net in objects {
+                        self.remote.end(net);
+                        self.let_go(game, net);
                     }
                 }
-                ServerMessage::Despawn { net, stable_id } => {
-                    if let Some(net) = net {
-                        self.states.remove(&net);
-                        self.objects.remove(&net);
-                    }
+                ServerMessage::Destroyed { stable_id } => {
                     let mut store = store.write_traced();
                     if let Some(entity) = store.world.entity_for(&stable_id) {
                         Self::remove(game, &mut store.world, entity);
@@ -238,17 +225,302 @@ impl Client {
                     tracing::error!("The server refused: {reason}")
                 }
                 ServerMessage::Bye => tracing::info!("The server closed the session"),
-                ServerMessage::Welcome { .. } => {}
+                ServerMessage::Owns { net, yours } => self.own(game, net, yours),
+                ServerMessage::Controls { net, turn } => {
+                    (self.pawn, self.turn) = (net, turn);
+                    self.take_control(game);
+                }
+                ServerMessage::Call(call) => self.call(game, call),
+                ServerMessage::Values { .. } => {}
             }
         }
     }
 
+    fn become_player(&mut self, game: &mut TickLoop, player: PlayerId) {
+        self.player = player;
+        if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_local_player_id(player);
+        }
+        let mut store = game.scene_store.write_traced();
+        replication::mirror_server(&mut store.world, player);
+        replication::set_identity(&mut store.world, player, Some(self.identity.clone()));
+    }
+
+    fn own(&mut self, game: &TickLoop, net: u32, yours: bool) {
+        if yours {
+            self.owned.insert(net);
+        } else {
+            self.owned.remove(&net);
+        }
+        if let Some(object) = self.objects.get(&net) {
+            let mut store = game.scene_store.write_traced();
+            let owner = yours.then_some(self.player);
+            replication::set_owner(&mut store.world, object.entity, owner);
+        }
+    }
+
+    /// Control the object the server said, once it is here.
+    fn take_control(&mut self, game: &TickLoop) {
+        let mut store = game.scene_store.write_traced();
+        if let Some(before) = self.piloted.take() {
+            store.world.remove::<Piloted>(before);
+            if store.world.is_alive(before) {
+                store.world.insert(before, Mirrored::default());
+            }
+        }
+        let (Some(object), Some(driver)) = (self.objects.get(&self.pawn), &game.scripts) else {
+            return;
+        };
+        store.world.remove::<Mirrored>(object.entity);
+        store.world.insert(object.entity, Piloted::ahead());
+        self.piloted = Some(object.entity);
+        self.asked = 0;
+        let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+        driver.take_control(&mut store.world, object.entity);
+    }
+
+    /// The server said how the player's character stood: where it did not here,
+    /// it goes back.
+    fn hear_stood(&mut self, world: &mut World) {
+        let piloted = self
+            .piloted
+            .filter(|pawn| world.get::<Piloted>(*pawn).is_some());
+        let Some(pawn) = piloted else {
+            return;
+        };
+        let Some(stood) = self.remote.take_stood(self.turn) else {
+            return;
+        };
+        if let Some(mut piloted) = world.get_mut::<Piloted>(pawn) {
+            if piloted.answer(stood.number, stood.stand()) {
+                self.corrections += 1;
+            }
+        }
+    }
+
+    /// Send what the player asks of their character.
+    fn ask(&mut self, game: &TickLoop, now: u64) {
+        let store = game.scene_store.read_traced();
+        let piloted = self
+            .piloted
+            .and_then(|pawn| store.world.get::<Piloted>(pawn));
+        let Some(asks) = piloted.map(Piloted::unanswered) else {
+            return;
+        };
+        // They go again with the next one.
+        let newest = asks.clone().next_back().map_or(0, |(number, _)| number);
+        if newest > self.asked {
+            self.asked = newest;
+            self.remote.ask(self.turn, asks, now);
+        }
+    }
+
+    /// Run a call of the server's, or keep it until its object is here.
+    fn call(&mut self, game: &TickLoop, call: Call) {
+        match (self.objects.get(&call.net), &game.scripts) {
+            (Some(object), Some(driver)) => {
+                let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+                driver.hear_call(ArrivedCall {
+                    entity: object.entity,
+                    function: call.function,
+                    args: call.args,
+                    from: None,
+                });
+            }
+            (None, _) if self.expected.contains_key(&call.net) && self.held.len() < MAX_HELD => {
+                self.held.push(call);
+            }
+            // Out of range again.
+            _ => {}
+        }
+    }
+
+    /// Send the calls that run on the server.
+    fn pass_on(&mut self, game: &TickLoop, now: u64) {
+        let Some(driver) = &game.scripts else {
+            return;
+        };
+        let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+        let calls = driver.take_calls();
+        drop(driver);
+        if calls.is_empty() {
+            return;
+        }
+        let objects = self.objects.iter();
+        let numbers: HashMap<Entity, u32> = objects.map(|(net, o)| (o.entity, *net)).collect();
+        let store = game.scene_store.read_traced();
+        for (function, call) in calls {
+            let number = |entity: Entity| numbers.get(&entity).copied();
+            let Some(net) = number(call.entity) else {
+                tracing::warn!(function = %call.function, "Not called: the server does not have the object");
+                continue;
+            };
+            if let Some(args) = fields::write_args(&store.world, &call, number) {
+                let sent = Call {
+                    net,
+                    function,
+                    args,
+                };
+                self.remote.call(sent, call.reliable, now);
+            }
+        }
+    }
+
+    /// The server tells no more of object `net`.
+    fn let_go(&mut self, game: &mut TickLoop, net: u32) {
+        self.expected.remove(&net);
+        if let Some(shown) = &mut self.shown {
+            shown.forget(net);
+        }
+        let Some(object) = self.objects.remove(&net) else {
+            return;
+        };
+        if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.unmirror(net);
+        }
+        if object.created {
+            let store = game.scene_store.clone();
+            Self::remove(game, &mut store.write_traced().world, object.entity);
+        }
+    }
+
+    /// Every mirrored object is gone; the load of `level` replaces the world.
+    fn change_level(&mut self, game: &mut TickLoop, level: Option<String>) {
+        self.expected.clear();
+        self.owned.clear();
+        self.held.clear();
+        self.pawn = 0;
+        self.piloted = None;
+        self.shown = None;
+        self.remote.unfollow_all();
+        let objects = std::mem::take(&mut self.objects);
+        if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.unmirror_all();
+        }
+        match level {
+            Some(level) if game.current_level() != Some(level.as_str()) => {
+                game.request_level(level);
+            }
+            Some(_) => {}
+            None => {
+                let store = game.scene_store.clone();
+                let mut store = store.write_traced();
+                for object in objects.into_values().filter(|o| o.created) {
+                    Self::remove(game, &mut store.world, object.entity);
+                }
+            }
+        }
+    }
+
+    /// Make the expected objects whose state and values have arrived.
+    fn spawn_arrived(&mut self, game: &mut TickLoop) {
+        let remote = &self.remote;
+        let arrived: Vec<_> = self
+            .expected
+            .extract_if(|net, object| {
+                remote.state(*net).is_some()
+                    && remote.values(*net).count() >= usize::from(object.values)
+            })
+            .collect();
+        if arrived.is_empty() {
+            return;
+        }
+        let store = game.scene_store.clone();
+        let mut store = store.write_traced();
+        let mut came = Vec::new();
+        for (net, object) in arrived {
+            let Some((_, lanes)) = self.remote.state(net) else {
+                continue;
+            };
+            let (role, schema) = (object.role.clone(), object.schema);
+            let world = &mut store.world;
+            let Some(object) = Self::spawn(game, world, object, lanes) else {
+                continue;
+            };
+            world.insert(object.entity, Mirrored::default());
+            self.objects.insert(net, object);
+            if let Some(driver) = &game.scripts {
+                let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+                driver.mirror(net, object.entity, schema);
+                if !role.is_empty() {
+                    driver.adopt_role(world, object.entity, &role);
+                }
+            }
+            if self.owned.contains(&net) {
+                replication::set_owner(world, object.entity, Some(self.player));
+            }
+            came.push(net);
+            for (field, bytes) in self.remote.values(net) {
+                Self::write(game, world, object.entity, field, bytes);
+            }
+        }
+        drop(store);
+        if came.contains(&self.pawn) {
+            self.take_control(game);
+        }
+        for call in std::mem::take(&mut self.held) {
+            self.call(game, call);
+        }
+    }
+
+    /// Hand on the values that came for objects that are here.
+    fn write_fresh(&mut self, game: &TickLoop) {
+        let mut fresh = self.remote.take_fresh();
+        if fresh.is_empty() {
+            return;
+        }
+        fresh.sort_unstable();
+        fresh.dedup();
+        let mut store = game.scene_store.write_traced();
+        for (net, field) in fresh {
+            // One that is only expected gets all its values when it is made.
+            let (Some(object), Some(bytes)) =
+                (self.objects.get(&net), self.remote.value(net, field))
+            else {
+                continue;
+            };
+            Self::write(game, &mut store.world, object.entity, field, bytes);
+        }
+    }
+
+    fn write(game: &TickLoop, world: &mut World, entity: Entity, field: u16, bytes: &Arc<[u8]>) {
+        if fields::is_property(field) {
+            fields::write_property(world, entity, field, bytes);
+        } else if let Some(driver) = &game.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.hear(entity, field, bytes.clone());
+        }
+    }
+
     /// The server's state wins: write it wherever the local world differs.
-    fn enforce(&self, world: &mut World) {
-        let Some(joined) = &self.joined else { return };
-        let schema = session_config(joined.position_step).groups.remove(0).schema;
+    fn enforce(&mut self, world: &mut World, now: u64) {
+        let Some(rules) = self.remote.rules() else {
+            return;
+        };
+        let schema = &rules.schema;
+        let shown = self
+            .shown
+            .get_or_insert_with(|| Shown::new(schema.clone(), rules.send_hz));
+        for net in self.objects.keys() {
+            if let Some((tick, lanes)) = self.remote.state(*net) {
+                shown.hear(*net, *tick, lanes);
+            }
+        }
+        shown.advance(now);
+        let seconds = now.saturating_sub(self.enforced) as f32 / 1e6;
+        self.enforced = now;
         for (net, object) in &self.objects {
-            let Some((_, lanes)) = self.states.get(net) else {
+            // Where the player's own character is, its steps say.
+            if world
+                .get::<Piloted>(object.entity)
+                .is_some_and(Piloted::walks)
+            {
+                continue;
+            }
+            let Some(lanes) = shown.place(*net) else {
                 continue;
             };
             let Some(local) = world
@@ -258,57 +530,79 @@ impl Client {
                 continue;
             };
             let local = lanes_of(&local);
-            if (0..9).any(|i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i])) {
+            let differs = |i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i]);
+            let mut by = [0.0; 3];
+            if (0..9).any(differs) {
                 if let Some(mut transform) = world.get_mut::<Transform>(object.entity) {
-                    *transform.get_mut() = transform_of(lanes);
+                    *transform.get_mut() = transform_of(&lanes);
+                }
+                by = std::array::from_fn(|axis| (lanes[axis] - local[axis]) as f32);
+            }
+            let before = world.get::<Mirrored>(object.entity).copied();
+            if let Some(before) = before {
+                let mut mirrored = before;
+                mirrored.moved(by, seconds);
+                if mirrored != before {
+                    world.insert(object.entity, mirrored);
                 }
             }
         }
     }
 
-    fn report_view(&mut self, game: &TickLoop, now: u64) {
-        if now < self.next_view_us || self.joined.is_none() {
-            return;
-        }
-        self.next_view_us = now + VIEW_US;
+    fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
-        let Some(camera) =
-            crate::camera_selection::select_world_camera(&store, game.view_targets().local())
-        else {
-            return;
-        };
-        let position = camera.position.to_array().map(|v| v as f32);
-        let moved = self
-            .view
-            .is_none_or(|old| (0..3).any(|i| (old[i] - position[i]).abs() > 1.0));
-        if moved {
-            self.view = Some(position);
-            self.connection
-                .send(&encode(&ClientMessage::View { position }));
+        let camera =
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local());
+        if let Some(camera) = camera {
+            self.remote.look_from(camera.position.to_array());
         }
     }
 
     pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
-        self.receive(now);
+        self.remote.receive(now);
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
-                self.enforce(&mut game.scene_store.write_traced().world);
+                if let Some(since) = self.ready.take() {
+                    self.remote.say(&ClientMessage::Ready { since });
+                }
+                self.write_fresh(game);
+                self.spawn_arrived(game);
+                let mut store = game.scene_store.write_traced();
+                self.hear_stood(&mut store.world);
+                self.enforce(&mut store.world, now);
+                drop(store);
+                self.ask(game, now);
             }
-            self.report_view(game, now);
+            self.look(game);
+            self.pass_on(game, now);
         }
-        let mut datagram = Vec::new();
-        if let Some(joined) = &mut self.joined {
-            if joined.session.build(now, &mut datagram) {
-                self.connection.send_state(&datagram, now);
-            }
-        }
-        self.connection.flush(now);
+        self.remote.send(now);
+    }
+
+    /// Send `message` whatever this side thinks of it.
+    #[cfg(test)]
+    pub fn forge(&mut self, message: &ClientMessage) {
+        self.remote.say(message);
+    }
+
+    /// Ask for what no character here does.
+    #[cfg(test)]
+    pub fn forge_asks(
+        &mut self,
+        turn: u32,
+        asks: &[(u32, pulsar_scene_model::piloted::Ask)],
+        now: u64,
+    ) {
+        self.remote.ask(turn, asks.iter().copied(), now);
+    }
+
+    #[cfg(test)]
+    pub fn turn(&self) -> u32 {
+        self.turn
     }
 
     pub fn close(&mut self, now: u64) {
-        self.connection.send(&encode(&ClientMessage::Bye));
-        self.connection.flush(now);
-        self.joined = None;
+        self.remote.close(now);
     }
 }

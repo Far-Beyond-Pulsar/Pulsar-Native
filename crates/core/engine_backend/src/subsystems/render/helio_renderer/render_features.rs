@@ -163,9 +163,10 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
 /// that darkens the indirect light of creases finer than the indirect diffuse
 /// resolves) and every registered plugin's feature settings.
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
-    let config = config.with_ambient_occlusion(&super::project_settings::resolved(
+    let occlusion = helio_presets::AoSettings::from_settings(&super::project_settings::resolved(
         &helio::helio_settings::AMBIENT_OCCLUSION,
     ));
+    let config = config.with_feature(occlusion);
     pulsar_plugins::registered::<RenderFeatureRegistration>()
         .fold(config, |config, registration| {
             (registration.configure)(config)
@@ -334,6 +335,15 @@ pub trait EditorLines: Send {
     /// The lines to draw now, when they changed since the last call
     /// (`None`: keep what is drawn).
     fn poll(&mut self, world: &pulsar_scenedb::World) -> Option<Vec<helio::WorldVertex>>;
+
+    /// The same for triangles, three vertices each: a surface shown on the
+    /// level, blended by its colour's alpha. Asked after [`Self::poll`].
+    fn poll_triangles(
+        &mut self,
+        _world: &pulsar_scenedb::World,
+    ) -> Option<Vec<helio::WorldVertex>> {
+        None
+    }
 }
 
 /// A plugin's editor line set: `name` is its debug-line group, `new` makes

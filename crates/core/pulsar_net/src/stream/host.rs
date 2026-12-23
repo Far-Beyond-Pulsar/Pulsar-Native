@@ -1,9 +1,10 @@
 //! The listening end.
 
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, TcpListener, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::conn::{Conn, Link, Stage, Udp, UdpCfg};
 use super::{ConnId, Lane, HANDSHAKE_TIMEOUT};

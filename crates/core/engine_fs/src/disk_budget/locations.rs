@@ -159,7 +159,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     at(
         "build",
         Policy::DoesNotAccumulate(
-            "the generated crates and class folders, rewritten by each generation and run",
+            "the generated crates and class folders, rewritten by each generation and run, and the \
+             hashes of the assets the last cook copied, rewritten by each cook",
         ),
     ),
     settings("project"),
@@ -185,11 +186,18 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
 pub const USER_LOCATIONS: &[Location] = &[
     // One folder per run; each run's log is a `CappedLog`.
     at("logs", capped(256 * MIB, 30, 5, HOUR)),
+    // The MCP servers' endpoint files, one per editor process with MCP on,
+    // removed when its server stops; a killed process leaves its file.
+    at("mcp", capped(MIB, 32, 8, DAY)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
+    at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),
+    // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).
+    settings("project_plugin_trust.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),
@@ -205,5 +213,12 @@ pub const USER_LOCATIONS: &[Location] = &[
     at(
         "bin",
         Policy::DoesNotAccumulate("the dialog helper, replaced in place"),
+    ),
+    at(
+        "mcp",
+        Policy::LimitedByOwner(
+            "pulsar_mcp: one endpoint file per running editor with MCP on, removed when its server stops, \
+             or when the next one starts if the editor crashed",
+        ),
     ),
 ];

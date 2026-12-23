@@ -765,14 +765,40 @@ With `impostors.traced_shadows_in_reflections` (default off) its graph has `Trac
 from the buffers the frame's grid pass publishes (none on a frame with no casters, so nothing is dispatched), the
 lookup is the same bounded one, there is no history (one frame's 16 thresholds are the coverage, so it is noisier
 than the main view) and no earlier occluder's term. Not run: no capture GPU test. HLFS no longer exists (deleted
-whole), so it needs nothing. Fog is still open: both fog paths read the sun's shadow maps and see no traced caster.
-The fog plugin cannot reach the impostor plugin's lookup, so it needs a design decision (a contract in
-`helio-light-api` or `helio-frame-api`, and a per-froxel or per-step cost).
+whole), so it needs nothing. Fog is still open (design below).
 
 A capture used to inherit everything its requester had published, so it sampled the main view's screen-space
 `directional_visibility` (and history, occlusion, sun visibility) at its own pixels. A view graph now takes only the
 frame's work: what `once_per_frame` passes write, what the host supplies, and what is declared with
 `RenderGraph::declare_frame_resource` (the voxel terrain's sun occlusion); `helio-core`, `tests/views.rs`.
+
+**Fog (#2217): decided 2026-12-22, designed, not built.** The decision: a small shared coarse sun-visibility map
+that the fog samples, a setting that is off by default, no tracing per fog sample. It waits for Plugin_Fog#24
+(open), which rewrites the fog shaders' shadow lookup and both fog passes' bindings, the lines a reader of the map
+has to change. No producer, contract or setting exists: a map nothing reads would be a setting that does nothing.
+
+- **Contract** (`helio-light-api`, new file): a square map over the plane across the sun, per texel the height
+  towards the sun of the occluder and the share of that sun line it stops; a frame uniform (axes, window corner,
+  texel size, the distance within which the maps still hold the casters); a WGSL lookup; and a build-time marker
+  that a graph publishes one. A reader builds the lookup in only where the marker is present, so with the setting
+  off, or without the producer, its shader and bindings are today's. Readers ask for the map each frame by a frame
+  demand (as `SUN_SHADOW_MAPS`), so it is not built with no fog.
+- **Producer** (the impostor feature, new pass and shader): one bounded `traced_lookup` a texel from below the
+  casters, over the grid the tracer already has; the height is the crown centre of the highest caster that stopped
+  the line (`traced_core.wgsl` records it). Built again only when the grid's key or the snapped window changes,
+  decided on the GPU as the grid's build is. Setting `impostors.fog_shadows` (off), map side (512) and reach (512 m
+  each way, so 2 m texels).
+- **Not twice.** Receivers nearer than the first traced cascade's split read cascades that keep every instance
+  caster, so the lookup leaves them out there. Stored plants are already in the faces by default
+  (`foliage.stored_traced_in_maps`); where they are not, their source has to say so
+  (`TracedCasterSource`, a new method) and they take a second pair of channels with no near limit.
+- **Cost, by count, not measured.** Memory 2 MiB at 512 x 512 (`Rg32Float`), 4 MiB with the stored plants'
+  channels, four times that at 1024. A build is 262,144 lookups, each at most 512 references and 369 march steps
+  (97 M samples at the bound; about 16 M expected for the forest level at 60 steps a texel). Nothing on a frame
+  whose key is unchanged but the decision dispatch; a moving sun builds every frame. A fog sample reads four
+  texels: ray fog at 690 x 305 and 16 steps at most 3.4 M samples, 13.5 M loads.
+- **Until then**, a level that needs the shafts keeps the trees in the maps with
+  `impostors.traced_shadow_first_cascade` = 4, or `impostors.traced_shadows` off, at the shadow passes' cost.
 
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
@@ -920,10 +946,10 @@ commands.
 | I16 | The shared FXC test support uses `std::fs`, which clippy warns on; `meshes_component` tests already have `std::fs` clippy errors in `mesh_cache.rs` |
 | I17 | Mostly resolved by the compute bake (section 8). The editor's bake still advances at most 4 batches a drawn frame; a cook with no frame loop need not |
 | I25 | Not measured: the bake pass's GPU time a frame, and whether a multi-million triangle mesh with many cut-out layers (up to 4 batches of 192 layers a frame) stays under the driver's watchdog |
-| I18 | A bake refuses a mesh with a tiled (virtual) texture: which tiles were resident is not told |
-| I19 | The atlas stores no emissive: an emitting material's impostor is dark where it glows |
+| I18 | Resolved (#2215): a bake waits for the tiles it reads ("Materials a bake takes" below) |
+| I19 | Resolved (#2215): an emission layer for meshes that glow. Open: the far mean look (the points past the impostor) carries no emission |
 | I20 | A bake is evaluated by the renderer whose host started it. If that renderer stops drawing without being dropped, other renderers wanting the atlas wait for it |
-| I21 | Untested: the refusal when the texture budget never gives a level (it takes the 120 s stall), tiled refusal, two renderers sharing a bake, a host dropped mid-bake |
+| I21 | Untested: the refusal when the texture budget never gives a level or the tiled pool a tile (it takes the 120 s stall), a whole bake of a tiled texture, two renderers sharing a bake, a host dropped mid-bake |
 | I22 | Resolved: `plugins/installed/tests/impostor_acceptance.rs` runs as it is, with a mesh-file case |
 | I23 | Seen in the textured test's triangle frame: pale rims around the cut-out's holes that the impostor does not have. Not investigated |
 | I26 | Mostly resolved by impostor casters (section 4c): walking p95 51.7 to 24 ms. Open: near cascades still draw full classic geometry (about 10 ms a redraw), a second cascade takes proxies only for meshes whose switch distance is inside it, and virtual geometry has no cheaper near caster |
@@ -959,6 +985,7 @@ commands.
 | I56 | `helio-pass-vg-cull` `cull_shader_compiles_under_fxc` takes about 10 minutes: FXC needs 323 s for `cs_traverse` without the impostor test and 340 s with it |
 | I57 | A graph rebuild on a card near its memory limit can leave the renderer paging (890 ms frames after on/off toggles on the forest with the editor open); not investigated whether the old graph's resources are freed before the new ones are made |
 | I58 | Nothing checks that two passes do not claim one debug view id (found by the tracer's collision); only the tracer's four are tested |
+| I59 | Open (#2216): far crowns get less direct light than the same trees as geometry. `impostor/bake/tests/crown_light.rs` shades one leaf set both ways on the CPU (triangles, and the baked atlas through the reference march). In it the crown's lighting and the atlas's normals do not lose direct light (the crown lobe gives more than leaves do); the atlas's points lie off the leaves' own surfaces, so with no shadow bias they see less of the sun, and with 5 cm they do not. Not modelled, so not ruled out: the shadow atlas's own bias and caster faces, contact shadows and the plane normal from depth, real leaf cards. Next: in the editor, compare the two with the Shadow Heatmap (debug view 10), then with `contact_distance` 0 |
 
 ### Choices made while the user was away (to confirm, one at a time)
 
@@ -1029,6 +1056,9 @@ CPU tracer, then by a compute tracer (D9). The choices:
   0..8, visibility count 8..16, weights in 16ths 16..32). The option joins the
   stored identity only when above 0, so atlases baked without it keep theirs and
   every atlas bakes again once with it.
+- Material occlusion (Plugin_Meshes#48, bake revision 6): a texel's occlusion also holds the material's own
+  (`SurfaceData::ao`, what the near drawers write to the G-buffer), carried beside the emission's blue in the
+  bake result and in the sample's `covered` word: no new buffer or map.
 - `impostor_materials` (`component`) maps slots to material rows and programs
   and accepts a batch only when every texture level it read was resident both
   when it was sent and when it came back. Otherwise it asks the residency for
@@ -1342,25 +1372,21 @@ teeth, slightly more false-lit pixels. Ray-traced sun shadows: built, next secti
 Design, numbers and sheets: `night/shadows-virtual.md`. The sun's shadow has two quality routes above the cascade maps; both
 reuse existing seams.
 
-**Ray-traced sun (built).** Setting `shadows.sun_mode` = `rays` (default; maps where the device has no ray queries) | `maps`, `shadows.sun_ray_samples` (1-16, default 4);
-`helio_light_api::SunMode`, `ShadowSettings::{sun_mode, sun_ray_samples}`. `SunRayPass` (`lights/feature/shadows/src/sun_rays.rs`,
-node `sun_rays` in `Slot::LightingInputs`, built only for the primary view of a deferred graph on a device with ray queries and a
-TLAS limit: `SunMode::traces`) traces, per pixel, N rays to equal-area points of the sun's disk against `RenderEnvironment::tlas`
-(rotated by interleaved gradient noise, golden-ratio per frame) and writes the occluders' `DIRECTIONAL_VISIBILITY` (times an earlier
-occluder's term for the same sun). Deferred takes that term as the sun's whole shadow where it holds the sun's direction and reads
-no cascade there (`DeferredGlobals::sun_traced`, from the same `SunMode::traces`). The disk is the maps' (`LightSourceRow`'s penumbra
-tangent), now also published as `DirectionalLight::radiance.w` of `DIRECTIONAL_LIGHTS` (negative: the sun casts no shadow). Ray origin
-offset: a quarter pixel footprint (at least 0.5 mm) along the normal turned to the sun; no depth bias. Thin-sheet transmission rows
-(`RAY_TRANSMISSION`) tint the ray as HLFS does (luma). Cut-outs (`RAY_INSTANCE_MASKED`: leaves, grass, fences) are alpha-tested
-with the meshes' shared `cut_out_shadow` (`helio_mesh_api::RAY_CUT_OUT_SNIPPET`: both sides cast, finest alpha against the cutoff),
-at most `shadows.sun_ray_cut_outs` a ray (0-16, default 16; past them the ray is blocked, 0 = every cut-out solid; the forest pays
-about +0.7 ms at 16 on a 4090). No spatial denoiser: the frame's temporal filter averages. Not covered: alpha-cut geometry that is
-not in the TLAS, other suns than the primary (they keep their maps), stereo.
+**Ray-traced sun (built).** Setting `shadows.sun_mode` (`helio_light_api::SunMode`) = `rays` (default; `maps` where the device has
+no ray queries) | `maps`. Since the lighting rewrite's r6 the sun is the direct pass's: `direct_infinite` (Plugin_Lights,
+`feature/direct`) traces one ray a traced pixel to a point of the sun's disk through the frame's ray streams, denoises the visibility
+and packs it into `DIRECTIONAL_VISIBILITY`, times an earlier occluder's term for the same sun (the impostors'). Deferred takes that
+as the sun's whole shadow. The disk is `GpuLight::shape.y`, one size for the maps, the rays and the shading. With `maps` the kinds
+that draw into the maps are answered from them and the others (voxel terrain) still trace (`Stream::from_shadow_maps`). Cut-outs are
+alpha-tested with the meshes' shared `cut_out_shadow`, at most `MAX_CUT_OUTS` a ray. A shadow ray never meets the far canopy's boxes
+(`RAY_MASK_SURFACES`); past `shadows.sun_far_cover_from` the cover grid dims the sun instead (`CANOPY_COVER_SNIPPET`, in the pack
+stage). The sun ray pass that did this first (`SunRayPass`, with `sun_ray_samples`, `sun_ray_cut_outs`, `sun_ray_range`,
+`sun_volume_shadows`) is deleted: Helio `rendering.md`, "What the review of r1 to r6 found".
 
 **No maps for a traced sun nobody samples (2026-12-07).** The forest drew the sun's cascades (4.7 ms average, 14 ms
 redraw bursts on a 4090, from a recording of the user's editor) while the lighting read none of them. The shadow
-allocator (`shadow_casters.wgsl`) now gives the primary sun no faces while the sun ray pass reports it is tracing
-(`SunTraced`) and no pass declares the frame demand `helio_light_api::SUN_SHADOW_MAPS`. Demanded by: fog with live media,
+allocator (`shadow_casters.wgsl`) now gives the primary sun no faces while the direct pass is in the graph
+(`DirectBuilt`) and no pass declares the frame demand `helio_light_api::SUN_SHADOW_MAPS`. Demanded by: fog with live media,
 transparent layers drawn last frame, tinted shadow casters, a live lens flare, and any view whose sun is not traced (the
 graph now counts its view graphs' demands as its own). Without a ray scene or a ray pass the maps are drawn as before.
 **Rule: a new pass that samples a directional light's maps must declare that demand.** A reader that appears gets the maps
@@ -1688,3 +1714,25 @@ Test numbers (`tests/traced.rs`, 4090):
 Verified: `tests/traced.rs` (as above), naga and fxc shader tests, and the 4090 bench on
 `forest_ref_layout` (3440x1440, editor flags): cut 0 at walk, canopy and far, most steps 114-117, ImpostorTrace
 0.89/0.82/0.63 ms before and after, images within run noise. Not verified: whether it ends the showcase device loss.
+
+## Materials a bake takes (#2215, as built; not compiled or run here)
+
+**Tiled textures** are sampled as the mesh samples them. A read of a tile that is not resident takes a coarser one and
+records the page-table word it wanted, so a batch is accepted only if every tile its reads wanted was resident both when
+it was sent and when it answered (`tiles_verified`, `impostor_prepare.rs`). Otherwise it is traced again once they are.
+The preparation asks for the tiles of the batches on their way and of the next one to repeat only, and places them
+itself (`texture_tiles::advance`): the asset pump does so only while it has other work. It also waits, before the first
+batch, for each tiled texture's smallest levels (`texture_tiles::tails_pending`): without them a read is white and
+records nothing. A batch that reads more tiles than the pool holds never passes and the bake fails with that reason.
+
+**Emission.** An atlas of a mesh that gives off light has a second layer of its colour map (the map is a 2D array for
+every atlas, of one layer otherwise): `sqrt(emission / scale)`, `scale` being `ImpostorDesc::emissive`, the largest
+component any texel emits (header word 17, zero in older files, so `FORMAT_VERSION` is unchanged). No other mesh pays
+memory for it. The march reads it and `impostor_shade` puts it on the surface. The bake's result packs it in half
+floats. The identity changes only for a mesh that glows (a material that says so, or a slot's own surface), so only
+those atlases are baked again.
+
+**Refused, with the reason in the Problems panel and the component's status:** a mesh that can deform, one that can be
+cut away, a slot with a translucent surface, and now a material that blends or refracts
+(`impostor_materials::refusal`), which was baked as a solid before. A shipped game reads no materials, so an atlas
+prepared before this for such a mesh stays until the project is prepared and packaged again.

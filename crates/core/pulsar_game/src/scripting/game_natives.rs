@@ -18,6 +18,7 @@ use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 use super::commands::{queue, WorldCommand};
 use super::driver::GameInstanceEntity;
 use crate::game_control::{HostRequest, InputMode};
+use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
 /// module's registrations in every host that builds the engine's runtime.
@@ -136,6 +137,224 @@ inventory::submit! {
                         .query::<&GameInstanceEntity>()
                         .next()
                         .map_or(Entity::DANGLING, |(entity, _)| entity)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::has_authority")
+                .doc(
+                    "Whether this copy of the game decides what happens: true on the server \
+                     and in a game without a network, false on a player's machine that joined \
+                     a server. Scripts run on both; branch on this so that rules (damage, \
+                     score, spawning) run once, on the server, and players see the result \
+                     through replicated variables.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Has Authority")
+                .build(|host: &mut Host<'_>| {
+                    pulsar_class::replication::has_authority(host.world())
+                })
+        },
+    }
+}
+
+/// Queue a gameplay command on the running driver frame; warn outside one.
+pub(super) fn command(native: &str, command: WorldCommand) {
+    if !queue(command) {
+        tracing::warn!("{native} called outside a script driver frame; ignored");
+    }
+}
+
+/// How long the match has run, on the game mode's object: the server's and a
+/// lone game's, not saved.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MatchClock {
+    /// Game time when the game mode spawned, seconds.
+    pub started: f64,
+    /// The match's end: how long it ran and whether it was won.
+    pub ended: Option<(f64, bool)>,
+}
+
+impl MatchClock {
+    pub fn new(now: f64) -> Self {
+        Self {
+            started: now,
+            ended: None,
+        }
+    }
+
+    /// The first end counts.
+    pub fn end(&mut self, now: f64, won: bool) {
+        if self.ended.is_none() {
+            self.ended = Some(((now - self.started).max(0.0), won));
+        }
+    }
+
+    /// Seconds the match has run; it stops at the end.
+    pub fn elapsed(&self, now: f64) -> f64 {
+        match self.ended {
+            Some((ran, _)) => ran,
+            None => (now - self.started).max(0.0),
+        }
+    }
+}
+
+fn match_clock(host: &Host<'_>) -> Option<MatchClock> {
+    host.world()
+        .query::<&MatchClock>()
+        .next()
+        .map(|(_, clock)| *clock)
+}
+
+/// The session's object for `role`, or none.
+fn role_entity(host: &mut Host<'_>, role: &str) -> Entity {
+    super::player_natives::role_entity(host.world(), role, None)
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::mode")
+                .doc(
+                    "The level's game mode object (the match rules): send it events or get its components. A null entity \
+                     when the level names none, or before it spawned.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Game Mode")
+                .build(|host: &mut Host<'_>| role_entity(host, GAME_MODE_ROLE))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::state")
+                .doc(
+                    "The level's game state object (score and other shared state): send it events or get its components. A null entity \
+                     when the level names none, or before it spawned.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Game State")
+                .build(|host: &mut Host<'_>| role_entity(host, GAME_STATE_ROLE))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_spawn_point")
+                .doc(
+                    "Where the player's character spawns from now on in this level (a \
+                     checkpoint), in metres. Loading a level forgets it.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Spawn Point")
+                .params(["x", "y", "z"])
+                .build(|x: f64, y: f64, z: f64| {
+                    if [x, y, z].iter().all(|v| v.is_finite()) {
+                        command(
+                            "game::set_spawn_point",
+                            WorldCommand::SetSpawnPoint { position: [x, y, z] },
+                        );
+                    } else {
+                        tracing::warn!("game::set_spawn_point: the position is not finite; unchanged");
+                    }
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::end_match")
+                .doc(
+                    "Win or lose: scripts hear On MatchEnded with `won`. Only the first call \
+                     counts until the level is loaded again. Nothing stops by itself: show a \
+                     screen, set the input mode, or Restart Level.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "End Match")
+                .params(["won"])
+                .build(|won: bool| command("game::end_match", WorldCommand::EndMatch { won }))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::restart_level")
+                .doc(
+                    "Load the level being played again from its file: its objects, roles and \
+                     their variables start over. The game instance keeps its own.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Restart Level")
+                .build(|| request("game::restart_level", HostRequest::RestartLevel))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_time")
+                .doc(
+                    "Seconds since the level's game mode started, stopping when the match \
+                     ends; 0 in a level with no game mode.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Time")
+                .build(|host: &mut Host<'_>| -> f64 {
+                    let now = host.time;
+                    match_clock(host).map_or(0.0, |clock| clock.elapsed(now))
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_over")
+                .doc(
+                    "Whether End Match was called in this level.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Match Over")
+                .build(|host: &mut Host<'_>| -> bool {
+                    match_clock(host).is_some_and(|clock| clock.ended.is_some())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_won")
+                .doc(
+                    "True once the match ended in a win; false while it runs and after a loss.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Was Match Won")
+                .build(|host: &mut Host<'_>| -> bool {
+                    match_clock(host)
+                        .and_then(|clock| clock.ended)
+                        .is_some_and(|(_, won)| won)
                 })
         },
     }

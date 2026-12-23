@@ -41,6 +41,10 @@ over a 128 m cell, 0.5 degree tilt, 0.05% scale.
 | 6 | Convert the 1.6 km, 3 km and 10 km forests; measure load, memory, frame time | not started |
 | 7 | Near plants with virtual geometry (opt-in per volume, `virtual_geometry`, default off): `VgRun::FOLIAGE`, the expansion into its rows | run, expansion and cull classification built and tested on a software adapter; the meshes' provider of the geometry rows (`owned_geometry`) is not built, so nothing draws yet (see "Near field as built") |
 
+The component of slice 3 is now `FoliageVolume` (`.agents/FOLIAGE_VOLUME_PLAN.md`, "As built"); the
+sections below that name `StoredFoliageComponent` describe the same class under its former name. The former
+name is not read: a level that still uses it keeps the record, and draws no plants until it is renamed by hand.
+
 ## Seams that assume one level object per instance (from the code map)
 
 Selection masks, the ray scene (one TLAS instance per mesh entity), per-object
@@ -261,6 +265,17 @@ Descriptors: `pulsar.foliage` provides `foliage_stored_type_atlas` (rows) and re
   visibility pass writing the G-buffer like `impostor_shade`. Devices without ray queries keep the box draw.
 - The box draw already uses early depth (`@early_depth_test(less_equal)`, clamped conservative depth) where
   `SHADER_EARLY_DEPTH_TEST` exists. A ray query primary pass should win only in dense far forest; measure first.
+
+## Hidden objects (the `visible` flag)
+
+A layer whose object, or any parent of it, is hidden (`Visibility`) draws nothing (`foliage_component::stored::is_shown`).
+It stays loaded: the foliage host part keeps its atlas and geometry wants and its canopy summary, so showing it loads
+nothing. It is left out of `foliage_stored_layer_rows`, and takes its `CanopyVolumes` off the ray scene. With no layer
+left to draw the list is not published at all (`lists_layers`): the cull, expansion, near draw, sun shadow and traced
+casters are idle, and the virtual-geometry and point passes leave the graph. A change of the list rebuilds cached
+shadows (`StoredShadowPools::layer_rows_generation`). Its plants are not picked, by click or box.
+
+Meshes and lights read only the object's own flag; stored foliage also honours a hidden parent.
 
 ## Virtual geometry is opt-in (user decision, 2026-12-09)
 
@@ -891,6 +906,9 @@ directional visibility), the ray origin pushed off the surface along the geometr
 with distance (and a larger sag allowance for coarse ground meshes). Our pass already scales its offset with
 distance; the self-exclusion is the impostor agent's. The native canopy cover grid (2048^2 splat of crown radii,
 blurred) drives grass and ground masks, not the far sun.
+
+(Later: the direct pass took the sun in r6 and `sun_ray_range` and `sun_volume_shadows` are gone. The cover
+grid is read by `helio_mesh_api::CANOPY_COVER_SNIPPET` in the direct pass; no shadow ray meets the boxes.)
 
 Settings (shadows group): `sun_ray_range` (m, default 2000, 0 = everywhere; replaces the boolean
 `sun_rays_within_shadow_distance`) and `sun_far_cover` (default on). Ray tracing group:

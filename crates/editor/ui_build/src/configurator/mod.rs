@@ -10,6 +10,7 @@
 //! preview.
 
 mod form;
+mod installs;
 mod platforms;
 mod requirements;
 mod steps;
@@ -30,19 +31,16 @@ use gpui::{
 use pulsar_platforms::Requirement;
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
+use ui::confirm::{ConfirmHost, Confirmation};
 use ui::input::{InputEvent, InputState, TextInput};
 use ui::scroll::{Scrollbar, ScrollbarState};
-use ui::{
-    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex,
-};
+use ui::{ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar, h_flex, v_flex};
 
 use crate::picker::config_icon;
 use crate::text::subtitle;
 
 /// How long after the last edit the configurations are written to disk.
 const SAVE_DELAY: Duration = Duration::from_millis(350);
-/// How long "Click again to delete" stays armed.
-const DELETE_ARM: Duration = Duration::from_secs(3);
 
 /// Colours the sections share, copied out of the theme so render code can use
 /// them while it holds `&mut` borrows.
@@ -92,10 +90,9 @@ pub struct BuildConfiguratorWindow {
 
     name_error: Option<String>,
     expanded: HashSet<PlatformFamily>,
-    delete_armed: bool,
+    confirm: ConfirmHost,
 
     persist_task: Option<Task<()>>,
-    arm_task: Option<Task<()>>,
     list_scroll: ScrollHandle,
     list_scroll_state: ScrollbarState,
     form_scroll: ScrollHandle,
@@ -104,14 +101,18 @@ pub struct BuildConfiguratorWindow {
     platform_scroll_state: ScrollbarState,
     /// What each platform checked so far needs here; `None` while checking.
     requirements: HashMap<TargetPlatform, Option<Vec<Requirement>>>,
+    /// What the user asked to have installed for one of them.
+    installs: installs::Installs,
 
     _subscriptions: Vec<Subscription>,
     _watch: Task<()>,
 }
 
 impl Focusable for BuildConfiguratorWindow {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -232,9 +233,8 @@ impl BuildConfiguratorWindow {
             ]
             .into_iter()
             .collect(),
-            delete_armed: false,
+            confirm: ConfirmHost::new(cx),
             persist_task: None,
-            arm_task: None,
             list_scroll: ScrollHandle::new(),
             list_scroll_state: ScrollbarState::default(),
             form_scroll: ScrollHandle::new(),
@@ -242,6 +242,7 @@ impl BuildConfiguratorWindow {
             platform_scroll: ScrollHandle::new(),
             platform_scroll_state: ScrollbarState::default(),
             requirements: HashMap::new(),
+            installs: Default::default(),
             _subscriptions: subscriptions,
             _watch: watch,
         };
@@ -280,7 +281,6 @@ impl BuildConfiguratorWindow {
     /// Show `id` on the right and load its values into the inputs.
     fn set_editing(&mut self, id: ConfigId, window: &mut Window, cx: &mut Context<Self>) {
         self.editing = Some(id);
-        self.delete_armed = false;
         self.name_error = None;
         self.sync_inputs(window, cx);
         cx.notify();
@@ -324,7 +324,6 @@ impl BuildConfiguratorWindow {
                     .map(|c| c.id.clone())
             };
             self.name_error = None;
-            self.delete_armed = false;
         }
         self.sync_inputs(window, cx);
         cx.notify();
@@ -395,27 +394,19 @@ impl BuildConfiguratorWindow {
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.editing.clone() else {
+        let Some(config) = self.current() else {
             return;
         };
-        if !self.delete_armed {
-            // Two clicks, so a stray one cannot lose a configuration.
-            self.delete_armed = true;
-            self.arm_task = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(DELETE_ARM).await;
-                _ = this.update(cx, |this, cx| {
-                    this.delete_armed = false;
-                    cx.notify();
-                });
-            }));
-            cx.notify();
-            return;
-        }
-        self.delete_armed = false;
-        self.arm_task = None;
-        build_configurations().update(|store| store.remove(&id));
-        self.schedule_persist(cx);
-        self.store_changed(window, cx);
+        let (id, name) = (config.id, config.name);
+        let what = Confirmation::new(t!("Build.Configurator.DeleteTitle", name = name).to_string())
+            .message(t!("Build.Configurator.DeleteMessage").to_string())
+            .ok_text(t!("Build.Configurator.Delete").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, window, cx| {
+            build_configurations().update(|store| store.remove(&id));
+            this.schedule_persist(cx);
+            this.store_changed(window, cx);
+        });
     }
 
     fn make_active(&mut self, cx: &mut Context<Self>) {
@@ -648,8 +639,6 @@ impl BuildConfiguratorWindow {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let is_active = build_configurations().read().selected_id() == Some(config.id.as_str());
-        let armed = self.delete_armed;
-
         let header = h_flex()
             .px_6()
             .py_3()
@@ -700,12 +689,7 @@ impl BuildConfiguratorWindow {
                     .small()
                     .ghost()
                     .icon(IconName::Trash)
-                    .label(if armed {
-                        t!("Build.Configurator.ConfirmDelete").to_string()
-                    } else {
-                        t!("Build.Configurator.Delete").to_string()
-                    })
-                    .selected(armed)
+                    .label(t!("Build.Configurator.Delete").to_string())
                     .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
             );
 
@@ -775,6 +759,9 @@ impl Render for BuildConfiguratorWindow {
             None => self.render_empty(p, cx),
         };
 
+        // Below the title bar, which stays usable while a question is open.
+        let body = h_flex().size_full().child(sidebar).child(main);
+
         v_flex()
             .track_focus(&self.focus_handle)
             .size_full()
@@ -784,7 +771,7 @@ impl Render for BuildConfiguratorWindow {
                     .unified_background(p.bg)
                     .child(t!("Build.Configurator.Title").to_string()),
             )
-            .child(h_flex().flex_1().min_h_0().child(sidebar).child(main))
+            .child(div().flex_1().min_h_0().child(self.confirm.wrap(body)))
     }
 }
 

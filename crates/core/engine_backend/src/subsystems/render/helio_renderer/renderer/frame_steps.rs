@@ -99,6 +99,10 @@ impl HelioRenderer {
                     if let Some(lines) = lines.poll(&scene_store.world) {
                         inner.scene.renderer.debug_set_editor_lines(name, lines);
                     }
+                    if let Some(triangles) = lines.poll_triangles(&scene_store.world) {
+                        let renderer = &mut inner.scene.renderer;
+                        renderer.debug_set_editor_triangles(name, triangles);
+                    }
                 }
             }
             // SceneDB steps, with the subsystems plugins add to scenes
@@ -129,7 +133,12 @@ impl HelioRenderer {
         ortho_half_height: f32,
     ) -> PreparedFrame {
         let SurfaceSpec { width, height, .. } = req.surface;
-        let crop = req.crop;
+        inner
+            .scene
+            .set_live_window(req.crop.is_none() && self.view_window.is_some());
+        let crop = req
+            .crop
+            .or_else(|| self.view_window.map(|window| window.crop(width, height)));
         if let Some(view) = self.eye_view {
             return inner.scene.prepare_frame(
                 &FrameView {

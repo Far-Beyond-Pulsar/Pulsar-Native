@@ -896,7 +896,7 @@ struct OverridesCache {
     /// Size and modified time (ns) of the file the copy was parsed from;
     /// `None`: no file.
     stamp: Option<(u64, u128)>,
-    checked: Option<std::time::Instant>,
+    checked: Option<crate::clock::Instant>,
     /// A thread is reading the file now.
     reading: bool,
     /// The size limit (bytes) the stamp was judged under: a changed limit makes
@@ -942,7 +942,7 @@ pub fn overrides() -> Arc<Overrides> {
         held.note_limit(max_bytes);
         let due = held.checked.is_none_or(|at| at.elapsed() >= check);
         let job = if due && !held.reading && !editor_task_queue::threads::on_ui_thread() {
-            held.checked = Some(std::time::Instant::now());
+            held.checked = Some(crate::clock::Instant::now());
             held.project.clone().map(|root| {
                 held.reading = true;
                 (root, held.stamp)
@@ -2918,7 +2918,7 @@ mod tests {
     fn a_hostile_glob_does_not_backtrack_and_values_are_clamped() {
         let hostile = format!("**/{}b", "*a".repeat(60));
         let text = format!("{}/{}", "a".repeat(200), "a".repeat(300));
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         assert!(!glob_match(&hostile, &text));
         assert!(
             glob_match(&format!("**/{}", "*a".repeat(60)), &text),
@@ -3001,7 +3001,7 @@ mod tests {
         let mut cache = OverridesCache {
             project: None,
             stamp: Some(stamp),
-            checked: Some(std::time::Instant::now()),
+            checked: Some(crate::clock::Instant::now()),
             reading: false,
             limit: small,
             value: Arc::default(),

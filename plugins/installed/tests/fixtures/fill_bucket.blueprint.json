@@ -1,0 +1,269 @@
+{
+  "format_version": 2,
+  "main_graph": {
+    "nodes": {
+      "begin": {
+        "id": "begin",
+        "node_type": "begin_play",
+        "position": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "properties": {},
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "Body",
+            "name": "Body",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ]
+      },
+      "where": {
+        "id": "where",
+        "node_type": "native::Transform::position",
+        "position": {
+          "x": 260.0,
+          "y": 0.0
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "self",
+            "name": "self",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Transform",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c2"
+            ]
+          }
+        ]
+      },
+      "fill": {
+        "id": "fill",
+        "node_type": "native::FluidContainerComponent::fill_from",
+        "position": {
+          "x": 520.0,
+          "y": 0.0
+        },
+        "properties": {
+          "litres": 8.0
+        },
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c0"
+            ]
+          },
+          {
+            "id": "self",
+            "name": "self",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "FluidContainerComponent",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          },
+          {
+            "id": "point",
+            "name": "point",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c2"
+            ]
+          },
+          {
+            "id": "litres",
+            "name": "litres",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c1"
+            ]
+          },
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c3"
+            ]
+          }
+        ]
+      },
+      "set": {
+        "id": "set",
+        "node_type": "set_filled",
+        "position": {
+          "x": 780.0,
+          "y": 0.0
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c1"
+            ]
+          },
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c3"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      }
+    },
+    "connections": [
+      {
+        "id": "c0",
+        "source_node": "begin",
+        "source_pin": "Body",
+        "target_node": "fill",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c1",
+        "source_node": "fill",
+        "source_pin": "exec_out",
+        "target_node": "set",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c2",
+        "source_node": "where",
+        "source_pin": "result",
+        "target_node": "fill",
+        "target_pin": "point",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c3",
+        "source_node": "fill",
+        "source_pin": "result",
+        "target_node": "set",
+        "target_pin": "value",
+        "connection_type": "Data"
+      }
+    ],
+    "metadata": {
+      "name": "EventGraph",
+      "description": "",
+      "version": "1.0.0",
+      "created_at": "2026-12-22T00:00:00Z",
+      "modified_at": "2026-12-22T00:00:00Z"
+    },
+    "comments": [],
+    "custom_event_defs": {}
+  },
+  "subgraphs": [],
+  "local_events": [],
+  "variables": [
+    {
+      "id": "var_filled",
+      "name": "filled",
+      "data_type": {
+        "Data": {
+          "base_type": "f64",
+          "wrappers": [],
+          "is_wildcard": false
+        }
+      },
+      "default_value": "0",
+      "description": ""
+    }
+  ],
+  "blueprint_metadata": {
+    "blueprint_type": "Generic",
+    "description": "",
+    "category": "Test",
+    "tags": [],
+    "implemented_trait_ids": []
+  }
+}

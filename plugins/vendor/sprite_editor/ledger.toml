@@ -1,0 +1,13 @@
+# The sprite editor plugin's rows of the SceneDB closure ledger
+# (crates/core/scene_inventory/ledger.toml describes the columns).
+
+[[class]]
+name = "SpriteAnimatorComponent"
+category = "Rendering"
+world_registered = true
+own_gpu_columns = false
+owner = "sprite_component::animator"
+disposition = "non-render: plays a .sprite's tags by setting frame properties on the object's SpriteComponent; no GPU row of its own"
+target_contract = ".agents/SPRITE_EDITOR.md"
+test = "none: no named test covers this class row yet"
+status = "unverified"

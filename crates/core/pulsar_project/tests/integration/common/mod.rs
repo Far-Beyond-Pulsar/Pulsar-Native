@@ -55,6 +55,7 @@ const STUBS: &[&str] = &[
     "serde",
     "serde_json",
     "unused_editor",
+    "hot_link",
 ];
 
 pub struct Engine {
@@ -75,7 +76,7 @@ impl Engine {
                 r#"[workspace]
 resolver = "2"
 metadata.pulsar.sdk-files = ["shared/embedded.txt", "shared/models"]
-members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool", "plugins/weight"]
+members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool", "plugins/weight", "plugins/sparkle"]
 # A workspace of its own (as the renderer submodule is): its crates inherit
 # from it, not from this one.
 exclude = ["renderer"]
@@ -95,6 +96,7 @@ tracing-subscriber = {{ path = "crates/tracing-subscriber" }}
 lights_plugin = {{ path = "plugins/lights" }}
 tool_plugin = {{ path = "plugins/tool" }}
 weight_plugin = {{ path = "plugins/weight" }}
+sparkle_plugin = {{ path = "plugins/sparkle" }}
 {deps}
 [patch."https://example.com/upstream"]
 tracing = {{ path = "crates/tracing" }}
@@ -109,6 +111,7 @@ not_in_the_game = {{ opt-level = 3 }}
         for name in STUBS {
             stub(r, &format!("crates/{name}"), name, "");
         }
+        stub(r, "crates/serde", "serde", "[features]\nderive = []\n");
         // A proc-macro: `cargo tree` prints these differently.
         stub(
             r,
@@ -126,8 +129,12 @@ not_in_the_game = {{ opt-level = 3 }}
             r,
             "crates/pulsar_game",
             "pulsar_game",
-            "[dependencies]\ntracing.workspace = true\nserde = { workspace = true }\n\
-             serde_json.workspace = true\ninventory.workspace = true\nrender.workspace = true\n\n\
+            "[features]\ndefault = [\"client\"]\nclient = [\"dep:render\"]\n\
+             hot-reload = [\"dep:hot_link\"]\n\n\
+             [dependencies]\ntracing.workspace = true\nserde = { workspace = true }\n\
+             serde_json.workspace = true\ninventory.workspace = true\n\
+             render = { workspace = true, optional = true }\n\
+             hot_link = { workspace = true, optional = true }\n\n\
              [dev-dependencies]\nunused_editor.workspace = true\n",
         );
         write(
@@ -160,16 +167,22 @@ not_in_the_game = {{ opt-level = 3 }}
             r,
             "plugins/lights",
             "lights_plugin",
-            "[features]\neditor = [\"dep:lights_editor\"]\n\n[dependencies]\n\
-             lights_component = { path = \"component\" }\n\
+            "[features]\ndefault = [\"gpu\"]\ngpu = [\"dep:render\", \"lights_component/gpu\"]\n\
+             editor = [\"dep:lights_editor\"]\n\n[dependencies]\n\
+             lights_component = { path = \"component\", default-features = false }\n\
              lights_editor = { path = \"editor\", optional = true }\n\
-             pulsar_game.workspace = true\n",
+             render = { workspace = true, optional = true }\n",
         );
         write(
             &r.join("plugins/lights/pulsar-plugin.toml"),
             "id = \"pulsar.lights\"\nname = \"Lights\"\nroot = \"lights_plugin\"\n",
         );
-        stub(r, "plugins/lights/component", "lights_component", "");
+        stub(
+            r,
+            "plugins/lights/component",
+            "lights_component",
+            "[features]\ndefault = [\"gpu\"]\ngpu = []\n",
+        );
         stub(
             r,
             "plugins/lights/editor",
@@ -180,6 +193,17 @@ not_in_the_game = {{ opt-level = 3 }}
         write(
             &r.join("plugins/tool/pulsar-plugin.toml"),
             "id = \"pulsar.tool\"\nname = \"Tool\"\nroot = \"tool_plugin\"\neditor_only = true\n",
+        );
+        // A plugin that only draws: a dedicated server leaves it out.
+        stub(
+            r,
+            "plugins/sparkle",
+            "sparkle_plugin",
+            "[dependencies]\nrender.workspace = true\n",
+        );
+        write(
+            &r.join("plugins/sparkle/pulsar-plugin.toml"),
+            "id = \"pulsar.sparkle\"\nname = \"Sparkle\"\nroot = \"sparkle_plugin\"\nclient_only = true\n",
         );
         // A plugin of one crate, which its components are in.
         stub(r, "plugins/weight", "weight_plugin", "");
@@ -204,7 +228,7 @@ not_in_the_game = {{ opt-level = 3 }}
             "crates/installed_plugins",
             "installed_plugins",
             "[dependencies]\nlights_plugin.workspace = true\nweight_plugin.workspace = true\n\
-             tool_plugin = { workspace = true, optional = true }\n\n\
+             sparkle_plugin.workspace = true\ntool_plugin = { workspace = true, optional = true }\n\n\
              [dev-dependencies]\nfixture_plugin = { path = \"../fixture_plugin\" }\n",
         );
         engine.lock();

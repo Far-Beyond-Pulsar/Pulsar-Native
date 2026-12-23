@@ -25,7 +25,7 @@ impl From<gpui::Hsla> for ColorOverride {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct Metadata {
+pub(crate) struct Metadata {
     colors: HashMap<String, Option<ColorOverride>>,
     #[serde(default)]
     pinned: Vec<String>,
@@ -34,6 +34,18 @@ struct Metadata {
 pub struct FsMetadataManager {
     metadata: Metadata,
     path: Option<PathBuf>,
+    /// The project's file is being read; nothing is written over it until it
+    /// is in.
+    loading: bool,
+}
+
+/// The colours saved for the project at `root`. Reads the disk: call off the
+/// UI thread.
+pub(crate) fn read(root: &Path) -> Metadata {
+    engine_fs::virtual_fs::read_to_string(&root.join(METADATA_FILE))
+        .ok()
+        .and_then(|content| serde_json::from_str(&content).ok())
+        .unwrap_or_default()
 }
 
 impl FsMetadataManager {
@@ -41,19 +53,31 @@ impl FsMetadataManager {
         Self {
             metadata: Metadata::default(),
             path: None,
+            loading: false,
         }
     }
 
-    pub fn load_from_project_root(&mut self, project_path: &Path) {
-        let meta_path = project_path.join(METADATA_FILE);
-        if let Ok(content) = engine_fs::virtual_fs::read_to_string(&meta_path) {
-            if let Ok(meta) = serde_json::from_str::<Metadata>(&content) {
-                self.metadata = meta;
-                self.path = Some(project_path.to_path_buf());
-                return;
-            }
+    /// The manager is for the project at `root`, whose colours are being read.
+    pub(crate) fn begin_load(&mut self, root: &Path) {
+        self.metadata = Metadata::default();
+        self.path = Some(root.to_path_buf());
+        self.loading = true;
+    }
+
+    /// The colours of `root` arrived. Ignored when another project took over;
+    /// changes made meanwhile are kept and saved.
+    pub(crate) fn finish_load(&mut self, root: &Path, mut loaded: Metadata) {
+        if !self.loading || self.path.as_deref() != Some(root) {
+            return;
         }
-        self.path = Some(project_path.to_path_buf());
+        let changed = std::mem::take(&mut self.metadata).colors;
+        let dirty = !changed.is_empty();
+        loaded.colors.extend(changed);
+        self.metadata = loaded;
+        self.loading = false;
+        if dirty {
+            self.save();
+        }
     }
 
     fn load_from_parents(&mut self, start_path: &Path) {
@@ -72,6 +96,9 @@ impl FsMetadataManager {
     }
 
     fn save(&self) {
+        if self.loading {
+            return;
+        }
         if let Some(ref path) = self.path {
             let meta_path = path.join(METADATA_FILE);
             if let Ok(content) = serde_json::to_string_pretty(&self.metadata) {
@@ -126,5 +153,31 @@ impl FsMetadataManager {
         }
         self.save();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_set_while_the_file_is_read_keeps_the_saved_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("saved.txt");
+        let new = dir.path().join("new.txt");
+        let red = gpui::red();
+        let mut manager = FsMetadataManager::new();
+        manager.begin_load(dir.path());
+        manager.finish_load(dir.path(), read(dir.path()));
+        manager.set_color_override(&saved, Some(red)).unwrap();
+
+        let mut manager = FsMetadataManager::new();
+        manager.begin_load(dir.path());
+        manager.set_color_override(&new, Some(red)).unwrap();
+        manager.finish_load(dir.path(), read(dir.path()));
+
+        let on_disk = read(dir.path());
+        assert!(on_disk.colors.contains_key(&*saved.to_string_lossy()));
+        assert!(on_disk.colors.contains_key(&*new.to_string_lossy()));
     }
 }

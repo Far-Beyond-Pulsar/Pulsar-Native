@@ -11,6 +11,7 @@
 
 use crate::{panel::SpriteEditor, widgets::Cx};
 use gpui::*;
+use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -90,18 +91,18 @@ impl Kind {
         }
     }
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Kind::Tools => "Tools",
-            Kind::Canvas => "Canvas",
-            Kind::Timeline => "Timeline",
-            Kind::Tool => "Tool",
-            Kind::Color => "Color",
-            Kind::Layers => "Layers",
-            Kind::Tags => "Tags",
-            Kind::Slices => "Slices",
-            Kind::Sprite => "Sprite",
-            Kind::Preview => "Preview",
+            Kind::Tools => t!("Sprite.Panel.Tools").to_string(),
+            Kind::Canvas => t!("Sprite.Panel.Canvas").to_string(),
+            Kind::Timeline => t!("Sprite.Panel.Timeline").to_string(),
+            Kind::Tool => t!("Sprite.Panel.Tool").to_string(),
+            Kind::Color => t!("Sprite.Panel.Color").to_string(),
+            Kind::Layers => t!("Sprite.Panel.Layers").to_string(),
+            Kind::Tags => t!("Sprite.Panel.Tags").to_string(),
+            Kind::Slices => t!("Sprite.Panel.Slices").to_string(),
+            Kind::Sprite => t!("Sprite.Panel.Sprite").to_string(),
+            Kind::Preview => t!("Sprite.Panel.Preview").to_string(),
         }
     }
 
@@ -275,7 +276,7 @@ impl SpriteEditor {
             leaves(dock.panel(), &mut open);
         }
         if open.iter().any(|n| n == kind.name()) {
-            self.doc.status = format!("The {} panel is already open", kind.title());
+            self.doc.status = t!("Sprite.Status.PanelOpen", panel = kind.title()).to_string();
             cx.notify();
             return;
         }

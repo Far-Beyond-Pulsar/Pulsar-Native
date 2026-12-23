@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "استخدام هذه التهيئة لز�
 Build.Configurator.Active: "نشطة"
 Build.Configurator.Duplicate: "تكرار"
 Build.Configurator.Delete: "حذف"
-Build.Configurator.ConfirmDelete: "انقر مرة أخرى للحذف"
 
 # General section
 Build.General.Title: "عام"
@@ -168,3 +167,12 @@ Build.Game.LaunchFailed: "تعذر تشغيل اللعبة: %{error}"
 Build.Game.NonZeroExit: "خرجت اللعبة برمز حالة غير صفري."
 Build.Game.Crashed: "تعطلت اللعبة:\n%{output}"
 Build.Game.CrashedWithReport: "تعطلت اللعبة.\nحُفظ التقرير في %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "تثبيت"
+Build.Requirements.Installing: "جارٍ التنزيل… %{percent}%"
+Build.Requirements.Offer: "%{name}: تنزيل بحجم %{size}، ترخيص %{licence}، من"
+Build.Requirements.InstallTask: "تثبيت %{name}"
+Build.Requirements.Downloading: "جارٍ تنزيل %{source}"
+Build.Requirements.InstallFailed: "تعذّر تثبيت %{name}: %{error}"
+Build.Requirements.InstallStopped: "توقّف التثبيت؛ راجع نافذة المهام"

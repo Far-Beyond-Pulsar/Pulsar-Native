@@ -4,6 +4,7 @@ use gpui::{prelude::*, *};
 use ui::{
     ActiveTheme, Root, TitleBar,
     collab::{Shared, proto::share::ShareEvent},
+    confirm::{ConfirmHost, Confirmation},
     input::{InputEvent, InputState},
     resizable::{ResizableState, h_resizable, resizable_panel},
     scroll::ScrollbarState,
@@ -30,6 +31,9 @@ pub struct DocumentationWindow {
     pub(crate) new_file_name: String,
     pub(crate) new_file_input_state: Entity<InputState>,
     pub(crate) show_new_file_dialog: bool,
+
+    /// Asks before unsaved text of the open guide is lost.
+    pub(crate) confirm: ConfirmHost,
 
     /// Others' edits of the shared session's texts.
     session_texts: Option<Subscription>,
@@ -132,11 +136,44 @@ impl DocumentationWindow {
             new_file_name: String::new(),
             new_file_input_state,
             show_new_file_dialog: false,
+            confirm: ConfirmHost::new(cx),
             session_texts: None,
             _disk_events: disk_events,
         };
         this.sync_session(window, cx);
+        let reported = cx.weak_entity();
+        ui_common::close_hooks::report_unsaved(
+            window,
+            move |cx| {
+                let docs = reported.upgrade()?;
+                Some(docs.read(cx).manual_docs.unsaved_file_name()?.into())
+            },
+            cx,
+        );
+        // The platform's close asks as the title bar's does.
+        let guarded = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            guarded
+                .update(cx, |this, cx| this.may_close(window, cx))
+                .unwrap_or(true)
+        });
         this
+    }
+
+    /// Whether the window may close now; with unsaved text it asks, and
+    /// closes itself on yes.
+    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(name) = self.manual_docs.unsaved_file_name() else {
+            return true;
+        };
+        self.confirm.ask(
+            Confirmation::discard_unsaved(&[name.into()]),
+            window,
+            cx,
+            |_, window, _| window.remove_window(),
+        );
+        cx.notify();
+        false
     }
 
     fn sync_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -156,8 +193,10 @@ impl DocumentationWindow {
 }
 
 impl Focusable for DocumentationWindow {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -167,12 +206,24 @@ impl Render for DocumentationWindow {
         let sidebar = self.render_sidebar(cx);
         let content = self.render_content(window, cx);
 
-        v_flex()
+        let close = cx.weak_entity();
+        let title_bar = TitleBar::new()
+            .on_close_window(move |_, window, cx| {
+                let may_close = close
+                    .update(cx, |this, cx| this.may_close(window, cx))
+                    .unwrap_or(true);
+                if may_close {
+                    window.remove_window();
+                }
+            })
+            .child(translate("Window.Title.Documentation"));
+
+        let page = v_flex()
             .track_focus(&self.focus_handle)
             .size_full()
             .relative()
             .bg(background)
-            .child(TitleBar::new().child(translate("Window.Title.Documentation")))
+            .child(title_bar)
             .child(
                 div().flex_1().min_h_0().child(
                     h_resizable("docs-split")
@@ -183,7 +234,8 @@ impl Render for DocumentationWindow {
             )
             .when(self.show_new_file_dialog, |this| {
                 this.child(components::render_new_file_dialog(self, cx))
-            })
+            });
+        self.confirm.wrap(page)
     }
 }
 

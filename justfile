@@ -11,6 +11,8 @@ project := "pulsar_engine"
 # `impl_features` are the features the editor turns on in an API that its implementation must match.
 impls := "-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack"
 impl_features := "scenedb_impl/gpu"
+# The same beside a program with no renderer (a dedicated server, the load test).
+server_impls := "-p profiling_impl -p scenedb_impl --features scenedb_impl/telemetry"
 
 # Windows has no `sh`; every recipe here is a plain command line, so PowerShell
 # runs them unchanged and no recipe needs a platform-specific variant.
@@ -133,6 +135,18 @@ _start-release *args:
 load-test *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $install = Join-Path $target "load-test/install"; cargo run -p plugin_builder -- --release --out $install --with load_tester; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/load_tester.exe") $install {{args}}; exit $LASTEXITCODE
 
+# Load-test a game's multiplayer server: a headless server and headless players in two processes, over the real
+# transport with loss and delay, and a report of tick time, bytes and memory (tools/net_bots,
+# .agents/MULTIPLAYER_LOAD_TEST.md). `just net-bots --bots 100 --objects 10000 --out <folder>`; no GPU is used.
+[windows]
+net-bots *args:
+    cargo build --release --locked -p net_bots {{server_impls}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/net_bots.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+net-bots *args:
+    cargo build --release --locked -p net_bots {{server_impls}}
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/net_bots" {{args}}
+
 # ── Test ──────────────────────────────────────────────────────────────────────
 
 # Run all workspace tests
@@ -183,9 +197,11 @@ clippy:
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
 # tool and name no kind beyond architecture/kind-names.txt. Helio's checker, run
-# from the submodule; `--update` records fixed violations.
+# from the submodule; `--update` records fixed violations. Then the file access
+# gate: who lifts clippy.toml's ban on std::fs is in architecture/std-fs-allowed.txt.
 arch *args:
     python crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
+    python crates/renderer/helio/scripts/architecture/check_fs.py --root .
 
 # Style ratchet (architecture/STYLE.md, architecture/style-baseline.json): function
 # and file length, process comments, println, unwrap, Result<_, String>. Counts

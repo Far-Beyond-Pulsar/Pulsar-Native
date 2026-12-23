@@ -125,16 +125,21 @@ impl PulsarApp {
                     }
                 }),
             )
-            .on_action(cx.listener(|_, _: &menu::DevBootstrapEngine, _, cx| {
-                let Some(source_root) = source_build_root() else {
-                    return;
-                };
-                if let Err(error) = start_engine_bootstrap_sidecar(&source_root) {
-                    tracing::error!(%error, "Could not start engine bootstrap sidecar");
-                    return;
-                }
-                cx.quit();
-            }))
+            .on_action(
+                cx.listener(|this, _: &menu::DevBootstrapEngine, window, cx| {
+                    let Some(source_root) = source_build_root() else {
+                        return;
+                    };
+                    // It quits the editor: unsaved work goes with it.
+                    this.quit_after_asking(window, cx, move |_, cx| {
+                        if let Err(error) = start_engine_bootstrap_sidecar(&source_root) {
+                            tracing::error!(%error, "Could not start engine bootstrap sidecar");
+                            return;
+                        }
+                        cx.quit();
+                    });
+                }),
+            )
     }
 
     /// Create an asset of a registered file type in the file manager's

@@ -99,7 +99,7 @@ impl Render for AgentChatPanel {
             },
             |_, _, _, _| {},
         );
-        h_flex()
+        let content = h_flex()
             .size_full()
             .relative()
             .overflow_hidden()
@@ -152,6 +152,7 @@ impl Render for AgentChatPanel {
                     )
                     .child(self.render_input_area(window, cx)),
             )
-            .child(measurement.absolute().inset_0())
+            .child(measurement.absolute().inset_0());
+        self.confirm.wrap(content)
     }
 }

@@ -26,7 +26,8 @@ scene lighting (including moonlight) comes from `LightComponent`s.
 | `sky_texture_file` | A project texture asset (`TextureSrc`, picked with the asset picker, stored as its asset id; `.hdr/.exr/.png/.jpg`). Levels saved with a project-relative path still load. None chosen: procedural sky only |
 | `sky_texture_intensity` | Radiance multiplier (default 10; the CC0 layers are physically faint) |
 | `sky_texture_opacity` | 0..1 share added over the atmosphere |
-| `sky_texture_{yaw,pitch,roll}_deg` | Orientation (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_texture_{yaw,pitch,roll}_deg` | The panorama's orientation in the sky (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_{yaw,pitch,roll}_deg` (Night Sky category) | Turns the whole sky, in the same order: the stars, the shooting stars and the panorama together. The sun and the moon are lights and stay. Turning it rebuilds nothing, so it can be animated |
 
 The panorama, stars and shooting stars fade by the directional lights'
 brightness, not a horizon test: the sky's resolve kernel (`resolve` in
@@ -68,6 +69,25 @@ warmer. Stars behind thin cloud show through its transmittance (the composite
 multiplies the sky by `1 - opacity`). Zeroed rows (a host that sets neither)
 leave the clouds as they were.
 
+## Atmosphere defaults
+
+A new `AtmosphereComponent` is `AtmosphereRow::earth()` (Hillaire 2020's
+reference values) on flat ground; per-kilometre coefficients, heights in km:
+
+| Value | Default |
+|---|---|
+| planet radius / air thickness | 6360 / 100 km |
+| Rayleigh scattering, scale height | (5.802, 13.558, 33.1) e-3, 8 km |
+| Mie scattering, absorption, scale height, g | 3.996e-3, 0.404e-3 (extinction 4.4e-3), 1.2 km, 0.8 |
+| ozone absorption, peak height, width | (0.65, 1.881, 0.085) e-3, 25 km, 30 km |
+| ground albedo, sun angular radius | 0.3, 0.004675 rad |
+| aerial perspective density | 1 |
+| clouds | off (cumulus shape when turned on) |
+
+A level may author hazier air (the foliage bench level uses
+`mie_scattering` 0.004 and `mie_scale_height_km` 6); that is that level's
+choice, not the default.
+
 ## Aerial perspective
 
 The air between the eye and a surface or a cloud: a 32^3 froxel volume
@@ -89,20 +109,44 @@ blue-white to orange palette) and `star_brightness`.
 
 A shooting star (`meteor_radiance`) is a head crossing a short great-circle
 path (5 to 25 degrees, 0.35 to 1.1 s at speed 1), starting 8 to 80 degrees up
-and heading mostly downward. Its brightness follows a light curve that peaks
-late and burns out fast; most are as bright as a bright star, a few (a power
-law) far brighter. The train behind it glows as the head did when it passed and
-decays (to e^-2.5 at `shooting_star_length` behind the head), outliving the
-head briefly. Arrivals are a Poisson process at `shooting_star_rate` per
+and heading mostly downward. `shooting_star_style` picks how it is drawn; the
+schedule and paths are the same for both.
+
+- **Meteor** (the default): its brightness follows a light curve that peaks
+  late and burns out fast; most are as bright as a bright star, a few (a power
+  law) far brighter. The train behind it glows as the head did when it passed
+  and decays (to e^-2.5 at `shooting_star_length` behind the head), outliving
+  the head briefly.
+- **Star**: the head is one of the night's stars (same size, colour and
+  brightness rules), with four extras, each off at 0: `shooting_star_flare`
+  (3), `shooting_star_trail` (0.6), `shooting_star_afterglow` (0.4 s) and
+  `shooting_star_heat` (0.5, white tint). They do nothing in the Meteor style.
+
+Arrivals are a Poisson process at `shooting_star_rate` per
 minute: time slots of fixed candidates, each present by chance, so several can
 share the sky at irregular times and each pixel tests a bounded few.
+
+## Constellation lines
+
+`constellation_lines` (Night Sky, off by default) joins every pair of
+procedural stars with a hairline whose light is the product of their
+brightnesses (to the power `constellation_selectivity`, 1.5) times a Gaussian
+of their separation (`constellation_reach`, 1 star spacing);
+`constellation_brightness` (0.06) is relative to `star_brightness`. The lines
+turn with the night sky.
+
+Cost: off, one branch. On, every visible night-sky pixel gathers the stars in a
+bounded window (at most 11 x 21 cells, 28 stars) and tests their pairs (at most
+378). This is a large per-pixel cost that has not been timed on a GPU; it is for
+skies where the figures are wanted.
 
 ## Data flow
 
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
   none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`,
+  the sky's own three angles (the row's last words, left out of the hash that rebuilds its tables),
   plus `sun_light` (`u32`: `0` = brightest directional fallback, `row + 1` = light-list row id,
-  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 336-byte (84-word)
+  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 384-byte (96-word)
   `AtmosphereRow`. `AtmosphereRow`, `host_rows` and the sky's own layers (`SkyLayers` in the sky
   plugin's `sky_layers.wgsl`) name them identically.
 - The row is the frame's medium (`SkyMedium`, `frame_sky.wgsl` in

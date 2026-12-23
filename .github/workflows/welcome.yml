@@ -4,7 +4,10 @@ name: Welcome Comments
 on:
   issues:
     types: [opened]
-  pull_request:
+  # `pull_request` gets a read-only token for a pull request from a fork, so the comment failed with 403.
+  # Safe here: nothing is checked out and no text of the pull request is run.
+  # jactionlint ignore=dangerous-triggers
+  pull_request_target:
     types: [opened]
 
 # jactionlint ignore=deprecated-node-runtime,missing-timeout

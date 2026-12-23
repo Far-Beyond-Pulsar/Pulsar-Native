@@ -3,8 +3,9 @@
 # named one by one, never by a glob: Pulsar chooses which of a plugin's crates
 # join its workspace (CI's vendor-member guard).
 members = [
-    # The wiring between a shared library's public API and its implementation library; its own repository to be.
-    "crates/external/pulsar-boundary",
+    # The wiring between a shared library's public API and its implementation library (its repository:
+    # Pulsar-Profiling).
+    "crates/external/pulsar-profiling/crates/pulsar_boundary",
     # SceneDB's implementation library (its repository: SceneDB). The public API is scenedb_api, a shared dylib; nothing
     # depends on this crate, it is loaded at run time.
     "crates/external/scenedb/crates/scenedb_impl",
@@ -29,6 +30,7 @@ members = [
     "plugins/vendor/ai/providers/opencode",
     "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
+    "plugins/vendor/blueprint_editor/api",
     "plugins/vendor/blueprint_editor/compiler",
     # The editor-tool plugins in their own repositories (Blueprints, the code,
     # matter and table editors): members like every plugin crate, built
@@ -119,6 +121,8 @@ members = [
     "tools/todo_check",
     # The render regression suite (just render-regress): runs the cases the plugins contribute.
     "tools/render_regress",
+    # Load-tests a game's multiplayer server with headless players (`just net-bots`).
+    "tools/net_bots",
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
@@ -161,6 +165,12 @@ members = [
     # plugins read: the terrain seam and hitbox rows, the wind rows).
     "plugins/vendor/character",
     "plugins/vendor/gameplay",
+    "plugins/vendor/npcs",
+    "plugins/vendor/npcs/behavior",
+    "plugins/vendor/npcs/nav",
+    "plugins/vendor/npcs/component",
+    "plugins/vendor/npcs/editor",
+    "plugins/vendor/npcs/examples",
     "plugins/vendor/audio",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
@@ -176,6 +186,9 @@ members = [
     "plugins/vendor/platform_web",
     "plugins/vendor/platform_windows",
     "plugins/vendor/publisher_steam",
+    "plugins/vendor/fluids",
+    "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
@@ -285,6 +298,8 @@ members = [
     "plugins/vendor/meshes/plant/build",
     "plugins/vendor/meshes/plant/format",
     "plugins/vendor/meshes/plant/editor",
+    "plugins/vendor/plant_species",
+    "plugins/vendor/plant_species/editor",
     "plugins/vendor/plant_species/gen",
     "plugins/vendor/meshes/asset-compat",
     "plugins/vendor/meshes/host",
@@ -430,6 +445,8 @@ debug = "line-tables-only"
 # frame; unoptimized they would misrepresent the editor viewport.
 helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
+# So does the fluid world, for every column that moves.
+fluids_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -439,6 +456,8 @@ helio-vg-build = { opt-level = 3 }
 # The Clade cook, its fidelity measure and the rasteriser behind the editor's still pictures: millions of
 # triangles a picture, unusable unoptimized.
 helio-clade-build = { opt-level = 3 }
+# The plant species generator, run by its panel: tens of thousands of twigs.
+plant_species_gen = { opt-level = 3 }
 resvg = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
@@ -536,8 +555,16 @@ cables_feature                    = { package = "helio-pass-cables", path = "plu
 fog_component                      = { path = "plugins/vendor/fog/component" }
 character_plugin                   = { path = "plugins/vendor/character" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }
+npcs_behavior                      = { path = "plugins/vendor/npcs/behavior" }
+npcs_plugin                        = { path = "plugins/vendor/npcs" }
+npcs_component                     = { path = "plugins/vendor/npcs/component" }
+npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
+npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
+fluids_plugin                      = { path = "plugins/vendor/fluids" }
+fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
@@ -578,6 +605,7 @@ pulsar_project                     = { path = "crates/core/pulsar_project" }
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
 # the dynamic-loader exports a plugin library carries for a DLL build.
 asset_viewer_plugin = { path = "plugins/vendor/asset_viewer", features = ["builtin"] }
+blueprint_api = { path = "plugins/vendor/blueprint_editor/api" }
 blueprint_editor_plugin = { path = "plugins/vendor/blueprint_editor", features = ["builtin"] }
 editor_table_plugin = { path = "plugins/vendor/table_editor" }
 editor_terminal = { path = "plugins/vendor/terminal" }
@@ -613,15 +641,18 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
 pulsar_language                    = { path = "crates/core/pulsar_language" }
+pulsar_download                    = { path = "crates/core/pulsar_download" }
 window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
 pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
-pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api", features = ["gpu"] }
+scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
+pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
@@ -801,6 +832,9 @@ helio-vg-format = { path = "plugins/vendor/meshes/vg/format" }
 helio-clade-format = { path = "plugins/vendor/meshes/plant/format" }
 helio-clade-build = { path = "plugins/vendor/meshes/plant/build" }
 clade_editor = { path = "plugins/vendor/meshes/plant/editor" }
+plant_species_plugin = { path = "plugins/vendor/plant_species" }
+plant_species_editor = { path = "plugins/vendor/plant_species/editor" }
+plant_species_gen = { path = "plugins/vendor/plant_species/gen" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }
 scenedb-inspector-agent = { path = "crates/renderer/helio/crates/scenedb-inspector-agent" }
@@ -826,6 +860,7 @@ helio-pass-indirect-dispatch = { path = "plugins/vendor/meshes/feature/indirect-
 helio-pass-occlusion-cull = { path = "plugins/vendor/meshes/feature/occlusion-cull" }
 helio-pass-mesh-rays = { path = "plugins/vendor/meshes/feature/rays" }
 helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise" }
+helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
 helio-pass-shadow-dirty = { path = "plugins/vendor/meshes/feature/shadow-dirty" }
@@ -1053,6 +1088,7 @@ wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "heli
 # would go to a profiler nobody drains.
 [patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]
 profiling_api = { path = "crates/external/pulsar-profiling/crates/profiling_api" }
+pulsar_boundary = { path = "crates/external/pulsar-profiling/crates/pulsar_boundary" }
 
 [patch."https://github.com/Far-Beyond-Pulsar/Graphy"]
 graphy = { path = "crates/third-party/graphy" }

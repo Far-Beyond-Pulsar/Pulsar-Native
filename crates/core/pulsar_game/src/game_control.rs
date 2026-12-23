@@ -55,6 +55,8 @@ pub enum HostRequest {
     ForgetLevel(String),
     /// Forget how the player left every level.
     ForgetLevels,
+    /// Load the level being played again, from its file.
+    RestartLevel,
     /// End the game.
     Quit,
 }
@@ -136,6 +138,7 @@ impl GameControl {
         self.0.in_background.load(Ordering::SeqCst)
     }
 
+    #[cfg(feature = "client")]
     pub(crate) fn set_in_background(&self, in_background: bool) {
         self.0.in_background.store(in_background, Ordering::SeqCst);
     }

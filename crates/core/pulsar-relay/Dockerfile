@@ -24,7 +24,7 @@ COPY . .
 RUN cargo build --release -p pulsar-relay --bin pulsar-relay
 
 # Stage 2: Runtime
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 WORKDIR /app
 

@@ -33,7 +33,7 @@ use crate::hash;
 
 /// Bumped when the index's meaning changes; an index of another format is
 /// rebuilt (checkout) or refused (exported SDK).
-pub const INDEX_FORMAT: u32 = 3;
+pub const INDEX_FORMAT: u32 = 4;
 
 /// Features of the engine's crates that a build of a game may turn on, as
 /// Cargo takes them: what they need is part of the SDK.
@@ -73,6 +73,8 @@ pub struct SdkPackage {
     /// The directory of the workspace it inherits from (a key of
     /// [`SdkIndex::workspaces`]), if it is in one.
     pub workspace: Option<String>,
+    /// Whether it has default features, which a dedicated server leaves out.
+    pub default_features: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -134,41 +136,7 @@ impl SdkIndex {
             workspace_tables(&manifest).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
 
         let members = workspace_members(root)?;
-        // The installed plugins are the engine's: those its installed-set
-        // crate depends on (a workspace can hold other plugins, such as
-        // test fixtures, that the engine does not install).
-        let installed_set = members
-            .iter()
-            .find(|m| m.name == INSTALLED_SET_CRATE)
-            .ok_or_else(|| {
-                format!(
-                    "{} has no `{INSTALLED_SET_CRATE}` package: not an engine checkout",
-                    root.display()
-                )
-            })?;
-        let mut plugins: Vec<(String, String)> = Vec::new();
-        for member in members
-            .iter()
-            .filter(|m| installed_set.dependencies.contains(&m.name))
-        {
-            let descriptor = member.dir.join(pulsar_plugins::DESCRIPTOR_FILE);
-            if !is_file(&descriptor) {
-                continue;
-            }
-            let source = read(&descriptor)?;
-            let parsed = pulsar_plugins::PluginDescriptor::parse(&source)
-                .map_err(|e| format!("{}: {e}", descriptor.display()))?;
-            if parsed.root != member.name {
-                return Err(SdkError::Message(format!(
-                    "{}: `root = \"{}\"` but the package beside it is `{}`",
-                    descriptor.display(),
-                    parsed.root,
-                    member.name
-                )));
-            }
-            plugins.push((parsed.id.clone(), source));
-        }
-        plugins.sort();
+        let plugins = installed_plugins(root, &members)?;
 
         let member_names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
         let mut roots: BTreeSet<String> = crate::render::engine_dependencies()
@@ -194,8 +162,14 @@ impl SdkIndex {
         packages.sort_by(|a, b| a.dir.cmp(&b.dir));
         packages.dedup_by(|a, b| a.dir == b.dir);
 
+        let with_defaults: BTreeSet<&str> = members
+            .iter()
+            .filter(|m| m.default_features)
+            .map(|m| m.name.as_str())
+            .collect();
         let mut workspaces: BTreeMap<String, SdkWorkspace> = BTreeMap::new();
         for package in &mut packages {
+            package.default_features = with_defaults.contains(package.name.as_str());
             package.workspace = workspace_of(root, &package.dir)?;
             if let Some(dir) = &package.workspace {
                 if !workspaces.contains_key(dir) {
@@ -347,6 +321,9 @@ pub(crate) fn workspace_tables(manifest: &toml::Table) -> Result<SdkWorkspace, S
 /// (`pulsar_platforms::entry`).
 const IMPLEMENTATIONS: [&str; 2] = ["scenedb_impl", "profiling_impl"];
 
+/// The feature a dependency turns on unless it says otherwise.
+pub(crate) const DEFAULT_FEATURES: &str = "default";
+
 /// The engine crate whose dependencies are the installed plugins' root
 /// crates (`plugins/installed`, generated from the vendored descriptors).
 pub const INSTALLED_SET_CRATE: &str = "installed_plugins";
@@ -356,6 +333,46 @@ struct Member {
     dir: std::path::PathBuf,
     /// Its normal dependencies' package names.
     dependencies: BTreeSet<String>,
+    default_features: bool,
+}
+
+/// The id and descriptor of each plugin the engine at `root` installs: those
+/// its installed-set crate depends on (a workspace can hold other plugins,
+/// such as test fixtures, that the engine does not install).
+fn installed_plugins(root: &Path, members: &[Member]) -> Result<Vec<(String, String)>, SdkError> {
+    let installed_set = members
+        .iter()
+        .find(|m| m.name == INSTALLED_SET_CRATE)
+        .ok_or_else(|| {
+            format!(
+                "{} has no `{INSTALLED_SET_CRATE}` package: not an engine checkout",
+                root.display()
+            )
+        })?;
+    let mut plugins: Vec<(String, String)> = Vec::new();
+    for member in members
+        .iter()
+        .filter(|m| installed_set.dependencies.contains(&m.name))
+    {
+        let descriptor = member.dir.join(pulsar_plugins::DESCRIPTOR_FILE);
+        if !is_file(&descriptor) {
+            continue;
+        }
+        let source = read(&descriptor)?;
+        let parsed = pulsar_plugins::PluginDescriptor::parse(&source)
+            .map_err(|e| format!("{}: {e}", descriptor.display()))?;
+        if parsed.root != member.name {
+            return Err(SdkError::Message(format!(
+                "{}: `root = \"{}\"` but the package beside it is `{}`",
+                descriptor.display(),
+                parsed.root,
+                member.name
+            )));
+        }
+        plugins.push((parsed.id.clone(), source));
+    }
+    plugins.sort();
+    Ok(plugins)
 }
 
 fn cargo() -> Command {
@@ -386,6 +403,7 @@ fn workspace_members(root: &Path) -> Result<Vec<Member>, String> {
         name: String,
         manifest_path: std::path::PathBuf,
         dependencies: Vec<Dependency>,
+        features: BTreeMap<String, Vec<String>>,
     }
     #[derive(Deserialize)]
     struct Dependency {
@@ -402,6 +420,7 @@ fn workspace_members(root: &Path) -> Result<Vec<Member>, String> {
             Some(Member {
                 dir: p.manifest_path.parent()?.to_path_buf(),
                 name: p.name,
+                default_features: p.features.contains_key(DEFAULT_FEATURES),
                 dependencies: p
                     .dependencies
                     .into_iter()
@@ -474,6 +493,7 @@ fn parse_tree(tree: &str, root: &Path) -> Result<(Vec<SdkPackage>, BTreeSet<Stri
             version: package.version.to_owned(),
             dir: rel,
             workspace: None,
+            default_features: false,
         });
     }
     Ok((packages, crates))

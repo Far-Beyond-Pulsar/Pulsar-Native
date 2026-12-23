@@ -178,12 +178,13 @@ jobs:
           status=0
           # shellcheck disable=SC2086 # one --exclude per word
           cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --lib --bins \
-            --message-format=json -- "${allowed[@]}" > clippy-lib.json || status=$?
+            --message-format=json -- "${allowed[@]}" -D clippy::disallowed-methods > clippy-lib.json || status=$?
           # The log shows the errors as clippy prints them; the warnings come in the next step.
           jq -r 'select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' clippy-lib.json
           [ "$status" = 0 ] || exit "$status"
           # Tests, benches and examples may touch the real disk (clippy.toml): the
-          # std::fs ban is for the libraries and binaries, linted above (#1931).
+          # std::fs ban is for the libraries and binaries, linted above (#1931) with `-D`:
+          # a crate that does not inherit the workspace lints would only warn (#1684).
           # `--benches` is here, not above: it lints a library in test mode, so
           # its `#[cfg(test)]` code too.
           # shellcheck disable=SC2086
@@ -587,6 +588,10 @@ jobs:
 
       - name: Layer gate
         run: python3 crates/renderer/helio/scripts/architecture/check_layers.py --root .
+
+      # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
+      - name: File access gate
+        run: python3 crates/renderer/helio/scripts/architecture/check_fs.py --root .
 
   # No manifest may take Pulsar-Native as a git source (#1662): cargo would
   # fetch the whole engine with its submodules, some private, so a generated

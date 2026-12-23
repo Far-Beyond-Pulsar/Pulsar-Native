@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "この構成をビルドボタンで使用
 Build.Configurator.Active: "アクティブ"
 Build.Configurator.Duplicate: "複製"
 Build.Configurator.Delete: "削除"
-Build.Configurator.ConfirmDelete: "もう一度クリックで削除"
 
 # General section
 Build.General.Title: "一般"
@@ -171,3 +170,12 @@ Build.Game.LaunchFailed: "ゲームを起動できませんでした: %{error}"
 Build.Game.NonZeroExit: "ゲームが 0 以外の終了コードで終了しました。"
 Build.Game.Crashed: "ゲームがクラッシュしました:\n%{output}"
 Build.Game.CrashedWithReport: "ゲームがクラッシュしました。\nレポートの保存先: %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "インストール"
+Build.Requirements.Installing: "ダウンロード中… %{percent}%"
+Build.Requirements.Offer: "%{name}: ダウンロード %{size}、%{licence} ライセンス、取得元"
+Build.Requirements.InstallTask: "%{name} をインストール中"
+Build.Requirements.Downloading: "%{source} をダウンロード中"
+Build.Requirements.InstallFailed: "%{name} をインストールできませんでした: %{error}"
+Build.Requirements.InstallStopped: "インストールが停止しました。タスクウィンドウを確認してください"

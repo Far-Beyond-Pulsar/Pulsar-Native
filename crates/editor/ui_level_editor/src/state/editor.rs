@@ -48,6 +48,9 @@ pub struct EditorDomain {
     /// Camera movement speed (shared between UI and input thread).
     pub camera_move_speed: f32,
     pub location_snap: f32,
+    /// Whether positions typed into the properties panel are rounded to
+    /// [`Self::location_snap`] (`viewport/snap_typed_values`).
+    pub snap_typed_values: bool,
     pub rotation_snap: f32,
     pub scale_snap: f32,
 
@@ -95,11 +98,22 @@ impl Default for EditorDomain {
                 .unwrap_or(fallback as f64) as f32
         };
 
+        let snap_typed_values = engine_state::settings::global_config()
+            .get(
+                engine_state::settings::NS_EDITOR,
+                "viewport",
+                "snap_typed_values",
+            )
+            .ok()
+            .and_then(|value| value.as_bool().ok())
+            .unwrap_or(false);
+
         Self {
             current_tool: TransformTool::Move,
             camera_mode: CameraMode::Perspective,
             camera_move_speed: setting_float("camera_move_speed", 10.0).max(1.0),
             location_snap: setting_float("location_snap", 1.0).clamp(0.01, 1000.0),
+            snap_typed_values,
             rotation_snap: setting_float("rotation_snap", 15.0).clamp(0.1, 360.0),
             scale_snap: setting_float("scale_snap", 0.1).clamp(0.01, 10.0),
             show_wireframe: false,
@@ -127,6 +141,7 @@ impl EditorDomain {
             camera_mode: self.camera_mode,
             camera_move_speed: self.camera_move_speed,
             location_snap: self.location_snap,
+            snap_typed_values: self.snap_typed_values,
             rotation_snap: self.rotation_snap,
             scale_snap: self.scale_snap,
             show_wireframe: self.show_wireframe,

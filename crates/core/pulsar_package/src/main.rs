@@ -3,6 +3,7 @@
 //! ```text
 //! pulsar package --project <dir> --out <dir> [--profile dev|shipping] [--target <triple>]
 //!                [--loose] [--skip-build] [--startup-level <path>] [--report <file>]
+//!                [--allow-project-plugins]
 //! pulsar build-scripts --project <dir> [--profile dev|shipping]
 //! ```
 
@@ -44,6 +45,16 @@ enum Command {
         /// Package content only; do not build the executable.
         #[arg(long)]
         skip_build: bool,
+        /// Package the game's dedicated server instead of the game: a program
+        /// with no window and no renderer, and content without textures,
+        /// materials and sounds.
+        #[arg(long)]
+        server: bool,
+        /// Build the project's own plugins (extensions/) and remember that
+        /// this machine allows them. They are native code that runs with your
+        /// rights.
+        #[arg(long)]
+        allow_project_plugins: bool,
         /// Startup level, project-relative (default: Pulsar/project.json's,
         /// then the editor's default map).
         #[arg(long)]
@@ -79,10 +90,20 @@ fn main() {
             target,
             loose,
             skip_build,
+            server,
+            allow_project_plugins,
             startup_level,
             engine_assets,
             report,
         } => {
+            if allow_project_plugins {
+                if let Err(error) =
+                    pulsar_project::local_plugins::TrustStore::user().allow(&project)
+                {
+                    eprintln!("error: cannot allow the project's plugins: {error}");
+                    std::process::exit(1);
+                }
+            }
             let options = pulsar_package::PackageOptions {
                 project,
                 out,
@@ -98,6 +119,7 @@ fn main() {
                 target,
                 loose,
                 skip_build,
+                server,
                 startup_level,
                 engine_assets,
             };

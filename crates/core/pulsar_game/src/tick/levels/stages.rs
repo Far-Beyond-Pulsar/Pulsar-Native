@@ -9,7 +9,6 @@ use std::time::Duration;
 use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
-use engine_backend::subsystems::render::helio_renderer::pipelines;
 
 use super::{level_name, prepare, Incoming, Prepared, Request, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
@@ -260,7 +259,7 @@ impl TickLoop {
         self.pace_sublevels(true);
         self.levels.streaming = cells.map(LevelStreaming::new);
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
-        pipelines::set_level_pipeline(pipeline);
+        crate::level_pipeline::set_level_pipeline(pipeline);
         self.control.publish_level(LevelEvent::Begun {
             level: level.clone(),
         });

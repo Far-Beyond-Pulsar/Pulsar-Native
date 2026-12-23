@@ -273,6 +273,16 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "per-copy cache of class properties, built from the shared registries",
     ),
     (
+        "crates/core/pulsar_world_registry/src/component_status.rs",
+        1,
+        "the plugins' component status list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
+        "crates/core/pulsar_world_registry/src/component_warnings.rs",
+        1,
+        "the plugins' component warning list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/component_events.rs",
         3,
         "the event and event-source inventory lists, read through the runtime; \

@@ -10,13 +10,14 @@ mod gpu_trace_calibrated;
 pub mod host_parts;
 mod interaction;
 pub mod pad_control;
-pub use interaction::{
+pub use interaction::{SceneInteraction, ViewIconImageRegistration, ViewIconRegistration};
+// The pick contract is the scene's; the plugins still name it here.
+pub use crate::scene::pick::{
     clear_instance_selection, commit_instance_edit, content_triangles, describe_sub_object,
     despawn_instance_proxies, proxy_move, spawn_instance_proxy, sub_object_summary,
     sync_instance_proxy, EditError, InstanceEdit, InstanceInfo, InstanceProxy, PickHit,
-    PickRegistration, PickShape, SceneInteraction, SelectionVolume, SubObjectFns, SubObjectSummary,
-    ViewIconImageRegistration, ViewIconRegistration, VolumeHits, VolumeRelation,
-    MAX_BOX_SUB_OBJECTS,
+    PickRegistration, PickShape, SelectionVolume, SubObjectFns, SubObjectSummary, VolumeHits,
+    VolumeRelation, MAX_BOX_SUB_OBJECTS,
 };
 pub mod pipelines;
 pub mod project_settings;
@@ -45,5 +46,5 @@ pub use renderer::{
 };
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,
-    PreparedFrame, SceneRenderer, SceneRendererOptions,
+    PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
 };

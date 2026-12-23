@@ -71,7 +71,8 @@ Build.Configurator.SetActiveTooltip: "Use this configuration for the Build butto
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Duplicate"
 Build.Configurator.Delete: "Delete"
-Build.Configurator.ConfirmDelete: "Click again to delete"
+Build.Configurator.DeleteTitle: "Delete the configuration %{name}?"
+Build.Configurator.DeleteMessage: "This cannot be undone."
 
 # General section
 Build.General.Title: "General"
@@ -108,6 +109,13 @@ Build.Requirements.Task: "Checking what %{platform} needs"
 Build.Requirements.Checking: "Checking…"
 Build.Requirements.Again: "Check again"
 Build.Requirements.Unchecked: "No platform plugin checks this target; it is built with plain Cargo"
+Build.Requirements.Install: "Install"
+Build.Requirements.Installing: "Downloading… %{percent}%"
+Build.Requirements.Offer: "%{name}: %{size} download, %{licence} licence, from"
+Build.Requirements.InstallTask: "Installing %{name}"
+Build.Requirements.Downloading: "Downloading %{source}"
+Build.Requirements.InstallFailed: "Could not install %{name}: %{error}"
+Build.Requirements.InstallStopped: "The install stopped; see the Tasks window"
 
 # Platform families
 Build.Family.Windows: "Windows"

@@ -51,7 +51,6 @@ use engine_backend::scene::level_streaming::{LevelStreaming, StreamedCells};
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
 };
-use engine_backend::subsystems::render::helio_renderer::pipelines;
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
 
@@ -286,7 +285,7 @@ fn prepare(
     prepared.validate().map_err(|e| e.to_string())?;
     let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
-    let pipeline = crate::standalone::level_pipeline_for(&root, Some(&json));
+    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
     let cells = streams
         .then(|| {
             // What the save knows about is there from the start and stays.
@@ -458,7 +457,7 @@ impl TickLoop {
     fn no_new_level(&mut self, level: String, error: String) {
         // With no level in the world, the game draws its fallback pipeline.
         if !self.levels.active {
-            pipelines::set_level_pipeline(crate::standalone::no_level_pipeline());
+            crate::level_pipeline::set_level_pipeline(crate::level_pipeline::no_level_pipeline());
         }
         self.levels.last_error.get_or_insert_with(|| error.clone());
         self.control

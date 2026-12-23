@@ -171,8 +171,7 @@ impl ObjectHeaderSection {
         if selected == 0 {
             return None;
         }
-        let summary =
-            engine_backend::subsystems::render::helio_renderer::sub_object_summary(world, entity)?;
+        let summary = engine_backend::scene::pick::sub_object_summary(world, entity)?;
         let row = format!("{selected} of {} {} selected", summary.total, summary.noun);
         Some(if truncated {
             format!("{row} (limit reached: the box held more, the nearest were taken)")

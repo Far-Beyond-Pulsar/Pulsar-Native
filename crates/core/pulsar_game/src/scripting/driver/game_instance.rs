@@ -84,7 +84,7 @@ impl ScriptDriver {
             report.failures.push(message);
             return report;
         };
-        let mut scope = CommandScope::begin();
+        let mut scope = self.command_scope();
         let entity = world.spawn();
         self.spawn_instance(
             world,
@@ -199,8 +199,8 @@ impl ScriptDriver {
     pub fn end_level(&mut self, world: &mut World) -> DriverReport {
         profiling::profile_scope!("Script::end_level");
         let mut report = DriverReport::default();
-        let scope = CommandScope::begin();
-        self.end_possession(world, &mut report);
+        let scope = self.command_scope();
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
             self.call_trait(
                 world,
@@ -237,6 +237,7 @@ impl ScriptDriver {
         self.game_began_pending = false;
         self.level_loaded_pending = false;
         self.saved_level = None;
+        self.records.clear();
         self.noted.clear();
         self.level = String::new();
         if let Some(events) = self.events.as_mut() {
@@ -253,7 +254,7 @@ impl ScriptDriver {
         let Some(entity) = self.game_instance.filter(|e| world.is_alive(*e)) else {
             return report;
         };
-        let scope = CommandScope::begin();
+        let scope = self.command_scope();
         self.call_trait(
             world,
             entity,

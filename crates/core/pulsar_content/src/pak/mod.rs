@@ -50,21 +50,27 @@
 //! table of contents points at, and an interrupted write leaves a working
 //! set (the old table of contents and its containers).
 //!
+//! [`write_pak_set_from`] is the same for content that is not in memory: an
+//! entry is a length, a hash and a way to load it ([`PakInput`]), and only
+//! the entries to write are loaded, a batch at a time.
+//!
 //! The key is not a secret from a determined user: the game holds it to read
 //! its own content. The encryption keeps content from being browsed, copied
 //! out or edited in place; [`ContentKey`] says where the key lives.
 
 mod cipher;
 mod format;
+mod input;
 mod key;
 mod reader;
 mod writer;
 
+pub use input::PakInput;
 pub use key::{
     install_content_key, installed_content_key, ContentKey, ContentKeyError, CONTENT_KEY_FILE,
 };
 pub use reader::PakSet;
-pub use writer::{write_pak_set, PackEvent, PackReport, PackSettings};
+pub use writer::{write_pak_set, write_pak_set_from, PackEvent, PackReport, PackSettings};
 
 use std::io;
 
@@ -116,6 +122,9 @@ pub enum PakError {
     HashMismatch(String),
     #[error("`{0}` is not a valid content-relative path")]
     BadPath(String),
+    /// Its bytes are not the ones its [`PakInput`] was made for.
+    #[error("`{0}` changed while the content was packed")]
+    Changed(String),
     #[error("compression: {0}")]
     Codec(String),
 }

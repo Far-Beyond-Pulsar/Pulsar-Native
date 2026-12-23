@@ -26,6 +26,7 @@
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
 pub mod disk_budget;
+pub mod edit_journal;
 pub mod events;
 #[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
@@ -45,11 +46,13 @@ pub use file_index::{
     AssetDep, AssetDependent, FileIndexQuery, FileIndexSort, FileTypeClassifier, IndexedFile,
     ProjectFileIndex, ASSET_ID_MANIFEST,
 };
+#[cfg(target_arch = "wasm32")]
+pub use providers::fetch_over_http;
 #[cfg(feature = "p2p")]
 pub use providers::P2pFsProvider;
 pub use providers::{
     is_unindexed_dir, FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider, ManifestEntry,
-    ReadSeek, UNINDEXED_DIRS,
+    PackagedFsProvider, ReadSeek, PACKAGED_INDEX_FILE, UNINDEXED_DIRS,
 };
 #[cfg(feature = "remote")]
 pub use providers::{RemoteConfig, RemoteFsProvider};

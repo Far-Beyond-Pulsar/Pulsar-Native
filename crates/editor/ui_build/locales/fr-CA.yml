@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Utiliser cette configuration pour le bouto
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Dupliquer"
 Build.Configurator.Delete: "Supprimer"
-Build.Configurator.ConfirmDelete: "Cliquez à nouveau pour supprimer"
 
 # General section
 Build.General.Title: "Général"
@@ -168,3 +167,12 @@ Build.Game.LaunchFailed: "Impossible de lancer le jeu : %{error}"
 Build.Game.NonZeroExit: "Le jeu s’est terminé avec un code d’erreur."
 Build.Game.Crashed: "Le jeu a crashé :\n%{output}"
 Build.Game.CrashedWithReport: "Le jeu a crashé.\nRapport enregistré dans %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Installer"
+Build.Requirements.Installing: "Téléchargement… %{percent}%"
+Build.Requirements.Offer: "%{name} : téléchargement de %{size}, licence %{licence}, à partir de"
+Build.Requirements.InstallTask: "Installation de %{name}"
+Build.Requirements.Downloading: "Téléchargement de %{source}"
+Build.Requirements.InstallFailed: "Impossible d'installer %{name} : %{error}"
+Build.Requirements.InstallStopped: "L'installation s'est arrêtée; voir la fenêtre des tâches"

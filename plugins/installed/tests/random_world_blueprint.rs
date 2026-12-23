@@ -37,6 +37,7 @@ fn program() -> Program {
         name: "seed".into(),
         type_name: "i64".into(),
         default: Some(serde_json::json!(7)),
+        ..Default::default()
     }];
     let source = ClassSource {
         name: "RandomWorld",

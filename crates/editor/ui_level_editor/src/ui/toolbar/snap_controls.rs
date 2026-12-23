@@ -2,6 +2,7 @@ use gpui::{prelude::FluentBuilder as _, *};
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
     input::{InputState, TextInput},
     popover::Popover,
@@ -80,6 +81,17 @@ impl SnapPanel {
         }
     }
 
+    fn set_snap_typed(&self, on: bool) {
+        self.state.write().editor.snap_typed_values = on;
+        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
+            "viewport",
+            "snap_typed_values",
+            engine_state::ConfigValue::Bool(on),
+        ) {
+            tracing::warn!(%error, "Could not persist viewport snap setting");
+        }
+    }
+
     fn choose(&self, value: f32) {
         let (location, rotation, scale) = {
             let mut state = self.state.write();
@@ -119,6 +131,19 @@ impl Render for SnapPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.kind.title();
         let current = self.kind.current(&self.state.read());
+        let snap_typed = self.state.read().editor.snap_typed_values;
+        let typed = matches!(self.kind, SnapKind::Location).then(|| {
+            let panel = cx.entity();
+            Checkbox::new("snap-typed-positions")
+                .label("Snap typed positions")
+                .checked(snap_typed)
+                .on_click(move |_, _, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.set_snap_typed(!snap_typed);
+                        cx.notify();
+                    })
+                })
+        });
         let values = self.kind.values();
         let theme = cx.theme();
         let mut choices = v_flex().gap_0p5();
@@ -158,6 +183,7 @@ impl Render for SnapPanel {
             .child(div().flex_1())
             .child(div().h_px().w_full().bg(theme.border))
             .child(TextInput::new(&self.input).w_full())
+            .children(typed)
     }
 }
 

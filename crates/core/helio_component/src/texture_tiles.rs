@@ -51,9 +51,10 @@
 //! A page-table texture that outgrows the store's slot field (a store with more than 4095 physical
 //! slots in use when the first tiled texture arrives) refuses the texture.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::gpu::texture_entry::TILED_BASE_UNIT;
 use pulsar_scenedb::gpu::tile_pool::{
@@ -712,6 +713,36 @@ impl TileDevice {
     pub fn is_resident(&self, texture: TiledId, mip: u32, tile: u32) -> bool {
         self.tile_word(texture, mip, tile)
             .is_some_and(|(word, ..)| self.pool.page_of(word).is_some())
+    }
+
+    /// Whether the page-table word `word` (what a read's feedback names a tile by) holds a tile
+    /// that is resident now.
+    pub fn is_word_resident(&self, word: u32) -> bool {
+        // The table also holds each block's header and grid offsets, which are
+        // not zero either: only a tile or micro entry names a page.
+        let Some(&base) = self.order.range(..=word / TILED_BASE_UNIT).next_back() else {
+            return false;
+        };
+        let Some(texture) = self.textures.get(&base) else {
+            return false;
+        };
+        let relative = word - texture.word(0);
+        let layout = &texture.layout;
+        (relative == layout.micro_word() || layout.locate(relative).is_some())
+            && self.pool.page_of(word).is_some()
+    }
+
+    /// Whether any texture still waits for its smallest levels: until then it reads white, and
+    /// records no tile it wants. A texture whose tail could not be read stays blank and is not
+    /// waited for.
+    pub fn tails_pending(&self) -> bool {
+        self.textures.values().any(|texture| {
+            texture.tail_failures < TAIL_READ_ATTEMPTS
+                && self
+                    .pool
+                    .page_of(texture.word(texture.layout.micro_word()))
+                    .is_none()
+        })
     }
 
     /// The layout of `texture`.
@@ -1481,6 +1512,39 @@ pub fn submit_requests(mirror: &GpuMirrorHandle, words: &[u32]) -> RequestReport
     device.request_words(words, clock_ms())
 }
 
+/// Which of the page-table words `words` of `mirror`'s device name a tile that is resident now
+/// ([`TileDevice::is_word_resident`]): what a reader that must not read a coarser parent (an
+/// offline bake) checks.
+pub fn resident_words(
+    mirror: &GpuMirrorHandle,
+    words: impl IntoIterator<Item = u32>,
+) -> std::collections::HashSet<u32> {
+    with_device(mirror, |device| {
+        words
+            .into_iter()
+            .filter(|&word| device.is_word_resident(word))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Whether a tiled texture of `mirror`'s device still waits for its smallest levels
+/// ([`TileDevice::tails_pending`]). False with no tiled texture.
+pub fn tails_pending(mirror: &GpuMirrorHandle) -> bool {
+    with_device(mirror, |device| device.tails_pending()).unwrap_or(false)
+}
+
+/// `read` of the tiling of `mirror`'s device, if it has one.
+fn with_device<T>(mirror: &GpuMirrorHandle, read: impl FnOnce(&TileDevice) -> T) -> Option<T> {
+    let device = devices()
+        .lock()
+        .ok()?
+        .get(&device_address(mirror))
+        .cloned()?;
+    let device = device.lock().ok()?;
+    Some(read(&device))
+}
+
 /// How many page-table words of `mirror's` device a tile request bitmap has to cover now (0 with no tiled
 /// texture): the host copies and resets that prefix of the bitmap each measured frame.
 pub fn table_words_in_use(mirror: &GpuMirrorHandle) -> u32 {
@@ -1496,9 +1560,9 @@ pub fn table_words_in_use(mirror: &GpuMirrorHandle) -> u32 {
 
 /// Milliseconds on the tile clock (monotonic, from the first use).
 pub fn clock_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(crate::clock::Instant::now)
         .elapsed()
         .as_millis() as u64
 }

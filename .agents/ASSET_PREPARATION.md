@@ -12,7 +12,8 @@ links no preparer.
 | `AssetPreparer::jobs(task, project, asset)` | A plugin declares what an asset still needs. No jobs: nothing is done, no task appears |
 | `AssetPreparer::derived` | The extensions of the files a preparer writes beside an asset that nobody opens (`.impostor`, `.cladevg`, `.cladereport`). The file drawer lists them only with "Show hidden files" (`asset_preparation::derived_files`); on disk, in the index and in packages nothing changes. The `.clade` is not one: it is the asset |
 | `prepare_asset` / `prepare_all` | Ask every enabled preparer about an asset, and run what they declare |
-| `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result |
+| `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result, whether it is queued, running or declared by a check that has not got to it |
+| `Ticket::asked()` | A person asked and waits: queued work of this request goes first |
 | `editor_task_queue::blocking_scope` | Each job is its own task (category `asset.preparation`) with phases, progress and log |
 
 `job_state(key)` says where a job stands (queued, running with the progress its task reported, failed with why), for
@@ -87,10 +88,26 @@ goes on. A job stopped by cancelling is not kept as failed. Jobs check
 `TaskContext::is_cancelled` between their steps; a virtual geometry cluster
 build, once started, runs to its end.
 
+## Lanes and order (2026-12-22)
+
+Two threads take work (Tasks window, Threads view: "Asset preparation" and "Asset preparation 2").
+
+**Small work** is a job that says it reads less than `QUICK_INPUT` (8 MiB, `Job::input_bytes`), and asking a preparer
+about a file it does not have to load (`AssetPreparer::loads_to_ask`; the meshes load `.mesh` files to answer). With
+the setting at one job, the second thread does only small work, only while the first is on something that is not
+small, and only with `SECOND_JOB_FREE_MEMORY` free. So a small cook no longer waits behind an atlas bake, running or
+queued. Impostor bakes never say what they read, so they are never small; a job that uses the device must not.
+
+**Order:** what a person asked for (`Ticket::asked`: packaging, "cook again" in the Clade editor), then the smallest
+`input_bytes` (a job that says none counts as the largest), then arrival. An item overtaken `MAX_PASSES` (8) times
+goes next, so nothing waits for ever.
+
+A check is given up or put back between two steps; what it declared and someone else also wants stays queued.
+
 ## Two jobs at once
 
-Editor setting **Advanced > Asset Preparation Jobs** (`editor/advanced/asset_preparation_jobs`, 1 or 2, default 1,
-today's behaviour; the issue asks for a conservative cap). With 2, a second thread ("Asset preparation 2") takes an
+Editor setting **Advanced > Asset Preparation Jobs** (`editor/advanced/asset_preparation_jobs`, 1 or 2, default 1;
+at 1 the only second job is small work, above). With 2, the second thread ("Asset preparation 2") takes any
 item while the first is busy, **only while 12 GiB of physical memory are free** (`SECOND_JOB_FREE_MEMORY`; read with
 `sysinfo` as it decides, and unreadable means one). The engine has no memory watchdog of its own: the limit is set
 from the external one used around heavy loads, which steps in under 5 GiB free, plus what one large job can take. A
@@ -109,10 +126,11 @@ allowed, so it can overlap them; assets the walk finds later are asked for one a
 
 ## Open
 
-- With the setting at 1, jobs run one at a time, virtual geometry builds included (they used to run side by side on the
-  task pool).
-- Two jobs at once: no before and after measurement on the six reference species; the queue does not order by size;
-  video memory is not read; each thread that bakes compiles its own material programs.
+- With the setting at 1, jobs that are not small run one at a time, virtual geometry builds included (they used to run
+  side by side on the task pool).
+- A small cook still waits when less than 12 GiB are free. The sizes `QUICK_INPUT` and `MAX_PASSES` are not measured:
+  input bytes only stand in for time.
+- Two jobs at once: no before and after measurement on the six reference species; video memory is not read; each thread that bakes compiles its own material programs.
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
 - Asking a preparer what something needs (loading the mesh to see) is not interrupted by cancelling; it ends, and
   nothing further is run.
@@ -120,3 +138,31 @@ allowed, so it can overlap them; assets the walk finds later are asked for one a
 - A game still compiles `helio-vg-build` (for `is_current_cook`) and the baker's code, which nothing there calls.
 - A plugin built as its own DLL has its own copy of the preparation queue.
 - Material programs compile once a session before the first bake (about 20 s in the user's forest).
+
+## Virtual geometry: how long a build takes, and building from the command line
+
+Nearly all of a build's time (97% on a terrain tile) is one stage: measuring each simplified group against the original
+surface (`vg/build/src/deviation.rs`). What it does not work out, without changing the stored error:
+
+- Nearest triangles come from a hierarchy of boxes (`nearest.rs`), which prunes only what cannot be nearest. Ties keep the
+  rule cooks have used since revision 13.
+- A group's error is the largest of its children's error, a floor, the position bound and the shading term. A term that is
+  shown to stay under another one is not computed further.
+- The fans around vertices, which bound a triangle between two sample points, are worked out once per group.
+
+The bytes are the same as before for every mesh compared (below, and one tile cooked by the editor), with 1, 7 and 20
+threads. One mesh at a time, 20 threads, other builds running beside, so the seconds are rough:
+
+| Mesh | Triangles | Before | Now | Processor time before, now | Peak memory before, now |
+|---|---|---|---|---|---|
+| Terrain tile, rough | 516,128 | 30.8 s | 3.8 s | 268 s, 50 s | 355 MiB, 332 MiB |
+| Terrain tile, flat | 516,128 | 24.4 s | 5.9 s | 373 s, 83 s | 309 MiB, 349 MiB |
+| Elderberry | 285,672 | 132.7 s | 2.2 s | 298 s, 30 s | 141 MiB, 133 MiB |
+| Hornbeam | 681,636 | 317.8 s | 5.4 s | 873 s, not taken | 309 MiB, 288 MiB |
+| Sticks and twigs | 106,224 | 10.6 s | 1.0 s | 67 s, 11 s | 92 MiB, 118 MiB |
+
+**Command line.** `cargo run --release -p helio-vg-build --example cook_meshes -- <files or folders>` prepares `.mesh` files
+as the editor does (the options are at the top of the example). It builds several at once, the largest that fits first,
+within a memory budget (`helio_vg_build::batch`): `--memory-gib`, or half of the free memory. The budget is spent on an
+estimate for each mesh (`build_memory`), so it is not a hard cap; seven meshes under 8 GiB peaked at 1.1 GiB. Files whose
+cluster data is current are skipped, so a stopped run goes on where it was. It reads `.mesh` version 5 only.

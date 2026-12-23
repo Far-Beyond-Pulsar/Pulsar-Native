@@ -153,3 +153,45 @@ fn tiles_are_read_off_the_advancing_thread_and_the_read_ahead_is_bounded() {
             .all(|&reader| reader != me)
     );
 }
+
+#[test]
+fn a_tail_is_waited_for_and_resident_words_are_told() {
+    let Some((device, queue)) = device() else {
+        assert!(
+            std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"),
+            "no adapter"
+        );
+        return;
+    };
+    let format = helio_component::texture_tiles::pool_format(device.features());
+    let size = 1024u32;
+    let rgba = vec![90u8; (size * size * 4) as usize];
+    let cooked = Arc::new(cook_as(&rgba, size, size, format, TextureUse::Data).unwrap());
+    let policy = StreamingPolicy {
+        tiled_pool_mb: 64,
+        ..StreamingPolicy::default()
+    };
+    let mut tiles = TileDevice::new(device, &policy).unwrap();
+    assert!(!tiles.tails_pending(), "no texture, nothing to wait for");
+    let store = Arc::new(RwLock::new(TextureStore::with_reserved_slots(16, 1)));
+    let key = TiledKey {
+        asset: AssetId::of("texture", "tile-tail"),
+        variant: 0,
+    };
+    let source = Arc::new(MemorySource::new(cooked));
+    tiles.register(&store, key, 1, source, 1).unwrap();
+    assert!(tiles.tails_pending());
+    let resident = |tiles: &TileDevice| {
+        (0..4096)
+            .filter(|&word| tiles.is_word_resident(word))
+            .count()
+    };
+    assert_eq!(resident(&tiles), 0);
+    let unlimited = UploadBudget {
+        bytes: usize::MAX,
+        time: None,
+    };
+    tiles.advance_and_wait(&queue, unlimited, 2);
+    assert!(!tiles.tails_pending());
+    assert!(resident(&tiles) > 0);
+}

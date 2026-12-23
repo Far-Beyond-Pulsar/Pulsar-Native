@@ -251,8 +251,10 @@ pub fn reset_setting(
         }
         return;
     }
+    let before = store::Before::of(id);
     match store::reset(id) {
         Ok(()) => {
+            screen.remember(before);
             mark_changed(screen, requires_restart);
             applied(id, cx);
             if store::moves_others(id) {
@@ -328,6 +330,9 @@ pub fn save_pending_changes(
         },
     }
     screen.has_pending_changes = !errors.is_empty();
+    if errors.is_empty() {
+        screen.unsaved.clear();
+    }
     if errors.is_empty() && screen.restart_required {
         screen.restart_required = false;
         window.push_notification(

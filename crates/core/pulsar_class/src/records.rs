@@ -80,6 +80,43 @@ impl pulsar_plugins::Contribution for RecordMigrationRegistration {
 
 pulsar_plugins::registration!(RecordMigrationRegistration);
 
+/// A plugin's component class that older editors cannot read. The first save
+/// that puts one into a level file that has none keeps the file as it was in
+/// `<level>.bak` (the level editor's save). Skipped while the plugin is
+/// disabled, as its other registrations are.
+pub struct NewerFormatClassRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    pub class_name: &'static str,
+}
+
+impl pulsar_plugins::Contribution for NewerFormatClassRegistration {
+    const CATEGORY: &'static str = "records.newer_format_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+
+    fn label(&self) -> String {
+        format!("{} is not read by older editors", self.class_name)
+    }
+}
+
+pulsar_plugins::registration!(NewerFormatClassRegistration);
+
+/// Whether any of `class_names` is registered as a class older editors cannot
+/// read ([`NewerFormatClassRegistration`]).
+pub fn any_newer_format_class<'a>(class_names: impl IntoIterator<Item = &'a str>) -> bool {
+    let newer: Vec<&str> = pulsar_plugins::registered::<NewerFormatClassRegistration>()
+        .map(|registration| registration.class_name)
+        .collect();
+    class_names.into_iter().any(|name| newer.contains(&name))
+}
+
 /// What the record migrations changed, per object id.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RecordMigrations {
@@ -264,6 +301,23 @@ mod tests {
             stale_props: &[],
             retired_fields: &[("RetiredFieldTestComponent", "old_direction")],
         }
+    }
+
+    inventory::submit! {
+        NewerFormatClassRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            class_name: "NewerTestComponent",
+        }
+    }
+
+    #[test]
+    fn only_a_registered_class_is_a_newer_format() {
+        assert!(any_newer_format_class([
+            "PlainTestComponent",
+            "NewerTestComponent"
+        ]));
+        assert!(!any_newer_format_class(["PlainTestComponent"]));
+        assert!(!any_newer_format_class([]));
     }
 
     #[test]

@@ -13,7 +13,9 @@
 use plugin_manager::{
     CatalogPlugin, CatalogSnapshot, DependencyState, PluginDetails, Provider, RequirementState,
 };
-use pulsar_plugins::Summary;
+use pulsar_plugins::{ProjectPlugins, Summary};
+use pulsar_project::local_plugins::editor::{LoadState, Status};
+use pulsar_project::local_plugins::LocalPlugins;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +26,8 @@ pub enum EntryKind {
     EditorTool,
     /// A plugin library loaded at runtime.
     Library,
+    /// A plugin of the open project's own (`extensions/`).
+    Project,
     /// The engine's own registrations.
     Engine,
 }
@@ -34,6 +38,7 @@ impl EntryKind {
             Self::Plugin => "Plugin",
             Self::EditorTool => "Editor tool",
             Self::Library => "Library",
+            Self::Project => "Project",
             Self::Engine => "Engine",
         }
     }
@@ -229,6 +234,112 @@ impl Extensions {
         Self {
             entries,
             unattributed_problems,
+        }
+    }
+
+    /// List the open project's own plugins. They are not in the catalog: the
+    /// game built from the project links them; a loaded one is in the catalog
+    /// already (`apply_build_status`).
+    /// `allowed`: whether the user allowed this project's plugins; `listed`:
+    /// its `Pulsar.toml` `[plugins]`.
+    pub fn add_project_plugins(
+        &mut self,
+        local: &LocalPlugins,
+        allowed: bool,
+        listed: &ProjectPlugins,
+    ) {
+        for plugin in &local.plugins {
+            let descriptor = &plugin.descriptor;
+            // The catalog does not know it, so listing it in Pulsar.toml is
+            // not "not installed".
+            let not_installed = pulsar_plugins::Problem::NotInstalled {
+                plugin: descriptor.id.clone(),
+            }
+            .to_string();
+            self.unattributed_problems
+                .retain(|problem| *problem != not_installed);
+            let taken = self.entry(&descriptor.id).is_some();
+            let mut problems = Vec::new();
+            if taken {
+                problems.push(format!(
+                    "the id `{}` is taken by another extension, so this one is not built",
+                    descriptor.id
+                ));
+            }
+            if !allowed {
+                problems.push(
+                    "Not built: this project's plugins are not allowed on this machine".to_owned(),
+                );
+            }
+            let wanted = listed
+                .listed
+                .get(&descriptor.id)
+                .copied()
+                .unwrap_or(descriptor.enabled_by_default);
+            self.entries.push(Entry {
+                id: if taken {
+                    plugin.dir.clone()
+                } else {
+                    descriptor.id.clone()
+                },
+                name: descriptor.name.clone(),
+                description: descriptor.description.clone(),
+                kind: EntryKind::Project,
+                enabled: wanted && allowed && !taken,
+                source: plugin.dir.clone(),
+                groups: Vec::new(),
+                provides: descriptor.provides.iter().map(|c| c.id.clone()).collect(),
+                requirements: Vec::new(),
+                required_by: Vec::new(),
+                problems,
+            });
+        }
+        for broken in &local.broken {
+            self.entries.push(Entry {
+                id: broken.dir.clone(),
+                name: broken.dir.clone(),
+                description: "A plugin of this project that cannot be built.".into(),
+                kind: EntryKind::Project,
+                enabled: false,
+                source: broken.dir.clone(),
+                groups: Vec::new(),
+                provides: Vec::new(),
+                requirements: Vec::new(),
+                required_by: Vec::new(),
+                problems: vec![broken.message.clone()],
+            });
+        }
+    }
+
+    /// How the project's plugins stand in the editor: a loaded one is shown
+    /// as the project's, a failed one with why.
+    pub fn apply_build_status(&mut self, statuses: &[Status]) {
+        for status in statuses {
+            let Some(entry) = self.entries.iter_mut().find(|entry| {
+                entry.id == status.id || entry.id == status.dir || entry.source == status.dir
+            }) else {
+                continue;
+            };
+            match &status.state {
+                LoadState::Loaded => {
+                    entry.kind = EntryKind::Project;
+                    entry.enabled = true;
+                    entry.source = status.dir.clone();
+                }
+                LoadState::NeedsBuild => {
+                    entry
+                        .problems
+                        .push("Needs building for the editor (the Build button above).".into());
+                }
+                LoadState::Building => {
+                    entry.description = format!("{} (building for the editor)", entry.description);
+                }
+                LoadState::Failed(why) => {
+                    entry
+                        .problems
+                        .push(format!("Not loaded in the editor: {why}"));
+                }
+            }
         }
     }
 
@@ -565,6 +676,7 @@ pub fn title_of(category: &str) -> String {
         "asset.importer" => Some("Importers"),
         "asset.exporter" => Some("Exporters"),
         "asset.surface_reader" => Some("Surface readers"),
+        "asset.switch" => Some("Asset switches"),
         "fs.file_providers" => Some("Plugin folders"),
         "gameplay.roles" => Some("Gameplay roles"),
         "traits.definition" => Some("Traits"),
@@ -580,6 +692,54 @@ pub fn title_of(category: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod project_plugin_tests {
+    use pulsar_project::local_plugins::{BrokenPlugin, LocalPlugin};
+
+    use super::*;
+
+    fn local() -> LocalPlugins {
+        LocalPlugins {
+            plugins: vec![LocalPlugin {
+                dir: "extensions/spinner".into(),
+                descriptor: pulsar_plugins::PluginDescriptor::parse(
+                    "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
+                )
+                .unwrap(),
+                crates: Vec::new(),
+            }],
+            broken: vec![BrokenPlugin {
+                dir: "extensions/garbled".into(),
+                message: "no descriptor".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_project_plugin_is_listed_as_the_projects_and_waits_to_be_allowed() {
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local(), false, &ProjectPlugins::default());
+        let spinner = model.entry("game.spinner").unwrap();
+        assert_eq!(spinner.kind, EntryKind::Project);
+        assert!(!spinner.enabled && spinner.needs_attention());
+        let broken = model.entry("extensions/garbled").unwrap();
+        assert_eq!(broken.problems, ["no descriptor"]);
+
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local(), true, &ProjectPlugins::default());
+        let spinner = model.entry("game.spinner").unwrap();
+        assert!(spinner.enabled && !spinner.needs_attention());
+
+        model.apply_build_status(&[Status {
+            id: "game.spinner".into(),
+            dir: "extensions/spinner".into(),
+            state: LoadState::Failed("no sources".into()),
+        }]);
+        let spinner = model.entry("game.spinner").unwrap();
+        assert!(spinner.problems[0].contains("no sources"));
     }
 }
 

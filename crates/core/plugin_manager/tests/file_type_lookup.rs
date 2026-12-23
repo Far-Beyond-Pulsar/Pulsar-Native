@@ -121,3 +121,27 @@ fn reading_the_lookup_never_waits_on_the_registry_lock() {
         .expect("the lookup waited on the registry lock");
     assert_eq!(found, Some(FileTypeId::new("skeleton")));
 }
+
+#[test]
+fn a_registered_extension_is_answered_without_the_file_system() {
+    std::thread::spawn(|| {
+        let _ui = editor_task_queue::register_current_thread(editor_task_queue::ThreadSpec::new(
+            "lookup-ui",
+            editor_task_queue::ThreadRole::Main,
+        ));
+        let mut registry = FileTypeRegistry::new();
+        registry.register(
+            definition("skeleton", "skeleton", FileStructure::Standalone),
+            plugin(),
+        );
+        assert_eq!(
+            registry.get_file_type_for_path(std::path::Path::new("a/x.skeleton")),
+            Some(FileTypeId::new("skeleton"))
+        );
+        assert!(editor_task_queue::blocking_snapshots()
+            .iter()
+            .all(|site| !site.location.file().ends_with("registry.rs")));
+    })
+    .join()
+    .unwrap();
+}

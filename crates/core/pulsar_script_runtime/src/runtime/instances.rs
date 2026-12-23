@@ -1,14 +1,16 @@
 //! Spawning, binding and despawning instances, and reading and writing their variables.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::migrate;
-use pulsar_script_vm::{Debugger, Latent, Value};
+use pulsar_script_vm::{Debugger, Latent, Module, Value};
 
 use super::ScriptRuntime;
 use crate::class::{ScriptInstance, END_PLAY};
 use crate::json::value_from_json_with;
+use crate::watched;
 use crate::RuntimeError;
 
 impl ScriptRuntime {
@@ -53,10 +55,12 @@ impl ScriptRuntime {
                     reason,
                 })?;
         }
+        let seen = watched::seen(program, &state);
         self.instances.insert(
             object_id.clone(),
             ScriptInstance {
                 begun: false,
+                seen,
                 class: class.to_owned(),
                 state,
                 entity,
@@ -202,6 +206,43 @@ impl ScriptRuntime {
         program
             .set_var(&mut instance.state, index, value)
             .map_err(bad)
+    }
+
+    /// The module an instance runs.
+    pub fn module_of(&self, object_id: &str) -> Option<&Arc<Module>> {
+        let class = self.classes.get(&self.instances.get(object_id)?.class)?;
+        Some(class.program.module())
+    }
+
+    /// Variable `index` of an instance, as its module numbers them.
+    pub fn variable_at(&self, object_id: &str, index: u32) -> Option<&Value> {
+        let instance = self.instances.get(object_id)?;
+        let program = &self.classes.get(&instance.class)?.program;
+        program.var(&instance.state, index as usize)
+    }
+
+    /// Set variable `index` of an instance, if `value` has its type.
+    pub fn set_variable_at(
+        &mut self,
+        object_id: &str,
+        index: u32,
+        value: Value,
+    ) -> Result<(), RuntimeError> {
+        let instance = self
+            .instances
+            .get_mut(object_id)
+            .ok_or_else(|| RuntimeError::UnknownInstance(object_id.to_owned()))?;
+        let program = &self
+            .classes
+            .get(&instance.class)
+            .ok_or_else(|| RuntimeError::UnknownClass(instance.class.clone()))?
+            .program;
+        program
+            .set_var(&mut instance.state, index as usize, value)
+            .map_err(|reason| RuntimeError::BadVariable {
+                name: format!("variable {index}"),
+                reason,
+            })
     }
 
     pub(crate) fn instance_mut(

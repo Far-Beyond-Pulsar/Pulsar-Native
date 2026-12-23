@@ -236,7 +236,7 @@ mutable state.
 | `blendspace` | 1D/2D solving; 2D uses a Bowyer-Watson Delaunay built once from samples sorted by `(x, y, index)` in axis-normalised coordinates; outside the hull the input is projected to the nearest edge; collinear samples fall back to the line; weights are non-negative and sum to 1 |
 | `ik`, `ikrig` | analytic two-bone (pole, stretch, limits) and FABRIK (precision, iterations, limits); IK Rig = ordered solver stack against goals with per-goal position/rotation alpha |
 | `retarget` | one plan for `.animretarget` (by bone or by chain) and `.ikretarget` (FK per chain + IK goals through the target rig): mesh-space rotation deltas from the source retarget pose applied on the target retarget pose, translation modes, root policy and scale |
-| `posesearch` | deterministic index build from a `.posedb` (root-frame pose and trajectory features, standardisation), brute-force nearest query with a per-channel cost breakdown, continuing-pose bias, name-based left/right mirror table, binary payload for the derived cache |
+| `posesearch` | deterministic index build from a `.posedb` (root-frame pose and trajectory features, standardisation), exact nearest query over groups of similar poses (`pose_tree`: a group whose box is farther than the best pose found is skipped) with a per-channel cost breakdown, continuing-pose bias, name-based left/right mirror table, binary payload for the derived cache |
 | `montage` | `CompiledMontage` and `MontageSet`: play/stop/pause/rate/priority/jump/set-next-section, blend in/out, group interruption policy, deterministic one-shot results |
 | `graph` | `compile` (validate → resolve assets → immutable `Program`s), `instance` (update/evaluate passes, sync groups), `machine` (state machines) |
 | `anim_instance` | `AnimInstance`: parameters, Montages, evaluated and previous pose, fixed/variable stepping, scrubbing, hot-reload adoption |
@@ -282,7 +282,8 @@ reason (`validate::retarget_source_nodes`).
 asset's own codec. The derived Pose Search index is stored at
 `.pulsar/cache/posedb/<db id>-<hash16>.bin` keyed by the database's settings and
 the content hash of every source sequence (`PoseDbAsset::index_key`), written
-atomically, and rebuilt when the key changes.
+atomically, and rebuilt when the key changes. It stores the poses' grouping; a file from
+before that is refused by its length and built again.
 
 ### Evaluation: two passes per update
 
@@ -321,9 +322,15 @@ Semantics worth knowing:
 - IK effectors are `Transform` values built by `Make Transform` (location + Euler
   degrees XYZ) or `Get Bone Transform`; `effector_space: bone` offsets from the
   end bone's current mesh transform. Mesh space is Y-up.
-- Pose Search: brute force over all indexed entries; `candidate_count` entries
-  are reported, ties break to the lower entry. Past trajectory offsets assume the
-  character has been moving as the query says. Mirrored sources use the
+- Pose Search: the answer of measuring every entry, found without measuring most of
+  them; `candidate_count` entries are reported, ties break to the lower entry.
+  Characters that spawn together search in different frames after their first search. The query's path is the
+  character's own (`runtime/trajectory.rs`): where it was in the last two seconds, and ahead of it the way whoever moves it
+  says it takes (`pulsar_scene_model::motion::Course`), around corners, no faster than it can speed up or brake, to a stop
+  at the end. The animation puts a `Course` on its object and on those above it; an NPC's agent and the character
+  component fill it in every frame. When nobody does, the character is taken to go on as it does. A speed or a direction
+  given to the node replaces all of that with a steady one. Clips move along +z of the object that shows the mesh, and
+  objects look along -z: a mesh that faces +z goes on a child object turned by 180 degrees. Mirrored sources use the
   left/right table derived from bone **names** (`Left/Right`, `_L/_R`, `.L/.R`,
   `L_/R_`); unpaired sided bones are reported by `MirrorTable::unpaired`.
 
@@ -397,7 +404,9 @@ graph's toward zero).
   write lock; the GPU mirror (`gpu_bone_palettes`) holds the current palette then the
   previous pose's. The meshes' skin cache (`meshes_component::skin_cache`) blends both
   into the instance's posed vertices once a frame, only when the palette changed and the
-  instance is in view or traced (previous positions for motion vectors come from the
+  instance is in view, traced or casts into a live shadow face (the shadow cull's answer,
+  `SKIN_SHADOW_REACH`, read back a few frames late; a full cache keeps what is in view and
+  lets shadow-only casters draw their rest pose) (previous positions for motion vectors come from the
   previous palette, never a read of the cache); a stopped pose only marks its row
   settled. Every drawer and the ray-traced scene read that cache.
 - **Meshes an animator drives** (`component/src/notifies.rs`, `assign_meshes` and
@@ -711,11 +720,38 @@ graph's source, so every animator running it gets the new compile.
 shown pose does not name (every joint, with no animator), composed as the animator composes it
 (`RuntimeSkeleton::to_mesh_space`), so an armature root's scale and turn apply either way (#2463).
 The mesh's loader reads the skeleton with the `.skmesh`, on its worker, without the animation
-plugin; the bounds are those of the rest-posed LOD 0. A skeleton indexed after the mesh loaded
+plugin; the bounds follow the pose (below). A skeleton indexed after the mesh loaded
 is found by `relink_skeletal_meshes`, and a changed `.skeleton` file reloads the meshes resting
 on it (`skeleton_file_changed`, an `AssetChangedRegistration`). That file update is published by
 the animation plugin's watcher kind: with it disabled an edit applies at the next load. A mesh
 with no readable skeleton shows its stored vertices.
+
+### A ragdoll on a skinned mesh with no animator
+
+`helio_component::skinning::SkeletalPoseAccess` has two registrations: the animator's, and the
+meshes' (`of_mesh`, `meshes.skeletal_pose`), which holds the pose of a skinned mesh no animator
+drives. Physics runs one rig behavior over each. The animation phase names the meshes its
+animators drive (`SkinnedMeshAccess::set_animated`); the meshes mark those (only they are
+visited each frame), the mesh's pose is `None` while marked,
+so adding or removing an animator during play swaps the rigs through the mesh's change journal.
+A driven bone keeps its held scale.
+The mesh holds what it showed when a rig first drove it: the skeleton's rest pose, or the last
+pose of a removed animator, which the new ragdoll starts from. Removing the rig shows it again.
+As with an animated ragdoll, a physics component in the level starts the simulation.
+
+A rig's matrices carry no scale, so under an animator too a driven bone keeps the pose's
+scale (`runtime::pose::keep_scale`).
+
+### A skinned mesh's bounds follow its pose
+
+`SkeletalMeshComponent::bounds_local` is a sphere around the posed mesh, not the stored one
+(Plugin_Meshes#103). The loader finds, once per mesh, a sphere around the vertices each joint
+influences (`skeletal_mesh_component/bounds.rs`); a skinned vertex is a weighted mean of its
+joints' matrices applied to it, so those spheres carried by the palette hold every vertex, and
+the sphere around them is the bound. It is computed only when the palette changes, at a cost of
+the mesh's joints. Every consumer reads this one field: the object rows (camera, occlusion and
+shadow culls), the skin cache, the ray-traced scene (`RayScene::rebound`), and picking and
+focus, where a ray that reaches the bounds is tested against the posed triangles.
 
 ### Not covered / limits
 

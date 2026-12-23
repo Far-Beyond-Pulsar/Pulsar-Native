@@ -14,7 +14,8 @@
 //! * **Sequencing**: a datagram is accepted only if its sequence number is
 //!   greater than the highest accepted so far (checked before decrypting).
 //!   That drops late, reordered and replayed datagrams, which is what a pose
-//!   stream wants: an older sample is worthless after a newer one arrived.
+//!   stream wants: an older sample is worthless after a newer one arrived. A
+//!   lane made with [`UdpLane::with_late`] takes late ones too, each once.
 //! * **Fallback**: the lane is *up* while an authenticated datagram arrived
 //!   within [`LIVE`]. The client probes at start (every [`PROBE_EVERY`] for
 //!   `probe_timeout`), keeps the lane alive with a probe each [`KEEPALIVE`],
@@ -29,9 +30,10 @@
 //! authenticated, newer datagram came from); one that blocks UDP shows as the
 //! probe timeout and the TCP fallback.
 
+use crate::clock::Instant;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 
@@ -64,6 +66,11 @@ pub trait Datagrams: Send {
     fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize>;
     /// `WouldBlock` when nothing is waiting.
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)>;
+    /// Another handle that sends from the same place, for another thread to
+    /// use at the same time. `None` when there can only be this one.
+    fn another(&self) -> Option<Box<dyn Datagrams>> {
+        None
+    }
 }
 
 impl Datagrams for UdpSocket {
@@ -72,6 +79,9 @@ impl Datagrams for UdpSocket {
     }
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
         UdpSocket::recv_from(self, buf)
+    }
+    fn another(&self) -> Option<Box<dyn Datagrams>> {
+        Some(Box::new(self.try_clone().ok()?))
     }
 }
 
@@ -114,13 +124,51 @@ pub struct UdpStats {
     pub fell_back: u64,
 }
 
+/// How far behind the newest a late datagram may be.
+const LATE: u64 = 1024;
+
+/// Which sequence numbers were accepted.
+struct Seen {
+    high: u64,
+    /// Those of the last [`LATE`], by the low bits of their number; `None`:
+    /// only newer ones than the highest are accepted.
+    late: Option<Box<[u64; LATE as usize / 64]>>,
+}
+
+impl Seen {
+    fn place(seq: u64) -> (usize, u64) {
+        ((seq % LATE / 64) as usize, 1 << (seq % 64))
+    }
+
+    fn refuses(&self, seq: u64) -> bool {
+        if seq > self.high {
+            return false;
+        }
+        let (word, bit) = Self::place(seq);
+        let late = self.late.as_ref().filter(|_| self.high - seq < LATE);
+        seq == 0 || late.is_none_or(|late| late[word] & bit != 0)
+    }
+
+    fn accept(&mut self, seq: u64) {
+        if let Some(late) = &mut self.late {
+            for passed in (self.high + 1..=seq).take(LATE as usize) {
+                let (word, bit) = Self::place(passed);
+                late[word] &= !bit;
+            }
+            let (word, bit) = Self::place(seq);
+            late[word] |= bit;
+        }
+        self.high = self.high.max(seq);
+    }
+}
+
 /// One connection's keys, counters and liveness.
 pub struct UdpLane {
     sid: [u8; 8],
     send: LessSafeKey,
     recv: LessSafeKey,
     send_seq: u64,
-    high: u64,
+    seen: Seen,
     /// Where the last accepted datagram came from.
     pub peer: Option<SocketAddr>,
     heard: Option<Instant>,
@@ -146,11 +194,26 @@ impl UdpLane {
             send: key(&keys.send),
             recv: key(&keys.recv),
             send_seq: 0,
-            high: 0,
+            seen: Seen {
+                high: 0,
+                late: None,
+            },
             peer: None,
             heard: None,
             stats: UdpStats::default(),
         }
+    }
+
+    /// A lane that takes a datagram that was overtaken, once.
+    pub fn with_late(keys: &UdpKeys) -> UdpLane {
+        let mut lane = UdpLane::new(keys);
+        lane.seen.late = Some(Box::default());
+        lane
+    }
+
+    /// Bytes a sealed datagram has more than what it carries.
+    pub const fn overhead() -> usize {
+        HEADER + TAG
     }
 
     /// The public session id.
@@ -170,23 +233,35 @@ impl UdpLane {
     }
 
     fn seal(&mut self, kind: u8, payload: &[u8]) -> Option<Vec<u8>> {
-        if payload.len() > MAX_PAYLOAD || self.send_seq == u64::MAX {
+        let mut dg = Vec::new();
+        self.seal_parts(&[&[kind], payload], &mut dg)?;
+        Some(dg)
+    }
+
+    /// Make `dg` the datagram that carries `parts`, one after the other. Its
+    /// sequence number, or `None` when they do not fit one: [`MAX_PAYLOAD`]
+    /// and one byte.
+    pub fn seal_parts(&mut self, parts: &[&[u8]], dg: &mut Vec<u8>) -> Option<u64> {
+        let length: usize = parts.iter().map(|part| part.len()).sum();
+        if length > MAX_PAYLOAD + 1 || self.send_seq == u64::MAX {
             return None;
         }
         self.send_seq += 1;
-        let mut dg = Vec::with_capacity(HEADER + 1 + payload.len() + TAG);
+        dg.clear();
+        dg.reserve(HEADER + length + TAG);
         dg.extend_from_slice(&self.sid);
         dg.extend_from_slice(&self.send_seq.to_be_bytes());
-        let aad = <[u8; HEADER]>::try_from(&dg[..]).expect("header");
-        let mut body = Vec::with_capacity(1 + payload.len() + TAG);
-        body.push(kind);
-        body.extend_from_slice(payload);
-        self.send
-            .seal_in_place_append_tag(nonce(self.send_seq), Aad::from(aad), &mut body)
+        for part in parts {
+            dg.extend_from_slice(part);
+        }
+        let (header, body) = dg.split_at_mut(HEADER);
+        let tag = self
+            .send
+            .seal_in_place_separate_tag(nonce(self.send_seq), Aad::from(header), body)
             .ok()?;
-        dg.extend_from_slice(&body);
+        dg.extend_from_slice(tag.as_ref());
         self.stats.sent += 1;
-        Some(dg)
+        Some(self.send_seq)
     }
 
     /// Seal a probe.
@@ -204,39 +279,63 @@ impl UdpLane {
 
     /// Check and open one received datagram. Never panics on any input.
     pub fn open(&mut self, dg: &[u8], from: SocketAddr, now: Instant) -> Result<Opened, Refused> {
-        let r = self.open_inner(dg, from, now);
-        match r {
-            Err(Refused::Late) => self.stats.late += 1,
-            Err(_) => self.stats.rejected += 1,
-            Ok(_) => self.stats.received += 1,
-        }
-        r
-    }
-
-    fn open_inner(&mut self, dg: &[u8], from: SocketAddr, now: Instant) -> Result<Opened, Refused> {
-        if dg.len() < HEADER + 1 + TAG || dg.len() > MAX_DATAGRAM || dg[..8] != self.sid {
-            return Err(Refused::Shape);
-        }
-        let seq = u64::from_be_bytes(dg[8..16].try_into().map_err(|_| Refused::Shape)?);
-        if seq <= self.high {
-            return Err(Refused::Late);
-        }
-        let aad = <[u8; HEADER]>::try_from(&dg[..HEADER]).map_err(|_| Refused::Shape)?;
-        let mut body = dg[HEADER..].to_vec();
-        let plain = self
-            .recv
-            .open_in_place(nonce(seq), Aad::from(aad), &mut body)
-            .map_err(|_| Refused::Auth)?;
-        // Authentic and newer: only now does it move the window, the peer address and the clock.
-        self.high = seq;
-        self.peer = Some(from);
-        self.heard = Some(now);
+        let mut dg = dg.to_vec();
+        let (_, plain) = self.unseal(&mut dg, from, now)?;
         match plain.first() {
             Some(&PROBE) => Ok(Opened::Probe),
             Some(&ACK) => Ok(Opened::Ack),
             Some(&DATA) => Ok(Opened::Data(plain[1..].to_vec())),
-            _ => Err(Refused::Kind),
+            _ => {
+                self.stats.received -= 1;
+                self.stats.rejected += 1;
+                Err(Refused::Kind)
+            }
         }
+    }
+
+    /// Check and open one received datagram where it is: its sequence number
+    /// and what [`Self::seal_parts`] put into it, at least one byte. Never
+    /// panics on any input.
+    pub fn unseal<'a>(
+        &mut self,
+        dg: &'a mut [u8],
+        from: SocketAddr,
+        now: Instant,
+    ) -> Result<(u64, &'a [u8]), Refused> {
+        let opened = self.unseal_inner(dg, from, now);
+        match opened {
+            Err(Refused::Late) => self.stats.late += 1,
+            Err(_) => self.stats.rejected += 1,
+            Ok(_) => self.stats.received += 1,
+        }
+        opened
+    }
+
+    fn unseal_inner<'a>(
+        &mut self,
+        dg: &'a mut [u8],
+        from: SocketAddr,
+        now: Instant,
+    ) -> Result<(u64, &'a [u8]), Refused> {
+        if dg.len() < HEADER + 1 + TAG || dg.len() > MAX_DATAGRAM || dg[..8] != self.sid {
+            return Err(Refused::Shape);
+        }
+        let (header, body) = dg.split_at_mut(HEADER);
+        let seq = u64::from_be_bytes(header[8..].try_into().map_err(|_| Refused::Shape)?);
+        if self.seen.refuses(seq) {
+            return Err(Refused::Late);
+        }
+        let plain = self
+            .recv
+            .open_in_place(nonce(seq), Aad::from(header), body)
+            .map_err(|_| Refused::Auth)?;
+        // Authentic and newer: only now does it move the window, the peer address and the clock.
+        if seq > self.seen.high {
+            self.peer = Some(from);
+        }
+        self.seen.accept(seq);
+        self.heard = Some(now);
+        Ok((seq, plain))
     }
 
     /// Count a frame sent over TCP instead.

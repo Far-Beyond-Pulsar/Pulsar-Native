@@ -1,7 +1,7 @@
 //! Tests for gizmo hit-testing, dragging and picking.
 use super::math::projected_ring_angle;
-use super::pick::{PickRegistration, PickShape};
 use super::*;
+use crate::scene::pick::{PickRegistration, PickShape};
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
 
@@ -781,7 +781,7 @@ fn a_kind_with_triangles_only_is_not_picked_but_its_triangles_are_visited() {
         None
     );
     let mut seen = Vec::new();
-    super::pick::content_triangles(&world, &mut |object, _| {
+    crate::scene::pick::content_triangles(&world, &mut |object, _| {
         seen.push(object);
         true
     });
@@ -844,11 +844,11 @@ fn a_kind_with_a_sphere_shape_is_picked_by_the_sphere_not_its_box() {
 /// A kind that holds three sub-objects ("things"), the first at (1, 2, 3) in its object's space.
 struct TestThings;
 
-static TEST_THINGS: super::pick::SubObjectFns = super::pick::SubObjectFns {
+static TEST_THINGS: crate::scene::pick::SubObjectFns = crate::scene::pick::SubObjectFns {
     noun: "things",
     pick_ray: |_, _, _, _, _, _| {},
     resolve: |_, _, handle| {
-        (handle.0 < 3).then(|| super::pick::InstanceInfo {
+        (handle.0 < 3).then(|| crate::scene::pick::InstanceInfo {
             position: [1.0 + handle.0 as f64, 2.0, 3.0],
             rotation: [0.0, 90.0, 0.0],
             scale: [2.0; 3],
@@ -891,7 +891,7 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
     let listed = world.query::<&StableId>().count();
 
     let proxy =
-        super::proxy::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
+        crate::scene::pick::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
     // The layer is at (0, 0, -10): the sub-object at (2, 2, 3) local is at (2, 2, -7).
     let at = world.get::<Transform>(proxy).unwrap().load();
     assert_eq!(at.position, [2.0, 2.0, -7.0]);
@@ -913,7 +913,7 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
         .expect("the gizmo has the proxy");
     assert_eq!(pivot.position, [2.0, 2.0, -7.0]);
 
-    assert_eq!(super::proxy::despawn_instance_proxies(&mut world), 1);
+    assert_eq!(crate::scene::pick::despawn_instance_proxies(&mut world), 1);
     assert!(!world.is_alive(proxy));
 }
 
@@ -922,27 +922,27 @@ fn no_selected_sub_object_means_no_proxy_and_an_edit_without_a_kind_that_edits_i
     use crate::scene::{HandleSet, InstanceHandle};
     let mut world = World::new();
     let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
-    assert!(super::proxy::spawn_instance_proxy(&mut world, layer).is_none());
-    let edit = super::proxy::InstanceEdit::Delete {
+    assert!(crate::scene::pick::spawn_instance_proxy(&mut world, layer).is_none());
+    let edit = crate::scene::pick::InstanceEdit::Delete {
         set: HandleSet::single(InstanceHandle(0)),
     };
     assert_eq!(
-        super::proxy::commit_instance_edit(&mut world, layer, &edit),
-        Err(super::proxy::EditError::Unsupported)
+        crate::scene::pick::commit_instance_edit(&mut world, layer, &edit),
+        Err(crate::scene::pick::EditError::Unsupported)
     );
-    let summary = super::pick::sub_object_summary(&world, layer).expect("things");
+    let summary = crate::scene::pick::sub_object_summary(&world, layer).expect("things");
     assert_eq!((summary.noun, summary.total), ("things", 3));
 }
 
 /// A kind whose sub-objects are points it can move and take with a box.
 struct TestMovers(Vec<[f64; 3]>);
 
-static TEST_MOVERS: super::pick::SubObjectFns = super::pick::SubObjectFns {
+static TEST_MOVERS: crate::scene::pick::SubObjectFns = crate::scene::pick::SubObjectFns {
     noun: "movers",
     pick_ray: |_, _, _, _, _, _| {},
     resolve: |world, object, handle| {
         let position = *world.get::<TestMovers>(object)?.0.get(handle.0 as usize)?;
-        Some(super::pick::InstanceInfo {
+        Some(crate::scene::pick::InstanceInfo {
             position,
             rotation: [0.0; 3],
             scale: [1.0; 3],
@@ -956,7 +956,7 @@ static TEST_MOVERS: super::pick::SubObjectFns = super::pick::SubObjectFns {
             .map_or(0, |movers| movers.0.len() as u64)
     },
     pick_volume: Some(|world, object, volume, limit| {
-        let mut hits = super::volume::VolumeHits::default();
+        let mut hits = crate::scene::pick::VolumeHits::default();
         let points = world
             .get::<TestMovers>(object)
             .map(|movers| movers.0.as_slice());
@@ -972,18 +972,18 @@ static TEST_MOVERS: super::pick::SubObjectFns = super::pick::SubObjectFns {
         hits
     }),
     apply: Some(|world, object, edit| {
-        let super::proxy::InstanceEdit::Transform { set, from, to } = edit else {
-            return Err(super::proxy::EditError::Unsupported);
+        let crate::scene::pick::InstanceEdit::Transform { set, from, to } = edit else {
+            return Err(crate::scene::pick::EditError::Unsupported);
         };
         let mut movers = world
             .get_mut::<TestMovers>(object)
-            .ok_or(super::proxy::EditError::Unsupported)?;
+            .ok_or(crate::scene::pick::EditError::Unsupported)?;
         for handle in set.iter() {
             for axis in 0..3 {
                 movers.0[handle.0 as usize][axis] += to.position[axis] - from.position[axis];
             }
         }
-        Ok(super::proxy::InstanceEdit::Transform {
+        Ok(crate::scene::pick::InstanceEdit::Transform {
             set: set.clone(),
             from: *to,
             to: *from,
@@ -1027,27 +1027,27 @@ fn the_gizmo_moves_the_selected_sub_object_and_the_edit_undoes_itself() {
     );
     world.select(Some(layer));
     select_sub_object(&mut world, layer, 1);
-    let proxy = super::proxy::sync_instance_proxy(&mut world).expect("an editable kind");
+    let proxy = crate::scene::pick::sync_instance_proxy(&mut world).expect("an editable kind");
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
     let (held, pivot) = interaction.selected(&world).expect("targets");
     assert_eq!((held, pivot.position), (proxy, [2.0, 0.0, -10.0]));
 
     let before = world.get::<Transform>(proxy).unwrap().load();
-    assert_eq!(super::proxy::proxy_move(&world, proxy, before), None);
+    assert_eq!(crate::scene::pick::proxy_move(&world, proxy, before), None);
     world
         .get_mut::<Transform>(proxy)
         .unwrap()
         .get_mut()
         .position = [2.0, 3.0, -10.0];
-    let (object, edit) = super::proxy::proxy_move(&world, proxy, before).expect("moved");
+    let (object, edit) = crate::scene::pick::proxy_move(&world, proxy, before).expect("moved");
     assert_eq!(object, layer);
-    let inverse = super::proxy::commit_instance_edit(&mut world, object, &edit).unwrap();
+    let inverse = crate::scene::pick::commit_instance_edit(&mut world, object, &edit).unwrap();
     assert_eq!(
         world.get::<TestMovers>(layer).unwrap().0[1],
         [2.0, 3.0, 0.0]
     );
-    super::proxy::commit_instance_edit(&mut world, object, &inverse).unwrap();
+    crate::scene::pick::commit_instance_edit(&mut world, object, &inverse).unwrap();
     assert_eq!(
         world.get::<TestMovers>(layer).unwrap().0[1],
         [2.0, 0.0, 0.0]
@@ -1056,7 +1056,7 @@ fn the_gizmo_moves_the_selected_sub_object_and_the_edit_undoes_itself() {
     let at = world.get::<Transform>(layer).unwrap().load();
     assert_eq!(at.position, [0.0, 0.0, -10.0]);
 
-    super::proxy::clear_instance_selection(&mut world);
+    crate::scene::pick::clear_instance_selection(&mut world);
     assert!(!world.is_alive(proxy));
     assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
 }
@@ -1067,7 +1067,7 @@ fn a_kind_that_cannot_edit_gets_no_proxy_and_the_gizmo_stays_on_the_object() {
     let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
     world.select(Some(layer));
     select_sub_object(&mut world, layer, 1);
-    assert_eq!(super::proxy::sync_instance_proxy(&mut world), None);
+    assert_eq!(crate::scene::pick::sync_instance_proxy(&mut world), None);
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
     assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
@@ -1128,7 +1128,7 @@ fn a_box_over_sub_objects_takes_those_that_project_inside_it_up_to_the_limit() {
 
 #[test]
 fn a_volume_tells_a_box_inside_across_and_outside_apart() {
-    use super::volume::{SelectionVolume, VolumeRelation};
+    use crate::scene::pick::{SelectionVolume, VolumeRelation};
     // x in -1..1.
     let volume = SelectionVolume::new(
         vec![

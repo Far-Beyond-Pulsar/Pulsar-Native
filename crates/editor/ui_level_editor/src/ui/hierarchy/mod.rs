@@ -60,7 +60,7 @@ struct SceneObjectItem {
     /// The object's authored movability (from
     /// `helio_component::components::object_movability`); `None` for objects
     /// with no mesh or light.
-    movability: Option<helio::Movability>,
+    movability: Option<helio_component::components::ObjectMovability>,
     /// Colors of the other participants who have this object selected (a
     /// shared session).
     others: Vec<u32>,
@@ -94,9 +94,7 @@ fn visible_order(state: &LevelEditorState) -> Vec<String> {
 pub(crate) fn apply_row_selection(state: &mut LevelEditorState, id: &str, modifiers: &Modifiers) {
     // A click on a row means the object, also when it is already selected with sub-objects
     // selected inside it (a viewport click on one of them).
-    engine_backend::subsystems::render::helio_renderer::clear_instance_selection(
-        &mut state.scene.world_mut(),
-    );
+    engine_backend::scene::pick::clear_instance_selection(&mut state.scene.world_mut());
     let primary = state.scene.selected_object();
     if modifiers.shift {
         let order = visible_order(state);
@@ -463,6 +461,10 @@ impl HierarchyItem for SceneObjectItem {
     where
         V: Render,
     {
+        // A row not shown in the viewport is dimmed.
+        if !self.object.visible || self.object.hidden_by_parent {
+            return cx.theme().muted_foreground;
+        }
         match self.class_role {
             ClassRole::Root => return cx.theme().primary,
             ClassRole::Owned | ClassRole::Instanced => return cx.theme().muted_foreground,
@@ -503,6 +505,7 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_id = self.object.id.clone();
         let visibility_state = self.state_arc.clone();
         let is_visible = self.object.visible;
+        let hidden_by_parent = self.object.hidden_by_parent;
 
         let duplicate_id = self.object.id.clone();
         let duplicate_state = self.state_arc.clone();
@@ -512,12 +515,14 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_button = Button::new(format!("scene-visibility-{}", visibility_id))
             .ghost()
             .xsmall()
-            .icon(if is_visible {
+            .icon(if is_visible && !hidden_by_parent {
                 IconName::Eye
             } else {
                 IconName::EyeOff
             })
-            .tooltip(if is_visible {
+            .tooltip(if hidden_by_parent {
+                "Hidden by a parent (click to hide this object itself too)"
+            } else if is_visible {
                 "Hide object"
             } else {
                 "Show object"
@@ -585,9 +590,10 @@ impl HierarchyItem for SceneObjectItem {
                     .into_iter()
                     .map(|color| div().size(px(8.0)).rounded_full().bg(rgb(color))),
             )
-            .when(self.movability == Some(helio::Movability::Static), |row| {
-                row.child(badge("static", cx))
-            });
+            .when(
+                self.movability == Some(helio_component::components::ObjectMovability::Static),
+                |row| row.child(badge("static", cx)),
+            );
         Some(match self.class_role {
             // Class-owned children come and go with their class: no
             // duplicate/delete of their own.
