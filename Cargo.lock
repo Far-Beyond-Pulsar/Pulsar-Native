@@ -23296,6 +23296,7 @@ dependencies = [
  "ui_level_editor",
  "voxel_component",
  "voxel_editor",
+ "water_plugin",
  "wgpu",
 ]
 

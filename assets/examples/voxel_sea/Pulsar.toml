@@ -1,0 +1,2 @@
+# Pulsar project: Sea: a small voxel planet with a sea all around it, a raft and a swimmer.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_sea

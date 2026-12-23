@@ -138,6 +138,9 @@ and air, in the first world's sky and clear of its pull), which the same test
 checks. `voxel_asteroids` is an asteroid field of 500 rocks and nothing else.
 `voxel_falling` is `voxel_blocks` with things on posts: press Play and dig one
 with the Sculpt tool in the level's viewport, and what it held up falls.
+`voxel_sea` is a planet of 1 km with a round sea (a `WaterVolumeComponent` without
+bounds on the planet's object) and a raft that sails to where you stand on it;
+the installed plugins' `voxel_sea` test plays it.
 voxel_flight writes a preset's layers, features and look
 as a level holds them (`HELIO_VOXEL_FLIGHT_EXPORT=<dir>`).
 
