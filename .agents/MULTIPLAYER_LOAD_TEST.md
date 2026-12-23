@@ -10,6 +10,7 @@ just net-bots --bots 100 --objects 10000         another load
 just net-bots --moving 10                        one object in ten moves
 just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
+just net-bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 just net-bots --out <folder>                     also write report.md and report.json
 ```
 
@@ -24,6 +25,8 @@ just net-bots --out <folder>                     also write report.md and report
   game behind it. They join, look from a place that moves, acknowledge, leave and join again.
 - Between them is UDP on loopback. Each player's socket is wrapped in `pulsar_net::link_sim`, which loses and
   delays datagrams both ways and keeps their order.
+- With `--npcs` the objects are NPCs of the `pulsar.npcs` plugin with its own behaviors, in a town of houses with a navmesh: one in four
+  is a guard that walks its round, the others wander, and each player has somebody in the world whom guards see and chase.
 - At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
   (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
   past the margin are not extra.
@@ -90,9 +93,22 @@ objects are sent less often (`MULTIPLAYER_GAME_PLAN.md`, section 14), which is p
 Runs in the lighter cases differ by about 10%, in the heavier ones by more. Compare a change with a run on the same
 machine on the same day.
 
+### NPCs (2026-12-23)
+
+`--npcs --objects 10000 --in-sight 700`, everything else as above, players at the lowest priority on the same 4 cores:
+
+| Players | Tick, ms | 99% of ticks, ms | Of which NPCs, ms | Capture, ms | Send, ms | Sends per second | kB/s per player | Memory, MB | Cores |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 17.2 | 25.7 | 13.8 | 3.5 | 3.4 | 30.0 | 33.5 | 211 | 1.06 |
+| 250 | 22.8 | 32.5 | 18.5 | 4.0 | 8.9 | 29.9 | 50.0 | 227 | 1.45 |
+| 250, before "Many NPCs on a server" (`NPCS_PLAN.md`) | 54.5 | 72.5 | not kept | not kept | not kept | 18 | not kept | not kept | not kept |
+
+A tick has 33.3 ms. With 250 players in this world nearly every NPC is near one of them, so this is a crowded case. All players
+joined, none was lost and each ended with exactly the server's objects.
+
 ## What it leaves out
 
 - Players send where they look from and nothing else: the server takes no gameplay input yet.
-- No physics, scripts or animation run on the server. This is the cost of the network session alone.
+- No physics, scripts or animation run on the server. Without `--npcs` this is the cost of the network session alone.
 - Loss is independent per datagram, not in bursts, and order is kept.
 - Loopback has no bandwidth limit, and the players share the machine with the server.

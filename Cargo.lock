@@ -11712,14 +11712,19 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
+ "npcs_plugin",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
  "pulsar_settings",
+ "pulsar_solids",
+ "pulsar_world_registry",
  "scenedb_api",
  "serde",
  "serde_json",
  "sysinfo",
+ "tempfile",
 ]
 
 [[package]]

@@ -21,6 +21,9 @@ pub struct Scenario {
     /// Replicated objects in the world.
     #[arg(long, default_value_t = 1000)]
     pub objects: usize,
+    /// The objects are NPCs that think, among houses and the players they see.
+    #[arg(long)]
+    pub npcs: bool,
     /// How many of them move, in percent.
     #[arg(long, default_value_t = 100)]
     pub moving: usize,
@@ -81,9 +84,10 @@ impl fmt::Display for Scenario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} players, {} objects ({}% moving, about {} in sight), {}% loss, {} to {} ms each way",
+            "{} players, {} {} ({}% moving, about {} in sight), {}% loss, {} to {} ms each way",
             self.bots,
             self.objects,
+            if self.npcs { "NPCs" } else { "objects" },
             self.moving,
             self.in_sight,
             self.loss,

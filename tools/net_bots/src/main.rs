@@ -5,6 +5,7 @@
 //! net_bots                                      50, 100 and 250 players, 1,000 moving objects, 5% loss
 //! net_bots --bots 100 --objects 10000           another load
 //! net_bots --bots 8 --seconds 5 --check         exit 1 if a player saw something wrong or was lost
+//! net_bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 //! net_bots --out <folder>                       also write report.md and report.json there
 //! ```
 //!
@@ -19,6 +20,7 @@
 //! still, and each player's objects are compared with the server's.
 
 mod children;
+mod npcs;
 mod players;
 mod report;
 mod scenario;
