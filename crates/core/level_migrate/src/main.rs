@@ -160,9 +160,6 @@ impl MigrationReport {
 /// (`pulsar_class::records`, the same ones the editor and runtime run)
 /// changed.
 fn print_record_migrations(records: &pulsar_class::records::RecordMigrations) {
-    for (object, from, to) in &records.renamed {
-        println!("  class renamed: {object} ({from} is now {to})");
-    }
     for (object, what) in &records.plugins {
         println!("  {what}: {object}");
     }

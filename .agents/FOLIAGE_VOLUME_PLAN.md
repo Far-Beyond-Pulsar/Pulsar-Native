@@ -7,6 +7,14 @@ volume (`virtual_geometry`, default off) with `smart_parts` (default off) under 
 to every plant type in it. Storage and GPU path: `.agents/FOLIAGE_STORED_PLAN.md` (read it first; this plan
 changes its component, not its file format or passes).
 
+Decided by the user (2026-12-22), and overriding the text below where it differs:
+1. One component type for grass and tree meshes. A level may hold one volume or several (grass in one, trees
+   in another); nothing may assume a single volume.
+2. No alias for the old class names. The user migrates levels by hand. An old name is an unknown component:
+   the level loads, saves its data unchanged, and the properties panel passes it over.
+3. A level saved with the new component does not open in older editors; the editor keeps one copy of the
+   level before the first such save.
+
 ## 1. Audit (what exists, with evidence)
 
 Paths are under `plugins/vendor/foliage/` (the Plugin_Foliage submodule) unless stated.
@@ -215,21 +223,10 @@ Editing works on cells. A plant is never a scene entity.
 
 ### Loading old levels
 
-- **Class alias.** `FoliageVolume` is registered under its name; old class names `StoredFoliageComponent` and
-  `FoliageComponent` map to it through a decode migration in the volume's `#[world_component(decode = ...)]`
-  function (the same hook `stored.rs:decode` uses): data with `file`/`virtual_geometry` and no `plants` reads as a
-  stored volume (storage `File`, bounds from the file's cells, types from the file); data with `general`/`placement`
-  reads as a one-type procedural volume (`blades` or `blocks` by `general.kind`, ranges from `placement`,
-  `layer_extent` -> bounds, `has_infinite_extent` -> Infinite, wind, interaction, rendering mapped one to one).
-  The alias lives in one place (a `legacy` module of the component crate) and carries a removal date; the world
-  registry's class-name lookup is not given a second name (so `component_id_for_class("FoliageComponent")` stops
-  resolving; `src/runtime.rs` test updated).
-- **Several old components on one object** (voxel Meadow, six `FoliageComponent` on one object): the loader folds
-  them into one volume with six `plants[]` when they share the object; the volume's wind/render settings come
-  from the first (old behaviour: one wind applied to all, so the result is the same). Components on different
-  objects stay as separate volumes.
-- **Saving rewrites** the new class; a level saved by the new editor does not read in an older editor (one-way
-  migration; keep a copy of levels before first save, the editor makes `<level>.bak` once).
+- **No class alias** (decision 2). A record naming `StoredFoliageComponent` (or, once V2 removes it,
+  `FoliageComponent`) stays an unresolved component. To migrate by hand, rename the record's `class_name`
+  to `FoliageVolume`; the stored layer's data (`file`, `enabled`, `virtual_geometry`) is the same.
+- **One copy before the new class** (decision 3): see "As built".
 - **Old per-object tree levels.** `stored_level::extract` is promoted to the editor command "Convert trees to a
   foliage volume" (selection or whole level; undoable as one command), and the example `convert_level` stays as
   the batch tool over the same function (it adds the `FoliageVolume` object instead of `StoredFoliageComponent`).
@@ -267,7 +264,6 @@ Other repositories / Pulsar-Native:
   `tools/voxel_editor_harness.rs`, `examples/water_world.rs` (uses `host_rows::FoliageTypeComponent`, check).
 - `plugins/installed/tests/render_acceptance.rs` (four foliage tests), `absent_plugins.rs`, `level_editor.rs`,
   `zz_stored_bench.rs` (queries `StoredFoliageComponent`), `docs/voxel-system.md:122,178-182`.
-- The legacy alias module itself, in a later release (trade-off 2).
 
 `WindComponent` stays: it is the level's wind, read by water, and not foliage data. It keeps its crate and
 registration. (If the user wants it folded into the volume, the water plugin loses its source: not proposed.)
@@ -317,19 +313,18 @@ every level that existed before it.
 | Phase | What | Deletes | Gate |
 |---|---|---|---|
 | V0 | Land the stored plan's open items first: first GPU run of the 10 km level draws impostors (layer-row fix is written, unrun), layer transform and frame origin | nothing | the user's run of the 1.6 km and 10 km levels shows the forest; `foliage.stored.listed > 0`; render regression suite unchanged |
-| V1 | `FoliageVolume` class with the `mesh` kind only: fields of `StoredFoliageComponent` + `plants[]`, `bounds`, `render`, `wind`; format v2 reader (v1 reads as `mesh`); decode alias for `StoredFoliageComponent`; ledger row | `StoredFoliageComponent` | stored tests ported; v1 file and v1 level load; `just arch`, `cargo test -p one_owner scene_inventory installed_plugins` |
-| V2 | `PlantKindRegistration` seam and the `blades`/`blocks` kinds: the procedural types read from `plants[]`; `FoliageComponent` alias (single and folded-several); voxel repository moved to the new class; render acceptance foliage tests ported | `FoliageComponent`, `foliage/*`, `FoliageForm`, `Card`/`Mesh` kinds, old sub-props, `scene_props`, `mapping` | `render_acceptance` foliage tests pass unchanged in assertion; voxel meadow tests pass; pass lists (`plugin_pass_lists`) unchanged; `render-regress` foliage cases identical within tolerance |
+| V1 | `FoliageVolume` class with the `mesh` kind only: fields of `StoredFoliageComponent` + `plants[]`, `bounds`, `render`, `wind`; format v2 reader (v1 reads as `mesh`); ledger row | `StoredFoliageComponent` | stored tests ported; v1 file loads; a level naming the old class loads and keeps its data; `just arch`, `cargo test -p one_owner scene_inventory installed_plugins` |
+| V2 | `PlantKindRegistration` seam and the `blades`/`blocks` kinds: the procedural types read from `plants[]`; voxel repository moved to the new class; render acceptance foliage tests ported | `FoliageComponent`, `foliage/*`, `FoliageForm`, `Card`/`Mesh` kinds, old sub-props, `scene_props`, `mapping` | `render_acceptance` foliage tests pass unchanged in assertion; voxel meadow tests pass; pass lists (`plugin_pass_lists`) unchanged; `render-regress` foliage cases identical within tolerance |
 | V3 | Classic near drawer and the meshes' classic-geometry provider (flag off draws geometry near; VG fallback to it) | the demote-to-FAR rule at `stored_cull.wgsl:177-178` | software-adapter GPU test (near plants in the right class and draw); harness run 1.6 km at 4090 (the user reads the result): near trees geometry, far impostors, dissolve band without holes |
 | V4 | Edit core: `PlantEdits` overlay, cell patch upload, `ExtensionUndo` journal, save hook with atomic file write, `dirty_revision` | `foliage_stored_instances` whole-file-only mirror assumption | unit tests (overlay merge, journal undo/redo round trip, atomic save), software-adapter test (patched cell draws), save/reload byte equality |
 | V5 | Tools: paint, erase, scatter, select region, group transform, replace type; palette in the volume; the Foliage mode over the volume | `brush.rs`, `foliage_sets.rs`, `FOLIAGE_SETS_KEY` editor data, `FoliageDomain` old fields | editor checks (below); a stroke of 5,000 plants undoes and redoes; 1M-plant volume paints at editor frame rate |
 | V6 | Converter command "Convert trees to a foliage volume", batch tool update, the 3 km and 10 km conversions; blades shared wind rule per volume | `convert_level` output of the old class | converted levels draw like the originals in a before/after capture; load time and memory measured (stored plan slice 6) |
 | V7 | `smart_parts` wiring (needs the cook; see `VG_SHAPE_FIDELITY.md`), impostor shadows, optional ray scene | the stored plan's "Excluded in v1" rows as each lands | per feature |
-| V8 | Remove the legacy alias module (after one release) | `legacy` module, `.bak` writer | no level in the repo or the user's projects names an old class (grep) |
 
 ## 7. Risks
 
 - **Class rename breaks level files and scripts.** Scripts calling `FoliageComponent` by class name
-  (`world_registry` by name) stop working; the alias covers load, not script lookups. Mitigation: grep of project
+  (`world_registry` by name) stop working; there is no alias. Mitigation: grep of project
   scripts at V2, and a clear error naming the new class.
 - **Edit overlays fight the interned GPU copy.** Content-interned write-once columns (`mirror = Once`) assume the
   base never changes. Patching in place needs a per-volume mutable mirror; V4 must prove the interning is not
@@ -350,10 +345,9 @@ Each is a yes/no. Recommended answer first.
 
 1. One volume holds both procedural types (blades) and stored types (meshes), sharing bounds and wind. Yes
    (recommended); no means two volume classes.
-2. Old class names load through a migration alias for one release, then the alias is deleted (V8). Yes
-   (recommended); no means no alias and old levels must be converted with the batch tool first.
-3. Levels saved by the new editor cannot be opened by an older editor (one-way migration, a `.bak` copy is
-   made once). Yes (recommended).
+2. Old class names load through a migration alias. Decided: no alias (decision 2).
+3. Levels saved by the new editor cannot be opened by an older editor. Decided: yes, one copy is kept
+   (decision 3).
 4. Voxel meadows move to `FoliageVolume` `blocks` types, a change in the voxel repository and its tests. Yes
    (recommended); no keeps a second grass component, which contradicts "no stale old components".
 5. The foliage palette (sets and members) moves into the volume and the level-file `foliage_sets` section is
@@ -403,7 +397,7 @@ Each is a yes/no. Recommended answer first.
   enabled (`absent_plugins`).
 - **Unit tests to write before UI:** overlay merge over a base file; journal undo/redo round trip over random
   strokes (property test); atomic save with a failure injected between write and rename; v1 file reads as
-  `mesh`; alias decode of every field of the old components (a fixture of each).
+  `mesh`; a level naming an old class keeps its data through load and save.
 - **Not verifiable by this plan:** any GPU result (the stored passes have never run on a real GPU), editor
   feel, the VG provider, `smart_parts`.
 
@@ -437,20 +431,28 @@ configures them), stable frames (no flicker), and every tree drawn, at 120 fps o
 
 ### V1 (2026-12-22, not yet compiled or run)
 
-Built on the recommended answers of section 8, which the user has not yet confirmed.
+The user's three decisions above are built for the stored (`mesh`) plants; the other items of section 8 are
+still recommendations.
 
 - `StoredFoliageComponent` is now `FoliageVolume` (`component/src/stored.rs`), with the same fields (`file`,
-  `enabled`, `virtual_geometry`), GPU columns, buffer names, loader, binding and asset kind.
+  `enabled`, `virtual_geometry`), GPU columns, buffer names, loader, binding and asset kind. A level holds
+  any number of volumes.
 - Format: `StoredFoliage::decode` reads version 1 and version 2. Version 2's type table entry is
   `kind id (text), blob length (u32), blob`; the `mesh` blob is a version 1 entry. Any other kind refuses
   the file. `encode` still writes version 1: nothing needs version 2 yet, and older builds read version 1.
-- Alias: not a decode function but a class rename, because a record's class name picks the decoder.
-  `pulsar_class::records::ClassRenameRegistration` renames records on every level and class load (editor,
-  game, sublevels, cook, `level_migrate`). The foliage root registers
-  `StoredFoliageComponent -> FoliageVolume` (`component/src/legacy.rs`). The first editor save over a level
-  file that names the old class keeps `<level>.bak`.
+- No alias. A record of the old class is an unresolved component: the level loads in the editor and the game,
+  saves the record unchanged, the properties panel shows no card for it, and the editor's load logs one
+  warning per unknown class. The same holds for `FoliageVolume` while the plugin is disabled.
+- The copy: the foliage root registers `FoliageVolume` as a class older editors cannot read
+  (`pulsar_class::records::NewerFormatClassRegistration`, generic). The first editor save that puts it into a
+  level file that had none first copies that file to `<level>.bak`; one copy per level, an existing one is
+  kept, and a copy that cannot be made stops the save. A level written by hand or by `convert_level` with the
+  class already in it gets no copy.
 - Not added, because nothing would read them yet: `plants[]`, `bounds`, `render` (beyond the flat
-  `virtual_geometry`) and `wind`. Each is added with the phase that reads it; a V1 level then loads with the
-  field's default, and flat properties moved into a group are rewritten by the existing record migration.
-- Not covered by the alias: scripts that name the old class, and saved games made before the rename that
-  hold a record of it.
+  `virtual_geometry`) and `wind`. Each is added with the phase that reads it.
+
+### Not built: grass in the volume
+
+`FoliageComponent` (blades and blocks) is still its own class. Folding it into `FoliageVolume` is phase V2
+here: `plants[]`, several type rows per component in the scene join, and the voxel plugin's meadows and tests,
+which name `FoliageComponent`. Until then grass and stored plants are two components.

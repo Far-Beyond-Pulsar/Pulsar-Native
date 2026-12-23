@@ -42,7 +42,8 @@ over a 128 m cell, 0.5 degree tilt, 0.05% scale.
 | 7 | Near plants with virtual geometry (opt-in per volume, `virtual_geometry`, default off): `VgRun::FOLIAGE`, the expansion into its rows | run, expansion and cull classification built and tested on a software adapter; the meshes' provider of the geometry rows (`owned_geometry`) is not built, so nothing draws yet (see "Near field as built") |
 
 The component of slice 3 is now `FoliageVolume` (`.agents/FOLIAGE_VOLUME_PLAN.md`, "As built"); the
-sections below that name `StoredFoliageComponent` describe the same class under its former name.
+sections below that name `StoredFoliageComponent` describe the same class under its former name. The former
+name is not read: a level that still uses it keeps the record, and draws no plants until it is renamed by hand.
 
 ## Seams that assume one level object per instance (from the code map)
 

@@ -1,6 +1,6 @@
 //! `.level` file save/load, straight between the world and the file format.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
@@ -223,11 +223,12 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let existing_json = virtual_fs::read_file(path)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok());
+    let existing_file = existing_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<LevelFile>(json).ok());
     if let Some(json) = &existing_json {
-        keep_older_format(path, json)?;
+        keep_older_format(path, json, existing_file.as_ref(), &components)?;
     }
-    let existing_file =
-        existing_json.and_then(|json| serde_json::from_str::<LevelFile>(&json).ok());
     let mut editor = existing_file.as_ref().and_then(|file| file.editor.clone());
     if let Some(camera) = editor_camera {
         editor.get_or_insert_with(Default::default).camera = Some(camera);
@@ -276,13 +277,41 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Before a save replaces a level that still names a renamed class
-/// (`pulsar_class::records::ClassRenameRegistration`), copy it to
-/// `<file>.bak`: an older editor cannot read what is written now. One copy a
-/// level, the first; an existing one is kept. A copy that cannot be made stops
-/// the save.
-fn keep_older_format(path: &Path, json: &str) -> Result<(), String> {
-    if !pulsar_class::records::names_renamed_class(json) {
+/// Before a save puts a class older editors cannot read
+/// (`pulsar_class::records::NewerFormatClassRegistration`) into a level file
+/// that has none, copy the file as it is to `<file>.bak`. One copy a level,
+/// the first; an existing one is kept (`.agents/DISK_USAGE.md`). A copy that
+/// cannot be made stops the save. `existing` is `None` for a file this editor
+/// does not parse, which is then copied too.
+fn keep_older_format(
+    path: &Path,
+    json: &str,
+    existing: Option<&LevelFile>,
+    saving: &HashMap<ObjectId, Vec<ComponentInstance>>,
+) -> Result<(), String> {
+    use pulsar_class::records::any_newer_format_class;
+    fn class_names(
+        components: &HashMap<ObjectId, Vec<ComponentInstance>>,
+    ) -> impl Iterator<Item = &str> {
+        components
+            .values()
+            .flatten()
+            .map(|component| component.class_name.as_str())
+    }
+    if !any_newer_format_class(class_names(saving)) {
+        return Ok(());
+    }
+    let already_newer = existing.is_some_and(|file| {
+        any_newer_format_class(class_names(&file.components))
+            || any_newer_format_class(
+                file.objects
+                    .iter()
+                    .filter_map(|object| object.component_instances.as_ref()?.as_array())
+                    .flatten()
+                    .filter_map(|component| component.get("class_name")?.as_str()),
+            )
+    });
+    if already_newer {
         return Ok(());
     }
     let Some(name) = path.file_name() else {
@@ -325,11 +354,14 @@ fn unmigrated_bindings(
 /// (so saving loses nothing and it can be fixed by hand); the runtime
 /// refuses such a level, so it is a warning here, never silent.
 fn report_invalid_known_data(world: &World, path: &Path) {
+    // Classes this build does not register, with how many components name each.
+    let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
     for (instance, (meta, unresolved)) in world.query::<(
         &engine_backend::scene::attachments::ComponentMeta,
         &engine_backend::scene::attachments::UnresolvedComponent,
     )>() {
         if pulsar_world_registry::component_id_for_class(&meta.class_name).is_none() {
+            *unknown.entry(meta.class_name.to_string()).or_default() += 1;
             continue;
         }
         let object = engine_backend::scene::attachments::owner_of(world, instance)
@@ -344,6 +376,14 @@ fn report_invalid_known_data(world: &World, path: &Path) {
             unresolved.reason
         );
     }
+    for (class, count) in unknown {
+        tracing::warn!(
+            class = %class,
+            count,
+            path = %path.display(),
+            "Component class is not registered (its plugin is disabled, or the class no longer exists): its components were kept as saved and do nothing"
+        );
+    }
 }
 
 /// Say what the load-time record migrations changed (`pulsar_class::records`).
@@ -351,9 +391,6 @@ pub(crate) fn log_record_migrations(
     records: &pulsar_class::records::RecordMigrations,
     path: &Path,
 ) {
-    for (id, from, to) in &records.renamed {
-        tracing::info!(object = %id, path = %path.display(), "Component class {from} is now {to}");
-    }
     for (id, what) in &records.plugins {
         tracing::info!(object = %id, path = %path.display(), "{what}");
     }
@@ -667,7 +704,7 @@ fn finish_prepared_hydration_with_registry(
 #[cfg(test)]
 mod interactive_hydration_tests {
     use super::*;
-    use std::sync::{mpsc, Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
     #[test]
