@@ -589,3 +589,56 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
 }
+
+/// A dedicated server gets the game's levels, scripts and meshes (physics makes
+/// colliders of them), and nothing that is only seen: no texture, no pipeline.
+#[test]
+fn a_servers_content_leaves_out_what_only_a_client_shows() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+    let texture = "assets/textures/floor.png";
+    std::fs::create_dir_all(project.join("assets/textures")).unwrap();
+    std::fs::write(project.join(texture), b"not decoded by the cook").unwrap();
+    let level_path = project.join("scenes/main.level");
+    let mut level: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&level_path).unwrap()).unwrap();
+    level["objects"][1]["props"]["texture"] = "textures/floor.png".into();
+    level["objects"][1]["props"]["sound"] = "sounds/not_there.ogg".into();
+    level["world_settings"] = serde_json::json!({
+        "pipeline_version": 1,
+        "render_pipeline": "plugins/Default Pipelines/default/Deferred.rendergraph"
+    });
+    std::fs::write(&level_path, serde_json::to_vec_pretty(&level).unwrap()).unwrap();
+
+    let package = |server: bool| {
+        let out = work.path().join(if server { "server" } else { "game" });
+        let mut options = pulsar_package::PackageOptions::new(&project, out);
+        options.skip_build = true;
+        options.server = server;
+        pulsar_package::package(&options).expect("it is packaged")
+    };
+    let (game, server) = (package(false), package(true));
+    let has = |report: &pulsar_package::PackageReport, end: &str| {
+        report.files.keys().any(|file| file.ends_with(end))
+    };
+    for shown in [texture, ".rendergraph"] {
+        assert!(has(&game, shown), "{shown}: {:?}", game.files.keys());
+        assert!(!has(&server, shown), "{shown}: {:?}", server.files.keys());
+    }
+    for (name, _) in game.files.iter().filter(|(name, _)| {
+        !name.ends_with(texture) && !name.starts_with("plugins/") && !name.contains("/cache/")
+    }) {
+        assert!(server.files.contains_key(name), "the server lacks {name}");
+    }
+    assert!(server.files.contains_key("assets/meshes/glass_red.mesh"));
+    assert!(
+        !game.warnings.is_empty(),
+        "the game says a sound is missing"
+    );
+    assert!(server.warnings.is_empty(), "{:?}", server.warnings);
+}

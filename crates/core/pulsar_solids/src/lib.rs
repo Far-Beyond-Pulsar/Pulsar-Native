@@ -10,6 +10,9 @@
 //! that are solid. Intervals from several sources add up, and what is left
 //! is open space: a cave, a room, the sky ([`SolidColumns::open`]).
 //!
+//! What walks needs more than a simulation does: the trees and rocks standing
+//! on the ground as well ([`SolidSource::footing`]).
+//!
 //! What collides with solid things needs their surface instead, close up and
 //! at any angle: a source cuts it into blocks ([`SolidSource::blocks`]) and
 //! gives each as triangles ([`SolidSource::block`]).
@@ -188,6 +191,15 @@ pub trait SolidSource: Send + Sync {
     /// ([`Self::changes`]) follows once it does.
     fn columns(&self, area: &ColumnArea, out: &mut SolidColumns) -> bool;
 
+    /// Adds what a body stands on or bumps into in each column of `area`:
+    /// [`Self::columns`], and what stands on the ground that a simulation can
+    /// do without (trees, rocks). The kind of answer
+    /// ([`Footing::Components`] or not) is the same for every area, an empty
+    /// one too.
+    fn footing(&self, _area: &ColumnArea, _out: &mut SolidColumns) -> Footing {
+        Footing::Components
+    }
+
     /// Adds the regions that changed since `cursor`, and returns the cursor
     /// to ask with next time. The first cursor is 0, and everything changed
     /// since. A source that forgot what happened since `cursor` answers
@@ -205,6 +217,18 @@ pub trait SolidSource: Send + Sync {
     fn block(&self, _id: BlockId) -> Block {
         Block::Open
     }
+}
+
+/// What a source answers for its [`SolidSource::footing`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Footing {
+    /// It was added. Where nothing was, there is nothing to stand on.
+    Known,
+    /// Not known yet. A change ([`SolidSource::changes`]) follows once it is.
+    Loading,
+    /// None of it: its things are components with colliders of their own, and
+    /// whoever asks reads those.
+    Components,
 }
 
 /// A block of a source's surface, as the source names it.

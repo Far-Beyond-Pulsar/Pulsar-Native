@@ -185,8 +185,8 @@ replaces the Blueprint wiring between senses and memory that every NPC would oth
   (MIT or Apache-2.0), behind one module. P0 proves that tiles built apart join at their edges.
 - **Query**: our own: A* over tile polygons with ground costs, then the shortest line through them. Written here
   because it must work with streamed tiles, large coordinates and the frame budget. Long searches are spread over frames.
-- **While playing**: moving blocks cut stored tile layers. A game never reads level geometry. Layers ship only for a
-  navmesh that is set to change.
+- **While playing**: areas cut the built tiles as they move. Tiles over ground that changes (`pulsar_solids`) are built
+  again off the frame; colliders are read once ("Living ground" in section 11).
 - **Crowds**: agents steer around each other by reciprocal velocity avoidance.
 - A failed path is never silent: the agent goes to the nearest reachable point or reports why (start or end off the
   navmesh, wrong body, not connected), in the same words the test path uses.
@@ -255,7 +255,7 @@ these components already is one.
 
 Header (`PNAV`, version, body ids), a tile directory, then independently compressed tiles in tile-local 32-bit
 coordinates with a 64-bit origin. Each tile stores a hash of its input, so opening a level rebuilds only stale tiles.
-Tiles load with their sublevel. It is made by the editor and by packaging, never by a game. *To check:* preparers are
+Tiles load with their sublevel. It is made by the editor and by packaging; what a game builds again is not saved. *To check:* preparers are
 asked about assets today, not about what a level's components need (`.agents/ASSET_PREPARATION.md`, "Open").
 
 ## 7. Editor
@@ -373,8 +373,8 @@ obstacle's edge can lie exactly there. Join two tiles only where both have an ed
 ### P1 Navmesh
 
 **Where it is.** `npcs_nav` (tiles, paths, crossings, the file; no engine crate), `npcs_component` (the three
-components, `.navtypes`, `navigation::follow` that a game and the editor both run each frame, and with feature
-`build` the `NavmeshBuilder` scene subsystem and `save`), `npcs_editor` (the Navigation mode, its panel, the overlay),
+components, `.navtypes`, `navigation::follow` that a game and the editor both run each frame, the `NavmeshBuilder` and
+`save`), `npcs_editor` (the Navigation mode, its panel, the overlay),
 `npcs_plugin` (registrations). The test over real colliders is `plugins/installed/tests/npcs.rs`.
 
 **What differs from the plan**
@@ -421,12 +421,62 @@ properties are `behavior_asset` and `tiles_asset`. A `.behavior` ships with the 
 the package puts them, and its graphs beside it in `<file>.graphs/<task id>.pvm`. A `.navmesh` brings
 `Navigation.navtypes` along. Held by `plugins/installed/tests/npcs_package.rs`.
 
+### Living ground
+
+Ground that can be dug or built on is walked on as it is now, in the editor and while playing.
+
+- **Contract.** `pulsar_solids` has one more question, `SolidSource::footing`: where something could stand, trees and
+  rocks included, as columns (`Footing::Known`), not known yet (`Loading`), or read through its components
+  (`Components`, the default: physics' colliders are, so they are not counted twice). `component/src/ground.rs` asks it.
+- **Tile.** `npcs_nav::Columns` fills the heightfield before the triangles of the colliders do, so ground, floors and
+  props meet in one tile. Slope comes from the columns beside. A tile's stamp mixes in its columns only where there is
+  such ground, so older `.navmesh` files stay valid.
+- **Who builds.** One `NavmeshBuilder`: a scene subsystem in the editor (editor tasks), and in a game the plugin's tick
+  (`build::play`, on the shared worker pool), because a server has no scene renderer to install subsystems. A game reads
+  colliders once, then follows only the ground. A packaged level without such ground still builds nothing.
+- **Order.** Tiles that were dug are a job of their own, before the rest. The old tile stays until the new one is there.
+  Agents look again when their way changed, those that lost it first.
+- **Editor.** Test Path and the other tools point at the navmesh as well as at colliders (`Navmesh::hit`), so they work
+  on terrain.
+
+Measured in a release build on four cores (`npcs_voxel.rs`): an NPC has another way 84 ms after its way is dug; the
+longest frame of navigation and movement is 0.6 to 1.8 ms while that goes on, 0.4 ms otherwise. 36 tiles of woods are
+built in 4.6 s off the frame.
+
+Not built: worlds larger than their navmesh box, tiles that stream around players, and ground whose
+vertical leans from the world's (the side of a planet).
+
+### Long routes
+
+An NPC can be sent across a whole level, and thousands to one place.
+
+- **Search** (`nav/src/path.rs`). A* over polygons that leans towards the goal by up to 10% when the way is long (from 50
+  to 200 m). It goes on while the ground changes, and fails only when its own way did.
+- **Islands** (`nav/src/islands.rs`). Each tile keeps its parts and which parts of other tiles they lead to;
+  `Navmesh::settle` joins them after a change. A goal on another island is replaced by the closest place on the
+  walker's own before the search begins. Crossings count both ways here, so behind a one-way crossing the search itself
+  finds out.
+- **Shared ways** (`nav/src/ways.rs`). Of the agents that go to the same polygon the first looks for a way; the others join
+  it where they meet it, and add theirs. They are kept for 3 s.
+- **Frame** (`component/src/agent.rs`, `search`). On all cores, 1 ms to begin searches and 1 ms to go on with them, those
+  who lost their way first. An agent looks again when its own way was built over (`Route::is_stale`) or its goal moved,
+  and 3 s after a change elsewhere, in case that made a shorter way.
+- **Tried and dropped.** A coarse graph of the gates between tiles: 9 ms where the polygons took 4 ms.
+
+Measured (`cargo bench -p npcs_nav --bench routes`: 1 km² of hills, woods and houses, 134,113 polygons, four cores):
+0.7 km takes 0.34 ms at the median, 1 km 0.58 ms (95%: 1.84 ms), a goal out of reach 0.9 to 1.8 ms. A way is 0.7% longer
+than the shortest on average, 2.5% at most; sharing adds 0.2% for a crowd that sets off together and 1% from all over the
+level (9% at most). 1,000 agents from one crowd over 1 km: 42 ms of planning in all, 1.6 s alone. Islands after one tile
+changed: 0.56 ms.
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
 colliders, saved and read back; a cart, a character, a link; 50 agents through one 2.4 m door both ways; senses),
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
-`npcs_package.rs`. The tree alone: `npcs_behavior`. Paths and avoidance alone: `npcs_nav`.
+`npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
+Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`. The tree alone: `npcs_behavior`. Paths and
+avoidance alone: `npcs_nav`.
 
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its
 standalone example.
