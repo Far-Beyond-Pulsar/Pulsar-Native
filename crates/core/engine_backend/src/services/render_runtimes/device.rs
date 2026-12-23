@@ -114,6 +114,13 @@ pub fn engine_device_descriptor<'a>(
             .clone()
             .or_better_values_from(&helio_limits)
     };
+    let required_limits = buffer_limits(required_limits, info.backend, policy.large_buffers);
+    if required_limits.max_storage_buffer_binding_size > USUAL_BUFFER {
+        tracing::info!(
+            "Engine device: buffers up to {} MiB",
+            required_limits.max_buffer_size >> 20
+        );
+    }
     // The acknowledgement wgpu wants beside an experimental feature: Helio's
     // for ray queries, else whatever the host passed for its own.
     let ray_queries = features.contains(ray_query);
@@ -146,6 +153,26 @@ pub fn engine_device_descriptor<'a>(
     }
 }
 
+/// The largest buffer, and storage binding, of a Direct3D 12 device that was not
+/// asked for larger ones: 2 GiB less a byte.
+const USUAL_BUFFER: u64 = i32::MAX as u64;
+
+/// `limits` with buffers past 2 GiB only where the policy asks for them. A recent
+/// card's Direct3D 12 adapter offers them (our wgpu fork); the other backends
+/// keep the limits their adapters have always had.
+fn buffer_limits(limits: wgpu::Limits, backend: wgpu::Backend, large: bool) -> wgpu::Limits {
+    if large || backend != wgpu::Backend::Dx12 {
+        return limits;
+    }
+    // A storage binding's size is a multiple of four.
+    let binding = USUAL_BUFFER & !3;
+    wgpu::Limits {
+        max_buffer_size: limits.max_buffer_size.min(USUAL_BUFFER),
+        max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size.min(binding),
+        ..limits
+    }
+}
+
 /// The policy's memory blocks for a host that asked for nothing in particular
 /// (wgpu's default); what a phone or a standalone headset asks for stays.
 fn memory_hints(
@@ -162,6 +189,34 @@ fn memory_hints(
 mod tests {
     use super::*;
     use engine_state::settings::{DevicePolicy, MemoryBlocks};
+
+    #[test]
+    fn buffers_past_two_gib_are_asked_for_and_only_on_direct3d_12() {
+        let offered = |bytes| wgpu::Limits {
+            max_buffer_size: bytes,
+            max_storage_buffer_binding_size: bytes & !3,
+            ..Default::default()
+        };
+        let sizes = |bytes, backend, large| {
+            let limits = buffer_limits(offered(bytes), backend, large);
+            (
+                limits.max_buffer_size,
+                limits.max_storage_buffer_binding_size,
+            )
+        };
+        let most = (1u64 << 32) - (1 << 16);
+        let dx12 = wgpu::Backend::Dx12;
+        assert_eq!(sizes(most, dx12, false), (USUAL_BUFFER, USUAL_BUFFER - 3));
+        assert_eq!(sizes(most, dx12, true), (most, most));
+        // An older card offers the usual size and gets it either way.
+        for large in [false, true] {
+            assert_eq!(
+                sizes(USUAL_BUFFER, dx12, large),
+                (USUAL_BUFFER, USUAL_BUFFER - 3)
+            );
+            assert_eq!(sizes(most, wgpu::Backend::Vulkan, large), (most, most));
+        }
+    }
 
     #[test]
     fn a_desktop_device_takes_the_chosen_blocks_and_a_phone_keeps_its_own() {

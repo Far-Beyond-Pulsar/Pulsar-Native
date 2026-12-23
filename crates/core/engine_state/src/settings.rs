@@ -165,6 +165,9 @@ impl StaticBlasBuild {
 /// `small` or `large`: the editor's memory blocks for this run only.
 pub const MEMORY_BLOCKS_ENV: &str = "PULSAR_MEMORY_BLOCKS";
 
+/// `on` or `off`: whether the editor's device may make buffers past 2 GiB, for this run only.
+pub const LARGE_BUFFERS_ENV: &str = "PULSAR_LARGE_BUFFERS";
+
 /// How much video memory the device takes from the driver at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemoryBlocks {
@@ -220,6 +223,8 @@ pub struct DevicePolicy {
     pub hardware_ray_queries: bool,
     pub static_blas_build: StaticBlasBuild,
     pub memory_blocks: MemoryBlocks,
+    /// Buffers past 2 GiB where a Direct3D 12 card has them.
+    pub large_buffers: bool,
     pub backend: BackendPreference,
     pub gpu: GpuPreference,
     pub max_frame_latency: u32,
@@ -227,15 +232,31 @@ pub struct DevicePolicy {
 
 impl DevicePolicy {
     /// This machine's editor, from `editor.renderer`. A scripted run picks the
-    /// memory blocks for itself with [`MEMORY_BLOCKS_ENV`], so two runs can be
-    /// compared without writing the saved settings.
+    /// memory blocks for itself with [`MEMORY_BLOCKS_ENV`] and large buffers with
+    /// [`LARGE_BUFFERS_ENV`], so two runs can be compared without writing the
+    /// saved settings.
     pub fn editor() -> Self {
         let saved = Self::from_config(
             global_config(),
             NS_EDITOR,
             pulsar_settings::editor::renderer::OWNER,
         );
-        saved.with_memory_blocks(std::env::var(MEMORY_BLOCKS_ENV).ok().as_deref())
+        saved
+            .with_memory_blocks(std::env::var(MEMORY_BLOCKS_ENV).ok().as_deref())
+            .with_large_buffers(std::env::var(LARGE_BUFFERS_ENV).ok().as_deref())
+    }
+
+    /// This policy with large buffers `on` or `off`, if `chosen` says either.
+    fn with_large_buffers(self, chosen: Option<&str>) -> Self {
+        let large_buffers = match chosen {
+            Some("on") => true,
+            Some("off") => false,
+            _ => self.large_buffers,
+        };
+        Self {
+            large_buffers,
+            ..self
+        }
     }
 
     /// This policy with the memory blocks `chosen` names, if it names any.
@@ -284,6 +305,11 @@ impl DevicePolicy {
                 &text(keys::MEMORY_BLOCKS)
                     .unwrap_or_else(|| keys::MEMORY_BLOCKS_DEFAULT.to_owned()),
             ),
+            large_buffers: config
+                .get(ns, owner, keys::LARGE_BUFFERS)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(keys::LARGE_BUFFERS_DEFAULT),
             backend: BackendPreference::parse(
                 &text(keys::BACKEND_PREFERENCE)
                     .unwrap_or_else(|| keys::BACKEND_PREFERENCE_DEFAULT.to_owned()),
@@ -1396,6 +1422,7 @@ unknown_extension = "keep me"
         );
         assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
         assert_eq!(before.memory_blocks, MemoryBlocks::Small);
+        assert!(!before.large_buffers);
         assert_eq!(before.backend, BackendPreference::Auto);
         assert_eq!(before.gpu, GpuPreference::HighPerformance);
         assert_eq!(before.max_frame_latency, 1);
@@ -1439,6 +1466,11 @@ unknown_extension = "keep me"
         assert_eq!(run(Some("small")), MemoryBlocks::Small);
         assert_eq!(run(Some("other")), MemoryBlocks::Large);
         assert_eq!(run(None), MemoryBlocks::Large);
+
+        let policy = set(keys::LARGE_BUFFERS, ConfigValue::Bool(true));
+        assert!(policy.large_buffers);
+        let run = |chosen| policy.with_large_buffers(chosen).large_buffers;
+        assert!(!run(Some("off")) && run(Some("on")) && run(None));
 
         let policy = set(
             keys::BACKEND_PREFERENCE,

@@ -50,6 +50,12 @@ pub const STATIC_BLAS_BUILD_DEFAULT: &str = "auto";
 pub const MEMORY_BLOCKS: &str = "memory_blocks";
 pub const MEMORY_BLOCKS_DEFAULT: &str = "small";
 
+/// Whether a Direct3D 12 device may make buffers past 2 GiB, up to just under
+/// 4, where the card has them. Off: every buffer stays under 2 GiB, as on
+/// every other card.
+pub const LARGE_BUFFERS: &str = "large_buffers";
+pub const LARGE_BUFFERS_DEFAULT: bool = false;
+
 /// The most frames a host queues for presentation (1 to 4).
 pub const MAX_FRAME_LATENCY: &str = "max_frame_latency";
 pub const MAX_FRAME_LATENCY_DEFAULT: i64 = 1;
@@ -140,6 +146,19 @@ pub fn schema(title: &'static str, description: &'static str) -> NamespaceSchema
             }),
         )
         .setting(
+            LARGE_BUFFERS,
+            SchemaEntry::new(
+                "Let one buffer hold more than 2 GiB, up to just under 4, on a recent card under \
+                 Direct3D 12. Very large levels keep more loaded detail with it. Not tried on many \
+                 cards yet; other cards and other backends stay at their usual limit",
+                LARGE_BUFFERS_DEFAULT,
+            )
+            .label("Large Buffers")
+            .page("Renderer / Device")
+            .requires_restart()
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
             MAX_FRAME_LATENCY,
             SchemaEntry::new("Maximum frames queued for presentation", MAX_FRAME_LATENCY_DEFAULT)
                 .label("Maximum Frame Latency")
@@ -167,12 +186,13 @@ pub fn register(
 }
 
 /// Every device setting's key, in the order the schema declares them.
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 7] = [
     BACKEND_PREFERENCE,
     GPU_PREFERENCE,
     HARDWARE_RAY_QUERIES,
     STATIC_BLAS_BUILD,
     MEMORY_BLOCKS,
+    LARGE_BUFFERS,
     MAX_FRAME_LATENCY,
 ];
 
@@ -242,6 +262,10 @@ mod tests {
         assert_eq!(
             default(MEMORY_BLOCKS),
             ConfigValue::String(MEMORY_BLOCKS_DEFAULT.to_owned())
+        );
+        assert_eq!(
+            default(LARGE_BUFFERS),
+            ConfigValue::Bool(LARGE_BUFFERS_DEFAULT)
         );
         assert_eq!(
             default(MAX_FRAME_LATENCY),
