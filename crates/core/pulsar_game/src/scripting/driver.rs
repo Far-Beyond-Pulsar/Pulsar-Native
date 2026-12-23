@@ -76,6 +76,7 @@ mod frame;
 mod game_instance;
 mod native_libs;
 mod player;
+mod plugin_scripts;
 mod problems;
 mod reconcile;
 mod report;
@@ -198,6 +199,8 @@ pub struct ScriptDriver {
     authority: bool,
     /// Whether someone plays here: a dedicated server has no player of its own.
     local_player: bool,
+    /// What plugins run themselves (`plugin_scripts`).
+    plugin_scripts: plugin_scripts::PluginScripts,
     reloads: ReloadRequests,
     /// Event hub integration, once attached.
     events: Option<ScriptEvents>,
@@ -265,6 +268,7 @@ impl ScriptDriver {
             spawn_serial: 0,
             authority: true,
             local_player: true,
+            plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,
             level: String::new(),

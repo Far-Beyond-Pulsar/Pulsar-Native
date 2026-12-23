@@ -35,6 +35,7 @@ meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
 neural_fluids_plugin = { workspace = true }
 neural_fog_plugin = { workspace = true }
+npcs_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
 physics2d_plugin = { workspace = true }
@@ -97,6 +98,7 @@ editor = [
     "dep:mocap_plugin",
     "neural_fluids_plugin/editor",
     "neural_fog_plugin/editor",
+    "npcs_plugin/editor",
     "particles_plugin/editor",
     "physics_plugin/editor",
     "physics2d_plugin/editor",
@@ -210,6 +212,8 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+# The simulated scene a test stands in for.
+physics_api = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }
