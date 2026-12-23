@@ -367,10 +367,12 @@ fn water_that_falls_is_seen_from_below() {
     assert!(face < 0.05, "{face} of the dry face beside it changed");
 }
 
-/// Inside the low basin and the high one, and on the ground before them.
+/// Inside the low basin and the high one, on the ground before them, and where
+/// the low one runs out.
 const LOW: [u32; 4] = [22, 44, 34, 55];
 const HIGH: [u32; 4] = [66, 30, 78, 40];
 const BEFORE: [u32; 4] = [22, 80, 34, 90];
+const MOUTH: [u32; 4] = [22, 72, 34, 80];
 
 #[test]
 fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
@@ -430,7 +432,7 @@ fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
     level.editor.scene.world_mut().despawn_tree(wall);
     level.play_until_wet([-7.0, 0.05, 7.0]);
     let flowing = screen.frame(&level, &mut renderer, "pools-blocks-flowing");
-    let ran = changed(&still, &flowing, BEFORE);
+    let ran = changed(&still, &flowing, MOUTH);
     assert!(
         ran > 0.5,
         "the blocks that ran out cover {ran} of the ground"
