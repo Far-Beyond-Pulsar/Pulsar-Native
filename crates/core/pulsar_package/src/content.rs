@@ -13,61 +13,16 @@ use pulsar_content::{
     AssetRegistry, BuildProfile, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE,
 };
 
+mod cooked;
+
+use cooked::{CookedAsset, CookedAssets, CookedFile};
+
 use crate::asset_ids::IdTable;
 use crate::shipped::{AssetCook, AssetHashes, Content, FileTime, ShippedFile};
 use crate::{
     compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
     PackageError, PackageOptions, PackageReport,
 };
-
-/// Every asset the dependency walk cooked.
-#[derive(Debug, Default)]
-struct CookedAssets {
-    /// By asset id.
-    assets: BTreeMap<String, CookedAsset>,
-    /// The files the last cook read. `None`: read them all.
-    hashes: Option<AssetHashes>,
-}
-
-#[derive(Debug)]
-struct CookedAsset {
-    source: PathBuf,
-    files: Vec<CookedFile>,
-}
-
-/// One file a cook handler made. Its bytes are let go unless the cook still
-/// has to change them.
-#[derive(Debug)]
-struct CookedFile {
-    path: PathBuf,
-    file: ShippedFile,
-    /// The machine path it names, found while its bytes were there.
-    problem: Option<String>,
-}
-
-impl CookedFile {
-    fn new(
-        cook: &AssetCook,
-        artifact: plugin_editor_api::file_types::CookedFile,
-        project: &Path,
-    ) -> Self {
-        let plugin_editor_api::file_types::CookedFile { path, bytes } = artifact;
-        if is_render_graph(&path) {
-            return Self {
-                path,
-                file: ShippedFile::held(bytes),
-                problem: None,
-            };
-        }
-        let text = path.to_string_lossy();
-        let rel = pulsar_content::normalize_rel(&text).unwrap_or_else(|| text.into_owned());
-        Self {
-            problem: machine_path_in(&rel, &bytes, project),
-            file: ShippedFile::cooked(cook, &path, &bytes),
-            path,
-        }
-    }
-}
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
 /// content holds, content-relative, with the asset registry. `cancelled` is
@@ -156,9 +111,9 @@ pub(crate) fn cook_content(
     cook.add_setting_assets(&saved_settings);
 
     let mut cooked_assets = CookedAssets {
-        assets: BTreeMap::new(),
         // What ships to players never rests on a file's size and time.
         hashes: (options.profile != BuildProfile::Shipping).then(|| AssetHashes::read(project)),
+        ..Default::default()
     };
     // A preparation that failed earlier in this session is tried again.
     asset_preparation::retry_failed();
@@ -183,6 +138,12 @@ pub(crate) fn cook_content(
     if let Some(hashes) = cooked_assets.hashes.take() {
         hashes.write(project);
     }
+    tracing::info!(
+        target: "pack",
+        "{} of {} assets unchanged since the last cook and not read",
+        cooked_assets.unread,
+        cooked_assets.assets.len()
+    );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
@@ -789,12 +750,9 @@ impl Cook<'_> {
                         "asset {id}: cooked output `{output_id}` collides with another asset"
                     )));
                 }
-                let file = match artifact.file.into_held() {
-                    Ok(bytes) => {
-                        ShippedFile::held(as_shipped(&mut self.report.warnings, &output_id, bytes))
-                    }
-                    Err(file) => file,
-                };
+                let file = artifact
+                    .file
+                    .map_held(|bytes| as_shipped(&mut self.report.warnings, &output_id, bytes));
                 registry_out.insert(cook::asset_record(
                     &output_id,
                     source,
@@ -1067,6 +1025,7 @@ fn collect_asset_dependencies(
                     }],
                 };
                 cooked_assets.assets.insert(id.to_owned(), asset);
+                cooked_assets.unread += 1;
                 return Ok(id_dependencies(resolver, source, &[]));
             }
         }
@@ -1321,10 +1280,12 @@ fn project_name(project: &Path) -> String {
 }
 
 #[cfg(test)]
+mod record_tests;
+#[cfg(test)]
 mod asset_dependency_tests {
     use super::*;
 
-    static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn the_trait_index_ships_when_the_project_has_one() {
@@ -1570,142 +1531,6 @@ mod asset_dependency_tests {
         let (result, cooked) = cook(false);
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(cooked, 1);
-    }
-
-    /// The `(length, hash)` of every file a cook of `ids` ships, with the
-    /// record of the last cook or without, and the machine paths it found.
-    fn cooked(
-        root: &Path,
-        ids: &[&str],
-        with_record: bool,
-    ) -> (BTreeMap<String, (u64, u128)>, Vec<String>) {
-        let resolver = cook::AssetResolver::new(root, None);
-        let mut assets = cook::AssetSet::default();
-        for id in ids {
-            let (id, source) = resolver.resolve(id).unwrap();
-            assets.assets.insert(id, source);
-        }
-        let mut cooked = CookedAssets {
-            hashes: with_record.then(|| AssetHashes::read(root)),
-            ..Default::default()
-        };
-        collect_asset_dependencies(
-            root,
-            plugin_editor_api::CookOptimization::Fast,
-            &[],
-            &resolver,
-            &mut assets,
-            &mut cooked,
-            &|| false,
-        )
-        .unwrap();
-        if let Some(hashes) = cooked.hashes.take() {
-            hashes.write(root);
-        }
-        let mut problems = Vec::new();
-        let files = cooked
-            .assets
-            .into_values()
-            .flat_map(|asset| asset.files)
-            .map(|cooked| {
-                problems.extend(cooked.problem);
-                assert!(cooked.file.held_bytes().is_none(), "bytes are let go");
-                let path = cooked.path.to_string_lossy().into_owned();
-                (path, (cooked.file.len, cooked.file.hash))
-            })
-            .collect();
-        (files, problems)
-    }
-
-    /// Write a file last changed `age` seconds ago.
-    fn write_aged(path: &Path, bytes: &[u8], age: u64) {
-        std::fs::write(path, bytes).unwrap();
-        let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
-        let file = std::fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(time).unwrap();
-    }
-
-    #[test]
-    fn a_cook_with_a_record_ships_what_a_full_cook_ships() {
-        let _lock = PROCESS_LOCK.lock().unwrap();
-        engine_fs::virtual_fs::reset_to_local();
-        engine_fs::virtual_fs::serve_packaged_folders(None);
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path();
-        let assets = root.join("assets");
-        std::fs::create_dir_all(&assets).unwrap();
-        let ids = ["assets/a.png", "assets/b.png", "assets/c.txt"];
-        write_aged(&assets.join("a.png"), &[0xff, 1, 1], 60);
-        write_aged(&assets.join("b.png"), &[0xff, 2, 2], 60);
-        write_aged(&assets.join("c.txt"), b"plain", 60);
-        let same = || {
-            let with_record = cooked(root, &ids, true);
-            assert_eq!(with_record, cooked(root, &ids, false));
-            with_record
-        };
-        let first = same();
-        assert_eq!(same(), first);
-
-        // Another content of the same size, a touch, a longer file.
-        write_aged(&assets.join("a.png"), &[0xff, 9, 9], 50);
-        let edited = same();
-        assert_ne!(edited, first);
-        write_aged(&assets.join("a.png"), &[0xff, 9, 9], 40);
-        assert_eq!(same(), edited);
-        write_aged(&assets.join("b.png"), &[0xff, 2, 2, 2], 60);
-        assert_ne!(same(), edited);
-
-        // A text file is always checked, unchanged or not.
-        write_aged(&assets.join("c.txt"), b"CARGO_MANIFEST_DIR", 30);
-        assert_eq!(same().1.len(), 1);
-        assert_eq!(same().1.len(), 1);
-
-        // A record that cannot be read counts for nothing.
-        let record = root.join(".pulsar/build/cook/hashes.json");
-        std::fs::write(&record, b"{ broken").unwrap();
-        same();
-        AssetHashes::forget(root);
-        assert!(!record.exists());
-        same();
-    }
-
-    #[test]
-    fn an_unchanged_file_is_not_read_and_a_wrong_record_is_caught() {
-        let _lock = PROCESS_LOCK.lock().unwrap();
-        engine_fs::virtual_fs::reset_to_local();
-        engine_fs::virtual_fs::serve_packaged_folders(None);
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path();
-        std::fs::create_dir_all(root.join("assets")).unwrap();
-        let path = root.join("assets/a.png");
-        write_aged(&path, &[0xff, 1, 1], 60);
-        let time = std::fs::metadata(&path).unwrap().modified().unwrap();
-        let first = cooked(root, &["assets/a.png"], true);
-
-        // Other bytes with the size and time of before: only a file that is
-        // not read can still have the first hash.
-        std::fs::write(&path, [0xff, 7, 7]).unwrap();
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(time).unwrap();
-        drop(file);
-        assert_eq!(cooked(root, &["assets/a.png"], true), first);
-
-        // Were those bytes needed, the write would refuse them.
-        let time = FileTime::of(&path).unwrap();
-        let shipped = AssetHashes::read(root)
-            .unchanged(&cook::canonical(&path), time)
-            .unwrap();
-        let inputs = BTreeMap::from([("assets/a.png", shipped.pak_input())]);
-        let out = tempfile::tempdir().unwrap();
-        let result = pulsar_content::write_pak_set_from(
-            out.path(),
-            &inputs,
-            pulsar_content::ContentKey::generate().unwrap(),
-            pulsar_content::PackSettings::DEV,
-            &mut |_| {},
-            &|| false,
-        );
-        assert!(matches!(result, Err(pulsar_content::PakError::Changed(_))));
     }
 
     #[test]

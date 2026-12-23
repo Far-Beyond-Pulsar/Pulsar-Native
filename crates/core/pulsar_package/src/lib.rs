@@ -54,7 +54,6 @@ use std::process::{Command, Stdio};
 
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
-use pulsar_content::pak::content_hash;
 use pulsar_content::{
     write_pak_set_from, BuildProfile, ContentKey, PackSettings, PakError, ProjectSettings,
     CONTENT_DIR_NAME, PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
@@ -245,7 +244,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             let bytes = file
                 .load()
                 .map_err(|e| PackageError::Write(e.to_string()))?;
-            if bytes.len() as u64 != file.len || content_hash(&bytes) != file.hash {
+            if !file.is(&bytes) {
                 AssetHashes::forget(&project);
                 return Err(PackageError::Changed(rel.clone()));
             }

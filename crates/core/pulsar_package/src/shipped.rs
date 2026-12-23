@@ -112,16 +112,21 @@ impl ShippedFile {
         }
     }
 
-    /// The bytes when they are in memory, or the file as it was.
-    pub fn into_held(self) -> Result<Vec<u8>, Self> {
+    /// The file with `change` made to its bytes when they are in memory.
+    pub fn map_held(self, change: impl FnOnce(Vec<u8>) -> Vec<u8>) -> Self {
         match self.source {
-            Source::Held(bytes) => Ok(bytes),
-            source => Err(Self { source, ..self }),
+            Source::Held(bytes) => Self::held(change(bytes)),
+            source => Self { source, ..self },
         }
     }
 
-    /// The bytes, read or cooked again unless held. Whether they still are
-    /// what was hashed is the caller's to check.
+    /// Whether `bytes` are what was hashed.
+    pub fn is(&self, bytes: &[u8]) -> bool {
+        bytes.len() as u64 == self.len && content_hash(bytes) == self.hash
+    }
+
+    /// The bytes, read or cooked again unless held. Whether a file that was
+    /// read still is what was hashed is the caller's to check.
     pub fn load(&self) -> io::Result<Cow<'_, [u8]>> {
         match &self.source {
             Source::Held(bytes) => Ok(Cow::Borrowed(bytes)),
@@ -134,9 +139,16 @@ impl ShippedFile {
                 .files
                 .into_iter()
                 .find(|file| file.path == *path)
+                .filter(|file| self.is(&file.bytes))
                 .map(|file| Cow::Owned(file.bytes))
                 .ok_or_else(|| {
-                    io::Error::other(format!("asset {}: no longer makes {path:?}", cook.id))
+                    io::Error::other(format!(
+                        "asset {}: {} came out different when it was cooked again to be \
+                         written. Its files changed during the build, or the cook handler of its \
+                         file type does not give the same bytes every time",
+                        cook.id,
+                        path.display()
+                    ))
                 }),
         }
     }
@@ -189,7 +201,8 @@ impl FileTime {
     pub fn of(path: &Path) -> Option<Self> {
         let meta = virtual_fs::metadata(path).ok()?;
         let modified_ns = u64::try_from(meta.modified_ns?).ok()?;
-        (!meta.is_dir).then_some(Self {
+        // Zero is a time that was not kept (some archives and file shares).
+        (!meta.is_dir && modified_ns != 0).then_some(Self {
             size: meta.size,
             modified_ns,
         })

@@ -159,7 +159,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     at(
         "build",
         Policy::DoesNotAccumulate(
-            "the generated crates and class folders, rewritten by each generation and run",
+            "the generated crates and class folders, rewritten by each generation and run, and the \
+             hashes of the assets the last cook copied, rewritten by each cook",
         ),
     ),
     settings("project"),
