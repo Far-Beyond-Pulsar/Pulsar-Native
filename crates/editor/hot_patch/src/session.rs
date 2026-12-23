@@ -42,6 +42,11 @@ impl Watched {
         self.sources.is_empty()
     }
 
+    /// Whether the source was written since [`next`](Self::next) gave it.
+    fn is_outdated(&self) -> bool {
+        stamps(&self.folder) != self.stamps
+    }
+
     /// Wait for the source to change; `None` when `stop` says to give up.
     fn next(&mut self, stop: &dyn Fn() -> bool) -> Option<Sources> {
         let mut seen = self.stamps.clone();
@@ -97,6 +102,9 @@ pub struct Session {
     /// Where the patches go.
     folder: PathBuf,
     patches: usize,
+    /// An engine crate that was compiled again since the game was built. Kept
+    /// over the edits that came to nothing: Cargo says it only once.
+    other: Option<String>,
 }
 
 impl Session {
@@ -119,6 +127,7 @@ impl Session {
             watched,
             folder: folder.to_owned(),
             patches: 0,
+            other: None,
         })
     }
 
@@ -145,18 +154,26 @@ impl Session {
             if let Err(error) = sync() {
                 return Outcome::Errors(CompileError::Cargo(error));
             }
-            let compiled = match self.build.compile() {
-                Ok(compiled) => compiled,
+            let compiled = self.build.compile();
+            self.other = self.other.take().or(compiled.other);
+            // Written again since it was compared: Cargo may have compiled what
+            // nobody has looked at, a field more for example, which must not
+            // reach the running game. The newest source is compared and compiled.
+            if self.watched.is_outdated() {
+                continue;
+            }
+            let library = match compiled.library {
+                Ok(library) => library,
                 Err(error) => return Outcome::Errors(error),
             };
-            let why = match (change, compiled.other) {
+            let why = match (change, self.other.take()) {
                 (Change::Restart(why), _) => why,
                 // The new code is for data and functions the game does not have.
                 (_, Some(other)) => format!("{other} changed too"),
                 _ if self.patches >= MOST_PATCHES => {
                     format!("the game took {MOST_PATCHES} patches")
                 }
-                _ => match self.patch(&compiled.library) {
+                _ => match self.patch(&library) {
                     Ok(()) => {
                         self.watched.sources = sources;
                         return Outcome::Patched {
@@ -207,6 +224,17 @@ mod tests {
         std::fs::write(&file, "fn a() { b() }").unwrap();
         let seen = watched.next(&|| false).unwrap();
         assert_eq!(seen[Path::new("deep/door.rs")], "fn a() { b() }");
+        assert!(!watched.is_outdated());
+
+        // What is written while Cargo compiles is not what was compared.
+        std::fs::write(&file, "struct Door { open: bool }").unwrap();
+        assert!(watched.is_outdated());
+        let seen = watched.next(&|| false).unwrap();
+        assert_eq!(
+            seen[Path::new("deep/door.rs")],
+            "struct Door { open: bool }"
+        );
+        assert!(!watched.is_outdated());
 
         let until = Instant::now() + LOOK * 4;
         assert!(watched.next(&|| Instant::now() > until).is_none());

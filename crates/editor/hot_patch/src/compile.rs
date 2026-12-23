@@ -16,13 +16,14 @@ pub struct Build {
     pub code: String,
 }
 
-/// The code's crate, compiled.
+/// What compiling the code's crate came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compiled {
     /// The library (`.rlib`).
-    pub library: PathBuf,
+    pub library: Result<PathBuf, CompileError>,
     /// Another crate that had to be compiled again for it: the running game has
-    /// that one as it was.
+    /// that one as it was. Cargo says so once, also when the code's own crate
+    /// then does not compile.
     pub other: Option<String>,
 }
 
@@ -39,7 +40,16 @@ impl Build {
     /// Compile the code's crate and nothing that links it. The other packages of the build are named too, so that
     /// Cargo gives every crate the features it had: with others it would compile
     /// the engine again.
-    pub fn compile(&self) -> Result<Compiled, CompileError> {
+    pub fn compile(&self) -> Compiled {
+        let mut found = Found::default();
+        let library = self.library(&mut found);
+        Compiled {
+            library,
+            other: found.other,
+        }
+    }
+
+    fn library(&self, found: &mut Found) -> Result<PathBuf, CompileError> {
         let cargo = |error: std::io::Error| CompileError::Cargo(format!("cargo: {error}"));
         let mut child = Command::new("cargo")
             .arg("build")
@@ -62,24 +72,19 @@ impl Build {
                 }
                 text
             });
-            let mut found = Found::default();
             if let Some(stdout) = child.stdout.take() {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                     found.message(&line, &self.code);
                 }
             }
-            (found, complaints.join().unwrap_or_default())
+            complaints.join().unwrap_or_default()
         });
-        let (found, complaints) = complaints;
         let status = child.wait().map_err(cargo)?;
         if !found.errors.is_empty() {
-            return Err(CompileError::Errors(found.errors));
+            return Err(CompileError::Errors(std::mem::take(&mut found.errors)));
         }
-        match found.library {
-            Some(library) if status.success() => Ok(Compiled {
-                library,
-                other: found.other,
-            }),
+        match found.library.take() {
+            Some(library) if status.success() => Ok(library),
             _ => Err(CompileError::Cargo(complaints.trim().to_owned())),
         }
     }
