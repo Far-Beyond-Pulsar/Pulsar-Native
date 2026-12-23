@@ -6,10 +6,12 @@
 //! function. Windows only (the editor's target); elsewhere [`capture`]
 //! returns `None`.
 //!
-//! The stack is walked with `dbghelp` from a suspended thread. That is not
-//! safe in general (the thread might hold the allocator or the loader lock),
-//! so the watcher only asks for the stack of a thread that has made no
-//! progress for seconds.
+//! The thread is suspended only while its registers and stack are copied; the
+//! copy is walked after it runs again. A suspended thread can hold any lock,
+//! and walking takes some: `dbghelp` loads a module's symbols under the
+//! loader lock. Waiting for one with the thread suspended would stop both for
+//! good, so nothing between suspending and resuming may take a lock, which
+//! includes allocating.
 
 /// The id of the calling thread, to hand to [`capture`] later.
 #[cfg(windows)]
@@ -44,18 +46,23 @@ pub fn capture(thread_id: u32) -> Option<Vec<String>> {
         if thread.is_null() {
             return None;
         }
+        let mut stack = StackCopy::new();
+        let mut context = Context([0; 1232]);
+        context.set_u32(0x30, CONTEXT_CONTROL_INTEGER);
         if SuspendThread(thread) == u32::MAX {
             CloseHandle(thread);
             return None;
         }
-        let mut context = Context([0; 1232]);
-        context.set_u32(0x30, CONTEXT_CONTROL_INTEGER);
+        let copied = GetThreadContext(thread, &mut context) != 0
+            && stack.fill(process, context.u64(CONTEXT_RSP));
+        ResumeThread(thread);
         let mut pcs: Vec<u64> = Vec::with_capacity(MAX_FRAMES);
-        if GetThreadContext(thread, &mut context) != 0 {
+        if copied {
+            WALKED.set(Some(stack));
             let mut frame = [0u8; 512];
-            frame_put(&mut frame, 0, context.u64(0xF8)); // AddrPC
-            frame_put(&mut frame, 32, context.u64(0xA0)); // AddrFrame (rbp)
-            frame_put(&mut frame, 48, context.u64(0x98)); // AddrStack (rsp)
+            frame_put(&mut frame, 0, context.u64(CONTEXT_RIP)); // AddrPC
+            frame_put(&mut frame, 32, context.u64(CONTEXT_RBP)); // AddrFrame
+            frame_put(&mut frame, 48, context.u64(CONTEXT_RSP)); // AddrStack
             for offset in [8, 40, 56] {
                 frame[offset + 4] = 3; // AddrModeFlat
             }
@@ -66,7 +73,7 @@ pub fn capture(thread_id: u32) -> Option<Vec<String>> {
                     thread,
                     frame.as_mut_ptr(),
                     &mut context,
-                    std::ptr::null(),
+                    read_walked,
                     SymFunctionTableAccess64,
                     SymGetModuleBase64,
                     std::ptr::null(),
@@ -78,8 +85,8 @@ pub fn capture(thread_id: u32) -> Option<Vec<String>> {
                 }
                 pcs.push(pc);
             }
+            WALKED.set(None);
         }
-        ResumeThread(thread);
         CloseHandle(thread);
         if pcs.is_empty() {
             return None;
@@ -97,6 +104,85 @@ pub fn capture(thread_id: u32) -> Option<Vec<String>> {
 #[cfg(not(windows))]
 pub fn capture(_thread_id: u32) -> Option<Vec<String>> {
     None
+}
+
+/// The top of a thread's stack as it was when it was suspended.
+#[cfg(windows)]
+struct StackCopy {
+    start: u64,
+    len: usize,
+    bytes: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl StackCopy {
+    /// Enough for the frames [`capture`] lists, unless some hold large arrays;
+    /// the walk ends where the copy does.
+    const MAX_BYTES: usize = 1 << 20;
+
+    fn new() -> Self {
+        Self {
+            start: 0,
+            len: 0,
+            bytes: vec![0; Self::MAX_BYTES],
+        }
+    }
+
+    /// Copy the stack from `rsp` up. Takes no lock: the thread is suspended.
+    ///
+    /// # Safety
+    /// `process` is the current process.
+    unsafe fn fill(&mut self, process: ffi::Handle, rsp: u64) -> bool {
+        let mut region = ffi::MemoryRegion::default();
+        if ffi::VirtualQuery(rsp, &mut region, std::mem::size_of_val(&region)) == 0 {
+            return false;
+        }
+        let end = region.base.saturating_add(region.size);
+        self.start = rsp;
+        self.len = (end.saturating_sub(rsp) as usize).min(self.bytes.len());
+        let mut read = 0;
+        self.len > 0
+            && ffi::ReadProcessMemory(process, rsp, self.bytes.as_mut_ptr(), self.len, &mut read)
+                != 0
+    }
+
+    /// The `len` bytes at `address`, or `None` when they are not all in the
+    /// copy.
+    fn get(&self, address: u64, len: usize) -> Option<&[u8]> {
+        let at = usize::try_from(address.checked_sub(self.start)?).ok()?;
+        self.bytes[..self.len].get(at..at.checked_add(len)?)
+    }
+}
+
+#[cfg(windows)]
+thread_local! {
+    /// The copy `StackWalk64` is walking on this thread: its read callback is
+    /// given nothing to find it by.
+    static WALKED: std::cell::RefCell<Option<StackCopy>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How the walk reads memory: the stack from the copy, since the thread runs
+/// again and writes over it, everything else (code, unwind data) as it is.
+#[cfg(windows)]
+unsafe extern "system" fn read_walked(
+    process: ffi::Handle,
+    address: u64,
+    into: *mut u8,
+    len: u32,
+    read: *mut u32,
+) -> i32 {
+    let from_copy = WALKED.with_borrow(|stack| {
+        let bytes = stack.as_ref()?.get(address, len as usize)?;
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), into, bytes.len());
+        Some(())
+    });
+    let mut count = len as usize;
+    let done = from_copy.is_some()
+        || ffi::ReadProcessMemory(process, address, into, len as usize, &mut count) != 0;
+    if !read.is_null() {
+        *read = if done { count as u32 } else { 0 };
+    }
+    i32::from(done)
 }
 
 #[cfg(windows)]
@@ -151,6 +237,10 @@ mod ffi {
     pub const THREAD_ALL_ACCESS: u32 = 0x001F_FFFF;
     pub const CONTEXT_CONTROL_INTEGER: u32 = 0x0010_0003;
     pub const IMAGE_FILE_MACHINE_AMD64: u32 = 0x8664;
+    // Offsets of registers in a `Context`.
+    pub const CONTEXT_RSP: usize = 0x98;
+    pub const CONTEXT_RBP: usize = 0xA0;
+    pub const CONTEXT_RIP: usize = 0xF8;
     pub const SYMOPT_UNDNAME: u32 = 0x2;
     pub const SYMOPT_DEFERRED_LOADS: u32 = 0x4;
     pub const SYMOPT_LOAD_LINES: u32 = 0x10;
@@ -168,6 +258,22 @@ mod ffi {
         }
     }
 
+    /// `MEMORY_BASIC_INFORMATION`.
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct MemoryRegion {
+        pub base: u64,
+        allocation_base: u64,
+        allocation_protect: u32,
+        partition: u32,
+        pub size: u64,
+        state: u32,
+        protect: u32,
+        kind: u32,
+        padding: u32,
+    }
+
+    type ReadMemory = unsafe extern "system" fn(Handle, u64, *mut u8, u32, *mut u32) -> i32;
     type FunctionTableAccess = unsafe extern "system" fn(Handle, u64) -> *mut c_void;
     type ModuleBase = unsafe extern "system" fn(Handle, u64) -> u64;
 
@@ -180,6 +286,14 @@ mod ffi {
         pub fn ResumeThread(thread: Handle) -> u32;
         pub fn GetThreadContext(thread: Handle, context: *mut Context) -> i32;
         pub fn CloseHandle(handle: Handle) -> i32;
+        pub fn VirtualQuery(address: u64, region: *mut MemoryRegion, len: usize) -> usize;
+        pub fn ReadProcessMemory(
+            process: Handle,
+            address: u64,
+            into: *mut u8,
+            len: usize,
+            read: *mut usize,
+        ) -> i32;
     }
 
     #[link(name = "dbghelp")]
@@ -206,7 +320,7 @@ mod ffi {
             thread: Handle,
             frame: *mut u8,
             context: *mut Context,
-            read_memory: *const c_void,
+            read_memory: ReadMemory,
             function_table_access: FunctionTableAccess,
             module_base: ModuleBase,
             translate: *const c_void,
@@ -239,5 +353,42 @@ mod tests {
         );
         drop(stop_tx);
         blocked.join().unwrap();
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn LdrLockLoaderLock(flags: u32, disposition: *mut u32, cookie: *mut usize) -> i32;
+        fn LdrUnlockLoaderLock(flags: u32, cookie: usize) -> i32;
+    }
+
+    /// The thread holds the loader lock when it is suspended, as one that is
+    /// loading a library does. Reading its stack takes that lock too, so the
+    /// thread must run again (and let go of it) for the capture to end.
+    #[test]
+    fn captures_a_thread_that_holds_the_loader_lock() {
+        let (id_tx, id_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        // Started first: a new thread takes the loader lock itself.
+        std::thread::spawn(move || {
+            let id = go_rx.recv().unwrap();
+            let _ = done_tx.send(capture(id));
+        });
+        let holder = std::thread::spawn(move || {
+            let mut cookie = 0;
+            // SAFETY: the lock is released below, on this thread.
+            unsafe { assert_eq!(LdrLockLoaderLock(0, std::ptr::null_mut(), &mut cookie), 0) };
+            id_tx.send(current_thread_id()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            unsafe { assert_eq!(LdrUnlockLoaderLock(0, cookie), 0) };
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        });
+        go_tx.send(id_rx.recv().unwrap()).unwrap();
+        let frames = done_rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the capture ends")
+            .expect("a stack");
+        assert!(frames.len() >= 3, "frames: {frames:#?}");
+        holder.join().unwrap();
     }
 }
