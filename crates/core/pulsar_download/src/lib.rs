@@ -1,8 +1,8 @@
 //! Fetching a managed install over HTTPS, in process (#1940): no system
 //! `curl`, `wget` or PowerShell. Every managed install downloads through this.
 //! The transport is not trusted: what arrives is verified against a digest
-//! pinned in the plugin ([`verify`], [`fetch_pinned`]) before anything is
-//! unpacked, written or run.
+//! pinned in the plugin ([`verify`]) before anything is unpacked, written or
+//! run.
 //!
 //! Nothing here decides to download: a caller does so only when the user asked
 //! for what it installs.
@@ -36,20 +36,6 @@ pub fn verify(bytes: &[u8], size: u64, sha256: &str) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// The file at `url`, only if it is the pinned one; `received` is told how
-/// many bytes have arrived. What does not match is dropped: it was only ever
-/// in memory.
-pub fn fetch_pinned(
-    url: &str,
-    size: u64,
-    sha256: &str,
-    received: &mut dyn FnMut(u64),
-) -> Result<Vec<u8>, String> {
-    let bytes = fetch_with(url, received)?;
-    verify(&bytes, size, sha256).map_err(|error| format!("refusing {url}: {error}"))?;
-    Ok(bytes)
 }
 
 #[cfg(test)]
