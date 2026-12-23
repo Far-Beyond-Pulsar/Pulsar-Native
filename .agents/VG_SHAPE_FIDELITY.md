@@ -163,3 +163,45 @@ Consequence for the VG opt-in path: a cheaper mid tier than thinned parts alread
 ## Silhouette-first thinning (tried, off by default)
 
 `PartsOptions::silhouette_bias` (0..1, default 0 = the hash order): hands the same stable ranks out in an order that mixes outward position with the hash, so outer leaves survive thinning first (no blob layout change). Hazel at density 0.25 with bias 0.7: far IoU 0.723 (was 0.837), very far 0.696 (was 0.859). Outer-first leaves the crown hollow and the background shows through, which the coverage metric punishes harder than a ragged edge. Not adopted. What the web reference does instead (its far bands, `RESULTS-combined.md`) is hand a tree over by pixel size in fixed bands (mesh, then a marched impostor, then a far point record under 2 px), each side deciding the handover by the same per-tree size test so no tree is drawn twice or dropped, and thin only the far-point band. For us that is the same as the plan above: thinned parts only up to the impostor hand-off.
+
+## Meshes that did not simplify, and thin shapes
+
+The roots of a mesh stay in video memory, 16 pages at most. Photo scans of thousands of uv charts, plants cut from
+outlines (no vertex inside), and thin tubes that fold flat ended far above that and could not be virtual geometry. When a
+build ends there, it goes back to the first level a group did not get through, or an earlier one that lost area, and goes on with
+more freedom (`simplify_group`'s `free`): vertices where charts meet, folded edges and the mesh's own open border may move
+(the border's corners stay within the limit). Borders between groups stay locked, so nothing opens between them. Any other
+mesh is built as before, to the same bytes (five compared).
+
+What this can cost: a triangle may reach across charts and show the wrong part of a texture. The shading error of these
+levels is therefore at least as large as their triangles, so they draw where triangles are about a pixel. No textured
+picture has confirmed that yet.
+
+**Thin shapes** (`widen.rs`). A strand narrower than the error a level may make lost width and faded out with distance.
+What each thin piece covers is measured from seven sides before and after, and what remains is widened to match. The
+result is what the error is measured on. Freed meshes always get this; the rest with the project setting Keep Thin Shapes
+(`virtual_geometry.keep_thin_shapes`, off; `--keep-cover` in `cook_meshes`), which prepares the project's meshes again when it changes.
+
+Covered area against the full mesh (outline overlap), CPU harness, 1 px error, 768 px high, one far camera each. Overlap punishes a
+strand of the right width that is a pixel off, so read the area first:
+
+| Mesh | Triangles | Before | Now |
+|---|---|---|---|
+| Rock scan | 993,682 | not buildable | 1.00 (1.00) |
+| Fern | 254,049 | not buildable | 1.01 (0.98) |
+| Elderberry 08 | 792,374 | not buildable | 1.00 (0.98) |
+| Ivy embankment | 2,182,363 | not buildable | 0.99 (0.96) |
+| Bare cliff vine 02 | 1,317,264 | not buildable; 0.67 (0.63) freed but not widened | 0.95 (0.59) |
+| Bare cliff vine 01 | 2,320,920 | not buildable | 0.90 (0.74) |
+
+| Meshes that always built | Setting off | Setting on |
+|---|---|---|
+| Hornbeam ivy 04 | 0.71 (0.66) | 0.96 (0.76) |
+| Roots 08 | 0.77 (0.71) | 0.88 (0.71) |
+| Hanging vine 11 | 0.91 (0.90) | 0.97 (0.91) |
+
+The setting was measured before the last change to `widen.rs`, which only leaves out gains under a thousandth.
+Below about ten pixels the vines still lose cover (0.64 to 0.89), too few pixels to tell much. A freed mesh takes about
+twice as long to build, because the first attempt is thrown away from that level on.
+A mesh that still cannot be built is a finding in the Problems panel with its file, the reason, how many of its corners
+share no vertex, and what helps (`explain.rs`).
