@@ -381,7 +381,7 @@ call, and more than one server for one world. Variables and properties are secti
 
 ```text
 <project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
-                 [--password-file FILE] [--content DIR] [--log FILE] [--ticks N]
+                 [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
 ```
 
 - **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
@@ -447,7 +447,8 @@ place. Its bots' objects say no values.
 
 **Players.** Everyone in a session has a number: 0 is the server's own player and the player of a game without a
 network, the others get theirs when they join. Once a client is ready the server spawns a player controller and a
-character for it, a little apart from the others, and they are destroyed when it leaves. An object is a player's when
+character for it, a little apart from the others. They are destroyed when it leaves, and are there again when it comes
+back (section 20). An object is a player's when
 it or an object above it has an owner (`pulsar_class::replication::{set_owner, owner_of}`, "Set Owner", "Get Owner",
 "Is Mine"). A client is told only what is its own. A player's controller goes to that player only; the game mode goes
 to nobody. A variable replicated "To its owner" follows the owner: a new one is told, the last one hears no more.
@@ -587,14 +588,78 @@ about a player (what they own, where they were, a ban) keeps it under that.
   each connection. The first thing a client says is its public key and its signature over them. The server checks it
   once, at the cost of no extra round trip. What a server learns cannot be used to pass for the player on another one.
 - A wrong proof, a second one or none before joining ends the connection, with the reason in the player's log.
+- **Games at one machine are different players.** A game holds a lock on its key while it runs. The second one of the
+  same project takes `player 2.key`, and so on, so testing with three windows is three players, the same three the next
+  time.
+- **One identity plays once.** Who joins while they still play somewhere else replaces that connection. A player whose
+  game crashed does not wait for the old one to time out, and what is theirs is never in the world twice.
 - The server knows everyone's; a client is told no one else's. The player who hosts has one too. In a game without a
   network it is empty.
 
 **What it does not do.** Whoever has the file is the player, and who loses it is a new one. One person may make many
-identities, so a ban by identity stops only someone who does not try. Two connections may have the same one (two games
-run from one project's folder do); the game decides what that means. A file that cannot be read is left alone and the
+identities, so a ban by identity stops only someone who does not try. A file that cannot be read is left alone and the
 player is a new one for that session, with a warning. The file is protected like any other of the user's files, no
 more. It is never part of a synchronised project, and the generated `.gitignore` leaves it out.
 
 **Not built**: tickets of a platform (Steam and others), which prove an account. They would come from a plugin and
 stand beside this one.
+
+## 20. What stays of a player, as built (2026-12-23)
+
+A player who leaves and comes back finds their character with what it carries, where they left it, and their scripts'
+variables. The server keeps a record of each by identity: in memory while it runs, and in every saved game. How it
+works and what a game's scripts have to know is in [SAVE_GAMES.md](SAVE_GAMES.md) ("Players on other machines",
+"Players who left").
+
+A dedicated server that also keeps them when it stops, or crashes, is section 21.
+
+## 21. A server that keeps its world, as built (2026-12-23)
+
+`--world FILE`, or `--world postgres://user@host/database#name` (also `PULSAR_WORLD`, because an address may hold a
+password). The world is written there as it is played, and the next server goes on where the last one was: the level,
+every object, the scripts, and every player with what they own. `--level` is for a new world. How it works inside is
+in [SAVE_GAMES.md](SAVE_GAMES.md), "A server that keeps its world".
+
+- **How much a crash loses**: at most the seconds since the last save, `project.multiplayer` `keep_world_every_s`
+  (10). A clean stop loses nothing.
+- **What belongs together stays together.** A save is the world at the end of one tick, written in one transaction. A
+  trade that ran in one tick is there for both players after a crash, or for neither.
+- **To confirm a trade**, a script calls **Save Game** and tells the players when **On Game Saved** comes: it is on the
+  disk then. Trades of the same moment share one write. The name given is only handed back; such a server has no slots,
+  and **Load Game** says so.
+- **Players who are away cost no memory.** What is theirs is in the store, however many they are, and is read when
+  they come, a tick or two later. If it cannot be read they wait: starting them over would write over what they own.
+- **One server has a world.** A second one is refused. With Postgres, a server that lost its connection and was
+  replaced can write nothing any more, and stops with an error.
+- **When the store fails** (a full disk, a database that is away) the game goes on, nothing is called saved, and it is
+  tried again every 2 seconds with everything that is missing.
+- **Where it is stored**: `crates/core/pulsar_world_store`, a table of keys and values with batches written whole. A
+  file (SQLite) or Postgres; another database is one more implementation of its trait `Store`. A game that packages a
+  server gets both.
+
+**The gate**, `pulsar_game/src/save/tests/killed.rs`: a server whose players trade is killed at random moments, started
+again and compared. `PULSAR_KILLS=1000`, 2026-12-23:
+
+| Store | Kills | Trades confirmed | Lost, doubled or in part |
+|---|---|---|---|
+| File | 1,000 | 70,918 | 0 |
+| Postgres 16 on the same machine | 1,000 | 73,389 | 0 |
+
+A kill ends the process. The machine losing power was not tried: both stores wait for the disk to say it has the data
+(`synchronous = FULL`, Postgres' default), and that is as good as the disk's word.
+
+**What it costs**: 1,000 players and 20,000 objects made in play, release build, a 4-core cloud machine. "Tick" is a
+tick without a save, and the save happens in one tick.
+
+| Moved since the last save | Tick | The tick that saves | On the disk after |
+|---|---|---|---|
+| Nothing | 1.1 ms | 7.5 ms | 50 to 60 ms |
+| 100 objects, 100 players | 1.3 ms | 8.1 ms | 59 ms |
+| 2,000 objects, 1,000 players | 3.8 ms | 17.9 ms | 120 ms |
+| All, the first save | 10 ms | 121 ms | 287 ms |
+
+The first save of a level is whole, and so is one after a sublevel came or went; each other one has what changed.
+
+**Not built**: one world over several servers (phase 9), a transaction with something outside the world (a shop's
+payment), going back to an earlier state of the world (copy the file, or the database's own backups), and a server that
+the editor plays with a kept world.

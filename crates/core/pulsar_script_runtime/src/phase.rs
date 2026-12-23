@@ -30,8 +30,9 @@
 //! Within an instance nothing changes: timers, then calls whose wait is
 //! over, then `tick` (see [`crate::latent`]).
 
+use crate::clock::Instant;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{

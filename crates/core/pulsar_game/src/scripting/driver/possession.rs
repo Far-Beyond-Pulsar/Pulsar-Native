@@ -46,6 +46,10 @@ pub(super) struct Players {
     remote: Vec<PlayerId>,
     /// Who of them should play (`seat_players`).
     seated: BTreeSet<PlayerId>,
+    /// Those whose connection ended, and those of the frame before: scripts
+    /// still hear who left.
+    ended: Vec<PlayerId>,
+    ended_before: Vec<PlayerId>,
     /// Characters that are spawned and do not run yet.
     pending: BTreeMap<PlayerId, Pending>,
     possessed: BTreeMap<PlayerId, Possessed>,
@@ -87,12 +91,27 @@ impl ScriptDriver {
         }
     }
 
+    /// The players on other machines who play.
+    pub(super) fn players_here(&self) -> &[PlayerId] {
+        &self.players.remote
+    }
+
+    /// The connection of `player` ended: who they were is forgotten, once
+    /// scripts heard of it.
+    pub(crate) fn part_with(&mut self, player: PlayerId) {
+        self.players.ended.push(player);
+    }
+
     /// Bring who plays in line with who should (`seat_players`), once the
-    /// level's roles are there.
+    /// level's roles are there, and a saved level is as it was.
     pub(super) fn admit_players(&mut self, world: &mut World, report: &mut DriverReport) {
+        let ended = std::mem::take(&mut self.players.ended);
+        for player in std::mem::replace(&mut self.players.ended_before, ended) {
+            replication::set_identity(world, player, None);
+        }
         let Players { seated, remote, .. } = &self.players;
         let same = seated.len() == remote.len() && remote.iter().all(|p| seated.contains(p));
-        if same || !self.roles_started || self.roles_held {
+        if same || !self.roles_started || self.roles_held || self.saved_level.is_some() {
             return;
         }
         let gone = remote.iter().filter(|player| !seated.contains(player));
@@ -102,14 +121,17 @@ impl ScriptDriver {
             self.see_off(world, player, report);
         }
         for player in come {
+            if self.awaits_record(world, player) {
+                continue;
+            }
             self.players.remote.push(player);
             self.start_player(world, player, report);
         }
     }
 
     /// The controller of `player` now and their character at the end of the
-    /// frame; then the game mode and the game state hear of them. Possession
-    /// follows when the character runs.
+    /// frame, or both as they left (`returning`); then the game mode and the
+    /// game state hear of them. Possession follows when the character runs.
     pub(super) fn start_player(
         &mut self,
         world: &mut World,
@@ -117,8 +139,18 @@ impl ScriptDriver {
         report: &mut DriverReport,
     ) {
         let roles = self.world_roles.clone();
+        self.bring_back(world, player, report);
+        // A saved game brought the ones of the player here.
+        let mine = [PLAYER_CONTROLLER_ROLE, PLAYER_CHARACTER_ROLE];
+        let returned = mine
+            .iter()
+            .any(|role| self.role_of(role, Some(player)).is_some());
+        replication::set_returned(world, player, returned);
         let spawn = |driver: &mut Self, world: &mut World, role, now, report: &mut _| {
-            let entity = driver.spawn_role(&roles, (role, Some(player)), world, now, report)?;
+            let entity = match driver.returned_role(role, player) {
+                Some(entity) => entity,
+                None => driver.spawn_role(&roles, (role, Some(player)), world, now, report)?,
+            };
             driver.announce_role(role, entity);
             Some(entity)
         };
@@ -147,6 +179,7 @@ impl ScriptDriver {
         self.players.remote.retain(|other| *other != player);
         self.players.pending.remove(&player);
         self.end_possession_of(world, player, report);
+        let record = self.begin_record(world, player);
         if let Some(state) = self.role_entity(GAME_STATE_ROLE) {
             let id = Value::Int(player);
             self.queue_hook(state, GAME_STATE_TRAIT_ID, "on_player_removed", vec![id]);
@@ -168,6 +201,9 @@ impl ScriptDriver {
             } else {
                 replication::set_owner(world, object, None);
             }
+        }
+        if let Some((identity, record)) = record {
+            self.finish_record(world, identity, record);
         }
     }
 
@@ -238,11 +274,14 @@ impl ScriptDriver {
 
     /// The session is over for everyone.
     pub(super) fn forget_players(&mut self) {
-        let me = self.players.me;
+        let before = std::mem::take(&mut self.players);
         self.players = Players {
-            me,
+            me: before.me,
+            ended: before.ended,
+            ended_before: before.ended_before,
             ..Players::default()
         };
+        self.returning.clear();
         self.possession_gate.set(false);
         self.view_targets.clear_all();
     }

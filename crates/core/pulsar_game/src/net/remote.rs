@@ -49,7 +49,7 @@ pub(super) struct Rules {
 pub(super) struct Remote {
     connection: pulsar_net::game::Client,
     /// Who plays here.
-    key: PlayerKey,
+    key: Arc<PlayerKey>,
     joined: Option<Joined>,
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
@@ -68,7 +68,7 @@ pub(super) struct Remote {
 }
 
 impl Remote {
-    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: Arc<PlayerKey>) -> Self {
         Self {
             connection,
             key,

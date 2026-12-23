@@ -16,6 +16,8 @@ members = [
     "crates/external/pulsar-profiling/crates/profiling_store",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
+    # Build & Run with hot reload, without the editor.
+    "tools/hot_reload",
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
     "plugins/vendor/ai",
     "plugins/vendor/ai/providers/anthropic",
@@ -644,6 +646,7 @@ pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
 pulsar_language                    = { path = "crates/core/pulsar_language" }
+pulsar_download                    = { path = "crates/core/pulsar_download" }
 window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
@@ -672,6 +675,9 @@ pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
 engine_class_derive                = { path = "crates/core/engine_class_derive" }
 pulsar_world_registry              = { path = "crates/core/pulsar_world_registry" }
+pulsar_hot_code                    = { path = "crates/core/pulsar_hot_code" }
+pulsar_hot_reload                  = { path = "crates/core/pulsar_hot_reload" }
+hot_patch                          = { path = "crates/editor/hot_patch" }
 pulsar_component_lifecycle         = { path = "crates/core/pulsar_component_lifecycle" }
 pulsar_scene_model                 = { path = "crates/core/pulsar_scene_model" }
 pulsar_class                       = { path = "crates/core/pulsar_class" }
@@ -952,6 +958,9 @@ tracing-subscriber = "=0.3.23"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
+# Dioxus's hot patching: the loader of a patch, and its table.
+subsecond = "0.7.10"
+subsecond-types = "0.7.10"
 uuid = { version = "1.4", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4", features = ["derive", "env"] }

@@ -47,6 +47,20 @@ its start, as always. So an object of the level that the player carries (one und
 they come back. What the player has from one level to the next belongs in the game instance. The **game mode
 and game state** are the level's: their variables are as they were left.
 
+### Players on other machines
+
+The server's save holds every player, those who left too. A player who comes back, in the same run or after a
+load, finds their controller and character with what it carries, where they were, and the variables of its
+scripts. They are known by their identity (`MULTIPLAYER_GAME_PLAN.md`, section 19), and nobody else gets it.
+
+- **On Player Joined** also comes for a player who returned. Ask **Has Played Before** before giving them what
+  everyone starts with.
+- Loading an old save takes the players back with it.
+- A player's record is the level's. In another level they are new, like the player of a game without a network.
+- An object that a player owns but does not carry stays in the level when they leave, and becomes the server's.
+- What a script takes from the character as it goes (**On Unpossessed**, **End Play**) stays in the level and is
+  not in the record.
+
 ### What is kept, and how to change it
 
 `pulsar_class::save_rule::SAVED_BY_DEFAULT` is the rule, in one place. It is `true`: what changed is saved.
@@ -138,6 +152,40 @@ the level is entered where it starts. A save writes the levels left before it in
 The cost on the tick is a save's, at the moment of the switch. In memory a level left costs what differs from its
 file.
 
+### Players who left
+
+`scripting/driver/returning.rs`. When a player leaves, their objects are captured whole and compared with their
+classes only (`encode_player`): no level brings them back. The record is a `SaveData` in memory, and a save has it
+in `SaveData::players`, with those of the players who are there. When they join again the objects are put into the
+running level under the ids they had, and the variables are put back around `begin_play` as for a loaded level.
+
+**A thing is in one place.** An object of the level that a player carries is gone from the level in a save, and in
+the player's record. When they come back and put it down, it is an object of play with the id it had, and it stands
+for the level's own one from then on. Object ids are never given twice (`SaveData::spawn_serial`), so an absent
+player's objects cannot meet another's.
+
+### A server that keeps its world
+
+`TickLoop::keep_world` (`tick/saves/keep.rs`), what `--world` of a dedicated server calls. It is a saved game that is
+always up to date: the same capture, comparison and restore, but kept in a store of keys and values
+(`crates/core/pulsar_world_store`), one per object, player and script, so a save writes what changed.
+
+1. **The tick** makes a cut every few seconds, when a script saves, and at the end. It clones only what was written
+   since the last cut (`save/news.rs`, fed by the same journals). A cut is whole when it cannot know what changed: the
+   first one of a level, after a journal ran over, and when a sublevel came or went.
+2. **The store's thread** (`save/keep.rs`) has a copy of everything captured so far, brings it up to date, compares
+   the objects that changed with the level file, and writes the difference in one transaction. A value that is the
+   same as before is not written. One cut is on its way at a time, so a slow store gets fewer and larger ones.
+3. **A cut that could not be written** stays, and goes with the next one.
+
+An incremental cut must say what a whole one would. `save/tests/news.rs` does random things to a world and compares
+the two after each; `PULSAR_NEWS_ROUNDS=500` is about 12,500 comparisons. Run it after any change to `capture.rs`,
+`news.rs`, `encode.rs` or `track.rs`: every mistake it found took several rare events in a row.
+
+Keys: `session`, `level/<n>/about`, `level/<n>/object/<id>`, `.../gone/<id>`, `.../script/<id>`, `.../sublevel/<id>`,
+and `player/<n>/<identity>`. A level that starts over gets a new number. A world of a newer format is refused and left
+alone.
+
 ### The file
 
 `<slot>.save`, and the save before it as `<slot>.save.old`: a header with a checksum, a small JSON head for
@@ -173,6 +221,8 @@ were not measured. Neither was a real level.
 ## What is not saved
 
 - **Multiplayer clients** cannot save or load; the server can.
+- An object of the level that is not replicated and that a returning player brings back is on the server, and not
+  on the machines of the players.
 - **Script waits and timers** in progress. A script that waited five seconds starts over with its next event.
 - **What physics keeps for itself**: contacts, joints' stored impulses, sleep. A rigid body's velocity is a
   field of its component and is saved, so a falling body falls on.
@@ -218,12 +268,23 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
   from the start, a save made before the level streamed.
 - `pulsar_game/src/save/tests/left.rs`: levels left and entered again, in the same run and from a save; restart
   and forget; what goes with the player.
+- `pulsar_game/src/save/tests/players.rs`: players who leave and come back, in the same run, from a save made with
+  them there or not, and in a level left meanwhile; a save in every tick of their return; that nothing is lost, there
+  twice, or somebody else's.
+- `pulsar_game/src/save/tests/keep.rs`: a server that keeps its world: goes on, writes only what is new, players who
+  are away, levels left, failures of the store, a damaged or newer world.
+- `pulsar_game/src/save/tests/news.rs`: that a cut of what changed says the same as a whole one, after random events.
+- `pulsar_game/src/save/tests/killed.rs`: a server killed at random moments while its players trade.
+  `PULSAR_KILLS=1000`, and `PULSAR_TEST_POSTGRES` with the feature `postgres` for a database too.
+- `pulsar_game/src/save/tests/served.rs`: the server program with `--world`, started twice.
+- `cargo test -p pulsar_world_store --features postgres` with `PULSAR_TEST_POSTGRES`: the stores themselves.
 - `pulsar_game/src/save/tests/sublevels.rs`: nested sublevels, two displays of one level, sublevels that arrive
   while playing, hidden and shown again, an old file, a missing one.
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
   and a falling physics body; and one that leaves a level and comes back to its sublevel, from a save too.
-- `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost.
+- `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost, and
+  `what_a_cut_costs` that of a kept world.
 
 ## Not done
 

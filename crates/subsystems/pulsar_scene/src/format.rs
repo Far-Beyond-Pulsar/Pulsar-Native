@@ -66,6 +66,21 @@ fn default_version_value() -> Value {
     Value::Number(1.into())
 }
 
+impl Default for SceneFile {
+    /// A scene with nothing in it.
+    fn default() -> Self {
+        Self {
+            version: default_version_value(),
+            objects: Vec::new(),
+            components: Value::Null,
+            metadata: Value::Null,
+            editor: Value::Null,
+            world_settings: Value::Null,
+            blueprint_bindings: BlueprintBindings::new(),
+        }
+    }
+}
+
 impl SceneFile {
     /// Load a scene from a JSON file.
     pub fn load(path: &std::path::Path) -> Result<Self, SceneLoadError> {

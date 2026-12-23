@@ -588,19 +588,28 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
 - **One wind:** the level's `foliage_wind` row as the foliage placement resolves it (also with no grass), handed to
   the stored passes (`StoredWind`). No meshes-to-foliage edge was needed.
 - **Sway is a shear of the model about the base**, written by the row producers (`stored_near.wgsl`,
-  `stored_expand.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry and the
-  impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
+  `stored_expand.wgsl`, `stored_vg.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry, virtual geometry
+  (ordinary types, Clade placements and proxies) and the impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
   replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
 - **Previous frame:** the row's previous transform is the lean at `t - dt`. A ground-conforming row keeps the change
   of the lean in the field that holds the ground (`instance_prev_model`).
 - **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
 - **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
   bounds sphere that keys the hand-over stays upright.
-- **Does not sway:** shadow casters (`stored_shadow`, traced sun), the ray scene, far points (under a few pixels),
-  layers of virtual geometry (Clade composed parts have no wind yet, so their impostors stand still too), and placed
-  objects that are not stored plants.
-- **Not built:** branch bend and leaf flutter, composed-part wind (M5's remaining work).
-- **Not checked:** in the editor (look, motion vectors under TSR, cost).
+- **Virtual geometry (Plugin_Meshes #47).** Every drawer of the foliage run reads the object row's matrices, so the
+  culls, rasters and shade follow with no new pass or binding; motion vectors come from the previous transform as
+  for any row. Three things had to know:
+  - The foliage run names instances by where they stand, so a leaning one would be new every frame (no occlusion
+    history, no level hysteresis). Its instances carry `VG_INST_SWAYS` while the wind blows and are named by what a
+    horizontal shear leaves alone (`sway_identity`, `vg_cull.wgsl`: one more row read a job, only then).
+  - A sheared matrix stretches a sphere past its longest column, so the instance context's `scale` is a stretch
+    bound where the columns are not orthogonal (`vg_model_stretch`; upright rows keep their value).
+  - The expansion's placement test and the `clade.cull = plant` sphere are widened by the lean.
+- **Does not sway:** shadow casters (`stored_shadow`, traced sun; so a leaning plant's shadow, and its shadow on
+  itself, is the upright plant's), the ray scene, far points (under a few pixels), and placed objects that are not
+  stored plants.
+- **Not built:** branch bend and leaf flutter (M5's remaining work).
+- **Not checked:** in the editor (look, motion vectors under TSR, shimmer at the hand-over, cost).
 
 ### 3.7 Lighting and transmission consistent with the impostor and point tiers
 
@@ -2963,7 +2972,8 @@ one more expansion for every live chain, instance and object-row buffers per cha
 words (4 B an instance); nothing while no portal is live. It should follow the stored cull's budget, shared across
 chains, not add one.
 
-**Ray-traced dense backend (not built).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
+**Ray-traced dense backend (not built, and not to be built on `vg-dense`: Plugin_Meshes PR #89 removes that
+tier, and with it this gap; no other ray path holds composed instances).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
 so a composed placement is its whole prototype: no thinning and no enlargement of survivors. The differences show
 only on dense tiles that take this tier. Options: (a) leave composed instances to the compute tier (send a tile with
 a composed cluster there): no memory, the compute tier's cost on those tiles; the smallest. (b) A structure per

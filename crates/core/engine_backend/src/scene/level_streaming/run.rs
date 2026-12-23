@@ -1,7 +1,8 @@
 //! Cells in and out of the world while the level plays.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scene::format::SceneObject;
 use pulsar_scene_model::attachments;

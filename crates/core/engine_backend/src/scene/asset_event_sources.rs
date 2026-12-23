@@ -1,4 +1,5 @@
-//! Events a component offers because of the assets its properties name.
+//! Events and calls a component offers because of the assets its properties
+//! name.
 //!
 //! A property typed `AssetRef<K>` already says what it points at, so the
 //! **asset kind**, not the component class, owns the answer to "what events
@@ -34,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
 
-use super::component_events::ComponentEventCatalog;
+use super::component_events::{CatalogCall, ComponentEventCatalog};
 
 /// What a source sees while it reads an asset: the project, the file index and
 /// a reader that records which files the catalog depends on.
@@ -44,6 +45,7 @@ pub struct SourceCx<'a> {
     files: Vec<PathBuf>,
     extensions: Vec<&'static str>,
     assets: Vec<AssetKey>,
+    calls: Vec<CatalogCall>,
 }
 
 impl<'a> SourceCx<'a> {
@@ -54,6 +56,7 @@ impl<'a> SourceCx<'a> {
             files: Vec::new(),
             extensions: Vec::new(),
             assets: Vec::new(),
+            calls: Vec::new(),
         }
     }
 
@@ -106,6 +109,13 @@ impl<'a> SourceCx<'a> {
         if !self.extensions.contains(&extension) {
             self.extensions.push(extension);
         }
+    }
+
+    /// The asset being declared also lets scripts make this call on the
+    /// component that shows it. Kept with the catalog
+    /// ([`AssetEvents::calls`]).
+    pub fn offer_call(&mut self, call: CatalogCall) {
+        self.calls.push(call);
     }
 
     /// The catalog declares events of the asset `id` of `kind`: what a script
@@ -198,6 +208,7 @@ type Key = (PathBuf, &'static str, String);
 struct Entry {
     catalog: Arc<ComponentEventCatalog>,
     assets: Arc<[AssetKey]>,
+    calls: Arc<[CatalogCall]>,
     /// Normalised absolute paths the catalog was built from.
     files: HashSet<String>,
     extensions: Vec<&'static str>,
@@ -212,6 +223,14 @@ struct Inner {
     hits: u64,
     misses: u64,
 }
+
+/// What a source said about one asset: its catalog, the assets the catalog
+/// depends on and the calls it offers.
+pub type Declared = (
+    Arc<ComponentEventCatalog>,
+    Arc<[AssetKey]>,
+    Arc<[CatalogCall]>,
+);
 
 /// Catalogs by `(project, kind, asset)`, dropped when a file they were built
 /// from changes.
@@ -261,22 +280,22 @@ impl EventCache {
         root: &Path,
         id: &str,
     ) -> Arc<ComponentEventCatalog> {
-        self.catalog_and_assets(source, root, id).0
+        self.declared(source, root, id).0
     }
 
-    /// [`catalog`](Self::catalog), with the assets whose events it declares.
-    fn catalog_and_assets(
-        &self,
-        source: &AssetEventSource,
-        root: &Path,
-        id: &str,
-    ) -> (Arc<ComponentEventCatalog>, Arc<[AssetKey]>) {
+    /// [`catalog`](Self::catalog), with the assets whose events it declares
+    /// and the calls it offers.
+    pub fn declared(&self, source: &AssetEventSource, root: &Path, id: &str) -> Declared {
         let key: Key = (root.to_path_buf(), source.kind, id.to_owned());
         {
             let mut inner = lock(&self.inner);
             Self::drain(&mut inner, root);
             if let Some(entry) = inner.entries.get(&key) {
-                let found = (entry.catalog.clone(), entry.assets.clone());
+                let found = (
+                    entry.catalog.clone(),
+                    entry.assets.clone(),
+                    entry.calls.clone(),
+                );
                 inner.hits += 1;
                 return found;
             }
@@ -289,9 +308,11 @@ impl EventCache {
             cx.depend_on_asset(source.kind, id);
         }
         let assets: Arc<[AssetKey]> = cx.assets.into();
+        let calls: Arc<[CatalogCall]> = cx.calls.into();
         let entry = Entry {
             catalog: catalog.clone(),
             assets: assets.clone(),
+            calls: calls.clone(),
             files: cx.files.iter().map(|file| normal(file)).collect(),
             extensions: cx.extensions,
         };
@@ -299,7 +320,7 @@ impl EventCache {
         // A change that arrived while the source ran may have made this stale.
         Self::drain(&mut inner, root);
         inner.entries.insert(key, entry);
-        (catalog, assets)
+        (catalog, assets, calls)
     }
 
     /// The catalog a component's own values add (`#[bp_event_source]`), built
@@ -523,6 +544,9 @@ pub struct AssetEvents {
     /// ([`SourceCx::depend_on_asset`]). Empty for the events of a component's
     /// own values.
     pub assets: Arc<[AssetKey]>,
+    /// What the asset lets a script do to the component
+    /// ([`SourceCx::offer_call`]).
+    pub calls: Arc<[CatalogCall]>,
 }
 
 /// The events the enabled components in `components` raise because of the
@@ -553,11 +577,12 @@ pub fn component_events_with(
                 else {
                     continue;
                 };
-                let (catalog, assets) = cache.catalog_and_assets(source, root, &used.asset_id);
+                let (catalog, assets, calls) = cache.declared(source, root, &used.asset_id);
                 out.push(AssetEvents {
                     used,
                     catalog,
                     assets,
+                    calls,
                 });
             }
         }
@@ -579,6 +604,7 @@ pub fn component_events_with(
                 },
                 catalog,
                 assets: Arc::from([]),
+                calls: Arc::from([]),
             });
         }
     }
@@ -682,7 +708,7 @@ mod tests {
     fn the_assets_a_catalog_depends_on_are_the_sources_or_the_asset_asked_for() {
         let cache = EventCache::new();
         let assets = |declare, id: &str| {
-            let (_, assets) = cache.catalog_and_assets(&source(declare), &root(), id);
+            let (_, assets, _) = cache.declared(&source(declare), &root(), id);
             assets
                 .iter()
                 .map(|asset| (asset.kind, asset.id.clone()))
@@ -696,6 +722,30 @@ mod tests {
         let named = [("inputaction", "jump".to_owned())];
         assert_eq!(assets(naming, "named"), named, "once each");
         assert_eq!(assets(naming, "named"), named, "from the cache too");
+    }
+
+    fn calling(cx: &mut SourceCx<'_>, asset: &str) -> ComponentEventCatalog {
+        lock(&CALLS).push(asset.to_owned());
+        cx.offer_call(CatalogCall {
+            key: format!("{asset}.set"),
+            label: "Set".into(),
+            view: Default::default(),
+            method: "set".into(),
+            bound: vec![("name".into(), "#1".into())],
+        });
+        ComponentEventCatalog::default()
+    }
+
+    #[test]
+    fn the_calls_a_source_offers_are_cached_with_its_catalog() {
+        let cache = EventCache::new();
+        let source = source(calling);
+        let (_, _, first) = cache.declared(&source, &root(), "offers");
+        let (_, _, again) = cache.declared(&source, &root(), "offers");
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].key, "offers.set");
+        assert!(Arc::ptr_eq(&first, &again), "served from the cache");
+        assert_eq!(calls("offers"), 1);
     }
 
     #[test]

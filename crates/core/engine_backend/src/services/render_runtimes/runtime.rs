@@ -1,7 +1,8 @@
 //! One runtime's shared state and the handle its owner controls it with.
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{
     global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,

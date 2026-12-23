@@ -208,7 +208,11 @@ pub fn parse_features(text: &str) -> Vec<String> {
 }
 
 /// The arguments shared by check / build / run for one platform.
-fn common_args(config: &BuildConfiguration, platform: Option<TargetPlatform>) -> Vec<String> {
+fn common_args(
+    config: &BuildConfiguration,
+    platform: Option<TargetPlatform>,
+    hot_reload: bool,
+) -> Vec<String> {
     let mut args: Vec<String> = config
         .profile
         .cargo_args()
@@ -219,7 +223,10 @@ fn common_args(config: &BuildConfiguration, platform: Option<TargetPlatform>) ->
         args.push("--target".into());
         args.push(triple.into());
     }
-    let features = parse_features(&config.features);
+    let mut features = parse_features(&config.features);
+    if hot_reload {
+        features.push(pulsar_hot_reload::FEATURE.to_owned());
+    }
     if !features.is_empty() {
         args.push("--features".into());
         args.push(features.join(","));
@@ -232,9 +239,10 @@ fn cargo(
     subcommand: &'static str,
     config: &BuildConfiguration,
     platform: Option<TargetPlatform>,
+    hot_reload: bool,
 ) -> Invocation {
     let mut invocation = Invocation::new(subcommand);
-    invocation.args = common_args(config, platform);
+    invocation.args = common_args(config, platform, hot_reload);
     invocation.envs = config
         .profile
         .cargo_env()
@@ -293,6 +301,15 @@ fn plan_with(
         warnings: Vec::new(),
     };
 
+    // The game started here takes changed code; what is built beside it for
+    // elsewhere does not.
+    let runnable = targets
+        .iter()
+        .copied()
+        .find(|p| p.is_none() || *p == host)
+        .filter(|_| steps.run && launch_on_host);
+    let hot_reload = |platform| config.hot_reloads() && runnable == Some(platform);
+
     if steps.regenerate_core_project_files {
         plan.steps.push(Step::RegenerateCoreProjectFiles);
     }
@@ -306,7 +323,7 @@ fn plan_with(
         if steps.check {
             plan.steps.push(Step::Check {
                 platform,
-                invocation: cargo("check", config, platform),
+                invocation: cargo("check", config, platform, hot_reload(platform)),
             });
         }
         if steps.packs() {
@@ -318,19 +335,15 @@ fn plan_with(
         if steps.build {
             plan.steps.push(Step::Build {
                 platform,
-                invocation: cargo("build", config, platform),
+                invocation: cargo("build", config, platform, hot_reload(platform)),
             });
         }
     }
     if steps.run && launch_on_host {
-        let runnable = targets
-            .iter()
-            .copied()
-            .find(|p| p.is_none() || p.is_some() && *p == host);
         match runnable {
             Some(platform) => plan.steps.push(Step::Run {
                 platform,
-                invocation: cargo("run", config, platform),
+                invocation: cargo("run", config, platform, hot_reload(platform)),
             }),
             None => plan.warnings.push(t!("Build.Plan.RunSkipped").to_string()),
         }

@@ -75,6 +75,7 @@ mod config;
 mod event_hub;
 mod frame;
 mod game_instance;
+mod kept;
 mod mirrored;
 mod native_libs;
 mod player;
@@ -84,6 +85,7 @@ mod problems;
 mod reconcile;
 mod report;
 mod restore;
+mod returning;
 mod roles;
 mod world_commands;
 
@@ -94,10 +96,11 @@ pub use config::{
 };
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
 pub(crate) use mirrored::replicated_schema;
+pub(crate) use player::PlayerSpawn;
 pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -108,6 +111,7 @@ use pulsar_script_vm::{DebugCommand, DebugSnapshot, LibraryId};
 
 use super::events::ScriptEvents;
 use super::traits::RuntimeTraits;
+use crate::save::format::SaveData;
 use calls::Calls;
 use possession::Players;
 use pulsar_script_runtime::RuntimeError;
@@ -170,6 +174,12 @@ pub struct ScriptDriver {
     level_loaded_pending: bool,
     /// The level that begins was played before, up to this save (`restore`).
     saved_level: Option<restore::SavedLevel>,
+    /// The players who left this level, by who they are, each as they left.
+    records: BTreeMap<String, Arc<SaveData>>,
+    /// The records are in a store, and only some of them here (`kept`).
+    kept: Option<kept::KeptRecords>,
+    /// Those of them who came back and whose scripts have not begun.
+    returning: Vec<returning::Returning>,
     /// The game instance's object (`game_instance`), kept across levels.
     game_instance: Option<Entity>,
     /// What scripts asked of the host, for the tick loop.
@@ -262,6 +272,9 @@ impl ScriptDriver {
             roles_held: false,
             level_loaded_pending: false,
             saved_level: None,
+            records: BTreeMap::new(),
+            kept: None,
+            returning: Vec::new(),
             game_instance: None,
             host_requests: Vec::new(),
             game_began_pending: false,

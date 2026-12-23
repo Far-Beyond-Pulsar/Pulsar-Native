@@ -147,6 +147,12 @@ whose red scales the share by texel). None is a shader pin: other graphs compile
   glass refracted, tinted and absorbed over the opaque scene (see `.agents/RENDER_GRAPH.md`, Transparency).
 - The traced scene traces glass as sheets: probe and reflection rays pass it, shadow rays and the sun are
   tinted (`MaterialGlass::shadow_transmittance`); `transparency.opaque_shadows` makes it stop the sun.
+- Shadow maps tint by the surface only, unless the shadow setting "Glass Shadow Thickness" (`pulsar.lights`,
+  `ShadowSettings::glass_thickness`, off by default) is on: then they also absorb by the metres crossed, measured
+  from the casters' faces in a second layer of the transmittance atlas (`shadow_transmittance.wgsl`,
+  `fs_thickness`; read by `budget_glass_tint`). Built: the measure and the lookup for every map reader
+  (deferred, forward, fog, the atlas tracer). Not built: traced shadows. Wrong for meshes that are not closed
+  (a single-quad window included); receivers between two panes take both volumes' absorption.
 - Not imported: the thickness texture (the drawer measures the body's thickness from its back faces), the
   transmission texture's UV transform and UV set.
 
