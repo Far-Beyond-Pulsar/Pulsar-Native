@@ -266,6 +266,9 @@ pub fn apply_text_edits(text: &str, edits: &[LspTextEdit]) -> Result<String, Str
 
 /// The editor's side: the buffers it has open. `C` is whatever context the
 /// host passes (GPUI's `App`).
+///
+/// Paths are spelled as the edit spells them: compare them by [`path_key`]. A
+/// folder's may end with a slash.
 pub trait BufferEdits<C> {
     /// The text of `path` when an editor has it open.
     fn text(&self, path: &Path, cx: &mut C) -> Option<String>;
@@ -277,6 +280,8 @@ pub trait BufferEdits<C> {
     fn renamed(&self, _from: &Path, _to: &Path, _cx: &mut C) {}
     /// `path`, a file or a folder with all that was in it, is gone from disk:
     /// deleted, or about to be replaced by a rename onto it.
+    /// A buffer that closes is no longer found by that name when this returns:
+    /// the file renamed onto it is told of next.
     fn deleted(&self, _path: &Path, _cx: &mut C) {}
 }
 
