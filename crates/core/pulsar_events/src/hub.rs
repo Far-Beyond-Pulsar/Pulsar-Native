@@ -474,6 +474,7 @@ mod tests {
                 entity: 7,
                 other: 1,
                 impulse: 1.0,
+                ..Default::default()
             },
         );
         hub.publish(
@@ -482,6 +483,7 @@ mod tests {
                 entity: 8,
                 other: 2,
                 impulse: 1.0,
+                ..Default::default()
             },
         );
         assert!(got.lock().unwrap().is_empty(), "nothing before the flush");
@@ -594,6 +596,7 @@ mod tests {
                 entity: 3,
                 other: 4,
                 impulse: 0.5,
+                ..Default::default()
             },
         );
         hub.publish(Channel::Global, KeyDown { key: 1 });
