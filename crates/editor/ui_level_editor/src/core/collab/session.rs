@@ -346,9 +346,23 @@ impl HostWire for PortHost {
 
 #[cfg(test)]
 mod tests {
-    use super::stamp;
+    use super::{PendingStamp, Stamp};
     use std::io::Write;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::path::Path;
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+
+    /// The stamp the session would see, once its editor task has answered.
+    fn stamp(path: &Path) -> Option<Stamp> {
+        let pending = PendingStamp::ask(Some(path));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(answer) = pending.get() {
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "the stamp task did not answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn a_same_size_level_change_within_one_second_invalidates_the_stamp() {
