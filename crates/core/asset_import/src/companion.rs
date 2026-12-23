@@ -1,15 +1,13 @@
 //! Import companions: extra work plugins offer to do for an import.
 //!
-//! This crate knows nothing about what a companion makes. A plugin registers
-//! an [`ImportCompanion`]; the configurator asks [`offers_for`] which of them
+//! This crate knows nothing about what a companion makes. A plugin adds an
+//! [`ImportCompanionRegistration`] from its root build; the configurator asks [`offers_for`] which of them
 //! have something to say about the sources being imported, and the import
 //! runs the ones the user accepted ([`run_companions`]) after the native
 //! asset exists. See `plugin_editor_api::import_companion` for the contract.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use parking_lot::RwLock;
 use plugin_editor_api::{
     CompanionOutput, ImportCompanion, ImportCompanionContext, ImportOffer, ImportProbe,
     SourceImage, SourceImageRole, SourceSurface,
@@ -17,14 +15,32 @@ use plugin_editor_api::{
 
 use crate::db::{relative_key, ImportOutput};
 
-static COMPANIONS: RwLock<Vec<Arc<dyn ImportCompanion>>> = RwLock::new(Vec::new());
+/// A plugin's import companion, added in its root's build (linked or in a
+/// plugin library alike).
+pub struct ImportCompanionRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    pub companion: &'static dyn ImportCompanion,
+}
 
-/// Make `companion` available to imports. Registering an id again replaces
-/// the earlier registration.
-pub fn register_companion(companion: Arc<dyn ImportCompanion>) {
-    let mut companions = COMPANIONS.write();
-    companions.retain(|existing| existing.id() != companion.id());
-    companions.push(companion);
+impl pulsar_plugins::Contribution for ImportCompanionRegistration {
+    const CATEGORY: &'static str = "asset.import_companion";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.companion.id().to_string()
+    }
+}
+
+pulsar_plugins::registration!(ImportCompanionRegistration);
+
+fn companions() -> impl Iterator<Item = &'static dyn ImportCompanion> {
+    pulsar_plugins::registered::<ImportCompanionRegistration>()
+        .map(|registration| registration.companion)
 }
 
 /// A registered companion's offer for a set of sources.
@@ -92,8 +108,8 @@ pub fn nearby_images(source: &Path) -> Vec<PathBuf> {
 /// The offers registered companions make for `sources`, to be imported by
 /// the importer `importer_id`.
 pub fn offers_for(importer_id: &str, sources: &[PathBuf]) -> Vec<CompanionOffer> {
-    let companions = COMPANIONS.read().clone();
-    if companions.is_empty() {
+    let mut companions = companions().peekable();
+    if companions.peek().is_none() {
         return Vec::new();
     }
     let mut nearby = Vec::new();
@@ -110,7 +126,6 @@ pub fn offers_for(importer_id: &str, sources: &[PathBuf]) -> Vec<CompanionOffer>
         nearby_images: &nearby,
     };
     companions
-        .iter()
         .filter_map(|companion| {
             companion.offer(&probe).map(|offer| CompanionOffer {
                 companion_id: companion.id().to_owned(),
@@ -221,7 +236,6 @@ pub fn run_companions(
     native_asset: &Path,
     surfaces: &[SourceSurface],
 ) -> (Vec<ImportOutput>, Vec<(u32, String)>) {
-    let companions = COMPANIONS.read().clone();
     let context = ImportCompanionContext {
         project_root,
         source,
@@ -230,10 +244,7 @@ pub fn run_companions(
     };
     let mut outputs = Vec::new();
     let mut assignments = Vec::new();
-    for companion in companions
-        .iter()
-        .filter(|c| ids.iter().any(|id| id == c.id()))
-    {
+    for companion in companions().filter(|c| ids.iter().any(|id| id == c.id())) {
         let written: Vec<CompanionOutput> = match companion.run(&context) {
             Ok(written) => written,
             Err(error) => {

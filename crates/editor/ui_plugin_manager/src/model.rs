@@ -10,9 +10,7 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
-use plugin_manager::{
-    CatalogPlugin, CatalogSnapshot, DependencyState, PluginDetails, Provider, RequirementState,
-};
+use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
 use pulsar_plugins::{ProjectPlugins, Summary};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
@@ -503,9 +501,8 @@ fn merge_libraries(entries: &mut Vec<Entry>, libraries: impl IntoIterator<Item =
 }
 
 /// Fold the loaded library of `plugin` into its entry: what the library's
-/// editor plugin brings joins the plugin's contributions, its file is part
-/// of the entry's source, and the plugins it depends on or that depend on it
-/// join the requirements and `required_by` (without repeating a row).
+/// editor plugin brings joins the plugin's contributions, and its file is part
+/// of the entry's source.
 fn fold_library(plugin: &mut Entry, library: Entry) {
     for group in library.groups {
         match plugin
@@ -525,20 +522,6 @@ fn fold_library(plugin: &mut Entry, library: Entry) {
     }
     plugin.groups.sort_by(|a, b| a.category.cmp(&b.category));
     plugin.source = format!("{} · {}", plugin.source, library.source);
-    for row in library.requirements {
-        if !plugin
-            .requirements
-            .iter()
-            .any(|have| have.contract == row.contract)
-        {
-            plugin.requirements.push(row);
-        }
-    }
-    for id in library.required_by {
-        if !plugin.required_by.contains(&id) {
-            plugin.required_by.push(id);
-        }
-    }
 }
 
 fn library_entry(library: &PluginDetails) -> Entry {
@@ -566,34 +549,6 @@ fn library_entry(library: &PluginDetails) -> Entry {
     .into_iter()
     .filter(|group| !group.items.is_empty())
     .collect();
-    let requirements = library
-        .dependencies
-        .iter()
-        .map(|dependency| {
-            let (state, note) = match &dependency.state {
-                DependencyState::Satisfied { version } => {
-                    (RowState::Met, format!("loaded, version {version}"))
-                }
-                DependencyState::VersionMismatch { found } => (
-                    RowState::Unmet,
-                    format!(
-                        "version {found} does not satisfy {}",
-                        dependency.dependency.requirement
-                    ),
-                ),
-                DependencyState::Missing if dependency.optional => {
-                    (RowState::Absent, "not installed (optional)".to_string())
-                }
-                DependencyState::Missing => (RowState::Unmet, "not installed".to_string()),
-            };
-            RequirementRow {
-                contract: dependency.dependency.id.to_string(),
-                optional: dependency.optional,
-                state,
-                note,
-            }
-        })
-        .collect();
     let metadata = &library.metadata;
     Entry {
         id: metadata.id.to_string(),
@@ -604,12 +559,8 @@ fn library_entry(library: &PluginDetails) -> Entry {
         source: library.library_path.display().to_string(),
         groups,
         provides: Vec::new(),
-        requirements,
-        required_by: library
-            .required_by
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
+        requirements: Vec::new(),
+        required_by: Vec::new(),
         problems: Vec::new(),
     }
 }
@@ -674,6 +625,7 @@ pub fn title_of(category: &str) -> String {
         "editor.provider" => Some("Editors"),
         "editor.create_entry" => Some("Create menu entries"),
         "asset.importer" => Some("Importers"),
+        "asset.import_companion" => Some("Import companions"),
         "asset.exporter" => Some("Exporters"),
         "asset.surface_reader" => Some("Surface readers"),
         "asset.switch" => Some("Asset switches"),
@@ -882,7 +834,7 @@ mod tests {
             }],
             provides: Vec::new(),
             requirements: Vec::new(),
-            required_by: vec!["p.viewer".into()],
+            required_by: Vec::new(),
             problems: Vec::new(),
         };
         merge_libraries(
@@ -903,7 +855,6 @@ mod tests {
             .groups
             .iter()
             .any(|g| g.category == "editor.editor" && g.items[0].label == "Fog Editor"));
-        assert_eq!(fog.required_by, ["p.viewer"]);
         // Its own contributions are still there.
         assert!(fog.groups.iter().any(|g| g.category == "render.feature"));
         let bundle = entries.iter().find(|e| e.id == "bundle.x").unwrap();

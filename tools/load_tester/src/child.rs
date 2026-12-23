@@ -64,15 +64,12 @@ pub fn run(libraries: Vec<PathBuf>, lazy_registries: bool) -> ! {
             say(&format!("loading {}", file_of(path)));
             prepared.push((path.clone(), PluginManager::prepare_plugin(path)));
         }
-        for (path, result) in PluginManager::order_prepared_plugins(prepared) {
+        for (path, result) in prepared {
             let file = file_of(&path);
             say(&format!("installing {file}"));
             let outcome =
                 match result.and_then(|prepared| manager.install_prepared_plugin(prepared, cx)) {
                     Ok(id) => Outcome::new(file, Status::Loaded, id.to_string()),
-                    Err(error @ PluginManagerError::DependencyUnmet { .. }) => {
-                        Outcome::new(file, Status::NeedsDependency, error.to_string())
-                    }
                     Err(error @ PluginManagerError::AlreadyLinked { .. }) => {
                         Outcome::new(file, Status::Linked, error.to_string())
                     }
