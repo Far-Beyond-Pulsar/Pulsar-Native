@@ -148,6 +148,26 @@ Building needs LLVM (`clang`, `llvm-ar`): `zstd-sys` and `ring` are C.
 
 Check: `cargo check -p pulsar_game --target wasm32-unknown-unknown --keep-going --locked`.
 
+What still stands between `pulsar_game` and the browser, from `cargo tree --target
+wasm32-unknown-unknown` and a text search of the sources (2026-12-22; nothing was compiled, and the
+search includes test code):
+
+| Blocker | Where | Why | Stops |
+|---|---|---|---|
+| `zstd-sys` (C) | `zstd`: saves and packed content | needs `clang` and `llvm-ar` for wasm32 | the build, without LLVM |
+| `ring` (C and assembly) | `pulsar_net` | same | the build, without LLVM |
+| `dylib` crates | `scenedb_api`, `profiling_api`, `reflection_dylib` | no dynamic libraries on wasm32 | `cargo build` (not `check`) |
+| `Instant::now`, `SystemTime::now` | mostly `pulsar_game`, `engine_backend`, `helio_component`, `pulsar_net`, `pulsar_std`, `helio-core` | panic in a browser | run time |
+| threads and `thread::sleep` | `editor_task_queue`, `helio_component`, `engine_backend`, `pulsar_net`, `pulsar_game`, `helio-tasks`, `rayon` | cannot spawn | run time |
+| `pollster`, `block_on` | `helio-core`, `helio-pass-tsr`, `engine_fs`, `engine_backend`, `helio-pass-postprocess` | the browser's thread may not block | run time (adapter and device first) |
+| `std::fs` | `engine_fs`, `engine_state`, `pulsar_class`, `pulsar_game`, `pulsar_content` | no disk | run time |
+| `notify` | `engine_fs` watchers | nothing to watch | unverified whether it compiles |
+| `inventory` registrations | the whole engine | wasm32 runs them only if the module's constructors are called | unverified |
+
+Order: (1) LLVM, then the check below until it is clean; (2) decide how the three `dylib` crates link
+statically, then `cargo build`; (3) the renderer comes up (clock, adapter and device without
+blocking); (4) content and settings without a disk; (5) no threads; (6) registrations, then packaging.
+
 Left, in order:
 
 1. Whatever that check still reports in Rust.
