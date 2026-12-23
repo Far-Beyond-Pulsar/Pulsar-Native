@@ -18176,6 +18176,7 @@ dependencies = [
  "pulsar_world_registry",
  "regex",
  "scenedb_api",
+ "scenedb_impl",
  "serde",
  "serde_json",
  "toml 1.1.4+spec-1.1.0",

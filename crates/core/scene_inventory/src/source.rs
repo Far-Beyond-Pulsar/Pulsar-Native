@@ -213,10 +213,15 @@ fn is_test_file(path: &Path) -> bool {
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
 #[allow(clippy::disallowed_methods)]
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    // A directory that cannot be read is a failure: skipping it would pass the
+    // checks on whatever is left.
+    let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    let mut entries: Vec<_> = entries
+        .map(|e| {
+            e.unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+                .path()
+        })
+        .collect();
     entries.sort();
     for path in entries {
         let name = path
@@ -297,12 +302,44 @@ fn production_lines(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// The submodules listed in `gitmodules` (the text of `.gitmodules`) under a
+/// scan root, or holding one, that `is_checked_out` denies. The source checks
+/// would otherwise pass over what they never read.
+pub fn missing_checkouts(gitmodules: &str, is_checked_out: impl Fn(&str) -> bool) -> Vec<String> {
+    gitmodules
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("path")?
+                .trim_start()
+                .strip_prefix('=')
+        })
+        .map(str::trim)
+        .filter(|path| {
+            SCAN_ROOTS.iter().any(|root| {
+                path.starts_with(&format!("{root}/")) || root.starts_with(&format!("{path}/"))
+            })
+        })
+        .filter(|path| !is_checked_out(path))
+        .map(str::to_string)
+        .collect()
+}
+
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
 #[allow(clippy::disallowed_methods)]
 /// Every production `.rs` file under the scan roots, in path order.
 pub fn production_files(root: &Path) -> &'static [SourceFile] {
     static FILES: OnceLock<Vec<SourceFile>> = OnceLock::new();
     FILES.get_or_init(|| {
+        let gitmodules = fs::read_to_string(root.join(".gitmodules")).expect(".gitmodules");
+        let missing = missing_checkouts(&gitmodules, |path| {
+            fs::read_dir(root.join(path)).is_ok_and(|mut entries| entries.next().is_some())
+        });
+        assert!(
+            missing.is_empty(),
+            "submodules not checked out (`just submodule-init`): {}",
+            missing.join(", ")
+        );
         let mut paths = Vec::new();
         for scan_root in SCAN_ROOTS {
             walk(&root.join(scan_root), &mut paths);
@@ -311,7 +348,8 @@ pub fn production_files(root: &Path) -> &'static [SourceFile] {
         paths
             .into_iter()
             .filter_map(|path| {
-                let text = fs::read_to_string(&path).ok()?;
+                let text =
+                    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
                 let rel = path
                     .strip_prefix(root)
                     .ok()?
