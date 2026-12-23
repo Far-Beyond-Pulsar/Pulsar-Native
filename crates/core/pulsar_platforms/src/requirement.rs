@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::TargetPlatform;
 use crate::tool::{self, ToolError};
+use crate::{Install, TargetPlatform};
 
 const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -31,6 +31,9 @@ pub struct Requirement {
     /// What it is, as shown: "Android NDK".
     pub name: String,
     pub state: RequirementState,
+    /// What the user may install for it from the editor, when the platform
+    /// offers that.
+    pub install: Option<Install>,
 }
 
 impl Requirement {
@@ -38,6 +41,7 @@ impl Requirement {
         Self {
             name: name.into(),
             state: RequirementState::Met(detail.into()),
+            install: None,
         }
     }
 
@@ -52,6 +56,7 @@ impl Requirement {
                 problem: problem.into(),
                 remedy: remedy.into(),
             },
+            install: None,
         }
     }
 
@@ -59,7 +64,14 @@ impl Requirement {
         Self {
             name: name.into(),
             state: RequirementState::Unknown(why.into()),
+            install: None,
         }
+    }
+
+    /// Offer `install` for it.
+    pub fn with_install(mut self, install: Install) -> Self {
+        self.install = Some(install);
+        self
     }
 
     pub fn is_missing(&self) -> bool {

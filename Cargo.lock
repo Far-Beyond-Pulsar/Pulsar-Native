@@ -14253,10 +14253,13 @@ dependencies = [
  "engine_state",
  "platform_android_api",
  "plugin_editor_api",
+ "pulsar_download",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "tempfile",
  "toml 1.1.4+spec-1.1.0",
+ "zip 9.5.0",
 ]
 
 [[package]]
@@ -14444,6 +14447,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar-config",
  "pulsar_class",
+ "pulsar_download",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
@@ -15301,6 +15305,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_download"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.11.0",
+ "ureq 3.4.0",
+]
+
+[[package]]
 name = "pulsar_engine"
 version = "0.3.3"
 dependencies = [
@@ -15504,7 +15516,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "ureq 3.4.0",
 ]
 
 [[package]]
@@ -18061,6 +18072,7 @@ dependencies = [
  "flate2",
  "plugin_editor_api",
  "pulsar-config",
+ "pulsar_download",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_project",

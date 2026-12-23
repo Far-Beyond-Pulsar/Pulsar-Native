@@ -5,7 +5,8 @@
 //! implementing, for them:
 //!
 //! - the **requirement checks**: the SDKs and tools a build needs, each found
-//!   or missing with how to get it ([`Requirement`]);
+//!   or missing with how to get it ([`Requirement`]), and what the user may
+//!   have the editor install for one ([`Install`]);
 //! - the **build settings** Cargo needs (compilers, linkers, environment);
 //! - the **entry package** Cargo builds: the project holds no program, the
 //!   platform that makes the binary gives it its entry point ([`entry`]);
@@ -24,6 +25,7 @@
 
 pub mod entry;
 pub mod folder;
+mod install;
 mod local;
 mod model;
 mod publish;
@@ -34,6 +36,7 @@ mod support;
 pub mod tool;
 
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
+pub use install::Install;
 pub use local::{LIBRARY_PATH, build_library_path, ship_here};
 pub use model::{Blocker, ConnectedDevice, DeviceKind, Readiness, THIS_DEVICE_ID};
 pub use publish::{
