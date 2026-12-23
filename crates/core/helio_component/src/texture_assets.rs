@@ -587,7 +587,14 @@ fn source_resolved_with(
 /// of its first load), tier 1 the full-size one the world then upgrades to,
 /// nearest first. An image already within the coarse size, or with progressive
 /// loading off, is complete at tier 0.
-fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
+pub(crate) fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
+    let loaded = read_texture_tier(source, tier);
+    // A file that cannot be read is a Problems entry until it loads.
+    crate::texture_failures::note_load(source, &loaded);
+    loaded
+}
+
+fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     let path = std::path::Path::new(source);
     let values = texture_source_values(source);
     let (full_cap, coarse) = (values.max_size, values.coarse_size);
@@ -1045,7 +1052,8 @@ pub fn bind_texture(bound: &mut BoundTexture, path: &str, view: &AssetView, what
             });
         }
         None => {
-            tracing::warn!("{what} texture '{path}' is unavailable ({:?})", view.state);
+            // A failed load is reported once by the loader, not per component.
+            tracing::debug!("{what} texture '{path}' is unavailable ({:?})", view.state);
             bound.0 = None;
         }
     }
