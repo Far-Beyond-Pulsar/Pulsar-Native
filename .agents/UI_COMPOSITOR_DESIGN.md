@@ -175,8 +175,8 @@ On `RedrawRequested` (`platform/cross/platform.rs:1824`):
    requests (`platform/cross/window.rs:637-650`), count the frame, close the
    profiler frame.
 
-The redraw itself is also re-armed every 4 ms by `about_to_wait`
-(`platform.rs:1449`).
+While a window wants a frame, `about_to_wait` asks for the redraw again every
+4 ms; when none does, the event loop sleeps (WGPUI #304).
 
 ## 4. How a Helio frame reaches the screen today
 

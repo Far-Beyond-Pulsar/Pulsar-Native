@@ -6194,7 +6194,6 @@ dependencies = [
  "rfd",
  "schemars",
  "seahash",
- "semver",
  "serde",
  "serde_json",
  "slotmap",
