@@ -596,8 +596,13 @@ compiling.
   setting that widget's parameter of the same number. Margins have no script
   method; the two-number getter returns a type scripts cannot see, so only its
   set node exists.
-- Not built: TypeScript (step 2), driving a widget on another object, widget
-  traits (step 3).
+- Step 2 (TypeScript, general to any component): `@ownComponent` fields read
+  the variable the engine already binds (`__component:<class>`), `@on` and
+  `@onComponent` methods subscribe. TypeScript does not check an event's name
+  or payload at compile time (the linker and the driver report them), and no
+  typings list a widget's buttons, so its event names are copied by hand.
+- Not built: those typings, driving a widget on another object, widget traits
+  (step 3).
 
 ## Issues
 

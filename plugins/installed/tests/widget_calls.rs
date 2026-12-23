@@ -6,14 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
 
-use engine_backend::scene::{attachments, SceneWorldExt};
-use installed_plugins::ui_editor_plugin::model::ValueClass;
-use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
-use pulsar_script_vm::Value as Script;
 use serde_json::json;
 
 #[path = "common/blueprint_game.rs"]
@@ -22,49 +18,6 @@ use blueprint_game::{component, level, object, package_loose, write, write_class
 
 #[path = "common/widget_calls.rs"]
 mod widget_calls;
-
-/// `(Percent, Title)` of the widget on `object`, and the script's `(seen,
-/// heading)`.
-fn state(game: &TickLoop, object: &str) -> (f64, String, f64, String) {
-    let store = game.scene_store.read();
-    let owner = store.world.entity_for(object).expect("the object");
-    let widget = attachments::instances(&store.world, owner)
-        .into_iter()
-        .find_map(|instance| store.world.get::<WidgetComponent>(instance))
-        .expect("a widget component");
-    let percent = widget
-        .parameter_value("Percent", ValueClass::Float)
-        .as_f64()
-        .expect("a number");
-    let title = widget.parameter_value("Title", ValueClass::Text);
-    let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
-    let id = driver.instance_of(owner).expect("its script runs");
-    let seen = match driver.runtime().variable(id, "seen") {
-        Some(Script::Float(value)) => *value,
-        other => panic!("seen: {other:?}"),
-    };
-    let heading = match driver.runtime().variable(id, "heading") {
-        Some(Script::Str(value)) => value.to_string(),
-        other => panic!("heading: {other:?}"),
-    };
-    (
-        percent,
-        title.as_str().unwrap_or_default().to_owned(),
-        seen,
-        heading,
-    )
-}
-
-/// Press the button of the widget on `object`, as the pointer would.
-fn click(game: &mut TickLoop, object: &str, event: &str) {
-    let mut store = game.scene_store.write();
-    let owner = store.world.entity_for(object).expect("the object");
-    let instance = attachments::instances(&store.world, owner)
-        .into_iter()
-        .find(|instance| store.world.get::<WidgetComponent>(*instance).is_some())
-        .expect("a widget component");
-    pulsar_world_registry::queue_component_event(&mut store.world, instance, event, Vec::new());
-}
 
 #[test]
 fn a_blueprint_drives_a_widget_through_its_typed_nodes() {
@@ -122,10 +75,13 @@ fn a_blueprint_drives_a_widget_through_its_typed_nodes() {
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
                 tick += 1;
                 if tick == 10 {
-                    click(game, "first", &event);
+                    widget_calls::click(game, "first", &event);
                 }
                 if tick == 40 {
-                    *sink.lock().unwrap() = vec![state(game, "first"), state(game, "second")];
+                    *sink.lock().unwrap() = vec![
+                        widget_calls::state(game, "first"),
+                        widget_calls::state(game, "second"),
+                    ];
                 }
             })),
         },

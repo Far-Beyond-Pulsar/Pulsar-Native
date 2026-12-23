@@ -6,8 +6,12 @@
 
 use std::path::Path;
 
+use engine_backend::scene::{attachments, SceneWorldExt};
 use engine_backend::{component_events, AssetEvents, ComponentData};
 use installed_plugins::ui_editor_plugin::model::{Kind, Node, ValueClass, WidgetAsset};
+use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
+use pulsar_game::tick::TickLoop;
+use pulsar_script_vm::Value as Script;
 use serde_json::json;
 
 use crate::blueprint_game::{write, Graph};
@@ -143,3 +147,46 @@ pub fn graph(offered: &AssetEvents) -> Graph {
 }
 
 pub const VARIABLES: [(&str, &str, &str); 2] = [("seen", "f64", "0.0"), ("heading", "String", "")];
+
+/// `(Percent, Title)` of the widget on `object`, and the script's `(seen,
+/// heading)`.
+pub fn state(game: &TickLoop, object: &str) -> (f64, String, f64, String) {
+    let store = game.scene_store.read();
+    let owner = store.world.entity_for(object).expect("the object");
+    let widget = attachments::instances(&store.world, owner)
+        .into_iter()
+        .find_map(|instance| store.world.get::<WidgetComponent>(instance))
+        .expect("a widget component");
+    let percent = widget
+        .parameter_value("Percent", ValueClass::Float)
+        .as_f64()
+        .expect("a number");
+    let title = widget.parameter_value("Title", ValueClass::Text);
+    let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
+    let id = driver.instance_of(owner).expect("its script runs");
+    let seen = match driver.runtime().variable(id, "seen") {
+        Some(Script::Float(value)) => *value,
+        other => panic!("seen: {other:?}"),
+    };
+    let heading = match driver.runtime().variable(id, "heading") {
+        Some(Script::Str(value)) => value.to_string(),
+        other => panic!("heading: {other:?}"),
+    };
+    (
+        percent,
+        title.as_str().unwrap_or_default().to_owned(),
+        seen,
+        heading,
+    )
+}
+
+/// Press the button of the widget on `object`, as the pointer would.
+pub fn click(game: &mut TickLoop, object: &str, event: &str) {
+    let mut store = game.scene_store.write();
+    let owner = store.world.entity_for(object).expect("the object");
+    let instance = attachments::instances(&store.world, owner)
+        .into_iter()
+        .find(|instance| store.world.get::<WidgetComponent>(*instance).is_some())
+        .expect("a widget component");
+    pulsar_world_registry::queue_component_event(&mut store.world, instance, event, Vec::new());
+}
