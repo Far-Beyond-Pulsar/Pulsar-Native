@@ -456,6 +456,56 @@ fn a_library_export_imports_by_category_and_layout() {
 }
 
 #[test]
+fn a_library_built_against_another_engine_is_refused_before_anything_is_added() {
+    let exported = library::exported();
+    // SAFETY: this copy's own export, which lives for the process.
+    assert_eq!(
+        unsafe { library::refusals(&exported, "p.library") },
+        Ok(Vec::new())
+    );
+    // Another plugin than the one asked for is refused.
+    let other_id = unsafe { library::refusals(&exported, "p.wanted") }.unwrap();
+    assert!(other_id[0].contains("p.library"), "{other_id:?}");
+    // Another export layout refuses the whole library.
+    let other = library::FfiLibrary {
+        abi: 99,
+        ..exported
+    };
+    // SAFETY: as above.
+    let error = unsafe { library::refusals(&other, "p.library") }.unwrap_err();
+    assert!(error.contains("another engine version"), "{error}");
+    // So does a registration of another layout.
+    let plugin = unsafe { *exported.plugins };
+    let wrong = [library::FfiEntry {
+        fingerprint: unsafe { *plugin.entries }.fingerprint ^ 1,
+        ..unsafe { *plugin.entries }
+    }];
+    let forged_plugin = [library::FfiPlugin {
+        entries: wrong.as_ptr(),
+        len: wrong.len(),
+        ..plugin
+    }];
+    let forged = library::FfiLibrary {
+        plugins: forged_plugin.as_ptr(),
+        len: 1,
+        ..exported
+    };
+    // SAFETY: the forged arrays outlive the call.
+    let refused = unsafe { library::refusals(&forged, "p.library") }.unwrap();
+    assert!(refused[0].contains("rebuild the plugin"), "{refused:?}");
+}
+
+#[test]
+fn a_projects_own_plugin_is_off_in_every_other_project() {
+    restrict_to_project("p.mine", Path::new("/projects/one"));
+    let listed = ProjectPlugins::default().with(&["p.mine"], true);
+    let own = without_other_projects_plugins(Path::new("/projects/one"), listed.clone());
+    assert_eq!(own.listed.get("p.mine"), Some(&true));
+    let other = without_other_projects_plugins(Path::new("/projects/two"), listed);
+    assert_eq!(other.listed.get("p.mine"), Some(&false));
+}
+
+#[test]
 fn a_layout_fingerprint_changes_with_the_type_and_its_version() {
     struct Bumped;
     impl Contribution for Bumped {

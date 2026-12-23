@@ -273,6 +273,58 @@ fn a_cancelled_write_leaves_the_previous_set() {
 }
 
 #[test]
+fn only_the_entries_to_write_are_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = files();
+    pack(dir.path(), &files, small());
+    let loaded = std::cell::RefCell::new(Vec::new());
+    let write = |files: &BTreeMap<String, Vec<u8>>| {
+        loaded.borrow_mut().clear();
+        let inputs = files
+            .iter()
+            .map(|(path, bytes)| {
+                let load = || {
+                    loaded.borrow_mut().push(path.clone());
+                    Ok(bytes.as_slice().into())
+                };
+                let input = PakInput::deferred(bytes.len() as u64, content_hash(bytes), load);
+                (path.as_str(), input)
+            })
+            .collect();
+        write_pak_set_from(dir.path(), &inputs, key(), small(), &mut |_| {}, &|| false).unwrap();
+        assert_eq!(&read_all(dir.path()), files);
+        loaded.borrow().clone()
+    };
+    assert!(write(&files).is_empty());
+
+    files.insert("scene/default.level".into(), payload(12, 20_000));
+    assert_eq!(write(&files), ["scene/default.level"]);
+
+    // The whole set is written again: everything is needed.
+    std::fs::remove_file(dir.path().join(container_file_name(0))).unwrap();
+    assert_eq!(write(&files).len(), files.len());
+}
+
+#[test]
+fn an_input_that_changed_fails_and_leaves_the_previous_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = files();
+    let (first, _) = pack(dir.path(), &files, small());
+    let inputs = BTreeMap::from([(
+        "scene/default.level",
+        PakInput::deferred(3, content_hash(b"new"), || Ok(b"now".as_slice().into())),
+    )]);
+    let result = write_pak_set_from(dir.path(), &inputs, key(), small(), &mut |_| {}, &|| false);
+    assert!(matches!(result, Err(PakError::Changed(path)) if path == "scene/default.level"));
+    assert_eq!(read_all(dir.path()), files);
+    let paks: Vec<String> = dir_files(dir.path())
+        .into_iter()
+        .filter(|n| n.ends_with(".pak"))
+        .collect();
+    assert_eq!(paks, first.containers);
+}
+
+#[test]
 fn container_names_parse_back() {
     assert_eq!(container_index(&container_file_name(7)), Some(7));
     assert_eq!(container_index(&container_file_name(12_345)), Some(12_345));

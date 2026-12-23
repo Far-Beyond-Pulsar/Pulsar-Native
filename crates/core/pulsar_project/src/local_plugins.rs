@@ -16,10 +16,13 @@
 //! built into the game is [`BrokenPlugin`], left out with its reason, so it
 //! never takes the rest of the project with it.
 //!
-//! The editor does not load them: it lists them, and the game built from the
-//! project (Play, Build & Run, packaging) links the enabled ones like the
-//! engine's plugins. The folder is not `plugins/`, which in every project is
+//! The game built from the project (Play, Build & Run, packaging) links the
+//! enabled ones like the engine's plugins, and an editor built from a source
+//! checkout also loads those set up as libraries
+//! ([`editor`]). The folder is not `plugins/`, which in every project is
 //! the read-only folder of the files plugins provide.
+
+pub mod editor;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

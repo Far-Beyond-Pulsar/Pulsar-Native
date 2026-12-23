@@ -52,6 +52,16 @@ impl Graph {
         ));
     }
 
+    /// A literal on an unconnected input pin of the node `id`.
+    pub fn property(&mut self, id: &str, pin: &str, value: Value) {
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.0 == id)
+            .expect("the node was added");
+        node.2[pin] = value;
+    }
+
     pub fn then(&mut self, from: &str, pin: &str, to: &str) {
         self.edges
             .push((from.into(), pin.into(), to.into(), "exec".into(), true));

@@ -141,6 +141,15 @@ impl DocumentationWindow {
             _disk_events: disk_events,
         };
         this.sync_session(window, cx);
+        let reported = cx.weak_entity();
+        ui_common::close_hooks::report_unsaved(
+            window,
+            move |cx| {
+                let docs = reported.upgrade()?;
+                Some(docs.read(cx).manual_docs.unsaved_file_name()?.into())
+            },
+            cx,
+        );
         // The platform's close asks as the title bar's does.
         let guarded = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {

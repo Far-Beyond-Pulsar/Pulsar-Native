@@ -36,7 +36,8 @@ impl HelioRenderer {
         true
     }
 
-    /// Apply a camera pose queued by level loading.
+    /// Apply a camera pose queued by level loading (a jump) or moved by a host (a step, which keeps the temporal
+    /// history), and wake a frame for it.
     ///
     /// Level loading runs on the UI thread while rendering can hold the
     /// engine mutex. Consuming the mailbox before camera input and idle
@@ -47,9 +48,10 @@ impl HelioRenderer {
             .lock()
             .ok()
             .and_then(|mut pending| pending.take());
-        if let Some(camera) = pending_camera {
-            self.set_editor_camera_state(camera);
-            self.reset_taa_next_frame = true;
+        if let Some(queued) = pending_camera {
+            self.set_editor_camera_state(queued.state);
+            self.view_changed = true;
+            self.reset_taa_next_frame |= queued.jump;
         }
     }
 
@@ -61,7 +63,7 @@ impl HelioRenderer {
         };
         if requested != self.view_window {
             self.view_window = requested;
-            self.view_window_changed = true;
+            self.view_changed = true;
         }
     }
 

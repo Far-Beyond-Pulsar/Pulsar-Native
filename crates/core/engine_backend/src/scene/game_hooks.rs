@@ -58,6 +58,37 @@ pub fn tick_phases() -> Vec<&'static TickPhaseRegistration> {
     phases
 }
 
+/// A plugin that simulates contact and reports it
+/// (`pulsar_events::EventHub::report_contacts`). While none is enabled, the
+/// events only a producer raises (`pulsar_events::contacts::EVENT_NAMES`)
+/// are not offered to scripts.
+pub struct ContactProducerRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    pub name: &'static str,
+}
+
+impl pulsar_plugins::Contribution for ContactProducerRegistration {
+    const CATEGORY: &'static str = "game.contact_producer";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ContactProducerRegistration);
+
+/// Whether an enabled plugin reports contacts.
+pub fn contacts_produced() -> bool {
+    pulsar_plugins::registered::<ContactProducerRegistration>()
+        .next()
+        .is_some()
+}
+
 /// The game's script runtime, as a plugin that runs scripts of its own sees
 /// it: a compiled module started on an object, read, and ended by the plugin,
 /// beside the scripts the object has itself.

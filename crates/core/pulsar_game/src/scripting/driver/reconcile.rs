@@ -66,7 +66,7 @@ impl ScriptDriver {
     /// `end_play` of stopped instances are applied.
     pub fn reconcile(&mut self, world: &mut World) -> DriverReport {
         let mut report = DriverReport::default();
-        let mut scope = CommandScope::begin();
+        let mut scope = self.command_scope();
         self.reconcile_into(world, &mut report);
         let commands = scope.take();
         self.apply_commands(world, commands, &mut report);
@@ -82,7 +82,7 @@ impl ScriptDriver {
     /// a stopped session leaves nothing behind on the hub.
     pub fn end_play_all(&mut self, world: &mut World) -> Vec<RuntimeError> {
         profiling::profile_scope!("Script::end_play");
-        let scope = CommandScope::begin();
+        let scope = self.command_scope();
         // A driver pumping its own lifecycle ends it here, with the world
         // alive. Either way the ends the lifecycle posted are dropped: the
         // runtime ends every instance below, in start order, and nothing

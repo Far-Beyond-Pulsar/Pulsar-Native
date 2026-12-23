@@ -24,6 +24,18 @@ pub fn on_revoke_project_plugins(
     this.change_trust(TrustStore::revoke, cx);
 }
 
+/// Build the project's plugins for the editor. The one thing that starts a
+/// build.
+pub fn on_build_project_plugins(
+    _this: &mut PluginManagerWindow,
+    _: &ClickEvent,
+    _window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) {
+    crate::build_project_plugins(cx);
+    cx.notify();
+}
+
 pub fn on_refresh(
     this: &mut PluginManagerWindow,
     _: &ClickEvent,

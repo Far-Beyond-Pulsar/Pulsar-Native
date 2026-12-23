@@ -1213,7 +1213,7 @@ placement by projected error `pe` pixels; "+grow" draws each level enlarged to i
   The bench tool writes this cluster-preserving form with `CLUSTERS=1` (`src\<variant>_clusters.mpsrc`; the same
   52,455,966 and 3,644,515 triangles drawn).
 
-#### M0.5 The render regression case (not built: blocked, design revised)
+#### M0.5 The render regression case (first attempt: blocked; built later, "M0.6")
 
 - `tools/render_regress` runs an executable a plugin's examples build. No such executable draws stored foliage:
   `foliage-examples` has `foliage_demo` (procedural grass only), and the stored path (stored host, owned near
@@ -1227,11 +1227,31 @@ placement by projected error `pe` pixels; "+grow" draws each level enlarged to i
   fidelity gate. A `foliage` regression case is added when a stored-foliage example exists; the plants for it must
   be small generated ones (section 6), not bench assets.
 
+#### M0.6 The render regression case (Plugin_Meshes#28: written, not yet built, run or blessed)
+
+- **Case:** `clade_stored_stand` in `plugins/vendor/meshes/regression/cases.toml` (with Clade in the meshes plugin,
+  not in foliage as the M0 row says). Executable: `plugins/installed/examples/clade_regress.rs`, the editor's renderer
+  over one stored layer with `virtual_geometry` on. Render scale and temporal mode are the project defaults;
+  `impostors.switch_size` 256, `dissolve_band` 0.25, a 512 x 512 frame.
+- **Plant:** no asset is committed. `tests/common/clade_plant.rs` generates a small tree with `plant_species_gen`
+  (the birch preset made 6 m tall and sparse, 3 twig prototypes, seed 28), saves it as the species panel does
+  (`.plantsrc` and `.mesh`) and writes a `.foliage` of three of it: the subject and two that stay impostors.
+  The run cooks it and bakes its atlas. No wind component, realtime off, no camera jitter, fixed step.
+- **Cameras:** `far` (1.15 x the hand-over), `band` (inside the dissolve), `near` (25% of the hand-over), `under`
+  (straight up into the crown). The run fails if the subject is not a Clade at the last three, or is one at `far`.
+- **CPU test:** `plugins/installed/tests/clade_regress_fixture.rs`: the written files, the `.clade` and the composed
+  plant are the same bytes twice.
+- **What it does not cover:** hazel and beech (scanned; they cannot live in a plugin repository), textured and
+  alpha-cut leaves (the generator's materials name no textures), wind, shadows cast on a ground, and fidelity
+  against the full mesh (the case only says whether the picture changed; the CPU harness is the fidelity gate).
+
 #### Gate M0
 
 - Harness: built, deterministic (CPU; repeat runs print identical numbers, so its noise is 0; the measured
   quantity's own floor is the quarter-pixel move of M0.4). **Met.**
-- Regression case: **not met** (M0.5); replaced by the editor A/B for now, recorded as a revision.
+- Regression case: **written, not met yet** (M0.6): it has not been built or run, and has no references. Met
+  once the fixture test passes, the case runs, and it is blessed (3 runs, noise recorded). Even then it uses a
+  generated stand-in, not hazel and beech as the M0 row asks.
 - Baseline numbers: **met** (M0.1, M0.4).
 - Import finding: **met** (M0.2).
 
@@ -1502,8 +1522,8 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 | birch `betula_pendula` | A / B / C | 15.32 / 15.50 / 15.24 (15.6) | 3.48 / 3.28 / 3.20 (3.2) | 2.88 / 2.58 / 2.99 (3.0) | 7.8 k to 9.3 k | 2.9 to 3.5 M | 15 k to 27 k | 1.2 to 2.0 |
 | heather `calluna_vulgaris` | A / B / C | 0.56 / 0.60 / 0.61 (0.61) | 0.42 / 0.42 / 0.46 (0.45) | 2.56 / 2.55 / 2.34 (2.5) | 3.7 k to 4.1 k | 1.6 to 1.8 M | 29 k to 54 k | 1.9 to 3.4 |
 
-  Generation takes 0.1 to 0.4 s a plant (release). Known gaps: heather's lowest foliage is 4 to 9 cm below the
-  ground plane (twigs on low stems point down); pine's bark is one material (the plan's split by height is not
+  Generation takes 0.1 to 0.4 s a plant (release). Known gaps: (heather's foliage below the ground is fixed:
+  a twig that would reach under it grows upward, tested); pine's bark is one material (the plan's split by height is not
   built); spruce needles are crossed ribbons, not four-sided prisms.
 - **The cook on generated species** (folder `cook_species\`, same study, variant A, pe 0.5):
 
@@ -2207,6 +2227,19 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
 - `Tuning::DEFAULT` and `Tuning::to_gpu` (the `MpTuning` row) in `helio_clade_format::thinning`, asked for by the
   M3 writer; `Thinning::DEFAULT` and `DEFAULT_PIXEL_ERROR` read from it (one owner). `cook::drawn_positions` and
   `cook::principal_axis` are public (the M3 part-chain cook bakes drawn positions through them).
+
+#### Generator changes for the species gate (not yet re-measured)
+
+The numbers above predate the closed skeleton, cook revisions 5 to 9 (outline, merged and whole-plant levels) and
+these changes, so no species' current standing is known until the harness is run again.
+
+- Spruce's needle is one triangle of the blade's area (base 1.3 widths, same length, same plane), so needle
+  triangles halve: about 13.0 M drawn in full becomes about 7.2 M, and the hand-over's 1.36 M about 0.71 M
+  (computed, still over the 364 k budget). Pine keeps the two-triangle blade.
+- Birch's species states `twig_px` 0.75, which saving writes to `<name>.plantedit` (the harness equivalent is the
+  config key `twig=0.75`; `m2_budget_study` reads no edit layer).
+- Oak's mesh has no lobes: 4.5 lobes sampled at 8 segments alias to one waist at mid-length. Its texture draws
+  the same outline. Not changed (a visible change that needs more triangles).
 
 #### M3 slice (2026-12-10, third session, afternoon): the piece decision, one rule on CPU and GPU
 
