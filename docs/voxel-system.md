@@ -136,6 +136,8 @@ Moon and the Desert added to it as **Add a Planet** adds them
 (`presets::add_planet`: each an object of its own with its ground, gravity
 and air, in the first world's sky and clear of its pull), which the same test
 checks. `voxel_asteroids` is an asteroid field of 500 rocks and nothing else.
+`voxel_falling` is `voxel_blocks` with things on posts: press Play and dig one
+with the Sculpt tool in the level's viewport, and what it held up falls.
 voxel_flight writes a preset's layers, features and look
 as a level holds them (`HELIO_VOXEL_FLIGHT_EXPORT=<dir>`).
 
