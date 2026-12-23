@@ -14,7 +14,9 @@ use pulsar_script_vm::{Module, ReplicateTo, Value};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::ComponentWatch;
 
+use super::protocol::MAX_CALL;
 use super::Lanes;
+use crate::scripting::remote::RemoteCall;
 use crate::scripting::ScriptDriver;
 
 /// The number of an object's transform, where it is not in the grid.
@@ -203,10 +205,17 @@ impl Fields {
         }
     }
 
-    pub fn schema(&self) -> u32 {
-        self.variables
-            .as_ref()
-            .map_or(0, |v| crate::scripting::replicated_schema(&v.module))
+    /// The owner is another player: what only they get is said again.
+    pub fn change_owner(&mut self) {
+        let Some(variables) = &mut self.variables else {
+            return;
+        };
+        let replicated = variables.module.replicated.iter();
+        for (said, replicated) in variables.said.iter_mut().zip(replicated) {
+            if replicated.to == ReplicateTo::Owner {
+                *said = None;
+            }
+        }
     }
 
     pub fn unwatch(&self, watch: &mut PropertyWatch) {
@@ -279,6 +288,30 @@ impl Fields {
     }
 }
 
+/// The arguments of `call`, for the machine it runs on. `number` is what an
+/// object goes by there.
+pub(super) fn write_args(
+    world: &World,
+    call: &RemoteCall,
+    number: impl Fn(Entity) -> Option<u32>,
+) -> Option<Vec<u8>> {
+    let name = |entity: Entity, put: &mut dyn FnMut(WireEntity<'_>)| {
+        name_of(world, number(entity), entity, put);
+    };
+    let mut args = Vec::new();
+    for value in &call.args {
+        if let Err(error) = write_value(value, &name, &mut args) {
+            tracing::error!(function = %call.function, "Not called elsewhere: {error}");
+            return None;
+        }
+    }
+    if args.len() > MAX_CALL {
+        tracing::error!(function = %call.function, length = args.len(), most = MAX_CALL, "Not called elsewhere: the arguments are too long");
+        return None;
+    }
+    Some(args)
+}
+
 fn fits(bytes: &[u8], class: &str) -> bool {
     let fits = bytes.len() <= MAX_VALUE;
     if !fits {
@@ -287,7 +320,15 @@ fn fits(bytes: &[u8], class: &str) -> bool {
     fits
 }
 
-fn module_of(driver: &ScriptDriver, object: Entity) -> Option<&Arc<Module>> {
+/// What `object`'s class replicates ([`crate::scripting::replicated_schema`]),
+/// 0 for an object without one.
+pub(super) fn schema_of(driver: Option<&ScriptDriver>, object: Entity) -> u32 {
+    driver
+        .and_then(|driver| module_of(driver, object))
+        .map_or(0, |module| crate::scripting::replicated_schema(module))
+}
+
+pub(super) fn module_of(driver: &ScriptDriver, object: Entity) -> Option<&Arc<Module>> {
     driver.runtime().module_of(driver.instance_of(object)?)
 }
 
