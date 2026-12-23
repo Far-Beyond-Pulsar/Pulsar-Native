@@ -24,9 +24,9 @@
 use super::{LevelEditorState, PropertiesPanelWrapper};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 use gpui::{
-    div, px, render_stats, size, AnyElement, AnyView, AppContext as _, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
-    TestAppContext, VisualTestContext, Window,
+    AnyElement, AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StyleRefinement, Styled as _, TestAppContext, VisualTestContext,
+    Window, div, px, render_stats, size,
 };
 // Every installed plugin's components, registered as the editor has them
 // (their root crates without `editor`; not `installed_plugins`, whose editor crates
@@ -100,7 +100,7 @@ fn heaviest_classes(limit: usize) -> Vec<(String, usize)> {
 
 /// A scene with one selected object carrying `class_names` as components.
 fn scene_with_components(class_names: &[String]) -> Arc<parking_lot::RwLock<LevelEditorState>> {
-    use crate::commands::{execute_command, SceneCommand};
+    use crate::commands::{SceneCommand, execute_command};
 
     let mut state = LevelEditorState::new();
     let id = execute_command(
@@ -167,8 +167,14 @@ struct Fixture {
 }
 
 fn open_fixture(cx: &mut TestAppContext, class_names: &[String]) -> Fixture {
+    open_fixture_on(cx, scene_with_components(class_names))
+}
+
+fn open_fixture_on(
+    cx: &mut TestAppContext,
+    state: Arc<parking_lot::RwLock<LevelEditorState>>,
+) -> Fixture {
     cx.update(|cx| ui::init(cx));
-    let state = scene_with_components(class_names);
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let panel = cx.new(|cx| PropertiesPanelWrapper::new(state.clone(), window, cx));
         Host { panel }
@@ -318,6 +324,51 @@ fn properties_panel_layout_budget(cx: &mut TestAppContext) {
     );
 }
 
+/// Draws the panel for an object holding `known` and a component of a class this
+/// build does not register (a retired class, a disabled plugin's): the panel
+/// passes over it, and it keeps its data.
+fn panel_passes_over_an_unknown_component(cx: &mut TestAppContext, known: &[String]) {
+    use engine_backend::scene::SceneWorldExt as _;
+
+    let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = scene_with_components(known);
+    let data = serde_json::json!({ "file": "a.foliage" });
+    let id = {
+        let state = state.read();
+        let id = state.scene.selected_object().expect("selected");
+        let mut world = state.scene.world_mut();
+        let owner = world.entity_for(&id).expect("the object");
+        pulsar_world_registry::attach_unresolved(
+            &mut world,
+            owner,
+            engine_backend::scene::attachments::NewInstance::new("StoredFoliageComponent"),
+            data.clone(),
+            "not registered".into(),
+        )
+        .expect("attached");
+        id
+    };
+    let mut f = open_fixture_on(cx, state.clone());
+    dirty_frame(&mut f);
+    idle_frame(&mut f);
+    let state = state.read();
+    let world = state.scene.world_mut();
+    assert_eq!(
+        crate::scene_edit::components::unresolved_payload(&world, &id, known.len()),
+        Some(data)
+    );
+}
+
+#[gpui::test]
+fn the_panel_passes_over_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &["LightComponent".to_string()]);
+}
+
+#[gpui::test]
+fn the_panel_shows_an_object_with_only_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &[]);
+}
+
 /// Measured at 73 nodes per dirty frame for the five heaviest classes; the
 /// headroom absorbs a field or two, not a card that rebuilds its subtree.
 const PROPERTIES_PANEL_TAFFY_NODE_BUDGET: u64 = 90;
@@ -348,7 +399,7 @@ struct EditorRowView {
 
 impl Render for EditorRowView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use ui::{h_flex, input::NumberInput, ActiveTheme as _, Sizable as _};
+        use ui::{ActiveTheme as _, Sizable as _, h_flex, input::NumberInput};
         h_flex()
             .w_full()
             .justify_between()
@@ -397,10 +448,11 @@ impl Render for Synth {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui::prelude::*;
         use ui::{
+            ActiveTheme as _, Icon, IconName, Sizable as _,
             button::{Button, ButtonVariants as _},
             h_flex,
             input::{NumberInput, TextInput},
-            v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+            v_flex,
         };
         let kind = self.kind;
         let row_views = self.row_views.clone();
@@ -583,7 +635,7 @@ fn print_invalidation(label: &str, wall: Duration, s: &render_stats::Snapshot) {
 #[gpui::test]
 #[ignore = "manual measurement; see module docs"]
 fn properties_panel_invalidation_report(cx: &mut TestAppContext) {
-    use gpui::{point, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, TouchPhase};
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, TouchPhase, point};
 
     let class_names: Vec<String> = heaviest_classes(5).into_iter().map(|(n, _)| n).collect();
     let mut f = open_fixture(cx, &class_names);
