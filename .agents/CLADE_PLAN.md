@@ -175,7 +175,7 @@ against the full-geometry plant:
 
 ### 2.4 Stored foliage and the volume plan (built / designed)
 
-- **Storage:** 16-byte `StoredInstance` records in 128 m cells (`helio_foliage_api::stored`). A type is a mesh
+- **Storage:** 16-byte `StoredInstance` records (32 for a plant that hangs, is stretched or mirrored) in 128 m cells (`helio_foliage_api::stored`). A type is a mesh
   asset plus material overrides.
 - **Representation requests:**
   - `OwnedGeometryWants` (`helio_mesh_api::owned_geometry`) asks the meshes' host for classic geometry with no
@@ -587,7 +587,8 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
 
 - **One wind:** the level's `foliage_wind` row as the foliage placement resolves it (also with no grass), handed to
   the stored passes (`StoredWind`). No meshes-to-foliage edge was needed.
-- **Sway is a shear of the model about the base**, written by the row producers (`stored_near.wgsl`,
+- **Sway is a shear of the model about the base**, along the plant's own upright axis (a plant that hangs swings from
+  its root; `stored_lean`), written by the row producers (`stored_near.wgsl`,
   `stored_expand.wgsl`, `stored_vg.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry, virtual geometry
   (ordinary types, Clade placements and proxies) and the impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
   replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
@@ -595,7 +596,7 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
   of the lean in the field that holds the ground (`instance_prev_model`).
 - **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
 - **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
-  bounds sphere that keys the hand-over stays upright.
+  bounds sphere that keys the hand-over does not lean with the wind (it follows the plant's own upright axis).
 - **Virtual geometry (Plugin_Meshes #47).** Every drawer of the foliage run reads the object row's matrices, so the
   culls, rasters and shade follow with no new pass or binding; motion vectors come from the previous transform as
   for any row. Three things had to know:
