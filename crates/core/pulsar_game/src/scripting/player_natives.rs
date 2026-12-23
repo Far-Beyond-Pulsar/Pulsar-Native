@@ -141,6 +141,50 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::player_identity")
+                .doc(
+                    "What stays the same about a player from one session to the next, unlike \
+                     their number: 32 letters and digits that only their machine can show. Keep \
+                     what you store about a player under it. In a multiplayer game the server \
+                     knows everyone's, a player's machine only its own. Empty for nobody and in \
+                     a game without a network.",
+                )
+                .side_effect_free()
+                .attr("category", "Players")
+                .attr("display_name", "Get Player Identity")
+                .params(["player"])
+                .build(|host: &mut Host<'_>, player: i64| {
+                    let identity = replication::identity_of(host.world(), player);
+                    identity.unwrap_or_default().to_owned()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::has_played_before")
+                .doc(
+                    "Whether a player joined with what they had when they played this level \
+                     before: their character, what it carries, where it was. Ask it before you \
+                     give a player what everyone starts with. The server knows it, a player's \
+                     machine does not.",
+                )
+                .side_effect_free()
+                .attr("category", "Players")
+                .attr("display_name", "Has Played Before")
+                .params(["player"])
+                .build(|host: &mut Host<'_>, player: i64| {
+                    replication::has_returned(host.world(), player)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::owner_of")
                 .doc(
                     "The number of the player an object belongs to (it or an object above it), \

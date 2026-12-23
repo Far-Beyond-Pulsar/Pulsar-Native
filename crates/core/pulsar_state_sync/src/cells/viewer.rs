@@ -454,20 +454,23 @@ impl Viewer {
         }
     }
 
-    /// Put the blocks asked for into datagrams, within the budget, and hand
-    /// each to `send`. Call after [`Fanout::encode`].
+    /// Hand `send` the blocks asked for in datagrams, within the budget and
+    /// the `limit` bytes that the way to the player takes now. Whether the limit
+    /// alone held something back. Call after [`Fanout::encode`].
     pub fn pack(
         &mut self,
         world: &Fanout,
         budget: &Budget,
+        limit: usize,
         now_us: u64,
         mut send: impl FnMut(Parcel<'_>),
-    ) {
+    ) -> bool {
         let passed = now_us.saturating_sub(self.spent_us) as f64 / 1e6;
         self.spent_us = now_us;
-        let burst = budget.burst as f64;
-        self.tokens = (self.tokens + passed * budget.bytes_per_s as f64).min(burst);
-
+        self.tokens += passed * budget.bytes_per_s as f64;
+        self.tokens = self.tokens.min(budget.burst as f64);
+        let kept = (self.tokens - limit as f64).max(0.0);
+        self.tokens -= kept;
         let mut picks = std::mem::take(&mut self.picks);
         let mut cost = 0;
         picks.retain(|pick| {
@@ -488,7 +491,7 @@ impl Viewer {
             picks.sort_unstable_by(|a, b| b.due.total_cmp(&a.due));
         }
         let mut datagram = Vec::with_capacity(budget.datagram);
-        let mut flight = Flight::default();
+        let (mut flight, mut held_back) = (Flight::default(), false);
         for pick in &picks {
             let (block, id, version, progress) = self.block(world, pick);
             let mut size = varint_len(u64::from(id)) + block.len();
@@ -515,8 +518,8 @@ impl Viewer {
                 self.launch(std::mem::take(&mut flight));
                 datagram.clear();
             }
-            let spent = (datagram.len() + size + budget.overhead) as f64;
-            if spent > self.tokens {
+            if (datagram.len() + size + budget.overhead) as f64 > self.tokens {
+                held_back = kept > 0.0;
                 break;
             }
             if datagram.is_empty() {
@@ -540,6 +543,8 @@ impl Viewer {
             self.launch(flight);
         }
         self.picks = picks;
+        self.tokens += kept;
+        held_back
     }
 
     fn launch(&mut self, flight: Flight) {

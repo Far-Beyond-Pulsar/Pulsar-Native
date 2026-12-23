@@ -6,6 +6,8 @@
 //! net_bots --bots 100 --objects 10000           another load
 //! net_bots --bots 8 --seconds 5 --check         exit 1 if a player saw something wrong or was lost
 //! net_bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
+//! net_bots --link-kb 20                         players on slow links
+//! net_bots --flood 50000                        fake joins each second meanwhile
 //! net_bots --out <folder>                       also write report.md and report.json there
 //! ```
 //!
@@ -20,6 +22,7 @@
 //! still, and each player's objects are compared with the server's.
 
 mod children;
+mod flood;
 mod npcs;
 mod players;
 mod report;
@@ -65,6 +68,8 @@ enum Part {
     Server { scenario: String },
     #[command(hide = true)]
     Players { scenario: String, server: String },
+    #[command(hide = true)]
+    Flood { per_s: u32, server: String },
 }
 
 fn run_case(scenario: &Scenario) -> Result<CaseReport> {
@@ -72,6 +77,11 @@ fn run_case(scenario: &Scenario) -> Result<CaseReport> {
     let mut server = Child::start(&["server", &description])?;
     let server::Said::Listening { address } = server.hear()? else {
         return Err("the server did not say where it listens".into());
+    };
+    // It ends with this value.
+    let _flood = match scenario.flood {
+        0 => None,
+        per_s => Some(Child::start(&["flood", &per_s.to_string(), &address])?),
     };
     let mut players = Child::start(&["players", &description, &address])?;
     let players::Said::Joined { joined, join_ms } = players.hear()? else {
@@ -132,6 +142,7 @@ fn main() -> ExitCode {
     let result = match &cli.part {
         Some(Part::Server { scenario }) => server::run(scenario).map(|()| true),
         Some(Part::Players { scenario, server }) => players::run(scenario, server).map(|()| true),
+        Some(Part::Flood { per_s, server }) => flood::run(*per_s, server).map(|()| true),
         None => run(&cli),
     };
     match result {

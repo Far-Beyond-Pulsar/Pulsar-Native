@@ -154,6 +154,7 @@ impl ScriptDriver {
         }
         self.notify_level_loaded(world, report);
         self.finish_restore(world, &mut scope);
+        self.finish_returning(world, &mut scope);
         if let Some(events) = self.events.as_mut() {
             for failure in events.reconcile_component_subscriptions(&self.runtime, world) {
                 tracing::warn!("{failure}");

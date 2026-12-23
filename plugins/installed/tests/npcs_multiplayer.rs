@@ -30,6 +30,8 @@ const LINK: LinkQuality = LinkQuality {
     loss: 0.05,
     latency: Duration::from_millis(50),
     jitter: Duration::from_millis(10),
+    bytes_per_s: 0,
+    queue: Duration::ZERO,
 };
 /// The one that becomes a group, and how many that is.
 const FIRST: &str = "villager";

@@ -28,6 +28,8 @@ const LINK: LinkQuality = LinkQuality {
     loss: 0.05,
     latency: Duration::from_millis(100),
     jitter: Duration::from_millis(10),
+    bytes_per_s: 0,
+    queue: Duration::ZERO,
 };
 const CHARACTER: &str = "CharacterComponent";
 const CONTROLLER: &str = "CharacterControllerComponent";
@@ -183,8 +185,9 @@ impl Session {
             .expect("listens")
             .to_string();
         let mut games = vec![server];
-        for _ in 0..PLAYERS {
+        for player in 0..PLAYERS {
             let mut game = new_game();
+            game.set_save_dir(content.root().join(format!("../player {player}")));
             game.connect_over(&address, None, LINK).expect("connects");
             games.push(game);
         }

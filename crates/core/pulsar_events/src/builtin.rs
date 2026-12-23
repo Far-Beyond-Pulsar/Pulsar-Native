@@ -348,8 +348,8 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded), MatchEnded, GamepadChanged, and the two
-        // of players who come and go (PlayerJoined, PlayerLeft).
+        // (GameSaved, GameLoaded), MatchEnded, GamepadChanged, and the two of
+        // players who come and go (PlayerJoined, PlayerLeft).
         assert_eq!(events.len(), 28);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());

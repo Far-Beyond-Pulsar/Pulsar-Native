@@ -4946,7 +4946,9 @@ fn a_water_reflection_shows_meshes_and_decals_out_of_view() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames(&mut renderer, || {})
+        // The decal pipeline and its texture arrive on workers: a warm shader
+        // cache draws the usual number of frames before they do.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let empty = render(&scene(false, false));
     let mesh = render(&scene(true, false));

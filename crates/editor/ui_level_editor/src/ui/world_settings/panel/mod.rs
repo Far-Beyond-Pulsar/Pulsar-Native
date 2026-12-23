@@ -163,8 +163,8 @@ impl WorldSettingsPanelImpl {
         let inspector = Inspector::new(
             "world-settings-inspector",
             ui_common::inspector::SearchPlaceholder::Translated(|| {
-                    rust_i18n::t!("LevelEditor.WorldSettings.Search").into_owned()
-                }),
+                rust_i18n::t!("LevelEditor.WorldSettings.Search").into_owned()
+            }),
             0,
             |panel: &mut WorldSettingsPanel| &mut panel.world_settings.inspector,
             window,
