@@ -49,7 +49,11 @@ pub const TILES: [f32; 2] = [8.0, 4.0];
 /// A bumpy sphere in two colours: a silhouette and relief an atlas has to
 /// keep.
 pub fn lumpy_mesh(impostor: bool) -> StaticMeshComponent {
-    let (rings, segments) = (160u32, 240u32);
+    lumpy_mesh_of(impostor, 160, 240)
+}
+
+/// [`lumpy_mesh`] of `2 * rings * segments` triangles.
+pub fn lumpy_mesh_of(impostor: bool, rings: u32, segments: u32) -> StaticMeshComponent {
     let point = |ring: u32, segment: u32| {
         let theta = std::f32::consts::PI * ring as f32 / rings as f32;
         let phi = std::f32::consts::TAU * (segment % segments) as f32 / segments as f32;

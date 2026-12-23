@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use impostor_scene::{add_object_at, add_sun, ground, lumpy_mesh, read_texture, FORMAT, SIZE};
+use impostor_scene::{add_object_at, add_sun, ground, lumpy_mesh, lumpy_mesh_of, read_texture, FORMAT, RADIUS, SIZE};
 use helio_mesh_api::MeshInstanceRecord;
 use installed_plugins::meshes_plugin::meshes_component::components::{
     InstancedMeshComponent, MeshAssetPath, StaticMeshComponent,
@@ -28,8 +28,7 @@ use ui_level_editor::LevelEditorState;
 /// Distinct from the impostor scenes' mesh: this one is read from a file.
 const CONTENT: u128 = 0x5eed_c0de_0000_0000_0000_0000_1257_0001;
 
-fn write_mesh(path: &Path) {
-    let mesh = lumpy_mesh(false);
+fn write_mesh(path: &Path, mesh: &StaticMeshComponent, content: u128) {
     let geometry = helio_mesh_api::MeshUpload { vertices: mesh.vertices.to_vec(), indices: mesh.indices.to_vec() };
     let asset = mesh_cache::MeshAssetUpload {
         bounds: mesh_cache::MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
@@ -49,7 +48,7 @@ fn write_mesh(path: &Path) {
             .collect(),
         settings: Default::default(),
     };
-    std::fs::write(path, mesh_cache::encode_asset(&asset, CONTENT)).expect("write mesh");
+    std::fs::write(path, mesh_cache::encode_asset(&asset, content)).expect("write mesh");
 }
 
 /// Twenty placements in four rows.
@@ -162,6 +161,8 @@ struct Harness {
     device: wgpu::Device,
     queue: wgpu::Queue,
     texture: wgpu::Texture,
+    /// How far the camera stands from its place, to the right.
+    aside: std::cell::Cell<f64>,
 }
 
 struct Frame {
@@ -187,7 +188,7 @@ impl Harness {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        Some(Self { device, queue, texture })
+        Some(Self { device, queue, texture, aside: Default::default() })
     }
 
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
@@ -197,7 +198,8 @@ impl Harness {
     }
 
     fn frames(&self, renderer: &mut HelioRenderer, frames: u32) {
-        let camera = impostor_scene::camera(5.0);
+        let mut camera = impostor_scene::camera(5.0);
+        camera.position[0] += self.aside.get();
         let view = self.texture.create_view(&Default::default());
         for frame in 0..frames {
             // A still camera lets the renderer skip frames.
@@ -331,7 +333,7 @@ fn start() -> (std::sync::MutexGuard<'static, ()>, Folder, Option<Harness>, Path
     }
     engine_state::set_project_path(folder.0.to_string_lossy().into_owned());
     let mesh = folder.0.join("piece.mesh");
-    write_mesh(&mesh);
+    write_mesh(&mesh, &lumpy_mesh(false), CONTENT);
     (turn, folder, Harness::new(), mesh)
 }
 
@@ -407,6 +409,73 @@ fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
     println!("dense: {color} pixels and {depth} depths differ; shadows change {shadows}");
     assert!(shadows > 5_000, "the objects cast shadows: {shadows}");
     assert!(color * 20 <= shadows, "{color} of the {shadows} pixels shadows change");
+}
+
+/// `mesh_instances.shadow_triangles`, in millions.
+fn set_shadow_budget(millions: f64) {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, "mesh_instances")
+        .expect("the settings")
+        .set("shadow_triangles", engine_state::settings::ConfigValue::Float(millions))
+        .expect("set");
+}
+
+/// The casters the shadow face that leaves most out leaves out, and under which width.
+fn left_out(renderer: &HelioRenderer) -> [u64; 2] {
+    let stats = renderer.frame_stats().expect("drawn");
+    let of = |name| stats.get(name).unwrap_or(0);
+    [of(helio_mesh_api::stats::SET_CASTERS_LEFT_OUT), of(helio_mesh_api::stats::SET_CASTER_TEXELS)]
+}
+
+/// The slice's 178,469 pieces just over the ground, of a mesh light enough that every one's
+/// shadow can be drawn: that picture is what the default budget is held against. Then a walk of
+/// four metres and back, which must find the same casters left out.
+#[test]
+fn a_budget_leaves_out_shadows_that_hardly_show() {
+    let (_turn, folder, Some(harness), _) = start() else { return };
+    let mesh = folder.0.join("light.mesh");
+    write_mesh(&mesh, &lumpy_mesh_of(false, 12, 20), CONTENT + 1);
+    let step = 15.0 * RADIUS / 422.0;
+    let records: Vec<MeshInstanceRecord> = (0..178_469)
+        .map(|i| {
+            let position = [((i % 422) as f32 - 211.0) * step, 0.02 * RADIUS - RADIUS, ((i / 422) as f32 - 211.0) * step];
+            let (sin, cos) = (i as f32 * 0.7).sin_cos();
+            // A quarter to a half of the way to the next piece, most of them small.
+            let size = step / RADIUS * (0.25 + 0.25 * (i % 9) as f32 / 8.0);
+            let axes = [[cos * size, 0.0, -sin * size], [0.0, size, 0.0], [sin * size, 0.0, cos * size]];
+            MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position)).expect("finite")
+        })
+        .collect();
+    let scene = |cast_shadows| {
+        let mut state = state();
+        split_sets(&mut state, &folder.0, &mesh, &records, 1, cast_shadows);
+        state
+    };
+    set_shadow_budget(200.0);
+    let state = scene(true);
+    let mut renderer = harness.renderer(&state);
+    let truth = harness.picture_of(&mut renderer, true, "budget_all");
+    assert_eq!(left_out(&renderer)[0], 0, "every caster is drawn");
+    set_shadow_budget(24.0);
+    let budget = harness.picture_of(&mut renderer, true, "budget_default");
+    let [casters, texels] = left_out(&renderer);
+    for step in (1..=20).chain((0..20).rev()) {
+        harness.aside.set(f64::from(step) * 0.2);
+        harness.frames(&mut renderer, 8);
+        println!("{:.1} m aside: {:?} casters left out, under so many texels", harness.aside.get(), left_out(&renderer));
+    }
+    let back = harness.picture_of(&mut renderer, true, "budget_back");
+    let bare = harness.picture(&scene(false), true, "budget_bare");
+    let (shadows, _) = difference(&truth, &bare);
+    let (missed, _) = difference(&truth, &budget);
+    let (moved, _) = difference(&budget, &back);
+    println!("shadows change {shadows} pixels; the budget {missed}, leaving out {casters} under {texels} texels; there and back {moved}");
+    assert!(shadows > 50_000, "the pieces cast shadows: {shadows}");
+    assert!(casters > 0, "the budget is passed");
+    assert!(missed * 10 <= shadows, "{missed} of {shadows}");
+    assert!(moved * 100 <= shadows, "{moved} of {shadows}");
 }
 
 /// Prints what an instance costs and what a set (1,121 of them, as a 60 m slice of the stress level has).

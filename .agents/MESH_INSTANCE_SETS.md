@@ -151,8 +151,12 @@ section, from the mesh's fallback. A face draws at most 24 million triangles
 (the project setting `mesh_instances.shadow_triangles`), less by its area for one under 1024 texels a side and
 no less than a quarter. Casters past it are left out,
 the narrowest on the face first: a pass adds their triangles up by width, a second finds the width from which on they fit. So it is right the first
-time the face is drawn and the same whenever it is drawn again. A caster counts for a quarter to all of its width, by its own random value: of
-pieces of one size some go, not all. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many. *Classic path:* the same
+time the face is drawn. A caster counts for a quarter to all of its width, by its own random value: of pieces of one size some go, not all; should
+the widest class of widths alone pass the budget, each record's own number decides. **Which ones, as the camera moves:** a face is drawn again
+only when its cascade moves on by a step of its lattice (or grows by an eighth of an octave), a light or a set changes; between those nothing changes. The
+cut then stays as long as what it leaves is three quarters to all of the budget; past that it goes to where seven eighths are drawn, and the
+casters of a band of widths come or go together. The choice depends on the widths in texels of that face, never on the distance from the eye, so
+the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
 move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
 eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records, twice as many as are kept, because a
@@ -186,8 +190,8 @@ prints them). One mesh of 76,800 triangles; the scenes of 100,000 and more had a
 | 178,469 | 1 | 12.4 | 5.2 to 6.2 |
 | 178,469 | 1,121 | 12.3 to 12.5 | 5.8 to 6.0 |
 
-More sets of the same mesh cost nothing that shows. The first set costs about 0.5 ms, 0.28 of it the shadow pass, which goes over the sun's faces
-every frame, because only the GPU knows in time whether one moved.
+More sets of the same mesh cost nothing that shows. The first set costs about 0.5 ms, 0.28 of it the shadow pass, which went over the sun's
+four faces one after the other in every frame, because only the GPU knows in time whether one moved. They go through its stages as one since.
 
 ## Limits
 
