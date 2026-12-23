@@ -24,6 +24,7 @@
 //! | [`EntitySpawned`] / [`EntityDestroyed`] | global | the script driver (`world::spawn` / `world::destroy`, objects removed from the world) |
 //! | [`KeyDown`] / [`KeyUp`], [`MouseButtonDown`] / [`MouseButtonUp`] | global | the game window / Play-in-Editor input forwarding |
 //! | [`PointerClaimedDown`] / [`PointerClaimedUp`] | global | the same, for a press something on screen claimed |
+//! | [`GamepadChanged`] | global | a game in a headset, for its controllers |
 //! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | contact producers (see below) |
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
@@ -40,6 +41,17 @@
 use gamma::{Event, EventDescriptor, pulsar_event};
 
 use crate::hub::EventCategory;
+
+/// A game controller's control changed, where the host reads it and not a pad
+/// library (a headset's controllers). `control` is the id input files store
+/// (`Gamepad.FaceBottom`); buttons read 0 or 1, triggers 0 to 1, sticks -1 to
+/// 1 with right and up positive.
+#[pulsar_event(dynamic, name = "GamepadChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GamepadChanged {
+    pub control: String,
+    pub value: f64,
+}
 
 /// The level finished loading and its objects' scripts have started.
 #[pulsar_event(dynamic, name = "LevelLoaded", crate = gamma)]
@@ -289,6 +301,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<MouseButtonUp>(C::Input),
         d::<MouseMoved>(C::Input),
         d::<MouseWheel>(C::Input),
+        d::<GamepadChanged>(C::Input),
         d::<PointerClaimedDown>(C::Input),
         d::<PointerClaimedUp>(C::Input),
         d::<Hit>(C::Physics),
@@ -316,8 +329,8 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded), and MatchEnded.
-        assert_eq!(events.len(), 25);
+        // (GameSaved, GameLoaded), MatchEnded and GamepadChanged.
+        assert_eq!(events.len(), 26);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
