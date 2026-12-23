@@ -115,6 +115,9 @@ mechanism (shared frameworks, `_plugin_attach_*`); toolchain or crate-hash
 mismatch must be detected and refused; libraries are never unloaded; a changed
 component layout needs Play restarted.
 
+A game started with Build & Run changes its code while it runs without a library
+of the user's code: `.agents/HOT_RELOAD.md`.
+
 ## 5. Phases
 
 | Phase | Work | Gate |

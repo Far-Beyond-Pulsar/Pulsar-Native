@@ -4,6 +4,7 @@ use super::session::{PendingConstruct, Session};
 use super::tick::lifecycles;
 use pulsar_component_lifecycle::{ActorCx, ActorRegistration, ConstructInfo, ConstructReason};
 use pulsar_events::EventHub;
+use pulsar_hot_code::current;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
 
 /// The classes with a `construct`, in the frame's order.
@@ -19,7 +20,7 @@ fn constructible() -> Vec<&'static ActorRegistration> {
 fn full_scan(world: &World, state: &mut Session, registration: &ActorRegistration) {
     let table = &registration.table;
     let mut instances = Vec::new();
-    (table.instances)(world, &mut instances);
+    current(table.instances)(world, &mut instances);
     let pending = state
         .construct
         .pending
@@ -137,7 +138,7 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
     let mut delivered = 0;
     for registration in registrations {
         let table = &registration.table;
-        let Some(construct) = table.construct else {
+        let Some(construct) = table.construct.map(current) else {
             continue;
         };
         let component_type = (table.component_type)();
@@ -147,7 +148,7 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
         };
         for pending in batch.into_values() {
             let instance = pending.entity;
-            if !(table.is_instance)(world, instance) {
+            if !current(table.is_instance)(world, instance) {
                 continue;
             }
             let Some(link) = world

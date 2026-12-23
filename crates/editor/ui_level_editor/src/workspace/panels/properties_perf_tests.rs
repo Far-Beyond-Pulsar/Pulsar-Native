@@ -24,9 +24,9 @@
 use super::{LevelEditorState, PropertiesPanelWrapper};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 use gpui::{
-    AnyElement, AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StyleRefinement, Styled as _, TestAppContext, VisualTestContext,
-    Window, div, px, render_stats, size,
+    div, px, render_stats, size, AnyElement, AnyView, AppContext as _, Context, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
+    TestAppContext, VisualTestContext, Window,
 };
 // Every installed plugin's components, registered as the editor has them
 // (their root crates without `editor`; not `installed_plugins`, whose editor crates
@@ -100,7 +100,7 @@ fn heaviest_classes(limit: usize) -> Vec<(String, usize)> {
 
 /// A scene with one selected object carrying `class_names` as components.
 fn scene_with_components(class_names: &[String]) -> Arc<parking_lot::RwLock<LevelEditorState>> {
-    use crate::commands::{SceneCommand, execute_command};
+    use crate::commands::{execute_command, SceneCommand};
 
     let mut state = LevelEditorState::new();
     let id = execute_command(
@@ -399,7 +399,7 @@ struct EditorRowView {
 
 impl Render for EditorRowView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use ui::{ActiveTheme as _, Sizable as _, h_flex, input::NumberInput};
+        use ui::{h_flex, input::NumberInput, ActiveTheme as _, Sizable as _};
         h_flex()
             .w_full()
             .justify_between()
@@ -448,11 +448,10 @@ impl Render for Synth {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui::prelude::*;
         use ui::{
-            ActiveTheme as _, Icon, IconName, Sizable as _,
             button::{Button, ButtonVariants as _},
             h_flex,
             input::{NumberInput, TextInput},
-            v_flex,
+            v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
         };
         let kind = self.kind;
         let row_views = self.row_views.clone();
@@ -635,7 +634,7 @@ fn print_invalidation(label: &str, wall: Duration, s: &render_stats::Snapshot) {
 #[gpui::test]
 #[ignore = "manual measurement; see module docs"]
 fn properties_panel_invalidation_report(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use gpui::{point, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, TouchPhase};
 
     let class_names: Vec<String> = heaviest_classes(5).into_iter().map(|(n, _)| n).collect();
     let mut f = open_fixture(cx, &class_names);

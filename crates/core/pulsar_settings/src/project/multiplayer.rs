@@ -71,6 +71,15 @@ pub const LOG_LIMIT_MB: Entry = (
     1,
     10_000,
 );
+pub const KEEP_WORLD_S: Entry = (
+    "keep_world_every_s",
+    "Keep the World Every (s)",
+    "A server that keeps its world writes what changed this often; a crash loses no more than that",
+    "Multiplayer / Session",
+    10,
+    1,
+    3600,
+);
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
     "Budget per Player (kB/s)",
@@ -144,6 +153,7 @@ pub fn register(cfg: &'static ConfigManager) {
         SEND_RATE_HZ,
         TICK_RATE_HZ,
         LOG_LIMIT_MB,
+        KEEP_WORLD_S,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,

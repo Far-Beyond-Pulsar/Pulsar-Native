@@ -23,8 +23,12 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod keep;
+mod killed;
 mod left;
+mod news;
 mod players;
+mod served;
 mod streaming;
 mod sublevels;
 
@@ -473,6 +477,33 @@ fn a_saved_game_comes_back_as_it_was() {
             .insert(id.clone(), first.scripts[&id].clone());
     }
     assert_eq!(second, first);
+}
+
+/// What hot reload goes on from: a save beside the build, which is none of the
+/// player's.
+#[test]
+fn a_host_keeps_a_save_of_its_own() {
+    let dir = project();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let store = || super::SaveStore::at(elsewhere.path());
+    let mut game = play(dir.path());
+    change_everything(&game);
+    let answer = game.save_game_in(store(), "host");
+    assert!(answer.try_recv().is_err(), "it is made in a tick");
+    game.tick_once();
+    let waited = std::time::Duration::from_secs(10);
+    assert_eq!(answer.recv_timeout(waited), Ok(Ok(())));
+    assert!(game.save_store().unwrap().info("host").is_err());
+
+    let mut again = new_game(dir.path());
+    again.load_game_from(store(), "host");
+    again.process_level_requests().unwrap();
+    again.tick_once();
+    assert_eq!(variable(&again, "hero", HERO, "hits"), Value::Int(12));
+
+    let mut lost = new_game(dir.path());
+    lost.load_game_from(store(), "other");
+    assert!(!lost.level_load_pending(), "nothing to go on from");
 }
 
 #[test]

@@ -380,11 +380,7 @@ impl Harness {
     /// Render until `drawn` says the frame shows what the test compares with,
     /// then settle. A classic mesh waits for its pipeline, compiled on a worker:
     /// a fixed number of frames can pass before it is drawn at all.
-    fn until_drawn(
-        &self,
-        renderer: &mut HelioRenderer,
-        drawn: impl Fn(&Frame) -> bool,
-    ) -> Frame {
+    fn until_drawn(&self, renderer: &mut HelioRenderer, drawn: impl Fn(&Frame) -> bool) -> Frame {
         let start = Instant::now();
         while !drawn(&self.frames(renderer, 4)) {
             assert!(

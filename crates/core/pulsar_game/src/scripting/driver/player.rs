@@ -10,6 +10,7 @@ use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 
 use super::ScriptDriver;
+use crate::save::news::{Place, Places};
 use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 
 /// Marks an object the player's own objects spawned when they began: their
@@ -89,6 +90,35 @@ impl ScriptDriver {
             }
         }
         all
+    }
+
+    /// Whose the objects of `world` are that are not the level's. The player
+    /// at this machine is no guest: what is theirs is the level's too.
+    pub(crate) fn places(&self, world: &World) -> Places {
+        let me = self.local_player_id();
+        let mut places = Places::default();
+        for (root, owner) in self.player_roots(world) {
+            let Some(player) = owner.filter(|player| *player != me) else {
+                continue;
+            };
+            let who = replication::identity_of(world, player);
+            let place = match who.filter(|_| !self.is_returning(player)) {
+                Some(who) => {
+                    let known = places.players.entry(player);
+                    known.or_insert_with(|| who.to_owned());
+                    Place::Player(player)
+                }
+                None => Place::Unrecorded,
+            };
+            places
+                .of
+                .extend(tree(world, root).map(|object| (object, place)));
+        }
+        let session = self.game_instance_objects(world).into_iter();
+        places
+            .of
+            .extend(session.map(|object| (object, Place::Session)));
+        places
     }
 
     /// The controllers, the characters and what they spawned as they began,
