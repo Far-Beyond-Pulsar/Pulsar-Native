@@ -15,7 +15,7 @@ pulsar_vr = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
-naga = { version = "30.0.0", features = ["wgsl-in"] }
+naga = { version = "=30.0.1", features = ["wgsl-in"] }
 pollster = "=0.4.0"
 
 [lints]
