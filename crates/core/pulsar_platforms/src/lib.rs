@@ -41,7 +41,7 @@ pub use publish::{
     check_publishers, publisher, publishers,
 };
 pub use registry::{Devices, connected_devices};
-pub use requirement::{Requirement, RequirementState, std_target};
+pub use requirement::{Requirement, RequirementState, ask, locked_version, std_target};
 pub use run::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
     SAMPLE_EVERY, Tail, follow,
