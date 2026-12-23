@@ -40,6 +40,7 @@ impl Performance {
                 helio_component::texture_detail::vram_budget_bytes(),
             ));
         }
+        out.extend(load_budget(&pulsar_scenedb::load_budget_use()));
         let stats = pulsar_scenedb::residency_stats();
         if self.judge_cache(
             stats.resident_bytes as u64,
@@ -83,6 +84,23 @@ impl Performance {
     }
 }
 
+/// An asset that takes more than the whole load budget: it loads alone, while
+/// every other large one waits.
+fn load_budget(used: &pulsar_scenedb::LoadBudgetUse) -> Option<Finding> {
+    const MB: u64 = 1024 * 1024;
+    (used.largest > used.limit).then(|| {
+        Finding::new("load-budget", Category::Performance, Severity::Warning, "An asset needs more memory to load than the Load Budget")
+            .detail(format!(
+                "The largest asset takes {} MB while it loads and the Load Budget is {} MB, so it loads alone and the others wait. Raise Load Budget in Project Settings > Streaming, or split the asset.",
+                used.largest / MB,
+                used.limit / MB
+            ))
+            .subject("Asset loading")
+            .metric(format!("{} / {} MB", used.largest / MB, used.limit / MB))
+            .action("Open Streaming settings", streaming_settings())
+    })
+}
+
 fn texture_detail(bias: u32, budget_bytes: u64) -> Finding {
     let levels = if bias == 1 { "1 level" } else { "levels" };
     Finding::new("texture-detail", Category::Performance, Severity::Warning, "Textures are drawn below full detail")
@@ -98,6 +116,17 @@ fn texture_detail(bias: u32, budget_bytes: u64) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_asset_past_the_load_budget_is_told_and_one_within_it_is_not() {
+        let used = |largest| pulsar_scenedb::LoadBudgetUse {
+            limit: 100,
+            largest,
+            ..Default::default()
+        };
+        assert!(load_budget(&used(101)).is_some());
+        assert!(load_budget(&used(100)).is_none());
+    }
 
     #[test]
     fn a_full_cache_that_rebuilds_tick_after_tick_is_thrashing_until_it_calms() {

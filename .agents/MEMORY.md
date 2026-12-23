@@ -126,6 +126,7 @@ ones), each with its default, range, reader and whether it applies live, is in
 | `max_texture_size` | 2048 | Largest decoded side in texels; caps every Texture Quality preset (`0` disables the cap) |
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
+| `load_budget_mb` | 0 | Memory the loads in flight may take together (see `LEVEL_LOADING.md`, "Load budget"); 0: a sixteenth of the machine's memory, 256 MB to 4 GB |
 | `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup and by the write that passes it |
 | `shared_memory_budget_percent` | 15 | Android only (CPU and GPU share memory): textures and the asset cache together take at most this percent of `MemTotal`, 3:1 (`helio_component::device_memory`). Each low-memory callback halves both, down to 128 MB and 64 MB, for the rest of the run (0 = no share) |
 | `texture_vram_budget_mb` | 3072 | Total cooked-texture size before every texture, bound ones included, drops its top mip levels (0 = unlimited); applies within a frame of a change |

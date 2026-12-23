@@ -73,7 +73,8 @@ Its limit (`streaming.derived_cache_mb`, default 32768) holds when a project ope
 open: a write that passes it prunes the least recently used files to 1/16 below it, on the thread
 that wrote. Files that are mapped stay until they are let go, so the folder can be over the limit
 meanwhile. A write that would leave less than 2 GiB free on the disk is not made; the data stays in
-memory and the log says so once.
+memory and the log says so once. What an interrupted write leaves (`.*.tmp`) goes at the next prune, an
+hour after it was written.
 
 ## Open
 

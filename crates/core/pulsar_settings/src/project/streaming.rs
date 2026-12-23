@@ -145,8 +145,23 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::int_range(64, 65536)),
         )
         .setting(
+            "load_budget_mb",
+            SchemaEntry::new(
+                "Most memory, in MB, that large assets take together while they load (reading, decoding, uploading); the rest wait, largest on screen first. A smaller budget loads a level with less memory at its peak and somewhat slower (0 = a sixteenth of the machine's memory, from 256 MB to 4 GB)",
+                0_i64,
+            )
+            .label("Load Budget (MB)")
+            .page("Asset Loading")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(65536.0),
+                step: Some(256.0),
+            })
+            .validator(Validator::int_range(0, 65536)),
+        )
+        .setting(
             "derived_cache_mb",
-            SchemaEntry::new("Disk space for cooked assets under .pulsar/cache/derived, in MB", 32768_i64)
+            SchemaEntry::new("Disk space for cooked assets under .pulsar/cache/derived, in MB: textures, and the converted geometry of meshes saved in an older format", 32768_i64)
                 .label("Cooked Asset Cache (MB)")
                 .page("Caches")
                 .field_type(FieldType::NumberInput {
@@ -1033,10 +1048,11 @@ mod tests {
     /// Keys of the owner a reader outside the policy applies: the texture quality
     /// groups' legacy values (`helio_component::texture_groups::Quality`) and the
     /// two caches (SceneDB's residency cache, the derived-data cache).
-    const READ_ELSEWHERE: [&str; 4] = [
+    const READ_ELSEWHERE: [&str; 5] = [
         "coarse_texture_size",
         "max_texture_size",
         "cpu_cache_mb",
+        "load_budget_mb",
         "derived_cache_mb",
     ];
 
