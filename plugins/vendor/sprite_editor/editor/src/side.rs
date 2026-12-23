@@ -45,7 +45,7 @@ impl SpriteEditor {
             c = c
                 .child(stepper(
                     "brush",
-                    &t!("Sprite.Tool.Size").to_string(),
+                    t!("Sprite.Tool.Size").as_ref(),
                     s.brush_size.to_string(),
                     cx,
                     |this, _, cx| {
@@ -77,7 +77,7 @@ impl SpriteEditor {
                             |this, _, cx| this.act(cx, |d| d.settings.shape = BrushShape::Square),
                         )),
                 )
-                .child(heading(&t!("Sprite.Heading.Ink").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.Ink").as_ref(), cx))
                 .child(h_flex().gap_1().flex_wrap().children(InkKind::ALL.map(|k| {
                     chip(
                         format!("ink-{k:?}"),
@@ -92,7 +92,7 @@ impl SpriteEditor {
                     |c| {
                         c.child(stepper(
                             "amount",
-                            &t!("Sprite.Tool.Amount").to_string(),
+                            t!("Sprite.Tool.Amount").as_ref(),
                             format!("{:.0}%", s.amount * 100.0),
                             cx,
                             |this, _, cx| {
@@ -108,31 +108,31 @@ impl SpriteEditor {
                         ))
                     },
                 )
-                .child(heading(&t!("Sprite.Heading.Drawing").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.Drawing").as_ref(), cx))
                 .child(toggle(
                     "pp",
-                    &t!("Sprite.Tool.PixelPerfect").to_string(),
+                    t!("Sprite.Tool.PixelPerfect").as_ref(),
                     s.pixel_perfect,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.pixel_perfect = v),
                 ))
                 .child(toggle(
                     "mx",
-                    &t!("Sprite.Tool.MirrorH").to_string(),
+                    t!("Sprite.Tool.MirrorH").as_ref(),
                     s.mirror_x,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.mirror_x = v),
                 ))
                 .child(toggle(
                     "my",
-                    &t!("Sprite.Tool.MirrorV").to_string(),
+                    t!("Sprite.Tool.MirrorV").as_ref(),
                     s.mirror_y,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.mirror_y = v),
                 ))
                 .child(toggle(
                     "tiled",
-                    &t!("Sprite.Tool.Tiled").to_string(),
+                    t!("Sprite.Tool.Tiled").as_ref(),
                     s.tiled,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.tiled = v),
@@ -141,7 +141,7 @@ impl SpriteEditor {
         if shapes {
             c = c.child(toggle(
                 "filled",
-                &t!("Sprite.Tool.Filled").to_string(),
+                t!("Sprite.Tool.Filled").as_ref(),
                 s.shape_filled,
                 cx,
                 |this, v, _, cx| this.act(cx, |d| d.settings.shape_filled = v),
@@ -149,10 +149,10 @@ impl SpriteEditor {
         }
         if fills {
             c = c
-                .child(heading(&t!("Sprite.Heading.FillWand").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.FillWand").as_ref(), cx))
                 .child(stepper(
                     "tol",
-                    &t!("Sprite.Tool.Tolerance").to_string(),
+                    t!("Sprite.Tool.Tolerance").as_ref(),
                     s.tolerance.to_string(),
                     cx,
                     |this, _, cx| {
@@ -168,14 +168,14 @@ impl SpriteEditor {
                 ))
                 .child(toggle(
                     "contig",
-                    &t!("Sprite.Tool.Contiguous").to_string(),
+                    t!("Sprite.Tool.Contiguous").as_ref(),
                     s.contiguous,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.contiguous = v),
                 ))
                 .child(toggle(
                     "allsample",
-                    &t!("Sprite.Tool.SampleAll").to_string(),
+                    t!("Sprite.Tool.SampleAll").as_ref(),
                     s.sample_all_layers,
                     cx,
                     |this, v, _, cx| this.act(cx, |d| d.settings.sample_all_layers = v),
@@ -184,7 +184,7 @@ impl SpriteEditor {
         if tool == Tool::Eyedropper {
             c = c.child(toggle(
                 "allsample",
-                &t!("Sprite.Tool.SampleAll").to_string(),
+                t!("Sprite.Tool.SampleAll").as_ref(),
                 s.sample_all_layers,
                 cx,
                 |this, v, _, cx| this.act(cx, |d| d.settings.sample_all_layers = v),
@@ -192,7 +192,7 @@ impl SpriteEditor {
         }
         if selects {
             c = c
-                .child(heading(&t!("Sprite.Heading.Selection").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.Selection").as_ref(), cx))
                 .child(
                     h_flex().gap_1().flex_wrap().children(
                         [
@@ -288,7 +288,7 @@ impl SpriteEditor {
     pub(crate) fn tab_color(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
         let grid = self.palette_element(window, cx);
         column()
-            .child(heading(&t!("Sprite.Heading.FgBg").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.FgBg").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -303,7 +303,7 @@ impl SpriteEditor {
                     ))
                     .child(ColorPicker::new(&self.bg_picker)),
             )
-            .child(heading(&t!("Sprite.Heading.Palette").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Palette").as_ref(), cx))
             .child(
                 div()
                     .text_xs()
@@ -375,7 +375,7 @@ impl SpriteEditor {
                         |this, w, cx| this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
                     )),
             )
-            .child(heading(&t!("Sprite.Heading.Presets").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Presets").as_ref(), cx))
             .child(
                 h_flex().gap_1().flex_wrap().children(
                     Palette::presets()
@@ -400,7 +400,7 @@ impl SpriteEditor {
                         }),
                 ),
             )
-            .child(heading(&t!("Sprite.History.ReplaceColor").to_string(), cx))
+            .child(heading(t!("Sprite.History.ReplaceColor").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -419,7 +419,7 @@ impl SpriteEditor {
                         },
                     )),
             )
-            .child(heading(&t!("Sprite.Heading.Adjust").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Adjust").as_ref(), cx))
             .child(
                 h_flex().gap_1().flex_wrap().children(
                     [
@@ -533,7 +533,7 @@ impl SpriteEditor {
                         } else {
                             IconName::EyeOff
                         },
-                        &t!("Sprite.Layer.ShowHide").to_string(),
+                        t!("Sprite.Layer.ShowHide").as_ref(),
                         false,
                         cx,
                         move |this, w, cx| {
@@ -548,7 +548,7 @@ impl SpriteEditor {
                     .child(icon_button(
                         ("layer-lock", i),
                         IconName::Lock,
-                        &t!("Sprite.Layer.LockUnlock").to_string(),
+                        t!("Sprite.Layer.LockUnlock").as_ref(),
                         layer.locked,
                         cx,
                         move |this, w, cx| {
@@ -570,7 +570,7 @@ impl SpriteEditor {
             );
         }
         column()
-            .child(heading(&t!("Sprite.Panel.Layers").to_string(), cx))
+            .child(heading(t!("Sprite.Panel.Layers").as_ref(), cx))
             .child(list)
             .child(
                 h_flex()
@@ -641,11 +641,11 @@ impl SpriteEditor {
                         },
                     )),
             )
-            .child(heading(&t!("Sprite.Heading.SelectedLayer").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.SelectedLayer").as_ref(), cx))
             .child(TextInput::new(&self.inputs.layer_name).w_full())
             .child(stepper(
                 "opacity",
-                &t!("Sprite.Layer.Opacity").to_string(),
+                t!("Sprite.Layer.Opacity").as_ref(),
                 format!("{}%", (l.opacity * 100.0).round()),
                 cx,
                 move |this, w, cx| {
@@ -667,7 +667,7 @@ impl SpriteEditor {
             ))
             .child(stepper(
                 "blend",
-                &t!("Sprite.Layer.Blend").to_string(),
+                t!("Sprite.Layer.Blend").as_ref(),
                 crate::labels::blend(l.blend),
                 cx,
                 move |this, w, cx| {
@@ -689,7 +689,7 @@ impl SpriteEditor {
             ))
             .child(toggle(
                 "reference",
-                &t!("Sprite.Layer.Reference").to_string(),
+                t!("Sprite.Layer.Reference").as_ref(),
                 l.reference,
                 cx,
                 move |this, v, w, cx| {
@@ -751,7 +751,7 @@ impl SpriteEditor {
             );
         }
         let mut c = column()
-            .child(heading(&t!("Sprite.Heading.Tags").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Tags").as_ref(), cx))
             .child(
                 div()
                     .text_xs()
@@ -813,11 +813,11 @@ impl SpriteEditor {
                 }
             };
             c = c
-                .child(heading(&t!("Sprite.Heading.SelectedTag").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.SelectedTag").as_ref(), cx))
                 .child(TextInput::new(&self.inputs.tag_name).w_full())
                 .child(stepper(
                     "tag-from",
-                    &t!("Sprite.Tag.From").to_string(),
+                    t!("Sprite.Tag.From").as_ref(),
                     (t.from + 1).to_string(),
                     cx,
                     edit(|t, _| t.from = t.from.saturating_sub(1)),
@@ -825,7 +825,7 @@ impl SpriteEditor {
                 ))
                 .child(stepper(
                     "tag-to",
-                    &t!("Sprite.Tag.To").to_string(),
+                    t!("Sprite.Tag.To").as_ref(),
                     (t.to + 1).to_string(),
                     cx,
                     edit(|t, _| t.to = t.to.saturating_sub(1).max(t.from)),
@@ -833,7 +833,7 @@ impl SpriteEditor {
                 ))
                 .child(stepper(
                     "tag-dir",
-                    &t!("Sprite.Tag.Direction").to_string(),
+                    t!("Sprite.Tag.Direction").as_ref(),
                     crate::labels::direction(t.direction),
                     cx,
                     edit(|t, _| t.direction = cycle(&Direction::ALL, t.direction, -1)),
@@ -841,7 +841,7 @@ impl SpriteEditor {
                 ))
                 .child(stepper(
                     "tag-rep",
-                    &t!("Sprite.Tag.Repeat").to_string(),
+                    t!("Sprite.Tag.Repeat").as_ref(),
                     if t.repeat == 0 {
                         t!("Sprite.Tag.Forever").to_string()
                     } else {
@@ -852,7 +852,7 @@ impl SpriteEditor {
                     edit(|t, _| t.repeat = (t.repeat + 1).min(99)),
                 ));
         }
-        c.child(heading(&t!("Sprite.Heading.Timing").to_string(), cx))
+        c.child(heading(t!("Sprite.Heading.Timing").as_ref(), cx))
             .child(chip(
                 "dur-all",
                 t!("Sprite.Tag.DurationAll").to_string(),
@@ -909,7 +909,7 @@ impl SpriteEditor {
             );
         }
         let mut c = column()
-            .child(heading(&t!("Sprite.Panel.Slices").to_string(), cx))
+            .child(heading(t!("Sprite.Panel.Slices").as_ref(), cx))
             .child(
                 div()
                     .text_xs()
@@ -973,11 +973,11 @@ impl SpriteEditor {
                 }
             };
             c = c
-                .child(heading(&t!("Sprite.Heading.SelectedSlice").to_string(), cx))
+                .child(heading(t!("Sprite.Heading.SelectedSlice").as_ref(), cx))
                 .child(TextInput::new(&self.inputs.slice_name).w_full())
                 .child(stepper(
                     "sl-kind",
-                    &t!("Sprite.Slice.Kind").to_string(),
+                    t!("Sprite.Slice.Kind").as_ref(),
                     crate::labels::slice_kind(sl.kind),
                     cx,
                     edit(|s| s.kind = cycle(&SliceKind::ALL, s.kind, -1)),
@@ -1001,7 +1001,7 @@ impl SpriteEditor {
                 ))
                 .child(stepper(
                     "sl-w",
-                    &t!("Sprite.Field.Width").to_string(),
+                    t!("Sprite.Field.Width").as_ref(),
                     sl.rect[2].to_string(),
                     cx,
                     edit(|s| s.rect[2] = (s.rect[2] - 1).max(1)),
@@ -1009,7 +1009,7 @@ impl SpriteEditor {
                 ))
                 .child(stepper(
                     "sl-h",
-                    &t!("Sprite.Field.Height").to_string(),
+                    t!("Sprite.Field.Height").as_ref(),
                     sl.rect[3].to_string(),
                     cx,
                     edit(|s| s.rect[3] = (s.rect[3] - 1).max(1)),
@@ -1017,7 +1017,7 @@ impl SpriteEditor {
                 ))
                 .child(toggle(
                     "sl-nine",
-                    &t!("Sprite.Slice.NineBorders").to_string(),
+                    t!("Sprite.Slice.NineBorders").as_ref(),
                     sl.nine.is_some(),
                     cx,
                     move |this, v, w, cx| {
@@ -1102,7 +1102,7 @@ impl SpriteEditor {
                 })));
         }
         column()
-            .child(heading(&t!("Sprite.Heading.CanvasSize").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.CanvasSize").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()
@@ -1144,7 +1144,7 @@ impl SpriteEditor {
                         },
                     )),
             )
-            .child(heading(&t!("Sprite.Heading.Scale").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Scale").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()
@@ -1196,7 +1196,7 @@ impl SpriteEditor {
                         this.scale_by(1, 2, w, cx)
                     })),
             )
-            .child(heading(&t!("Sprite.Heading.Transform").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Transform").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()
@@ -1272,7 +1272,7 @@ impl SpriteEditor {
                         |this, _, cx| this.act(cx, |d| d.flip_cel(false)),
                     )),
             )
-            .child(heading(&t!("Sprite.Heading.Pivot").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Pivot").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()
@@ -1301,13 +1301,13 @@ impl SpriteEditor {
             )
             .child(stepper(
                 "ppu",
-                &t!("Sprite.Pivot.PixelsPerUnit").to_string(),
+                t!("Sprite.Pivot.PixelsPerUnit").as_ref(),
                 format!("{ppu}"),
                 cx,
                 |this, w, cx| this.set_ppu(-1.0, w, cx),
                 |this, w, cx| this.set_ppu(1.0, w, cx),
             ))
-            .child(heading(&t!("Sprite.View.Grid").to_string(), cx))
+            .child(heading(t!("Sprite.View.Grid").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()
@@ -1316,7 +1316,7 @@ impl SpriteEditor {
                     .child(div().text_xs().child("x"))
                     .child(div().w(px(70.0)).child(TextInput::new(&self.inputs.grid_h))),
             )
-            .child(heading(&t!("Sprite.Heading.Background").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Background").as_ref(), cx))
             .child(
                 h_flex().gap_1().flex_wrap().children(
                     [
@@ -1354,7 +1354,7 @@ impl SpriteEditor {
                     }),
                 ),
             )
-            .child(heading(&t!("Sprite.Heading.Files").to_string(), cx))
+            .child(heading(t!("Sprite.Heading.Files").as_ref(), cx))
             .child(
                 h_flex()
                     .gap_1()

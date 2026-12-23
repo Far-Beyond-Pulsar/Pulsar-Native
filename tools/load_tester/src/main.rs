@@ -15,7 +15,7 @@
 //!   the compiler and engine check, the attachment of the host's state, the
 //!   import of its registrations and its constructor. A crash or hang fails
 //!   that library only.
-//! - **All together**, in dependency order in one more process, as the editor
+//! - **All together**, in one more process, as the editor
 //!   loads them: some failures only exist between libraries.
 //! - **Registrations**: in every test process the host's registries are built
 //!   before any library loads, and afterwards each must answer for what the

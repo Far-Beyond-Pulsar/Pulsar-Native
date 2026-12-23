@@ -111,7 +111,6 @@ pub mod import_companion;
 mod library_plugin;
 #[cfg(feature = "editor")]
 pub mod llm;
-pub mod manifest;
 #[cfg(feature = "editor")]
 pub mod menus;
 pub mod metadata;
@@ -121,8 +120,6 @@ pub mod panel_restore;
 pub mod plugin;
 #[cfg(feature = "editor")]
 pub mod read_only;
-#[cfg(feature = "editor")]
-pub mod registrar;
 pub mod runtime;
 pub mod scripting;
 #[cfg(feature = "editor")]
@@ -163,7 +160,6 @@ pub use file_types::*;
 pub use helpers::*;
 pub use identifiers::*;
 pub use import_companion::*;
-pub use manifest::{PluginDependency, PluginManifest};
 #[cfg(feature = "editor")]
 pub use menus::*;
 pub use metadata::*;
@@ -171,8 +167,6 @@ pub use metadata::*;
 pub use panel_restore::*;
 #[cfg(feature = "editor")]
 pub use plugin::*;
-#[cfg(feature = "editor")]
-pub use registrar::{Plugin, PluginAdapter, PluginBuilder, Registration};
 pub use runtime::*;
 pub use scripting::*;
 #[cfg(feature = "editor")]

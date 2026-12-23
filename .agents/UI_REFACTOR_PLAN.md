@@ -48,8 +48,9 @@ between frames with no UI rebuild in the gap and 22.1 ms with one.
 
 ## 3. Why it costs this much
 
-What is already retained: persistent Taffy nodes, layers, element instances
-(inside layers), GPU slabs, isolated views. What still defeats them:
+What is already retained: layers, element instances (inside layers), GPU
+slabs, isolated views. (Taffy nodes were kept too, but nothing ever reused one;
+WGPUI #304 made them per frame again.) What still defeats them:
 
 1. **The frame is the unit of ownership.** Hitboxes, listeners, dispatch nodes
    and text travel as ranges in per-frame arrays (the retained design's #97,

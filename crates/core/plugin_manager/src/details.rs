@@ -5,7 +5,7 @@
 //! and [`PluginManager::get_plugins`].
 
 use crate::catalog::CatalogSnapshot;
-use crate::{DependencyState, DependencyStatus, LoadedPlugin, PluginDetails, PluginManager};
+use crate::{PluginDetails, PluginManager};
 use plugin_editor_api::*;
 
 impl PluginManager {
@@ -19,63 +19,18 @@ impl PluginManager {
         catalog
     }
 
-    /// Every loaded plugin library: identity, declared dependencies with
-    /// their current state, the libraries that depend on it, and what it
-    /// contributes. (Linked plugins' editor providers are contributions of
+    /// Every loaded plugin library: identity and what it contributes. What its
+    /// plugin requires is in the plugin's descriptor (`pulsar-plugin.toml`),
+    /// on the plugin's own catalog entry. (Linked plugins' editor providers are contributions of
     /// their plugin in the catalog.)
     pub fn library_details(&self) -> Vec<PluginDetails> {
-        let manifests: Vec<(PluginManifest, &LoadedPlugin)> = self
-            .plugins
+        self.plugins
             .values()
-            .map(|loaded| (loaded.plugin.manifest(), loaded))
-            .collect();
-
-        let status = |dependency: &PluginDependency, optional: bool| {
-            let state = match manifests.iter().find(|(m, _)| m.id == dependency.id) {
-                None => DependencyState::Missing,
-                Some((installed, _)) => {
-                    if plugin_editor_api::manifest::satisfies(installed, dependency) {
-                        DependencyState::Satisfied {
-                            version: installed.version.clone(),
-                        }
-                    } else {
-                        DependencyState::VersionMismatch {
-                            found: installed.version.clone(),
-                        }
-                    }
-                }
-            };
-            DependencyStatus {
-                dependency: dependency.clone(),
-                optional,
-                state,
-            }
-        };
-
-        manifests
-            .iter()
-            .map(|(manifest, loaded)| {
+            .map(|loaded| {
                 let plugin = loaded.plugin;
-                let mut dependencies: Vec<DependencyStatus> =
-                    manifest.requires.iter().map(|d| status(d, false)).collect();
-                dependencies.extend(manifest.optional.iter().map(|d| status(d, true)));
-                let mut required_by: Vec<PluginId> = manifests
-                    .iter()
-                    .filter(|(other, _)| {
-                        other
-                            .requires
-                            .iter()
-                            .chain(&other.optional)
-                            .any(|d| d.id == manifest.id)
-                    })
-                    .map(|(other, _)| other.id.clone())
-                    .collect();
-                required_by.sort_by(|a, b| a.as_str().cmp(b.as_str()));
                 PluginDetails {
-                    metadata: manifest.metadata(),
+                    metadata: loaded.metadata.clone(),
                     library_path: loaded.library.path().to_path_buf(),
-                    dependencies,
-                    required_by,
                     file_types: plugin
                         .file_types()
                         .into_iter()

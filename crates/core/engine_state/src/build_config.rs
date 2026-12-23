@@ -291,6 +291,9 @@ pub struct BuildSteps {
     pub build: bool,
     /// Launch the built game.
     pub run: bool,
+    /// Bring changes of the project's Rust code into the launched game while it
+    /// runs (`.agents/HOT_RELOAD.md`). Only with a run.
+    pub hot_reload: bool,
 }
 
 impl BuildSteps {
@@ -303,6 +306,7 @@ impl BuildSteps {
             check: false,
             build: true,
             run: false,
+            hot_reload: false,
         }
     }
 
@@ -316,11 +320,13 @@ impl BuildSteps {
             || self.run
     }
 
-    /// Make the combination consistent: running needs a build.
+    /// Make the combination consistent: running needs a build, and hot reload a
+    /// running game.
     pub fn normalized(mut self) -> Self {
         if self.run {
             self.build = true;
         }
+        self.hot_reload &= self.run;
         self
     }
 
@@ -353,6 +359,9 @@ impl BuildSteps {
         }
         if self.run {
             parts.push("Run");
+        }
+        if self.hot_reload {
+            parts.push("Hot reload");
         }
         if parts.is_empty() {
             "No steps".into()
@@ -418,6 +427,12 @@ impl BuildConfiguration {
         config
     }
 
+    /// Whether the game it runs takes changed code. A shipping build is what
+    /// players get, so it never does.
+    pub fn hot_reloads(&self) -> bool {
+        self.steps.normalized().hot_reload && self.profile != BuildProfile::Shipping
+    }
+
     /// `Windows x64`, `Host`, or `Windows x64 +2`.
     pub fn platforms_summary(&self) -> String {
         match self.platforms.as_slice() {
@@ -476,6 +491,7 @@ impl BuildConfiguration {
             check,
             build,
             run,
+            hot_reload: false,
         };
         vec![
             Self::with(
@@ -828,6 +844,17 @@ mod tests {
     }
 
     #[test]
+    fn hot_reload_needs_a_run_and_never_ships() {
+        let mut config = BuildConfiguration::new("Run");
+        config.steps.hot_reload = true;
+        assert!(!config.hot_reloads());
+        config.steps.run = true;
+        assert!(config.hot_reloads());
+        config.profile = BuildProfile::Shipping;
+        assert!(!config.hot_reloads());
+    }
+
+    #[test]
     fn a_saved_collection_loads_back_identically() {
         let dir = temp_project("roundtrip");
         let mut store = BuildConfigurations::load(&dir);
@@ -847,6 +874,7 @@ mod tests {
                 check: false,
                 build: true,
                 run: false,
+                hot_reload: false,
             };
             c.features = "a, b".into();
             c.extra_args = "--locked".into();

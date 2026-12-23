@@ -91,6 +91,11 @@ impl ScriptDriver {
         }
     }
 
+    /// The players on other machines who play.
+    pub(super) fn players_here(&self) -> &[PlayerId] {
+        &self.players.remote
+    }
+
     /// The connection of `player` ended: who they were is forgotten, once
     /// scripts heard of it.
     pub(crate) fn part_with(&mut self, player: PlayerId) {
@@ -116,6 +121,9 @@ impl ScriptDriver {
             self.see_off(world, player, report);
         }
         for player in come {
+            if self.awaits_record(world, player) {
+                continue;
+            }
             self.players.remote.push(player);
             self.start_player(world, player, report);
         }

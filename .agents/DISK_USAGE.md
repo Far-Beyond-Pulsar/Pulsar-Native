@@ -30,6 +30,11 @@ first scene is made (`engine_backend/src/scene/helio_bridge.rs`). Both run off
 the UI thread. A budget never removes its `keep_newest` entries or anything
 written within `min_idle`, so another running editor keeps its files.
 
+Not declared, because it is where the person running a dedicated server says: the
+world file of `--world` (`pulsar_world_store`). It holds the world as it is and
+no history, so it grows with the world and with how many players ever came, and
+its log is capped at 64 MB.
+
 ## The gate
 
 `crates/core/engine_fs/tests/disk_budget_gate.rs` (part of the workspace tests
