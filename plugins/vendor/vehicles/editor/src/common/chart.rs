@@ -173,10 +173,11 @@ pub fn text(
     let run = TextRun {
         len: text.len(),
         font: window.text_style().font(),
-        color,
+        color: color.into(),
         background_color: None,
         underline: None,
         strikethrough: None,
+        letter_spacing: None,
     };
     let shaped = window
         .text_system()

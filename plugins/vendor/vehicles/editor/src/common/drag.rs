@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui::{
     App, Bounds, Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Styled as _,
-    Window, canvas, div, px,
+    Window, canvas, div,
 };
 
 /// How close to a point the pointer takes hold of it.

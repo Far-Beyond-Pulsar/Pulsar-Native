@@ -14,7 +14,7 @@ use gpui::{
 };
 use plugin_editor_api::{Redo, Undo, UndoService};
 use rust_i18n::t;
-use ui::button::{Button, ButtonGroup, ButtonVariants as _};
+use ui::button::{Button, ButtonGroup};
 use ui::confirm::ConfirmHost;
 use ui::dock::{Panel, PanelEvent};
 use ui::{

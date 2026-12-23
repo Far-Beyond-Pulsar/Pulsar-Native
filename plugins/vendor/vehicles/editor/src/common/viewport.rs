@@ -31,9 +31,8 @@ use glam::{DVec3, Vec3};
 use gpui::{
     App, Bounds, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point,
-    Render, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, SurfaceColorConversion, Task, WgpuSurfaceHandle, Window, canvas, div, px,
-    wgpu_surface,
+    Render, ScrollWheelEvent, SharedString, Styled as _, Subscription, SurfaceColorConversion,
+    Task, WgpuSurfaceHandle, Window, canvas, div, px, wgpu_surface,
 };
 use helio::WorldVertex;
 use pulsar_scenedb::World;

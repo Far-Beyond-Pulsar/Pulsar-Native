@@ -17,7 +17,7 @@ use vehicles_sim::aero::AIR_DENSITY;
 use vehicles_sim::bench::{Test, Track};
 use vehicles_sim::engine::{from_rpm, to_rpm};
 use vehicles_sim::spec::{Curve, DriveSpec, EngineSpec, GearboxSpec, VehicleSpec};
-use vehicles_sim::{gearbox, step::Step};
+use vehicles_sim::{gearbox, state::Step};
 
 use crate::common::bench::Bench;
 use crate::common::chart::{Align, Axis, Plot, dashed, dot, line, text};
@@ -346,9 +346,9 @@ impl EngineChart {
             danger,
             window,
         );
-        let beside = point(red + px(4.0), area.top() + px(34.0));
+        let by_line = point(red + px(4.0), area.top() + px(34.0));
         let name = t!("Vehicles.Engine.RedLineMark").to_string();
-        text(name, beside, Align::Left, danger, window, cx);
+        text(name, by_line, Align::Left, danger, window, cx);
 
         // Straight lines between its points, as the simulation reads it.
         let curve: Vec<_> = read
@@ -605,8 +605,8 @@ mod tests {
     use vehicles_assets::{Document as _, EngineFile, Files as _, VehicleFile, resolve};
     use vehicles_sim::bench::{Bench, Track};
     use vehicles_sim::spec::VehicleSpec;
+    use vehicles_sim::state::Step;
     use vehicles_sim::state::{Controls, Selector};
-    use vehicles_sim::step::Step;
 
     fn hatchback() -> (Arc<VehicleSpec>, EngineFile) {
         let car = VehicleFile::load(&Example.text(EXAMPLE).unwrap()).unwrap();

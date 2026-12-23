@@ -8,7 +8,7 @@ use gpui::{
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::confirm::{ConfirmHost, Confirmation};
-use ui::menu::{PopupMenuExt as _, PopupMenuItem};
+use ui::menu::{DropdownMenu as _, PopupMenuItem};
 use ui::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };

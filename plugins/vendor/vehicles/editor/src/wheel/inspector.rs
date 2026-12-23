@@ -8,7 +8,7 @@ use gpui::{
 };
 use rust_i18n::t;
 use ui::button::{Button, ButtonGroup, ButtonVariants as _};
-use ui::menu::{PopupMenuExt as _, PopupMenuItem};
+use ui::menu::{DropdownMenu as _, PopupMenuItem};
 use ui::{Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use vehicles_assets::wheel::{Contact, SurfaceData};
 use vehicles_assets::{Finding, Reference, WheelFile};

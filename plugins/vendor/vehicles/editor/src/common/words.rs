@@ -230,6 +230,6 @@ mod tests {
         let said = Sentence::marked("Holds. *Front first* (wide).");
         assert_eq!(said.text, "Holds. Front first (wide).");
         assert_eq!(&said.text[said.strong[0].clone()], "Front first");
-        assert_eq!(Sentence::marked("plain").strong, []);
+        assert!(Sentence::marked("plain").strong.is_empty());
     }
 }
