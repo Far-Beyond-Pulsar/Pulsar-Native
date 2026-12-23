@@ -322,7 +322,9 @@ impl Drop for Folder {
 fn start() -> (std::sync::MutexGuard<'static, ()>, Folder, Option<Harness>, PathBuf) {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
-    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_test_writer().try_init();
+    // `MESH_SETS_LOG`: also what each shadow face leaves out.
+    let level = if std::env::var_os("MESH_SETS_LOG").is_some() { tracing::Level::DEBUG } else { tracing::Level::WARN };
+    let _ = tracing_subscriber::fmt().with_max_level(level).with_test_writer().try_init();
     let folder = Folder::new();
     if engine_state::EngineContext::global().is_none() {
         engine_state::EngineContext::new().set_global();

@@ -148,11 +148,11 @@ GPU stages a frame:
 *Shadows:* the sets have a drawer of their own in the `ShadowCasters` phase (the shadow drawer of the meshes is not changed). For
 each static face the lights redraw, of every kind of light, it lists cells, then instances, as 8 bytes each into one indexed draw a
 section, from the mesh's fallback. A face draws at most 24 million triangles
-(the project setting `mesh_instances.shadow_triangles`), the faces of one frame at most four times that. A face past it leaves its smallest
-casters out: those under 0.75 of its texels, then 1.5 times as many a step, up to 32, until it fits. A caster counts for a quarter to all of its
-width, by its own random value, so pieces of one size go some at a time. The others keep theirs, and the choice is the same every frame. A finding
-and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many. Only a face still over at 32 texels loses casters by
-chance, and a second finding says so. *Classic path:* the same
+(the project setting `mesh_instances.shadow_triangles`), less by its area for one under 1024 texels a side and
+no less than a quarter. Casters past it are left out,
+the narrowest on the face first: a pass adds their triangles up by width, a second finds the width from which on they fit. So it is right the first
+time the face is drawn and the same whenever it is drawn again. A caster counts for a quarter to all of its width, by its own random value: of
+pieces of one size some go, not all. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
 move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
 eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records, twice as many as are kept, because a
