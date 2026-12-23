@@ -30,6 +30,7 @@ use ui::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::LanguageServers;
 use crate::diagnostics::DiagnosticSource;
+use crate::edit::EditHost;
 use crate::path_utils::path_key;
 
 /// The name compiler diagnostics carry: what the drawer and a hover show.
@@ -151,12 +152,25 @@ impl LanguageServers {
     }
 
     /// `path` is closed (or its editor is gone): its compiler diagnostics go,
-    /// as the server's do when it closes the document.
+    /// as the server's do when it closes the document. When another editor
+    /// still has the file open, that editor's text is checked instead.
     pub fn forget_source(&mut self, path: &Path, cx: &mut Context<Self>) {
         let key = path_key(path);
-        if let Some(file) = self.checks.files.remove(&key) {
-            self.set_compiler_diagnostics(file.language, &file.path, Vec::new(), cx);
-        }
+        let Some(file) = self.checks.files.remove(&key) else {
+            return;
+        };
+        self.set_compiler_diagnostics(file.language, &file.path, Vec::new(), cx);
+        // Deferred: the closing editor is being updated now, and asking the
+        // host for the text reads every editor.
+        let service = cx.weak_entity();
+        cx.defer(move |cx| {
+            let host = cx.try_global::<EditHost>().map(|host| host.0.clone());
+            if let Some(text) = host.and_then(|host| host.text(&file.path, cx)) {
+                let _ = service.update(cx, |service, cx| {
+                    service.check_source(&file.path, &text, cx)
+                });
+            }
+        });
     }
 
     fn set_compiler_diagnostics(
