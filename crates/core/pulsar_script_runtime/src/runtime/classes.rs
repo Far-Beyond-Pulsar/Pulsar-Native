@@ -9,6 +9,7 @@ use pulsar_script_vm::{Module, Type, Value};
 use super::ScriptRuntime;
 use crate::class::Class;
 use crate::reload::{carry_state, Carried, DroppedCall, ReloadReport};
+use crate::watched;
 use crate::RuntimeError;
 
 impl ScriptRuntime {
@@ -168,6 +169,8 @@ impl ScriptRuntime {
                 .expect("staged instances exist");
             let previous = std::mem::take(&mut instance.waiting);
             instance.state = state;
+            // The new code starts from what it was given: nothing changed.
+            instance.seen = watched::seen(&new.program, &instance.state);
             for ((wake, rebased), (_, original)) in waiting.into_iter().zip(previous) {
                 match rebased {
                     Ok(continuation) => {

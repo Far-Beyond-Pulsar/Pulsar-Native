@@ -478,6 +478,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -4156,6 +4157,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "web-time",
 ]
 
 [[package]]
@@ -4403,6 +4405,7 @@ dependencies = [
  "ui",
  "ui_gen_macros",
  "uuid 1.25.0",
+ "web-time",
  "wgpu",
  "winapi",
  "windows 0.62.2",
@@ -4444,6 +4447,7 @@ dependencies = [
  "editor_task_queue",
  "futures",
  "ignore",
+ "js-sys",
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "pulsar-multiplayer-core",
@@ -4463,6 +4467,9 @@ dependencies = [
  "ureq 3.4.0",
  "urlencoding",
  "uuid 1.25.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -5287,6 +5294,7 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_state",
  "foliage_component",
  "foliage_editor",
  "glam 0.33.5",
@@ -5294,16 +5302,19 @@ dependencies = [
  "helio-core",
  "helio-foliage-api",
  "helio-graph-asset",
+ "helio-mesh-api",
  "helio-pass-foliage-place",
  "helio-presets",
  "helio-scene-join",
  "helio_component",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_class",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
+ "serde_json",
  "ui_level_editor",
  "wgpu",
 ]
@@ -5661,6 +5672,7 @@ dependencies = [
  "helio_component",
  "inventory",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -6964,6 +6976,7 @@ dependencies = [
  "glam 0.33.5",
  "helio-components",
  "helio-core",
+ "helio-feature-api",
  "helio-frame-api",
  "helio-settings",
  "lights_ltc_gen",
@@ -7835,6 +7848,7 @@ dependencies = [
  "helio-pass-shadow-dirty",
  "helio-pass-shadow-matrix",
  "log",
+ "naga",
  "pollster 0.4.0",
  "scenedb_api",
  "wgpu",
@@ -7863,8 +7877,6 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "helio-mats",
- "helio-mesh-api",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -7974,6 +7986,7 @@ name = "helio-pass-transparent"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -8152,6 +8165,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-post-volumes",
  "helio-pass-volumetric-fog",
  "helio-portal-api",
@@ -8574,6 +8589,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui_types_common",
+ "web-time",
  "wgpu",
 ]
 
@@ -8608,6 +8624,8 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-denoise",
+ "helio-pass-history",
  "helio-pass-light-tree",
  "helio-pass-reference",
  "pollster 0.4.0",
@@ -9166,6 +9184,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -9308,6 +9327,7 @@ dependencies = [
  "pulsar_game",
  "pulsar_language",
  "pulsar_lsp",
+ "pulsar_net",
  "pulsar_package",
  "pulsar_pie_abi",
  "pulsar_platforms",
@@ -14251,10 +14271,17 @@ dependencies = [
 name = "platform_quest_plugin"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
+ "engine_state",
  "platform_android_api",
  "plugin_editor_api",
+ "pulsar_download",
  "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_settings",
+ "tempfile",
+ "toml 1.1.4+spec-1.1.0",
+ "zip 9.5.0",
 ]
 
 [[package]]
@@ -14442,6 +14469,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar-config",
  "pulsar_class",
+ "pulsar_download",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
@@ -15126,6 +15154,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "uuid 1.25.0",
+ "web-time",
 ]
 
 [[package]]
@@ -15260,6 +15289,7 @@ dependencies = [
  "smol",
  "tracing",
  "wasm-bindgen-futures",
+ "web-time",
 ]
 
 [[package]]
@@ -15296,6 +15326,14 @@ dependencies = [
  "toml 1.1.4+spec-1.1.0",
  "tracing",
  "walkdir",
+]
+
+[[package]]
+name = "pulsar_download"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.11.0",
+ "ureq 3.4.0",
 ]
 
 [[package]]
@@ -15416,9 +15454,12 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-xr",
  "helio_component",
  "inventory",
  "libloading 0.9.0",
+ "ndk-context",
+ "openxr",
  "parking_lot 0.12.5",
  "parking_lot_core 0.9.12",
  "pollster 1.0.1",
@@ -15446,6 +15487,7 @@ dependencies = [
  "pulsar_state_sync",
  "pulsar_std",
  "pulsar_traits",
+ "pulsar_vr",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",
@@ -15458,6 +15500,7 @@ dependencies = [
  "tracing-subscriber",
  "twox-hash",
  "uuid 1.25.0",
+ "web-time",
  "wgpu",
  "winit",
  "zstd",
@@ -15499,7 +15542,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "ureq 3.4.0",
 ]
 
 [[package]]
@@ -15564,6 +15606,8 @@ version = "0.1.0"
 dependencies = [
  "parking_lot 0.12.5",
  "ring",
+ "socket2 0.5.10",
+ "web-time",
 ]
 
 [[package]]
@@ -15788,6 +15832,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "tracing",
+ "web-time",
 ]
 
 [[package]]
@@ -15879,6 +15924,7 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "rustc-hash 2.1.3",
+ "web-time",
 ]
 
 [[package]]
@@ -15947,6 +15993,8 @@ name = "pulsar_vr"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
+ "helio-xr",
+ "openxr",
 ]
 
 [[package]]
@@ -18054,6 +18102,7 @@ dependencies = [
  "flate2",
  "plugin_editor_api",
  "pulsar-config",
+ "pulsar_download",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_project",

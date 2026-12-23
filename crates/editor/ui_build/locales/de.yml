@@ -167,3 +167,12 @@ Build.Game.LaunchFailed: "Das Spiel konnte nicht gestartet werden: %{error}"
 Build.Game.NonZeroExit: "Das Spiel wurde mit einem Fehlercode beendet."
 Build.Game.Crashed: "Das Spiel ist abgestürzt:\n%{output}"
 Build.Game.CrashedWithReport: "Das Spiel ist abgestürzt.\nBericht gespeichert unter %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Installieren"
+Build.Requirements.Installing: "Wird heruntergeladen… %{percent}%"
+Build.Requirements.Offer: "%{name}: %{size} Download, Lizenz %{licence}, von"
+Build.Requirements.InstallTask: "%{name} wird installiert"
+Build.Requirements.Downloading: "%{source} wird heruntergeladen"
+Build.Requirements.InstallFailed: "%{name} konnte nicht installiert werden: %{error}"
+Build.Requirements.InstallStopped: "Die Installation wurde abgebrochen; siehe Aufgabenfenster"

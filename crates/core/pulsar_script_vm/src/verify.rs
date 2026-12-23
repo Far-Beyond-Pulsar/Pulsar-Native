@@ -88,7 +88,89 @@ pub fn verify(module: &Module) -> Result<(), VerifyError> {
     for function in &module.functions {
         FunctionVerifier { module, function }.verify()?;
     }
+    verify_variable_rules(module)?;
+    verify_remote(module)?;
     verify_events(module)
+}
+
+/// Replicated and watched variables.
+fn verify_variable_rules(module: &Module) -> Result<(), VerifyError> {
+    let variable = |index: u32, what: &str| {
+        module
+            .variables
+            .get(index as usize)
+            .ok_or_else(|| VerifyError::module(format!("{what} variable {index} is out of range")))
+    };
+    let mut seen = HashSet::new();
+    for replicated in &module.replicated {
+        let var = variable(replicated.variable, "replicated")?;
+        if !seen.insert(replicated.variable) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is replicated twice",
+                var.name
+            )));
+        }
+        if !var.ty.can_travel() {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is {} and cannot be replicated: a component means \
+                 nothing on another computer",
+                var.name, var.ty
+            )));
+        }
+    }
+    seen.clear();
+    for watched in &module.watched {
+        let var = variable(watched.variable, "watched")?;
+        if !seen.insert(watched.variable) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is watched twice",
+                var.name
+            )));
+        }
+        let fits = module
+            .functions
+            .get(watched.handler as usize)
+            .is_some_and(|f| f.params.is_empty() && f.ret == crate::types::Type::Unit);
+        if !fits {
+            return Err(VerifyError::module(format!(
+                "a change of variable `{}` has to run a function that takes and returns nothing",
+                var.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Functions that run on other machines.
+fn verify_remote(module: &Module) -> Result<(), VerifyError> {
+    let mut seen = HashSet::new();
+    for remote in &module.remote {
+        let function = module.functions.get(remote.function as usize);
+        let function = function.ok_or_else(|| {
+            VerifyError::module(format!(
+                "remote function {} is out of range",
+                remote.function
+            ))
+        })?;
+        let refuse = |why: &str| {
+            let name = &function.name;
+            Err(VerifyError::module(format!(
+                "remote function `{name}` {why}"
+            )))
+        };
+        if !seen.insert(remote.function) {
+            return refuse("is listed twice");
+        }
+        if function.ret != crate::types::Type::Unit {
+            return refuse("returns a value, which its caller would never get");
+        }
+        if let Some(ty) = function.params.iter().find(|ty| !ty.can_travel()) {
+            return refuse(&format!(
+                "takes a {ty}, which means nothing on another computer"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Declared events and subscriptions. A handler for an event the module

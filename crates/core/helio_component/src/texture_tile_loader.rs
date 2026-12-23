@@ -6,9 +6,10 @@
 //! The thread is a `helio_tasks` service: in the editor a persistent task ("Texture tile reads"),
 //! in a game a named thread. It logs nothing per tile.
 
+use crate::clock::Instant;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::gpu::tile_pool::TileLayout;
 

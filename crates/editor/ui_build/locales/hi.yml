@@ -167,3 +167,12 @@ Build.Game.LaunchFailed: "गेम शुरू नहीं हो सका: 
 Build.Game.NonZeroExit: "गेम शून्य से भिन्न स्टेटस कोड के साथ बंद हुआ।"
 Build.Game.Crashed: "गेम क्रैश हो गया:\n%{output}"
 Build.Game.CrashedWithReport: "गेम क्रैश हो गया।\nरिपोर्ट यहाँ सहेजी गई: %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "इंस्टॉल करें"
+Build.Requirements.Installing: "डाउनलोड हो रहा है… %{percent}%"
+Build.Requirements.Offer: "%{name}: %{size} का डाउनलोड, %{licence} लाइसेंस, यहाँ से"
+Build.Requirements.InstallTask: "%{name} इंस्टॉल हो रहा है"
+Build.Requirements.Downloading: "%{source} डाउनलोड हो रहा है"
+Build.Requirements.InstallFailed: "%{name} इंस्टॉल नहीं हो सका: %{error}"
+Build.Requirements.InstallStopped: "इंस्टॉल रुक गया; कार्य विंडो देखें"

@@ -24,6 +24,7 @@ pub mod level_instances;
 pub mod motion;
 pub mod partitions;
 pub mod payload_catalog;
+pub mod piloted;
 pub mod pivots;
 pub mod runtime;
 pub mod shown;

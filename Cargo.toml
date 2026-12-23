@@ -644,6 +644,7 @@ pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
 pulsar_language                    = { path = "crates/core/pulsar_language" }
+pulsar_download                    = { path = "crates/core/pulsar_download" }
 window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
@@ -854,6 +855,7 @@ helio-pass-indirect-dispatch = { path = "plugins/vendor/meshes/feature/indirect-
 helio-pass-occlusion-cull = { path = "plugins/vendor/meshes/feature/occlusion-cull" }
 helio-pass-mesh-rays = { path = "plugins/vendor/meshes/feature/rays" }
 helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise" }
+helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
 helio-pass-shadow-dirty = { path = "plugins/vendor/meshes/feature/shadow-dirty" }

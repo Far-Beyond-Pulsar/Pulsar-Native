@@ -167,3 +167,12 @@ Build.Game.LaunchFailed: "Não foi possível iniciar o jogo: %{error}"
 Build.Game.NonZeroExit: "O jogo foi encerrado com um código de erro."
 Build.Game.Crashed: "O jogo travou:\n%{output}"
 Build.Game.CrashedWithReport: "O jogo travou.\nRelatório salvo em %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Instalar"
+Build.Requirements.Installing: "Baixando… %{percent}%"
+Build.Requirements.Offer: "%{name}: download de %{size}, licença %{licence}, de"
+Build.Requirements.InstallTask: "Instalando %{name}"
+Build.Requirements.Downloading: "Baixando %{source}"
+Build.Requirements.InstallFailed: "Não foi possível instalar %{name}: %{error}"
+Build.Requirements.InstallStopped: "A instalação parou; veja a janela de tarefas"
