@@ -164,7 +164,6 @@ lacks is a target-specific dependency of the crate that owns it, so native graph
 | `pulsar_language` | no managed downloads |
 | `helio_component` | cooks RGBA8 only (no block encoder) |
 | `pulsar_script_vm`, `pulsar_boundary` | no library loading |
-| `pulsar_std` | no Blueprint node registry (`linkme` has no wasm32 support) |
 
 Building needs LLVM (`clang`, `llvm-ar`): `zstd-sys` and `ring` are C.
 
@@ -200,7 +199,8 @@ file-name question to match. The machine's own wrapper runs behind it
 told of it. Proven on a small workspace (dev and release with LTO, a second build does nothing, the
 module runs): `platform_web/tests/wrapper_builds.rs`. A plain `cargo check` for wasm32 accepts a `dylib`
 dependency and then cannot find it (`E0463`), and Cargo treats the empty output as fresh: set the wrapper
-for a check too, and after a run without it, `cargo clean --target wasm32-unknown-unknown`. By hand:
+for a check too. After a run without it, delete the target directory's `wasm32-unknown-unknown`
+folder, and only that folder (`cargo clean --target` has emptied a whole shared directory). By hand:
 `rustc --edition=2021 -O --crate-name pulsar_web_rustc plugins/vendor/platform_web/src/rustc_wrapper.rs -o <file>.exe`,
 then `RUSTC_WRAPPER=<file>.exe cargo check -p pulsar_game --target wasm32-unknown-unknown`.
 
@@ -226,8 +226,9 @@ Left, in order:
    or device: the entry has to create them asynchronously.
 4. Disk beyond content: settings, saves and caches; `ContentRoot::asset_root` unpacks to a temporary
    directory for loaders that open by OS path (`pulsar_game`'s Android entry uses it).
-5. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
-   has none of `pulsar_std`'s yet.
+5. Script natives, Blueprint nodes and type constructors register through `inventory` on every
+   target. On wasm32 that needs the module's constructors to run: the web entry calls
+   `__wasm_call_ctors` first (not run in a browser yet).
 6. Package: the entry, `content.index`, `wasm-bindgen`, a page, a local server; launch in a browser and
    relay the console as the log.
 7. Renderer limits on WebGPU (WebGPU only: no WebGL fallback).
