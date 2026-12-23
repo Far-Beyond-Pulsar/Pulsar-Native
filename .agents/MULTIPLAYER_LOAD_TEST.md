@@ -9,6 +9,8 @@ just net-bots                                    50, 100 and 250 players, 1,000 
 just net-bots --bots 100 --objects 10000         another load
 just net-bots --moving 10                        one object in ten moves
 just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
+just net-bots --link-kb 10                       players on slow links, 10 kB/s each
+just net-bots --flood 50000                      50,000 fake joins a second meanwhile
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
 just net-bots --out <folder>                     also write report.md and report.json
 ```
@@ -23,7 +25,10 @@ just net-bots --out <folder>                     also write report.md and report
 - The **players** are `pulsar_game::net::Bot`s in a second process: the client's connection (`net::remote`) with no
   game behind it. They join, look from a place that moves, acknowledge, leave and join again.
 - Between them is UDP on loopback. Each player's socket is wrapped in `pulsar_net::link_sim`, which loses and
-  delays datagrams both ways and keeps their order.
+  delays datagrams both ways and keeps their order. With `--link-kb` it also has a narrowest part with a queue of
+  0.4 s, like a home router.
+- `--flood` is a third process (Linux and Windows: it uses the addresses 127.0.1.1 to 127.0.1.8). A third of its joins
+  are first hellos, a third have a cookie nobody gave, and a third bring their cookie back and go no further.
 - At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
   (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
   past the margin are not extra.
@@ -90,9 +95,38 @@ objects are sent less often (`MULTIPLAYER_GAME_PLAN.md`, section 14), which is p
 Runs in the lighter cases differ by about 10%, in the heavier ones by more. Compare a change with a run on the same
 machine on the same day.
 
+## Slow links and fake joins (2026-12-23)
+
+With the transport of `MULTIPLAYER_GAME_PLAN.md`, section 18. The same machine, 5% loss, everything moves.
+
+100 players and 2,000 objects, each player behind a link that is too narrow for them. "Without" is the same build with
+the congestion control's lowest rate set so high that it never acts. How old an object is counts from the newest send
+any player has seen:
+
+| Link, kB/s | Objects in sight | Sent, kB/s: without | with | Half are at most this old, ms: without | with | 99% are, ms: without | with |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6 | 100 | 18.0 | 4.6 | 233 | 233 | 3,434 | 1,600 |
+| 10 | 100 | 16.1 | 6.8 | 500 | 100 | 2,700 | 800 |
+| 20 | 300 | 42.8 | 16.4 | 467 | 100 | 6,634 | 600 |
+
+"Sent" leaves out IP and UDP headers. In every case each player ended with exactly the server's objects.
+
+Fake joins, players on links without a limit:
+
+| Players | Fake joins a second | Send, ms | Of which reading, ms | Half of the rejoins took, ms | Joins unanswered | Lost connections |
+|---:|---:|---:|---:|---:|---:|---:|
+| 200 | 0 | 3.5 | 1.0 | 364 | 0 | 0 |
+| 200 | 60,000 | 7.3 | 5.1 | 366 | 0 | 0 |
+| 200 | 200,000 | 15.5 | 13.2 | 366 | 0 | 0 |
+| 1,000 | 0 | 17.0 | 4.2 | 413 | 0 | 0 |
+| 1,000 | 100,000 | 24.9 | 11.3 | 410 | 0 | 0 |
+
+`net.core.rmem_max` was 4 MB there. With the 208 kB many systems have, a flood fills the socket's buffer while the
+server sends, and real datagrams are lost too: raise it on a server.
+
 ## What it leaves out
 
 - Players send where they look from and nothing else: the server takes no gameplay input yet.
 - No physics, scripts or animation run on the server. This is the cost of the network session alone.
 - Loss is independent per datagram, not in bursts, and order is kept.
-- Loopback has no bandwidth limit, and the players share the machine with the server.
+- The players share the machine with the server.

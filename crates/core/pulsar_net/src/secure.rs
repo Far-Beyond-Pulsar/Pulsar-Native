@@ -438,14 +438,14 @@ impl ClientHandshake {
     }
 
     /// Message 4 in: the server proves it knows the secret too.
-    pub fn on_server_proof(self, msg4: &[u8]) -> Result<Established, SecureError> {
-        let s = self.sched.ok_or(SecureError::Malformed)?;
+    pub fn on_server_proof(&self, msg4: &[u8]) -> Result<Established, SecureError> {
+        let s = self.sched.as_ref().ok_or(SecureError::Malformed)?;
         if msg4.len() != PROOF {
             return Err(SecureError::Malformed);
         }
         hmac::verify(&s.mac_s, &server_proof_msg(&s.th, &self.proof), msg4)
             .map_err(|_| SecureError::BadProof)?;
-        Ok(finish(&s, true, self.secret.id))
+        Ok(finish(s, true, self.secret.id))
     }
 }
 
@@ -456,6 +456,9 @@ pub struct ServerHandshake {
 }
 
 impl ServerHandshake {
+    /// Bytes of message 1.
+    pub const HELLO: usize = MSG1;
+
     /// Message 1 in; message 2 out. Fails for an unknown or revoked id.
     pub fn on_client_hello(
         msg1: &[u8],

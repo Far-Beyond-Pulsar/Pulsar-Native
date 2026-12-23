@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use pulsar_net::game::{Event, Host, Outlet, Socket};
+use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
 use pulsar_scene_model::piloted::Ask;
 use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
@@ -354,7 +354,7 @@ impl Delivery {
     }
 
     fn tell(&mut self, player: u32, bytes: &[u8]) {
-        if !self.host.send(player, bytes) {
+        if !self.host.send(player, Channel::Main, bytes) {
             tracing::warn!(player, "Player stopped answering; disconnected");
             self.host.disconnect(player, 0);
             self.forget(player);
@@ -386,8 +386,8 @@ impl Delivery {
     fn join(&mut self, id: u32) {
         if self.players.len() >= self.settings.max_players {
             let reason = "The server is full".to_owned();
-            self.host
-                .send(id, &encode(&ServerMessage::Refused { reason }));
+            let refused = encode(&ServerMessage::Refused { reason });
+            self.host.send(id, Channel::Main, &refused);
             self.host.disconnect(id, self.now());
             return;
         }
@@ -604,24 +604,28 @@ impl Delivery {
                 outlet.flush(socket, now);
                 if player.looks {
                     let lost = &mut player.lost;
-                    player
-                        .viewer
-                        .pack(world, &budget, now, |parcel| match parcel {
-                            Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
-                            Parcel::Values {
+                    let limit = outlet.allowance(now);
+                    let send = |parcel: Parcel<'_>| match parcel {
+                        Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
+                        Parcel::Values {
+                            tick,
+                            lasting,
+                            bytes,
+                        } => {
+                            let bytes = bytes.to_vec();
+                            let values = ServerMessage::Values {
                                 tick,
                                 lasting,
                                 bytes,
-                            } => {
-                                let bytes = bytes.to_vec();
-                                let values = ServerMessage::Values {
-                                    tick,
-                                    lasting,
-                                    bytes,
-                                };
-                                *lost |= !outlet.send(&encode(&values));
-                            }
-                        });
+                            };
+                            // Long, and nothing waits for it.
+                            *lost |= !outlet.send(Channel::Bulk, &encode(&values));
+                        }
+                    };
+                    if player.viewer.pack(world, &budget, limit, now, send) {
+                        outlet.held_back();
+                    }
+                    outlet.flush(socket, now);
                 }
             }
         };

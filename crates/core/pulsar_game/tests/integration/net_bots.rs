@@ -52,6 +52,9 @@ fn join(server: std::net::SocketAddr, seed: u64) -> Bot {
         loss: 0.05,
         latency: Duration::from_millis(20),
         jitter: Duration::from_millis(10),
+        // Every fourth one has a slow line.
+        bytes_per_s: if seed % 4 == 1 { 15_000 } else { 0 },
+        queue: Duration::from_millis(400),
     };
     let socket = bind(([127, 0, 0, 1], 0).into()).expect("a free port");
     let link = LinkSim::new(socket, quality, seed);

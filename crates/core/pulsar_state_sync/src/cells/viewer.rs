@@ -454,19 +454,25 @@ impl Viewer {
         }
     }
 
-    /// Put the blocks asked for into datagrams, within the budget, and hand
-    /// each to `send`. Call after [`Fanout::encode`].
+    /// Put the blocks asked for into datagrams, within the budget and `limit`
+    /// bytes (what the way to the player takes now), and hand each to `send`.
+    /// Whether something was left for the limit alone. Call after
+    /// [`Fanout::encode`].
     pub fn pack(
         &mut self,
         world: &Fanout,
         budget: &Budget,
+        limit: usize,
         now_us: u64,
         mut send: impl FnMut(Parcel<'_>),
-    ) {
+    ) -> bool {
         let passed = now_us.saturating_sub(self.spent_us) as f64 / 1e6;
         self.spent_us = now_us;
         let burst = budget.burst as f64;
         self.tokens = (self.tokens + passed * budget.bytes_per_s as f64).min(burst);
+        let had = self.tokens;
+        let limited = (limit as f64) < had;
+        let mut left = had.min(limit as f64);
 
         let mut picks = std::mem::take(&mut self.picks);
         let mut cost = 0;
@@ -484,11 +490,12 @@ impl Viewer {
             cost += bytes.len() + HEAD;
             !bytes.is_empty()
         });
-        if cost as f64 > self.tokens {
+        if cost as f64 > left {
             picks.sort_unstable_by(|a, b| b.due.total_cmp(&a.due));
         }
         let mut datagram = Vec::with_capacity(budget.datagram);
         let mut flight = Flight::default();
+        let mut held_back = false;
         for pick in &picks {
             let (block, id, version, progress) = self.block(world, pick);
             let mut size = varint_len(u64::from(id)) + block.len();
@@ -499,7 +506,7 @@ impl Viewer {
                 // It will arrive, so the player has it. It is paid for later.
                 progress.sent(version, world.tick);
                 progress.acked = version;
-                self.tokens -= (size + budget.overhead) as f64;
+                left -= (size + budget.overhead) as f64;
                 split_values(block, MAX_PART, |bytes| {
                     send(Parcel::Values {
                         tick: world.tick,
@@ -510,13 +517,14 @@ impl Viewer {
                 continue;
             }
             if datagram.len() + size > budget.datagram && !datagram.is_empty() {
-                self.tokens -= (datagram.len() + budget.overhead) as f64;
+                left -= (datagram.len() + budget.overhead) as f64;
                 send(Parcel::Datagram(&datagram));
                 self.launch(std::mem::take(&mut flight));
                 datagram.clear();
             }
             let spent = (datagram.len() + size + budget.overhead) as f64;
-            if spent > self.tokens {
+            if spent > left {
+                held_back = limited;
                 break;
             }
             if datagram.is_empty() {
@@ -535,11 +543,13 @@ impl Viewer {
             self.block(world, pick).3.sent(version, world.tick);
         }
         if !datagram.is_empty() {
-            self.tokens -= (datagram.len() + budget.overhead) as f64;
+            left -= (datagram.len() + budget.overhead) as f64;
             send(Parcel::Datagram(&datagram));
             self.launch(flight);
         }
         self.picks = picks;
+        self.tokens = had - (had.min(limit as f64) - left);
+        held_back
     }
 
     fn launch(&mut self, flight: Flight) {
