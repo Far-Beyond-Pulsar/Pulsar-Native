@@ -18,6 +18,8 @@ use pulsar_content::pak::content_hash;
 use pulsar_content::PakInput;
 use serde::{Deserialize, Serialize};
 
+use crate::PackageError;
+
 /// Every shipped file, content-relative.
 pub(crate) type Content = BTreeMap<String, ShippedFile>;
 
@@ -54,13 +56,14 @@ pub(crate) struct AssetCook {
 }
 
 impl AssetCook {
-    pub fn run(&self) -> Result<plugin_editor_api::file_types::CookOutput, String> {
+    pub fn run(&self) -> Result<plugin_editor_api::file_types::CookOutput, PackageError> {
         (self.handler)(&CookContext {
             project_root: &self.project,
             source_path: &self.source,
             content_path: Path::new(&self.id),
             optimization: self.optimization,
         })
+        .map_err(|error| PackageError::Cook(format!("asset {}: {error}", self.id)))
     }
 
     /// Whether the asset ships as its source file, whatever that holds.
@@ -135,7 +138,7 @@ impl ShippedFile {
                 .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),
             Source::Cooked { cook, path } => cook
                 .run()
-                .map_err(|error| io::Error::other(format!("asset {}: {error}", cook.id)))?
+                .map_err(io::Error::other)?
                 .files
                 .into_iter()
                 .find(|file| file.path == *path)

@@ -1029,9 +1029,7 @@ fn collect_asset_dependencies(
                 return Ok(id_dependencies(resolver, source, &[]));
             }
         }
-        let output = cook
-            .run()
-            .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
+        let output = cook.run()?;
         if output.files.is_empty() {
             return Err(PackageError::Cook(format!(
                 "asset {id}: its registered cook handler emitted no files"
