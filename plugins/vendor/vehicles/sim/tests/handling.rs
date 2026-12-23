@@ -183,8 +183,7 @@ fn braking_distance_follows_the_grip() {
     let want = ideal / 0.75;
     assert!((locked - want).abs() < 0.05 * want, "{locked} {want}");
     // ABS gets most of the peak: no better than it, at most 10 % worse.
-    // The plan asks for 10 %; the controller takes 14 %.
-    assert!(abs > 0.98 * ideal && abs < 1.15 * ideal, "{abs} {ideal}");
+    assert!(abs > 0.98 * ideal && abs < 1.10 * ideal, "{abs} {ideal}");
 }
 
 #[test]
