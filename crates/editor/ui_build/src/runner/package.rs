@@ -14,6 +14,7 @@ use pulsar_platforms::{PackageRequest, Packaging, support_for};
 use rust_i18n::t;
 
 use super::cargo::{Progress, StepError};
+use super::hot_reload::Followed;
 use super::output::{CargoLayout, output_dir, resolve_layout};
 use crate::text::platform_label;
 
@@ -24,7 +25,7 @@ const PACKAGE_DIR: &str = "package";
 const CANCEL_POLL: Duration = Duration::from_millis(200);
 
 /// One platform's finished build: what a run of it needs.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Built {
     /// The target Cargo was given; `None` for a build for this machine.
     pub triple: Option<TargetPlatform>,
@@ -34,6 +35,8 @@ pub(crate) struct Built {
     pub manifest: Option<PathBuf>,
     /// What the platform packaged it as, when it packages.
     pub artifact: Option<PathBuf>,
+    /// Its code, when the game it runs as takes changes of it.
+    pub followed: Option<Followed>,
     /// Where Cargo put it and what it is called, when already known.
     pub layout: Option<CargoLayout>,
 }

@@ -48,6 +48,7 @@ fn steps_run_in_a_fixed_order() {
         check: true,
         build: true,
         run: true,
+        hot_reload: false,
     });
     let p = plan(&c, WIN).unwrap();
     assert_eq!(
@@ -189,6 +190,32 @@ fn run_launches_the_first_platform_this_machine_can_run() {
 }
 
 #[test]
+fn only_the_game_started_here_is_built_for_hot_reload() {
+    let mut c = config(BuildSteps {
+        build: true,
+        run: true,
+        hot_reload: true,
+        ..Default::default()
+    });
+    c.features = "extra".into();
+    c.platforms = vec![
+        TargetPlatform::LinuxX86_64Gnu,
+        TargetPlatform::WindowsX86_64Msvc,
+    ];
+    let features = |plan: &Plan| -> Vec<bool> {
+        plan.steps
+            .iter()
+            .filter_map(Step::invocation)
+            .map(|i| i.args.iter().any(|arg| arg == "extra,hot-reload"))
+            .collect()
+    };
+    assert_eq!(features(&plan(&c, WIN).unwrap()), [false, true, true]);
+    assert_eq!(features(&plan_for_remote(&c, WIN).unwrap()), [false, false]);
+    c.profile = BuildProfile::Shipping;
+    assert_eq!(features(&plan(&c, WIN).unwrap()), [false, false, false]);
+}
+
+#[test]
 fn run_is_skipped_with_a_warning_when_nothing_runs_here() {
     let mut c = config(BuildSteps {
         build: true,
@@ -275,6 +302,7 @@ fn progress_ranges_are_contiguous_and_end_at_100() {
         check: true,
         build: true,
         run: true,
+        hot_reload: false,
     });
     let p = plan(&c, WIN).unwrap();
     let ranges = progress_ranges(&p);

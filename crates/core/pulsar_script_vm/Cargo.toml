@@ -7,6 +7,8 @@ description = "Engine script bytecode: module format, verifier, linker, typed re
 [dependencies]
 pulsar_scenedb    = { workspace = true }
 pulsar_reflection = { workspace = true }
+# A component's methods may be hot patched: they are called through this.
+pulsar_hot_code   = { workspace = true }
 inventory         = { workspace = true }
 libloading        = { workspace = true }
 serde             = { workspace = true, features = ["derive"] }
