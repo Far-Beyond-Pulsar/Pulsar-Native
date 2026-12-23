@@ -244,6 +244,8 @@ pub struct EditorCameraState {
 struct QueuedCamera {
     state: EditorCameraState,
     jump: bool,
+    /// Set for a level's saved camera: apply it only while the camera has not been moved since this mark.
+    unmoved_since: Option<u64>,
 }
 
 impl EditorCameraState {
@@ -255,7 +257,7 @@ impl EditorCameraState {
     }
 }
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// How a viewport looks at the scene: the free perspective camera, or an
 /// orthographic one. The axis views are fixed in orientation; the editor
@@ -492,6 +494,7 @@ impl std::fmt::Debug for ToolRay {
 pub struct HelioEditorMailbox {
     pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    camera_moves: Arc<AtomicU64>,
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
@@ -582,7 +585,31 @@ impl HelioEditorMailbox {
     fn queue_pose(&self, state: EditorCameraState, jump: bool) {
         if let Ok(mut pending) = self.pending_camera_state.lock() {
             let jump = jump || pending.is_some_and(|queued| queued.jump);
-            *pending = Some(QueuedCamera { state, jump });
+            self.camera_moves.fetch_add(1, Ordering::AcqRel);
+            *pending = Some(QueuedCamera {
+                state,
+                jump,
+                unmoved_since: None,
+            });
+        }
+    }
+
+    /// Taken when a level load starts, for [`Self::queue_saved_camera`].
+    pub fn camera_mark(&self) -> u64 {
+        self.camera_moves.load(Ordering::Acquire)
+    }
+
+    /// A loaded level's saved camera: a jump, dropped when the camera was moved (input, controller, a tool or a
+    /// host's own pose) since `mark`.
+    pub fn queue_saved_camera(&self, state: EditorCameraState, mark: u64) {
+        if let Ok(mut pending) = self.pending_camera_state.lock() {
+            if self.camera_mark() == mark {
+                *pending = Some(QueuedCamera {
+                    state,
+                    jump: true,
+                    unmoved_since: Some(mark),
+                });
+            }
         }
     }
 
@@ -783,6 +810,8 @@ pub struct HelioRenderer {
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    /// Counts the times anything but a level load moved the camera.
+    camera_moves: Arc<AtomicU64>,
     /// When true, the render thread should clear SceneDB selection next frame.
     pub pending_deselect: Arc<AtomicBool>,
     /// Left-click/left-release events queued by the UI thread, drained in
@@ -1085,6 +1114,7 @@ impl HelioRenderer {
             command_receiver,
             pending_gizmo_mode: Arc::new(Mutex::new(None)),
             pending_camera_state: Arc::new(Mutex::new(None)),
+            camera_moves: Arc::new(AtomicU64::new(0)),
             pending_deselect: Arc::new(AtomicBool::new(false)),
             pending_pointer_events: Arc::new(Mutex::new(Vec::new())),
             pointer_events_scratch: Vec::new(),
@@ -1195,6 +1225,12 @@ impl HelioRenderer {
     }
 
     pub fn set_editor_camera_state(&mut self, state: EditorCameraState) {
+        self.camera_moves.fetch_add(1, Ordering::AcqRel);
+        self.place_camera(state);
+    }
+
+    /// Put the camera at `state`; [`Self::set_editor_camera_state`] also counts it as a move.
+    fn place_camera(&mut self, state: EditorCameraState) {
         self.camera_space = 0;
         // Over a voxel world the frame at the new position is known next frame.
         self.cam.set_pose(
@@ -1433,6 +1469,10 @@ impl HelioRenderer {
             return false;
         };
         self.set_sync_anchor(adopted);
+        // Another viewport was moved.
+        if (adopted - anchor).length() > SYNC_EPSILON {
+            self.camera_moves.fetch_add(1, Ordering::AcqRel);
+        }
         // The temporal filters see a moving camera.
         self.had_camera_input = true;
         true
@@ -1680,6 +1720,7 @@ impl HelioRenderer {
         HelioEditorMailbox {
             pending_gizmo_mode: self.pending_gizmo_mode.clone(),
             pending_camera_state: self.pending_camera_state.clone(),
+            camera_moves: self.camera_moves.clone(),
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
@@ -2385,6 +2426,69 @@ mod moved_camera_tests {
         mailbox.queue_camera(pose(5.0));
         renderer.adopt_pending_camera_state();
         assert!(renderer.reset_taa_next_frame);
+    }
+
+    #[test]
+    fn a_saved_camera_is_applied_when_nothing_moved_the_camera_during_the_load() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        let mark = mailbox.camera_mark();
+        // Frames without input, as while a level loads.
+        renderer.apply_camera_input(0.1);
+        mailbox.queue_saved_camera(pose(5.0), mark);
+        renderer.adopt_pending_camera_state();
+        assert!(renderer.reset_taa_next_frame, "a jump");
+        assert_eq!(renderer.editor_camera_state().position[0], 5.0);
+        // Applying it is no move: it may be applied again.
+        assert_eq!(mailbox.camera_mark(), mark);
+    }
+
+    #[test]
+    fn a_saved_camera_does_not_replace_a_camera_moved_during_the_load() {
+        let fly = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().forward = 1.0;
+            r.apply_camera_input(0.1);
+        };
+        let turn = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().mouse_delta_x = 20.0;
+            r.apply_camera_input(0.1);
+        };
+        let controller = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().pad = PadInput {
+                engaged: true,
+                look: [0.5, 0.0],
+                ..Default::default()
+            };
+            r.apply_camera_input(0.1);
+        };
+        let tool = |r: &mut HelioRenderer| r.set_editor_camera_state(pose(9.0));
+        let host = |r: &mut HelioRenderer| {
+            r.editor_mailbox().queue_camera(pose(9.0));
+            r.adopt_pending_camera_state();
+        };
+        let moves: [&dyn Fn(&mut HelioRenderer); 5] = [&fly, &turn, &controller, &tool, &host];
+        for (index, moved) in moves.into_iter().enumerate() {
+            let mut renderer = renderer();
+            let mailbox = renderer.editor_mailbox();
+            let mark = mailbox.camera_mark();
+            moved(&mut renderer);
+            let pose_after = renderer.editor_camera_state();
+            mailbox.queue_saved_camera(pose(5.0), mark);
+            renderer.adopt_pending_camera_state();
+            let now = renderer.editor_camera_state();
+            assert_eq!(now.position, pose_after.position, "move {index}");
+            assert_eq!(now.yaw, pose_after.yaw, "move {index}");
+        }
+    }
+
+    #[test]
+    fn a_tool_pose_set_before_the_saved_camera_is_drawn_stays() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        mailbox.queue_saved_camera(pose(5.0), mailbox.camera_mark());
+        renderer.set_editor_camera_state(pose(9.0));
+        renderer.adopt_pending_camera_state();
+        assert_eq!(renderer.editor_camera_state().position[0], 9.0);
     }
 }
 

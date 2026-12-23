@@ -157,6 +157,7 @@ impl LevelEditorPanel {
         let loading = state_arc.read().editor_loading.begin("Loading scene…");
         cx.notify();
         let loading_state = state_arc.clone();
+        let camera_mark = self.helio_mailbox.as_ref().map_or(0, |m| m.camera_mark());
 
         cx.spawn(async move |this, cx| {
             let load_path = path.clone();
@@ -272,7 +273,7 @@ impl LevelEditorPanel {
                     let requested = path.clone();
                     match result {
                         Ok((editor_state, world_settings)) => {
-                            panel.apply_editor_camera_state(editor_state.camera.as_ref());
+                            panel.apply_saved_camera_state(editor_state.camera.as_ref(), camera_mark);
                             let mut state = state_arc.write();
                             // A plugin's kind of level opens in its own view
                             // (a 2D world: looking straight along -Z).
