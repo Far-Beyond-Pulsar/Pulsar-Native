@@ -41,6 +41,9 @@ over a 128 m cell, 0.5 degree tilt, 0.05% scale.
 | 6 | Convert the 1.6 km, 3 km and 10 km forests; measure load, memory, frame time | not started |
 | 7 | Near plants with virtual geometry (opt-in per volume, `virtual_geometry`, default off): `VgRun::FOLIAGE`, the expansion into its rows | run, expansion and cull classification built and tested on a software adapter; the meshes' provider of the geometry rows (`owned_geometry`) is not built, so nothing draws yet (see "Near field as built") |
 
+The component of slice 3 is now `FoliageVolume` (`.agents/FOLIAGE_VOLUME_PLAN.md`, "As built"); the
+sections below that name `StoredFoliageComponent` describe the same class under its former name.
+
 ## Seams that assume one level object per instance (from the code map)
 
 Selection masks, the ray scene (one TLAS instance per mesh entity), per-object

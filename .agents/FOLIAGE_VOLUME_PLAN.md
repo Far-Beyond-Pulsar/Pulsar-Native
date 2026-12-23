@@ -1,6 +1,6 @@
 # Foliage volume plan: one component for all foliage
 
-Design only; nothing here is built. Decision (user, 2026-12-09): the old foliage component and the stored
+Phase V1 is built (see "As built" at the end); the rest is design. Decision (user, 2026-12-09): the old foliage component and the stored
 foliage layer become ONE component, a foliage volume, that is editable, holds millions of plants as packed
 cell records, and draws meshes, blades and more. No old component stays. Virtual geometry is opt-in per
 volume (`virtual_geometry`, default off) with `smart_parts` (default off) under it; a volume's settings apply
@@ -432,3 +432,25 @@ settings). The converter gets an option to split a level's plant types into seve
 (trees / shrubs / ground cover), by mesh path rule or by type size. Settings apply to every plant type of
 the volume. Acceptance bar for the whole system: full lighting (shadows, GI, reflections as the project
 configures them), stable frames (no flicker), and every tree drawn, at 120 fps on the 4.16 million plant 10 km map.
+
+## As built
+
+### V1 (2026-12-22, not yet compiled or run)
+
+Built on the recommended answers of section 8, which the user has not yet confirmed.
+
+- `StoredFoliageComponent` is now `FoliageVolume` (`component/src/stored.rs`), with the same fields (`file`,
+  `enabled`, `virtual_geometry`), GPU columns, buffer names, loader, binding and asset kind.
+- Format: `StoredFoliage::decode` reads version 1 and version 2. Version 2's type table entry is
+  `kind id (text), blob length (u32), blob`; the `mesh` blob is a version 1 entry. Any other kind refuses
+  the file. `encode` still writes version 1: nothing needs version 2 yet, and older builds read version 1.
+- Alias: not a decode function but a class rename, because a record's class name picks the decoder.
+  `pulsar_class::records::ClassRenameRegistration` renames records on every level and class load (editor,
+  game, sublevels, cook, `level_migrate`). The foliage root registers
+  `StoredFoliageComponent -> FoliageVolume` (`component/src/legacy.rs`). The first editor save over a level
+  file that names the old class keeps `<level>.bak`.
+- Not added, because nothing would read them yet: `plants[]`, `bounds`, `render` (beyond the flat
+  `virtual_geometry`) and `wind`. Each is added with the phase that reads it; a V1 level then loads with the
+  field's default, and flat properties moved into a group are rewritten by the existing record migration.
+- Not covered by the alias: scripts that name the old class, and saved games made before the rename that
+  hold a record of it.
