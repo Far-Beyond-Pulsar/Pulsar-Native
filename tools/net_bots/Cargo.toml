@@ -10,14 +10,17 @@ clap = { workspace = true }
 engine_backend = { path = "../../crates/core/engine_backend", default-features = false }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }
+pulsar_class = { workspace = true }
 pulsar_core = { workspace = true }
 # As a dedicated server has it: no renderer, no window.
 pulsar_game = { path = "../../crates/core/pulsar_game", default-features = false }
 pulsar_net = { path = "../../crates/core/pulsar_net" }
 pulsar_scenedb = { workspace = true }
 pulsar_settings = { workspace = true }
+pulsar_world_registry = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 
 [lints]

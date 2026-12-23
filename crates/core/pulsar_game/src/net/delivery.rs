@@ -12,10 +12,10 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
-use pulsar_scene_model::piloted::Ask;
 use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
+use super::orders::{Heard, Made, Order, Passed, Publication};
 use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
     PROTOCOL,
@@ -27,7 +27,7 @@ const POLL: Duration = Duration::from_millis(1);
 /// Reliable messages go out with every send, and this often when there is none.
 const FLUSH_US: u64 = 20_000;
 /// Destroyed objects of the level a late joiner is told about.
-const MAX_DESTROYED: usize = 4096;
+pub(super) const MAX_DESTROYED: usize = 4096;
 /// Objects and segments one message says left: it has to fit
 /// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
 pub(super) const MAX_LEFT: usize = 4096;
@@ -39,76 +39,6 @@ const ASKS_PER_S: f64 = 120.0;
 /// Bytes the transport adds to a state datagram: IP and UDP headers, the
 /// session, its counter and the seal.
 const OVERHEAD: usize = 28 + pulsar_net::udp::MAX_DATAGRAM - pulsar_net::game::MAX_STATE;
-
-/// What the game tells the network thread, in order.
-pub(super) enum Order {
-    /// The objects as of a tick are in the arena.
-    Publish(Publication),
-    /// The game is on another level, or on none.
-    Level { tick: u32, level: Option<String> },
-    /// An object of the level was destroyed.
-    Destroyed { stable_id: String },
-}
-
-pub(super) struct Publication {
-    pub tick: u32,
-    pub changes: Vec<Change>,
-    /// New objects.
-    pub made: Vec<Made>,
-    /// What objects say of themselves that they did not say before.
-    pub values: Vec<Value>,
-    pub gone: Vec<u32>,
-    /// Encoded messages for one player each, after what is new for them.
-    pub mail: Vec<(u32, Vec<u8>)>,
-    pub calls: Vec<Passed>,
-    /// How players' characters stand, each for its player.
-    pub stood: Vec<(u32, Stood)>,
-    /// Where players are who have a character. The others say themselves
-    /// where they look from.
-    pub views: Vec<(u32, [f64; 3])>,
-}
-
-/// A call that runs on players' machines.
-pub(super) struct Passed {
-    pub net: u32,
-    /// `None`: everyone who has the object.
-    pub to: Option<u32>,
-    pub reliable: bool,
-    pub call: Call,
-}
-
-/// What the network thread tells the game.
-pub(super) enum Heard {
-    /// The player has loaded the level that began at tick `since`.
-    Ready {
-        player: u32,
-        since: u32,
-        /// Who it is, from one session to the next.
-        identity: String,
-    },
-    Left {
-        player: u32,
-    },
-    Call {
-        player: u32,
-        call: Call,
-    },
-    /// What the player asks of the character they got in turn `turn`.
-    Asks {
-        player: u32,
-        turn: u32,
-        first: u32,
-        asks: Vec<Ask>,
-    },
-}
-
-pub(super) struct Made {
-    pub net: u32,
-    /// Its encoded [`ServerMessage::Spawn`].
-    pub spawn: Vec<u8>,
-    /// Every player has it, wherever they are.
-    pub everywhere: bool,
-}
 
 /// What the game can see of the network thread.
 #[derive(Default)]
@@ -182,12 +112,14 @@ pub(super) struct Delivery {
     changes: Vec<Change>,
     values: Vec<Value>,
     gone: Vec<u32>,
-    mail: Vec<(u32, Vec<u8>)>,
+    mail: Vec<(u32, ServerMessage)>,
     calls: Vec<Passed>,
     stood: Vec<(u32, Stood)>,
     tick: u32,
     flushed_us: u64,
     times: StepTimes,
+    /// Set for a gateway: what the servers add to the number of a player here.
+    numbers: Option<u32>,
 }
 
 /// The time since `since`, which becomes now.
@@ -229,7 +161,15 @@ impl Delivery {
             tick: 0,
             flushed_us: 0,
             times: StepTimes::default(),
+            numbers: None,
         }
+    }
+
+    /// Serve the players of a world in zones, whose servers add `base` to
+    /// their numbers.
+    pub fn as_gateway(mut self, base: u32) -> Self {
+        self.numbers = Some(base);
+        self
     }
 
     fn now(&self) -> u64 {
@@ -275,7 +215,7 @@ impl Delivery {
     fn obey(&mut self, order: Order) {
         match order {
             Order::Publish(publication) => self.publish(publication),
-            Order::Level { tick, level } => {
+            Order::Level { tick, level, .. } => {
                 // What is due is about the level that ended.
                 self.due = None;
                 self.level = level.clone();
@@ -295,6 +235,8 @@ impl Delivery {
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
             }
+            // For a server of a world in zones.
+            Order::Near(..) => {}
             Order::Destroyed { stable_id } => {
                 if self.destroyed.len() == MAX_DESTROYED {
                     self.destroyed.pop_front();
@@ -306,45 +248,57 @@ impl Delivery {
     }
 
     fn publish(&mut self, publication: Publication) {
-        self.due = Some(publication.tick);
-        self.tick = publication.tick;
-        self.changes.extend(publication.changes);
-        self.values.extend(publication.values);
-        for net in &publication.gone {
+        let Publication {
+            tick,
+            changes,
+            news,
+            ..
+        } = publication;
+        self.due = Some(tick);
+        self.tick = tick;
+        self.changes.extend(changes);
+        self.values.extend(news.values.into_iter().map(Value::from));
+        for net in &news.gone {
             self.spawns.remove(net);
         }
-        let mut ended = publication.gone.clone();
+        let mut ended = news.gone.clone();
         ended.retain(|net| self.everywhere.remove(net).is_some());
         for objects in ended.chunks(MAX_LEFT) {
             self.tell_all(&ServerMessage::Gone {
-                tick: publication.tick,
+                tick,
                 objects: objects.to_vec(),
             });
         }
-        self.gone.extend(publication.gone);
-        self.mail.extend(publication.mail);
-        self.calls.extend(publication.calls);
+        self.gone.extend(news.gone);
+        self.mail.extend(news.mail);
+        self.calls.extend(news.calls);
         // A newer one is all they need.
-        self.stood = publication.stood;
+        self.stood = news.stood;
         for player in self.players.values_mut() {
             player.placed = false;
         }
-        for (player, place) in publication.views {
+        for (player, place) in news.views {
             if let Some(player) = self.players.get_mut(&player) {
                 player.viewer.look_from(place);
                 player.placed = true;
                 player.looks = true;
             }
         }
-        let (everywhere, near): (Vec<Made>, Vec<Made>) =
-            publication.made.into_iter().partition(|m| m.everywhere);
-        self.spawns
-            .extend(near.into_iter().map(|m| (m.net, m.spawn)));
-        for made in everywhere {
-            for player in self.players.keys().copied().collect::<Vec<_>>() {
-                self.tell(player, &made.spawn);
+        for Made {
+            net,
+            spawn,
+            everywhere,
+        } in news.made
+        {
+            let spawn = encode(&spawn);
+            if !everywhere {
+                self.spawns.insert(net, spawn);
+                continue;
             }
-            self.everywhere.insert(made.net, made.spawn);
+            for player in self.players.keys().copied().collect::<Vec<_>>() {
+                self.tell(player, &spawn);
+            }
+            self.everywhere.insert(net, spawn);
         }
     }
 
@@ -430,7 +384,7 @@ impl Delivery {
         match player.identity.clone() {
             Some(identity) => self.say(Heard::Ready {
                 player: id,
-                since,
+                since: Some(since),
                 identity,
             }),
             None => self.turn_away(id, "The server has to know who you are"),
@@ -458,12 +412,13 @@ impl Delivery {
         tracing::info!(player = id, "Player joined");
         let mut messages = vec![encode(&ServerMessage::Welcome {
             protocol: PROTOCOL,
-            player: id,
+            player: self.numbers.unwrap_or(0) + id,
             level: self.level.clone(),
             since: self.since,
             position_step: self.settings.position_step,
             cell_size: self.settings.cell_size,
             send_hz: 1e6 / self.settings.send_interval_us as f64,
+            by_name: self.numbers.is_some(),
         })];
         messages.extend(self.destroyed.iter().map(|stable_id| {
             encode(&ServerMessage::Destroyed {
@@ -552,9 +507,13 @@ impl Delivery {
     /// Send what is for one player alone, and the calls that run on players'
     /// machines. They know the objects by now.
     fn post(&mut self) {
-        for (player, bytes) in std::mem::take(&mut self.mail) {
-            if self.players.contains_key(&player) {
-                self.tell(player, &bytes);
+        for (player, message) in std::mem::take(&mut self.mail) {
+            if !self.players.contains_key(&player) {
+                continue;
+            }
+            match message {
+                ServerMessage::Refused { reason } => self.turn_away(player, &reason),
+                message => self.tell(player, &encode(&message)),
             }
         }
         let now = self.now();

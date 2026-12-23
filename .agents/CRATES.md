@@ -60,7 +60,7 @@ The heart of the engine.
 | `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `pulsar_docs` | Doc generation from reflected types |
 | `pulsar_events` | Event bus |
-| `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets |
+| `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets, the network session (`net`), a dedicated server (`server`) and a world on several of them (`zones`, `MULTIPLAYER_GAME_PLAN.md`, section 22) |
 | `pulsar_world_store` | Where a dedicated server keeps its world: the trait `Store` (keys and values, batches written whole, one writer), a SQLite file and, with the feature `postgres`, a Postgres database. Knows nothing of the engine; what is in the values is `pulsar_game::save`'s (`.agents/SAVE_GAMES.md`, "A server that keeps its world") |
 | `pulsar_hot_code` | The replaced functions of a game whose code changed while it runs, and `current(function)`, which every engine call of game code goes through (`.agents/HOT_RELOAD.md`) |
 | `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
@@ -310,7 +310,6 @@ cargo cannot load the workspace without them.
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
 | `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
-| `neural_fog` | [Plugin_NeuralFog](https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFog) | `pulsar.neural_fog`: box volumes of fog whose multiple scattering comes from a small neural network |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |

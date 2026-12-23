@@ -1,0 +1,542 @@
+//! One world on several servers: what walks out of a zone goes on in the next
+//! one as it was, and is in one of them, whichever server ends when.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use pulsar_world_store::{Batch, Store, StoreError, Visit};
+
+use super::keep::{keep, Shelf};
+use super::killed::Random;
+use super::left::world_of;
+use super::players::{
+    assert_has, begin, play_as, project, put_under, roles_of, seat, set_coins, theirs, ticks,
+};
+use super::*;
+use crate::zones::moves::Word;
+use crate::zones::{Heard, Wire, Zone, ZoneError, ZoneMap};
+
+/// `west` has what is below x = 0; `north` and `south` the rest.
+const MAP: &str = r#"{ "zones": { "west": "", "north": "", "south": "" },
+    "ground": { "x": 0, "below": "west",
+                "above": { "z": 0, "below": "north", "above": "south" } } }"#;
+
+/// Somewhere well inside each zone, in the order of their names.
+const INSIDE: [(&str, [f64; 3]); 3] = [
+    ("north", [30.0, 0.0, -30.0]),
+    ("south", [30.0, 0.0, 30.0]),
+    ("west", [-30.0, 0.0, 0.0]),
+];
+
+/// What servers say to each other, without a network.
+#[derive(Clone, Default)]
+struct Hub(Arc<Mutex<Switch>>);
+
+#[derive(Default)]
+struct Switch {
+    up: Vec<Zone>,
+    said: BTreeMap<Zone, VecDeque<(Zone, Heard)>>,
+}
+
+struct Line {
+    hub: Hub,
+    me: Zone,
+}
+
+impl Hub {
+    fn line(&self, me: Zone) -> Box<Line> {
+        let mut switch = self.0.lock().unwrap();
+        for other in switch.up.clone() {
+            switch
+                .said
+                .entry(other)
+                .or_default()
+                .push_back((me, Heard::Met));
+            switch
+                .said
+                .entry(me)
+                .or_default()
+                .push_back((other, Heard::Met));
+        }
+        switch.up.push(me);
+        Box::new(Line {
+            hub: self.clone(),
+            me,
+        })
+    }
+
+    fn unplug(&self, me: Zone) {
+        let mut switch = self.0.lock().unwrap();
+        switch.up.retain(|zone| *zone != me);
+        switch.said.remove(&me);
+        for other in switch.up.clone() {
+            let said = switch.said.entry(other).or_default();
+            // What was on its way is lost with it.
+            said.retain(|(from, _)| *from != me);
+            said.push_back((me, Heard::Lost));
+        }
+    }
+}
+
+impl Wire for Line {
+    fn listen(&mut self) -> Vec<(Zone, Heard)> {
+        let mut switch = self.hub.0.lock().unwrap();
+        let said = switch.said.get_mut(&self.me);
+        said.map(std::mem::take).into_iter().flatten().collect()
+    }
+
+    fn say(&mut self, to: Zone, word: Word) {
+        let mut switch = self.hub.0.lock().unwrap();
+        if switch.up.contains(&to) {
+            let said = switch.said.entry(to).or_default();
+            said.push_back((self.me, Heard::Word(word)));
+        }
+    }
+}
+
+/// A store that is cut off when its server crashes: the thread that writes
+/// goes on for a moment, which a process that is gone does not.
+struct Fragile {
+    shelf: Shelf,
+    alive: Arc<AtomicBool>,
+}
+
+impl Store for Fragile {
+    fn place(&self) -> &str {
+        "memory"
+    }
+
+    fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.shelf.get(key)
+    }
+
+    fn scan(&mut self, prefix: &str, visit: &mut Visit) -> Result<(), StoreError> {
+        self.shelf.scan(prefix, visit)
+    }
+
+    fn commit(&mut self, batch: &Batch) -> Result<(), StoreError> {
+        if !self.alive.load(Ordering::SeqCst) {
+            return Err(StoreError::Failed("crashed".into()));
+        }
+        self.shelf.commit(batch)
+    }
+}
+
+struct Server {
+    game: TickLoop,
+    alive: Arc<AtomicBool>,
+}
+
+/// A world in three zones.
+struct Land {
+    dir: Project,
+    map: Arc<ZoneMap>,
+    hub: Hub,
+    shelves: [Shelf; 3],
+    servers: [Option<Server>; 3],
+}
+
+impl Land {
+    fn new(dir: Project) -> Self {
+        let mut land = Self {
+            dir,
+            map: Arc::new(ZoneMap::read(MAP).unwrap()),
+            hub: Hub::default(),
+            shelves: Default::default(),
+            servers: Default::default(),
+        };
+        (0..3).for_each(|zone| land.start(zone));
+        land
+    }
+
+    fn start(&mut self, zone: usize) {
+        let alive = Arc::new(AtomicBool::new(true));
+        let store = Fragile {
+            shelf: self.shelves[zone].clone(),
+            alive: Arc::clone(&alive),
+        };
+        let mut game = new_game(self.dir.path());
+        install_log(&mut game.scripts.as_ref().unwrap().lock().unwrap());
+        let known = game
+            .keep_world_in(Box::new(store), Duration::from_secs(3600))
+            .unwrap();
+        let me = self.map.named(INSIDE[zone].0).unwrap();
+        let line = self.hub.line(me);
+        game.join_zones(Arc::clone(&self.map), me, line).unwrap();
+        if known {
+            assert!(game.request_kept_world());
+            game.process_level_requests().unwrap();
+            ticks(&mut game);
+        } else {
+            begin(&mut game, None);
+        }
+        self.servers[zone] = Some(Server { game, alive });
+    }
+
+    fn crash(&mut self, zone: usize) {
+        let server = self.servers[zone].take().unwrap();
+        server.alive.store(false, Ordering::SeqCst);
+        self.hub.unplug(self.map.named(INSIDE[zone].0).unwrap());
+        drop(server);
+    }
+
+    fn game(&mut self, zone: usize) -> &mut TickLoop {
+        &mut self.servers[zone].as_mut().unwrap().game
+    }
+
+    fn tick(&mut self) {
+        for server in self.servers.iter_mut().flatten() {
+            server.game.tick_once();
+        }
+    }
+
+    /// Tick until `done`.
+    #[track_caller]
+    fn until(&mut self, done: impl Fn(&mut Self) -> bool) {
+        let give_up = std::time::Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(std::time::Instant::now() < give_up, "it never happened");
+            self.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// These are the players of the session, which every server knows. Those
+    /// who play somewhere have a character then.
+    #[track_caller]
+    fn join(&mut self, players: &[(i64, &str)]) {
+        (0..3).for_each(|zone| seat(self.game(zone), players));
+        self.rest();
+    }
+
+    fn rest(&mut self) {
+        for _ in 0..40 {
+            self.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The zones that have the character of `player`.
+    fn plays_in(&mut self, player: i64) -> Vec<usize> {
+        let zones = 0..3usize;
+        let has = |zone: &usize| {
+            let driver = self.game(*zone).scripts.as_ref().unwrap().lock().unwrap();
+            driver.character_of(player).is_some()
+        };
+        zones.filter(has).collect()
+    }
+
+    fn has(&mut self, zone: usize, id: &str) -> bool {
+        let game = self.game(zone);
+        let store = game.scene_store.read();
+        store.world.entity_for(id).is_some()
+    }
+
+    fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
+        move_to(&self.game(zone).scene_store.read().world, id, place);
+    }
+}
+
+/// The level of the players' tests, with `count` heroes that have vaults, all
+/// in the north, and a wall that is scenery.
+pub(super) fn land_project(count: usize) -> Project {
+    let dir = project();
+    write_class(dir.path(), "Hero", HERO, Some(hero_module()), None);
+    let path = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut objects = Vec::new();
+    for n in 0..count {
+        let id = format!("npc{n}");
+        let mut object = level["objects"][0].clone();
+        object["id"] = json!(id);
+        object["transform"]["position"] = json!(INSIDE[0].1);
+        objects.push(object);
+        level["components"][id] = json!([placed(HERO, "Hero"), vault(n as i32, None)]);
+    }
+    // What play may take is one zone's.
+    level["objects"][0]["transform"]["position"] = json!(INSIDE[0].1);
+    let rule = json!({ "class_name": "ReplicationComponent", "enabled": true, "data": {} });
+    let crate_ = level["components"]["crate"].as_array_mut().unwrap();
+    crate_.push(rule);
+    let mut wall = level["objects"][0].clone();
+    wall["id"] = json!("wall");
+    objects.push(wall);
+    level["objects"].as_array_mut().unwrap().extend(objects);
+    std::fs::write(path, level.to_string()).unwrap();
+    dir
+}
+
+#[test]
+fn a_level_is_shared_out() {
+    let mut land = Land::new(land_project(2));
+    for zone in 0..3 {
+        assert_eq!(land.has(zone, "npc0"), zone == 0, "{}", INSIDE[zone].0);
+        assert!(land.has(zone, "wall"), "scenery is everywhere");
+    }
+    // Who is new begins in the zone with the level's start, and only there.
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [1]);
+}
+
+#[test]
+fn a_thing_goes_on_in_the_next_zone() {
+    let mut land = Land::new(land_project(2));
+    let game = land.game(0);
+    set_coins(game, "npc0", 77);
+    set_variable(game, "npc0", HERO, "hits", Value::Int(12));
+    put_under(game, "npc1", Some("npc0"));
+    let mut store = game.scene_store.write();
+    let npc = entity(&store.world, "npc0");
+    pulsar_class::replication::set_identity(&mut store.world, 9, Some("ann".into()));
+    pulsar_class::replication::set_owner(&mut store.world, npc, Some(9));
+    drop(store);
+    // She is another number there: it is hers by who she is.
+    let mut store = land.game(2).scene_store.write();
+    pulsar_class::replication::set_identity(&mut store.world, 7, Some("ann".into()));
+    drop(store);
+    // On the edge it stays.
+    land.put(0, "npc0", [-3.0, 0.0, -30.0]);
+    for _ in 0..80 {
+        land.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(land.has(0, "npc0"));
+    land.put(0, "npc0", [-5.0, 1.0, -30.0]);
+    let before = world_of(land.game(0));
+    land.until(|land| land.has(2, "npc0"));
+    assert!(!land.has(0, "npc0") && !land.has(0, "npc1"));
+    land.tick();
+    let game = land.game(2);
+    let after = world_of(game);
+    for id in ["npc0", "npc1"] {
+        assert_eq!(after[id], before[id]);
+    }
+    assert_eq!(variable(game, "npc0", HERO, "hits"), Value::Int(12));
+    let store = game.scene_store.read();
+    let owner = pulsar_class::replication::owner_of(&store.world, entity(&store.world, "npc0"));
+    assert_eq!(owner, Some(7));
+    drop(store);
+
+    // Both servers crash: it is where it went, once it is there for good.
+    keep(land.game(2));
+    land.crash(0);
+    land.crash(2);
+    land.start(0);
+    land.start(2);
+    for _ in 0..20 {
+        land.tick();
+    }
+    assert!(!land.has(0, "npc0") && land.has(2, "npc0"));
+    assert_eq!(world_of(land.game(2))["npc0"], before["npc0"]);
+    // And back again.
+    land.put(2, "npc0", INSIDE[0].1);
+    land.until(|land| land.has(0, "npc0"));
+    assert_eq!(
+        vaults(&land.game(0).scene_store.read().world, "npc0")[0]
+            .1
+            .coins,
+        77
+    );
+}
+
+#[test]
+fn a_player_goes_on_in_the_next_zone_with_what_is_theirs() {
+    let mut land = Land::new(land_project(1));
+    land.put(0, "crate", INSIDE[1].1);
+    land.until(|land| land.has(1, "crate"));
+    land.join(&[(1, "ann")]);
+    let ann = play_as(land.game(1), 1);
+    let roles = roles_of(land.game(1), 1);
+    // Every server knows her, and the one she comes to takes her in.
+    land.put(1, &roles[0], INSIDE[0].1);
+    let moved = |land: &mut Land| land.has(0, &roles[0]);
+    land.until(moved);
+    land.rest();
+    assert!(ann.keys().all(|id| !land.has(1, id)));
+    let now = |land: &mut Land| {
+        let mut now = ann.clone();
+        let there = theirs(land.game(0), 1);
+        now.insert(roles[0].clone(), there[&roles[0]].clone());
+        now
+    };
+    let ann = now(&mut land);
+    assert_has(land.game(0), 1, &ann, &roles);
+
+    // Lost before the north wrote anything: she is on her way again.
+    land.crash(0);
+    land.start(0);
+    let sent = |k: &String| k.contains("/parcel/");
+    assert!(land.shelves[1].books().values.keys().any(sent));
+    land.join(&[(1, "ann")]);
+    land.until(moved);
+    land.rest();
+    assert_has(land.game(0), 1, &ann, &roles);
+    keep(land.game(0));
+    land.until(|land| land.game(1).parcels_waiting() == 0);
+
+    // She joins again: where she began does not take her for a new one, not
+    // even after it ended.
+    keep(land.game(1));
+    land.crash(1);
+    land.start(1);
+    land.join(&[]);
+    land.join(&[(2, "ann")]);
+    assert_eq!(land.plays_in(2), [0]);
+    assert_has(land.game(0), 2, &ann, &roles);
+}
+
+#[test]
+fn a_store_and_a_zone_belong_together() {
+    let dir = land_project(1);
+    let map = Arc::new(ZoneMap::read(MAP).unwrap());
+    let shelf = Shelf::default();
+    let join = |name: &str| {
+        let mut game = new_game(dir.path());
+        let store = Box::new(shelf.clone());
+        let known = game
+            .keep_world_in(store, Duration::from_secs(3600))
+            .unwrap();
+        let me = map.named(name).unwrap();
+        let joined = game.join_zones(Arc::clone(&map), me, Hub::default().line(me));
+        (game, known, joined)
+    };
+    let (mut game, _, joined) = join("west");
+    joined.unwrap();
+    begin(&mut game, None);
+    keep(&mut game);
+    drop(game);
+    let refused = join("north").2.unwrap_err();
+    assert!(matches!(refused, ZoneError::OtherZone { .. }), "{refused}");
+    assert_eq!(join("west").2, Ok(()));
+
+    let mut alone = new_game(dir.path());
+    let me = map.named("west").unwrap();
+    let joined = alone.join_zones(Arc::clone(&map), me, Hub::default().line(me));
+    assert_eq!(joined, Err(ZoneError::NoStore));
+    let whole = Shelf::default();
+    let mut game = super::keep::serve(dir.path(), &whole);
+    keep(&mut game);
+    drop(game);
+    let mut divided = new_game(dir.path());
+    divided
+        .keep_world_in(Box::new(whole), Duration::from_secs(3600))
+        .unwrap();
+    let joined = divided.join_zones(Arc::clone(&map), me, Hub::default().line(me));
+    assert_eq!(joined, Err(ZoneError::Undivided));
+}
+
+/// Everything there is, over all servers, with its coins.
+fn count(land: &mut Land) -> BTreeMap<String, Vec<i32>> {
+    let mut found: BTreeMap<String, Vec<i32>> = BTreeMap::new();
+    for server in land.servers.iter().flatten() {
+        let store = server.game.scene_store.read();
+        for (_, id) in store.world.query::<&StableId>() {
+            if id.0.starts_with("npc") && !id.0.contains('#') {
+                let coins = vaults(&store.world, &id.0)[0].1.coins;
+                found.entry(id.0.clone()).or_default().push(coins);
+            }
+        }
+    }
+    found
+}
+
+/// Things trade and go from zone to zone while servers crash.
+/// `PULSAR_ZONE_MOVES`: how many moves (1000000 for the whole check), and
+/// `PULSAR_ZONE_SEED` for others than the usual ones.
+#[test]
+fn whichever_server_crashes_nothing_is_lost_or_doubled() {
+    let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
+    let things = number("PULSAR_ZONE_THINGS").unwrap_or(60) as usize;
+    let moves = number("PULSAR_ZONE_MOVES").unwrap_or(1000);
+    let mut random = Random(number("PULSAR_ZONE_SEED").unwrap_or(0x5EED_0F20_11E5));
+    let mut land = Land::new(land_project(things));
+    // Where each was last seen: one that is elsewhere now arrived there.
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut moved, mut crashes, mut settled) = (0, 0, 0);
+    while moved < moves {
+        for zone in 0..3 {
+            if land.servers[zone].is_none() {
+                if random.below(3) == 0 {
+                    land.start(zone);
+                }
+                continue;
+            }
+            // Those that are there and stay go elsewhere.
+            let game = land.game(zone);
+            let mut store = game.scene_store.write();
+            let here = store.world.query::<&StableId>().map(|(_, id)| id.0.clone());
+            let here = here.filter(|id| id.starts_with("npc") && !id.contains('#'));
+            let mut here: Vec<String> = here.collect();
+            here.sort();
+            for id in &here {
+                let before = seen.insert(id.clone(), zone);
+                moved += u64::from(before.is_some_and(|before| before != zone));
+            }
+            if here.len() > 1 {
+                // It is in the same cut for both, or in none.
+                let coins = random.below(9) as i32;
+                let [from, to] = [0, 1].map(|n| {
+                    let half = here.len() / 2;
+                    &here[n * half + random.below(half as u64) as usize]
+                });
+                for (id, coins) in [(from, -coins), (to, coins)] {
+                    let instance = vaults(&store.world, id)[0].0;
+                    let mut vault = store.world.get_mut::<VaultComponent>(instance).unwrap();
+                    vault.coins += coins;
+                }
+            }
+            for id in here {
+                if random.below(8) == 0 {
+                    let to = (zone + 1 + random.below(2) as usize) % 3;
+                    move_to(&store.world, &id, INSIDE[to].1);
+                }
+            }
+            drop(store);
+            if random.below(400) == 0 {
+                game.save_game("now");
+            }
+            if random.below(300) == 0 {
+                land.crash(zone);
+                crashes += 1;
+            }
+        }
+        land.tick();
+        if moved / 500 > settled {
+            settled = moved / 500;
+            check(&mut land, things);
+        }
+    }
+    check(&mut land, things);
+    println!("{things} things, {moved} moves, {crashes} crashes");
+}
+
+/// Let everything arrive: each thing is there once, and so is every coin.
+#[track_caller]
+fn check(land: &mut Land, things: usize) {
+    for zone in 0..3 {
+        if land.servers[zone].is_none() {
+            land.start(zone);
+        }
+    }
+    let coins: i32 = (0..things as i32).sum();
+    let give_up = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        for zone in 0..3 {
+            keep(land.game(zone));
+        }
+        let waiting: usize = (0..3).map(|zone| land.game(zone).parcels_waiting()).sum();
+        let found = count(land);
+        if waiting == 0 && found.len() == things && found.values().all(|all| all.len() == 1) {
+            assert_eq!(found.values().flatten().sum::<i32>(), coins, "{found:?}");
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < give_up && found.values().all(|all| all.len() == 1),
+            "{waiting} on their way, {found:?}"
+        );
+        land.tick();
+    }
+}
