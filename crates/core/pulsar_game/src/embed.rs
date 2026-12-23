@@ -107,13 +107,13 @@ impl PieSession {
     /// time follows the wall clock at any call rate. While paused it is one
     /// [`tick`](Self::tick), which runs a pending step. Returns the game time
     /// that passed.
-    pub fn tick_due(&mut self, now: std::time::Instant) -> std::time::Duration {
+    pub fn tick_due(&mut self, now: crate::clock::Instant) -> std::time::Duration {
         let paused = self.tick_loop.is_paused();
         let Some(step) = self.tick_loop.fixed_step().filter(|_| !paused) else {
             self.pacer.restart();
             return self.tick().delta;
         };
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let mut passed = std::time::Duration::ZERO;
         while self.pacer.step_due(step, now) {
             passed += self.tick().delta;
@@ -701,7 +701,7 @@ impl EmbeddedGame {
         // the transferred Arc (identical by single-workspace builds); the
         // host's lock callbacks remain the policy/witness surface for
         // guests that don't share that universe.
-        let passed = self.session.tick_due(std::time::Instant::now());
+        let passed = self.session.tick_due(crate::clock::Instant::now());
         self.follow_levels();
         // The game's animation (foliage wind, particles, shader-graph
         // `time`) runs on the game clock: it stops while the game is paused

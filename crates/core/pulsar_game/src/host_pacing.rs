@@ -10,7 +10,8 @@
 //! A standalone game's frame cap paces its windows' frames with the same
 //! deadlines ([`StepPacer::frame_drawn`]).
 
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// The most wall time one call makes up for. A longer gap (the machine slept,
 /// the host's thread was blocked) is not game time beyond this.

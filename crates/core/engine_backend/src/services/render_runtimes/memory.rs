@@ -1,9 +1,10 @@
 //! The runtimes' video memory: freeing what a closed or lost viewport held,
 //! and saying in the log where the rest is.
 
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, TryLockError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{RenderRuntimes, SharedRenderer};
 use crate::services::vram::{self, VramSnapshot};

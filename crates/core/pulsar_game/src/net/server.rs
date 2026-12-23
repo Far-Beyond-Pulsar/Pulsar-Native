@@ -1,11 +1,11 @@
 //! The server's side in the game: what is replicated, read from the world and
 //! published for the network thread ([`super::delivery`]).
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::time::Instant;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 use engine_backend::scene::{SceneWorldExt, StableId};

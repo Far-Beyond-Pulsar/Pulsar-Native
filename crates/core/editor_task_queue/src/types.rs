@@ -1,6 +1,7 @@
 //! The task system's value types: ids, durations, models, statuses, stalls and snapshots.
 
-use std::time::{Duration, SystemTime};
+use crate::clock::SystemTime;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TaskId(pub(crate) u64);
