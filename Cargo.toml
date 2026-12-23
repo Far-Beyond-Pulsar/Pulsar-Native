@@ -197,10 +197,6 @@ members = [
     "plugins/vendor/fog/feature/ray",
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
-    "plugins/vendor/neural_fog",
-    "plugins/vendor/neural_fog/component",
-    "plugins/vendor/neural_fog/feature",
-    "plugins/vendor/neural_fog/editor",
     "plugins/vendor/neural_fluids",
     "plugins/vendor/neural_fluids/component",
     "plugins/vendor/neural_fluids/feature",
@@ -569,9 +565,6 @@ fluids_component                   = { path = "plugins/vendor/fluids/component" 
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
-neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
-neural_fog_plugin    = { path = "plugins/vendor/neural_fog" }
-neural_fog_editor    = { path = "plugins/vendor/neural_fog/editor" }
 neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }
 neural_fluids_plugin    = { path = "plugins/vendor/neural_fluids" }
 neural_fluids_editor    = { path = "plugins/vendor/neural_fluids/editor" }
@@ -789,7 +782,6 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # water's apis; physics water's), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
-helio-pass-neural-fog = { path = "plugins/vendor/neural_fog/feature" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source
 # rows physics derives); its own feature crate is below.
 helio-pass-neural-fluids = { path = "plugins/vendor/neural_fluids/feature" }
