@@ -30,7 +30,9 @@ pub(super) enum Loose {
     Call(Call),
     /// What the player asks of their character
     /// ([`pulsar_scene_model::piloted`]): the asks from number `first` on, one
-    /// after the other. Each is sent until the server has answered it.
+    /// after the other. Each is sent until the server has answered it. As
+    /// long as a player holds a key they are the same, so equal ones that
+    /// follow each other are written once, after how many they are.
     Asks {
         /// [`ServerMessage::Controls::turn`].
         turn: u32,
@@ -93,18 +95,34 @@ pub(super) fn write_asks(
     let skipped = asks.len().saturating_sub(MAX_ASKS);
     let mut asks = asks.skip(skipped).peekable();
     let (first, _) = *asks.peek()?;
-    let asks = asks.flat_map(|(_, ask)| ask.to_bytes()).collect();
+    let mut runs: Vec<(u8, Ask)> = Vec::new();
+    for (_, ask) in asks {
+        match runs.last_mut() {
+            Some((count, last)) if *last == ask => *count += 1,
+            _ => runs.push((1, ask)),
+        }
+    }
+    let bytes = |(count, ask): (u8, Ask)| std::iter::once(count).chain(ask.to_bytes());
+    let asks = runs.into_iter().flat_map(bytes).collect();
     Some(Loose::Asks { turn, first, asks })
 }
 
 /// The asks in `bytes`; `None` when it is none of [`write_asks`]'s.
 pub(super) fn read_asks(bytes: &[u8]) -> Option<Vec<Ask>> {
-    let asks = bytes.chunks_exact(Ask::BYTES);
-    if !asks.remainder().is_empty() || asks.len() > MAX_ASKS {
+    let runs = bytes.chunks_exact(1 + Ask::BYTES);
+    if !runs.remainder().is_empty() {
         return None;
     }
-    let asks = asks.filter_map(|ask| Some(Ask::from_bytes(ask.try_into().ok()?)));
-    Some(asks.collect())
+    let mut asks = Vec::new();
+    for run in runs {
+        let (count, ask) = run.split_first()?;
+        let ask = Ask::from_bytes(ask.try_into().ok()?);
+        if asks.len() + usize::from(*count) > MAX_ASKS {
+            return None;
+        }
+        asks.extend(std::iter::repeat_n(ask, usize::from(*count)));
+    }
+    Some(asks)
 }
 
 /// A reliable message of the server. Several may travel as one.
@@ -339,7 +357,15 @@ mod tests {
             asks[36..].iter().map(|(_, ask)| *ask).collect::<Vec<_>>()
         );
         assert_eq!(read_asks(&bytes[1..]), None);
-        assert_eq!(read_asks(&[0; 65 * Ask::BYTES]), None);
+        let run = |count| [&[count][..], &ask(1).to_bytes()].concat();
+        assert_eq!(read_asks(&run(64)), Some(vec![ask(1); 64]));
+        assert_eq!(read_asks(&run(65)), None, "more than are sent");
+        assert_eq!(read_asks(&run(33).repeat(2)), None);
+        let held = write_asks(3, vec![(1, ask(1)); 20].into_iter());
+        let Some(Loose::Asks { asks: held, .. }) = held else {
+            panic!("{held:?}");
+        };
+        assert_eq!(held, run(20), "written once");
         assert_eq!(write_asks(3, asks[..0].iter().copied()), None);
     }
 
