@@ -185,9 +185,10 @@ replaces the Blueprint wiring between senses and memory that every NPC would oth
   (MIT or Apache-2.0), behind one module. P0 proves that tiles built apart join at their edges.
 - **Query**: our own: A* over tile polygons with ground costs, then the shortest line through them. Written here
   because it must work with streamed tiles, large coordinates and the frame budget. Long searches are spread over frames.
-- **While playing**: moving blocks cut stored tile layers. A game never reads level geometry. Layers ship only for a
-  navmesh that is set to change.
-- **Crowds**: agents steer around each other by reciprocal velocity avoidance.
+- **While playing**: areas cut the built tiles as they move. Tiles over ground that changes (`pulsar_solids`) are built
+  again off the frame; colliders are read once ("Living ground" in section 11).
+- **Crowds**: agents steer around each other by reciprocal velocity avoidance, and by a small trained network where
+  it is tight ("Crowds" in section 11).
 - A failed path is never silent: the agent goes to the nearest reachable point or reports why (start or end off the
   navmesh, wrong body, not connected), in the same words the test path uses.
 
@@ -255,7 +256,7 @@ these components already is one.
 
 Header (`PNAV`, version, body ids), a tile directory, then independently compressed tiles in tile-local 32-bit
 coordinates with a 64-bit origin. Each tile stores a hash of its input, so opening a level rebuilds only stale tiles.
-Tiles load with their sublevel. It is made by the editor and by packaging, never by a game. *To check:* preparers are
+Tiles load with their sublevel. It is made by the editor and by packaging; what a game builds again is not saved. *To check:* preparers are
 asked about assets today, not about what a level's components need (`.agents/ASSET_PREPARATION.md`, "Open").
 
 ## 7. Editor
@@ -373,8 +374,8 @@ obstacle's edge can lie exactly there. Join two tiles only where both have an ed
 ### P1 Navmesh
 
 **Where it is.** `npcs_nav` (tiles, paths, crossings, the file; no engine crate), `npcs_component` (the three
-components, `.navtypes`, `navigation::follow` that a game and the editor both run each frame, and with feature
-`build` the `NavmeshBuilder` scene subsystem and `save`), `npcs_editor` (the Navigation mode, its panel, the overlay),
+components, `.navtypes`, `navigation::follow` that a game and the editor both run each frame, the `NavmeshBuilder` and
+`save`), `npcs_editor` (the Navigation mode, its panel, the overlay),
 `npcs_plugin` (registrations). The test over real colliders is `plugins/installed/tests/npcs.rs`.
 
 **What differs from the plan**
@@ -411,8 +412,8 @@ modules packaging wrote. There is no store of compiled modules on disk in a proj
 
 ### P5 Senses
 
-`SensesComponent` and `NoticeableComponent` (`component/src/senses.rs`): sight with a ray per candidate, hearing, damage reported to it,
-teams. A memory value can be filled by a sense.
+`SensesComponent` and `NoticeableComponent` (`component/src/senses.rs`): sight, hearing, damage reported to it, teams. A memory
+value can be filled by a sense. How it is done for thousands: "Senses at scale" below.
 
 ### P6 Packaging
 
@@ -421,12 +422,133 @@ properties are `behavior_asset` and `tiles_asset`. A `.behavior` ships with the 
 the package puts them, and its graphs beside it in `<file>.graphs/<task id>.pvm`. A `.navmesh` brings
 `Navigation.navtypes` along. Held by `plugins/installed/tests/npcs_package.rs`.
 
+### Living ground
+
+Ground that can be dug or built on is walked on as it is now, in the editor and while playing.
+
+- **Contract.** `pulsar_solids` has one more question, `SolidSource::footing`: where something could stand, trees and
+  rocks included, as columns (`Footing::Known`), not known yet (`Loading`), or read through its components
+  (`Components`, the default: physics' colliders are, so they are not counted twice). `component/src/ground.rs` asks it.
+- **Tile.** `npcs_nav::Columns` fills the heightfield before the triangles of the colliders do, so ground, floors and
+  props meet in one tile. Slope comes from the columns beside. A tile's stamp mixes in its columns only where there is
+  such ground, so older `.navmesh` files stay valid.
+- **Who builds.** One `NavmeshBuilder`: a scene subsystem in the editor (editor tasks), and in a game the plugin's tick
+  (`build::play`, on the shared worker pool), because a server has no scene renderer to install subsystems. A game reads
+  colliders once, then follows only the ground. A packaged level without such ground still builds nothing.
+- **Order.** Tiles that were dug are a job of their own, before the rest. The old tile stays until the new one is there.
+  Agents look again when their way changed, those that lost it first.
+- **Editor.** Test Path and the other tools point at the navmesh as well as at colliders (`Navmesh::hit`), so they work
+  on terrain.
+
+Measured in a release build on four cores (`npcs_voxel.rs`): an NPC has another way 84 ms after its way is dug; the
+longest frame of navigation and movement is 0.6 to 1.8 ms while that goes on, 0.4 ms otherwise. 36 tiles of woods are
+built in 4.6 s off the frame.
+
+Not built: worlds larger than their navmesh box, tiles that stream around players, and ground whose
+vertical leans from the world's (the side of a planet).
+
+### Long routes
+
+An NPC can be sent across a whole level, and thousands to one place.
+
+- **Search** (`nav/src/path.rs`). A* over polygons that leans towards the goal by up to 10% when the way is long (from 50
+  to 200 m). It goes on while the ground changes, and fails only when its own way did.
+- **Islands** (`nav/src/islands.rs`). Each tile keeps its parts and which parts of other tiles they lead to;
+  `Navmesh::settle` joins them after a change. A goal on another island is replaced by the closest place on the
+  walker's own before the search begins. Crossings count both ways here, so behind a one-way crossing the search itself
+  finds out.
+- **Shared ways** (`nav/src/ways.rs`). Of the agents that go to the same polygon the first looks for a way; the others join
+  it where they meet it, and add theirs. They are kept for 3 s.
+- **Frame** (`component/src/agent.rs`, `search`). On all cores, 1 ms to begin searches and 1 ms to go on with them, those
+  who lost their way first. An agent looks again when its own way was built over (`Route::is_stale`) or its goal moved,
+  and 3 s after a change elsewhere, in case that made a shorter way.
+- **Tried and dropped.** A coarse graph of the gates between tiles: 9 ms where the polygons took 4 ms.
+
+Measured (`cargo bench -p npcs_nav --bench routes`: 1 km² of hills, woods and houses, 134,113 polygons, four cores):
+0.7 km takes 0.34 ms at the median, 1 km 0.58 ms (95%: 1.84 ms), a goal out of reach 0.9 to 1.8 ms. A way is 0.7% longer
+than the shortest on average, 2.5% at most; sharing adds 0.2% for a crowd that sets off together and 1% from all over the
+level (9% at most). 1,000 agents from one crowd over 1 km: 42 ms of planning in all, 1.6 s alone. Islands after one tile
+changed: 0.56 ms.
+
+### Crowds
+
+Ten thousand agents move in one frame, and a corridor or a door full of them clears.
+
+- **Who is near** (`nav/src/crowd.rs`). A hashed grid of 2 m squares, a row's squares side by side; each agent looks at its
+  eight nearest on its floor.
+- **Steering.** In the open the formula of `nav/src/avoid.rs`. Where three others are within 1.3 m, or someone among
+  others gets nowhere for half a second, a network of 2,626 numbers (`nav/src/steer.rs`, `nav/steer.net`), eight agents at
+  a time. It is not used beside whoever does not give way, such as a player. Other sizes and speeds are scaled to the body
+  it learned with. What it answers is limited to 8 m/s², those who touch are pushed apart, and the navmesh still keeps
+  everyone on the ground.
+- **Training** (`nav/training/steer.py`, a quarter of an hour on four cores). It walks made-up crowds and follows what went
+  wrong back through time; there are no recordings of anyone. A test holds the Rust side to the answers of the Python one.
+- **Frame** (`component/src/agent.rs`). An agent decides 20 times a second, not all in the same frame, and moves every
+  frame. A frame reads the world, steps the agents in groups of 256 on every core and writes their transforms in batches.
+  An agent's state is borrowed where it lies (`OnItsWay`), not moved out and back.
+- **Tried and dropped.** The network everywhere: no better in the open, and three times the cost of the formula. Sorting
+  the agents by place each frame: it cost more than the memory it saved.
+
+Measured in a release build on four cores of 2.1 GHz (`npcs_plugin`'s `tests/crowd.rs`, `ten_thousand`): 10,000 agents over
+300 x 300 m, all on their way, take 3.2 to 3.5 ms a frame at the median and up to 6 ms (168 ms before this). That is
+for plain objects: a `CharacterComponent` walks by itself in physics, which is not in this number and has not been
+measured with thousands.
+
+| Scene (`cargo bench -p npcs_nav --bench crowds`) | Time against walking alone | Overlapping, seconds each | The same, formula alone |
+|---|---|---|---|
+| 160 both ways in a 5 m corridor | 1.17x | 0.5 | 1.74x, 19 |
+| 50 both ways through a 2.4 m door | 2.2x | 1.5 | 3.3x, 14 |
+| 200 out of one 2.4 m door | 1.6x | 6.5 | 1.7x, 12 |
+| 80 in a circle swap sides | 1.18x | 0.0 | 1.5x, 4.4 |
+| 400 every way in the open | 1.16x | 0.3 | 1.1x, 0.0 |
+
+### How an agent moves
+
+An agent gets to its speed, to a stop and to another direction at `acceleration` (20 m/s²; a character at its own), and
+brakes in time for the end of its way. Whoever put a `pulsar_scene_model::motion::Course` on its object, which its
+animation does for motion matching, is told the next four seconds of its way each frame, corners and the end included
+(`agent.rs`, `say_courses`). An agent gives up after 8 s of getting nowhere; time spent among others who are on their way
+counts for less, so a queue may stand for a minute.
+
+At 10 m/s² crowds that cross in a door and a corridor took a tenth longer and came closer to each other (24 crossings
+each); at 20 they took 4 percent longer than with none.
+
+### Senses at scale
+
+Everyone who has senses looks and listens on all cores (`component/src/senses/look.rs`).
+
+- **Turns.** An NPC looks and listens every 0.15 s, not all in the same frame. A frame spends 1.5 ms on it; when there are
+  more than that is enough for, those who waited longest go first, so a battle of thousands makes them slower to notice
+  instead of the frame longer.
+- **Who.** A hashed grid of 8 m squares (`nav/src/squares.rs`, the one crowds use too) gives who is within sight; side,
+  distance and angle are asked before any ray is. An NPC minds the 24 nearest enemies before it: the four nearest at each
+  look, four of the others in turns. With more than 24 before it, those further off go unnoticed.
+- **Through what.** Two questions: the ground's (`nav/src/sight.rs`) and the colliders' (`Physics::raycast`). Physics keeps
+  terrain only around bodies, so the ground answers from a small record of its own per navmesh tile, read from the columns
+  the tile is built from. Where someone digs, a view opens as the way does. It exists where a navmesh is; elsewhere only
+  colliders hide anything. Cells are 30 cm wide, and what is in the same cell as an eye does not hide.
+- **Hearing.** A noise is kept for a second, until everyone has had a turn. Through something solid it
+  carries half as far. An NPC tells of the loudest noise since it last listened, one a turn. The sound engine has no
+  propagation yet; when it says how loud something is at a place, `Looker::hear` is where that goes in.
+- **Tried and dropped.** Asking the voxel world for each ray: 15 to 23 microseconds where bricks are loaded, and it loads
+  those that are not. A question of its own to physics that ends at any hit: a tenth faster than `raycast` on four cores.
+
+Measured in a release build on four cores of 2.1 GHz. 10,000 checks through ground take 3.5 to 7.8 ms on one core for looks of
+up to 10 to 200 m, over 1 km² of hills, woods and houses (`cargo bench -p npcs_nav --bench sight`); that ground is 34 MB
+and is read in 43 microseconds a tile. 10,000 rays among 5,000 colliders take 8.1 ms on one core and 2.0 ms on four. Both
+together: about 3.3 ms on four cores. 10,000 NPCs of two teams mixed over 300 x 300 m, all with enemies in sight, take 2.6 to
+2.9 ms a frame at the median and up to 4.5 ms, and each looks three to four times a second (`npcs_plugin`'s `tests/senses.rs`, `ten_thousand`). A view through a
+ridge opens 135 ms after it is dug away.
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
 colliders, saved and read back; a cart, a character, a link; 50 agents through one 2.4 m door both ways; senses),
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
-`npcs_package.rs`. The tree alone: `npcs_behavior`. Paths and avoidance alone: `npcs_nav`.
+`npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
+Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`; crowds in a corridor and a door:
+`tests/crowd.rs`; getting going, braking and telling the way: `tests/pace.rs`; hills and walls that hide and muffle: `tests/senses.rs`. The tree alone: `npcs_behavior`. Paths and
+avoidance alone: `npcs_nav`.
 
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its
 standalone example.

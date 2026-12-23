@@ -10,6 +10,7 @@ use pulsar_game::net::Bot;
 use pulsar_game::tick::TickLoop;
 use pulsar_net::game::{bind, Client};
 use pulsar_net::link_sim::{LinkQuality, LinkSim};
+use pulsar_net::player::PlayerKey;
 use pulsar_scenedb::Entity;
 
 const BOTS: usize = 8;
@@ -52,10 +53,14 @@ fn join(server: std::net::SocketAddr, seed: u64) -> Bot {
         loss: 0.05,
         latency: Duration::from_millis(20),
         jitter: Duration::from_millis(10),
+        // Every fourth one has a slow line.
+        bytes_per_s: if seed % 4 == 1 { 15_000 } else { 0 },
+        queue: Duration::from_millis(400),
     };
     let socket = bind(([127, 0, 0, 1], 0).into()).expect("a free port");
     let link = LinkSim::new(socket, quality, seed);
-    Bot::new(Client::new(Box::new(link), server, None, 10_000_000).expect("a handshake"))
+    let client = Client::new(Box::new(link), server, None, 10_000_000).expect("a handshake");
+    Bot::new(client, PlayerKey::new().expect("entropy").0)
 }
 
 /// Whether `bot` has exactly the objects of `round`, without the first

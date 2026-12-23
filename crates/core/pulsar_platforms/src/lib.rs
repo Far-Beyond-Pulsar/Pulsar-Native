@@ -48,6 +48,6 @@ pub use run::{
 };
 pub use support::{
     BuildSettings, GameLibrary, GamePackage, PackageRequest, Packaging, PlatformSupport,
-    Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, preflight, scan,
-    support_for,
+    Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, build_settings, preflight,
+    scan, support_for,
 };
