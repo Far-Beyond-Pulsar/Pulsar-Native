@@ -1,9 +1,10 @@
 //! One TCP connection's state: framing, the handshake and the UDP lane.
 
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{ClientOpts, Lane, MAX_FRAME};
 use crate::secure::{

@@ -96,6 +96,8 @@ pub trait EngineClass: Any + Send + Sync {
 - The property name and `RuntimeTypeInfo`
 - Getter/setter closures for reading/writing the field on any `Box<dyn EngineClass>`
 - Default value and category for the editor UI
+- `replicated` (`#[property(replicated)]`): in a multiplayer game the server's value reaches the players who have
+  the object ([MULTIPLAYER_GAME_PLAN.md](MULTIPLAYER_GAME_PLAN.md), section 16)
 
 `MethodMetadata` carries:
 - The method name, parameter types, return type

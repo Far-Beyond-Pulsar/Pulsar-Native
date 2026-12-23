@@ -253,6 +253,8 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
     game.start_net();
     start_game_instance(game, content);
+    #[cfg(feature = "hot-reload")]
+    crate::hot_reload::go_on(game);
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }
@@ -495,7 +497,6 @@ pub fn run_headless_with(
     // same whatever the machine.
     game.set_blocking_level_loads(true);
     let control = game.control();
-    let settings = content.settings();
     let mut levels_loaded = Vec::new();
     let mut take_loaded = |control: &crate::game_control::GameControl| {
         for event in control.take_level_events() {
@@ -529,6 +530,19 @@ pub fn run_headless_with(
             after_tick(game, index);
         }
     }
+    Ok(finish_run(game, content, level, levels_loaded, ran))
+}
+
+/// End the session and say what it did: `frames` ticks from `level` on, with
+/// `levels_loaded` in order.
+pub(crate) fn finish_run(
+    game: &mut TickLoop,
+    content: &ContentRoot,
+    level: Option<String>,
+    levels_loaded: Vec<String>,
+    frames: u64,
+) -> HeadlessReport {
+    let settings = content.settings();
     let mut report = HeadlessReport {
         content: content.root().display().to_string(),
         packaged: content.is_packaged(),
@@ -537,8 +551,8 @@ pub fn run_headless_with(
         level,
         final_level: game.current_level().map(str::to_owned),
         levels_loaded,
-        quit: control.quit_requested(),
-        frames: ran,
+        quit: game.control().quit_requested(),
+        frames,
         scripts: game.script_stats().clone(),
         instances: Vec::new(),
         problems: game.take_script_problems(),
@@ -585,7 +599,7 @@ pub fn run_headless_with(
         problems = report.problems.len(),
         "Headless run finished"
     );
-    Ok(report)
+    report
 }
 
 #[cfg(test)]

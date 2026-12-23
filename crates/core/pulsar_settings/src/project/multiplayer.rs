@@ -53,6 +53,33 @@ pub const SEND_RATE_HZ: Entry = (
     1,
     240,
 );
+pub const TICK_RATE_HZ: Entry = (
+    "tick_rate_hz",
+    "Server Tick Rate (Hz)",
+    "How often a dedicated server simulates the world",
+    "Multiplayer / Rates",
+    30,
+    1,
+    240,
+);
+pub const LOG_LIMIT_MB: Entry = (
+    "server_log_limit_mb",
+    "Server Log Limit (MB)",
+    "Most disk a dedicated server's log file takes",
+    "Multiplayer / Session",
+    50,
+    1,
+    10_000,
+);
+pub const KEEP_WORLD_S: Entry = (
+    "keep_world_every_s",
+    "Keep the World Every (s)",
+    "A server that keeps its world writes what changed this often; a crash loses no more than that",
+    "Multiplayer / Session",
+    10,
+    1,
+    3600,
+);
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
     "Budget per Player (kB/s)",
@@ -124,6 +151,9 @@ pub fn register(cfg: &'static ConfigManager) {
         TIMEOUT_S,
         MAX_PLAYERS,
         SEND_RATE_HZ,
+        TICK_RATE_HZ,
+        LOG_LIMIT_MB,
+        KEEP_WORLD_S,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,

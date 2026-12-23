@@ -35,7 +35,7 @@ pub fn collect(system: &sysinfo::System) -> MemorySnapshot {
     let swap_total = system.total_swap() / (1024 * 1024);
     let swap_used = system.used_swap() / (1024 * 1024);
 
-    let mut snap = MemorySnapshot {
+    let snap = MemorySnapshot {
         total_mb,
         available_mb: avail_mb,
         in_use_mb,
@@ -45,13 +45,13 @@ pub fn collect(system: &sysinfo::System) -> MemorySnapshot {
     };
 
     #[cfg(target_os = "windows")]
-    windows_collect(&mut snap);
+    let snap = windows_collect(snap);
 
     snap
 }
 
 #[cfg(target_os = "windows")]
-fn windows_collect(snap: &mut MemorySnapshot) {
+fn windows_collect(mut snap: MemorySnapshot) -> MemorySnapshot {
     use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 
     // SAFETY: `pi` is a valid out-buffer and `cb` is its exact size, as
@@ -68,4 +68,5 @@ fn windows_collect(snap: &mut MemorySnapshot) {
             snap.non_paged_pool_mb = Some(pi.KernelNonpaged as u64 * ps / (1024 * 1024));
         }
     }
+    snap
 }

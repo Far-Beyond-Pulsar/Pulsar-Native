@@ -20,8 +20,8 @@ use cooked::{CookedAsset, CookedAssets, CookedFile};
 use crate::asset_ids::IdTable;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
-    PackageError, PackageOptions, PackageReport,
+    client_only, compile, cook, default_engine_assets, project_natives, project_settings,
+    saved_settings, PackageError, PackageOptions, PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
@@ -103,7 +103,7 @@ pub(crate) fn cook_content(
     cook.cook_levels(&registry, &startup, &settings.levels)?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
-    if game_instance.is_some() || !matches!(startup, Startup::Level(_)) {
+    if !options.server && (game_instance.is_some() || !matches!(startup, Startup::Level(_))) {
         cook.add_fallback_pipeline();
     }
 
@@ -117,12 +117,18 @@ pub(crate) fn cook_content(
     };
     // A preparation that failed earlier in this session is tried again.
     asset_preparation::retry_failed();
-    // Before the walk: what a placed component needs is written beside (or
-    // into) the assets the walk then gathers.
-    prepare_placed(project, &cook.placed, cancelled)?;
+    if options.server {
+        let kept = |path: &str| !client_only::is_asset(path);
+        cook.assets.assets.retain(|id, _| kept(id));
+        cook.assets.unresolved.retain(|(_, value)| kept(value));
+    } else {
+        // Before the walk: what a placed component needs is written beside (or
+        // into) the assets the walk then gathers.
+        prepare_placed(project, &cook.placed, cancelled)?;
+    }
     collect_asset_dependencies(
         project,
-        options.optimization,
+        options,
         &file_types,
         &cook.resolver,
         &mut cook.assets,
@@ -343,6 +349,9 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            if self.options.server && client_only::is_plugin_file(&rel) {
+                continue;
+            }
             let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
@@ -542,7 +551,9 @@ impl Cook<'_> {
             virtual_fs::read_file(&path).map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         let level_text = std::str::from_utf8(&bytes)
             .map_err(|e| PackageError::Cook(format!("{rel}: level is not UTF-8: {e}")))?;
-        if let Some(pipeline) = selected_pipeline_for_cook(level_text)?.filter(|_| listed) {
+        if let Some(pipeline) =
+            selected_pipeline_for_cook(level_text)?.filter(|_| listed && !self.options.server)
+        {
             self.selected_pipelines
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
@@ -970,7 +981,7 @@ fn prepare_placed(
 
 fn collect_asset_dependencies(
     project: &Path,
-    optimization: plugin_editor_api::CookOptimization,
+    options: &PackageOptions,
     file_types: &[plugin_editor_api::FileTypeDefinition],
     resolver: &cook::AssetResolver,
     assets: &mut cook::AssetSet,
@@ -979,13 +990,17 @@ fn collect_asset_dependencies(
 ) -> Result<(), PackageError> {
     // With two jobs allowed, the assets known now are all asked for at once;
     // those found by the walk are asked for as it reaches them.
-    let known = assets.assets.values().filter(|_| !cancelled());
+    let known = assets
+        .assets
+        .values()
+        .filter(|_| !options.server && !cancelled());
     let mut requested = Requested::ahead(known.map(|source| {
         (
             source.clone(),
             asset_preparation::prepare_asset(project, source).asked(),
         )
     }));
+    let shipped = |needs| shipped_needs(options, resolver, needs);
     let again = CookedAgain::default();
     collect_asset_dependencies_with(resolver, assets, |id, source| {
         if cancelled() {
@@ -997,20 +1012,23 @@ fn collect_asset_dependencies(
             project: project.to_path_buf(),
             source: source.to_path_buf(),
             id: id.to_owned(),
-            optimization,
+            optimization: options.optimization,
             again: again.clone(),
         };
         // What has to be made from this asset ships with it, and a game makes
         // nothing. The editor prepares assets as it uses them; this makes what
-        // it never did, before the cook gathers the files.
-        requested
-            .take(&source.to_path_buf())
-            .unwrap_or_else(|| asset_preparation::prepare_asset(project, source).asked())
-            .wait_unless(cancelled)
-            .ok_or(PackageError::Cancelled)?
-            .map_err(|error| {
-                PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
-            })?;
+        // it never did, before the cook gathers the files. All of it is ways
+        // to draw the asset, which a server does not.
+        if !options.server {
+            requested
+                .take(&source.to_path_buf())
+                .unwrap_or_else(|| asset_preparation::prepare_asset(project, source).asked())
+                .wait_unless(cancelled)
+                .ok_or(PackageError::Cancelled)?
+                .map_err(|error| {
+                    PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
+                })?;
+        }
         // Only a file that ships as it is has no other input than itself. Its
         // time is taken after the preparation, which may write into it.
         let time = (cook.is_copy() && !is_render_graph(source))
@@ -1028,7 +1046,7 @@ fn collect_asset_dependencies(
                 };
                 cooked_assets.assets.insert(id.to_owned(), asset);
                 cooked_assets.unread += 1;
-                return Ok(id_dependencies(resolver, source, &[]));
+                return Ok(shipped(id_dependencies(resolver, source, &[])));
             }
         }
         let output = cook.run()?;
@@ -1053,8 +1071,23 @@ fn collect_asset_dependencies(
             files,
         };
         cooked_assets.assets.insert(id.to_owned(), asset);
-        Ok(dependencies)
+        Ok(shipped(dependencies))
     })
+}
+
+/// `needs` without what only draws, for a server: its walk never reaches that.
+fn shipped_needs(
+    options: &PackageOptions,
+    resolver: &cook::AssetResolver,
+    mut needs: Vec<String>,
+) -> Vec<String> {
+    if options.server {
+        needs.retain(|named| {
+            let found = resolver.resolve(named).map(|(id, _)| id);
+            !client_only::is_asset(found.as_ref().unwrap_or(named))
+        });
+    }
+    needs
 }
 
 /// The assets one asset needs by id: what its reader lists (a binary file's
@@ -1213,7 +1246,7 @@ fn cook_handler_for_path(
                     .is_some_and(|prefix| prefix.ends_with('.'))
         })
         .collect();
-    candidates.sort_by(|a, b| b.extension.len().cmp(&a.extension.len()));
+    candidates.sort_by_key(|definition| std::cmp::Reverse(definition.extension.len()));
     let Some(selected) = candidates.first() else {
         return Ok(plugin_editor_api::file_types::copy_file_for_cook);
     };
@@ -1509,13 +1542,14 @@ mod asset_dependency_tests {
         std::fs::write(project.path().join("assets/a.dep"), "a").unwrap();
         let resolver = cook::AssetResolver::new(project.path(), None);
         let (id, source) = resolver.resolve("assets/a.dep").unwrap();
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
         let cook = |cancelled: bool| {
             let mut assets = cook::AssetSet::default();
             assets.assets.insert(id.clone(), source.clone());
             let mut cooked = CookedAssets::default();
             let result = collect_asset_dependencies(
                 project.path(),
-                plugin_editor_api::CookOptimization::Fast,
+                &options,
                 &[],
                 &resolver,
                 &mut assets,

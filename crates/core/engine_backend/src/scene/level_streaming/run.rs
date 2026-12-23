@@ -1,7 +1,8 @@
 //! Cells in and out of the world while the level plays.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scene::format::SceneObject;
 use pulsar_scene_model::attachments;
@@ -104,6 +105,19 @@ impl LevelStreaming {
             && !self.destroyed.contains(stable_id)
     }
 
+    /// Whether [`Self::step`] has nothing to do for `sources`: they are where
+    /// they were when everything near them was in and the rest was out, or
+    /// next to it.
+    pub fn is_settled(&self, sources: &[[f64; 3]]) -> bool {
+        let notice = self.plan.settings.cell_size * NOTICE_MOVES;
+        let near = |(was, now): (&[f64; 3], &[f64; 3])| {
+            length([0, 1, 2].map(|axis| was[axis] - now[axis])) <= notice
+        };
+        let there =
+            |at: &Vec<[f64; 3]>| at.len() == sources.len() && at.iter().zip(sources).all(near);
+        self.work.is_none() && (sources.is_empty() || self.settled_at.as_ref().is_some_and(there))
+    }
+
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are.
@@ -132,15 +146,7 @@ impl LevelStreaming {
     /// The nearest cell that is wanted and out, or else the furthest that is
     /// in and not wanted.
     fn next_work(&mut self, world: &World, sources: &[[f64; 3]]) -> Option<Work> {
-        let notice = self.plan.settings.cell_size * NOTICE_MOVES;
-        let settled = self.settled_at.as_ref().is_some_and(|at| {
-            at.len() == sources.len()
-                && at
-                    .iter()
-                    .zip(sources)
-                    .all(|(was, now)| length([0, 1, 2].map(|axis| was[axis] - now[axis])) <= notice)
-        });
-        if settled || sources.is_empty() {
+        if self.is_settled(sources) {
             return None;
         }
         profiling::profile_scope!("level_streaming::search");

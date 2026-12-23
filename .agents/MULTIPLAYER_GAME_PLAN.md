@@ -1,7 +1,7 @@
 # Multiplayer in a game: plan
 
-Status: design; M1 (transport for games), M3 and the replication for many players are built, see "As built"
-(sections 13 and 14). Everything else
+Status: design; M1 (transport for games), M2 (the server build), M3 and the replication for many players are
+built, and so are M4, M5 and the transport for many players: see "As built" (sections 13 to 18). Everything else
 is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
@@ -28,9 +28,9 @@ every rule is written once.
 | Relay, NAT punch | `pulsar-relay` | built for editor sessions; game use unverified |
 | `pulsar-multiplayer-core` (`Replicator` sends JSON state) | core | wrong shape for a game; do not build on it |
 
-Not there at all: a network role in the game, entity identity across machines, a way to say what replicates, remote
-calls, a connection handshake for games, a server executable, and a build of `pulsar_game` without the renderer
-(`helio`, `wgpu` and `winit` are unconditional dependencies today).
+Not there at all when this was surveyed: a network role in the game, entity identity across machines, a way to say
+what replicates, remote calls, a connection handshake for games, a server executable, and a build of `pulsar_game`
+without the renderer. "As built" says which of them are there now.
 
 ## 2. Roles
 
@@ -115,7 +115,7 @@ ones more often than far ones, the most overdue first within a byte budget (sect
   level change) on top of it, so a lost packet never stalls state.
 - Join: direct `address:port`; then a join code through `pulsar-relay` (punch first, relay as fallback).
 - The handshake carries protocol version, content hash and level. A mismatch is refused with a reason.
-- Player identity and matchmaking are a plugin's job (`publisher_steam` is the natural first one), not the engine's.
+- Who a player is lasts from one session to the next without an account (section 19). Accounts and matchmaking are a plugin's job (`publisher_steam` is the natural first one), not the engine's.
 
 ## 7. Building the dedicated server
 
@@ -270,7 +270,7 @@ Per class (not project wide): prediction mode, relevance (always, owner only, ra
 |---|---|---|
 | Remote calls per second per player | 60 | M4 |
 | Largest remote call (bytes) | 4096 | M4 |
-| Connection attempts per second per address | 5 | M1 |
+| Connection attempts per second per address | 5 (fixed) | M1 |
 | Longest accepted movement (times the class limit) | 1.2 | M5 |
 
 ### Server build
@@ -304,7 +304,6 @@ All confirmed.
 ## 12. Unverified
 
 - `pulsar_state_sync::cells` has only met simulated and loopback links with independent loss, not a real network.
-- How much of `engine_backend` and the plugins really builds without the renderer. Start M2 with a spike.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
 
@@ -332,15 +331,14 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 
 **Limits, for later phases**
 
-- Marking is Rust only: no editor, Blueprint or script surface (M4).
-- Scripts still run on clients, including `world::spawn`, which makes a local-only object (M4: authority
-  node).
+- Scripts still run on clients, including `world::spawn`, which makes a local-only object (section 16:
+  `game::has_authority`).
 - A replicated child sends its parent-relative transform; one spawned at run time under a parent arrives
   unparented, and interest measures the local position.
 - The client's camera position is trusted (M5: possession).
-- Components and variables do not replicate, so a plain object spawned from nothing has no mesh on the
-  client: only class instances and level objects look right (M4).
-- `--listen` has no listen-and-dedicated distinction and the play panel does not use it (M2, M6).
+- A plain object spawned from nothing has no mesh on the client: only class instances and level objects look
+  right.
+- The play panel does not use `--listen` or the dedicated server (M6).
 
 ## 14. Replication for many players, as built (2026-12-22)
 
@@ -374,6 +372,294 @@ send orders (channel)                                          per player: copy 
 - **Bounds.** 2^17 segments, 32 versions of each, 64 datagrams in flight per player, 4,096 players, 4,096 destroyed
   level objects remembered for those who join later.
 
-**Not built**: velocity in the blocks (a steadily moving object still changes every send), a repeat time for reliable
-messages that follows the round trip (it is fixed at 100 ms), congestion control, many datagrams per system call,
-replicated fields other than the transform, and more than one server for one world.
+**Not built**: velocity in the blocks (a steadily moving object still changes every send), many datagrams per system
+call, and more than one server for one world. Variables and properties are section 16, the transport section 18.
+
+## 15. The dedicated server, as built (2026-12-23)
+
+`pulsar package --project DIR --out DIR --server` makes `<project>-server`, the libraries it loads and its content.
+
+```text
+<project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
+                 [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
+```
+
+- **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
+  `tick_rate_hz`, 30), no window, no renderer. It stops cleanly on Ctrl+C or a terminate signal. When it falls more
+  than 250 ms behind it drops that time instead of running ticks in a burst, and says so in its status line, once a
+  minute. `--log` writes a file that never takes more than `server_log_limit_mb`.
+- **`NetRole::DedicatedServer`**, from `TickLoop::serve`. Nobody plays on the server: the game mode and game state
+  run, no player controller or character is spawned, and `on_player_joined` is not sent. Nothing sends it for the
+  players who connect either (M5: possession).
+- **How it is built**: `pulsar_platforms::entry::prepare_server` makes a package over the generated game crate
+  without its feature `client`. That feature is what turns on `pulsar_game/client` (the renderer and the window), the
+  plugins' `gpu` and the `client_only` plugins (`PLUGIN_SYSTEM.md`, "What a dedicated server leaves out").
+- **What is left of the renderer in it**: 16 small `helio-*` crates that hold only the values components take their
+  defaults from (`helio-mats`, `helio-settings`, the row types of some passes). They link no GPU code.
+- **Content**: textures, materials, sounds, render pipelines and the files of `client_only` plugins are left out
+  (`pulsar_package::client_only`), and nothing is prepared for drawing. Meshes ship whole, because physics makes
+  colliders from them.
+- **Gate**: `plugins/installed/tests/server_build.rs`. The ignored test builds a project's server and runs 1,000
+  ticks.
+
+**Not built**: a server in the editor's build configurations and play panel (M6), a server for another platform than
+the one that builds it, meshes reduced to what collision needs, and a slower tick when nobody is connected.
+
+## 16. Replicated variables and properties, as built (2026-12-23)
+
+What an object says of itself besides where it is. The core is `pulsar_state_sync::cells::values`; the game's part is
+`pulsar_game::net::fields` (what is said) and `scripting/driver/mirrored.rs` (what a client does with it).
+
+**What is replicated**
+
+- A class variable with "Replicated" set in the Blueprint editor's variable details, or `@replicated()` on a
+  TypeScript field. "When it changes" (`@onChange("method")`) names an event that runs on clients when a new value
+  arrives. It runs once a frame at most, after all of the frame's values are in place, and not on the server.
+- A component property with `#[property(replicated)]`: `HealthComponent.health` and `max_health`, and a light's
+  `enabled`, `intensity` and `color` so far.
+- An object replicates when its class has a replicated variable, when it has a `ReplicationComponent`, or when Rust
+  called `TickLoop::replicate`. The component also turns it off, and says who has the object: players near it, or
+  everyone. The game state always is replicated to everyone; a client mirrors it and spawns none of its own.
+
+**How a value travels**
+
+- Values go in the same datagrams as the segments, encoded once for everyone who gets them, and are not repeated as
+  such: a value whose datagram was lost is sent again with the value it has by then. A client can miss a value that
+  was overwritten soon after; it never ends on an old one, because every value carries the tick it was said at.
+- An object's `Spawn` says how many values belong to it, and it is made once they are here, so its first `begin_play`
+  already sees them. A value too long for a datagram goes as a reliable message, one over 16 KB is refused.
+- A variable is compared once a tick with what was last said. Properties are read only when their component changed.
+- A client that writes a replicated variable itself gets the server's value back within 8 frames. A property it
+  writes stays until the server's next change, so plugins ask who decides before they write one.
+- The server and the client must have the same class: `Spawn` carries a hash of its replicated variables, and values of
+  a class that differs are refused.
+
+**Scripts**: `game::has_authority` ("Has Authority") is true on the server and in a game without a network. Rust and
+plugins ask `pulsar_class::replication::has_authority(world)`; `HealthComponent` takes damage only there.
+
+**Not built**: arrays sent as what changed in them, a rate or priority per variable, and exported Rust actors with replicated variables (the export
+refuses the class).
+
+**How much it takes**: [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)'s runs gave the same numbers with this in
+place. Its bots' objects say no values.
+
+## 17. Players, calls and control, as built (2026-12-23)
+
+**Players.** Everyone in a session has a number: 0 is the server's own player and the player of a game without a
+network, the others get theirs when they join. Once a client is ready the server spawns a player controller and a
+character for it, a little apart from the others. They are destroyed when it leaves, and are there again when it comes
+back (section 20). An object is a player's when
+it or an object above it has an owner (`pulsar_class::replication::{set_owner, owner_of}`, "Set Owner", "Get Owner",
+"Is Mine"). A client is told only what is its own. A player's controller goes to that player only; the game mode goes
+to nobody. A variable replicated "To its owner" follows the owner: a new one is told, the last one hears no more.
+
+**Calls between machines.** An event of a Blueprint has "Runs on" (Where It Is Called, Server, Owner, Everyone) and
+"Delivery" in its details; TypeScript has `@runsOn("server" | "owner" | "everyone")` and `@unreliable()`. A call is
+made like any other. The compiler puts one native call at the start of such a function (`remote::here`), which says
+whether to go on here and passes the call on otherwise, so every way to call it is covered. What the server refuses
+from a client:
+
+- a function that does not run on the server, or that the class does not have;
+- a call on an object that is not theirs;
+- arguments that do not read as the function's, or are more than 4096 bytes;
+- more than 60 calls a second.
+
+**Control.** The player's machine does not wait for the server to walk its character, and the server believes nothing
+about where that character is. Both play it by the same numbered steps of 1/60 s, made from the same nine bytes of
+what the player asks (direction, view, jump, crouch, sprint). `pulsar_scene_model::piloted` has the rules, and is
+where the three parts meet that do not know each other:
+
+| Part | Player's machine | Server |
+|---|---|---|
+| network (`pulsar_game::net`) | sends the asks the server has not answered, again with every new one | takes them as asks for that player's own character, whichever that is; answers how it stood |
+| character plugin | makes a step of what the player asks now | makes the same step of what was asked |
+| physics plugin | plays it at once; when the answer differs by more than 1 cm it goes back there and plays the later steps again | plays it |
+
+- A correction is not seen as a jump: what is shown runs to the corrected place with a half life of 0.1 s, unless it is
+  more than 3 m away.
+- The server plays asks at 1.05 times its own clock at most, with half a second to catch up, so asking more often
+  does not make a player faster. Of asks that wait it keeps the newest 32. After 0.25 s without one the character
+  stands, and falls.
+- Any nine bytes are asks a player could make. An ask has no speed and no position in it, and does not say whose
+  character it is for.
+- Speeds are the server's: a client that changes `walk_speed` itself is corrected. A sprint is `sprint` and
+  `sprint_speed` on the character for that reason.
+- Input events run on the player's own machine only. This changes the plan, which had the server publish them again: a
+  graph would then run its input twice for one key. What a key does for everyone goes through an event that runs on the
+  server, and walking, looking, jumping, crouching and sprinting travel as asks.
+- Everything a server moves carries `pulsar_scene_model::motion::Mirrored` on the players' machines, with the speed it
+  is seen to go at. A character controller that has it does not fall or walk there; it only takes its size and says
+  whether it stands on something, and the character plugin tells the animation how it goes.
+  `CharacterComponent.crouching` is replicated, so others see a crouch.
+- `PlayerInputComponent` hears this machine's devices only on the local player's objects and on nobody's.
+
+**Measured** (`plugins/installed/tests/multiplayer.rs`): a dedicated server and four clients run a Blueprint game over a
+link of 100 ms each way with 5% loss, walking and sprinting
+in four directions, jumping and crouching.
+
+| What | Result |
+|---|---|
+| Own character moves after the input | in the same ticks; the server's moves 6 ticks (100 ms) later |
+| Corrections in 6 s of walking and sprinting | 1 a player, for the fall at the start |
+| Own character, once it stands | exactly where the server has it |
+| Other players, once they stand | within 2 mm (positions are sent in steps of 2 mm) |
+| Own character's longest step in a tick while sprinting at 7 m/s | 0.12 m, which is 7 m/s |
+| A character the server moved by 3.6 m | within 1 cm on every machine in 2 s |
+
+**Not built, and known**
+
+- Anything else that moves a player's character (a moving platform, another player, a push) is not foreseen on their
+  machine: it is corrected, which shows as a soft pull.
+- Other players are shown 100 ms in the past, and the server does not go back to what a player saw when they shot.
+- A character that turns its body on its own (`orient_rotation_to_movement`) turns on each machine; it is not
+  corrected, and ends the same.
+- Where another player looks is not sent, only how their body is turned.
+- Bodies that physics moves (crates) still run in each machine's physics and are put back where the server has them.
+- Rust and plugins that control something other than a character have `Piloted` but no example.
+
+## 18. The transport, as built (2026-12-23)
+
+`pulsar_net::game` is one UDP socket with sealed datagrams between a `Host` and its `Client`s. It has no threads and
+no clock; its owner polls it. The parts, each in a file of `pulsar_net/src/game`:
+
+| Part | What it does |
+|---|---|
+| `door` | Who gets in: a join cookie, limits, the handshake |
+| `link` | One connection: puts channels into datagrams |
+| `path` | Which datagrams arrived, how long a round trip takes, what is lost |
+| `congestion` | How many bytes a second a connection may send |
+| `reliable` (one level up) | Messages that all arrive, in order |
+
+**Joining.** A client says hello and gets a cookie: a MAC of its address and its hello under a secret of the host. Only
+a hello that comes back with its cookie costs a key exchange and memory. Nobody can do that from an address that is
+not theirs. The answer is shorter than the hello, so a host is of no use to flood somebody else. After that an address
+(an IPv6 /64) may begin 5 handshakes a second, 20 at once, and all of them together 2,000 a second. Players on the
+server's own machine have no limit of their own. The cookie costs one more round trip, always: a server that asks
+for it only under attack has a second way to join that is hardly ever tested.
+
+**Datagrams** carry one of three things: pieces of the reliable channels, a state datagram, or a message sent once.
+Each may bring an `Ack` (the newest datagram that came and the 63 before it, and how long the answer waited), so most
+answers cost no datagram of their own. State that is overtaken is dropped on arrival; the others are taken late, and
+once.
+
+**Lost datagrams** are known by three later ones that came, or by 1.25 round trips, or by silence. What is repeated is
+the part of the channel that was in them, at once. Before, everything was repeated every 100 ms.
+
+**Channels.** `Main` has what the game cannot go on without: spawns, calls, the level. `Bulk` has values too long for
+a datagram. A long value does not hold up a call.
+
+**Congestion control.** A game's bytes are few and have to be early, so the queue on the way is watched, not only loss:
+
+- A queue is a round trip more than 30 ms (or a quarter) above the shortest of the last ten seconds. Then less is sent
+  than arrives, until the queue is gone.
+- Loss counts only when it is more than is usual on that link. A radio link that loses 20% whatever is sent keeps its
+  rate.
+- A cut is also a question: when a queue or a loss is the same after five rounds of sending less, somebody else makes
+  it, and the rate goes back.
+- The rate starts at 120 kB/s, grows only while the game has more to send than it may, and stays between 4 kB/s and
+  8 MB/s. "Budget per Player" is a second limit: the project's own.
+- When nothing arrives at all, an eighth of the rate goes on being sent, so the end of an outage shows, and the limit is
+  then looked for anew.
+- Reliable messages get half of the rate at most while state waits, and always their part of it.
+- `Viewer::pack` gets what the link takes now. What does not fit is sent later, the most overdue first.
+
+**Sockets** ask the system for buffers of 8 MB. Linux gives `net.core.rmem_max` at most (often 208 kB), which a busy
+server should raise: `sysctl net.core.rmem_max=8388608`, and `wmem_max` too.
+
+**Measured**: `MULTIPLAYER_LOAD_TEST.md`, "Slow links and fake joins".
+
+**Not built**
+
+- One system call for many datagrams. Measured on Linux: `sendmmsg` saves less than 10% of a send, and segmentation
+  offload (GSO) needs several full datagrams for one player to save more, which a player seldom gets.
+- Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since section 14.
+- Finding the largest datagram a link takes: it is 1,200 bytes everywhere.
+
+## 19. Who a player is, as built (2026-12-23)
+
+A player's number is of one session. Their identity stays: 32 letters and digits, `game::player_identity(player)` for
+scripts ("Get Player Identity") and `pulsar_class::replication::identity_of` for Rust. A server that keeps something
+about a player (what they own, where they were, a ban) keeps it under that.
+
+- **It is a key pair on the player's machine** (`pulsar_net::player`, Ed25519), made the first time they host or join,
+  in `player.key` beside the game's saves. The identity is the start of the SHA-256 of its public half. There is no
+  account and no service to ask, so it works on a LAN and on any server.
+- **It is proved, not claimed.** Both ends of a connection derive the same 32 bytes from its handshake, different for
+  each connection. The first thing a client says is its public key and its signature over them. The server checks it
+  once, at the cost of no extra round trip. What a server learns cannot be used to pass for the player on another one.
+- A wrong proof, a second one or none before joining ends the connection, with the reason in the player's log.
+- **Games at one machine are different players.** A game holds a lock on its key while it runs. The second one of the
+  same project takes `player 2.key`, and so on, so testing with three windows is three players, the same three the next
+  time.
+- **One identity plays once.** Who joins while they still play somewhere else replaces that connection. A player whose
+  game crashed does not wait for the old one to time out, and what is theirs is never in the world twice.
+- The server knows everyone's; a client is told no one else's. The player who hosts has one too. In a game without a
+  network it is empty.
+
+**What it does not do.** Whoever has the file is the player, and who loses it is a new one. One person may make many
+identities, so a ban by identity stops only someone who does not try. A file that cannot be read is left alone and the
+player is a new one for that session, with a warning. The file is protected like any other of the user's files, no
+more. It is never part of a synchronised project, and the generated `.gitignore` leaves it out.
+
+**Not built**: tickets of a platform (Steam and others), which prove an account. They would come from a plugin and
+stand beside this one.
+
+## 20. What stays of a player, as built (2026-12-23)
+
+A player who leaves and comes back finds their character with what it carries, where they left it, and their scripts'
+variables. The server keeps a record of each by identity: in memory while it runs, and in every saved game. How it
+works and what a game's scripts have to know is in [SAVE_GAMES.md](SAVE_GAMES.md) ("Players on other machines",
+"Players who left").
+
+A dedicated server that also keeps them when it stops, or crashes, is section 21.
+
+## 21. A server that keeps its world, as built (2026-12-23)
+
+`--world FILE`, or `--world postgres://user@host/database#name` (also `PULSAR_WORLD`, because an address may hold a
+password). The world is written there as it is played, and the next server goes on where the last one was: the level,
+every object, the scripts, and every player with what they own. `--level` is for a new world. How it works inside is
+in [SAVE_GAMES.md](SAVE_GAMES.md), "A server that keeps its world".
+
+- **How much a crash loses**: at most the seconds since the last save, `project.multiplayer` `keep_world_every_s`
+  (10). A clean stop loses nothing.
+- **What belongs together stays together.** A save is the world at the end of one tick, written in one transaction. A
+  trade that ran in one tick is there for both players after a crash, or for neither.
+- **To confirm a trade**, a script calls **Save Game** and tells the players when **On Game Saved** comes: it is on the
+  disk then. Trades of the same moment share one write. The name given is only handed back; such a server has no slots,
+  and **Load Game** says so.
+- **Players who are away cost no memory.** What is theirs is in the store, however many they are, and is read when
+  they come, a tick or two later. If it cannot be read they wait: starting them over would write over what they own.
+- **One server has a world.** A second one is refused. With Postgres, a server that lost its connection and was
+  replaced can write nothing any more, and stops with an error.
+- **When the store fails** (a full disk, a database that is away) the game goes on, nothing is called saved, and it is
+  tried again every 2 seconds with everything that is missing.
+- **Where it is stored**: `crates/core/pulsar_world_store`, a table of keys and values with batches written whole. A
+  file (SQLite) or Postgres; another database is one more implementation of its trait `Store`. A game that packages a
+  server gets both.
+
+**The gate**, `pulsar_game/src/save/tests/killed.rs`: a server whose players trade is killed at random moments, started
+again and compared. `PULSAR_KILLS=1000`, 2026-12-23:
+
+| Store | Kills | Trades confirmed | Lost, doubled or in part |
+|---|---|---|---|
+| File | 1,000 | 70,918 | 0 |
+| Postgres 16 on the same machine | 1,000 | 73,389 | 0 |
+
+A kill ends the process. The machine losing power was not tried: both stores wait for the disk to say it has the data
+(`synchronous = FULL`, Postgres' default), and that is as good as the disk's word.
+
+**What it costs**: 1,000 players and 20,000 objects made in play, release build, a 4-core cloud machine. "Tick" is a
+tick without a save, and the save happens in one tick.
+
+| Moved since the last save | Tick | The tick that saves | On the disk after |
+|---|---|---|---|
+| Nothing | 1.1 ms | 7.5 ms | 50 to 60 ms |
+| 100 objects, 100 players | 1.3 ms | 8.1 ms | 59 ms |
+| 2,000 objects, 1,000 players | 3.8 ms | 17.9 ms | 120 ms |
+| All, the first save | 10 ms | 121 ms | 287 ms |
+
+The first save of a level is whole, and so is one after a sublevel came or went; each other one has what changed.
+
+**Not built**: one world over several servers (phase 9), a transaction with something outside the world (a shop's
+payment), going back to an earlier state of the world (copy the file, or the database's own backups), and a server that
+the editor plays with a kept world.

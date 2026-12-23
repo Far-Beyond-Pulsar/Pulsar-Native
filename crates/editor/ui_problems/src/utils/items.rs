@@ -101,12 +101,19 @@ pub fn build_items(
                 source: label.to_string(),
                 category: finding.category,
                 severity: finding.severity,
-                title: finding.title.clone(),
-                detail: finding.detail.clone(),
+                title: finding.shown_title(),
+                detail: finding.shown_detail(),
                 group: finding.subject.clone().unwrap_or_else(|| label.to_string()),
                 location: finding.location.clone(),
                 metric: finding.metric.clone(),
-                actions: finding.actions.clone(),
+                actions: finding
+                    .actions
+                    .iter()
+                    .map(|button| FindingAction {
+                        label: button.shown_label(),
+                        ..button.clone()
+                    })
+                    .collect(),
                 code: None,
             });
         }

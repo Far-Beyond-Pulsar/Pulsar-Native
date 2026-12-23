@@ -18,8 +18,9 @@
 //! of one frame to the start of the next: the event loop and anything it waits
 //! for).
 
+use crate::clock::Instant;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The CPU stages of one frame, in order.
 pub const STAGES: [&str; 8] = [

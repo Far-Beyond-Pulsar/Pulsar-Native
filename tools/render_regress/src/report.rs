@@ -27,8 +27,10 @@ pub fn markdown(title: &str, build: &str, outcomes: &[Outcome]) -> String {
     let mut s = format!(
         "# {title}\n\n{build}\n\n**{}**: {} cases, {} passed, {failed} failed; {:.1} min of runs.\n\n\
          A value passes within its tolerance of the stored reference (`max(3 x noise, resolution)`, \
-         the noise measured over the bless runs of one build). Rows marked *report* are GPU times \
-         and frame statistics: this machine's only, never a failure.\n\n",
+         the noise measured over the bless runs of one build); a distance to a path tracer's image \
+         (`ratio`, `mre`) fails only when it grows. `max` is the case's own bound. Rows marked \
+         *report* are GPU times and frame statistics: this machine's only, and a failure only for a \
+         GPU time above its band in a run with `--gpu-times`.\n\n",
         if failed == 0 { "PASS" } else { "FAIL" },
         outcomes.len(),
         outcomes.len() - failed,
@@ -64,6 +66,7 @@ pub fn markdown(title: &str, build: &str, outcomes: &[Outcome]) -> String {
                 Some(v) => {
                     let tol = match v.check {
                         Check::Below => format!("<= {}", number(v.tolerance)),
+                        Check::Truth => format!("no further + {}", number(v.tolerance)),
                         _ => format!("± {}", number(v.tolerance)),
                     };
                     (number(v.reference), number(v.noise), tol)
@@ -78,6 +81,7 @@ pub fn markdown(title: &str, build: &str, outcomes: &[Outcome]) -> String {
                 Verdict::Pass => "pass",
                 Verdict::Fail => "**FAIL**",
                 Verdict::Report => "report",
+                Verdict::Above => "report, **above its band**",
             };
             s.push_str(&format!(
                 "| {} | {} | {reference} | {noise} | {tolerance} | {verdict} |\n",

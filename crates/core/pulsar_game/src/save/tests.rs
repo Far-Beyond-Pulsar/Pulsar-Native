@@ -23,7 +23,12 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod keep;
+mod killed;
 mod left;
+mod news;
+mod players;
+mod served;
 mod streaming;
 mod sublevels;
 
@@ -474,6 +479,33 @@ fn a_saved_game_comes_back_as_it_was() {
     assert_eq!(second, first);
 }
 
+/// What hot reload goes on from: a save beside the build, which is none of the
+/// player's.
+#[test]
+fn a_host_keeps_a_save_of_its_own() {
+    let dir = project();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let store = || super::SaveStore::at(elsewhere.path());
+    let mut game = play(dir.path());
+    change_everything(&game);
+    let answer = game.save_game_in(store(), "host");
+    assert!(answer.try_recv().is_err(), "it is made in a tick");
+    game.tick_once();
+    let waited = std::time::Duration::from_secs(10);
+    assert_eq!(answer.recv_timeout(waited), Ok(Ok(())));
+    assert!(game.save_store().unwrap().info("host").is_err());
+
+    let mut again = new_game(dir.path());
+    again.load_game_from(store(), "host");
+    again.process_level_requests().unwrap();
+    again.tick_once();
+    assert_eq!(variable(&again, "hero", HERO, "hits"), Value::Int(12));
+
+    let mut lost = new_game(dir.path());
+    lost.load_game_from(store(), "other");
+    assert!(!lost.level_load_pending(), "nothing to go on from");
+}
+
 #[test]
 fn a_save_holds_only_what_changed() {
     let dir = project();
@@ -775,8 +807,12 @@ fn a_class_that_is_not_saved_starts_fresh() {
 
     let mut again = load(dir.path(), "s");
     again.tick_once();
+    let Value::Entity(spawned) = variable(&again, "spawner", SPAWNER, "spawned") else {
+        panic!("an object");
+    };
     let store = again.scene_store.read();
-    let spawned = entity(&store.world, "Hero_rt1");
+    let id = store.world.stable_id_of(spawned).unwrap();
+    assert_ne!(id, "Hero_rt1", "another object has another id");
     assert_eq!(
         store
             .world
@@ -785,11 +821,6 @@ fn a_class_that_is_not_saved_starts_fresh() {
             .load()
             .position,
         [5.0, 0.0, 0.0]
-    );
-    drop(store);
-    assert_eq!(
-        variable(&again, "spawner", SPAWNER, "spawned"),
-        Value::Entity(spawned)
     );
 }
 

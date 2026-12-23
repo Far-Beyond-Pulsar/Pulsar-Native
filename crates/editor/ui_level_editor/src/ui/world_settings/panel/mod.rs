@@ -162,7 +162,9 @@ impl WorldSettingsPanelImpl {
 
         let inspector = Inspector::new(
             "world-settings-inspector",
-            "Search world settings…",
+            ui_common::inspector::SearchPlaceholder::Translated(|| {
+                rust_i18n::t!("LevelEditor.WorldSettings.Search").into_owned()
+            }),
             0,
             |panel: &mut WorldSettingsPanel| &mut panel.world_settings.inspector,
             window,
@@ -307,7 +309,10 @@ impl WorldSettingsPanelImpl {
             )
             .into_iter()
             .map(|section| {
-                world_settings_card(&format!("component:{}", section.class_name), section.title)
+                world_settings_card(
+                    &format!("component:{}", section.class_name),
+                    &(section.title)(),
+                )
             }),
         );
         cards.extend([
@@ -317,7 +322,10 @@ impl WorldSettingsPanelImpl {
         cards.extend(
             fields_section::sections(&self.fields)
                 .into_iter()
-                .map(|section| world_settings_card(&fields_section::section_key(section), section)),
+                .map(|section| {
+                    let title = fields_section::section_title(&self.fields, section);
+                    world_settings_card(&fields_section::section_key(section), &title)
+                }),
         );
         cards.push(world_settings_card("gameplay", "Gameplay Roles"));
         self.inspector.set_cards(cards);
@@ -564,7 +572,7 @@ fn sync_numeric_input(
     cx: &mut Context<WorldSettingsPanel>,
 ) {
     input.update(cx, |input, cx| {
-        if !input.focus_handle(cx).is_focused(window) && input.text().to_string() != expected {
+        if !input.focus_handle(cx).is_focused(window) && *input.text() != expected {
             input.set_value(expected, window, cx);
         }
     });

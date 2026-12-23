@@ -22,6 +22,8 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
+# A dedicated server's log (`src/server`).
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
 # functions it links as natives.
@@ -40,6 +42,8 @@ pulsar_world_registry = { workspace = true }
 # Multiplayer (src/net).
 pulsar_net = { path = "../pulsar_net" }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
+# Where a dedicated server keeps its world (src/save/keep.rs).
+pulsar_world_store = { path = "../pulsar_world_store" }
 bincode = { workspace = true }
 rayon = "1"
 pulsar_scene_model = { workspace = true }
@@ -90,15 +94,30 @@ engine_backend  = { path = "../engine_backend", default-features = false }
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+# A running game takes changed code from the editor (src/hot_reload.rs).
+pulsar_hot_reload = { workspace = true, features = ["game"], optional = true }
+
+# The headset (`src/headset`): OpenXR, where a headset's runtime exists.
+[target.'cfg(any(windows, target_os = "linux", target_os = "android"))'.dependencies]
+helio-xr = { workspace = true, optional = true }
+openxr = { version = "0.21", features = [], optional = true }
+pulsar_vr = { workspace = true, optional = true, features = ["openxr"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
+# Points OpenXR at the activity (`src/android.rs`).
+ndk-context = "0.1"
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
 winit = { workspace = true, optional = true, features = ["android-native-activity"] }
-# The game's log, written to Android's (`src/android.rs`).
-tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Ending a dedicated server cleanly when its process is told to stop.
+signal-hook = { version = "0.3", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 # UUIDs take their randomness from the browser.
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the
@@ -136,11 +155,19 @@ default = ["client"]
 client = [
     "dep:helio",
     "dep:helio-core",
+    "dep:helio-xr",
+    "dep:openxr",
     "dep:pollster",
+    "dep:pulsar_vr",
     "dep:wgpu",
     "dep:winit",
     "engine_backend/render",
 ]
+# A dedicated server can keep its world in Postgres.
+postgres = ["pulsar_world_store/postgres"]
 # Sampling heap profiler used as the global allocator, for leak hunting.
 # Off by default; see `alloc_profile`.
 alloc-profile = []
+# The editor changes this game's code while it runs. Only Build & Run turns it
+# on, for a game it starts itself; never in a Shipping build.
+hot-reload = ["dep:pulsar_hot_reload"]

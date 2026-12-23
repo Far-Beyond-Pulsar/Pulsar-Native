@@ -47,7 +47,7 @@ impl ScriptDriver {
         delta_time: f64,
     ) -> DriverReport {
         profiling::profile_scope!("Script::run_frame");
-        use std::time::Instant;
+        use crate::clock::Instant;
         let mut report = DriverReport::default();
         let mut locks = LockTimes::default();
         self.frame_delta = delta_time;
@@ -120,6 +120,7 @@ impl ScriptDriver {
             self.reconcile_into(world, report);
         }
         self.restore_variables(world);
+        self.take_mirrored(world);
         if !report.started.is_empty() {
             tracing::info!(
                 instances = report.started.len(),
@@ -132,6 +133,8 @@ impl ScriptDriver {
                 .script_errors
                 .extend(self.runtime.dispatch_pending_begin_play(world));
         }
+        self.overrule_mirrored();
+        self.run_arrived(world, report);
         for id in &report.started {
             if let Some(entity) = self.by_instance.get(id) {
                 self.publish(
@@ -151,6 +154,7 @@ impl ScriptDriver {
         }
         self.notify_level_loaded(world, report);
         self.finish_restore(world, &mut scope);
+        self.finish_returning(world, &mut scope);
         if let Some(events) = self.events.as_mut() {
             for failure in events.reconcile_component_subscriptions(&self.runtime, world) {
                 tracing::warn!("{failure}");
@@ -172,6 +176,9 @@ impl ScriptDriver {
         mut scope: CommandScope,
         report: &mut DriverReport,
     ) {
+        report
+            .script_errors
+            .extend(self.runtime.run_change_handlers(world));
         self.plugin_scripts.note_failures(&report.script_errors);
         if let Some(events) = &self.events {
             events.bridge().fire_timers(self.runtime.time());

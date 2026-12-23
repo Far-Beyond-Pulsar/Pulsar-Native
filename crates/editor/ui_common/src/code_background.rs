@@ -298,9 +298,10 @@ fn prepare_image(source: &RgbaImage, blur: f32, opacity: f32) -> Arc<RenderImage
         pixels = image::imageops::fast_blur(&pixels, blur);
         for pixel in pixels.pixels_mut() {
             let alpha = u16::from(pixel.0[3]);
-            if alpha > 0 {
-                for channel in &mut pixel.0[..3] {
-                    *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+            for channel in &mut pixel.0[..3] {
+                // A fully transparent pixel has no color to restore.
+                if let Some(straight) = (u16::from(*channel) * 255 + alpha / 2).checked_div(alpha) {
+                    *channel = straight.min(255) as u8;
                 }
             }
         }

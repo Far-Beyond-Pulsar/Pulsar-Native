@@ -1,13 +1,13 @@
 //! The reading side: which segments are where, and their blocks, each made
 //! once whoever needs it.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use super::block;
+use super::values::{Audience, Blocks, Value, ValueSet};
 use super::{Arena, Cell, Change, Layout, Snapshot, HISTORY, SLOTS};
 use crate::wire::put_varint;
 
@@ -27,11 +27,12 @@ pub struct Range {
     pub max_objects: usize,
 }
 
-/// A block's bytes in its segment's buffer. Empty: nothing changed.
-#[derive(Clone, Copy, Default)]
-struct Span {
-    from: u32,
-    to: u32,
+/// The values of an object.
+#[derive(Default)]
+struct Object {
+    /// The segment that holds it, once one does.
+    home: Option<u32>,
+    values: Vec<(u16, Audience, Arc<[u8]>)>,
 }
 
 pub(super) struct Segment {
@@ -44,12 +45,12 @@ pub(super) struct Segment {
     pub ids: [u32; SLOTS],
     /// Counts how often `ids` changed.
     pub roster: u32,
+    /// Whether they changed in this tick, and what they were.
+    moved: Option<[u32; SLOTS]>,
     now: Snapshot,
-    /// The ages players asked for, one bit each. Age 0 is the whole segment.
-    asked: AtomicU32,
-    made: u32,
-    bytes: Vec<u8>,
-    spans: [Span; HISTORY as usize],
+    pub blocks: Blocks,
+    /// What its objects say of themselves to those in range.
+    pub values: ValueSet,
 }
 
 impl Segment {
@@ -61,11 +62,10 @@ impl Segment {
             open: false,
             ids: [0; SLOTS],
             roster: 0,
+            moved: None,
             now: Snapshot::empty(lanes),
-            asked: AtomicU32::new(0),
-            made: 0,
-            bytes: Vec::new(),
-            spans: [Span::default(); HISTORY as usize],
+            blocks: Blocks::default(),
+            values: ValueSet::default(),
         }
     }
 
@@ -79,59 +79,43 @@ impl Segment {
         }
     }
 
-    pub fn ask(&self, age: u32) {
-        let bit = 1 << age;
-        if self.asked.load(Ordering::Relaxed) & bit == 0 {
-            self.asked.fetch_or(bit, Ordering::Relaxed);
-        }
-    }
-
-    /// The block for `age`, after [`Fanout::encode`].
-    pub fn block(&self, age: u32) -> &[u8] {
-        let span = self.spans[age as usize];
-        &self.bytes[span.from as usize..span.to as usize]
-    }
-
     fn refresh(&mut self, id: u32, arena: &Arena, tick: u32) {
         let Some(version) = arena.read_at(id, tick, self.version, &mut self.now) else {
             return;
         };
         self.version = version;
         if self.ids != self.now.ids {
-            self.ids = self.now.ids;
-            self.roster = self.roster.wrapping_add(1);
+            self.house(self.now.ids);
         }
-        self.made = 0;
-        self.bytes.clear();
+        self.blocks.clear();
+    }
+
+    fn house(&mut self, ids: [u32; SLOTS]) {
+        let before = std::mem::replace(&mut self.ids, ids);
+        self.moved.get_or_insert(before);
+        self.roster = self.roster.wrapping_add(1);
     }
 
     fn encode(&mut self, id: u32, layout: &Layout, arena: &Arena, base: &mut Snapshot) {
-        let asked = std::mem::take(self.asked.get_mut()) & !self.made;
-        for age in (0..HISTORY).filter(|age| asked >> age & 1 == 1) {
-            let from = self.bytes.len();
+        self.values.encode();
+        let (version, cell, now) = (self.version, self.cell, &self.now);
+        self.blocks.make(|age, out| {
+            let from = out.len();
             // The head of a block: the version made, and the age of the one
             // it builds on, 0 for none.
-            self.bytes.push(self.version as u8);
+            out.push(version as u8);
             // A baseline overwritten since it was asked for: say it all.
-            let known = age != 0 && arena.read(id, self.version - age, base);
-            self.bytes.push(if known { age as u8 } else { 0 });
+            let known = age != 0 && arena.read(id, version - age, base);
+            out.push(if known { age as u8 } else { 0 });
             if !known {
-                for place in self.cell.0 {
-                    put_varint(
-                        &mut self.bytes,
-                        u64::from(((place << 1) ^ (place >> 31)) as u32),
-                    );
+                for place in cell.0 {
+                    put_varint(out, u64::from(((place << 1) ^ (place >> 31)) as u32));
                 }
             }
-            if !block::encode(layout, &self.now, known.then_some(&*base), &mut self.bytes) {
-                self.bytes.truncate(from);
+            if !block::encode(layout, now, known.then_some(&*base), out) {
+                out.truncate(from);
             }
-            self.spans[age as usize] = Span {
-                from: from as u32,
-                to: self.bytes.len() as u32,
-            };
-        }
-        self.made |= asked;
+        });
     }
 }
 
@@ -146,6 +130,11 @@ pub struct Fanout {
     /// Cells that got a segment this tick.
     pub(super) opened: Vec<Cell>,
     pub(super) tick: u32,
+    objects: FxHashMap<u32, Object>,
+    /// The values every player gets.
+    pub(super) shared: ValueSet,
+    /// The values one player alone gets.
+    pub(super) own: FxHashMap<u32, ValueSet>,
 }
 
 impl Fanout {
@@ -159,6 +148,9 @@ impl Fanout {
             columns: FxHashMap::default(),
             opened: Vec::new(),
             tick: 0,
+            objects: FxHashMap::default(),
+            shared: ValueSet::default(),
+            own: FxHashMap::default(),
         }
     }
 
@@ -168,8 +160,15 @@ impl Fanout {
     }
 
     /// Turn to `tick`: `changes` is everything published since the last call,
-    /// in order. The publisher may already be further.
-    pub fn begin(&mut self, tick: u32, changes: impl IntoIterator<Item = Change>) {
+    /// in order, `values` what objects said of themselves since, and `gone`
+    /// the objects that are no more. The publisher may already be further.
+    pub fn begin(
+        &mut self,
+        tick: u32,
+        changes: impl IntoIterator<Item = Change>,
+        values: impl IntoIterator<Item = Value>,
+        gone: impl IntoIterator<Item = u32>,
+    ) {
         self.tick = tick;
         self.opened.clear();
         for change in changes {
@@ -189,6 +188,101 @@ impl Fanout {
             .with_min_len(BATCH)
             .filter(|(_, segment)| segment.open)
             .for_each(|(id, segment)| segment.refresh(id as u32, arena, tick));
+        for value in values {
+            self.say(value);
+        }
+        self.move_values();
+        for id in gone {
+            self.forget(id);
+        }
+        self.shared.settle();
+        self.own.values_mut().for_each(ValueSet::settle);
+    }
+
+    /// Everything about the objects is over (the level changed).
+    pub fn clear_values(&mut self) {
+        for id in self.objects.keys().copied().collect::<Vec<_>>() {
+            self.forget(id);
+        }
+    }
+
+    /// This player is gone.
+    pub fn forget_player(&mut self, player: u32) {
+        self.own.remove(&player);
+    }
+
+    fn set_of(&mut self, to: Audience, home: Option<u32>) -> Option<&mut ValueSet> {
+        match to {
+            Audience::Near => Some(&mut self.segments[home? as usize].values),
+            Audience::Everyone => Some(&mut self.shared),
+            Audience::Player(player) => Some(self.own.entry(player).or_default()),
+        }
+    }
+
+    fn say(&mut self, value: Value) {
+        let Value {
+            object: id,
+            field,
+            to,
+            bytes,
+        } = value;
+        let object = self.objects.entry(id).or_default();
+        let home = object.home;
+        let known = object.values.iter_mut().find(|(f, ..)| *f == field);
+        let before = match known {
+            Some(known) => std::mem::replace(known, (field, to, bytes.clone())).1,
+            None => {
+                object.values.push((field, to, bytes.clone()));
+                to
+            }
+        };
+        if before != to {
+            if let Some(set) = self.set_of(before, home) {
+                set.remove(id, Some(field));
+            }
+        }
+        if let Some(set) = self.set_of(to, home) {
+            set.set(id, field, bytes);
+        }
+    }
+
+    /// Bring the values of the objects that changed segment along.
+    fn move_values(&mut self) {
+        for at in 0..self.segments.len() {
+            let segment = &mut self.segments[at];
+            if let Some(before) = segment.moved.take() {
+                let gone = |id: &u32| *id != 0 && !segment.ids.contains(id);
+                for id in before.into_iter().filter(gone) {
+                    segment.values.remove(id, None);
+                    // Unless another segment has it already.
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        object.home = object.home.filter(|home| *home != at as u32);
+                    }
+                }
+                let new = |id: &u32| *id != 0 && !before.contains(id);
+                for id in segment.ids.into_iter().filter(new) {
+                    let object = self.objects.entry(id).or_default();
+                    object.home = Some(at as u32);
+                    for (field, to, bytes) in &object.values {
+                        if *to == Audience::Near {
+                            segment.values.set(id, *field, bytes.clone());
+                        }
+                    }
+                }
+            }
+            segment.values.settle();
+        }
+    }
+
+    fn forget(&mut self, id: u32) {
+        let Some(object) = self.objects.remove(&id) else {
+            return;
+        };
+        for (_, to, _) in object.values {
+            if let Some(set) = self.set_of(to, object.home) {
+                set.remove(id, None);
+            }
+        }
     }
 
     fn open(&mut self, id: u32, cell: Cell, version: u32) {
@@ -209,8 +303,7 @@ impl Fanout {
             return;
         };
         segment.open = false;
-        segment.ids = [0; SLOTS];
-        segment.roster = segment.roster.wrapping_add(1);
+        segment.house([0; SLOTS]);
         let [x, _, z] = segment.cell.0;
         if let Some(column) = self.columns.get_mut(&[x, z]) {
             column.retain(|&(_, other)| other != id);
@@ -257,6 +350,8 @@ impl Fanout {
 
     /// Make every block that was asked for and is not made yet.
     pub fn encode(&mut self) {
+        self.shared.encode();
+        self.own.values_mut().for_each(ValueSet::encode);
         let (layout, arena) = (&*self.layout, &*self.arena);
         self.segments
             .par_iter_mut()

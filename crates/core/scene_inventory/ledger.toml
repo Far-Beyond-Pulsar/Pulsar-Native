@@ -80,6 +80,18 @@ notes = "Attach, edit, save and undo are typed; nothing at runtime spawns the na
 
 
 [[class]]
+name = "ReplicationComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "pulsar_class::replication"
+disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME_PLAN.md)"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "crates/core/pulsar_class/src/replication.rs (an_enabled_component_is_the_rule)"
+status = "verified"
+
+
+[[class]]
 name = "SaveGameComponent"
 category = "Gameplay"
 world_registered = true

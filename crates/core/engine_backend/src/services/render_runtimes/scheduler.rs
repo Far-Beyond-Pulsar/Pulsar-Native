@@ -1,8 +1,9 @@
 //! The scheduler: one thread that draws every runtime in priority order, each
 //! at its output's pace, and builds renderers on the task pool.
+use crate::clock::Instant;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::headset::Share;
 use super::runtime::Runtime;

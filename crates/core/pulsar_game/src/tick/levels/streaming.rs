@@ -56,9 +56,18 @@ impl TickLoop {
             return;
         };
         profiling::profile_scope!("TickLoop::stream_level");
+        let sources = {
+            // Most ticks change nothing: the renderer reads on meanwhile.
+            let store = self.scene_store.read_traced();
+            let sources = viewed_from(&store.world, &self.view_targets);
+            if streaming.is_settled(&sources) {
+                self.saves.follow(&store.world);
+                return;
+            }
+            sources
+        };
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
-        let sources = viewed_from(world, &self.view_targets);
         let budget = if self.levels.blocking {
             Duration::MAX
         } else {

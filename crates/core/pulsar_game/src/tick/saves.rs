@@ -14,13 +14,15 @@
 //! variables around `begin_play` (`scripting::driver::restore`) and announces
 //! `GameLoaded`. A save that cannot be read leaves the game as it is.
 //!
+//! **A server that keeps its world** saves it all the time: [`keep`].
+//!
 //! **Levels left earlier** are kept the same way, in memory: [`left`].
 //!
 //! See `.agents/SAVE_GAMES.md`.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -39,6 +41,7 @@ use crate::save::store::check_slot;
 use crate::save::track::ChangeTracker;
 use crate::save::{encode, SaveStore, SlotInfo};
 
+mod keep;
 mod left;
 
 /// One thing to do off the tick.
@@ -46,6 +49,15 @@ enum Job {
     Write(Box<WriteJob>),
     Delete { store: SaveStore, slot: String },
     Leave(Box<LeaveJob>),
+}
+
+/// A save to make at the end of the tick.
+struct SaveRequest {
+    slot: String,
+    /// Another place than the game's own.
+    store: Option<SaveStore>,
+    /// Told how it went.
+    reply: Option<Sender<Result<(), String>>>,
 }
 
 struct WriteJob {
@@ -57,6 +69,7 @@ struct WriteJob {
     capture: Capture,
     /// The levels left before it.
     left: Vec<left::LeftLevel>,
+    reply: Option<Sender<Result<(), String>>>,
 }
 
 /// Compare a level that was left with its file.
@@ -82,10 +95,9 @@ fn compare(
     source: Option<PathBuf>,
     capture: Capture,
 ) -> Result<SaveData, String> {
-    let (_, mut file) = read_level(content, level, source)
+    let (_, file) = read_level(content, level, source)
         .map_err(|error| format!("its level could not be read: {error}"))?;
-    capture.sublevels.add_to(&mut file, &capture)?;
-    Ok(encode::encode(capture, level, &file))
+    encode::compare(file, level, &capture)
 }
 
 impl Job {
@@ -101,6 +113,9 @@ impl Job {
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
                     });
+                if let Some(reply) = job.reply {
+                    let _ = reply.send(written.clone());
+                }
                 (
                     Done::Written {
                         slot: job.info.slot,
@@ -131,10 +146,12 @@ pub(crate) struct SaveFlow {
     /// What changed since the level loaded; `None` with no level.
     tracker: Option<ChangeTracker>,
     /// Slots to save at the end of this tick's script phase.
-    requested: Vec<String>,
+    requested: Vec<SaveRequest>,
     running: Option<Receiver<(Done, Result<(), String>)>>,
     waiting: VecDeque<Job>,
     left: left::LeftLevels,
+    /// Where the world is kept as it is played (a dedicated server).
+    keep: Option<keep::Keep>,
     played: Duration,
 }
 
@@ -142,6 +159,14 @@ impl SaveFlow {
     /// Whether a job is not done yet.
     pub(super) fn busy(&self) -> bool {
         self.running.is_some() || !self.waiting.is_empty()
+    }
+
+    /// Read what play changed. To be called while the world is played, for a
+    /// change that is not read in time makes every object count as changed.
+    pub(super) fn follow(&mut self, world: &World) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.follow(world);
+        }
     }
 
     /// Bring parts of the level in and out of `world` with `step`: what it does
@@ -154,9 +179,7 @@ impl SaveFlow {
         step: impl FnOnce(&mut World, &mut S),
         is_out: impl Fn(&World, &S, &str) -> bool,
     ) {
-        if let Some(tracker) = &mut self.tracker {
-            tracker.follow(world);
-        }
+        self.follow(world);
         step(world, parts);
         if let Some(tracker) = &mut self.tracker {
             // Nothing of the session streams.
@@ -176,7 +199,11 @@ impl TickLoop {
     }
 
     /// The save slots of this game; `None` before any content is installed.
+    /// A server that keeps its world has no slots.
     pub fn save_store(&self) -> Option<SaveStore> {
+        if self.saves.keep.is_some() {
+            return None;
+        }
         match &self.saves.dir {
             Some(dir) => Some(SaveStore::at(dir)),
             None => Some(SaveStore::of_content(&self.content_for_levels()?)),
@@ -184,9 +211,32 @@ impl TickLoop {
     }
 
     /// Save the game to `slot` at the end of the next tick's script phase
-    /// (scripts: at the end of this one's). `GameSaved` says how it went.
+    /// (scripts: at the end of this one's). `GameSaved` says how it went. A
+    /// server that keeps its world writes it then, and `slot` only tells the
+    /// answers apart.
     pub fn save_game(&mut self, slot: impl Into<String>) {
-        self.saves.requested.push(slot.into());
+        self.saves.requested.push(SaveRequest {
+            slot: slot.into(),
+            store: None,
+            reply: None,
+        });
+    }
+
+    /// [`save_game`](Self::save_game) in `store` instead of the game's own
+    /// place, for a host that goes on from it itself. The answer comes in a
+    /// later tick.
+    pub fn save_game_in(
+        &mut self,
+        store: SaveStore,
+        slot: impl Into<String>,
+    ) -> Receiver<Result<(), String>> {
+        let (reply, answer) = std::sync::mpsc::channel();
+        self.saves.requested.push(SaveRequest {
+            slot: slot.into(),
+            store: Some(store),
+            reply: Some(reply),
+        });
+        answer
     }
 
     /// Load the game saved in `slot`, at the next tick. It replaces the level
@@ -196,6 +246,8 @@ impl TickLoop {
         let slot = slot.into();
         let refused = if !self.net_role().has_authority() {
             Some("only the server loads a game".to_owned())
+        } else if self.saves.keep.is_some() {
+            Some("this server keeps its world and has no saved games".to_owned())
         } else if let Err(error) = check_slot(&slot) {
             Some(error.to_string())
         } else if self.saves.busy() {
@@ -209,7 +261,17 @@ impl TickLoop {
         };
         match refused {
             Some(error) => self.game_not_loaded(slot, error),
-            None => self.request_saved_game(slot),
+            None => self.request_saved_game(slot, None),
+        }
+    }
+
+    /// [`load_game`](Self::load_game) from `store` instead of the game's own
+    /// place.
+    pub fn load_game_from(&mut self, store: SaveStore, slot: impl Into<String>) {
+        let slot = slot.into();
+        match store.info(&slot) {
+            Ok(_) => self.request_saved_game(slot, Some(store)),
+            Err(error) => self.game_not_loaded(slot, error.to_string()),
         }
     }
 
@@ -218,6 +280,8 @@ impl TickLoop {
         let slot = slot.into();
         if let Some(store) = self.save_store() {
             self.start_save_job(Job::Delete { store, slot });
+        } else {
+            tracing::warn!(%slot, "Delete Save: there are no saved games here");
         }
     }
 
@@ -274,6 +338,9 @@ impl TickLoop {
         if let Some(saved) = saved {
             tracker.seed(world, &saved.save);
         }
+        if self.saves.keep.is_some() {
+            tracker.follow_recent(world);
+        }
         let game = saved.and_then(|saved| saved.game.as_ref());
         if let Some(game) = game {
             self.saves.played = Duration::try_from_secs_f64(game.play_seconds).unwrap_or_default();
@@ -283,6 +350,7 @@ impl TickLoop {
         });
         drop(store);
         self.saves.tracker = Some(tracker);
+        self.keep_begins(saved.is_none());
     }
 
     /// The level is ending: its changes are nobody's any more.
@@ -310,22 +378,35 @@ impl TickLoop {
     /// Take the saves asked for since the last tick, and move the written
     /// ones along.
     pub(super) fn advance_saves(&mut self) {
-        for slot in std::mem::take(&mut self.saves.requested) {
-            match self.capture_game(&slot) {
-                Ok(job) => self.start_save_job(Job::Write(Box::new(job))),
-                Err(error) => self.game_not_saved(slot, error),
+        for SaveRequest { slot, store, reply } in std::mem::take(&mut self.saves.requested) {
+            // A host's own save is one also where the world is kept.
+            if let (Some(keep), None) = (&mut self.saves.keep, &store) {
+                keep.asked.push(slot);
+                continue;
+            }
+            match self.capture_game(&slot, store) {
+                Ok(job) => self.start_save_job(Job::Write(Box::new(WriteJob { reply, ..job }))),
+                Err(error) => {
+                    if let Some(reply) = reply {
+                        let _ = reply.send(Err(error.clone()));
+                    }
+                    self.game_not_saved(slot, error);
+                }
             }
         }
         self.poll_save_jobs(false);
+        self.advance_keep();
     }
 
-    fn capture_game(&mut self, slot: &str) -> Result<WriteJob, String> {
+    fn capture_game(&mut self, slot: &str, store: Option<SaveStore>) -> Result<WriteJob, String> {
         profiling::profile_scope!("TickLoop::capture_game");
         if !self.net_role().has_authority() {
             return Err("only the server saves a game".into());
         }
         check_slot(slot).map_err(|error| error.to_string())?;
-        let store = self.save_store().ok_or("no game content is installed")?;
+        let store = store
+            .or_else(|| self.save_store())
+            .ok_or("no game content is installed")?;
         let content = self
             .content_for_levels()
             .ok_or("no game content is installed")?;
@@ -337,17 +418,23 @@ impl TickLoop {
             store,
             content,
             source: self.levels.source_of(&level),
-            info: SlotInfo {
-                slot: slot.to_owned(),
-                level,
-                saved_at: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |now| now.as_secs()),
-                play_seconds: self.saves.played.as_secs_f64(),
-            },
+            info: self.save_info(slot.to_owned(), level),
             capture,
             left: self.saves.left.snapshot(),
+            reply: None,
         })
+    }
+
+    /// What is said of a save made now in `level`.
+    fn save_info(&self, slot: String, level: String) -> SlotInfo {
+        SlotInfo {
+            slot,
+            level,
+            saved_at: crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
+                .map_or(0, |now| now.as_secs()),
+            play_seconds: self.saves.played.as_secs_f64(),
+        }
     }
 
     /// Clone what changed in the level being played; `None` with none.
@@ -355,7 +442,7 @@ impl TickLoop {
     fn capture_level(&mut self, leaving: bool) -> Option<Capture> {
         profiling::profile_scope!("TickLoop::capture_level");
         let tracker = self.saves.tracker.as_mut()?;
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let scene = self.scene_store.read_traced();
         let world = &scene.world;
         tracker.follow(world);
@@ -364,16 +451,21 @@ impl TickLoop {
             .scripts
             .as_ref()
             .map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        let session = driver
-            .as_ref()
-            .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
-        let mut savable = Savable::new(world, session);
+        let session = driver.as_ref();
+        let session =
+            session.map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
+        // The player here is saved with the level; the others apart from it,
+        // so each finds what is theirs when they come back.
+        let players = driver.as_ref().map_or_else(HashSet::new, |driver| {
+            if leaving {
+                driver.player_objects(world)
+            } else {
+                driver.remote_player_objects(world)
+            }
+        });
+        let mut savable = Savable::new(world, session).without(players);
         if leaving {
-            savable = savable.leaving(
-                driver
-                    .as_ref()
-                    .map_or_else(HashSet::new, |driver| driver.player_objects(world)),
-            );
+            savable = savable.leaving();
         }
         let mut capture = capture_objects(world, tracker, &savable);
         if !leaving {
@@ -382,12 +474,14 @@ impl TickLoop {
         }
         if let Some(driver) = &mut driver {
             driver.capture_scripts(world, &savable, &mut capture);
+            driver.capture_players(world, !leaving, &mut capture);
         }
         tracing::info!(
             leaving,
             objects = capture.objects.len(),
             scripts = capture.scripts.len(),
             gone = capture.gone.len(),
+            players = capture.players.len(),
             took_us = started.elapsed().as_micros() as u64,
             "Level captured"
         );

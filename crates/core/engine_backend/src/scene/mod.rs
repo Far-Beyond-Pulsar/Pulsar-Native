@@ -48,12 +48,12 @@ pub mod game_hooks;
 pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
     EventCache, SourceCx,
 };
 pub use component_events::{
-    CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
 };
 #[cfg(feature = "render")]
 // Shared SceneDb <-> helio::Renderer seam: GPU mirror attach
@@ -214,7 +214,7 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
         } else {
             kb as usize * 1024
         },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
@@ -260,7 +260,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 

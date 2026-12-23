@@ -16,7 +16,6 @@ use super::config::{global_instance_id, instance_id_for};
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, Tracked};
 use crate::scripting::bind_class_slots;
-use crate::scripting::commands::CommandScope;
 use pulsar_events::builtin::{EndPlay, EntityDestroyed};
 use pulsar_events::entity_channel;
 
@@ -94,7 +93,7 @@ impl ScriptDriver {
         // The game ends while the roles' scripts still live: the player lets
         // go of their pawn, then the game mode hears the game end.
         let mut report = DriverReport::default();
-        self.end_possession(world, &mut report);
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(pulsar_traits::builtin::GAME_MODE_ROLE) {
             self.call_trait(
                 world,
@@ -159,6 +158,7 @@ impl ScriptDriver {
             self.roles_started = true;
             self.start_roles(world, report);
         }
+        self.admit_players(world, report);
         self.pump_own_lifecycle(world);
         self.apply_lifecycle(world, report);
     }
@@ -405,6 +405,9 @@ impl ScriptDriver {
                     Some(world),
                     report,
                 );
+                if let Some(starts) = &mut self.starts {
+                    starts.push(entity);
+                }
                 report.started.push(id);
             }
             Err(error) => {

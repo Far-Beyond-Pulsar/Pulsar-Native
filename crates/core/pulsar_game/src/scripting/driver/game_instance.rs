@@ -27,7 +27,6 @@ use pulsar_traits::builtin::{GAME_INSTANCE_TRAIT_ID, GAME_MODE_ROLE, GAME_MODE_T
 
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, MAX_COMMAND_ROUNDS};
-use crate::scripting::commands::CommandScope;
 use crate::scripting::traits::TraitCheck;
 
 /// Marks the game instance's object (what `game::instance` finds).
@@ -200,7 +199,7 @@ impl ScriptDriver {
         profiling::profile_scope!("Script::end_level");
         let mut report = DriverReport::default();
         let scope = self.command_scope();
-        self.end_possession(world, &mut report);
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
             self.call_trait(
                 world,
@@ -237,6 +236,10 @@ impl ScriptDriver {
         self.game_began_pending = false;
         self.level_loaded_pending = false;
         self.saved_level = None;
+        self.records.clear();
+        if let Some(kept) = &mut self.kept {
+            kept.begin_era();
+        }
         self.noted.clear();
         self.level = String::new();
         if let Some(events) = self.events.as_mut() {

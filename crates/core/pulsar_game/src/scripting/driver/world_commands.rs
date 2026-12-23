@@ -45,6 +45,7 @@ impl ScriptDriver {
                     let target = (entity != Entity::DANGLING).then_some(entity);
                     self.set_view_target(world, target);
                 }
+                WorldCommand::Remote(call) => self.pass_on(call),
                 WorldCommand::Host(request) => self.host_requests.push(request),
                 WorldCommand::CallTrait {
                     target,
@@ -52,7 +53,9 @@ impl ScriptDriver {
                     method,
                     args,
                 } => self.apply_trait_call(world, target, &trait_ref, &method, &args, report),
-                WorldCommand::RespawnPlayer => self.respawn_player(world, report),
+                WorldCommand::RespawnPlayer { player } => {
+                    self.respawn_player(world, player, report)
+                }
                 WorldCommand::SetSpawnPoint { position } => self.spawn_point = Some(position),
                 WorldCommand::EndMatch { won } => self.end_match(world, won),
             }
@@ -231,6 +234,11 @@ impl ScriptDriver {
             // Ids of this client's own spawns never meet the server's.
             self.spawn_serial = self.spawn_serial.max(1 << 40);
         }
+    }
+
+    /// Whether someone plays in this game; not on a dedicated server.
+    pub(crate) fn set_local_player(&mut self, local_player: bool) {
+        self.local_player = local_player;
     }
 
     /// Build the server's instance of `class` in `entity`.
