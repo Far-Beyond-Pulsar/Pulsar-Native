@@ -3,17 +3,138 @@
 
 use bincode::config::{self, Configuration, Limit, LittleEndian, Varint};
 use bincode::{Decode, Encode};
+use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 3;
+pub(super) const PROTOCOL: u32 = 6;
+
+/// Most bytes the arguments of one call may take.
+pub(super) const MAX_CALL: usize = 4096;
+
+/// Call function `function` of the object's class (its place in
+/// `Module::remote`). Goes both ways, as a message or [`Loose`].
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Call {
+    pub net: u32,
+    pub function: u16,
+    pub args: Vec<u8>,
+}
+
+/// Most asks one datagram carries: a second's.
+const MAX_ASKS: usize = 64;
+
+/// What goes in a datagram of its own and is not sent again when it got lost.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) enum Loose {
+    Call(Call),
+    /// What the player asks of their character
+    /// ([`pulsar_scene_model::piloted`]): the asks from number `first` on, one
+    /// after the other. Each is sent until the server has answered it. As
+    /// long as a player holds a key they are the same, so equal ones that
+    /// follow each other are written once, after how many they are.
+    Asks {
+        /// [`ServerMessage::Controls::turn`].
+        turn: u32,
+        first: u32,
+        asks: Vec<u8>,
+    },
+    Stood(Stood),
+}
+
+/// How a player's character stands after a step, for that player.
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Stood {
+    /// [`ServerMessage::Controls::turn`].
+    pub turn: u32,
+    pub number: u32,
+    position: [f32; 3],
+    velocity: [f32; 2],
+    vertical: f32,
+    grounded: bool,
+    height: f32,
+}
+
+impl Stood {
+    pub fn new(turn: u32, number: u32, stand: Stand) -> Self {
+        let Stand {
+            position,
+            velocity,
+            vertical,
+            grounded,
+            height,
+        } = stand;
+        Self {
+            turn,
+            number,
+            position,
+            velocity,
+            vertical,
+            grounded,
+            height,
+        }
+    }
+
+    pub fn stand(&self) -> Stand {
+        Stand {
+            position: self.position,
+            velocity: self.velocity,
+            vertical: self.vertical,
+            grounded: self.grounded,
+            height: self.height,
+        }
+    }
+}
+
+/// The newest of `asks`, which are numbered one after the other. `None` when
+/// there are none.
+pub(super) fn write_asks(
+    turn: u32,
+    asks: impl DoubleEndedIterator<Item = (u32, Ask)> + ExactSizeIterator,
+) -> Option<Loose> {
+    let skipped = asks.len().saturating_sub(MAX_ASKS);
+    let mut asks = asks.skip(skipped).peekable();
+    let (first, _) = *asks.peek()?;
+    let mut runs: Vec<(u8, Ask)> = Vec::new();
+    for (_, ask) in asks {
+        match runs.last_mut() {
+            Some((count, last)) if *last == ask => *count += 1,
+            _ => runs.push((1, ask)),
+        }
+    }
+    let bytes = |(count, ask): (u8, Ask)| std::iter::once(count).chain(ask.to_bytes());
+    let asks = runs.into_iter().flat_map(bytes).collect();
+    Some(Loose::Asks { turn, first, asks })
+}
+
+/// The asks in `bytes`; `None` when it is none of [`write_asks`]'s.
+pub(super) fn read_asks(bytes: &[u8]) -> Option<Vec<Ask>> {
+    let runs = bytes.chunks_exact(1 + Ask::BYTES);
+    if !runs.remainder().is_empty() {
+        return None;
+    }
+    let mut asks = Vec::new();
+    for run in runs {
+        let (count, ask) = run.split_first()?;
+        let ask = Ask::from_bytes(ask.try_into().ok()?);
+        if asks.len() + usize::from(*count) > MAX_ASKS {
+            return None;
+        }
+        asks.extend(std::iter::repeat_n(ask, usize::from(*count)));
+    }
+    Some(asks)
+}
 
 /// A reliable message of the server. Several may travel as one.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ServerMessage {
     Welcome {
         protocol: u32,
+        /// The number the player goes by.
+        player: u32,
         level: Option<String>,
+        /// The server's tick when that level began.
+        since: u32,
         position_step: f64,
         cell_size: f64,
         /// Sends a second.
@@ -68,12 +189,36 @@ pub(super) enum ServerMessage {
     Destroyed {
         stable_id: String,
     },
+    /// Object `net` belongs to this player, or does not any more. It may not
+    /// be here yet.
+    Owns {
+        net: u32,
+        yours: bool,
+    },
+    /// The player controls object `net`, 0 for none. `turn` counts these:
+    /// what was said of the last one is not about this one.
+    Controls {
+        net: u32,
+        turn: u32,
+    },
+    Call(Call),
     Bye,
 }
 
 /// A reliable message of a client.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
+    /// Who plays, signed for this connection (`pulsar_net::player`). The
+    /// first thing it says, and only once.
+    Player {
+        proof: Vec<u8>,
+    },
+    /// It has loaded the level that began at tick `since`: its player joins
+    /// the game.
+    Ready {
+        since: u32,
+    },
+    Call(Call),
     Bye,
 }
 
@@ -149,6 +294,8 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
+    use pulsar_scene_model::piloted::Held;
+
     use super::*;
 
     #[test]
@@ -185,6 +332,46 @@ mod tests {
             segments: most,
         };
         assert!(encode(&left).len() <= pulsar_net::reliable::MAX_MESSAGE);
+    }
+
+    #[test]
+    fn asks_arrive_as_they_were() {
+        let ask = |n: u32| {
+            let held = Held {
+                jump: n == 100,
+                ..Held::default()
+            };
+            Ask::new([n as f32 / 200.0, 0.0, 0.0], 5.0, 0.0, held)
+        };
+        let asks: Vec<(u32, Ask)> = (1..=100).map(|n| (n, ask(n))).collect();
+        let sent = encode(&write_asks(3, asks.iter().copied()).expect("some"));
+        assert!(sent.len() <= pulsar_net::game::MAX_STATE);
+        let read = decode::<Loose>(&sent).next().flatten();
+        let Some(Loose::Asks {
+            turn,
+            first,
+            asks: bytes,
+        }) = read
+        else {
+            panic!("{read:?}");
+        };
+        assert_eq!((turn, first), (3, 37), "the newest");
+        let read = read_asks(&bytes).expect("they are");
+        assert_eq!(
+            read,
+            asks[36..].iter().map(|(_, ask)| *ask).collect::<Vec<_>>()
+        );
+        assert_eq!(read_asks(&bytes[1..]), None);
+        let run = |count| [&[count][..], &ask(1).to_bytes()].concat();
+        assert_eq!(read_asks(&run(64)), Some(vec![ask(1); 64]));
+        assert_eq!(read_asks(&run(65)), None, "more than are sent");
+        assert_eq!(read_asks(&run(33).repeat(2)), None);
+        let held = write_asks(3, vec![(1, ask(1)); 20].into_iter());
+        let Some(Loose::Asks { asks: held, .. }) = held else {
+            panic!("{held:?}");
+        };
+        assert_eq!(held, run(20), "written once");
+        assert_eq!(write_asks(3, asks[..0].iter().copied()), None);
     }
 
     #[test]

@@ -8046,7 +8046,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
@@ -8094,24 +8093,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-vg-dense"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-mats",
- "helio-pass-vg-cull",
- "helio-pass-vg-raster",
- "helio-vg-format",
- "helio-vg-stream",
- "log",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-vg-raster"
 version = "0.1.0"
 dependencies = [
@@ -8121,6 +8102,7 @@ dependencies = [
  "helio-frame-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-hiz",
  "helio-pass-vg-cull",
  "helio-portal-api",
  "helio-tasks",
@@ -8144,7 +8126,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-tasks",
  "helio-vg-format",
@@ -9185,6 +9166,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -9327,6 +9309,7 @@ dependencies = [
  "pulsar_game",
  "pulsar_language",
  "pulsar_lsp",
+ "pulsar_net",
  "pulsar_package",
  "pulsar_pie_abi",
  "pulsar_platforms",
@@ -15605,6 +15588,7 @@ version = "0.1.0"
 dependencies = [
  "parking_lot 0.12.5",
  "ring",
+ "socket2 0.5.10",
  "web-time",
 ]
 

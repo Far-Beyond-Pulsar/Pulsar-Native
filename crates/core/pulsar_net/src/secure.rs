@@ -306,6 +306,7 @@ struct Schedule {
     udp_c2s: [u8; 32],
     udp_s2c: [u8; 32],
     sid: [u8; 8],
+    binding: [u8; 32],
     th: [u8; 32],
 }
 
@@ -325,6 +326,7 @@ fn schedule(secret: &[u8], dh: &[u8], msg1: &[u8], msg2: &[u8]) -> Result<Schedu
         udp_c2s: expand(&prk, "udp-c2s", &th)?,
         udp_s2c: expand(&prk, "udp-s2c", &th)?,
         sid: expand(&prk, "udp-sid", &th)?,
+        binding: expand(&prk, "binding", &th)?,
         th,
     })
 }
@@ -350,6 +352,9 @@ pub struct Established {
     pub identity: u64,
     /// Keys for the UDP lane, derived from the same exchange.
     pub udp: UdpKeys,
+    /// What only the two ends of this connection know, and no other
+    /// connection has: to sign something for this one alone.
+    pub binding: [u8; 32],
 }
 
 /// Keys of the unreliable lane (`udp.rs`): one per direction and the public
@@ -378,6 +383,7 @@ fn finish(s: &Schedule, client: bool, identity: u64) -> Established {
             recv: urecv,
             sid: s.sid,
         },
+        binding: s.binding,
     }
 }
 
@@ -438,14 +444,14 @@ impl ClientHandshake {
     }
 
     /// Message 4 in: the server proves it knows the secret too.
-    pub fn on_server_proof(self, msg4: &[u8]) -> Result<Established, SecureError> {
-        let s = self.sched.ok_or(SecureError::Malformed)?;
+    pub fn on_server_proof(&self, msg4: &[u8]) -> Result<Established, SecureError> {
+        let s = self.sched.as_ref().ok_or(SecureError::Malformed)?;
         if msg4.len() != PROOF {
             return Err(SecureError::Malformed);
         }
         hmac::verify(&s.mac_s, &server_proof_msg(&s.th, &self.proof), msg4)
             .map_err(|_| SecureError::BadProof)?;
-        Ok(finish(&s, true, self.secret.id))
+        Ok(finish(s, true, self.secret.id))
     }
 }
 
@@ -456,6 +462,9 @@ pub struct ServerHandshake {
 }
 
 impl ServerHandshake {
+    /// Bytes of message 1.
+    pub const HELLO: usize = MSG1;
+
     /// Message 1 in; message 2 out. Fails for an unknown or revoked id.
     pub fn on_client_hello(
         msg1: &[u8],

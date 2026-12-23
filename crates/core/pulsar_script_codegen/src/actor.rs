@@ -156,6 +156,14 @@ fn reject_unsupported(class_name: &str, module: &Module) -> Result<(), ExportErr
             declaration.name
         )));
     }
+    if let Some(remote) = module.remote.first() {
+        let function = module.functions.get(remote.function as usize);
+        let name = function.map_or("?", |function| function.name.as_str());
+        return Err(ExportError::Unsupported(format!(
+            "`{class_name}` function `{name}` runs on another machine; exported actors have no session that sends \
+             their calls. Use the VM compile target for this class."
+        )));
+    }
     let changes = module.replicated.iter().map(|r| (r.variable, "replicates"));
     let watched = module.watched.iter();
     let mut changes = changes.chain(watched.map(|w| (w.variable, "runs a function on a change")));

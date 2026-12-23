@@ -364,16 +364,21 @@ impl TickLoop {
             .scripts
             .as_ref()
             .map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        let session = driver
-            .as_ref()
-            .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
-        let mut savable = Savable::new(world, session);
+        let session = driver.as_ref();
+        let session =
+            session.map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
+        // The player here is saved with the level; the others apart from it,
+        // so each finds what is theirs when they come back.
+        let players = driver.as_ref().map_or_else(HashSet::new, |driver| {
+            if leaving {
+                driver.player_objects(world)
+            } else {
+                driver.remote_player_objects(world)
+            }
+        });
+        let mut savable = Savable::new(world, session).without(players);
         if leaving {
-            savable = savable.leaving(
-                driver
-                    .as_ref()
-                    .map_or_else(HashSet::new, |driver| driver.player_objects(world)),
-            );
+            savable = savable.leaving();
         }
         let mut capture = capture_objects(world, tracker, &savable);
         if !leaving {
@@ -382,12 +387,14 @@ impl TickLoop {
         }
         if let Some(driver) = &mut driver {
             driver.capture_scripts(world, &savable, &mut capture);
+            driver.capture_players(world, !leaving, &mut capture);
         }
         tracing::info!(
             leaving,
             objects = capture.objects.len(),
             scripts = capture.scripts.len(),
             gone = capture.gone.len(),
+            players = capture.players.len(),
             took_us = started.elapsed().as_micros() as u64,
             "Level captured"
         );

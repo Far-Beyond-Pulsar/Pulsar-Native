@@ -321,6 +321,33 @@ fn tamper_replay_late_wrong_key_and_foreign_session_are_refused() {
 }
 
 #[test]
+fn a_lane_with_late_ones_takes_each_once() {
+    let (client, server) = keys_pair();
+    let mut near = UdpLane::new(&client);
+    let mut far = UdpLane::with_late(&server);
+    let now = Instant::now();
+    let sent: Vec<Vec<u8>> = (0..3000u32)
+        .map(|i| near.seal_data(&i.to_be_bytes()).expect("a counter"))
+        .collect();
+    let mut open = |i: usize| match far.open(&sent[i], addr(A), now) {
+        Ok(Opened::Data(data)) => {
+            assert_eq!(data, (i as u32).to_be_bytes());
+            Ok(())
+        }
+        Ok(other) => panic!("{other:?}"),
+        Err(refused) => Err(refused),
+    };
+    for i in [5, 3, 4, 900, 7, 0, 1000] {
+        assert_eq!(open(i), Ok(()), "{i}");
+        assert_eq!(open(i), Err(Refused::Late), "{i} again");
+    }
+    // Too old to say whether it came before.
+    assert_eq!(open(2999), Ok(()));
+    assert_eq!(open(1), Err(Refused::Late));
+    assert_eq!(open(2998), Ok(()));
+}
+
+#[test]
 fn a_nat_rebinding_is_followed_by_the_host() {
     let (ck, sk) = keys_pair();
     let mut c = UdpLane::new(&ck);

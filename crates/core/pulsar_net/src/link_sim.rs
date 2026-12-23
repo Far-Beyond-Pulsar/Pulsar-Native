@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use crate::udp::{Datagrams, MAX_DATAGRAM};
 
+/// Bytes of the IP and UDP headers.
+const HEADERS: usize = 28;
+
 /// How bad the link is, in each direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LinkQuality {
@@ -18,6 +21,11 @@ pub struct LinkQuality {
     pub latency: Duration,
     /// How much longer it may take, at most. Order is kept.
     pub jitter: Duration,
+    /// Bytes a second that pass, IP and UDP headers included; 0: any number.
+    /// The others wait their turn.
+    pub bytes_per_s: u64,
+    /// The longest wait; a datagram that would wait longer is lost.
+    pub queue: Duration,
 }
 
 struct Travelling {
@@ -30,9 +38,27 @@ struct Travelling {
 #[derive(Default)]
 struct Path {
     queue: VecDeque<Travelling>,
+    /// When everything sent so far is through the narrowest part.
+    free: Option<Instant>,
 }
 
 impl Path {
+    /// How long until a datagram of `length` bytes sent now is through the
+    /// narrowest part. `None`: it is lost.
+    fn squeeze(&mut self, length: usize, quality: &LinkQuality, now: Instant) -> Option<Duration> {
+        if quality.bytes_per_s == 0 {
+            return Some(Duration::ZERO);
+        }
+        let free = self.free.map_or(now, |free| free.max(now));
+        if free - now > quality.queue {
+            return None;
+        }
+        let takes = (length + HEADERS) as f64 / quality.bytes_per_s as f64;
+        let through = free + Duration::from_secs_f64(takes);
+        self.free = Some(through);
+        Some(through - now)
+    }
+
     fn push(&mut self, bytes: &[u8], peer: SocketAddr, delay: Duration, now: Instant) {
         let mut due = now + delay;
         if let Some(last) = self.queue.back() {
@@ -99,8 +125,9 @@ impl<D: Datagrams> LinkSim<D> {
 impl<D: Datagrams> Datagrams for LinkSim<D> {
     fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
         let now = Instant::now();
-        if let Some(delay) = self.delay() {
-            self.outward.push(buf, to, delay, now);
+        let through = self.outward.squeeze(buf.len(), &self.quality, now);
+        if let (Some(through), Some(delay)) = (through, self.delay()) {
+            self.outward.push(buf, to, through + delay, now);
         }
         self.deliver_outward(now)?;
         Ok(buf.len())
@@ -111,8 +138,9 @@ impl<D: Datagrams> Datagrams for LinkSim<D> {
         self.deliver_outward(now)?;
         let mut incoming = [0u8; MAX_DATAGRAM + 1];
         while let Ok((length, from)) = self.inner.recv_from(&mut incoming) {
-            if let Some(delay) = self.delay() {
-                self.inward.push(&incoming[..length], from, delay, now);
+            let through = self.inward.squeeze(length, &self.quality, now);
+            if let (Some(through), Some(delay)) = (through, self.delay()) {
+                (self.inward).push(&incoming[..length], from, through + delay, now);
             }
         }
         let Some(datagram) = self.inward.pop(now) else {
@@ -155,6 +183,25 @@ mod tests {
         assert!(received(&mut near).is_empty(), "delayed inward too");
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(received(&mut near), [7]);
+    }
+
+    #[test]
+    fn a_narrow_link_makes_datagrams_wait_and_loses_what_does_not_fit() {
+        let (near, mut far, _) = shim_pair(0, 0, 0);
+        let quality = LinkQuality {
+            bytes_per_s: 10_000,
+            queue: Duration::from_millis(30),
+            ..LinkQuality::default()
+        };
+        let mut near = LinkSim::new(near, quality, 1);
+        // One takes 10 ms: the fifth and those after it would wait too long.
+        for i in 0..10u8 {
+            near.send_to(&[i; 72], addr(B)).expect("the shim takes it");
+        }
+        assert!(received(&mut far).is_empty(), "the first is on its way");
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(received(&mut near).is_empty());
+        assert_eq!(received(&mut far), [0, 1, 2, 3]);
     }
 
     #[test]

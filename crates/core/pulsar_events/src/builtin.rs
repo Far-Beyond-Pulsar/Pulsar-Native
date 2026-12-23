@@ -32,6 +32,7 @@
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
+//! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
 //! Contacts: [`Hit`], [`BeginOverlap`] and [`EndOverlap`] are raised only by
@@ -230,6 +231,22 @@ pub struct RoleSpawned {
     pub entity: u64,
 }
 
+/// A player starts to play the level: the one at this machine, or in a
+/// multiplayer game one on another (published on the server). Their character
+/// spawns next.
+#[pulsar_event(dynamic, name = "PlayerJoined", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerJoined {
+    pub player: i64,
+}
+
+/// A player on another machine left. Their character goes next.
+#[pulsar_event(dynamic, name = "PlayerLeft", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerLeft {
+    pub player: i64,
+}
+
 /// The local player's controller took (`possessed`) or released its pawn.
 /// `controller` is 0 when the level has no controller role.
 #[pulsar_event(dynamic, name = "PossessionChanged", crate = gamma)]
@@ -313,6 +330,8 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
+        d::<PlayerJoined>(C::Gameplay),
+        d::<PlayerLeft>(C::Gameplay),
         d::<PossessionChanged>(C::Gameplay),
         d::<GameSaved>(C::Lifecycle),
         d::<GameLoaded>(C::Lifecycle),
@@ -329,8 +348,9 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded), MatchEnded and GamepadChanged.
-        assert_eq!(events.len(), 26);
+        // (GameSaved, GameLoaded), MatchEnded, GamepadChanged, and the two of
+        // players who come and go (PlayerJoined, PlayerLeft).
+        assert_eq!(events.len(), 28);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
