@@ -14111,6 +14111,8 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "smol",
+ "tempfile",
 ]
 
 [[package]]
