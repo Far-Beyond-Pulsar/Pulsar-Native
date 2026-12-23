@@ -2,8 +2,7 @@
 
 Status: phase 1 in progress (see "Phases"). Camera and device capture, a
 streaming take file format (`.mocap`) and its editor, as one project plugin at
-`plugins/vendor/mocap` (in-tree, like `trait_editor`; it can become its own
-`Plugin_Mocap` repository when it ships).
+`plugins/vendor/mocap` (its own repository, `Plugin_Mocap`, a submodule here).
 
 The goal is AAA use: a performance capture session an animator can trust
 (low latency live preview, no dropped samples on disk, calibrate once, retarget
