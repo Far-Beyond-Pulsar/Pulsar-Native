@@ -173,9 +173,20 @@ more freedom (`simplify_group`'s `free`): vertices where charts meet, folded edg
 (the border's corners stay within the limit). Borders between groups stay locked, so nothing opens between them. Any other
 mesh is built as before, to the same bytes (five compared).
 
-What this can cost: a triangle may reach across charts and show the wrong part of a texture. The shading error of these
-levels is therefore at least as large as their triangles, so they draw where triangles are about a pixel. No textured
-picture has confirmed that yet.
+A triangle that then reaches across charts would show everything the texture holds between them (dark red specks on the far
+rock scan). It gets corners of its own instead, with the coordinates the original surface has there on the one chart its middle
+lies on (`charts.rs`); no position changes. The shading error of these levels is at least as large as their triangles, so
+they draw where triangles are about a pixel. Colour difference to the full mesh with the real textures (0 to 255, mean and
+99th percentile; `cpu_textures_real_meshes`, 1080 px high, 1.33 px error), beside what half a pixel of camera movement changes:
+
+| Mesh, camera | Specks | Now | Half a pixel moved |
+|---|---|---|---|
+| Rock scan, near | 2.8, 16.7 | 2.8, 16.7 | 7.4, 28.7 |
+| Rock scan, middle | 2.1, 10.6 | 2.3, 11.3 | 7.5, 26.4 |
+| Rock scan, far | 10.8, 58.1 | 4.2, 22.4 | 6.9, 23.2 |
+| Rock scan, very far | 8.3, 28.2 | 5.4, 21.3 | 6.8, 21.0 |
+| Fern, far | 0.8, 2.0 | 0.8, 2.0 | 2.9, 5.0 |
+| Elderberry 08, far | not measured | 2.1, 10.3 | 6.0, 25.4 |
 
 **Thin shapes** (`widen.rs`). A strand narrower than the error a level may make lost width and faded out with distance.
 What each thin piece covers is measured from seven sides before and after, and what remains is widened to match. The
@@ -188,20 +199,29 @@ strand of the right width that is a pixel off, so read the area first:
 | Mesh | Triangles | Before | Now |
 |---|---|---|---|
 | Rock scan | 993,682 | not buildable | 1.00 (1.00) |
-| Fern | 254,049 | not buildable | 1.01 (0.98) |
-| Elderberry 08 | 792,374 | not buildable | 1.00 (0.98) |
-| Ivy embankment | 2,182,363 | not buildable | 0.99 (0.96) |
+| Fern | 254,049 | not buildable | 1.00 (0.98) |
+| Elderberry 08 | 792,374 | not buildable | 1.00 (0.97) |
+| Ivy embankment | 2,182,363 | not buildable | 0.97 (0.93) |
 | Bare cliff vine 02 | 1,317,264 | not buildable; 0.67 (0.63) freed but not widened | 0.95 (0.59) |
 | Bare cliff vine 01 | 2,320,920 | not buildable | 0.90 (0.74) |
 
-| Meshes that always built | Setting off | Setting on |
-|---|---|---|
-| Hornbeam ivy 04 | 0.71 (0.66) | 0.96 (0.76) |
-| Roots 08 | 0.77 (0.71) | 0.88 (0.71) |
-| Hanging vine 11 | 0.91 (0.90) | 0.97 (0.91) |
+Meshes that always built, middle and far camera (a third and a twelfth of the screen height):
 
-The setting was measured before the last change to `widen.rs`, which only leaves out gains under a thousandth.
-Below about ten pixels the vines still lose cover (0.64 to 0.89), too few pixels to tell much. A freed mesh takes about
+| Mesh | Setting | Middle: area, triangles | Far: area, triangles |
+|---|---|---|---|
+| Hornbeam ivy 04 (1,353,120) | off | 0.79, 116,757 | 0.71, 82,333 |
+| | on | 0.94, 112,938 | 0.99, 88,843 |
+| Roots 08 (1,433,472) | off | 0.91, 44,668 | 0.77, 34,488 |
+| | on | 0.97, 49,347 | 0.93, 34,680 |
+| Hanging vine 11 (1,926,612) | off | 0.96, 139,640 | 0.91, 89,578 |
+| | on | 0.99, 146,896 | 0.95, 85,448 |
+
+With the setting on, seven meshes (6.3 M triangles) took about 11% longer to cook (41.2 and 39.9 s instead of 37.3 and
+35.5 s), the files changed by at most 1%, and the triangles drawn by -5% to +11%. Where the whole
+object is about 26 display pixels large the vines still lose cover (0.64 to 0.89). At 1440p, 60 degrees and the default Shape
+Error that is beyond 800 m for the cliff vines (they stand within 200 m of each other in the sample level) and 225 m for a
+hanging vine, where a strand is far thinner than a pixel anyway.
+A freed mesh takes about
 twice as long to build, because the first attempt is thrown away from that level on.
 A mesh that still cannot be built is a finding in the Problems panel with its file, the reason, how many of its corners
 share no vertex, and what helps (`explain.rs`).
