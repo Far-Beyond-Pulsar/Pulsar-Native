@@ -2383,6 +2383,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_install_layout",
  "rayon",
+ "rust-i18n",
  "serde",
  "serde_json",
  "smol",
@@ -5160,6 +5161,7 @@ name = "fog_editor"
 version = "0.1.0"
 dependencies = [
  "fog_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -11743,6 +11745,7 @@ name = "neural_fluids_editor"
 version = "0.1.0"
 dependencies = [
  "neural_fluids_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -11799,6 +11802,7 @@ name = "neural_fog_editor"
 version = "0.1.0"
 dependencies = [
  "neural_fog_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -13979,6 +13983,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -14239,6 +14244,8 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "smol",
+ "tempfile",
 ]
 
 [[package]]
@@ -14695,6 +14702,7 @@ name = "post_editor"
 version = "0.1.0"
 dependencies = [
  "post_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -22041,6 +22049,7 @@ dependencies = [
  "image",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -23401,6 +23410,7 @@ dependencies = [
 name = "water_editor"
 version = "0.1.0"
 dependencies = [
+ "rust-i18n",
  "ui_level_editor",
  "water_component",
 ]
@@ -23922,6 +23932,7 @@ name = "widget_asset"
 version = "0.1.1"
 dependencies = [
  "engine_fs",
+ "pulsar_findings",
  "pulsar_reflection",
  "serde",
  "serde_json",
