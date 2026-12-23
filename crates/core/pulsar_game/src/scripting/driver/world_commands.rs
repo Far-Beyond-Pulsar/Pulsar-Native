@@ -8,6 +8,7 @@ use engine_backend::scene::{ObjectType, SpawnObject, TransformValue};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 
+use super::copies::is_copied;
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::commands::WorldCommand;
 use crate::scripting::traits::TraitCheck;
@@ -40,6 +41,10 @@ impl ScriptDriver {
                     position,
                     by: _,
                 } => self.apply_spawn(world, entity, &class, parent, position, report),
+                WorldCommand::Destroy { entity } if is_copied(world, entity) => {
+                    let object = world.stable_id_of(entity);
+                    tracing::warn!(object, "Not destroyed: another server of this world has it; an event of it that runs on the server can");
+                }
                 WorldCommand::Destroy { entity } => self.apply_destroy(world, entity, report),
                 WorldCommand::SetViewTarget { entity } => {
                     let target = (entity != Entity::DANGLING).then_some(entity);
@@ -234,6 +239,13 @@ impl ScriptDriver {
             // Ids of this client's own spawns never meet the server's.
             self.spawn_serial = self.spawn_serial.max(1 << 40);
         }
+    }
+
+    /// Number what this game spawns so that no other zone of its world gives
+    /// the same id; `zone` counts from 1.
+    pub(super) fn number_spawns_from(&mut self, zone: u64) {
+        // Below 2^53: a number any JSON reader has whole.
+        self.spawn_serial = self.spawn_serial.max(zone << 42);
     }
 
     /// Whether someone plays in this game; not on a dedicated server.

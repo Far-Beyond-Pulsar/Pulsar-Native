@@ -76,7 +76,7 @@ pub const KEEP_WORLD_S: Entry = (
     "Keep the World Every (s)",
     "A server that keeps its world writes what changed this often; a crash loses no more than that",
     "Multiplayer / Session",
-    10,
+    5,
     1,
     3600,
 );

@@ -11798,14 +11798,17 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "pulsar_class",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
  "pulsar_settings",
+ "pulsar_world_registry",
  "scenedb_api",
  "serde",
  "serde_json",
  "sysinfo",
+ "tempfile",
 ]
 
 [[package]]

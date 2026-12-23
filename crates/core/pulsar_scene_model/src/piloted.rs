@@ -274,6 +274,21 @@ impl Piloted {
         }
     }
 
+    /// On the server that has the character now: it goes on after step
+    /// `number`, as it stood on another one.
+    pub fn followed_from(number: u32, stand: Stand) -> Self {
+        Self {
+            newest: number,
+            played: (number, Ask::default()),
+            orders: Orders {
+                branch: 1,
+                back_to: Some(stand),
+                steps: Vec::new(),
+            },
+            ..Self::followed()
+        }
+    }
+
     // ---- the network ----
 
     /// What the server has not answered, oldest first (the player's machine).

@@ -44,6 +44,8 @@ pub(super) struct Rules {
     pub schema: Arc<Schema>,
     /// How often it sends.
     pub send_hz: f64,
+    /// Values name objects by their stable ids.
+    pub by_name: bool,
 }
 
 pub(super) struct Remote {
@@ -211,6 +213,7 @@ impl Remote {
                 position_step,
                 cell_size,
                 send_hz,
+                by_name,
                 ..
             } => {
                 let sizes = [position_step, cell_size, send_hz];
@@ -226,6 +229,7 @@ impl Remote {
                     rules: Rules {
                         schema: schema(*position_step),
                         send_hz: *send_hz,
+                        by_name: *by_name,
                     },
                 });
             }

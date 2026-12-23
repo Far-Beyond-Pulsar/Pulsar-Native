@@ -15,6 +15,7 @@
 //! What a player who is not here owns stays in the store, however many they
 //! are, and is read when they come (`scripting::driver::kept`).
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +31,12 @@ use crate::save::capture::Capture;
 use crate::save::format::SaveData;
 use crate::save::keep::{run, Answer, Cut, KeepError, Keeper, Order};
 use crate::save::news::{gather, LastCut, News};
+use crate::save::track::ChangeTracker;
 use crate::save::SlotInfo;
+use crate::scripting::driver::Going;
 use crate::tick::TickLoop;
+use crate::zones::moves::Kept;
+use crate::zones::Zone;
 
 /// Cuts that scripts ask for are at least this far apart.
 const APART: Duration = Duration::from_millis(100);
@@ -62,6 +67,19 @@ pub(super) struct Keep {
     lost: Option<String>,
     /// What the store's thread knows of the objects.
     last_cut: LastCut,
+    /// Whether the store had a world, and the zone it was of.
+    zone: Option<(bool, Option<Kept>)>,
+}
+
+impl super::SaveFlow {
+    /// Whether the store had a world, and the zone that was of; once.
+    pub(in crate::tick) fn take_kept_zone(&mut self) -> Option<(bool, Option<Kept>)> {
+        self.keep.as_mut()?.zone.take()
+    }
+
+    pub(in crate::tick) fn tracker(&self) -> Option<&ChangeTracker> {
+        self.tracker.as_ref()
+    }
 }
 
 impl TickLoop {
@@ -80,7 +98,8 @@ impl TickLoop {
         every: Duration,
     ) -> Result<bool, StartKeepError> {
         let place = store.place().to_owned();
-        let (keeper, before) = Keeper::open(store)?;
+        let (mut keeper, before) = Keeper::open(store)?;
+        let zone = Some((before.is_some(), keeper.take_zone()));
         tracing::info!(%place, known = before.is_some(), "This server keeps its world");
         let (orders, theirs) = std::sync::mpsc::channel();
         let (answer, answers) = std::sync::mpsc::channel();
@@ -103,6 +122,7 @@ impl TickLoop {
             travelled: Vec::new(),
             lost: None,
             last_cut: LastCut::default(),
+            zone,
         });
         Ok(known)
     }
@@ -110,6 +130,13 @@ impl TickLoop {
     /// The world as the last server left it; once.
     pub(in crate::tick) fn take_kept_world(&mut self) -> Option<Arc<(SlotInfo, SaveData)>> {
         self.saves.keep.as_mut()?.before.take()
+    }
+
+    /// Whether the store has one zone of a world on several servers.
+    pub fn has_kept_zone(&self) -> bool {
+        let keep = self.saves.keep.as_ref();
+        let zone = keep.and_then(|keep| keep.zone.as_ref());
+        zone.is_some_and(|(_, kept)| kept.is_some())
     }
 
     /// Why this server must stop: another one keeps its world now, and
@@ -174,14 +201,22 @@ impl TickLoop {
             return;
         };
         let since = keep.last.elapsed();
-        let due = if keep.failed {
-            since >= RETRY
-        } else {
-            since >= keep.every || (since >= APART && !keep.asked.is_empty())
-        };
-        if due && keep.on_its_way.is_none() && keep.lost.is_none() {
-            self.make_cut();
+        let may = keep.on_its_way.is_none() && keep.lost.is_none();
+        let may = may
+            && since
+                >= if keep.failed {
+                    RETRY
+                } else {
+                    APART.min(keep.every)
+                };
+        let due = keep.failed || since >= keep.every || !keep.asked.is_empty();
+        if may && self.can_cut() {
+            let leaving = self.leaving(due);
+            if due || !leaving.is_empty() {
+                self.make_cut(leaving);
+            }
         }
+        self.advance_zone();
     }
 
     /// What the store's thread says next, if it said anything.
@@ -206,9 +241,9 @@ impl TickLoop {
             Answer::Player {
                 era,
                 identity,
-                record,
+                found,
             } => {
-                let record = record.map_err(|error| {
+                let found = found.map_err(|error| {
                     // They wait: a new start would write over what they own.
                     tracing::error!("A player waits, what is theirs cannot be read: {error}");
                 });
@@ -216,11 +251,14 @@ impl TickLoop {
                     driver
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .take_record(era, identity, record);
+                        .take_record(era, identity, found);
                 }
             }
             Answer::Cut(Ok(written)) => {
                 keep.failed = false;
+                if let Some(zoned) = &mut self.zoned {
+                    zoned.moves_are_kept();
+                }
                 tracing::debug!(
                     values = written.values,
                     bytes = written.bytes,
@@ -266,10 +304,8 @@ impl TickLoop {
         }
     }
 
-    /// Hand the world as it is now to the store's thread, unless there is
-    /// none, or it is not as it should be yet. Returns whether it did.
-    fn make_cut(&mut self) -> bool {
-        profiling::profile_scope!("TickLoop::make_cut");
+    /// Whether there is a world, and it is as it should be.
+    fn can_cut(&self) -> bool {
         let settled = self.scripts.as_ref().is_none_or(|driver| {
             driver
                 .lock()
@@ -277,13 +313,22 @@ impl TickLoop {
                 .is_settled()
         });
         // How a level was left must be known to go with this cut.
-        if !settled || self.saves.busy() {
-            return false;
-        }
+        settled
+            && !self.saves.busy()
+            && self.levels.current_level().is_some()
+            && self.saves.tracker.is_some()
+    }
+
+    /// Hand the world as it is now to the store's thread, without what is
+    /// `leaving` for other zones, if it [can be](Self::can_cut). Returns
+    /// whether it did.
+    fn make_cut(&mut self, leaving: BTreeMap<Zone, Going>) -> bool {
+        profiling::profile_scope!("TickLoop::make_cut");
         let level = self.levels.current_level().map(str::to_owned);
         let (Some(level), Some(content)) = (level, self.content_for_levels()) else {
             return false;
         };
+        let went = self.depart(leaving);
         let Some(news) = self.gather_news() else {
             return false;
         };
@@ -294,6 +339,7 @@ impl TickLoop {
             news,
             left: left_states(&self.saves.left.snapshot()),
             travelled: Vec::new(),
+            moves: self.cut_moves(&went),
         };
         if let Some(driver) = &self.scripts {
             driver
@@ -304,6 +350,8 @@ impl TickLoop {
         let Some(keep) = &mut self.saves.keep else {
             return false;
         };
+        let went = went.into_iter().map(|who| (cut.info.level.clone(), who));
+        keep.travelled.extend(went);
         let cut = Cut {
             travelled: std::mem::take(&mut keep.travelled),
             ..cut
@@ -353,7 +401,7 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::close_kept_world");
         let give_up = Instant::now() + LAST_CUT;
         self.await_cut(give_up);
-        while self.world_lost().is_none() && self.make_cut() {
+        while self.world_lost().is_none() && self.can_cut() && self.make_cut(BTreeMap::new()) {
             self.await_cut(give_up);
             let failed = self.saves.keep.as_ref().is_some_and(|keep| keep.failed);
             if !failed {

@@ -99,6 +99,9 @@ pub mod standalone;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
+// One world on several servers.
+pub mod zones;
+
 // Legacy tick loop (uses extracted primitives)
 pub mod tick;
 

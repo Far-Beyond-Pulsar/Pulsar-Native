@@ -1,0 +1,298 @@
+//! What the server of a zone tells the gateways of its world, and what they
+//! tell it.
+//!
+//! A gateway that comes late, or was cut off, needs all there is and not only
+//! what is new. [`Feed`] has that: it hears what the game tells and knows what
+//! is still so.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use bincode::{Decode, Encode};
+
+use super::delivery::MAX_DESTROYED;
+use super::orders::{Made, News, Order, Placed, Said};
+use super::protocol::{Call, ServerMessage};
+
+/// What the server of a zone says to a gateway.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) enum ZoneSays {
+    /// All that was said before is over. What the zone has of `level` follows.
+    Begin {
+        level: Option<String>,
+        /// Who is new in the world begins in this zone.
+        start: bool,
+    },
+    News {
+        /// Which send it is, as all zones count them.
+        slot: u64,
+        news: News,
+    },
+    /// An object of the level was destroyed.
+    Destroyed { stable_id: String },
+}
+
+/// What a gateway says to the server of a zone.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) enum GatewaySays {
+    /// The player has loaded the level, wherever they play.
+    Joined {
+        player: u32,
+        identity: String,
+    },
+    Left {
+        player: u32,
+    },
+    Call {
+        player: u32,
+        call: Call,
+    },
+    Asks {
+        player: u32,
+        turn: u32,
+        first: u32,
+        /// `protocol::write_asks`' bytes.
+        asks: Vec<u8>,
+    },
+}
+
+/// What is so of one object.
+#[derive(Default)]
+struct Object {
+    /// How it is introduced to those who have it, or to one player.
+    made: Option<Made>,
+    to_one: Option<(u32, ServerMessage)>,
+    lanes: Option<[i32; 9]>,
+    values: BTreeMap<u16, Said>,
+    owner: Option<u32>,
+}
+
+/// All that the game told and is still so; see the module doc.
+#[derive(Default)]
+pub(super) struct Feed {
+    level: Option<String>,
+    start: bool,
+    destroyed: VecDeque<String>,
+    objects: BTreeMap<u32, Object>,
+    /// What each player controls, and how many they had with it.
+    controls: BTreeMap<u32, (u32, u32)>,
+    slot: u64,
+}
+
+impl Feed {
+    /// Take what the game tells. Returns what to say to the gateways.
+    pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
+        Some(match order {
+            // Not for them.
+            Order::Near(..) => return None,
+            Order::Level { level, start, .. } => {
+                *self = Self {
+                    level,
+                    start,
+                    ..Self::default()
+                };
+                self.begin()
+            }
+            Order::Destroyed { stable_id } => {
+                if self.destroyed.len() == MAX_DESTROYED {
+                    self.destroyed.pop_front();
+                }
+                self.destroyed.push_back(stable_id.clone());
+                ZoneSays::Destroyed { stable_id }
+            }
+            Order::Publish(publication) => {
+                self.hear(&publication.news);
+                self.slot = publication.slot;
+                ZoneSays::News {
+                    slot: publication.slot,
+                    news: publication.news,
+                }
+            }
+        })
+    }
+
+    fn begin(&self) -> ZoneSays {
+        ZoneSays::Begin {
+            level: self.level.clone(),
+            start: self.start,
+        }
+    }
+
+    fn hear(&mut self, news: &News) {
+        for made in &news.made {
+            self.object(made.net).made = Some(made.clone());
+        }
+        for Placed { net, lanes } in &news.placed {
+            self.object(*net).lanes = Some(*lanes);
+        }
+        for said in &news.values {
+            self.object(said.net)
+                .values
+                .insert(said.field, said.clone());
+        }
+        for (player, message) in &news.mail {
+            match message {
+                ServerMessage::Spawn { net, .. } => {
+                    self.object(*net).to_one = Some((*player, message.clone()));
+                }
+                ServerMessage::Owns { net, yours } => {
+                    let object = self.object(*net);
+                    if *yours {
+                        object.owner = Some(*player);
+                    } else if object.owner == Some(*player) {
+                        object.owner = None;
+                    }
+                }
+                ServerMessage::Controls { net, turn } => {
+                    self.controls.insert(*player, (*net, *turn));
+                }
+                _ => {}
+            }
+        }
+        for net in news.gone.iter().chain(&news.went) {
+            self.objects.remove(net);
+            self.controls.retain(|_, (pawn, _)| pawn != net);
+        }
+    }
+
+    fn object(&mut self, net: u32) -> &mut Object {
+        self.objects.entry(net).or_default()
+    }
+
+    /// The player is not there any more.
+    pub fn forget(&mut self, player: u32) {
+        self.controls.remove(&player);
+    }
+
+    /// All there is, for a gateway that knows nothing.
+    pub fn whole(&self) -> Vec<ZoneSays> {
+        let mut news = News::default();
+        for (net, object) in &self.objects {
+            news.made.extend(object.made.clone());
+            news.mail.extend(object.to_one.clone());
+            let placed = object.lanes.map(|lanes| Placed { net: *net, lanes });
+            news.placed.extend(placed);
+            news.values.extend(object.values.values().cloned());
+        }
+        for (net, object) in &self.objects {
+            if let Some(owner) = object.owner {
+                let net = *net;
+                news.tell(owner, ServerMessage::Owns { net, yours: true });
+            }
+        }
+        for (player, (net, turn)) in &self.controls {
+            let (net, turn) = (*net, *turn);
+            news.tell(*player, ServerMessage::Controls { net, turn });
+        }
+        let destroyed = self.destroyed.iter().cloned();
+        let destroyed = destroyed.map(|stable_id| ZoneSays::Destroyed { stable_id });
+        let slot = self.slot;
+        let mut all = vec![self.begin()];
+        all.extend(destroyed);
+        all.push(ZoneSays::News { slot, news });
+        all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::orders::{Publication, To};
+    use super::*;
+
+    fn spawn(net: u32) -> ServerMessage {
+        ServerMessage::Spawn {
+            net,
+            stable_id: format!("it{net}"),
+            name: String::new(),
+            class: String::new(),
+            role: String::new(),
+            values: 0,
+            schema: 0,
+        }
+    }
+
+    #[test]
+    fn who_comes_late_hears_what_is_still_so() {
+        let mut feed = Feed::default();
+        let level = Some("a.level".to_owned());
+        feed.take(Order::Level {
+            tick: 1,
+            level: level.clone(),
+            start: true,
+        });
+        let publish = |slot, news| {
+            Order::Publish(Publication {
+                slot,
+                news,
+                ..Publication::default()
+            })
+        };
+        let made = |net| Made {
+            net,
+            spawn: spawn(net),
+            everywhere: false,
+        };
+        let said = |field, byte| Said {
+            net: 1,
+            field,
+            to: To::Near,
+            bytes: vec![byte],
+        };
+        let at = |net, x| Placed {
+            net,
+            lanes: [x, 0, 0, 0, 0, 0, 0, 0, 0],
+        };
+        let owns = |net, yours| ServerMessage::Owns { net, yours };
+        let controls = |net, turn| ServerMessage::Controls { net, turn };
+        let first = News {
+            made: vec![made(1), made(2), made(4)],
+            placed: vec![at(1, 5), at(2, 6)],
+            values: vec![said(0, 1), said(3, 2)],
+            mail: vec![
+                (7, spawn(3)),
+                (7, owns(1, true)),
+                (7, controls(1, 1)),
+                (8, controls(2, 1)),
+                (9, controls(4, 1)),
+            ],
+            ..News::default()
+        };
+        feed.take(publish(10, first));
+        let second = News {
+            placed: vec![at(1, 9)],
+            values: vec![said(3, 4)],
+            gone: vec![2],
+            went: vec![4],
+            mail: vec![(7, owns(1, false)), (6, owns(1, true))],
+            ..News::default()
+        };
+        feed.take(publish(11, second));
+        feed.take(Order::Destroyed {
+            stable_id: "door".into(),
+        });
+        let whole = News {
+            made: vec![made(1)],
+            placed: vec![at(1, 9)],
+            values: vec![said(0, 1), said(3, 4)],
+            mail: vec![(7, spawn(3)), (6, owns(1, true)), (7, controls(1, 1))],
+            ..News::default()
+        };
+        let expected = [
+            ZoneSays::Begin { level, start: true },
+            ZoneSays::Destroyed {
+                stable_id: "door".into(),
+            },
+            ZoneSays::News {
+                slot: 11,
+                news: whole,
+            },
+        ];
+        assert_eq!(feed.whole(), expected);
+        // The next level has nothing of it.
+        feed.take(Order::Level {
+            tick: 2,
+            level: None,
+            start: false,
+        });
+        assert_eq!(feed.whole().len(), 2);
+    }
+}

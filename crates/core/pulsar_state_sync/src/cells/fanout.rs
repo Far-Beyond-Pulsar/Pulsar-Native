@@ -229,6 +229,13 @@ impl Fanout {
         let object = self.objects.entry(id).or_default();
         let home = object.home;
         let known = object.values.iter_mut().find(|(f, ..)| *f == field);
+        if known
+            .as_ref()
+            .is_some_and(|(_, for_whom, b)| *for_whom == to && *b == bytes)
+        {
+            // Who has it need not hear it again.
+            return;
+        }
         let before = match known {
             Some(known) => std::mem::replace(known, (field, to, bytes.clone())).1,
             None => {

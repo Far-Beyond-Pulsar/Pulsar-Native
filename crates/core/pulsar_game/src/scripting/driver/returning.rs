@@ -30,16 +30,17 @@ use crate::save::news::{News, Place, Places};
 use crate::save::restore::{patch_level, Restore};
 use crate::scripting::commands::{CommandScope, WorldCommand};
 
-/// A player whose objects are in the world again, as they left.
+/// Objects that are in the world again, as they left it or another zone.
 pub(super) struct Returning {
-    player: PlayerId,
+    /// Whose they are, if a player's.
+    player: Option<PlayerId>,
     save: Arc<SaveData>,
     /// Their scripts begin in this frame.
     begins: bool,
 }
 
 /// The object whose script `script` is (`driver::config::instance_id_for`).
-fn object_of(script: &str) -> &str {
+pub(super) fn object_of(script: &str) -> &str {
     script.split_once("::").map_or(script, |(object, _)| object)
 }
 
@@ -63,9 +64,13 @@ impl ScriptDriver {
             let Some(identity) = identity.map(str::to_owned) else {
                 continue;
             };
-            match self.returning.iter().find(|back| back.player == player) {
+            match self
+                .returning
+                .iter()
+                .find(|back| back.player == Some(player))
+            {
                 // Their scripts have not begun.
-                Some(back) => capture.away.push((identity, Arc::clone(&back.save))),
+                Some(back) => capture.away.push((identity, self.as_now(world, back))),
                 None => {
                     let theirs = self.capture_of(world, &savable, &objects);
                     capture.players.insert(identity, theirs);
@@ -76,7 +81,15 @@ impl ScriptDriver {
 
     /// Whether the scripts of `player`, who came back, have not begun.
     pub(super) fn is_returning(&self, player: PlayerId) -> bool {
-        self.returning.iter().any(|back| back.player == player)
+        self.returning
+            .iter()
+            .any(|back| back.player == Some(player))
+    }
+
+    /// Whether anything that came from another zone has not begun: no cut can
+    /// have it yet.
+    pub(super) fn is_arriving(&self) -> bool {
+        self.returning.iter().any(|back| back.player.is_none())
     }
 
     /// Add to `news`, of a world whose objects are at `places`, the scripts of
@@ -112,13 +125,41 @@ impl ScriptDriver {
         let away = away.map(|(who, save)| (who.clone(), Arc::clone(save)));
         capture.away.extend(away);
         for back in &self.returning {
-            if let Some(who) = replication::identity_of(world, back.player) {
-                capture.away.push((who.to_owned(), Arc::clone(&back.save)));
+            let who = back
+                .player
+                .and_then(|player| replication::identity_of(world, player));
+            if let Some(who) = who {
+                capture
+                    .away
+                    .push((who.to_owned(), self.as_now(world, back)));
             }
         }
     }
 
-    fn capture_of(&self, world: &World, savable: &Savable, objects: &HashSet<Entity>) -> Capture {
+    /// What is `back`, as it is in the world by now, for its scripts have not
+    /// begun and others may have given it something, or taken it.
+    fn as_now(&self, world: &World, back: &Returning) -> Arc<SaveData> {
+        let objects = match back.player {
+            Some(player) => self.objects_by_player(world).remove(&player),
+            None => {
+                let ids = back.save.objects.keys();
+                Some(ids.filter_map(|id| world.entity_for(id)).collect())
+            }
+        };
+        let savable = Savable::new(world, HashSet::new());
+        let objects = capture_player(&savable, &objects.unwrap_or_default());
+        Arc::new(SaveData {
+            scripts: back.save.scripts.clone(),
+            ..encode_player(&objects, &self.registry)
+        })
+    }
+
+    pub(super) fn capture_of(
+        &self,
+        world: &World,
+        savable: &Savable,
+        objects: &HashSet<Entity>,
+    ) -> Capture {
         let mut capture = capture_player(savable, objects);
         let scripts = objects.iter().filter(|object| savable.is(**object));
         let scripts = scripts.filter_map(|object| self.tracked.get(object)?.instance.clone());
@@ -135,11 +176,13 @@ impl ScriptDriver {
         player: PlayerId,
     ) -> Option<(String, Capture)> {
         let identity = replication::identity_of(world, player)?.to_owned();
-        let back = self.returning.iter().position(|back| back.player == player);
+        let of_theirs = |back: &Returning| back.player == Some(player);
+        let back = self.returning.iter().position(of_theirs);
         if let Some(back) = back {
-            // They are as they were: their scripts have not begun.
+            // Their scripts have not begun: the variables are as they were.
             let back = self.returning.swap_remove(back);
-            self.records.insert(identity, back.save);
+            let record = self.as_now(world, &back);
+            self.records.insert(identity, record);
             return None;
         }
         let objects = self.objects_by_player(world).remove(&player)?;
@@ -159,7 +202,7 @@ impl ScriptDriver {
     }
 
     /// Put the objects of `player` into the world as they left, if they were
-    /// here before. Their scripts begin when the lifecycle says so, like
+    /// here before, or in another zone. Their scripts begin when the lifecycle says so, like
     /// those of any object that was spawned.
     pub(super) fn bring_back(
         &mut self,
@@ -175,13 +218,41 @@ impl ScriptDriver {
         let Some(record) = self.records.remove(&identity) else {
             return;
         };
-        profiling::profile_scope!("Script::bring_back");
-        let mut save = SaveData::clone(&record);
+        let objects = record.objects.len();
+        let owner = |_: &str| Some(player);
+        if self.put_in(
+            world,
+            SaveData::clone(&record),
+            Some(player),
+            &owner,
+            report,
+        ) {
+            tracing::info!(player, objects, "A player came back");
+        }
+    }
+
+    /// Put `save` into the world: what is `player`'s, or came from another
+    /// zone. `owner` says who owns what is under nothing else of it. `false`:
+    /// it could not be done, and nothing of it is there.
+    pub(super) fn put_in(
+        &mut self,
+        world: &mut World,
+        mut save: SaveData,
+        player: Option<PlayerId>,
+        owner: &dyn Fn(&str) -> Option<PlayerId>,
+        report: &mut DriverReport,
+    ) -> bool {
+        profiling::profile_scope!("Script::put_in");
+        // The real ones come.
+        self.drop_copies(world, save.objects.keys());
         self.leave_out(world, &mut save);
         let mut objects = PreparedLevelFile::empty(&self.registry);
         patch_level(&mut objects, &save);
         if let Err(error) = objects.add_to(world) {
-            let message = format!("A player who came back starts over: {error}");
+            let message = match player {
+                Some(_) => format!("A player who came back starts over: {error}"),
+                None => format!("What came from another zone is lost: {error}"),
+            };
             tracing::error!("{message}");
             report.failures.push(message);
             for id in save.objects.keys() {
@@ -189,39 +260,45 @@ impl ScriptDriver {
                     world.despawn_tree(entity);
                 }
             }
-            return;
+            return false;
         }
+        self.note_came(&save);
         let save = Arc::new(save);
         Restore::begin(world, Arc::clone(&save), false).step(world, Duration::MAX);
         for (id, state) in &save.objects {
             let (Some(entity), Some(spawned)) = (world.entity_for(id), &state.spawned) else {
                 continue;
             };
-            report.spawned.push(entity);
-            let bits = entity.bits();
-            self.publish(Channel::Global, EntitySpawned { entity: bits });
+            if player.is_some() {
+                report.spawned.push(entity);
+                let bits = entity.bits();
+                self.publish(Channel::Global, EntitySpawned { entity: bits });
+            }
             let under_theirs = matches!(&state.parent,
                 Some(ParentState::Object(parent)) if save.objects.contains_key(parent));
             if under_theirs {
                 continue;
             }
             // Before its script begins.
-            replication::set_owner(world, entity, Some(player));
+            replication::set_owner(world, entity, owner(id));
+            if player.is_none() {
+                continue;
+            }
             match spawned.role.as_deref().and_then(pulsar_traits::roles::role) {
                 Some(role) => self.role_entities.push(SessionRole {
                     role: role.id,
-                    player: Some(player),
+                    player,
                     entity,
                 }),
                 None => world.insert(entity, PlayerSpawn),
             }
         }
-        tracing::info!(player, objects = save.objects.len(), "A player came back");
         self.returning.push(Returning {
             player,
             save,
             begins: false,
         });
+        true
     }
 
     /// Take out of `save`, a player's, what is in the world already, and a
@@ -268,7 +345,7 @@ impl ScriptDriver {
     /// The controller or the character `player` came back with.
     pub(super) fn returned_role(&self, role: &str, player: PlayerId) -> Option<Entity> {
         (self.returning.iter())
-            .any(|back| back.player == player)
+            .any(|back| back.player == Some(player))
             .then(|| self.role_of(role, Some(player)))?
     }
 
@@ -284,8 +361,11 @@ impl ScriptDriver {
                 })
             });
             if begins {
-                self.returning[at].begins = true;
                 self.restore_scripts(world, &save);
+                // What `begin_play` changes is put back to this.
+                let now = self.as_now(world, &self.returning[at]);
+                let back = &mut self.returning[at];
+                (back.save, back.begins) = (now, true);
             }
         }
     }
@@ -300,9 +380,13 @@ impl ScriptDriver {
         let began: Vec<Returning> = began;
         for back in began {
             let theirs = |world: &World, command: &WorldCommand| match command {
-                WorldCommand::Spawn { by: Some(by), .. } => {
-                    replication::owner_of(world, *by) == Some(back.player)
-                }
+                WorldCommand::Spawn { by: Some(by), .. } => match back.player {
+                    Some(player) => replication::owner_of(world, *by) == Some(player),
+                    None => {
+                        let by = world.stable_id_of(*by);
+                        by.is_some_and(|by| back.save.objects.contains_key(by))
+                    }
+                },
                 _ => false,
             };
             self.restore_again(world, scope, &back.save, &theirs);

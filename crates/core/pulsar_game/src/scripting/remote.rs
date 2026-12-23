@@ -8,13 +8,16 @@
 //! | owner | sent to the owner; here if that is who plays here, or nobody | here, if the object is theirs |
 //! | everyone | here, and sent to everyone who has the object | here alone |
 //!
+//! In a world on several servers, a call of an object that another server has
+//! goes there, and is a call on the server there.
+//!
 //! A game without a network is the server and its player at once, so all of
 //! them run here. What is sent goes out with the network's next send
 //! (`crate::net`).
 
 use std::cell::Cell;
 
-use pulsar_class::replication::{self, PlayerId};
+use pulsar_class::replication::{self, Copied, PlayerId};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{
     Host, PolyNative, PolyProvider, Remote, RunsOn, ScriptError, Type, Value, REMOTE_NATIVE,
@@ -68,6 +71,10 @@ fn away(to: CallTo) -> Route {
 
 /// Where a call of a function of `entity` that runs on `runs_on` goes.
 fn route(world: &World, entity: Entity, runs_on: RunsOn) -> Route {
+    if world.get::<Copied>(entity).is_some() {
+        // The server that has the object decides where it goes from there.
+        return away(CallTo::Server);
+    }
     let owner = replication::owner_of(world, entity);
     let mine = owner == Some(replication::local_player(world));
     match (replication::has_authority(world), runs_on) {
@@ -174,5 +181,12 @@ mod tests {
         assert_eq!(routes(&world), [away(CallTo::Server), HERE, HERE]);
         mirror_server(&mut world, 4);
         assert_eq!(routes(&world), [NOWHERE, NOWHERE, HERE]);
+        // A copy of what another server has, whoever owns it.
+        let mut world = World::new();
+        let object = world.spawn();
+        world.insert(object, Copied);
+        set_owner(&mut world, object, Some(3));
+        let theirs = all.map(|runs_on| route(&world, object, runs_on));
+        assert_eq!(theirs, [(); 3].map(|()| away(CallTo::Server)));
     }
 }

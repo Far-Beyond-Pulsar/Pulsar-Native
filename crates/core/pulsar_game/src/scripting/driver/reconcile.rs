@@ -13,6 +13,7 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::Value;
 
 use super::config::{global_instance_id, instance_id_for};
+use super::copies::is_copied;
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, Tracked};
 use crate::scripting::bind_class_slots;
@@ -397,6 +398,11 @@ impl ScriptDriver {
                     tracked.instance = Some(id.clone());
                 }
                 self.by_instance.insert(id.clone(), entity);
+                if is_copied(world, entity) {
+                    // It runs where the object is.
+                    self.runtime.hold(&id);
+                    return;
+                }
                 self.subscribe_instance(
                     &id,
                     &class,

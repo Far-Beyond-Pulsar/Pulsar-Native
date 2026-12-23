@@ -33,7 +33,9 @@ written within `min_idle`, so another running editor keeps its files.
 Not declared, because it is where the person running a dedicated server says: the
 world file of `--world` (`pulsar_world_store`). It holds the world as it is and
 no history, so it grows with the world and with how many players ever came, and
-its log is capped at 64 MB.
+its log is capped at 64 MB. The store of a zone (`--zone`) also has what is on its
+way to other zones, which is dropped when it is there, and one short entry for
+each player who went on elsewhere and each of the level's objects that is gone.
 
 ## The gate
 

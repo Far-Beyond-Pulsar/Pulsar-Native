@@ -76,7 +76,7 @@ pub(super) const LOCAL_PLAYER: i64 = crate::view_target::LOCAL_PLAYER;
 /// other role at the origin (they are not in the world's space). A level that sets
 /// none spawns the character at the origin. The key is a plain level setting, so a
 /// level file carries it untouched; the editor has no field for it yet.
-fn player_start(roles: &pulsar_traits::WorldRoles, role: &str) -> [f64; 3] {
+pub(super) fn player_start(roles: &pulsar_traits::WorldRoles, role: &str) -> [f64; 3] {
     if role != PLAYER_CHARACTER_ROLE {
         return [0.0; 3];
     }
