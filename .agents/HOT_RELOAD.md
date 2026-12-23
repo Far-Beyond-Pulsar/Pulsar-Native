@@ -56,6 +56,8 @@ without the variable, or built without the feature, does nothing.
 
 The program is linked with `main` exported, with every function kept and, on Windows, with a PDB and without
 identical functions folded together, since folded functions share an address (`entry.rs`, `BUILD_SCRIPT`).
+`/INCREMENTAL:NO` goes with that: `/OPT:NOREF` with debug information turns MSVC's incremental linking on, which
+pads between the parts of a section, and then `linkme` finds its lists duplicated and the game panics at start.
 
 Only calls that go through `pulsar_hot_code::current` reach new code: the class functions and the methods
 scripts call. Everything they call is new code calling new code. So `subsecond`'s own `HotFn`, which does
@@ -86,6 +88,20 @@ Step 3 is adapted from `dioxus-cli` 0.7.12 (MIT OR Apache-2.0); `stand_ins.rs` s
 | New start, save to running again | 9 s | 10 s |
 | Reading the program's symbols, once a start | 3.4 s | 1.4 s |
 
+2026-12, Windows 11, the same project in release, on a PC that another build kept at 100%, so these are not a
+fair measure of speed:
+
+| | Release, PC fully loaded |
+|---|---|
+| Save to running, 21 edits in a row, median | 21 s |
+| The same, longest | 57 s |
+| New start, save to running again | 3 min 28 s |
+| Reading the program's symbols, once a start | 1.2 s |
+| Program / its PDB | 149 MB / 58 MB |
+
+In one edit of 47 s there, Cargo took 34 s before it began to compile, with 5 s of processor time. How long an
+edit takes on an idle Windows PC is not measured.
+
 Most of a patch is Cargo looking at about 700 crates and compiling the one. The game itself stops for less than
 a millisecond.
 
@@ -94,6 +110,13 @@ a millisecond.
 - Windows and Linux on this machine. Not macOS (its loader refuses the stand-ins), not a device.
 - One copy of the game: with more in the multiplayer settings it is off for that run, and the log says so.
 - `scripts/` crates are not followed.
+
+## Not tried
+
+- The switch in a running editor. The runs above are `tools/hot_reload`, which uses the same `hot_patch` and the
+  same generated project; `ui_build`'s own part (the notifications, the Problems panel, running the configuration
+  again) is compiled and its plan is tested, and nobody has clicked it yet.
+- A game with much code of its own, and one with a window and a GPU.
 
 ## On disk
 
