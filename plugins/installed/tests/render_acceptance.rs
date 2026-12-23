@@ -5357,7 +5357,8 @@ fn portal_content_is_lit_by_the_lights_of_its_own_world() {
             }
         }
         let mut renderer = harness.renderer(&state);
-        harness.frames(&mut renderer, || {})
+        // The meshes beyond the portal arrive over many frames.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let brightness = |frame: &Frame| {
         frame
