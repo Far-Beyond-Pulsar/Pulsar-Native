@@ -18,7 +18,7 @@ mod cooked;
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
 use crate::asset_ids::IdTable;
-use crate::shipped::{AssetCook, AssetHashes, Content, FileTime, ShippedFile};
+use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
     compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
     PackageError, PackageOptions, PackageReport,
@@ -986,6 +986,7 @@ fn collect_asset_dependencies(
             asset_preparation::prepare_asset(project, source).asked(),
         )
     }));
+    let again = CookedAgain::default();
     collect_asset_dependencies_with(resolver, assets, |id, source| {
         if cancelled() {
             return Err(PackageError::Cancelled);
@@ -997,6 +998,7 @@ fn collect_asset_dependencies(
             source: source.to_path_buf(),
             id: id.to_owned(),
             optimization,
+            again: again.clone(),
         };
         // What has to be made from this asset ships with it, and a game makes
         // nothing. The editor prepares assets as it uses them; this makes what

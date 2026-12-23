@@ -9,10 +9,11 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
-use plugin_editor_api::file_types::CookCallback;
+use plugin_editor_api::file_types::{CookCallback, CookOutput, CookedFile};
 use plugin_editor_api::{CookContext, CookOptimization};
 use pulsar_content::pak::content_hash;
 use pulsar_content::PakInput;
@@ -53,10 +54,17 @@ pub(crate) struct AssetCook {
     /// The asset's content id.
     pub id: String,
     pub optimization: CookOptimization,
+    pub again: CookedAgain,
 }
 
+/// The files not asked for yet of the asset that was last cooked again, by its
+/// id: an asset of many files is not cooked once for each. One for all assets,
+/// so that it never holds more than one.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CookedAgain(Arc<Mutex<Option<(String, Vec<CookedFile>)>>>);
+
 impl AssetCook {
-    pub fn run(&self) -> Result<plugin_editor_api::file_types::CookOutput, PackageError> {
+    pub fn run(&self) -> Result<CookOutput, PackageError> {
         (self.handler)(&CookContext {
             project_root: &self.project,
             source_path: &self.source,
@@ -64,6 +72,24 @@ impl AssetCook {
             optimization: self.optimization,
         })
         .map_err(|error| PackageError::Cook(format!("asset {}: {error}", self.id)))
+    }
+
+    /// The file it makes at `path`, cooked again; `None` when it makes none
+    /// there any more. Each file is given once for each cook.
+    fn file_again(&self, path: &Path) -> Result<Option<CookedFile>, PackageError> {
+        let mut again = self.again.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = again.take().filter(|(id, _)| *id == self.id);
+        let mut files = left.map(|(_, files)| files).unwrap_or_default();
+        let mut found = files.iter().position(|file| file.path == path);
+        if found.is_none() {
+            files = self.run()?.files;
+            found = files.iter().position(|file| file.path == path);
+        }
+        let file = found.map(|index| files.swap_remove(index));
+        if !files.is_empty() {
+            *again = Some((self.id.clone(), files));
+        }
+        Ok(file)
     }
 
     /// Whether the asset ships as its source file, whatever that holds.
@@ -137,11 +163,8 @@ impl ShippedFile {
                 .map(Cow::Owned)
                 .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),
             Source::Cooked { cook, path } => cook
-                .run()
+                .file_again(path)
                 .map_err(io::Error::other)?
-                .files
-                .into_iter()
-                .find(|file| file.path == *path)
                 .filter(|file| self.is(&file.bytes))
                 .map(|file| Cow::Owned(file.bytes))
                 .ok_or_else(|| {

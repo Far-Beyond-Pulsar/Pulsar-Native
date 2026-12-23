@@ -168,6 +168,7 @@ fn a_handler_that_is_not_repeatable_is_named_or_not_called_again() {
         source: project.join("assets/restless.thing"),
         id: "assets/restless.thing".into(),
         optimization: plugin_editor_api::CookOptimization::Fast,
+        again: Default::default(),
     };
     let mut files = cook.run().unwrap().files.into_iter();
     let mut next = || CookedFile::new(&cook, files.next().unwrap(), project).file;
@@ -176,4 +177,51 @@ fn a_handler_that_is_not_repeatable_is_named_or_not_called_again() {
     let error = binary.load().unwrap_err().to_string();
     assert!(error.contains("assets/restless.thing"), "{error}");
     assert!(error.contains("cook handler"), "{error}");
+}
+
+/// Counts its calls: three binary files, the same every time.
+fn counted_cook(
+    context: &plugin_editor_api::CookContext<'_>,
+) -> Result<plugin_editor_api::file_types::CookOutput, String> {
+    COUNTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let files = (0..3).map(|index| plugin_editor_api::file_types::CookedFile {
+        path: context.content_path.join(format!("{index}.bin")),
+        bytes: vec![0xff, index],
+    });
+    Ok(plugin_editor_api::file_types::CookOutput::new(
+        files.collect(),
+        Vec::new(),
+    ))
+}
+static COUNTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[test]
+fn an_asset_of_many_files_is_cooked_again_once_to_write_them() {
+    let project = Path::new("project");
+    let again = CookedAgain::default();
+    let shipped = |id: &str| -> Vec<ShippedFile> {
+        let cook = AssetCook {
+            handler: counted_cook,
+            project: project.to_path_buf(),
+            source: project.join(id),
+            id: id.into(),
+            optimization: plugin_editor_api::CookOptimization::Fast,
+            again: again.clone(),
+        };
+        let files = cook.run().unwrap().files.into_iter();
+        files
+            .map(|file| CookedFile::new(&cook, file, project).file)
+            .collect()
+    };
+    let (a, b) = (shipped("assets/a.thing"), shipped("assets/b.thing"));
+    let calls = || COUNTED.swap(0, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(calls(), 2);
+    for file in a.iter().chain(&b) {
+        assert!(file.is(&file.load().unwrap()));
+    }
+    assert_eq!(calls(), 2, "once for each asset");
+    // Asked for the same file again, or for two assets by turns: still right.
+    for file in [&a[0], &a[0], &b[1], &a[2]] {
+        assert!(file.is(&file.load().unwrap()));
+    }
 }
