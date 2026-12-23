@@ -65,7 +65,7 @@ What follows from copying composed pixels:
 
 | Crate | What |
 |---|---|
-| `crates/core/pulsar_vr` | Poses, handedness, panels, the hand dock (`dock`), hit tests, the pointer rules, grabbing and attaching to a hand, the desktop camera math. Depends only on `glam`; unit tested |
+| `crates/core/pulsar_vr` | Poses, handedness, panels, the hand dock (`dock`), hit tests, the pointer rules, grabbing and attaching to a hand, the desktop camera math, a game's controllers as one pad (`gamepad`) and its place in the level (`seat`). Depends only on `glam`, plus OpenXR behind the `openxr` feature (`xr`: reading controllers and head); unit tested |
 | `crates/core/pulsar_vr_overlay` | `OverlayFrame` (panels, lines, rings), published as the viewport payload `VR_OVERLAY`, and its pass in the frame's `Display` slot, over the final image, so panel text is not tone mapped or blurred by the temporal resolve. Editor only, and out of the graph while nothing is published |
 | `crates/core/pulsar_vr_runtime` | The headset. `boot` makes the GPU through OpenXR, `watch` notices runtimes starting, `rig` places the room in the level, `session` runs the headset's frame loop (tracking, controllers, one renderer per eye, the overlay), `shared` is what it and the editor tell each other. No UI dependency |
 | `crates/editor/ui_vr` | What editor UI needs: `panels` (any panel as a VR panel), `workspace` (which panels are where), `publish`, sending pointer events on to panels, the dominant hand setting, the desktop preview, `headset` (the editor while a session draws) and `toolbar` (VR in an editor's toolbar). Registers the overlay pass as the engine's own |
@@ -84,6 +84,15 @@ Beside these, the connections in existing code:
 - `helio-xr`: `create_wgpu_device_for`, and controller input with analogue
   trigger and grip, stick clicks and both aim poses.
 - The level editor's per-frame heartbeat moved to `ui_common::frame_pump`.
+
+## A packaged game in a headset
+
+`pulsar_game::headset` (Windows, Linux, Android) runs a game through OpenXR without the editor:
+`HeadsetGpu` makes the device through the runtime, `HeadsetGame` paces the game loop on
+`xrWaitFrame`, draws each eye with its own renderer and publishes the controllers as
+`GamepadChanged`. Android reaches it through `pulsar_game::android::run_headset`; the Quest platform
+plugin builds that entry (`.agents/PLATFORM_PLUGINS_PLAN.md`, section 6). No desktop entry calls it
+yet. Nothing of it has run.
 
 ## Building on it
 

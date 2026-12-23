@@ -77,7 +77,7 @@ The heart of the engine.
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
 | `pulsar_script_conformance` | Runs modules interpreted and as generated Rust and compares everything observable (`just conformance`) |
 | `pulsar_std` | Blueprint standard library (kind-neutral domains; a kind's script API is its component methods) |
-| `pulsar_vr` | VR rules, glam only: poses, hands, panels, the hand dock, pointers, controller bindings (`.agents/VR_EDITOR.md`) |
+| `pulsar_vr` | VR rules: poses, hands, panels, the hand dock, pointers, a game's gamepad and seat; glam only unless its `openxr` feature reads the controllers and head (`.agents/VR_EDITOR.md`) |
 | `pulsar_vr_overlay` | What VR draws in the scene, and the Helio pass that draws it |
 | `pulsar_vr_runtime` | The headset: the GPU made through OpenXR, runtime detection, the session that draws both eyes and reads the controllers |
 | `pulsar-multiplayer-core` | Multiplayer protocol and state |
