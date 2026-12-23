@@ -67,10 +67,14 @@ of its graph's output node: **From mesh** (no property: the source surface's),
 - `.mat` surface documents are not listed in the file manager and have no
   switch.
 
-**USD:** `doubleSided` is an attribute of the mesh, and the reader (`solid-usd`,
-in the Solid3D repository) reads it from the preview-surface shader instead, so
-a USD import is one-sided unless fixed by hand with the switch. A two-sided
-name is listed in the Problems panel, as for FBX and OBJ (below).
+**USD:** `doubleSided` is an attribute of the mesh, false when not authored, and
+namespace parents do not pass it down. The reader (`solid-usd`, in the Solid3D
+repository) puts it on the material the mesh draws; two meshes that share a
+material but disagree get one each (the other is named `..._doubleSided` or
+`..._singleSided`). The import keeps it on the mesh's slot and, when true, sets
+`double_sided` on the material graph it writes. A material that already exists
+is kept as it is. A two-sided name with no authored attribute is listed in the
+Problems panel, as for FBX and OBJ (below).
 
 ## What the importer writes
 
