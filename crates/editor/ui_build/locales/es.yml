@@ -167,3 +167,12 @@ Build.Game.LaunchFailed: "No se pudo iniciar el juego: %{error}"
 Build.Game.NonZeroExit: "El juego terminó con un código de error."
 Build.Game.Crashed: "El juego se bloqueó:\n%{output}"
 Build.Game.CrashedWithReport: "El juego se bloqueó.\nInforme guardado en %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Instalar"
+Build.Requirements.Installing: "Descargando… %{percent}%"
+Build.Requirements.Offer: "%{name}: descarga de %{size}, licencia %{licence}, desde"
+Build.Requirements.InstallTask: "Instalando %{name}"
+Build.Requirements.Downloading: "Descargando %{source}"
+Build.Requirements.InstallFailed: "No se pudo instalar %{name}: %{error}"
+Build.Requirements.InstallStopped: "La instalación se detuvo; consulta la ventana de tareas"

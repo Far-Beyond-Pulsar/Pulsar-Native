@@ -148,7 +148,7 @@ lacks is a target-specific dependency of the crate that owns it, so native graph
 | `engine_backend`, `editor_task_queue`, `engine_fs` | tokio's channels only; no runtime, no `ash` |
 | `pulsar_core` | `TaskPool` runs on the browser's event loop |
 | `engine_state`, `pulsar_auth` | no Discord, no sign-in or credential store (types only) |
-| `pulsar_language` | no managed downloads |
+| `pulsar_download` | no managed downloads |
 | `helio_component` | cooks RGBA8 only (no block encoder) |
 | `pulsar_script_vm`, `pulsar_boundary` | no library loading |
 | `pulsar_std` | no Blueprint node registry (`linkme` has no wasm32 support) |

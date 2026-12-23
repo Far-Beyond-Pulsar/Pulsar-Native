@@ -167,3 +167,12 @@ Build.Game.LaunchFailed: "Не вдалося запустити гру: %{error
 Build.Game.NonZeroExit: "Гра завершилася з кодом помилки."
 Build.Game.Crashed: "Гра аварійно завершилася:\n%{output}"
 Build.Game.CrashedWithReport: "Гра аварійно завершилася.\nЗвіт збережено в %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "Встановити"
+Build.Requirements.Installing: "Завантаження… %{percent}%"
+Build.Requirements.Offer: "%{name}: завантаження %{size}, ліцензія %{licence}, джерело"
+Build.Requirements.InstallTask: "Встановлення %{name}"
+Build.Requirements.Downloading: "Завантаження %{source}"
+Build.Requirements.InstallFailed: "Не вдалося встановити %{name}: %{error}"
+Build.Requirements.InstallStopped: "Встановлення перервано; див. вікно завдань"
