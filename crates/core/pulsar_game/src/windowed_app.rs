@@ -1082,18 +1082,8 @@ impl PulsarApp {
     }
 
     fn spawn_ecs_thread(&mut self) {
-        if let Some(mut tick_loop) = self.tick_loop.take() {
-            let handle = editor_task_queue::spawn_thread(
-                editor_task_queue::ThreadSpec::new(
-                    "pulsar-ecs",
-                    editor_task_queue::ThreadRole::Service,
-                )
-                .owner("pulsar_game"),
-                move || tick_loop.run_blocking(),
-            )
-            .expect("Failed to spawn ECS tick thread");
-            self.ecs_thread = Some(handle);
-            tracing::info!("ECS tick thread started");
+        if let Some(tick_loop) = self.tick_loop.take() {
+            self.ecs_thread = Some(spawn_tick_thread(tick_loop));
         }
     }
 
@@ -1103,20 +1093,41 @@ impl PulsarApp {
     /// cleared again until the thread is done, since a thread that had not
     /// started its loop yet would set it.
     pub(crate) fn join_ecs_thread(&mut self, running: &std::sync::atomic::AtomicBool) {
-        let Some(handle) = self.ecs_thread.take() else {
-            return;
-        };
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
-        while !handle.is_finished() && Instant::now() < deadline {
-            running.store(false, std::sync::atomic::Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(2));
+        if let Some(handle) = self.ecs_thread.take() {
+            join_tick_thread(handle, running);
         }
-        if handle.is_finished() {
-            let _ = handle.join();
-            tracing::info!("ECS tick thread ended its session");
-        } else {
-            tracing::error!("ECS tick thread did not end its session within 10 s");
-        }
+    }
+}
+
+/// Run `tick_loop` on a thread of its own.
+pub(crate) fn spawn_tick_thread(
+    mut tick_loop: crate::tick::TickLoop,
+) -> std::thread::JoinHandle<()> {
+    let handle = editor_task_queue::spawn_thread(
+        editor_task_queue::ThreadSpec::new("pulsar-ecs", editor_task_queue::ThreadRole::Service)
+            .owner("pulsar_game"),
+        move || tick_loop.run_blocking(),
+    )
+    .expect("Failed to spawn ECS tick thread");
+    tracing::info!("ECS tick thread started");
+    handle
+}
+
+/// Stop a tick thread and wait for it to end the session.
+pub(crate) fn join_tick_thread(
+    handle: std::thread::JoinHandle<()>,
+    running: &std::sync::atomic::AtomicBool,
+) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while !handle.is_finished() && Instant::now() < deadline {
+        running.store(false, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    if handle.is_finished() {
+        let _ = handle.join();
+        tracing::info!("ECS tick thread ended its session");
+    } else {
+        tracing::error!("ECS tick thread did not end its session within 10 s");
     }
 }
 

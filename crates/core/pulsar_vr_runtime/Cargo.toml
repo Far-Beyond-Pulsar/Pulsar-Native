@@ -17,7 +17,7 @@ openxr = { version = "0.21", features = [] }
 parking_lot = { workspace = true }
 profiling = { workspace = true }
 pulsar_plugins = { workspace = true }
-pulsar_vr = { workspace = true }
+pulsar_vr = { workspace = true, features = ["openxr"] }
 pulsar_vr_overlay = { workspace = true }
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tracing = { workspace = true }
