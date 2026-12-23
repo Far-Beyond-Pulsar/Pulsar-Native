@@ -196,8 +196,8 @@ impl Level {
         f(&mut self.0.scene_store.write().world)
     }
 
-    /// A car of the file `vehicle` whose object is `scale` times as large, its
-    /// mesh that much smaller to make up for it.
+    /// A car of the file `vehicle` whose object is drawn `scale` times as
+    /// large. Its wheels belong where the file mounts them all the same.
     fn car(&self, vehicle: &str, scale: f32) -> Car {
         self.with(|world| {
             let object = world
@@ -390,7 +390,8 @@ fn a_file_that_names_other_bones() {
         .iter_mut()
         .flat_map(|axle| axle["wheels"].as_array_mut().unwrap())
     {
-        wheel["part"] = json!({ "object": "Not here" });
+        let object = format!("No {}", wheel["name"].as_str().unwrap());
+        wheel["part"] = json!({ "object": object });
     }
     axles[0]["wheels"][0]["part"] = json!({ "bone": "Wheel_Lost" });
     write(root, "edited.vehicle", &file);
