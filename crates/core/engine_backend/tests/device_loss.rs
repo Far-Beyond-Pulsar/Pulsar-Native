@@ -4,29 +4,26 @@
 //! same callback a driver reset does. Needs a GPU adapter (lavapipe works);
 //! skips without one.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use engine_backend::scene::{ensure_gpu_mirror, new_scene, SceneWorldExt, SpawnObject};
+use engine_backend::scene::{SceneWorldExt, SpawnObject, ensure_gpu_mirror, new_scene};
 use engine_backend::services::device_loss::DeviceLoss;
 
 type Gpu = (Arc<wgpu::Device>, Arc<wgpu::Queue>);
 
-/// `count` devices from one adapter of the process's one instance, as the
-/// engine gets them: wgpu tells devices apart only within an instance, and
-/// devices of separate instances compare equal (one test's watcher answered
-/// for another's device). The tests take turns: devices destroyed on
-/// parallel threads hung or crashed the process now and then.
+/// `count` devices, each from an instance of its own: after a loss, wgpui
+/// makes a new instance as well as a new device (`recover_lost_device`). The
+/// tests take turns: devices destroyed on parallel threads hung or crashed the
+/// process now and then.
 fn devices(count: usize) -> Option<(std::sync::MutexGuard<'static, ()>, Vec<Gpu>)> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(|poison| poison.into_inner());
-    static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
-    let instance = INSTANCE.get_or_init(|| {
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let gpus = (0..count)
         .map(|_| {
+            let instance =
+                wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+            let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
             let (device, queue) =
                 pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                     required_limits: helio::required_wgpu_limits(adapter.limits()),
