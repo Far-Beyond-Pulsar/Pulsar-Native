@@ -113,7 +113,7 @@ run-static *args:
 run-static *args:
     cargo run -p {{project}} --release --no-default-features --features static-bundle --config .cargo/static-bundle.toml --target-dir "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/static" -- {{args}}
 
-# Open an example project from assets/examples (voxel_planet, voxel_moon, voxel_desert, voxel_blocks)
+# Open an example project from assets/examples (voxel_planet, voxel_moon, voxel_desert, voxel_blocks, voxel_worlds)
 example name="voxel_planet": release
     just _start-release --project-path assets/examples/{{name}}
 

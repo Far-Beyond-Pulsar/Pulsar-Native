@@ -244,17 +244,20 @@ impl CameraComponent {
 
 impl CameraRig {
     /// Where the eye is and how it is turned for a camera whose owner has this
-    /// world rotation and position. The camera looks down the returned
-    /// rotation's -Z with its +Y up.
+    /// world rotation and position, and stands as `stance` says
+    /// (`pulsar_scene_model::motion::Stance`). The camera looks down the
+    /// returned rotation's -Z with its +Y up.
     pub fn stand(
         &self,
+        stance: glam::Quat,
         owner_rotation: glam::Quat,
         owner_position: glam::DVec3,
     ) -> (glam::Quat, glam::DVec3) {
         // Following the control rotation, the view's yaw is the controller's
-        // (about the world's up) and the owner's own rotation is not the view's.
+        // (about the up its owner stands to) and the owner's own rotation is
+        // not the view's.
         let base = match self.control_yaw {
-            Some(yaw) => glam::Quat::from_rotation_y(yaw),
+            Some(yaw) => stance * glam::Quat::from_rotation_y(yaw),
             None => owner_rotation,
         };
         let pitched = base * glam::Quat::from_rotation_x(self.pitch);
@@ -612,5 +615,27 @@ mod control_rotation_tests {
             None,
             "a bad value is not a view direction"
         );
+    }
+
+    /// On a planet's side the view's yaw is about the up there, and looking up
+    /// looks away from the ground.
+    #[test]
+    fn a_rig_stands_as_its_owner_does() {
+        let camera = CameraComponent {
+            use_pawn_control_rotation: true,
+            eye_offset: [0.0, 1.5, 0.0],
+            pitch_deg: 60.0,
+            ..CameraComponent::default()
+        };
+        let stance = glam::Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+        let ground = glam::DVec3::X * 6.0e6;
+        let (view, eye) = camera.rig().stand(stance, glam::Quat::IDENTITY, ground);
+        assert!(
+            (eye - ground - glam::DVec3::X * 1.5).length() < 1e-6,
+            "{eye}"
+        );
+        let ahead = view * glam::Vec3::NEG_Z;
+        assert!((ahead.x - 60f32.to_radians().sin()).abs() < 1e-5, "{ahead}");
+        assert!((ahead.z + 0.5).abs() < 1e-5, "{ahead}");
     }
 }

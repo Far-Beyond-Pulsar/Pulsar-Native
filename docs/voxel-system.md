@@ -126,7 +126,11 @@ exposure 2 (3.5 on the Moon, sunlit regolith under a black sky), contrast
 1.06. `voxel_blocks` is Earth's world on flat ground without edges (a
 flat layer stack, `InfinitePlane`). The `voxel_example_levels` test loads
 each and compares it with voxel_flight's. These levels are the editor's
-ready-made worlds (Create Voxel Terrain). voxel_flight writes a preset's layers, features and look
+ready-made worlds (Create Voxel Terrain). `voxel_worlds` is Earth with the
+Moon and the Desert added to it as **Add a Planet** adds them
+(`presets::add_planet`: each an object of its own with its ground, gravity
+and air, in the first world's sky and clear of its pull), which the same test
+checks. voxel_flight writes a preset's layers, features and look
 as a level holds them (`HELIO_VOXEL_FLIGHT_EXPORT=<dir>`).
 
 **Random worlds.** `assets/examples/random_world.blueprint.json` is a

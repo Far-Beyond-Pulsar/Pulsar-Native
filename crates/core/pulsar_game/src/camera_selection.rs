@@ -30,6 +30,7 @@ use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt}
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
+use pulsar_scene_model::motion::Stance;
 use pulsar_scenedb::{Entity, World};
 
 /// `rig` turned by a look no tick has applied yet: the control yaw and pitch the
@@ -75,7 +76,7 @@ fn render_camera(
     // owner's right axis (positive looks up), and an arm that stands it back
     // along the view direction. Without one the camera is the owner's pose.
     let (rotation, position) = match rig {
-        Some(rig) => rig.stand(owner_rotation, position),
+        Some(rig) => rig.stand(Stance::around(world, owner), owner_rotation, position),
         None => (owner_rotation, position),
     };
     let (fov_y, near, far) = RenderCamera::PLAIN_LENS;
@@ -473,6 +474,28 @@ mod tests {
             "{:?}",
             eye.forward
         );
+    }
+
+    /// The eye of a character on a planet's side is above its head as it
+    /// stands, also on an object beneath it, and level is level there.
+    #[test]
+    fn a_pawns_camera_stands_as_the_pawn_does() {
+        let mut store = engine_backend::scene::new_scene();
+        let pawn = placed(&mut store, "Pawn", [1.0e6, 0.0, 0.0]);
+        let head = placed(&mut store, "Head", [0.0; 3]);
+        store.world.reparent(head, Some(pawn)).unwrap();
+        let camera = CameraComponent {
+            use_pawn_control_rotation: true,
+            eye_offset: [0.0, 1.7, 0.0],
+            ..Default::default()
+        };
+        give_camera(&mut store, head, camera);
+        let stance = glam::Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+        store.world.insert(pawn, Stance(stance));
+        let eye = select_world_camera(&store, Some(pawn)).unwrap();
+        assert!((eye.position - glam::DVec3::new(1.0e6 + 1.7, 0.0, 0.0)).length() < 1e-6);
+        assert!(eye.up.abs_diff_eq(glam::Vec3::X, 1e-6));
+        assert!(eye.forward.abs_diff_eq(glam::Vec3::NEG_Z, 1e-6));
     }
 
     /// The view the frame shows ahead of a tick is the view the tick writes: a pawn

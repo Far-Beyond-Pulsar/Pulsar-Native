@@ -104,11 +104,23 @@ impl Course {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stance(pub Quat);
 
+/// Objects from one up to the character that carries it, at most.
+const ABOVE: usize = 16;
+
 impl Stance {
     /// How `object` stands.
     pub fn of(world: &World, object: Entity) -> Quat {
         world
             .get::<Self>(object)
+            .map_or(Quat::IDENTITY, |stance| stance.0)
+    }
+
+    /// How whoever carries `object` stands: itself, or the nearest above it.
+    pub fn around(world: &World, object: Entity) -> Quat {
+        let above = |&object: &Entity| world.get::<crate::Parent>(object).map(|parent| parent.0);
+        std::iter::successors(Some(object), above)
+            .take(ABOVE)
+            .find_map(|object| world.get::<Self>(object))
             .map_or(Quat::IDENTITY, |stance| stance.0)
     }
 }

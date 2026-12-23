@@ -66,6 +66,8 @@ pub struct FreeCam {
 
     /// The ground under the eye, from the last frame.
     ground: CameraGround,
+    /// How long the last frame was.
+    seconds: f32,
     keys: KeyState,
     /// A possessed pawn owns the input: see [`set_suspended`](Self::set_suspended).
     suspended: bool,
@@ -88,6 +90,7 @@ impl Default for FreeCam {
             far,
             orthographic_half_height: None,
             ground: CameraGround::default(),
+            seconds: 0.0,
             keys: KeyState::default(),
             suspended: false,
         }
@@ -198,7 +201,7 @@ impl FreeCam {
     /// vertical becomes the camera's up, its height the speed.
     pub fn follow_ground(&mut self, ground: CameraGround) {
         if ground.up.is_some() || self.coordinate_space.is_none() {
-            self.pose.follow_ground(ground.up);
+            self.pose.follow_ground(ground.up, self.seconds);
         }
         self.ground = ground;
     }
@@ -207,6 +210,7 @@ impl FreeCam {
     /// level within the camera frame (no pitch for movement — FPS style),
     /// up and down along the local vertical.
     pub fn update(&mut self, dt: f32) {
+        self.seconds = dt;
         if self.suspended {
             return;
         }

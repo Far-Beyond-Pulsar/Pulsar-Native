@@ -366,7 +366,7 @@ impl HelioRenderer {
         }
         phases.mark("inspector");
 
-        self.track_camera_ground(inner, &mut phases);
+        self.track_camera_ground(inner, &mut phases, clock.dt);
         let t_prepare = Instant::now();
         let frame = self.prepare_scene_frame(inner, req, ortho_half_height);
         let camera = frame.camera;

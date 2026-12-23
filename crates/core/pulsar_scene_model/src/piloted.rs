@@ -229,11 +229,7 @@ impl Stand {
 
     fn is_turned_as(&self, other: &Self) -> bool {
         let turn = |stand: &Self| stand.stance.unwrap_or([0.0, 0.0, 0.0, 1.0]);
-        let dot: f32 = turn(self)
-            .iter()
-            .zip(turn(other))
-            .map(|(a, b)| a * b)
-            .sum();
+        let dot: f32 = turn(self).iter().zip(turn(other)).map(|(a, b)| a * b).sum();
         dot.abs() > SAME_TURN
     }
 }
@@ -484,8 +480,8 @@ mod tests {
             self.at = orders.back_to.unwrap_or(self.at);
             let stood = orders.steps.iter().map(|step| {
                 self.at.velocity = step.velocity(self.at.velocity, false);
-                self.at.position[0] += self.at.velocity[0] * STEP_SECONDS;
-                self.at.position[2] += self.at.velocity[1] * STEP_SECONDS;
+                self.at.position[0] += f64::from(self.at.velocity[0] * STEP_SECONDS);
+                self.at.position[2] += f64::from(self.at.velocity[1] * STEP_SECONDS);
                 self.at.position[0] = self.at.position[0].min(5.0);
                 (step.number, self.at)
             });
@@ -598,7 +594,7 @@ mod tests {
         }
         let distance = -ground.at.position[0];
         assert!(
-            distance < 4.0 * 10.0 * PACE + 4.0 * MAX_CREDIT,
+            distance < f64::from(4.0 * 10.0 * PACE + 4.0 * MAX_CREDIT),
             "{distance}"
         );
         assert!(distance > 39.0, "{distance}");

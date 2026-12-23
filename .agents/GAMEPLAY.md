@@ -762,8 +762,8 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     multi-scattering LUT (0.19 ms) beside it. Both ran because the row join's output `content_generation` moves whenever any
     transform moves (the join reruns when its `transforms` input changes, and the character moves), which the CPU-side
     "rebuild when the rows changed" key took for a change of the atmosphere. Now the GPU plans the frame
-    (`SkyPlan`, `sky_layers.wgsl`): `resolve` is a 256-thread workgroup that finds the first enabled row together, hashes
-    the words of that row, compares with the last frame's hash and writes indirect dispatch arguments (zero groups unless the
+    (`SkyPlan`, `sky_layers.wgsl`): `resolve` is a 256-thread workgroup that finds the frame's airs together (the first enabled row then, the air the camera
+    is in and the next largest in view since levels hold several planets, `.agents/SKY.md`), hashes the words of each row, compares with the last frame's hash and writes indirect dispatch arguments (zero groups unless the
     row changed) for the transmittance, multi-scattering and sky-table kernels and for the weather bake, which reads
     `rebuilt` to take its whole map or this frame's slice. Nothing is read back; the CPU-side generation key, the `params_only`
     flag and `bake_whole` are gone, and so is the `HELIO_ATMOSPHERE_TRACE` diagnostic. What is left of Atmosphere: cloud

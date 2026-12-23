@@ -21,7 +21,7 @@ use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentId, Ent
 /// The ground under an eye.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CameraGround {
-    /// The local vertical (a planet's radial).
+    /// The local vertical (away from a planet's centre).
     pub up: Option<DVec3>,
     /// Height above the ground directly below.
     pub altitude: Option<f64>,
@@ -153,12 +153,12 @@ impl GroundQueries {
         providers
     }
 
-    /// Whether any content reports ground. Asking a provider needs
+    /// Whether any content reports ground, or pulls. Asking a provider needs
     /// `&mut World`, so a host checks this under the scene's read lock first
     /// and takes the write lock only when there is someone to ask: most levels
     /// have no such content, and then every query answers nothing.
     pub fn reports(&mut self, world: &World) -> bool {
-        !self.providers(world).is_empty()
+        !self.providers(world).is_empty() || !pulsar_gravity::wells(world).is_empty()
     }
 
     /// `method(eye)` of every provider that answers.
@@ -169,35 +169,40 @@ impl GroundQueries {
         profiling::profile_scope!("camera_ground_ask");
         self.providers(world)
             .into_iter()
-            .filter_map(|(instance, cid)| {
-                let mut args: Vec<Box<dyn std::any::Any>> =
-                    vec![Box::new(eye.x), Box::new(eye.y), Box::new(eye.z)];
-                let answer = world
-                    .call_component_method(instance, cid, method, &mut args)
-                    .ok()??;
-                answer
-                    .downcast::<f64>()
-                    .ok()
-                    .map(|v| *v)
-                    .filter(|v| v.is_finite())
-            })
+            .filter_map(|provider| ask(world, provider, method, eye))
             .collect()
     }
 
-    /// The ground under `eye`: the first provider's vertical, and the
-    /// lowest altitude over any of them.
+    /// The ground under `eye`: the altitude above the nearest, and which way
+    /// is up: away from the planets that pull there
+    /// ([`pulsar_gravity`]), else the nearest ground's own vertical.
     pub fn ground(&mut self, world: &mut World, eye: DVec3) -> CameraGround {
-        let altitude = self
-            .ask(world, "ground_altitude", eye)
+        if !eye.is_finite() {
+            return CameraGround::default();
+        }
+        let nearest = self
+            .providers(world)
             .into_iter()
-            .reduce(f64::min);
-        let [x, y, z] = ["ground_up_x", "ground_up_y", "ground_up_z"]
-            .map(|method| self.ask(world, method, eye).first().copied());
-        let up = match (x, y, z) {
-            (Some(x), Some(y), Some(z)) => DVec3::new(x, y, z).try_normalize(),
-            _ => None,
+            .filter_map(|provider| Some((ask(world, provider, "ground_altitude", eye)?, provider)))
+            .min_by(|(a, _), (b, _)| a.total_cmp(b));
+        let pulled = pulsar_gravity::Gravity {
+            level: DVec3::ZERO,
+            wells: pulsar_gravity::wells(world),
         };
-        CameraGround { up, altitude }
+        let up = pulled.up(eye).or_else(|| {
+            let (_, provider) = nearest?;
+            let mut axis = |method| ask(world, provider, method, eye);
+            let up = [
+                axis("ground_up_x")?,
+                axis("ground_up_y")?,
+                axis("ground_up_z")?,
+            ];
+            DVec3::from(up).try_normalize()
+        });
+        CameraGround {
+            up,
+            altitude: nearest.map(|(altitude, _)| altitude),
+        }
     }
 
     /// Where a camera at `eye` should be instead, when `eye` is inside
@@ -226,6 +231,25 @@ impl GroundQueries {
         let (near, far) = (near as f32, far as f32);
         (near > 0.0 && far > near).then_some((near, far))
     }
+}
+
+/// `method(eye)` of one provider, if it answers.
+fn ask(
+    world: &mut World,
+    (instance, cid): (Entity, ComponentId),
+    method: &str,
+    eye: DVec3,
+) -> Option<f64> {
+    let mut args: Vec<Box<dyn std::any::Any>> =
+        vec![Box::new(eye.x), Box::new(eye.y), Box::new(eye.z)];
+    let answer = world
+        .call_component_method(instance, cid, method, &mut args)
+        .ok()??;
+    answer
+        .downcast::<f64>()
+        .ok()
+        .map(|v| *v)
+        .filter(|v| v.is_finite())
 }
 
 /// How much faster than its base speed a camera flies over `ground`: the

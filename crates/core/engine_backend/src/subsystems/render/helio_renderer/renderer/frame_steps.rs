@@ -116,12 +116,17 @@ impl HelioRenderer {
 
     /// Read the ground under the camera: its frame follows the ground's local
     /// vertical, and its speed the height above it.
-    pub(super) fn track_camera_ground(&mut self, inner: &mut HelioInner, phases: &mut FramePhases) {
+    pub(super) fn track_camera_ground(
+        &mut self,
+        inner: &mut HelioInner,
+        phases: &mut FramePhases,
+        seconds: f32,
+    ) {
         let ground = inner.scene.camera_ground(self.cam.position);
         self.camera_ground = ground;
         phases.mark("ground");
         if ground.up.is_some() || !self.active_space_traversal {
-            self.cam.follow_ground(ground.up);
+            self.cam.follow_ground(ground.up, seconds);
         }
     }
 

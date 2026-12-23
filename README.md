@@ -99,8 +99,9 @@ Other included voxel examples:
 - `voxel_moon`
 - `voxel_desert`
 - `voxel_blocks`
+- `voxel_worlds`: Earth with a moon and a desert planet in its sky
 
-To create terrain within the editor, open a level, select **Terrain** from the tool menu, then choose a **Create Voxel Terrain** preset.
+To create terrain within the editor, open a level, select **Terrain** from the tool menu, then choose a **Create Voxel Terrain** preset. **Add a Planet** puts another one in its sky, with its own gravity and air.
 
 ## Ecosystem
 
