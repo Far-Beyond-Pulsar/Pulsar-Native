@@ -187,7 +187,8 @@ replaces the Blueprint wiring between senses and memory that every NPC would oth
   because it must work with streamed tiles, large coordinates and the frame budget. Long searches are spread over frames.
 - **While playing**: areas cut the built tiles as they move. Tiles over ground that changes (`pulsar_solids`) are built
   again off the frame; colliders are read once ("Living ground" in section 11).
-- **Crowds**: agents steer around each other by reciprocal velocity avoidance.
+- **Crowds**: agents steer around each other by reciprocal velocity avoidance, and by a small trained network where
+  it is tight ("Crowds" in section 11).
 - A failed path is never silent: the agent goes to the nearest reachable point or reports why (start or end off the
   navmesh, wrong body, not connected), in the same words the test path uses.
 
@@ -469,13 +470,46 @@ than the shortest on average, 2.5% at most; sharing adds 0.2% for a crowd that s
 level (9% at most). 1,000 agents from one crowd over 1 km: 42 ms of planning in all, 1.6 s alone. Islands after one tile
 changed: 0.56 ms.
 
+### Crowds
+
+Ten thousand agents move in one frame, and a corridor or a door full of them clears.
+
+- **Who is near** (`nav/src/crowd.rs`). A hashed grid of 2 m squares, a row's squares side by side; each agent looks at its
+  eight nearest on its floor.
+- **Steering.** In the open the formula of `nav/src/avoid.rs`. Where three others are within 1.3 m, or someone among
+  others gets nowhere for half a second, a network of 2,626 numbers (`nav/src/steer.rs`, `nav/steer.net`), eight agents at
+  a time. It is not used beside whoever does not give way, such as a player. Other sizes and speeds are scaled to the body
+  it learned with. What it answers is limited to 8 m/s², those who touch are pushed apart, and the navmesh still keeps
+  everyone on the ground.
+- **Training** (`nav/training/steer.py`, a quarter of an hour on four cores). It walks made-up crowds and follows what went
+  wrong back through time; there are no recordings of anyone. A test holds the Rust side to the answers of the Python one.
+- **Frame** (`component/src/agent.rs`). An agent decides 20 times a second, not all in the same frame, and moves every
+  frame. A frame reads the world, steps the agents in groups of 256 on every core and writes their transforms in batches.
+  An agent's state is borrowed where it lies (`OnItsWay`), not moved out and back.
+- **Tried and dropped.** The network everywhere: no better in the open, and three times the cost of the formula. Sorting
+  the agents by place each frame: it cost more than the memory it saved.
+
+Measured in a release build on four cores of 2.1 GHz (`npcs_plugin`'s `tests/crowd.rs`, `ten_thousand`): 10,000 agents over
+300 x 300 m, all on their way, take 3.2 to 3.5 ms a frame at the median and up to 6 ms (168 ms before this). That is
+for plain objects: a `CharacterComponent` walks by itself in physics, which is not in this number and has not been
+measured with thousands.
+
+| Scene (`cargo bench -p npcs_nav --bench crowds`) | Time against walking alone | Overlapping, seconds each | The same, formula alone |
+|---|---|---|---|
+| 160 both ways in a 5 m corridor | 1.17x | 0.5 | 1.74x, 19 |
+| 50 both ways through a 2.4 m door | 2.2x | 1.5 | 3.3x, 14 |
+| 200 out of one 2.4 m door | 1.6x | 6.5 | 1.7x, 12 |
+| 80 in a circle swap sides | 1.18x | 0.0 | 1.5x, 4.4 |
+| 400 every way in the open | 1.16x | 0.3 | 1.1x, 0.0 |
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
 colliders, saved and read back; a cart, a character, a link; 50 agents through one 2.4 m door both ways; senses),
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
 `npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
-Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`. The tree alone: `npcs_behavior`. Paths and
+Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`; crowds in a corridor and a door:
+`tests/crowd.rs`. The tree alone: `npcs_behavior`. Paths and
 avoidance alone: `npcs_nav`.
 
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its

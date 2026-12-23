@@ -12094,6 +12094,7 @@ dependencies = [
 name = "npcs_component"
 version = "0.1.0"
 dependencies = [
+ "atomic_refcell",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
