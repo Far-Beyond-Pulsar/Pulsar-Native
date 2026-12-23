@@ -483,3 +483,41 @@ fn replicated_and_watched_variables_are_checked() {
     assert!(build(Type::component("Door"), vec![]).is_err());
     assert!(build(Type::Int, vec![Type::Int]).is_err());
 }
+
+#[test]
+fn a_remote_function_asks_before_it_runs() {
+    let natives = NativeRegistry::new();
+    let build = |params: Vec<Type>, ret: Type| {
+        let mut module = ModuleBuilder::new("T", &natives);
+        let fire = module
+            .declare_function("fire", params, ret.clone(), true)
+            .expect("new");
+        let mut f = module.begin_function(fire);
+        module.open_remote(&mut f, fire, RunsOn::Server, true)?;
+        let value = (ret != Type::Unit).then(|| f.param_reg(0));
+        f.ret(value);
+        module.finish_function(fire, f)?;
+        module.finish()
+    };
+    let module = build(vec![Type::Int, Type::Entity], Type::Unit).expect("whole");
+    let read = Module::from_binary(&module.to_binary()).expect("just written");
+    assert_eq!(read, module);
+    let [remote] = module.remote[..] else {
+        panic!("one: {:?}", module.remote);
+    };
+    assert_eq!(Remote::read_how(remote.how()), Some((RunsOn::Server, true)));
+    assert_eq!(module.imports[0].name, format!("{REMOTE_NATIVE}@0"));
+    assert_eq!(module.imports[0].sig.params.len(), 4);
+    assert!(matches!(
+        module.functions[0].code[..4],
+        [
+            Instr::Const { .. },
+            Instr::Const { .. },
+            Instr::CallNative { .. },
+            Instr::Branch { .. }
+        ]
+    ));
+    // A component is of this process only, and nobody waits for a result.
+    assert!(build(vec![Type::component("Door")], Type::Unit).is_err());
+    assert!(build(vec![Type::Int], Type::Int).is_err());
+}

@@ -7,7 +7,7 @@
 
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_reflection::Reflectable;
-use pulsar_scene_model::attachments;
+use pulsar_scene_model::{attachments, SceneWorldExt};
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
@@ -57,17 +57,58 @@ pub fn rule(world: &World, object: Entity) -> Option<ReplicationComponent> {
         .map(|(_, rule)| rule.clone())
 }
 
+/// The number a session gives a player. The one who plays in a game without a
+/// network, or in the one that hosts, is 0.
+pub type PlayerId = i64;
+
+/// The player an object belongs to, with everything under it. They alone get
+/// its owner-only variables, and may call its events that run on the server.
+/// The server decides it; a player is told of what is theirs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner(pub PlayerId);
+
+/// The player `object` belongs to: its own [`Owner`] or the nearest one above
+/// it. `None`: the server's.
+pub fn owner_of(world: &World, object: Entity) -> Option<PlayerId> {
+    std::iter::successors(Some(object), |object| world.parent_of(*object))
+        .find_map(|object| world.get::<Owner>(object).map(|owner| owner.0))
+}
+
+/// Give `object` to `owner`, or back to the server.
+pub fn set_owner(world: &mut World, object: Entity, owner: Option<PlayerId>) {
+    if !world.is_alive(object) || world.get::<Owner>(object).map(|o| o.0) == owner {
+        return;
+    }
+    match owner {
+        Some(player) => world.insert(object, Owner(player)),
+        None => {
+            world.remove::<Owner>(object);
+        }
+    }
+}
+
 /// Marks the world of a multiplayer client, on an entity of its own: a copy
 /// of the server's, which decides what happens.
 #[derive(Clone, Copy, Debug)]
-struct MirrorsServer;
+struct MirrorsServer {
+    /// Who plays here.
+    player: PlayerId,
+}
 
-/// Make `world` a copy of a server's: [`has_authority`] is false in it.
-pub fn mirror_server(world: &mut World) {
-    if has_authority(world) {
-        let marker = world.spawn();
-        world.insert(marker, MirrorsServer);
-    }
+/// Make `world` a copy of a server's, in which `player` plays:
+/// [`has_authority`] is false in it.
+pub fn mirror_server(world: &mut World, player: PlayerId) {
+    let marker = world.query::<&MirrorsServer>().next().map(|(at, _)| at);
+    let marker = marker.unwrap_or_else(|| world.spawn());
+    world.insert(marker, MirrorsServer { player });
+}
+
+/// The player at this machine.
+pub fn local_player(world: &World) -> PlayerId {
+    world
+        .query::<&MirrorsServer>()
+        .next()
+        .map_or(0, |(_, mirror)| mirror.player)
 }
 
 /// Whether this game decides what happens in `world`: a server's or a lone
@@ -79,16 +120,35 @@ pub fn has_authority(world: &World) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pulsar_scene_model::{SceneWorldExt, SpawnObject};
+    use pulsar_scene_model::SpawnObject;
 
     #[test]
     fn a_mirror_decides_nothing() {
         let mut world = World::new();
         assert!(has_authority(&world));
-        mirror_server(&mut world);
-        mirror_server(&mut world);
+        assert_eq!(local_player(&world), 0);
+        mirror_server(&mut world, 3);
+        mirror_server(&mut world, 4);
         assert!(!has_authority(&world));
+        assert_eq!(local_player(&world), 4);
         assert_eq!(world.query::<&MirrorsServer>().count(), 1);
+    }
+
+    #[test]
+    fn what_is_under_an_object_has_its_owner() {
+        let mut world = World::new();
+        let pawn = world.spawn_object(SpawnObject::new("pawn")).unwrap();
+        let hand = SpawnObject::new("hand").with_parent(Some(pawn));
+        let hand = world.spawn_object(hand).unwrap();
+        assert_eq!(owner_of(&world, hand), None);
+        set_owner(&mut world, pawn, Some(7));
+        assert_eq!(owner_of(&world, hand), Some(7));
+        set_owner(&mut world, hand, Some(8));
+        assert_eq!(owner_of(&world, hand), Some(8));
+        assert_eq!(owner_of(&world, pawn), Some(7));
+        set_owner(&mut world, hand, None);
+        set_owner(&mut world, pawn, None);
+        assert_eq!(owner_of(&world, hand), None);
     }
 
     #[test]

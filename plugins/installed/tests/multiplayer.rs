@@ -1,0 +1,474 @@
+//! A Blueprint game that four players join over a bad network: 100 ms each
+//! way, one datagram in twenty lost. Their characters answer at once, end up
+//! where the server has them, and everyone sees everyone there.
+
+use std::time::{Duration, Instant};
+
+use installed_plugins as _;
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt as _;
+use pulsar_content::ContentRoot;
+use pulsar_core::TickMode;
+use pulsar_game::standalone::{self, HEADLESS_STEP};
+use pulsar_game::tick::TickLoop;
+use pulsar_net::link_sim::LinkQuality;
+use pulsar_scenedb::{Entity, SharedCell};
+use pulsar_script_vm::Value as Script;
+use pulsar_world_registry::pulsar_scene_model::motion::Mirrored;
+use pulsar_world_registry::pulsar_scene_model::Transform;
+use serde_json::{json, Value};
+
+#[path = "common/blueprint_game.rs"]
+mod blueprint_game;
+use blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+
+const PLAYERS: usize = 4;
+const LINK: LinkQuality = LinkQuality {
+    loss: 0.05,
+    latency: Duration::from_millis(100),
+    jitter: Duration::from_millis(10),
+};
+const CHARACTER: &str = "CharacterComponent";
+const CONTROLLER: &str = "CharacterControllerComponent";
+/// The event that runs on the server.
+const SCORE: &str = "evt_score";
+
+/// On the machine of its player, the character walks as far forward as its
+/// variable `forward` says, and once, at tick 120, asks the server for a
+/// point. Everyone is told the points.
+fn runner() -> Value {
+    let mut g = Graph::default();
+    g.event("spawned", "event::on::Runner.on_spawned", &[]);
+    g.event(
+        "possessed",
+        "event::on::Runner.on_possessed",
+        &[("controller_id", "u64")],
+    );
+    g.event("unpossessed", "event::on::Runner.on_unpossessed", &[]);
+
+    g.event("tick", "on_tick", &[("delta_time", "f64")]);
+    g.node(
+        "is_mine",
+        "native::game::is_mine",
+        json!({}),
+        &[("entity", "entity")],
+        &[("result", "bool")],
+    );
+    g.node(
+        "mine",
+        "branch",
+        json!({}),
+        &[("exec", "exec"), ("condition", "bool")],
+        &[("True", "exec"), ("False", "exec")],
+    );
+    g.wire("is_mine", "result", "mine", "condition");
+    g.then("tick", "Body", "mine");
+    g.get("forward", "forward", "f64");
+    g.node(
+        "walk",
+        "comp_call::CharacterComponent::set_move",
+        json!({ "x": 0.0 }),
+        &[
+            ("exec", "exec"),
+            ("component_ref", CHARACTER),
+            ("x", "f32"),
+            ("y", "f32"),
+        ],
+        &[("exec_out", "exec")],
+    );
+    g.wire("forward", "value", "walk", "y");
+    g.then("mine", "True", "walk");
+    g.increment("counted", "ticks");
+    g.then("walk", "exec_out", "counted");
+    g.when_equals("time", "ticks", 120);
+    g.then("counted", "exec_out", "time");
+    let event = json!({ "event_uid": SCORE });
+    g.node(
+        "ask",
+        &format!("custom_event_dispatch:{SCORE}"),
+        event.clone(),
+        &[("exec", "exec")],
+        &[("exec_out", "exec")],
+    );
+    g.then("time", "True", "ask");
+
+    g.node(
+        "score",
+        &format!("custom_event:{SCORE}"),
+        event,
+        &[],
+        &[("Body", "exec")],
+    );
+    g.increment("scored", "points");
+    g.then("score", "Body", "scored");
+
+    let variables = [
+        ("ticks", "i64", "0"),
+        ("points", "i64", "0"),
+        ("forward", "f64", "0.0"),
+    ];
+    let mut class = g.blueprint(&variables, &["pulsar.PlayerCharacter"]);
+    class["local_events"] = json!([{
+        "uid": SCORE, "name": "Score", "fields": [], "return_type": "()", "runs_on": "server"
+    }]);
+    class["variables"][1]["replicated"] = json!("everyone");
+    class
+}
+
+/// The game, packaged and installed as this process's content.
+fn content(out: &std::path::Path) -> ContentRoot {
+    let source = tempfile::tempdir().expect("a folder");
+    let root = source.path();
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Runners\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &root.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level", "levels": [] }"#,
+    );
+    let slot = |n: u32, class: &str| {
+        json!({
+            "slot_id": format!("9e000000-0000-4000-8000-0000000000{n:02x}"),
+            "class_name": class, "enabled": true, "data": {}
+        })
+    };
+    write_class(
+        root,
+        "Runner",
+        "9e000000-0000-4000-8000-000000000001",
+        &runner(),
+        json!([slot(1, CHARACTER), slot(2, CONTROLLER)]),
+    );
+    let ground = json!([component(
+        "ColliderComponent",
+        json!({ "half_extents": [100.0, 0.5, 100.0] })
+    )]);
+    write(
+        &root.join("scene/a.level"),
+        &level(
+            vec![object("ground", -0.5)],
+            json!({ "ground": ground }),
+            json!({
+                "player_character_blueprint": "classes/Runner.class/graph_save.json",
+                "player_start": [0.0, 1.5, 0.0]
+            }),
+        ),
+    );
+    package_loose(root, out);
+    ContentRoot::open(out.join("Content")).expect("it was packaged")
+}
+
+fn new_game() -> TickLoop {
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    game.set_session_kind(pulsar_world_registry::SessionKind::Headless);
+    game.set_blocking_level_loads(true);
+    game.collect_script_problems(true);
+    game
+}
+
+/// The server, then the players' machines.
+struct Session {
+    games: Vec<TickLoop>,
+    due: Instant,
+}
+
+impl Session {
+    fn open(content: &ContentRoot) -> Self {
+        let mut server = new_game();
+        let address = server
+            .serve(([127, 0, 0, 1], 0).into(), None, Some(PLAYERS))
+            .expect("listens")
+            .to_string();
+        let mut games = vec![server];
+        for _ in 0..PLAYERS {
+            let mut game = new_game();
+            game.connect_over(&address, None, LINK).expect("connects");
+            games.push(game);
+        }
+        for game in &mut games {
+            standalone::start_game(game, content);
+            game.process_level_requests().expect("the level loads");
+        }
+        Self {
+            games,
+            due: Instant::now(),
+        }
+    }
+
+    /// One tick of every machine, in real time: the network is.
+    fn tick(&mut self) {
+        for game in &mut self.games {
+            game.tick_once();
+        }
+        self.due += HEADLESS_STEP;
+        match self.due.checked_duration_since(Instant::now()) {
+            Some(wait) => std::thread::sleep(wait),
+            None => self.due = Instant::now(),
+        }
+    }
+
+    fn tick_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "timed out: {what}");
+            self.tick();
+        }
+    }
+
+    /// The character of player 1 and on.
+    fn pawn(&self, player: usize) -> Option<Entity> {
+        let driver = self.games[player].scripts.as_ref()?.lock().ok()?;
+        driver.possessed_pawn()
+    }
+
+    /// What `game` calls `player`'s character.
+    fn seen_by(&self, game: usize, player: usize) -> Option<Entity> {
+        let pawn = self.pawn(player)?;
+        let store = self.games[player].scene_store.read_traced();
+        let id = store.world.stable_id_of(pawn)?.to_owned();
+        drop(store);
+        let store = self.games[game].scene_store.read_traced();
+        store.world.entity_for(&id)
+    }
+
+    /// Where `player`'s character is on machine `game`.
+    fn place(&self, game: usize, player: usize) -> [f64; 3] {
+        let entity = self.seen_by(game, player).expect("everyone sees everyone");
+        let store = self.games[game].scene_store.read_traced();
+        let transform = store.world.get::<Transform>(entity);
+        SharedCell::load(transform.expect("it is somewhere")).position
+    }
+
+    /// How far machine `game` is wrong about `player`'s character.
+    fn error(&self, game: usize, player: usize) -> f64 {
+        away(self.place(game, player), self.place(0, player))
+    }
+
+    fn set_variable(&mut self, player: usize, name: &str, value: Script) {
+        let pawn = self.pawn(player).expect("possessed");
+        let scripts = self.games[player].scripts.as_ref().expect("scripts");
+        let mut driver = scripts.lock().expect("no panic");
+        let instance = driver.instance_of(pawn).expect("it runs").to_owned();
+        let set = driver.runtime_mut().set_variable(&instance, name, value);
+        set.expect("it has the variable");
+    }
+
+    fn variable(&self, game: usize, player: usize, name: &str) -> Option<Script> {
+        let entity = self.seen_by(game, player)?;
+        let driver = self.games[game].scripts.as_ref()?.lock().ok()?;
+        let instance = driver.instance_of(entity)?;
+        driver.runtime().variable(instance, name).cloned()
+    }
+
+    fn set_character(&mut self, player: usize, property: &str, value: Value) {
+        let pawn = self.pawn(player).expect("possessed");
+        let mut store = self.games[player].scene_store.write_traced();
+        pulsar_world_registry::set_component_property(
+            &mut store.world,
+            pawn,
+            CHARACTER,
+            0,
+            property,
+            value,
+        )
+        .expect("it has the property");
+    }
+
+    /// A property of `player`'s character on machine `game`.
+    fn read(&self, game: usize, player: usize, class: &str, property: &str) -> Value {
+        let entity = self.seen_by(game, player).expect("everyone sees everyone");
+        let store = self.games[game].scene_store.read_traced();
+        pulsar_world_registry::get_component_property(&store.world, entity, class, 0, property)
+            .expect("it has the property")
+    }
+
+    /// How fast machine `game` shows `player`'s character to go.
+    fn speed(&self, game: usize, player: usize) -> f32 {
+        let entity = self.seen_by(game, player).expect("everyone sees everyone");
+        let store = self.games[game].scene_store.read_traced();
+        let mirrored = store.world.get::<Mirrored>(entity).expect("not theirs");
+        let [x, _, z] = mirrored.velocity;
+        x.hypot(z)
+    }
+
+    fn move_on_server(&mut self, player: usize, by: [f64; 3]) {
+        let entity = self.seen_by(0, player).expect("the server has everyone");
+        let mut store = self.games[0].scene_store.write_traced();
+        let mut transform = store.world.get_mut::<Transform>(entity).expect("it is");
+        let position = &mut transform.get_mut().position;
+        for (axis, by) in position.iter_mut().zip(by) {
+            *axis += by;
+        }
+    }
+
+    fn corrections(&self) -> Vec<usize> {
+        let clients = self.games[1..].iter();
+        clients.map(|game| game.net_status().corrections).collect()
+    }
+
+    /// Everyone walks for `ticks`; the farthest any player's own character
+    /// went in one tick.
+    fn walk(&mut self, ticks: usize) -> f64 {
+        let mut farthest = 0.0_f64;
+        let mut last: Vec<_> = (1..=PLAYERS).map(|p| self.place(p, p)).collect();
+        for _ in 0..ticks {
+            self.tick();
+            for (player, last) in (1..).zip(&mut last) {
+                let now = self.place(player, player);
+                farthest = farthest.max(away(now, *last));
+                *last = now;
+            }
+        }
+        farthest
+    }
+}
+
+fn away(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3)
+        .map(|axis| (a[axis] - b[axis]).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// Player 1 jumps, then crouches: the others see it.
+fn jump_and_crouch(session: &mut Session) {
+    let ground = session.place(0, 1)[1];
+    session.set_character(1, "jump", json!(true));
+    let mut highest = [0.0_f64; PLAYERS + 1];
+    for _ in 0..90 {
+        session.tick();
+        for (game, highest) in highest.iter_mut().enumerate() {
+            *highest = highest.max(session.place(game, 1)[1] - ground);
+        }
+    }
+    assert!(highest[0] > 1.0, "it jumped: {highest:?}");
+    let same = |height: &f64| (height - highest[0]).abs() < 0.05;
+    assert!(highest.iter().all(same), "{highest:?}");
+
+    session.set_character(1, "crouch", json!(true));
+    session.walk(60);
+    for game in 0..=PLAYERS {
+        assert_eq!(
+            session.read(game, 1, CHARACTER, "crouching"),
+            true,
+            "{game}"
+        );
+        let height = session.read(game, 1, CONTROLLER, "capsule_height");
+        let height = height.as_f64().expect("a number");
+        assert!((height - 1.2).abs() < 0.001, "{height} m high on {game}");
+    }
+    session.set_character(1, "crouch", json!(false));
+    session.walk(60);
+    for game in 0..=PLAYERS {
+        assert_eq!(
+            session.read(game, 1, CHARACTER, "crouching"),
+            false,
+            "{game}"
+        );
+    }
+}
+
+#[test]
+fn four_players_run_over_a_bad_network() {
+    let out = tempfile::tempdir().expect("a folder");
+    let content = content(out.path());
+    content.install();
+    standalone::prepare_engine(&content).expect("the engine starts");
+    let mut session = Session::open(&content);
+    session.tick_until("everyone sees everyone", |s| {
+        (1..=PLAYERS).all(|p| (0..=PLAYERS).all(|g| s.seen_by(g, p).is_some()))
+    });
+    // They land and stand.
+    session.walk(120);
+    for player in 1..=PLAYERS {
+        let error = session.error(player, player);
+        assert!(error < 0.01, "player {player} stands {error} m away");
+        assert!(session.place(0, player)[1] > 0.5, "on the ground");
+    }
+
+    // Each walks away from the start, at once: the server hears of it 6 ticks
+    // later.
+    let from: Vec<_> = (1..=PLAYERS).map(|p| session.place(0, p)).collect();
+    for player in 1..=PLAYERS {
+        let [x, _, z] = from[player - 1];
+        let outward = (-x).atan2(-z).to_degrees();
+        session.set_character(player, "control_yaw", json!(outward));
+        session.set_variable(player, "forward", Script::Float(1.0));
+    }
+    session.walk(4);
+    for player in 1..=PLAYERS {
+        let here = away(session.place(player, player), from[player - 1]);
+        let there = away(session.place(0, player), from[player - 1]);
+        assert!(
+            here > 0.01 && there < here,
+            "{player}: {here}, server {there}"
+        );
+    }
+    let mut farthest = session.walk(120);
+    for player in 1..=PLAYERS {
+        session.set_character(player, "sprint", json!(true));
+    }
+    farthest = farthest.max(session.walk(120));
+    let walking = session.corrections();
+    // The others see them run on the ground, 3.5 m in half a second.
+    let pairs = [(1, 2), (2, 3), (3, 4), (4, 1)];
+    let before = pairs.map(|(game, player)| session.place(game, player));
+    farthest = farthest.max(session.walk(30));
+    for ((game, player), before) in pairs.into_iter().zip(before) {
+        let went = away(session.place(game, player), before);
+        assert!(
+            (2.8..4.2).contains(&went),
+            "{game} sees {player} go {went} m"
+        );
+        assert!(session.speed(game, player) > 2.0);
+        assert_eq!(session.read(game, player, CONTROLLER, "grounded"), true);
+    }
+
+    // They stop: everyone is where the server has them, on every machine.
+    for player in 1..=PLAYERS {
+        session.set_variable(player, "forward", Script::Float(0.0));
+    }
+    session.walk(120);
+    eprintln!(
+        "corrections while walking {walking:?}, in all {:?}",
+        session.corrections()
+    );
+    eprintln!("farthest in one tick: {farthest:.3} m");
+    for player in 1..=PLAYERS {
+        let distance = away(session.place(0, player), from[player - 1]);
+        eprintln!("player {player} went {distance:.2} m");
+        // 2 s at 4 m/s and 2.5 s at 7 m/s.
+        assert!((23.0..28.0).contains(&distance), "{player}: {distance} m");
+        for game in 1..=PLAYERS {
+            let error = session.error(game, player);
+            assert!(error < 0.01, "{game} has {player} {error} m away");
+        }
+    }
+    let ended = session.place(0, 1);
+    // 7 m/s is 0.12 m a tick.
+    assert!(farthest < 0.2, "nobody's own character jumps: {farthest} m");
+    jump_and_crouch(&mut session);
+    // The server moves a character: its player's machine follows.
+    session.move_on_server(1, [3.0, 0.0, -2.0]);
+    session.walk(120);
+    for game in 1..=PLAYERS {
+        let error = session.error(game, 1);
+        assert!(error < 0.01, "{game} has the moved one {error} m away");
+    }
+    let moved = away(session.place(0, 1), ended);
+    assert!((moved - 13.0_f64.sqrt()).abs() < 0.05, "it moved {moved} m");
+    // Each asked for a point, once.
+    for player in 1..=PLAYERS {
+        for game in 0..=PLAYERS {
+            let points = session.variable(game, player, "points");
+            assert_eq!(points, Some(Script::Int(1)), "{player} on {game}");
+        }
+    }
+    for game in &mut session.games {
+        let problems = game.take_script_problems();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+}

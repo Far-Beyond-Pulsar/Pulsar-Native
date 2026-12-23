@@ -2,8 +2,9 @@
 //!
 //! The handshake is [`secure`](crate::secure)'s, carried in plain datagrams
 //! (`PSH1 | step | message`) that are repeated until answered. After it every
-//! datagram is sealed by a [`UdpLane`] and carries one of two channels: a
-//! [`Reliable`] segment, or a state datagram that is never repeated.
+//! datagram is sealed by a [`UdpLane`] and carries one of three channels: a
+//! [`Reliable`] segment, a state datagram, or a loose message. The last two
+//! are never repeated.
 //!
 //! Polled by the owner; time is the owner's, in microseconds.
 
@@ -24,6 +25,7 @@ pub const OPEN_SECRET: &str = "pulsar-game-open";
 const MAGIC: &[u8; 4] = b"PSH1";
 const RELIABLE: u8 = 0;
 const STATE: u8 = 1;
+const LOOSE: u8 = 2;
 /// Handshakes in progress at once.
 const MAX_PENDING: usize = 1024;
 /// Connections at once, whatever the game asks for.
@@ -73,14 +75,14 @@ impl Link {
         }
     }
 
-    /// Open one datagram; its messages and state go to the two sinks.
+    /// Open one datagram of `peer`; what it carries goes to `events`.
     fn open(
         &mut self,
         datagram: &[u8],
         from: SocketAddr,
         now_us: u64,
-        messages: &mut Vec<Vec<u8>>,
-        state: &mut Vec<Vec<u8>>,
+        peer: u32,
+        events: &mut Vec<Event>,
     ) {
         let Ok(opened) = self.lane.open(datagram, from, Instant::now()) else {
             return;
@@ -89,8 +91,13 @@ impl Link {
         self.heard_us = now_us;
         let Opened::Data(data) = opened else { return };
         match data.split_first() {
-            Some((&RELIABLE, segment)) => self.reliable.read(segment, messages),
-            Some((&STATE, payload)) => state.push(payload.to_vec()),
+            Some((&RELIABLE, segment)) => {
+                let mut messages = Vec::new();
+                self.reliable.read(segment, &mut messages);
+                events.extend(messages.into_iter().map(|m| Event::Message(peer, m)));
+            }
+            Some((&STATE, payload)) => events.push(Event::State(peer, payload.to_vec())),
+            Some((&LOOSE, payload)) => events.push(Event::Loose(peer, payload.to_vec())),
             _ => {}
         }
     }
@@ -143,6 +150,8 @@ pub enum Event {
     Message(u32, Vec<u8>),
     /// A state datagram (may be lost or missing; never out of order).
     State(u32, Vec<u8>),
+    /// A message sent once: it may be lost.
+    Loose(u32, Vec<u8>),
     /// A connection went quiet for longer than the timeout.
     Disconnected(u32),
 }
@@ -312,6 +321,13 @@ impl Host {
         }
     }
 
+    /// Send a message (at most [`MAX_STATE`] bytes) now, once.
+    pub fn send_loose(&mut self, peer: u32, payload: &[u8], now_us: u64) {
+        if let Some(p) = self.peers.get_mut(&peer) {
+            p.link.put(&mut self.sockets[0].0, LOOSE, payload, now_us);
+        }
+    }
+
     /// Forget `peer`, after sending what is queued for it.
     pub fn disconnect(&mut self, peer: u32, now_us: u64) {
         if let Some(mut p) = self.peers.remove(&peer) {
@@ -395,11 +411,7 @@ impl Host {
             let Some(peer) = peers.get_mut(&id) else {
                 return;
             };
-            let (mut messages, mut state) = (Vec::new(), Vec::new());
-            peer.link
-                .open(datagram, from, now_us, &mut messages, &mut state);
-            events.extend(messages.into_iter().map(|m| Event::Message(id, m)));
-            events.extend(state.into_iter().map(|s| Event::State(id, s)));
+            peer.link.open(datagram, from, now_us, id, events);
         });
         peers.retain(|&id, p| {
             let alive = now_us < p.link.heard_us + *timeout_us;
@@ -475,6 +487,13 @@ impl Client {
         }
     }
 
+    /// Send a message (at most [`MAX_STATE`] bytes) now, once.
+    pub fn send_loose(&mut self, payload: &[u8], now_us: u64) {
+        if let ClientState::Up(link) = &mut self.state {
+            link.put(self.io.as_mut(), LOOSE, payload, now_us);
+        }
+    }
+
     /// Send queued reliable messages, repeats and keepalives, or the
     /// handshake step that has had no answer.
     pub fn flush(&mut self, now_us: u64) {
@@ -537,10 +556,7 @@ impl Client {
                 return;
             }
             if let ClientState::Up(link) = state {
-                let (mut messages, mut states) = (Vec::new(), Vec::new());
-                link.open(datagram, from, now_us, &mut messages, &mut states);
-                events.extend(messages.into_iter().map(|m| Event::Message(HOST, m)));
-                events.extend(states.into_iter().map(|s| Event::State(HOST, s)));
+                link.open(datagram, from, now_us, HOST, events);
             }
         });
         let lost = match state {
@@ -578,6 +594,7 @@ mod tests {
             if !queued && client.connected() {
                 for i in 0..50u8 {
                     assert!(client.send(&[i; 1500]));
+                    client.send_loose(&[i; 9], now);
                 }
                 queued = true;
             }
@@ -599,6 +616,9 @@ mod tests {
             })
             .collect();
         assert_eq!(got, (0..50).collect::<Vec<u8>>());
+        let loose = |e: &&Event| matches!(e, Event::Loose(1, m) if m.len() == 9);
+        let loose = at_host.iter().filter(loose).count();
+        assert!((10..50).contains(&loose), "sent once each: {loose}");
     }
 
     #[test]

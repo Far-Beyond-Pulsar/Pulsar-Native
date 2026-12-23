@@ -134,6 +134,7 @@ impl ScriptDriver {
                 .extend(self.runtime.dispatch_pending_begin_play(world));
         }
         self.overrule_mirrored();
+        self.run_arrived(world, report);
         for id in &report.started {
             if let Some(entity) = self.by_instance.get(id) {
                 self.publish(

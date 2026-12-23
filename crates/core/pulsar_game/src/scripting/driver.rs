@@ -69,6 +69,7 @@
 //! global script's is `global::<class GUID>`. [`ScriptDriver::instance_of`]
 //! maps an entity to its instance id (for save games and events).
 
+mod calls;
 mod classes;
 mod config;
 mod event_hub;
@@ -78,6 +79,7 @@ mod mirrored;
 mod native_libs;
 mod player;
 mod plugin_scripts;
+mod possession;
 mod problems;
 mod reconcile;
 mod report;
@@ -85,14 +87,15 @@ mod restore;
 mod roles;
 mod world_commands;
 
+pub(crate) use calls::ArrivedCall;
 pub use config::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, ScriptingConfig,
     MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE,
 };
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
 pub(crate) use mirrored::replicated_schema;
+pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
-pub(crate) use roles::PossessionAttachment;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -105,8 +108,10 @@ use pulsar_script_vm::{DebugCommand, DebugSnapshot, LibraryId};
 
 use super::events::ScriptEvents;
 use super::traits::RuntimeTraits;
+use calls::Calls;
+use possession::Players;
 use pulsar_script_runtime::RuntimeError;
-use roles::{Possessed, Possession, RoleHook, SessionRole};
+use roles::{RoleHook, SessionRole};
 
 /// Rounds of queued world commands applied per frame: `end_play` of a
 /// destroyed object may queue more, but a chain never runs forever.
@@ -176,10 +181,10 @@ pub struct ScriptDriver {
     /// The entities this session spawned for the roles; despawned when it
     /// ends. Tracked, not inferred (see `start_roles`).
     role_entities: Vec<SessionRole>,
-    /// The local player's character, spawned but not yet running.
-    pending_possession: Option<Possession>,
-    /// The pawn the local controller possesses, once possession completed.
-    possessed: Option<Possessed>,
+    /// Who plays, and what they control.
+    players: Players,
+    /// Calls from and to other machines.
+    calls: Calls,
     /// Where the player's character spawns instead of the level's start
     /// (`game::set_spawn_point`).
     spawn_point: Option<[f64; 3]>,
@@ -262,8 +267,8 @@ impl ScriptDriver {
             game_began_pending: false,
             role_hooks: Vec::new(),
             role_entities: Vec::new(),
-            pending_possession: None,
-            possessed: None,
+            players: Players::default(),
+            calls: Calls::default(),
             spawn_point: None,
             match_result: None,
             possession_gate: crate::possession::PossessionGate::new(),

@@ -438,9 +438,81 @@ What an object says of itself besides where it is. The core is `pulsar_state_syn
 **Scripts**: `game::has_authority` ("Has Authority") is true on the server and in a game without a network. Rust and
 plugins ask `pulsar_class::replication::has_authority(world)`; `HealthComponent` takes damage only there.
 
-**Not built**: variables for the object's owner only (the setting is stored; nobody owns an object yet), arrays sent as
-what changed in them, a rate or priority per variable, and exported Rust actors with replicated variables (the export
+**Not built**: arrays sent as what changed in them, a rate or priority per variable, and exported Rust actors with replicated variables (the export
 refuses the class).
 
 **How much it takes**: [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)'s runs gave the same numbers with this in
 place. Its bots' objects say no values.
+
+## 17. Players, calls and control, as built (2026-12-23)
+
+**Players.** Everyone in a session has a number: 0 is the server's own player and the player of a game without a
+network, the others get theirs when they join. Once a client is ready the server spawns a player controller and a
+character for it, a little apart from the others, and they are destroyed when it leaves. An object is a player's when
+it or an object above it has an owner (`pulsar_class::replication::{set_owner, owner_of}`, "Set Owner", "Get Owner",
+"Is Mine"). A client is told only what is its own. A player's controller goes to that player only; the game mode goes
+to nobody. A variable replicated "To its owner" follows the owner: a new one is told, the last one hears no more.
+
+**Calls between machines.** An event of a Blueprint has "Runs on" (Where It Is Called, Server, Owner, Everyone) and
+"Delivery" in its details; TypeScript has `@runsOn("server" | "owner" | "everyone")` and `@unreliable()`. A call is
+made like any other. The compiler puts one native call at the start of such a function (`remote::here`), which says
+whether to go on here and passes the call on otherwise, so every way to call it is covered. What the server refuses
+from a client:
+
+- a function that does not run on the server, or that the class does not have;
+- a call on an object that is not theirs;
+- arguments that do not read as the function's, or are more than 4096 bytes;
+- more than 60 calls a second.
+
+**Control.** The player's machine does not wait for the server to walk its character, and the server believes nothing
+about where that character is. Both play it by the same numbered steps of 1/60 s, made from the same nine bytes of
+what the player asks (direction, view, jump, crouch, sprint). `pulsar_scene_model::piloted` has the rules, and is
+where the three parts meet that do not know each other:
+
+| Part | Player's machine | Server |
+|---|---|---|
+| network (`pulsar_game::net`) | sends the asks the server has not answered, again with every new one | takes them as asks for that player's own character, whichever that is; answers how it stood |
+| character plugin | makes a step of what the player asks now | makes the same step of what was asked |
+| physics plugin | plays it at once; when the answer differs by more than 1 cm it goes back there and plays the later steps again | plays it |
+
+- A correction is not seen as a jump: what is shown runs to the corrected place with a half life of 0.1 s, unless it is
+  more than 3 m away.
+- The server plays asks at 1.05 times its own clock at most, with half a second to catch up, so asking more often
+  does not make a player faster. Of asks that wait it keeps the newest 32. After 0.25 s without one the character
+  stands, and falls.
+- Any nine bytes are asks a player could make. An ask has no speed and no position in it, and does not say whose
+  character it is for.
+- Speeds are the server's: a client that changes `walk_speed` itself is corrected. A sprint is `sprint` and
+  `sprint_speed` on the character for that reason.
+- Input events run on the player's own machine only. This changes the plan, which had the server publish them again: a
+  graph would then run its input twice for one key. What a key does for everyone goes through an event that runs on the
+  server, and walking, looking, jumping, crouching and sprinting travel as asks.
+- Everything a server moves carries `pulsar_scene_model::motion::Mirrored` on the players' machines, with the speed it
+  is seen to go at. A character controller that has it does not fall or walk there; it only takes its size and says
+  whether it stands on something, and the character plugin tells the animation how it goes.
+  `CharacterComponent.crouching` is replicated, so others see a crouch.
+- `PlayerInputComponent` hears this machine's devices only on the local player's objects and on nobody's.
+
+**Measured** (`plugins/installed/tests/multiplayer.rs`): a dedicated server and four clients run a Blueprint game over a
+link of 100 ms each way with 5% loss, walking and sprinting
+in four directions, jumping and crouching.
+
+| What | Result |
+|---|---|
+| Own character moves after the input | in the same ticks; the server's moves 6 ticks (100 ms) later |
+| Corrections in 6 s of walking and sprinting | 1 a player, for the fall at the start |
+| Own character, once it stands | exactly where the server has it |
+| Other players, once they stand | within 2 mm (positions are sent in steps of 2 mm) |
+| Own character's longest step in a tick while sprinting at 7 m/s | 0.12 m, which is 7 m/s |
+| A character the server moved by 3.6 m | within 1 cm on every machine in 2 s |
+
+**Not built, and known**
+
+- Anything else that moves a player's character (a moving platform, another player, a push) is not foreseen on their
+  machine: it is corrected, which shows as a soft pull.
+- Other players are shown 100 ms in the past, and the server does not go back to what a player saw when they shot.
+- A character that turns its body on its own (`orient_rotation_to_movement`) turns on each machine; it is not
+  corrected, and ends the same.
+- Where another player looks is not sent, only how their body is turned.
+- Bodies that physics moves (crates) still run in each machine's physics and are put back where the server has them.
+- Rust and plugins that control something other than a character have `Piloted` but no example.
