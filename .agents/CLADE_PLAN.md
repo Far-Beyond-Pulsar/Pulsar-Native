@@ -2879,6 +2879,24 @@ coverage per tier; (c) fix where (a) or (b) points, generic; the opaque bins tak
 per-row cull flag read in the vertex stage, collapsing a back-facing triangle of a one-sided row), or the pipeline
 culls nothing and the fragment tests, as the masked bin does.
 
+**As built (Plugin_Meshes#50 and #49, 2026-12-22; not compiled, not run, not measured).** The candidates above
+against the code:
+
+| Candidate | State |
+|---|---|
+| A leaf section in an opaque bin | Handled: `try_cluster` sends alpha-tested and two-sided rows to the masked bins (`gpu_cull.rs`, the masked routing tests) |
+| A part mapped to another section's material | Handled (#115, `map_materials` and its tests) |
+| A mirrored placement's winding | Handled: the rasters swap corners and `vg_shade` reads facing the same way (`reference.rs`, `back_face.rs`; composed one-sided case added to `gpu_composed_masked.rs`) |
+| A mirrored piece inside a prototype | Was open: the composed cook kept the source's winding and turned the normals inward, so a one-sided mirrored leaf showed from its other side. Fixed |
+| The tile tier | Handled: `vg_tri_setup` culls with the same flags |
+| The dense tier (`tier3`, off by default) | Open: the opaque peel (`peel.wgsl`, `setup_tri`) draws both windings. Cut-out leaves never reach it |
+
+The composed cook also gave every vertex any perpendicular of its normal as tangent, so normal maps lay at an
+arbitrary angle on each leaf; it now runs the importer's MikkTSpace over each level (`corner_tangents`).
+Composed file version 7: plants cook again. Whether either fix closes the measured gaps needs `clade_ab`: the
+beech looking up at 5-20 m (coverage) and the suite's colour poses. A source with no mirrored piece is unchanged in
+coverage. The merged and proxy gates still draw two-sided, so they cannot judge a one-sided material's levels.
+
 #### Item 5: a Clade cull mode, `clade.cull` (design 2026-12-11; built 2026-12-22, see "As built" below)
 
 User, 2026-12-11: culling should not take that long, and it should be disablable, since single parts were not culled
@@ -3208,3 +3226,6 @@ Still different, each needing a measured decision:
   what the mean of one-leaf cosines does. Marking Clade's enlarged pieces broad (3.7) would switch per piece and needs
   the band harness to set and to check for popping; the crown-normal blend needs the same. Neither is built.
 - **F0** of a specular-workflow material, and emission in far points.
+- **Second uv set.** The composed cook writes none and `vg_shade` gives a graph the first set for both; classic gives the mesh's own.
+- **Graph cut-outs.** The virtual-geometry rasters test the base colour's alpha against the material's threshold; classic cuts
+  what the evaluated graph leaves, and may hash the threshold.
