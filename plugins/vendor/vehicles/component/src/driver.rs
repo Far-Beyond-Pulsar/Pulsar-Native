@@ -441,6 +441,8 @@ mod tests {
     struct Raft {
         raft: Entity,
         car: Entity,
+        /// How far below a probe's start its deck is, metres.
+        below: f32,
         swept: Mutex<Option<Placed>>,
     }
 
@@ -477,9 +479,9 @@ mod tests {
                     layers: LayerMask::ALL,
                     surface: "ice",
                 },
-                point: ray.origin - DVec3::Y * 0.75,
+                point: ray.origin - DVec3::Y * f64::from(self.below),
                 normal: Vec3::Y,
-                distance: 0.75,
+                distance: self.below,
             })
         }
         fn sweep(&self, shape: &Placed, _: Vec3, _: f32, _: &Filter) -> Option<Hit> {
@@ -493,6 +495,7 @@ mod tests {
         Raft {
             raft: world.spawn(),
             car: world.spawn(),
+            below: 0.75,
             swept: Mutex::default(),
         }
     }
@@ -616,7 +619,11 @@ mod tests {
 
     #[test]
     fn many_vehicles_push_the_same_on_any_number_of_threads() {
-        let scene = raft();
+        // Near enough for the wheels to stand on it.
+        let scene = Raft {
+            below: 0.4,
+            ..raft()
+        };
         let pushes = |parallel_from| {
             let driver = VehicleDriver::default();
             driver.set(&Settings {

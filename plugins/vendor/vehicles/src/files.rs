@@ -57,12 +57,16 @@ mod tests {
     use super::*;
 
     /// A file added to a folder and not to its list would be missing in every
-    /// project.
+    /// project. (`assets` is the asset crate's folder too.)
     #[test]
     fn every_file_is_served() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        for (folder, files) in [("assets", INPUT), ("examples_assets", EXAMPLES)] {
-            let mut folders = vec![root.join(folder)];
+        let served = [
+            ("assets", "input", INPUT),
+            ("examples_assets", "examples", EXAMPLES),
+        ];
+        for (folder, inner, files) in served {
+            let mut folders = vec![root.join(folder).join(inner)];
             while let Some(folder_) = folders.pop() {
                 for entry in engine_fs::virtual_fs::list_dir(&folder_).unwrap() {
                     let path = folder_.join(&entry.name);
@@ -73,7 +77,7 @@ mod tests {
                     let inside = path.strip_prefix(root.join(folder)).unwrap();
                     let inside = inside.to_string_lossy().replace('\\', "/");
                     let served = files.iter().any(|file| file.path == inside);
-                    assert!(served || inside == "README.md", "{inside}");
+                    assert!(served, "{inside}");
                 }
             }
         }
