@@ -9,7 +9,7 @@
 //! selection the gizmo acts on the proxy, and the object stays selected everywhere else.
 //! [`sync_instance_proxy`] is the one owner of its lifetime: whoever changes the selection, the
 //! sub-object selection or the sub-objects calls it.
-use super::pick::{describe_sub_object, sub_objects_of};
+use super::{describe_sub_object, sub_objects_of};
 use crate::scene::hierarchy_transform::{from_matrix, local_for_world, to_matrix, world_matrix_of};
 use crate::scene::{
     InstanceSelection, SceneWorldExt, Transform, TransformValue, Transient, Visibility,
@@ -102,7 +102,8 @@ pub fn proxy_move(
 }
 
 /// The proxy that stands for what is selected inside `layer` now, if there is one.
-pub(super) fn proxy_of(world: &World, layer: Entity) -> Option<Entity> {
+#[cfg(feature = "render")]
+pub(crate) fn proxy_of(world: &World, layer: Entity) -> Option<Entity> {
     let selection = world.get::<InstanceSelection>(layer)?;
     world
         .query::<&InstanceProxy>()

@@ -2,10 +2,10 @@
 //!
 //! `pulsar_scene_model` knows nothing about renderer promises. It runs every
 //! registered [`MotionGate`] before a script (or anything else going
-//! through those methods) moves an object, and this is Helio's: an object
+//! through those methods) moves an object, and this is `Movability`'s: an object
 //! authored `Static` or `Stationary` is never moved at runtime, because
 //! passes cache what they derive from its transform (see
-//! [`helio::Movability`]): the object's own `Movability`, or what its mesh
+//! [`crate::components::ObjectMovability`]): the object's own `Movability`, or what its mesh
 //! and light instances author ([`crate::components::object_movability`]).
 //! An object with neither is not restricted.
 

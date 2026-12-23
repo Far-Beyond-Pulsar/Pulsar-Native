@@ -1,4 +1,5 @@
-//! The texture streaming settings, read once and kept.
+//! The streaming settings, read once and kept: how much asset work a frame may
+//! do, and how textures stream.
 //!
 //! Every tuning value of the texture path (the demand delay and margin, the
 //! dead band of the budget, eviction, slot reporting, the per-frame limits, the
@@ -108,8 +109,7 @@ pub fn current() -> Arc<StreamingPolicy> {
     let (policy, moved) = source.refresh();
     drop(source);
     if moved {
-        GENERATION.fetch_add(1, Ordering::Release);
-        crate::texture_detail::bump_generation();
+        note_moved();
     }
     policy
 }
@@ -120,9 +120,15 @@ pub fn current() -> Arc<StreamingPolicy> {
 pub(crate) fn reapply() {
     let moved = global().lock().is_ok_and(|mut source| source.reread());
     if moved {
-        GENERATION.fetch_add(1, Ordering::Release);
-        crate::texture_detail::bump_generation();
+        note_moved();
     }
+}
+
+/// The values differ now: every texture store looks at its textures again.
+fn note_moved() {
+    GENERATION.fetch_add(1, Ordering::Release);
+    #[cfg(feature = "gpu")]
+    crate::texture_detail::bump_generation();
 }
 
 /// Whether the `streaming` owner changed since [`current`] last read it: one
