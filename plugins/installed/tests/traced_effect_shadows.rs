@@ -210,10 +210,12 @@ impl RenderPass for Sum {
         builder.read(self.image);
     }
     fn execute(&mut self, ctx: &mut PassContext) -> helio_core::Result<()> {
-        let view: &wgpu::TextureView = ctx
-            .registry
-            .get(ResourceKey::new(self.image))
-            .expect("the effect's image");
+        let image: Option<&wgpu::TextureView> = ctx.registry.get(ResourceKey::new(self.image));
+        let Some(view) = image else {
+            // An effect with nothing to show yet publishes nothing.
+            ctx.graphics_cmds().clear_buffer(&self.output, 0, None);
+            return Ok(());
+        };
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.pipeline.get_bind_group_layout(0),
@@ -387,7 +389,7 @@ impl Rig {
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: storage,
             mapped_at_creation: false,
         });
         graph.add_pass(Box::new(Sum {
@@ -690,7 +692,7 @@ fn neural_fluids() {
         Effect {
             feature: |set| with(helio_pass_neural_fluids::NeuralFluidsFeature, set),
             node: "helio.pass.neural_fluids",
-            image: helio_pass_neural_fluids::NEURAL_FLUIDS_HDR,
+            image: helio_pass_neural_fluids::NEURAL_FLUIDS_LAYER,
             rows: vec![(
                 helio_pass_neural_fluids::NEURAL_FLUIDS_VOLUMES,
                 bytes_of(&[volume]),
