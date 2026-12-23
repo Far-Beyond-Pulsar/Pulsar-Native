@@ -303,7 +303,8 @@ impl HelioRenderer {
             profiling::profile_scope!("helio_apply_postprocess_baseline");
             self.apply_postprocess_baseline()
         };
-        let debug_view_changed = self.apply_viewport_debug_mode();
+        // (The grid toggle and snap step redraw the view as a view mode does.)
+        let debug_view_changed = self.apply_viewport_debug_mode() | self.apply_editor_grid();
         let ortho_half_height = self.ortho_half_height();
         let view_payloads = self
             .pending_view_payloads
@@ -386,6 +387,7 @@ impl HelioRenderer {
         let (submission_index, render_succeeded) =
             self.submit_frame(inner, req, &camera, activity.realtime, &mut phases);
         self.gizmo_dirty = false;
+        self.view_window_changed = false;
         inner.has_rendered_frame = true;
         let render_ms = t_render.elapsed().as_secs_f64() * 1000.0;
         phases.mark("render");
@@ -462,6 +464,7 @@ impl HelioRenderer {
             || inner.scene.needs_frame()
             || self.gizmo_dirty
             || viewport_resized
+            || self.view_window_changed
             || changes.postprocess
             || changes.debug_view
             || changes.view_payloads

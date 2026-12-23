@@ -124,6 +124,28 @@ pub struct FrameCrop {
     pub tile_size: [u32; 2],
 }
 
+/// A live view whose target is only a window of a wider one: as tall as the view, flush with its left or right edge,
+/// with `full_width` pixels across the whole. The frame is the matching part of the wide picture
+/// ([`helio::Camera::with_pixel_crop`]), so a host that shows two renderers side by side of a divider draws each
+/// only where it is seen. For display views: picking and gizmos project with the target's own size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewWindow {
+    pub full_width: u32,
+    pub right: bool,
+}
+
+impl ViewWindow {
+    /// The crop a target of this size is: all of it when it is as wide as the view.
+    pub fn crop(self, width: u32, height: u32) -> FrameCrop {
+        let full = self.full_width.max(width);
+        FrameCrop {
+            full_size: [full, height],
+            origin: [if self.right { full - width } else { 0 }, 0],
+            tile_size: [width, height],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum FrameProjection {
     /// `fov_y` radians vertically. `near` and `far` are the camera's own clip
@@ -203,6 +225,8 @@ pub struct SceneRenderer {
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
+    /// The frame's [`FrameView::crop`] is a window of a live view ([`ViewWindow`]), not a capture tile.
+    live_window: bool,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -221,6 +245,39 @@ pub struct SceneRenderer {
     /// Whether the newest frame ran with GPU pass stepping
     /// (`gpu_pass_stepping`), see [`Self::pass_stepping`].
     pass_stepping: bool,
+    /// Pass stepping for the first frames after a device loss
+    /// ([`Self::step_after_device_loss`]).
+    loss_stepping: LossStepping,
+}
+
+/// How many drawn frames a renderer rebuilt after a device loss runs with GPU
+/// pass stepping: past the first-frame builds and bakes, where the editor's
+/// losses have been (#2142).
+const DEVICE_LOSS_STEPPING_FRAMES: u32 = 120;
+
+/// The breadcrumbs of a device loss. A lost device says nothing about which
+/// pass it was running, and a frame's passes go to the GPU in one submission,
+/// so the replacement's first frames are submitted pass by pass: one that
+/// hangs is named in the log (`GPU pass stepping: ...`).
+#[derive(Default)]
+struct LossStepping {
+    frames_left: u32,
+}
+
+impl LossStepping {
+    fn arm(&mut self) {
+        self.frames_left = DEVICE_LOSS_STEPPING_FRAMES;
+    }
+
+    /// Whether this frame steps its passes. `setting` is the user's
+    /// `gpu_pass_stepping`; only a frame that `draws` the pipeline counts.
+    fn frame(&mut self, setting: bool, draws: bool) -> bool {
+        let after_loss = self.frames_left > 0;
+        if after_loss && draws {
+            self.frames_left -= 1;
+        }
+        setting || after_loss
+    }
 }
 
 impl SceneRenderer {
@@ -339,6 +396,7 @@ impl SceneRenderer {
             spaces,
             read: None,
             last_errors: Vec::new(),
+            live_window: false,
             camera: None,
             asset_view: None,
             ground: GroundQueries::default(),
@@ -356,6 +414,7 @@ impl SceneRenderer {
             profiler_view: None,
             profiler_stream: None,
             pass_stepping: false,
+            loss_stepping: Default::default(),
         };
         this.set_pipeline_state(super::pipelines::pipeline_state(
             options.pipeline.as_deref(),
@@ -519,7 +578,10 @@ impl SceneRenderer {
     /// finish what it shows (content streaming in or building, a request
     /// the renderer answers a few frames later).
     pub fn needs_frame(&self) -> bool {
-        self.content_settling() || self.renderer.needs_frame()
+        self.content_settling()
+            || self.renderer.needs_frame()
+            // Tiles on their way from the loader thread.
+            || helio_component::texture_tiles::loading()
     }
 
     /// Whether the scene's content said it is still settling (a world
@@ -549,6 +611,17 @@ impl SceneRenderer {
     /// stats report while the setting is left on.
     pub fn pass_stepping(&self) -> bool {
         self.pass_stepping
+    }
+
+    /// Draws the first frames with GPU pass stepping whatever the setting
+    /// says, for a renderer replacing one whose device was lost: a pass that
+    /// hangs again is then named in the log. Those frames are slow.
+    pub fn step_after_device_loss(&mut self) {
+        tracing::warn!(
+            "The GPU device was lost: drawing the next {DEVICE_LOSS_STEPPING_FRAMES} frames pass \
+             by pass (slowly), so a pass that hangs is named in the log"
+        );
+        self.loss_stepping.arm();
     }
 
     /// Advance `scene` (this renderer's) a frame: SceneDB steps the
@@ -660,6 +733,11 @@ impl SceneRenderer {
         // "Automatic"), the render scale while TSR is off (the renderer
         // decides which applies) and the pass-by-pass diagnostic. Each
         // setter acts only on a change.
+        // A window of a live view is that view: its preset is the whole's. A crop that is not one is a capture tile.
+        let (preset_size, capture) = match view.crop {
+            Some(crop) if self.live_window => (crop.full_size, false),
+            crop => (size, crop.is_some()),
+        };
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
         {
@@ -667,13 +745,15 @@ impl SceneRenderer {
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
             if let Some(preference) =
-                frame_temporal_quality(published.temporal, size, view.crop.is_some())
+                frame_temporal_quality(published.temporal, preset_size, capture)
             {
                 self.renderer
                     .set_tsr_quality(super::project_settings::tsr_quality(settings, preference));
             }
             self.pass_stepping = settings.bool("gpu_pass_stepping");
-            self.renderer.set_pass_stepping(self.pass_stepping);
+            let draws = self.renderer.pipeline_status().is_ready();
+            let step = self.loss_stepping.frame(self.pass_stepping, draws);
+            self.renderer.set_pass_stepping(step);
             self.renderer.set_cpu_options(helio::CpuOptions {
                 encode_workers: settings.number("encode_workers") as usize,
                 finish_segment_budget: std::time::Duration::from_micros(
@@ -854,6 +934,12 @@ impl SceneRenderer {
         if let Some(pump) = &self.construct_pump {
             pump.pump(&self.scene);
         }
+        // Objects hidden, shown or moved in the tree since the last frame:
+        // mark what that leaves hidden, so the flush carries it. The write
+        // lock is taken only when there is something to mark.
+        if pulsar_scene_model::shown::unpublished(&self.scene.read_traced().world) {
+            pulsar_scene_model::shown::publish(&mut self.scene.write_traced().world);
+        }
         // The frame's one flush: everything written since the last one (the
         // step, a gizmo drag, a script, a tool) reaches the GPU before the
         // frame reads it.
@@ -905,6 +991,11 @@ impl SceneRenderer {
         }
         profiling::profile_scope!("helio_emit_gpu_passes");
         self.publish_gpu_frames();
+    }
+
+    /// Whether the frames' [`FrameView::crop`] is a window of a live view ([`ViewWindow`]).
+    pub fn set_live_window(&mut self, window: bool) {
+        self.live_window = window;
     }
 
     /// Name the view this renderer draws (`Viewport 2`, `Left eye`), so its
@@ -1096,6 +1187,79 @@ fn frame_temporal_quality(
 }
 
 #[cfg(test)]
+mod view_window_tests {
+    use super::*;
+    use glam::Vec4;
+
+    /// Where a world point lands in a frame of `size` pixels.
+    fn pixel(camera: &Camera, point: Vec3, size: [u32; 2]) -> [f32; 2] {
+        let clip = camera.view_proj_in(DVec3::ZERO) * Vec4::new(point.x, point.y, point.z, 1.0);
+        [
+            (clip.x / clip.w * 0.5 + 0.5) * size[0] as f32,
+            (0.5 - clip.y / clip.w * 0.5) * size[1] as f32,
+        ]
+    }
+
+    #[test]
+    fn a_window_at_either_edge_shows_the_same_picture_as_the_whole_view() {
+        let whole = [1600, 900];
+        let camera = Camera::perspective_look_to(
+            DVec3::ZERO,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            0.8,
+            1600.0 / 900.0,
+            0.1,
+            1000.0,
+        );
+        for (width, right) in [
+            (600, false),
+            (600, true),
+            (1000, true),
+            (1600, false),
+            (1600, true),
+        ] {
+            let crop = ViewWindow {
+                full_width: whole[0],
+                right,
+            }
+            .crop(width, whole[1]);
+            assert_eq!(crop.full_size, whole);
+            let window =
+                camera
+                    .clone()
+                    .with_pixel_crop(crop.full_size, crop.origin, crop.tile_size);
+            for point in [
+                Vec3::new(-3.0, 2.0, -9.0),
+                Vec3::new(0.0, 0.0, -5.0),
+                Vec3::new(4.0, -1.0, -12.0),
+            ] {
+                let full = pixel(&camera, point, whole);
+                let part = pixel(&window, point, [width, whole[1]]);
+                assert!(
+                    (part[0] + crop.origin[0] as f32 - full[0]).abs() < 0.01
+                        && (part[1] - full[1]).abs() < 0.01,
+                    "{width} {right}: {part:?} in the window, {full:?} in the view"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_target_wider_than_the_view_is_the_view() {
+        let crop = ViewWindow {
+            full_width: 500,
+            right: true,
+        }
+        .crop(600, 400);
+        assert_eq!(
+            (crop.full_size, crop.origin, crop.tile_size),
+            ([600, 400], [0, 0], [600, 400])
+        );
+    }
+}
+
+#[cfg(test)]
 mod capture_preset_tests {
     use super::*;
 
@@ -1113,5 +1277,32 @@ mod capture_preset_tests {
             frame_temporal_quality(true, viewport, false),
             Some(Some(helio::TsrQuality::Native))
         );
+    }
+}
+
+#[cfg(test)]
+mod loss_stepping_tests {
+    use super::*;
+
+    #[test]
+    fn a_renderer_that_lost_no_device_steps_only_with_the_setting() {
+        let mut stepping = LossStepping::default();
+        assert!(!stepping.frame(false, true));
+        assert!(stepping.frame(true, true));
+        assert!(!stepping.frame(false, true));
+    }
+
+    #[test]
+    fn after_a_loss_the_first_drawn_frames_step_and_then_no_more() {
+        let mut stepping = LossStepping::default();
+        stepping.arm();
+        // Frames showing the status screen while the pipeline builds do not count.
+        for _ in 0..DEVICE_LOSS_STEPPING_FRAMES * 2 {
+            assert!(stepping.frame(false, false));
+        }
+        for _ in 0..DEVICE_LOSS_STEPPING_FRAMES {
+            assert!(stepping.frame(false, true));
+        }
+        assert!(!stepping.frame(false, true));
     }
 }

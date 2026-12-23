@@ -1,8 +1,10 @@
 //! The user's overrides for the running project, shared by every window.
 //!
-//! [`apply_project_keybindings`] is the startup entry point: it reads
-//! `<project>/.pulsar/keybindings.json` and binds it over the defaults. Call it
-//! once the defaults (the editor's own and the plugins') are bound.
+//! The startup entry points: [`read_project_keybindings`] reads
+//! `<project>/.pulsar/keybindings.json` off the UI thread and
+//! [`ProjectKeybindings::bind`] binds it over the defaults. Bind once the
+//! defaults (the editor's own and the plugins') are bound.
+//! [`apply_project_keybindings`] does both at once.
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +36,7 @@ impl KeybindingStore {
             .is_none_or(|store| store.project.as_deref() != project);
         if stale {
             match project {
-                Some(root) => load(root, cx),
+                Some(root) => apply_project_keybindings(root, cx),
                 None => cx.set_global(KeybindingStore::default()),
             }
         }
@@ -56,7 +58,11 @@ impl KeybindingStore {
     }
 }
 
-fn load(root: &Path, cx: &mut App) {
+/// A project's keybinding file as read, not yet bound.
+pub struct ProjectKeybindings(KeybindingStore);
+
+/// Read the project's keybinding file. Reads the disk: call off the UI thread.
+pub fn read_project_keybindings(root: &Path) -> ProjectKeybindings {
     let mut loaded = file::load(root);
     let mut kept = Vec::with_capacity(loaded.overrides.len());
     let mut dropped = false;
@@ -83,26 +89,36 @@ fn load(root: &Path, cx: &mut App) {
     if dropped {
         file::keep_copy(&file::keybindings_path(root));
     }
-    let mut store = KeybindingStore {
+    ProjectKeybindings(KeybindingStore {
         project: Some(root.to_path_buf()),
         overrides: kept,
         warnings: loaded.warnings,
         read_only: loaded.read_only,
-    };
-    store.warnings.extend(registry::apply(&store.overrides, cx));
-    cx.set_global(store);
+    })
+}
+
+impl ProjectKeybindings {
+    /// Bind the overrides over the defaults and keep them for the window.
+    pub fn bind(self, cx: &mut App) {
+        let mut store = self.0;
+        store.warnings.extend(registry::apply(&store.overrides, cx));
+        for warning in &store.warnings {
+            tracing::warn!("keybindings: {warning}");
+        }
+        tracing::info!(
+            overrides = store.overrides.len(),
+            "keybindings: applied {}",
+            store
+                .project
+                .as_deref()
+                .map(|root| file::keybindings_path(root).display().to_string())
+                .unwrap_or_default()
+        );
+        cx.set_global(store);
+    }
 }
 
 /// Read the project's keybinding file and bind it over the defaults.
 pub fn apply_project_keybindings(project_root: &Path, cx: &mut App) {
-    load(project_root, cx);
-    let store = cx.global::<KeybindingStore>();
-    for warning in &store.warnings {
-        tracing::warn!("keybindings: {warning}");
-    }
-    tracing::info!(
-        overrides = store.overrides.len(),
-        "keybindings: applied {}",
-        file::keybindings_path(project_root).display()
-    );
+    read_project_keybindings(project_root).bind(cx);
 }

@@ -72,14 +72,13 @@ pub(super) fn create_dock_area(
 /// can resolve the project root while the level editor is constructed.
 pub(super) fn publish_project_path(project_path: Option<&Path>) {
     if let Some(path) = project_path {
-        engine_state::set_project_path(path.to_string_lossy().into_owned());
-        tracing::info!("Set engine project path to {:?}", path);
-        // The project's saved settings, before the level editor's renderer
-        // reads them. Unloaded, the editor runs on defaults, and saving from
-        // Project Settings writes those defaults over the project's files.
-        if let Some(settings) = engine_state::ProjectSettings::new(path) {
-            settings.load_all();
+        // The path and the project's saved settings, before the level editor's
+        // renderer reads them. The loading screen has done this already, off
+        // the UI thread; anything else opening a window reads them here.
+        if !engine_state::is_project_open(path) {
+            engine_state::open_project(path);
         }
+        tracing::info!("Set engine project path to {:?}", path);
         // Let other editors' profilers list and record this one (cheap
         // until a viewer starts recording; once per process).
         profiling::remote::publish_process(

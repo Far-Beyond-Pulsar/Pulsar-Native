@@ -4,12 +4,18 @@
 # read-only mounts (`pulsar/`, `plugins/<plugin id>/`), which a direct `std::fs`
 # call would bypass. `disallowed_methods` is denied in `[workspace.lints.clippy]`.
 #
-# Allowed only where code must touch the real disk: `engine_fs`'s providers,
-# build scripts, and tests (the `just clippy` gate lints the libraries and
-# binaries, not test targets). Each allowance is an
+# Allowed only where code must touch the real disk: `engine_fs`'s providers, build
+# scripts, the machine's own files. Each allowance is an
 # `#[allow(clippy::disallowed_methods)]` in a file listed, with its reason, in
-# `architecture/std-fs-allowed.txt`; that list only shrinks
-# (`engine_fs/tests/std_fs_allow_list.rs`).
+# `architecture/std-fs-allowed.txt`; that list only shrinks (`just arch`, Helio's
+# scripts/architecture/check_fs.py).
+#
+# Tests, benches and examples need no allowance, `#[cfg(test)]` modules included:
+# CI denies the lint for the libraries and binaries (`--lib --bins`) and lints the
+# rest with `-A clippy::disallowed-methods`.
+#
+# A crate reads the nearest clippy.toml only. Trees with their own rules carry
+# their own file and are named in `[fs]` of architecture/layers.toml.
 
 disallowed-methods = [
     # Files and folders.
@@ -24,6 +30,8 @@ disallowed-methods = [
     { path = "std::fs::create_dir", reason = "use engine_fs::virtual_fs::create_dir_all" },
     { path = "std::fs::create_dir_all", reason = "use engine_fs::virtual_fs::create_dir_all" },
     { path = "std::fs::read_dir", reason = "use engine_fs::virtual_fs::list_dir (or manifest)" },
+    { path = "std::fs::exists", reason = "use engine_fs::virtual_fs::exists" },
+    { path = "std::fs::DirBuilder::create", reason = "use engine_fs::virtual_fs::create_dir_all" },
     { path = "std::fs::metadata", reason = "use engine_fs::virtual_fs::metadata" },
     { path = "std::fs::symlink_metadata", reason = "use engine_fs::virtual_fs::is_symlink / metadata" },
     { path = "std::fs::canonicalize", reason = "use engine_fs::virtual_fs::canonicalize" },
@@ -46,4 +54,49 @@ disallowed-methods = [
     { path = "std::path::Path::read_dir", reason = "use engine_fs::virtual_fs::list_dir" },
     { path = "std::path::Path::canonicalize", reason = "use engine_fs::virtual_fs::canonicalize" },
     { path = "std::path::Path::read_link", reason = "no engine_fs equivalent: the project tree holds no links" },
+    # The same through tokio. `engine_fs` is synchronous: call it on a blocking task.
+    { path = "tokio::fs::read", reason = "use engine_fs::virtual_fs::read_file on a blocking task" },
+    { path = "tokio::fs::read_to_string", reason = "use engine_fs::virtual_fs::read_to_string on a blocking task" },
+    { path = "tokio::fs::write", reason = "use engine_fs::virtual_fs::write_file (or write_file_atomically) on a blocking task" },
+    { path = "tokio::fs::copy", reason = "use engine_fs::virtual_fs::copy on a blocking task" },
+    { path = "tokio::fs::rename", reason = "use engine_fs::virtual_fs::rename on a blocking task" },
+    { path = "tokio::fs::remove_file", reason = "use engine_fs::virtual_fs::delete_path on a blocking task" },
+    { path = "tokio::fs::remove_dir", reason = "use engine_fs::virtual_fs::delete_path on a blocking task" },
+    { path = "tokio::fs::remove_dir_all", reason = "use engine_fs::virtual_fs::delete_path on a blocking task" },
+    { path = "tokio::fs::create_dir", reason = "use engine_fs::virtual_fs::create_dir_all on a blocking task" },
+    { path = "tokio::fs::create_dir_all", reason = "use engine_fs::virtual_fs::create_dir_all on a blocking task" },
+    { path = "tokio::fs::read_dir", reason = "use engine_fs::virtual_fs::list_dir (or manifest) on a blocking task" },
+    { path = "tokio::fs::metadata", reason = "use engine_fs::virtual_fs::metadata on a blocking task" },
+    { path = "tokio::fs::symlink_metadata", reason = "use engine_fs::virtual_fs::is_symlink / metadata on a blocking task" },
+    { path = "tokio::fs::try_exists", reason = "use engine_fs::virtual_fs::exists on a blocking task" },
+    { path = "tokio::fs::canonicalize", reason = "use engine_fs::virtual_fs::canonicalize on a blocking task" },
+    { path = "tokio::fs::hard_link", reason = "no engine_fs equivalent: the project tree holds no links" },
+    { path = "tokio::fs::read_link", reason = "no engine_fs equivalent: the project tree holds no links" },
+    { path = "tokio::fs::set_permissions", reason = "use engine_fs::virtual_fs::create_executable_file on a blocking task" },
+    { path = "tokio::fs::File::open", reason = "use engine_fs::virtual_fs::open_read on a blocking task" },
+    { path = "tokio::fs::File::create", reason = "use engine_fs::virtual_fs::open_write on a blocking task" },
+    { path = "tokio::fs::File::create_new", reason = "use engine_fs::virtual_fs::create_file on a blocking task" },
+    { path = "tokio::fs::File::options", reason = "use engine_fs::virtual_fs::open_write / append_file on a blocking task" },
+    { path = "tokio::fs::OpenOptions::open", reason = "use engine_fs::virtual_fs::open_write / append_file on a blocking task" },
+    { path = "tokio::fs::DirBuilder::create", reason = "use engine_fs::virtual_fs::create_dir_all on a blocking task" },
+    # Memory-mapped files: a mapping needs a real file, which a remote project, a
+    # pak and a plugin's folder do not have. (`map_anon` maps no file.)
+    { path = "memmap2::Mmap::map", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapMut::map_mut", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapRaw::map_raw", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_exec", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_mut", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_copy", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_copy_read_only", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_raw", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    { path = "memmap2::MmapOptions::map_raw_read_only", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
+    # The UI framework (crates/ui, outside this rule: .agents/FILESYSTEM.md) opens a
+    # path it is handed itself, on this machine's disk.
+    { path = "gpui::Resource::Path", reason = "gpui reads the local disk: read the bytes through engine_fs::virtual_fs and give it an Image" },
+    { path = "gpui::Svg::external_path", reason = "gpui reads the local disk: read the bytes through engine_fs::virtual_fs and give it an Image" },
+    { path = "ui::code_editor::CodeEditor::load_file", reason = "ui reads the local disk: read the text through engine_fs::virtual_fs and call set_text" },
+    { path = "ui::code_editor::CodeEditor::save", reason = "ui writes the local disk: write the text through engine_fs::virtual_fs" },
+    { path = "ui::json_ui::parser::UiParser::parse_file", reason = "ui reads the local disk: use engine_fs::virtual_fs and parse_from_string" },
+    { path = "ui::json_ui::parser::UiParser::parse_document", reason = "ui reads the local disk: use engine_fs::virtual_fs and parse_from_string" },
 ]

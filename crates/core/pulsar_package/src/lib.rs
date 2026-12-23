@@ -31,6 +31,7 @@
 //! The packaged game finds `Content/` next to its executable
 //! (`pulsar_content::ContentRoot::discover`).
 
+mod asset_ids;
 pub mod compile;
 mod content;
 pub mod cook;
@@ -212,6 +213,19 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         optimization: options.optimization,
         ..Default::default()
     };
+    // A game shipped without the project's own plugins would be missing what
+    // its levels use, so it is not built without them.
+    let waiting = pulsar_project::local_plugins::awaiting_consent(
+        &project,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    );
+    if waiting > 0 && !options.skip_build {
+        return Err(PackageError::Project(format!(
+            "this project has {waiting} plugin(s) of its own in extensions/ that have not been \
+             allowed on this machine. They are native code: allow them in the editor's \
+             Extensions window, or pass --allow-project-plugins"
+        )));
+    }
     // `build_game` below builds in release, so a build made to list the
     // project's natives is reused.
     let content = cook_content(&project, options, &mut report, true, &|| false)?;
@@ -249,7 +263,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if options.skip_build {
         tracing::warn!("--skip-build: the game executable was not built");
     } else {
-        pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
+        let synced =
+            pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
+        report.warnings.extend(synced.problems);
         report.executable = Some(build_game(
             &project,
             &options.out,

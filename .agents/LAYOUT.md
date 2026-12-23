@@ -105,6 +105,11 @@ Gating, all in `schedule_layout_save` / `save_layout_now`:
 
 The final save runs in `on_window_should_close`, while pop-outs are still alive.
 
+**Reading.** The UI thread does not read the file at startup: the loading
+screen has `LayoutStore::prime` it (a `ProjectOpenedRegistration`), and the
+window geometry and the slots to reopen are answered from that copy, which the
+store's own writes keep current.
+
 ## Restore: resolve, validate, commit
 
 Runs once, deferred until the window and plugin manager are up

@@ -40,6 +40,8 @@ pulsar_world_registry = { workspace = true }
 # Multiplayer (src/net).
 pulsar_net = { path = "../pulsar_net" }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
+bincode = { workspace = true }
+rayon = "1"
 pulsar_scene_model = { workspace = true }
 
 # Script object model (#654): ActorRef/ComponentRef identity types behind the
@@ -96,6 +98,13 @@ helio_component = { workspace = true }
 winit = { workspace = true, features = ["android-native-activity"] }
 # The game's log, written to Android's (`src/android.rs`).
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# UUIDs take their randomness from the browser.
+uuid = { workspace = true, features = ["js"] }
+# A browser build has one thread: let the engine keep GPU handles in the
+# `Send + Sync` places it uses natively.
+wgpu = { workspace = true, features = ["fragile-send-sync-non-atomic-wasm"] }
 
 [lints]
 workspace = true

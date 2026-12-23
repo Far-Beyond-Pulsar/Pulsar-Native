@@ -67,8 +67,7 @@ fn settle_frames() -> usize {
 const PIXEL_THRESHOLD: u32 = 48;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     // Lavapipe loses the device compiling ray-query pipelines; nothing here needs them.
     let features = adapter.features() - wgpu::Features::EXPERIMENTAL_RAY_QUERY;

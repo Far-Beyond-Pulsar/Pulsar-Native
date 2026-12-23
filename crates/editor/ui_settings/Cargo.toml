@@ -10,6 +10,7 @@ gpui-ce.workspace = true
 ui.workspace = true
 ui_shell.workspace = true
 window_manager.workspace = true
+rust-i18n.workspace = true
 # Engine
 engine_state.workspace = true
 pulsar_settings.workspace = true

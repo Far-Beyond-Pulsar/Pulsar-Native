@@ -64,6 +64,11 @@ pub trait Datagrams: Send {
     fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize>;
     /// `WouldBlock` when nothing is waiting.
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)>;
+    /// Another handle that sends from the same place, for another thread to
+    /// use at the same time. `None` when there can only be this one.
+    fn another(&self) -> Option<Box<dyn Datagrams>> {
+        None
+    }
 }
 
 impl Datagrams for UdpSocket {
@@ -72,6 +77,9 @@ impl Datagrams for UdpSocket {
     }
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
         UdpSocket::recv_from(self, buf)
+    }
+    fn another(&self) -> Option<Box<dyn Datagrams>> {
+        Some(Box::new(self.try_clone().ok()?))
     }
 }
 

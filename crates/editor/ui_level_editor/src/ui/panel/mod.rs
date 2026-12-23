@@ -28,6 +28,7 @@ use super::viewport::helio_viewport::HelioViewport;
 
 use engine_backend::services::gpu_renderer::{GpuRenderer, GpuRendererBuilder};
 use std::sync::{Arc, Mutex};
+use ui::confirm::ConfirmHost;
 use ui::settings::EngineSettings;
 use ui::{notification::Notification, ContextModal as _};
 
@@ -51,6 +52,8 @@ use plugin_manager;
 /// `frame_pump`'s doc for why polling beats cross-panel notify cascades here.
 pub struct LevelEditorPanel {
     focus_handle: FocusHandle,
+    /// Asks before another scene replaces unsaved changes.
+    confirm: ConfirmHost,
 
     // UI components are separate entities rendered with `AnyView::cached`.
     toolbar: Entity<ToolbarView>,
@@ -101,9 +104,12 @@ pub struct LevelEditorPanel {
     /// a `Copy` id is what keeps it from touching the dock area for nothing.
     /// Mode panel entities are cached by id so their local navigation,
     /// search, collapse and scroll state survives mode switches.
-    applied_mode_layout: Option<crate::tool_modes::ToolModeId>,
+    /// The tool mode and level kind the left dock was last laid out for.
+    applied_mode_layout: Option<(crate::tool_modes::ToolModeId, Option<&'static str>)>,
     mode_panels:
         std::collections::HashMap<crate::tool_modes::ToolModeId, Vec<Arc<dyn ui::dock::PanelView>>>,
+    /// A level kind's panels, by the kind's id (cached like the modes').
+    level_panels: std::collections::HashMap<&'static str, Vec<Arc<dyn ui::dock::PanelView>>>,
 
     // Keeps the polling task alive for the lifetime of the panel.
     _root_input_poller: gpui::Task<()>,
@@ -228,7 +234,15 @@ impl Panel for LevelEditorPanel {
     }
 }
 
-ui_common::panel_boilerplate!(LevelEditorPanel);
+impl Focusable for LevelEditorPanel {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
+    }
+}
+
+impl EventEmitter<ui_common::panel::PanelEvent> for LevelEditorPanel {}
 
 impl EventEmitter<PanelEvent> for LevelEditorPanel {}
 
@@ -296,7 +310,7 @@ impl Render for LevelEditorPanel {
         // itself via its own frame pump. Render only builds this panel's own
         // element tree.
 
-        v_flex()
+        let content = v_flex()
             .size_full()
             // NO BACKGROUND - allow transparency for viewport
             .key_context("LevelEditor")
@@ -515,7 +529,8 @@ impl Render for LevelEditorPanel {
                 } else {
                     div().child("Loading workspace...").into_any_element()
                 },
-            )
+            );
+        self.confirm.wrap(content)
     }
 }
 

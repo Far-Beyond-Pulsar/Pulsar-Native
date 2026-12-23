@@ -37,6 +37,16 @@ impl FileTypeLookup {
     /// 1. If the path is a folder with an extension (folder-based file)
     /// 2. If the path is a regular file with an extension
     pub fn file_type_for_path(&self, path: &Path) -> Option<FileTypeId> {
+        // A registered extension says what the path is. Answer from the name
+        // alone: this runs on the UI thread, for every tab and its icon.
+        if let Some(file_type_id) = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .and_then(|extension| self.extension_to_type.get(extension))
+        {
+            return Some(file_type_id.clone());
+        }
+
         // Check if this is a folder with an extension
         if engine_fs::virtual_fs::is_dir(path) {
             if let Some(folder_name) = path.file_name().and_then(|s| s.to_str()) {
@@ -58,13 +68,6 @@ impl FileTypeLookup {
                 if engine_fs::virtual_fs::exists(&path.join(marker_file)).unwrap_or(false) {
                     return Some(file_type_id.clone());
                 }
-            }
-        }
-
-        // Check if this is a regular file
-        if let Some(extension) = path.extension().and_then(|s| s.to_str()) {
-            if let Some(file_type_id) = self.extension_to_type.get(extension) {
-                return Some(file_type_id.clone());
             }
         }
 

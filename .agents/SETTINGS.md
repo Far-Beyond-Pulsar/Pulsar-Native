@@ -226,6 +226,10 @@ Two settings of the Viewport page decide how often a visible viewport draws (the
 | `reduce_unfocused` | true | Whether a visible viewport of a window that is not focused draws at `unfocused_fps`. Off: it is paced like a focused window (watching a second editor in a shared session) |
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
 | `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
+
+`snap_typed_values` (default false; the Location snap popover's "Snap typed positions") rounds a position
+typed into the properties panel (on Enter or on leaving the field) and stepped by its buttons to
+`location_snap`, the step a gizmo drag already snaps to.
 | `hidden_release_seconds` | 0 | Seconds a hidden level tab may stay hidden before its renderer's video memory is freed (the scene stays; showing the tab builds the renderer again, seconds). While above 0, tabs that start hidden build only when shown. 0 keeps every tab's renderer built (the default) |
 
 ## Texture streaming settings
@@ -348,6 +352,7 @@ textures every texture that can be tiled is, whatever the key says.
 | Key | Default | Range | Reader | Applies |
 |---|---|---|---|---|
 | `texture_quality.<group>_residency` | `whole` | `whole`, `tiled` | `Quality::residency` -> `texture_groups::resolve_full` (`Resolved::tiled`: all claiming groups must say `tiled`) -> `texture_assets::resident_slot_at` (`texture_tiles::takes_tiled_path`); `pulsar_settings::project::residency::any_group_tiled` decides whether the shared read is built with the tiled path | under every preset (a choice of how, not a quality level). The shared read is built when the renderer is: **a key changed while the editor runs holds from the next renderer build** (a tiled texture of a program built without the path reads white, never garbage); the texture itself is held tiled when it is next bound |
+| `streaming.shared_memory_budget_percent` | 15 | 0 to 75 | `helio_component::device_memory` (Android only: textures 3/4 and `cpu_cache_mb` 1/4 of this share of `MemTotal`, each never above its own setting; a low-memory callback halves both) | textures live; the asset cache when the scene is made |
 | `streaming.texture_tiled_pool_mb` | 64 | 1 to 4096 | `TileDevice::new` -> `TilePool::planned_pages` (clamped to what one atlas holds: 3 600 pages, 66 MB BC7, on a device with 8192 texel textures; 14 400 pages, 266 MB, on 16384) | when the device's pool is made (the first tiled texture) |
 | `streaming.texture_tiled_hold_ms` | 4000 | 0 to 600 000 | `TilePool::set_hold_ms`, `TileDevice::advance` (a page nobody asked for is replaceable only after it) | live |
 | `streaming.texture_tiled_min_size` | 256 | 8 to 16 384 | `texture_tiles::takes_tiled_path` (larger side; ignored on a device without binding arrays) | when a texture is next bound |

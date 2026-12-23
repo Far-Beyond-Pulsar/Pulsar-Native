@@ -15,6 +15,9 @@
 //!   actions those mappings and the classes' scripts name ship at their
 //!   project-relative paths ([`input_dependencies`]); a plugin folder's input
 //!   files ship with the game's plugin snapshot instead.
+//! - **Assets linked by id** ([`crate::asset_ids`]): the file carrying the
+//!   id is found and shipped, what it names too, and the game gets an id
+//!   table (`.pulsar/asset_ids.json`) for the files it ships.
 //! - **The trait index** (`.pulsar/trait_index.json`): the packaged game
 //!   checks its classes' traits against the index the editor writes.
 //!
@@ -30,6 +33,8 @@ use engine_fs::virtual_fs;
 use pulsar_class::{ClassId, ClassInstance, ClassRegistry};
 use pulsar_content::{AssetKind, AssetRecord};
 use serde_json::Value;
+
+use crate::asset_ids::{normalize, IdTable};
 
 /// Keys that hold asset references even when the value's extension is not
 /// a known asset type.
@@ -54,12 +59,15 @@ const EDITOR_OBJECT_KEYS: &[&str] = &["locked", "children", "scene_path"];
 #[derive(Debug, Default)]
 pub struct AssetSet {
     pub assets: BTreeMap<String, PathBuf>,
+    /// Ids of input files: those ship at their project-relative paths
+    /// ([`input_dependencies`]), not as assets.
+    pub input_refs: Vec<String>,
     /// References that resolved to no file, as `(where, value)`.
     pub unresolved: Vec<(String, String)>,
 }
 
 /// `path` canonicalized, or as given when it cannot be.
-fn canonical(path: &Path) -> PathBuf {
+pub(crate) fn canonical(path: &Path) -> PathBuf {
     virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -68,6 +76,7 @@ fn canonical(path: &Path) -> PathBuf {
 pub struct AssetResolver {
     project: PathBuf,
     engine_assets: Option<PathBuf>,
+    ids: IdTable,
 }
 
 impl AssetResolver {
@@ -77,7 +86,18 @@ impl AssetResolver {
         Self {
             project,
             engine_assets,
+            ids: IdTable::default(),
         }
+    }
+
+    /// Resolve ids through `ids` as well as paths.
+    pub(crate) fn with_ids(mut self, ids: IdTable) -> Self {
+        self.ids = ids;
+        self
+    }
+
+    pub(crate) fn ids(&self) -> &IdTable {
+        &self.ids
     }
 
     /// The source file `value` refers to, and its content id. Lookups
@@ -87,6 +107,10 @@ impl AssetResolver {
         let norm = value.trim().replace('\\', "/");
         if norm.is_empty() {
             return None;
+        }
+        if self.ids.is_id(&norm) {
+            let file = self.ids.file(&self.project, &norm)?;
+            return Some((self.content_id(file), file.to_path_buf()));
         }
         let path = Path::new(&norm);
         let candidates: Vec<PathBuf> = if path.is_absolute() || looks_windows_absolute(&norm) {
@@ -159,6 +183,10 @@ pub fn rewrite_assets(
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
                 if let Value::String(text) = child {
+                    if resolver.ids.is_id(text) {
+                        assets.add_id(text, resolver, &format!("{context}.{key}"));
+                        continue;
+                    }
                     let keyed = ASSET_KEYS.contains(&key.as_str()) || key.ends_with("_asset");
                     if (keyed || AssetKind::is_asset_path(text)) && !text.trim().is_empty() {
                         rewrite_one(text, resolver, assets, &format!("{context}.{key}"));
@@ -171,6 +199,9 @@ pub fn rewrite_assets(
         Value::Array(items) => {
             for (index, item) in items.iter_mut().enumerate() {
                 match item {
+                    Value::String(text) if resolver.ids.is_id(text) => {
+                        assets.add_id(text, resolver, &format!("{context}[{index}]"));
+                    }
                     Value::String(text) if AssetKind::is_asset_path(text) => {
                         rewrite_one(text, resolver, assets, &format!("{context}[{index}]"));
                     }
@@ -181,6 +212,28 @@ pub fn rewrite_assets(
             }
         }
         _ => {}
+    }
+}
+
+/// Whether `path` is an input file (see [`input_dependencies`]).
+pub(crate) fn is_input_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("inputmap") || extension.eq_ignore_ascii_case("inputaction")
+    })
+}
+
+impl AssetSet {
+    /// A reference by id: the file ships, and the value stays the id.
+    fn add_id(&mut self, id: &str, resolver: &AssetResolver, context: &str) {
+        match resolver.resolve(id) {
+            Some((_, file)) if is_input_file(&file) => self.input_refs.push(id.to_owned()),
+            Some((content, file)) => {
+                self.assets.insert(content, file);
+            }
+            None => self
+                .unresolved
+                .push((context.to_owned(), format!("{id} (several files carry it)"))),
+        }
     }
 }
 
@@ -583,7 +636,7 @@ fn resolve_mapping(
 
 /// The project's mapping file with id `id`, if any.
 fn find_mapping_by_id(project: &Path, id: &str) -> Option<(String, PathBuf)> {
-    let want = normalize_asset_id(id);
+    let want = normalize(id);
     for path in virtual_fs::find_by_extension(project, "inputmap") {
         let Ok(bytes) = virtual_fs::read_file(&path) else {
             continue;
@@ -594,20 +647,13 @@ fn find_mapping_by_id(project: &Path, id: &str) -> Option<(String, PathBuf)> {
         if value
             .get("id")
             .and_then(Value::as_str)
-            .is_some_and(|file_id| normalize_asset_id(file_id) == want)
+            .is_some_and(|file_id| normalize(file_id) == want)
         {
             let rel = project_relative(project, &path)?;
             return Some((rel, path));
         }
     }
     None
-}
-
-/// An asset id in one spelling: trimmed, braces off, lower case.
-fn normalize_asset_id(id: &str) -> String {
-    id.trim()
-        .trim_matches(|c| c == '{' || c == '}')
-        .to_ascii_lowercase()
 }
 
 /// The action ids the mapping file at `source` binds.

@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 use ui::{
+    confirm::ConfirmHost,
     dock::{DockArea, DockItem, Panel, PanelEvent, TabPanel},
     dropdown::SearchableList,
     input::InputState,
@@ -47,7 +48,7 @@ pub struct AgentChatPanel {
     pub(crate) is_request_in_flight: bool,
     pub(crate) streaming_message_ix: Option<usize>,
     pub(crate) streaming_display_item_ix: Option<usize>,
-    pub(crate) pending_rollback_confirm_ix: Option<usize>,
+    pub(super) confirm: ConfirmHost,
     /// Waiters for tool approvals the worker is blocked on, keyed by call id;
     /// the approval cards resolve them.
     pub(super) pending_tool_approvals: HashMap<String, super::stream_event::ApprovalWaiter>,
@@ -231,8 +232,10 @@ impl AgentChatPanel {
 impl EventEmitter<PanelEvent> for AgentChatPanel {}
 
 impl Focusable for AgentChatPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 

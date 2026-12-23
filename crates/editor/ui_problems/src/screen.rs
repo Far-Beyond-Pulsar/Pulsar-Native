@@ -8,9 +8,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
 use pulsar_findings::{Category, Severity};
 use ui::{input::InputState, scroll::ScrollbarState};
+use ui_common::in_task::InTask as _;
 
 use crate::utils::items::{self, Item, Row, View};
 use crate::utils::types::{
@@ -74,6 +76,11 @@ pub struct ProblemsDrawer {
     pub(crate) collapsed: BTreeSet<String>,
     /// Findings the project dismissed (`utils::dismissed`).
     pub(crate) dismissed: BTreeSet<String>,
+    /// Reading [`Self::dismissed`] from the project; nothing is written over
+    /// the file until it is in.
+    dismissed_load: Option<gpui::Task<()>>,
+    /// Something was dismissed while the file was still being read.
+    dismissed_unsaved: bool,
     /// List the dismissed findings instead (to restore them).
     pub(crate) dismissed_only: bool,
     /// The findings store generation the items were built from.
@@ -127,6 +134,8 @@ impl ProblemsDrawer {
             expanded: None,
             collapsed: BTreeSet::new(),
             dismissed: BTreeSet::new(),
+            dismissed_load: None,
+            dismissed_unsaved: false,
             dismissed_only: false,
             findings_generation: 0,
             _poll: poll,
@@ -320,10 +329,23 @@ impl ProblemsDrawer {
     /// The project the drawer is for: its paths are shown relative to it and
     /// its dismissed findings are loaded.
     pub fn set_project_root(&mut self, project_root: Option<PathBuf>, cx: &mut Context<Self>) {
-        self.dismissed = project_root
-            .as_deref()
-            .map(crate::utils::dismissed::load)
-            .unwrap_or_default();
+        self.dismissed.clear();
+        self.dismissed_unsaved = false;
+        self.dismissed_load = project_root.clone().map(|project| {
+            cx.in_task(
+                TaskDescription::new("Read dismissed findings", "problems", TaskDuration::Short),
+                move |_| crate::utils::dismissed::load(&project),
+                |drawer, loaded, cx| {
+                    drawer.dismissed_load = None;
+                    drawer.dismissed.extend(loaded);
+                    if std::mem::take(&mut drawer.dismissed_unsaved) {
+                        drawer.save_dismissed();
+                    }
+                    drawer.refresh_items();
+                    cx.notify();
+                },
+            )
+        });
         self.project_root = project_root;
         self.refresh_items();
         cx.notify();
@@ -369,18 +391,10 @@ impl ProblemsDrawer {
         if !self.dismissed.remove(id) {
             self.dismissed.insert(id.to_string());
         }
-        if let Some(project) = self.project_root.as_deref() {
-            // Ids no source publishes any more are dropped as the file is written.
-            let live: BTreeSet<&str> = self.items.iter().map(|item| item.id.as_str()).collect();
-            let kept: BTreeSet<String> = self
-                .dismissed
-                .iter()
-                .filter(|id| live.contains(id.as_str()))
-                .cloned()
-                .collect();
-            if let Err(error) = crate::utils::dismissed::save(project, &kept) {
-                tracing::warn!("could not save the dismissed findings: {error}");
-            }
+        if self.dismissed_load.is_some() {
+            self.dismissed_unsaved = true;
+        } else {
+            self.save_dismissed();
         }
         if self.dismissed_only
             && !self
@@ -392,6 +406,23 @@ impl ProblemsDrawer {
         }
         self.refresh_rows();
         cx.notify();
+    }
+
+    fn save_dismissed(&self) {
+        let Some(project) = self.project_root.as_deref() else {
+            return;
+        };
+        // Ids no source publishes any more are dropped as the file is written.
+        let live: BTreeSet<&str> = self.items.iter().map(|item| item.id.as_str()).collect();
+        let kept: BTreeSet<String> = self
+            .dismissed
+            .iter()
+            .filter(|id| live.contains(id.as_str()))
+            .cloned()
+            .collect();
+        if let Err(error) = crate::utils::dismissed::save(project, &kept) {
+            tracing::warn!("could not save the dismissed findings: {error}");
+        }
     }
 
     /// Carry out a finding's action: a file opens through the navigation

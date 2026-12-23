@@ -6,6 +6,9 @@
 //! the rate of the calls. The pacer says how many steps the wall clock owes
 //! instead, as [`TickLoop::run_blocking`](crate::tick::TickLoop::run_blocking)
 //! does for a loop with a thread of its own.
+//!
+//! A standalone game's frame cap paces its windows' frames with the same
+//! deadlines ([`StepPacer::frame_drawn`]).
 
 use std::time::{Duration, Instant};
 
@@ -37,6 +40,23 @@ impl StepPacer {
         }
         self.due = Some(due + step);
         true
+    }
+
+    /// A frame of a window capped to one every `interval` is being drawn at
+    /// `now`: when the next one is due.
+    ///
+    /// Deadlines are `interval` apart, so a late wake-up does not lower the
+    /// rate. Frames are never repaid: a frame a whole interval late (or more
+    /// than a quarter early, as a redraw the system asked for is) starts the
+    /// count again from itself.
+    pub(crate) fn frame_drawn(&mut self, interval: Duration, now: Instant) -> Instant {
+        let due = match self.due {
+            Some(due) if now + interval / 4 >= due && now < due + interval => due,
+            _ => now,
+        };
+        let next = due + interval;
+        self.due = Some(next);
+        next
     }
 
     /// Forget what is owed: the next call runs one step and counts from there.
@@ -101,6 +121,38 @@ mod tests {
         let steps = steps_at(&mut pacer, back);
         assert!((14..=17).contains(&steps), "{steps} steps after the gap");
         assert_eq!(steps_at(&mut pacer, back + STEP), 1, "and then as before");
+    }
+
+    /// Frames drawn when due, each `late` after its deadline, for ten seconds.
+    fn capped_frames_in_ten_seconds(late: Duration) -> u32 {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        let (mut now, mut frames) = (start, 0);
+        while now < start + Duration::from_secs(10) {
+            now = pacer.frame_drawn(STEP, now) + late;
+            frames += 1;
+        }
+        frames
+    }
+
+    #[test]
+    fn a_capped_window_keeps_its_rate_when_it_wakes_late() {
+        for late in [0, 1, 3] {
+            let frames = capped_frames_in_ten_seconds(Duration::from_millis(late));
+            assert!((598..=601).contains(&frames), "{late} ms late: {frames}");
+        }
+    }
+
+    #[test]
+    fn a_slow_or_early_frame_is_not_repaid() {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        pacer.frame_drawn(STEP, start);
+        let slow = start + Duration::from_millis(200);
+        assert_eq!(pacer.frame_drawn(STEP, slow), slow + STEP);
+        // A redraw the system asked for, right after one that was drawn.
+        let early = slow + Duration::from_millis(1);
+        assert_eq!(pacer.frame_drawn(STEP, early), early + STEP);
     }
 
     #[test]

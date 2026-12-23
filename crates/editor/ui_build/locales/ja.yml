@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "この構成をビルドボタンで使用
 Build.Configurator.Active: "アクティブ"
 Build.Configurator.Duplicate: "複製"
 Build.Configurator.Delete: "削除"
-Build.Configurator.ConfirmDelete: "もう一度クリックで削除"
 
 # General section
 Build.General.Title: "一般"

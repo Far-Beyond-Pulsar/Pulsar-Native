@@ -18,6 +18,7 @@ impl HelioRenderer {
         format: wgpu::TextureFormat,
     ) -> bool {
         self.adopt_pending_camera_state();
+        self.adopt_view_window();
         let graph_settings = self.graph_settings_cache.load();
         self.rebuild_on_graph_settings_change(&graph_settings);
         self.swap_pipeline_if_changed();
@@ -49,6 +50,18 @@ impl HelioRenderer {
         if let Some(camera) = pending_camera {
             self.set_editor_camera_state(camera);
             self.reset_taa_next_frame = true;
+        }
+    }
+
+    /// Take the window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]). A change wakes a
+    /// frame and leaves the temporal history: motion vectors follow the crop's move as they follow any camera change.
+    pub(super) fn adopt_view_window(&mut self) {
+        let Ok(requested) = self.requested_view_window.lock().map(|window| *window) else {
+            return;
+        };
+        if requested != self.view_window {
+            self.view_window = requested;
+            self.view_window_changed = true;
         }
     }
 
@@ -114,6 +127,10 @@ impl HelioRenderer {
             .is_some_and(|inner| inner.device != *device)
         {
             tracing::warn!("Viewport device changed; rebuilding the Helio renderer on it");
+            self.lost_last_device |= self
+                .device_loss
+                .as_ref()
+                .is_some_and(crate::services::device_loss::DeviceLoss::is_lost);
             self.inner = None;
             self.applied_graph_settings = None;
             self.reset_taa_next_frame = true;
@@ -125,7 +142,9 @@ impl HelioRenderer {
         {
             if !self.reported_device_loss {
                 self.reported_device_loss = true;
+                self.lost_last_device = true;
                 tracing::error!(
+                    pipeline = ?self.applied_pipeline,
                     "GPU device lost; the viewport stops drawing until it has a new one"
                 );
             }
@@ -191,6 +210,9 @@ impl HelioRenderer {
             },
         );
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
+        if std::mem::take(&mut self.lost_last_device) {
+            scene.step_after_device_loss();
+        }
         let (view, stream) = self.profiler_names.for_build();
         scene.set_profiler_view(view);
         scene.set_profiler_stream(stream);

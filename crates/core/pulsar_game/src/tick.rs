@@ -586,11 +586,19 @@ impl TickLoop {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
                 }
+                HostRequest::SetFrameRateCap(fps) => {
+                    tracing::info!(fps, "Frame rate cap set");
+                    self.control.set_frame_rate_cap(fps);
+                }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),
                 HostRequest::ForgetLevels => self.forget_levels(),
+                HostRequest::RestartLevel => match self.levels.current_level().map(str::to_owned) {
+                    Some(level) => self.request_level(level),
+                    None => tracing::warn!("game::restart_level: no level is loaded"),
+                },
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();

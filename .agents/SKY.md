@@ -26,7 +26,8 @@ scene lighting (including moonlight) comes from `LightComponent`s.
 | `sky_texture_file` | A project texture asset (`TextureSrc`, picked with the asset picker, stored as its asset id; `.hdr/.exr/.png/.jpg`). Levels saved with a project-relative path still load. None chosen: procedural sky only |
 | `sky_texture_intensity` | Radiance multiplier (default 10; the CC0 layers are physically faint) |
 | `sky_texture_opacity` | 0..1 share added over the atmosphere |
-| `sky_texture_{yaw,pitch,roll}_deg` | Orientation (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_texture_{yaw,pitch,roll}_deg` | The panorama's orientation in the sky (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_{yaw,pitch,roll}_deg` (Night Sky category) | Turns the whole sky, in the same order: the stars, the shooting stars and the panorama together. The sun and the moon are lights and stay. Turning it rebuilds nothing, so it can be animated |
 
 The panorama, stars and shooting stars fade by the directional lights'
 brightness, not a horizon test: the sky's resolve kernel (`resolve` in
@@ -37,6 +38,12 @@ once a frame, into `SkyLayersFrame::night.x`; the composite and the clouds read
 that one value. A dim moon light being up does not end the night. The panorama
 is not a daytime backdrop. `helio_pass_sky::night` is the CPU twin of the
 constants and the formulas (`tests/night.rs` holds them to the WGSL).
+
+A light's elevation is taken over the camera's own horizon on a planet
+(`PlanetAtOwner`: up is away from the centre), so a round planet has a night
+side and sunrises. A ground level (`GroundAtOrigin`) is flat: up is world +Y
+wherever the camera is. Above the air the stars and panorama come out whatever
+the sun does (from 15% to 45% of the way up).
 
 ## Clouds at night
 
@@ -62,6 +69,18 @@ warmer. Stars behind thin cloud show through its transmittance (the composite
 multiplies the sky by `1 - opacity`). Zeroed rows (a host that sets neither)
 leave the clouds as they were.
 
+## Aerial perspective
+
+The air between the eye and a surface or a cloud: a 32^3 froxel volume
+(`aerial_kernel`), its slices quadratic in distance out to the horizon and the
+shell past it; from space, a march per pixel. Earth's authored coefficients are
+clear air (a few percent over kilometres), so distant land keeps its contrast.
+`aerial_perspective_density` (Atmosphere category, default 1) scales the
+scattering and absorption of this air only (`sky_aerial_air`): the sky, the
+sun's colour and the ambient light keep the authored air, at no added cost.
+Large values make distant land differ from the sky at the horizon. The row
+stores it less one, so a zeroed row is unchanged.
+
 ## Stars and shooting stars
 
 Both live in `atmosphere_composite.wgsl` (`night_radiance`) and share one look:
@@ -83,8 +102,9 @@ share the sky at irregular times and each pixel tests a bounded few.
 
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
   none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`,
+  the sky's own three angles (the row's last words, left out of the hash that rebuilds its tables),
   plus `sun_light` (`u32`: `0` = brightest directional fallback, `row + 1` = light-list row id,
-  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 320-byte (80-word)
+  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 336-byte (84-word)
   `AtmosphereRow`. `AtmosphereRow`, `host_rows` and the sky's own layers (`SkyLayers` in the sky
   plugin's `sky_layers.wgsl`) name them identically.
 - The row is the frame's medium (`SkyMedium`, `frame_sky.wgsl` in
