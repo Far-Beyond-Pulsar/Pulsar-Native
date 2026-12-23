@@ -167,9 +167,8 @@ pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{
     component_event_registrations, component_event_sources, explain_disabled_plugin,
     flush_component_events, queue_component_event, register_component_events, ComponentContext,
-    ComponentEventOutbox,
-    ComponentEventRegistration, ComponentEventSourceRegistration, ComponentEventWriter,
-    DynamicEvent, QueuedComponentEvent,
+    ComponentEventOutbox, ComponentEventRegistration, ComponentEventSourceRegistration,
+    ComponentEventWriter, DynamicEvent, QueuedComponentEvent,
 };
 pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
 pub use registration::{Presentation, WorldComponentClass, WorldComponentRegistration};
