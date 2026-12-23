@@ -139,7 +139,7 @@ fn set(state: &mut LevelEditorState, folder: &Path, mesh: &Path, matrices: &[gla
 
 /// `records` as `parts` sets of the one mesh, an object each.
 fn split_sets(state: &mut LevelEditorState, folder: &Path, mesh: &Path, records: &[MeshInstanceRecord], parts: usize) {
-    let path = folder.join(format!("split_{parts}.meshinstances"));
+    let path = folder.join(format!("split_{}_{parts}.meshinstances", records.len()));
     let mut sets: Vec<(String, Vec<MeshInstanceRecord>)> =
         records.chunks(records.len().div_ceil(parts)).map(|part| ("piece.mesh".to_owned(), part.to_vec())).collect();
     helio_mesh_api::write_mesh_instances(&mut std::fs::File::create(&path).expect("instance file"), &mut sets).expect("write");
@@ -242,6 +242,51 @@ impl Harness {
     }
 }
 
+impl Harness {
+    /// Prints the medians of 120 frames at 2560x1440, after 240 for the shadow maps to settle.
+    fn cost(&self, renderer: &mut HelioRenderer, name: &str) {
+        let (width, height) = (2560, 1440);
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("instance sets cost target"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let camera = impostor_scene::camera(5.0);
+        let (mut cpu, mut both, mut gpu) = (Vec::new(), Vec::new(), Vec::new());
+        let mut passes: std::collections::BTreeMap<&'static str, Vec<f32>> = Default::default();
+        for frame in 0..360 {
+            renderer.set_editor_camera_state(EditorCameraState { yaw: camera.yaw + 1e-3 * (frame % 2) as f32, ..camera });
+            let start = Instant::now();
+            renderer.render_frame(&self.device, &self.queue, &view, width, height, FORMAT);
+            let recorded = start.elapsed().as_secs_f32() * 1e3;
+            self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            if frame < 240 {
+                continue;
+            }
+            cpu.push(recorded);
+            both.push(start.elapsed().as_secs_f32() * 1e3);
+            if let Some((total, times)) = renderer.gpu_timings() {
+                gpu.push(total);
+                times.into_iter().for_each(|(pass, ms)| passes.entry(pass).or_default().push(ms));
+            }
+        }
+        let median = |mut values: Vec<f32>| {
+            values.sort_by(f32::total_cmp);
+            values.get(values.len() / 2).copied().unwrap_or(f32::NAN)
+        };
+        let mut passes: Vec<_> = passes.into_iter().map(|(pass, times)| (pass, median(times))).collect();
+        passes.retain(|(pass, ms)| *ms > 0.05 || pass.contains("MeshSet"));
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        println!("COST {name}: {:.2} ms CPU, {:.2} ms CPU+GPU, {:.2} ms GPU: {passes:.2?}", median(cpu), median(both), median(gpu));
+    }
+}
+
 /// Pixels whose colour, and texels whose depth, differ.
 fn difference(a: &Frame, b: &Frame) -> (usize, usize) {
     let color = a
@@ -339,11 +384,10 @@ fn many_small_sets_draw_what_one_large_set_draws() {
         })
         .collect();
     let mut frames = Vec::new();
-    // The two large scenes in turns: one reading each would measure the order.
     let all = records.len();
-    for (turn, (count, parts)) in
-        [(0, 0), (1, 1), (1_000, 1), (100_000, 1), (all, 1), (all, 1121), (all, 1), (all, 1121)].into_iter().enumerate()
-    {
+    let scenes = [(0, 0), (1, 1), (1_000, 1), (100_000, 1), (all, 1), (all, 1121)];
+    // There and back: one reading each would measure the order.
+    for (turn, (count, parts)) in scenes.into_iter().chain(scenes.into_iter().rev()).enumerate() {
         let mut state = state();
         if parts > 0 {
             // Every so many: a smaller scene is as wide as the whole.
@@ -355,25 +399,7 @@ fn many_small_sets_draw_what_one_large_set_draws() {
         if count == all {
             frames.push(picture);
         }
-        let camera = impostor_scene::camera(5.0);
-        let view = harness.texture.create_view(&Default::default());
-        let (mut cpu, mut both) = (Vec::new(), Vec::new());
-        for frame in 0..60 {
-            renderer.set_editor_camera_state(EditorCameraState { yaw: camera.yaw + 1e-3 * (frame % 2) as f32, ..camera });
-            let start = Instant::now();
-            renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
-            cpu.push(start.elapsed());
-            harness.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            both.push(start.elapsed());
-        }
-        cpu.sort();
-        both.sort();
-        println!("COST {count} instances in {parts} sets: {:?} on the CPU, {:?} with the GPU (medians)", cpu[30], both[30]);
-        if let Some((total, mut passes)) = renderer.gpu_timings() {
-            passes.sort_by(|a, b| b.1.total_cmp(&a.1));
-            passes.retain(|(name, ms)| *ms > 0.05 || name.contains("MeshSet"));
-            println!("COST    {total:.2} ms on the GPU: {passes:.2?}");
-        }
+        harness.cost(&mut renderer, &format!("{count} instances in {parts} sets"));
     }
     let (color, depth) = difference(&frames[0], &frames[1]);
     println!("{color} pixels and {depth} depths differ");
