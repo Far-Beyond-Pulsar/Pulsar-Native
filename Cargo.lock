@@ -5641,6 +5641,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
+ "helio_component",
+ "inventory",
  "plugin_editor_api",
  "pulsar_events",
  "pulsar_plugins",

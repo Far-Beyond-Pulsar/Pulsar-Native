@@ -59,15 +59,50 @@ event reports changes only.
 Tests: `plugins/installed/tests/game_loop.rs` (packaged, headless, Blueprints only), unit tests in
 `plugins/vendor/gameplay/src/health.rs`.
 
+## Phase 2: score, finding objects, interaction, match time (built)
+
+| Piece | What |
+|---|---|
+| `ScoreComponent` (gameplay plugin) | `score`, `add_points`, `reset_score`. A Blueprint variable cannot be read from another object; this can (`Get Game State` -> component -> `score`). Put it on the Game State (team) or a controller or character (their own) |
+| `On ScoreChanged` (entity, score, delta) | The object's channel and global, for HUDs and win conditions |
+| `Find All Objects of Class`, `Count Objects of Class`, `Find Nearest Object of Class` | `world::find_all_of_class`, `count_of_class`, `nearest_of_class`: the doors to open, the enemies left. An object destroyed this frame is left out; one spawned this frame appears next frame |
+| `InteractableComponent` (`prompt`, `enabled`, `extra_reach`) | Marks what can be used |
+| `InteractorComponent` (`reach`, `half_angle_deg`, `interact`) | On who acts. Focus is the nearest one in reach and in front, by the camera's control yaw when the camera follows it, else the object's -Z |
+| `On InteractionFocusChanged` (entity, target, prompt) | For the "press E" text; empty prompt when nothing is in reach |
+| `On Interacted` (entity, instigator) | What was used (`Self`-scoped on it) and global |
+| `Get Match Time`, `Is Match Over`, `Was Match Won` | The clock starts with the game mode and stops at End Match. A time limit is `Get Match Time` or a `delay` in the game mode |
+
+The events are the plugin's (`plugins/vendor/gameplay/src/events.rs`), each offered by a
+`ComponentEventRegistration` of the component that raises it, the engine's seam for a plugin's
+events: a name without a `Class.` part gets `On` / `Send` / `Broadcast` nodes like a built-in one.
+With the plugin disabled they are on no hub and in no palette, and a Blueprint that names one fails
+to compile saying which plugin it needs (`explain_disabled_plugin`;
+`plugins/installed/tests/disabled_plugin_events.rs`). `MatchEnded` and the match clock are the
+core's: the match result and the game mode role live in the core game loop.
+
+Interaction wiring: an input action of the project, `On <action>` on the character, then
+`InteractorComponent.interact`. The default character does not have the component or the action.
+
+Tests: `plugins/installed/tests/gameplay_framework.rs` (one packaged, headless Blueprint project per
+node group), unit tests in the plugin's `score.rs` and `interaction.rs`.
+
+Talking between objects otherwise: `Send <Event> to` an entity found by the nodes above, and
+component getters and methods on it.
+
+Timers and spawning need nothing new: `delay`, `timer::set`, `schedule::*`, `world::spawn` and
+`destroy` cover them.
+
 ## Next, largest gap first
 
-- **P2, finding things that already work**: publish `BeginOverlap` / `EndOverlap` / `Hit` from
+- **P3, finding things that already work**: publish `BeginOverlap` / `EndOverlap` / `Hit` from
   physics (#924) or take them off the palette; a `player_start` field in World Settings; a
   template project (or a shipped example) that is a whole loop with a HUD.
-- **P3, object to object**: nodes for "does it implement trait X" and "call trait method X on an
-  entity" (the runtime's `RuntimeTraits` already does both), with traits' default bodies.
-- **P4, interaction**: an `Interactable` contract (a trait) and one node or component that finds
-  the object the player looks at and calls it, with the prompt text for a HUD.
-- **P5, state**: widget parameter binding to a component property; a match phase and time limit;
-  keeping the match result and checkpoint in saves; a respawn protection time.
-- **P6, several players**: per-player respawn and state, with `MULTIPLAYER_GAME_PLAN.md`.
+- **P4, object to object**: nodes for "does it implement trait X" and "call trait method X on an
+  entity" (the runtime's `RuntimeTraits` already does both), with traits' default bodies; reading
+  another object's Blueprint variables.
+- **P5, interaction**: walls blocking the line of sight (needs a physics query); `Interactor` and an
+  Interact action on the default character; a ready-made prompt widget.
+- **P6, state**: widget parameter binding to a component property; a match phase; keeping the match
+  result, clock and checkpoint in saves (a loaded save starts the clock again); respawn
+  protection; a multiplayer client gets no match clock or result.
+- **P7, several players**: per-player respawn and state, with `MULTIPLAYER_GAME_PLAN.md`.
