@@ -246,3 +246,48 @@ fn a_hundred_thousand_edits_hold_what_falls_on_them() {
         assert!((at - was).length() < 0.05, "a box moved from {was} to {at}");
     }
 }
+
+/// What a dig leaves hanging falls to the ground, in a level with no physics
+/// component, and lies there as the ground's shape has it.
+#[test]
+fn a_block_whose_stem_is_dug_falls_to_the_ground() {
+    let add = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // 2 m wide, 4 m up, on a stem that is not under its middle: whole, it
+        // leans and still holds.
+        let edits = [add([0.6, 4.0, 0.0], 2.0), add([0.0, 7.0, 0.0], 1.0)];
+        let mut level = Level::new(surface, edits.into_iter());
+        level.play(0.5);
+        level.dig(DVec3::new(0.0, 4.0, 0.0), 2.0);
+        // Looked for, found, and the ground without it.
+        for _ in 0..100 {
+            level.play(0.1);
+            level.settle();
+            let runtime = VoxelTerrainRuntime::of(&level.world, level.terrain).unwrap();
+            if !runtime.fallen().is_empty() {
+                break;
+            }
+        }
+        let mut last = Vec::new();
+        for _ in 0..30 {
+            level.play(1.0);
+            let terrain = level.world.get::<VoxelTerrainComponent>(level.terrain);
+            last = terrain.unwrap().fallen.clone();
+            if !last.is_empty() && last.iter().all(|piece| piece.rests) {
+                break;
+            }
+        }
+        assert!(
+            last.iter().all(|piece| piece.rests),
+            "{surface:?}: {last:?}"
+        );
+        assert!(!last.is_empty(), "{surface:?}: nothing fell");
+    }
+}

@@ -28,7 +28,9 @@ lighting) are documented in `plugins/vendor/voxel/world/README.md` and
 |---|---|---|
 | Plugin | `plugins/vendor/voxel/` (`pulsar.voxel`): the root crate `voxel_plugin` (`src/`: every registration, the editor's behind its `editor` feature), `component` (`voxel_component`), `editor` (`voxel_editor`: the generator and stack inspector editors, the sculpt and terrain tools), `api`, `world`, `feature`, `examples` | Links statically through its root (the editor through the installed set with `editor`; a generated game links the root without it), which registers everything with `inventory`: `VoxelFeature` and its settings (`engine_backend`'s `RenderFeatureRegistration`), the `VOXELS` settings group (`pulsar_settings`' `SettingsGroupRegistration`), the terrain's material names for ground-material lists (`helio_component::GroundMaterialNames`). |
 | Components | `voxel_component` (`component.rs`, `features.rs`, `component_runtime.rs`) | `VoxelTerrainComponent` (the world's description, air included), generator settings components, `VoxelEditJournal` field, inspector metadata, block events. |
-| Asteroid fields | `voxel_component` (`asteroids/`) | `AsteroidFieldComponent`: where its rocks are and what they look like from a seed, their digs, the `VOXEL_BODIES` payload and physics' `pulsar_solids::loose`. |
+| Asteroid fields | `voxel_component` (`asteroids/`) | `AsteroidFieldComponent`: where its rocks are and what they look like from a seed, their digs. |
+| Falling pieces | `voxel_component` (`falling.rs`) | Looks around each dig while the game runs, takes what hangs on nothing out of the terrain as one edit (`Fell`), and keeps the pieces ([how](../plugins/vendor/voxel/world/docs/falling.md)). |
+| Voxel bodies | `voxel_component` (`bodies.rs`) | Where each rock and piece is, for the `VOXEL_BODIES` payload and physics' `pulsar_solids::loose`. |
 | World queries | `voxel_component` (`world.rs`, `sculpt.rs`) | Recipe/brush mapping, block API, scripting world methods (ground queries, sculpting), editor framing, journal compaction. |
 | Runtime | `voxel_component` (`runtime.rs`, `sync.rs`) | One world per terrain built off the game thread, the `VoxelWorlds` scene subsystem, the `VOXEL_FRAME` payload; `VoxelWorldSync`: journals and skies follow their world (`sky_for_air`, `haze_for_air`). |
 | Ready-made worlds | `voxel_component` (`presets.rs`), `assets/examples/voxel_*` | `VoxelWorldPreset` (Earth, Moon, Desert, Blocks): an example level's world added to a level in one step (`add_voxel_world`), taking over its sky, sun, haze, wind, ground cover and look. |
@@ -39,7 +41,7 @@ lighting) are documented in `plugins/vendor/voxel/world/README.md` and
 ## Data: components and the edit journal
 
 **`VoxelTerrainComponent`** is the whole description of a voxel world, in
-six inspector categories:
+seven inspector categories:
 
 - **World:** enabled, shape (`Sphere`, `Plane`, `InfinitePlane`), planet
   radius or plane size, voxel size.
@@ -52,6 +54,8 @@ six inspector categories:
   by air density, sky tint and haze (see Sky and haze).
 - **Appearance:** the terrain appearance JSON (below).
 - **Editing:** editable, and the edit journal.
+- **Falling:** whether loose pieces fall, the largest, how many and how long
+  they stay.
 
 Levels saved with the old chunk-domain fields (renderer id, chunk layout,
 LOD, palette, bounds) still load; saving drops them. Presets: `VoxelTerrainComponent::planet(radius)`, `::plane(size)`,

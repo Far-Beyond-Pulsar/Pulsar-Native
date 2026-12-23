@@ -3,10 +3,11 @@
 //!
 //! Whoever has them gives them through a [`LooseSource`], which its plugin's
 //! root registers with a [`LooseRegistration`]. Physics asks which are near
-//! what moves ([`LooseSource::near`]), takes those into the simulation
+//! what moves ([`LooseSource::near`]) and which fall by themselves
+//! ([`LooseSource::falling`]), takes those into the simulation
 //! ([`LooseSource::body`]) and says where they went ([`LooseSource::moved`])
-//! until nothing that moves is near them any more. So a field of thousands
-//! costs what is near a player.
+//! until they lie still and nothing that moves is near them any more. So a
+//! field of thousands costs what is near a player.
 //!
 //! A source is shared with the reader's thread and answers there.
 
@@ -71,6 +72,8 @@ pub struct LooseMoved {
     pub at: Placement,
     pub velocity: Vec3,
     pub spin: Vec3,
+    /// It lies still, as nothing pushes it.
+    pub rests: bool,
     /// The simulation let go of it: nothing that moves is near. It goes on as
     /// its source says, until it is near something again.
     pub left: bool,
@@ -80,6 +83,12 @@ pub struct LooseMoved {
 pub trait LooseSource: Send + Sync {
     /// Adds the bodies that may reach into `region` of the world.
     fn near(&self, region: &Region, out: &mut Vec<LooseId>);
+
+    /// Adds the bodies that go by themselves, with nothing near: what just
+    /// broke off, until it lies still ([`LooseMoved::rests`]).
+    fn falling(&self, out: &mut Vec<LooseId>) {
+        let _ = out;
+    }
 
     /// A body as it is now. None when there is no such body (any more).
     fn body(&self, id: LooseId) -> Option<LooseBody>;
