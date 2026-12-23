@@ -23,6 +23,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::{
     self, NewInstance, UnresolvedComponent,
 };
+use pulsar_world_registry::pulsar_scene_model::motion::Course;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, Presentation, RequiredClass};
 
 use installed_plugins as _;
@@ -452,6 +453,12 @@ fn desired(world: &World, owner: Entity) -> Vec<f64> {
     .collect()
 }
 
+/// For a test of where it walks, not of how it gets to its speed.
+fn let_it_start_at_once(world: &mut World, instance: Entity) {
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.acceleration = 1000.0;
+}
+
 fn yaw(world: &World, owner: Entity) -> f32 {
     world.get::<Transform>(owner).unwrap().load().rotation[1]
 }
@@ -470,6 +477,7 @@ fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
     let mut world = World::new();
     let (owner, instance) = character(&mut world);
     let mut state = ComponentRuntimeState::default();
+    let_it_start_at_once(&mut world, instance);
     let set = |world: &mut World, yaw: f32, pitch: f32, input: [f32; 2]| {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.control_yaw = yaw;
@@ -507,6 +515,40 @@ fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
     near(&desired(&world, owner), [0.0, 0.0, 4.0]);
     tick(&mut world, &hub, &mut state, 1);
     near(&desired(&world, owner), [0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_character_gets_to_its_speed_and_says_where_it_goes() {
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    let (owner, instance) = character(&mut world);
+    let mut state = ComponentRuntimeState::default();
+    world.insert(owner, Course::default());
+    let mut ask = |world: &mut World, forward: f32, ticks: u32| {
+        let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+        character.move_input = [0.0, forward];
+        drop(character);
+        tick(world, &hub, &mut state, ticks);
+        let course = world.get::<Course>(owner).unwrap().clone();
+        assert!(course.is_said());
+        world.get_mut::<Course>(owner).unwrap().heard();
+        (desired(world, owner)[2], course)
+    };
+    // 4 m/s at 20 m/s²: a fifth of a second, twelve ticks.
+    let (speed, course) = ask(&mut world, 1.0, 6);
+    assert!((speed + 2.0).abs() < 1e-3, "{speed}");
+    assert_eq!((course.speed, course.acceleration), (4.0, 20.0));
+    let [far] = course.way[..] else {
+        panic!("one point: {:?}", course.way);
+    };
+    let at = world.get::<Transform>(owner).unwrap().load().position;
+    assert!(far.z < at[2] - 12.0 && (far.x - at[0]).abs() < 1e-3);
+    assert_eq!(ask(&mut world, 1.0, 7).0, -4.0);
+    let (speed, course) = ask(&mut world, 0.0, 6);
+    assert!((speed + 2.0).abs() < 1e-3 && course.way.is_empty());
+    assert_eq!(ask(&mut world, 0.0, 7).0, 0.0);
 }
 
 #[test]
@@ -573,6 +615,7 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
     let mut world = World::new();
     let (owner, instance) = character(&mut world);
     let mut state = ComponentRuntimeState::default();
+    let_it_start_at_once(&mut world, instance);
     {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.orient_rotation_to_movement = false;

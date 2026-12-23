@@ -11,7 +11,7 @@ mod provider_trait;
 mod remote;
 
 // Re-export all public types
-pub use local::LocalFsProvider;
+pub use local::{try_lock_file, LocalFsProvider};
 #[cfg(feature = "p2p")]
 pub use p2p::P2pFsProvider;
 pub use provider_trait::{is_unindexed_dir, UNINDEXED_DIRS};

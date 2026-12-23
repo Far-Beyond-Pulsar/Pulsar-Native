@@ -1,12 +1,22 @@
-//! The pick contract: what a kind says about the shape of its objects, and the
-//! one reader of it (`picking.rs`, placement, framing).
+//! The pick contract: what a kind says about the shape of its objects, for the
+//! code that reads it (the viewport's picking, placement, framing, and the
+//! colliders a physics body takes from the content's triangles).
 //!
 //! A kind registers a [`PickRegistration`]: its object's pick shape (a box, a
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
 //! kind. (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
-use super::proxy::{EditError, InstanceEdit};
-use super::volume::{SelectionVolume, VolumeHits};
+mod proxy;
+mod volume;
+
+#[cfg(feature = "render")]
+pub(crate) use proxy::proxy_of;
+pub use proxy::{
+    clear_instance_selection, commit_instance_edit, despawn_instance_proxies, proxy_move,
+    spawn_instance_proxy, sync_instance_proxy, EditError, InstanceEdit, InstanceProxy,
+};
+pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
+
 use glam::Vec3;
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -152,14 +162,15 @@ pub fn sub_object_summary(world: &World, object: Entity) -> Option<SubObjectSumm
 }
 
 /// The sub-object functions of the kind that holds sub-objects in `object`.
-pub(super) fn sub_objects_of(world: &World, object: Entity) -> Option<&'static SubObjectFns> {
+pub(crate) fn sub_objects_of(world: &World, object: Entity) -> Option<&'static SubObjectFns> {
     pulsar_plugins::registered::<PickRegistration>()
         .filter_map(|registration| registration.sub_objects)
         .find(|fns| (fns.count)(world, object) > 0)
 }
 
 /// The sub-object of `object` the local ray hits first (every kind with sub-objects answers).
-pub(super) fn nearest_sub_object(
+#[cfg(feature = "render")]
+pub(crate) fn nearest_sub_object(
     world: &World,
     object: Entity,
     origin: Vec3,
@@ -201,7 +212,8 @@ impl pulsar_plugins::Contribution for PickRegistration {
 pulsar_plugins::registration!(PickRegistration);
 
 /// The union of every kind's local box around `object`.
-pub(super) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
+#[cfg(feature = "render")]
+pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
     pulsar_plugins::registered::<PickRegistration>()
         .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()))
         .fold(None, |union, (min, max)| {
@@ -214,7 +226,8 @@ pub(super) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)
 
 /// Every kind's answer for the local ray against `object`, one per kind that has content to test
 /// (`Some(None)` a miss, `Some(Some(t))` a hit); kinds with nothing to test are skipped.
-pub(super) fn local_hits(
+#[cfg(feature = "render")]
+pub(crate) fn local_hits(
     world: &World,
     object: Entity,
     origin: Vec3,
@@ -298,7 +311,6 @@ fn ray_capsule(origin: Vec3, direction: Vec3, a: Vec3, b: Vec3, radius: f32) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::super::math::ray_aabb;
     use super::*;
 
     #[test]
@@ -340,6 +352,5 @@ mod tests {
             PickShape::Custom { min, max }.ray(Vec3::ZERO, Vec3::X),
             None
         );
-        assert!(ray_aabb(Vec3::new(-3.0, 0.0, 0.0), Vec3::X, min, max).is_some());
     }
 }

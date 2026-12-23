@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::home::{Home, Homes};
 use crate::linked::Linked;
 use crate::source::{BufferGraph, PassCrate, SITE_PATTERNS};
 
@@ -269,7 +270,7 @@ pub fn check_dispositions(ledger: &Ledger) -> Vec<String> {
 }
 
 /// Class rows against the linked reflection and World registries.
-pub fn check_classes(ledger: &Ledger, linked: &Linked) -> Vec<String> {
+pub fn check_classes(ledger: &Ledger, linked: &Linked, homes: &Homes) -> Vec<String> {
     let mut problems = Vec::new();
     let rows: BTreeMap<&str, &ClassRow> = ledger
         .classes
@@ -280,8 +281,8 @@ pub fn check_classes(ledger: &Ledger, linked: &Linked) -> Vec<String> {
         let category = class.category.clone().unwrap_or_default();
         match rows.get(class.name.as_str()) {
             None => problems.push(format!(
-                "linked class `{}` has no ledger row:\n[[class]]\nname = {:?}\ncategory = {:?}\nworld_registered = {}\nown_gpu_columns = {}\n{TODO}\n",
-                class.name, class.name, category, class.world_registered, class.own_gpu_columns
+                "linked class `{}` has no ledger row; add it to {}:\n[[class]]\nname = {:?}\ncategory = {:?}\nworld_registered = {}\nown_gpu_columns = {}\n{TODO}\n",
+                class.name, homes.class(class).describe(), class.name, category, class.world_registered, class.own_gpu_columns
             )),
             Some(row) => {
                 let facts = [
@@ -316,7 +317,7 @@ pub fn check_classes(ledger: &Ledger, linked: &Linked) -> Vec<String> {
 /// A class row is `unfinished` exactly when the linked binary declares the
 /// class with `declare_unfinished_component!`, so the properties card warns
 /// for every class the ledger calls unfinished, and for no other.
-pub fn check_unfinished(ledger: &Ledger, linked: &Linked) -> Vec<String> {
+pub fn check_unfinished(ledger: &Ledger, linked: &Linked, homes: &Homes) -> Vec<String> {
     let mut problems = Vec::new();
     for row in &ledger.classes {
         let declared = linked.unfinished.iter().any(|name| name == &row.name);
@@ -334,7 +335,15 @@ pub fn check_unfinished(ledger: &Ledger, linked: &Linked) -> Vec<String> {
     }
     for name in &linked.unfinished {
         if !ledger.classes.iter().any(|row| &row.name == name) {
-            problems.push(format!("unfinished declaration `{name}` has no class row"));
+            let home = linked
+                .classes
+                .iter()
+                .find(|class| &class.name == name)
+                .map_or(Home::Core, |class| homes.class(class));
+            problems.push(format!(
+                "unfinished declaration `{name}` has no class row; add it to {}",
+                home.describe()
+            ));
         }
     }
     problems
@@ -346,6 +355,7 @@ pub fn check_unfinished(ledger: &Ledger, linked: &Linked) -> Vec<String> {
 pub fn check_declared_world_components(
     declared: &BTreeMap<String, String>,
     linked: &Linked,
+    homes: &Homes,
 ) -> Vec<String> {
     declared
         .iter()
@@ -356,7 +366,11 @@ pub fn check_declared_world_components(
                 .any(|c| &c.name == *name && c.world_registered)
         })
         .map(|(name, file)| {
-            format!("`{name}` is declared in {file} but not registered in the linked binary")
+            format!(
+                "`{name}` is declared in {file} but not registered in the linked binary; its row \
+                 belongs in {}",
+                homes.of_path(file).describe()
+            )
         })
         .collect()
 }
@@ -367,6 +381,7 @@ pub fn check_schemas(
     linked: &Linked,
     graph: &BufferGraph,
     registered: &BTreeSet<String>,
+    homes: &Homes,
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let rows: BTreeMap<&str, &SchemaRow> = ledger
@@ -383,15 +398,12 @@ pub fn check_schemas(
         let is_registered = crate::source::is_registered(registered, &schema.path);
         match rows.get(schema.path.as_str()) {
             None => problems.push(format!(
-                "linked GPU schema `{}` has no ledger row:\n[[schema]]\ntype = {:?}\npath = {:?}\nbuffers = {}\nclears_on_remove = {}\nreleases_var_len = {}\nregistered = {}\nwriter = \"TODO\"\n{TODO}\n",
-                schema.path, schema.short, schema.path, list(&buffers), schema.clears_on_remove, schema.releases_var_len, is_registered
+                "linked GPU schema `{}` has no ledger row; add it to {}:\n[[schema]]\ntype = {:?}\npath = {:?}\nbuffers = {}\nclears_on_remove = {}\nreleases_var_len = {}\nregistered = {}\nwriter = \"TODO\"\n{TODO}\n",
+                schema.path, homes.schema(&schema.path).describe(), schema.short, schema.path, list(&buffers), schema.clears_on_remove, schema.releases_var_len, is_registered
             )),
             Some(row) => {
                 if row.ty != schema.short {
                     problems.push(format!("schema `{}`: `type` should be {:?}", schema.path, schema.short));
-                }
-                if sorted(&row.buffers) != buffers {
-                    problems.push(format!("schema `{}`: `buffers` is {} in source", schema.path, list(&buffers)));
                 }
                 if row.clears_on_remove != schema.clears_on_remove || row.releases_var_len != schema.releases_var_len {
                     problems.push(format!(
@@ -399,15 +411,7 @@ pub fn check_schemas(
                         schema.path, schema.clears_on_remove, schema.releases_var_len
                     ));
                 }
-                if row.registered != is_registered {
-                    problems.push(format!(
-                        "schema `{}`: `registered` is {is_registered} (production `register_gpu_columns*` calls)",
-                        schema.path
-                    ));
-                }
-                if row.writer.trim().is_empty() || row.writer.contains("TODO") {
-                    problems.push(format!("schema `{}`: `writer` is not filled in", schema.path));
-                }
+                problems.extend(check_schema_source(row, &buffers, is_registered));
             }
         }
     }
@@ -416,21 +420,60 @@ pub fn check_schemas(
         // `host-rows` feature) is linked only where a host links it (the
         // meshes editor's thumbnail snapshot), so feature unification
         // decides whether a given binary has it: its row may be unlinked.
-        if row.path.contains("::host_rows::") {
+        // What the source says about it is checked either way.
+        if linked.schemas.iter().any(|s| s.path == row.path) {
             continue;
         }
-        if !linked.schemas.iter().any(|s| s.path == row.path) {
+        if !row.path.contains("::host_rows::") {
             problems.push(format!(
                 "schema row `{}` is not a linked GPU schema",
                 row.path
             ));
+            continue;
+        }
+        match graph.buffers_of_type.get(&row.ty) {
+            None => problems.push(format!(
+                "schema row `{}`: no `{}` with a GPU buffer is declared in source",
+                row.path, row.ty
+            )),
+            Some(buffers) => problems.extend(check_schema_source(
+                row,
+                buffers,
+                crate::source::is_registered(registered, &row.path),
+            )),
         }
     }
     problems
 }
 
+/// The columns of a schema row that the source alone decides.
+fn check_schema_source(
+    row: &SchemaRow,
+    buffers: &BTreeSet<String>,
+    is_registered: bool,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if sorted(&row.buffers) != *buffers {
+        problems.push(format!(
+            "schema `{}`: `buffers` is {} in source",
+            row.path,
+            list(buffers)
+        ));
+    }
+    if row.registered != is_registered {
+        problems.push(format!(
+            "schema `{}`: `registered` is {is_registered} (production `register_gpu_columns*` calls)",
+            row.path
+        ));
+    }
+    if row.writer.trim().is_empty() || row.writer.contains("TODO") {
+        problems.push(format!("schema `{}`: `writer` is not filled in", row.path));
+    }
+    problems
+}
+
 /// Buffer rows against the source buffer graph.
-pub fn check_buffers(ledger: &Ledger, graph: &BufferGraph) -> Vec<String> {
+pub fn check_buffers(ledger: &Ledger, graph: &BufferGraph, homes: &Homes) -> Vec<String> {
     let mut problems = Vec::new();
     let keys: BTreeSet<&String> = graph
         .producers
@@ -444,7 +487,8 @@ pub fn check_buffers(ledger: &Ledger, graph: &BufferGraph) -> Vec<String> {
         let consumers = graph.consumers.get(key).cloned().unwrap_or_default();
         match rows.get(key.as_str()) {
             None => problems.push(format!(
-                "buffer `{key}` has no ledger row:\n[[buffer]]\nkey = {key:?}\nproducers = {}\nconsumers = {}\n{TODO}\n",
+                "buffer `{key}` has no ledger row; add it to {}:\n[[buffer]]\nkey = {key:?}\nproducers = {}\nconsumers = {}\n{TODO}\n",
+                homes.buffer(key, graph).describe(),
                 list(&producers),
                 list(&consumers)
             )),
@@ -470,7 +514,12 @@ pub fn check_buffers(ledger: &Ledger, graph: &BufferGraph) -> Vec<String> {
 }
 
 /// Pass rows against the pass crates on disk.
-pub fn check_passes(ledger: &Ledger, passes: &[PassCrate], graph: &BufferGraph) -> Vec<String> {
+pub fn check_passes(
+    ledger: &Ledger,
+    passes: &[PassCrate],
+    graph: &BufferGraph,
+    homes: &Homes,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let rows: BTreeMap<&str, &PassRow> = ledger
         .passes
@@ -486,8 +535,8 @@ pub fn check_passes(ledger: &Ledger, passes: &[PassCrate], graph: &BufferGraph) 
             .collect();
         match rows.get(pass.package.as_str()) {
             None => problems.push(format!(
-                "pass crate `{}` ({}) has no ledger row:\n[[pass]]\ncrate = {:?}\nin_default_graph = {}\nreads = {}\n{TODO}\n",
-                pass.package, pass.dir, pass.package, pass.in_default_graph, list(&reads)
+                "pass crate `{}` ({}) has no ledger row; add it to {}:\n[[pass]]\ncrate = {:?}\nin_default_graph = {}\nreads = {}\n{TODO}\n",
+                pass.package, pass.dir, homes.pass(pass).describe(), pass.package, pass.in_default_graph, list(&reads)
             )),
             Some(row) => {
                 if row.in_default_graph != pass.in_default_graph {
@@ -508,7 +557,11 @@ pub fn check_passes(ledger: &Ledger, passes: &[PassCrate], graph: &BufferGraph) 
 }
 
 /// Site rows against the lifecycle call sites in source.
-pub fn check_sites(ledger: &Ledger, sites: &BTreeMap<(String, String), usize>) -> Vec<String> {
+pub fn check_sites(
+    ledger: &Ledger,
+    sites: &BTreeMap<(String, String), usize>,
+    homes: &Homes,
+) -> Vec<String> {
     let mut problems = Vec::new();
     for row in &ledger.sites {
         if !SITE_PATTERNS.iter().any(|p| p.id == row.pattern) {
@@ -523,7 +576,8 @@ pub fn check_sites(ledger: &Ledger, sites: &BTreeMap<(String, String), usize>) -
     for ((pattern, file), count) in sites {
         match rows.get(&(pattern.clone(), file.clone())) {
             None => problems.push(format!(
-                "{count} `{pattern}` site(s) in {file} have no ledger row:\n[[site]]\npattern = {pattern:?}\nfile = {file:?}\ncount = {count}\n{TODO}\n"
+                "{count} `{pattern}` site(s) in {file} have no ledger row; add it to {}:\n[[site]]\npattern = {pattern:?}\nfile = {file:?}\ncount = {count}\n{TODO}\n",
+                homes.of_path(file).describe()
             )),
             Some(row) if row.count != *count => problems.push(format!(
                 "`{pattern}` in {file}: {count} site(s) in source, ledger says {}",

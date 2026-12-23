@@ -571,7 +571,7 @@ fn stereo_cost_of_a_real_level() {
     let (device, queue) = device();
     render_runtimes::global().offer_device(device.clone(), queue.clone());
     let text = std::fs::read_to_string(&level).expect("the level");
-    let pipeline = pulsar_game::standalone::level_pipeline_for(&project, Some(&text));
+    let pipeline = pulsar_game::level_pipeline::level_pipeline_for(&project, Some(&text));
     println!("level {} pipeline {pipeline:?}", level.display());
 
     let scene: SharedScene = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));

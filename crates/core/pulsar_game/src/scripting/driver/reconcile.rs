@@ -66,7 +66,7 @@ impl ScriptDriver {
     /// `end_play` of stopped instances are applied.
     pub fn reconcile(&mut self, world: &mut World) -> DriverReport {
         let mut report = DriverReport::default();
-        let mut scope = CommandScope::begin();
+        let mut scope = self.command_scope();
         self.reconcile_into(world, &mut report);
         let commands = scope.take();
         self.apply_commands(world, commands, &mut report);
@@ -82,7 +82,7 @@ impl ScriptDriver {
     /// a stopped session leaves nothing behind on the hub.
     pub fn end_play_all(&mut self, world: &mut World) -> Vec<RuntimeError> {
         profiling::profile_scope!("Script::end_play");
-        let scope = CommandScope::begin();
+        let scope = self.command_scope();
         // A driver pumping its own lifecycle ends it here, with the world
         // alive. Either way the ends the lifecycle posted are dropped: the
         // runtime ends every instance below, in start order, and nothing
@@ -94,7 +94,7 @@ impl ScriptDriver {
         // The game ends while the roles' scripts still live: the player lets
         // go of their pawn, then the game mode hears the game end.
         let mut report = DriverReport::default();
-        self.end_possession(world, &mut report);
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(pulsar_traits::builtin::GAME_MODE_ROLE) {
             self.call_trait(
                 world,
@@ -159,6 +159,7 @@ impl ScriptDriver {
             self.roles_started = true;
             self.start_roles(world, report);
         }
+        self.admit_players(world, report);
         self.pump_own_lifecycle(world);
         self.apply_lifecycle(world, report);
     }
@@ -405,6 +406,9 @@ impl ScriptDriver {
                     Some(world),
                     report,
                 );
+                if let Some(starts) = &mut self.starts {
+                    starts.push(entity);
+                }
                 report.started.push(id);
             }
             Err(error) => {

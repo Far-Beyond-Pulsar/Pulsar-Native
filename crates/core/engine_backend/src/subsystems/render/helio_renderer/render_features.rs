@@ -335,6 +335,15 @@ pub trait EditorLines: Send {
     /// The lines to draw now, when they changed since the last call
     /// (`None`: keep what is drawn).
     fn poll(&mut self, world: &pulsar_scenedb::World) -> Option<Vec<helio::WorldVertex>>;
+
+    /// The same for triangles, three vertices each: a surface shown on the
+    /// level, blended by its colour's alpha. Asked after [`Self::poll`].
+    fn poll_triangles(
+        &mut self,
+        _world: &pulsar_scenedb::World,
+    ) -> Option<Vec<helio::WorldVertex>> {
+        None
+    }
 }
 
 /// A plugin's editor line set: `name` is its debug-line group, `new` makes

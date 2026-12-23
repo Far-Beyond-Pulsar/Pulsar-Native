@@ -199,6 +199,10 @@ pub struct SourceSurface {
     /// `None` where the format's constants are not a complete description of
     /// the surface; its images then speak for themselves.
     pub factors: Option<SourceFactors>,
+    /// The source states that this surface is seen from both sides, for a
+    /// format that says so without `factors` (which state it themselves).
+    /// `false` is also what a source that says nothing gives.
+    pub double_sided: bool,
 }
 
 /// What the host knows before the user decides, cheap to compute.

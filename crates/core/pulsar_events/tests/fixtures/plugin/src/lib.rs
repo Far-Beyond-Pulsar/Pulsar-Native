@@ -77,7 +77,7 @@ pub unsafe extern "C" fn fixture_attach_hub(raw: RawBus) -> u32 {
 pub extern "C" fn fixture_publish_hit(entity: u64, other: u64, impulse: f64) -> u32 {
     let state = STATE.lock().unwrap();
     let Some(hub) = &state.hub else { return 1 };
-    let hit = pulsar_events::builtin::Hit { entity, other, impulse };
+    let hit = pulsar_events::builtin::Hit { entity, other, impulse, ..Default::default() };
     hub.publish_deferred_to(Channel::Entity(entity), hit).map_or(2, |()| 0)
 }
 

@@ -370,9 +370,11 @@ impl TickLoop {
             .scripts
             .as_ref()
             .map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        let session = driver
-            .as_ref()
-            .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
+        let session = driver.as_ref().map_or_else(HashSet::new, |driver| {
+            let mut session = driver.game_instance_objects(world);
+            session.extend(driver.remote_player_objects(world));
+            session
+        });
         let mut savable = Savable::new(world, session);
         if leaving {
             savable = savable.leaving(

@@ -126,7 +126,7 @@ pub fn resize_canvas(s: &mut Sprite, nw: u32, nh: u32, anchor: Anchor) -> Result
                     }
                 }
             }
-            cel.pixels = out;
+            cel.pixels = out.into();
         }
     }
     for sl in &mut s.slices {
@@ -163,7 +163,7 @@ pub fn crop(s: &mut Sprite, rect: [i32; 4]) -> Result<()> {
                     raster::put(&mut out, nw, nh, x, y, c);
                 }
             }
-            cel.pixels = out;
+            cel.pixels = out.into();
         }
     }
     for sl in &mut s.slices {
@@ -213,7 +213,7 @@ pub fn scale_sprite(s: &mut Sprite, nw: u32, nh: u32) -> Result<()> {
     let (kx, ky) = (nw as f32 / w as f32, nh as f32 / h as f32);
     for l in &mut s.layers {
         for cel in l.cels.iter_mut().flatten() {
-            cel.pixels = scale_nearest(&cel.pixels, w, h, nw, nh);
+            cel.pixels = scale_nearest(&cel.pixels, w, h, nw, nh).into();
         }
     }
     for sl in &mut s.slices {
@@ -241,7 +241,7 @@ pub fn rotate_sprite(s: &mut Sprite, clockwise: bool) {
     let (w, h) = (s.width, s.height);
     for l in &mut s.layers {
         for cel in l.cels.iter_mut().flatten() {
-            cel.pixels = rotate90(&cel.pixels, w, h, clockwise);
+            cel.pixels = rotate90(&cel.pixels, w, h, clockwise).into();
         }
     }
     let rot = |x: f32, y: f32| {

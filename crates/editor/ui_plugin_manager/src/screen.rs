@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
+use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
 use ui::{
@@ -53,18 +54,18 @@ pub struct PluginManagerWindow {
     /// What the shown data was loaded from: the plugin manager's revision
     /// and the project's enabled set (`pulsar_plugins::generation`). The
     /// window reloads when either changes ([`PluginManagerWindow::reload_if_changed`]).
-    loaded_from: (usize, u64),
+    loaded_from: (usize, u64, u64),
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
     _search_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
 
-/// The revision of what the window shows: the plugin manager's plugin set
-/// and the project's enabled plugins.
-fn current_revision() -> (usize, u64) {
+/// The revision of what the window shows: the plugin manager's plugin set,
+/// the project's enabled plugins and how its own plugins are loading.
+fn current_revision() -> (usize, u64, u64) {
     let installed = plugin_manager::global().map_or(0, |pm| pm.read().revision());
-    (installed, pulsar_plugins::generation())
+    (installed, pulsar_plugins::generation(), editor::revision())
 }
 
 /// The open project's own plugins, and whether the user allowed them.
@@ -73,6 +74,8 @@ pub(crate) struct ProjectExtensions {
     /// How many can be built.
     pub(crate) buildable: usize,
     pub(crate) allowed: bool,
+    /// Whether any waits for the Build button (not built, or failed).
+    pub(crate) needs_build: bool,
     /// Why the last attempt to change that failed.
     pub(crate) error: Option<String>,
 }
@@ -94,11 +97,26 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     }
     let allowed = TrustStore::user().allows(&root);
     let listed = engine_state::project_plugins(&root).unwrap_or_default();
-    model.add_project_plugins(&local, allowed, &listed);
+    let statuses = editor::statuses(&root);
+    // One the editor has loaded is in the catalog already.
+    let mut unloaded = local.clone();
+    unloaded.plugins.retain(|plugin| {
+        !statuses
+            .iter()
+            .any(|status| status.id == plugin.descriptor.id && status.state == LoadState::Loaded)
+    });
+    model.add_project_plugins(&unloaded, allowed, &listed);
+    model.apply_build_status(&statuses);
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
         allowed,
+        needs_build: !statuses
+            .iter()
+            .any(|status| status.state == LoadState::Building)
+            && statuses
+                .iter()
+                .any(|status| matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))),
         error: None,
     };
     (model, Some(project))
@@ -132,7 +150,7 @@ impl PluginManagerWindow {
             search_query: String::new(),
             filter: Filter::All,
             sort: Sort::Name,
-            loaded_from: (0, 0),
+            loaded_from: (0, 0, 0),
             project: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
@@ -254,6 +272,8 @@ impl PluginManagerWindow {
             return;
         };
         let result = change(&TrustStore::user(), &root);
+        // Allowing builds them for the editor too (does nothing otherwise).
+        crate::load_project_plugins(cx);
         self.reload();
         if let (Err(error), Some(project)) = (result, self.project.as_mut()) {
             project.error = Some(error);
@@ -262,6 +282,8 @@ impl PluginManagerWindow {
     }
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        // Tries the ones that failed again.
+        crate::load_project_plugins(cx);
         self.reload();
         cx.notify();
     }
@@ -545,6 +567,31 @@ fn render_project_banner(
             .label("Allow this project's plugins")
             .on_click(cx.listener(handlers::on_allow_project_plugins))
     };
+    let build = (project.allowed && project.needs_build).then(|| {
+        h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(cx.theme().foreground)
+                    .child(
+                        "Some are not built for the editor. Building edits the engine \
+                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
+                         back; do not build the checkout with Cargo meanwhile.",
+                    ),
+            )
+            .child(
+                Button::new("build-project-plugins")
+                    .small()
+                    .primary()
+                    .label("Build for the editor")
+                    .on_click(cx.listener(handlers::on_build_project_plugins)),
+            )
+    });
     v_flex()
         .w_full()
         .flex_shrink_0()
@@ -571,6 +618,7 @@ fn render_project_banner(
                 )
                 .child(button),
         )
+        .children(build)
         .children(project.error.as_ref().map(|error| {
             div()
                 .text_xs()

@@ -12,6 +12,11 @@ pulsar_plugins        = { workspace = true }
 pulsar_scenedb        = { workspace = true }
 pulsar_world_registry = { workspace = true }
 regex                 = { workspace = true }
+# SceneDB's implementation, linked in (`install_static`): the API would otherwise
+# load it from a library on disk that `cargo test -p scene_inventory` does not
+# build, and the verdict would depend on what was built before. The features
+# are the API's (a mismatch does not compile).
+scenedb_impl          = { workspace = true, features = ["gpu"] }
 serde                 = { workspace = true, features = ["derive"] }
 serde_json            = { workspace = true }
 toml                  = { workspace = true }

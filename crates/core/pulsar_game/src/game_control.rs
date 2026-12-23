@@ -138,6 +138,7 @@ impl GameControl {
         self.0.in_background.load(Ordering::SeqCst)
     }
 
+    #[cfg(feature = "client")]
     pub(crate) fn set_in_background(&self, in_background: bool) {
         self.0.in_background.store(in_background, Ordering::SeqCst);
     }

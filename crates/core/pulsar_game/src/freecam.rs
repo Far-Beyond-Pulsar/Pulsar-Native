@@ -73,6 +73,7 @@ pub struct FreeCam {
 
 impl Default for FreeCam {
     fn default() -> Self {
+        let (fov_y, near, far) = RenderCamera::PLAIN_LENS;
         Self {
             // Sane default — positioned slightly above and behind origin,
             // facing toward the scene (yaw 0 faces -Z) with a very slight
@@ -82,9 +83,9 @@ impl Default for FreeCam {
             coordinate_space: None,
             move_speed: 8.0,
             mouse_sensitivity: 0.002,
-            fov_y: std::f32::consts::FRAC_PI_4,
-            near: 0.05,
-            far: 2000.0,
+            fov_y,
+            near,
+            far,
             orthographic_half_height: None,
             ground: CameraGround::default(),
             keys: KeyState::default(),

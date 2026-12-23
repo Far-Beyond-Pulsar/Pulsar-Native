@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use pulsar_net::player::PlayerKey;
+
 use super::protocol::ServerMessage;
 use super::remote::Remote;
 use super::Lanes;
@@ -17,6 +19,8 @@ pub struct Seen<'a> {
     pub tick: u32,
     /// Where it was then.
     pub position: [f64; 3],
+    /// How many values it said of itself.
+    pub values: usize,
 }
 
 /// One headless player.
@@ -28,10 +32,10 @@ pub struct Bot {
 }
 
 impl Bot {
-    /// A player joining through `connection`.
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    /// The player with this key, joining through `connection`.
+    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
         Self {
-            remote: Remote::new(connection),
+            remote: Remote::new(connection, key),
             objects: HashMap::new(),
             refused: None,
         }
@@ -65,6 +69,7 @@ impl Bot {
                 id,
                 tick: *tick,
                 position: position(lanes),
+                values: self.remote.values(*net).count(),
             })
         })
     }
@@ -72,6 +77,7 @@ impl Bot {
     /// Read, apply, report and answer. `now_us` is the caller's clock.
     pub fn tick(&mut self, now_us: u64) {
         self.remote.receive(now_us);
+        self.remote.take_fresh();
         while let Some(message) = self.remote.next_message() {
             self.apply(message);
         }
@@ -93,15 +99,25 @@ impl Bot {
                 self.objects.insert(net, stable_id);
                 self.remote.follow(net);
             }
-            ServerMessage::Left { objects, .. } => {
+            ServerMessage::Left { tick, objects, .. } => {
                 for net in objects {
                     self.objects.remove(&net);
-                    self.remote.unfollow(net);
+                    self.remote.unfollow(net, tick);
+                }
+            }
+            ServerMessage::Gone { objects, .. } => {
+                for net in objects {
+                    self.objects.remove(&net);
+                    self.remote.end(net);
                 }
             }
             ServerMessage::Refused { reason } => self.refused = Some(reason),
             ServerMessage::Welcome { .. }
             | ServerMessage::Destroyed { .. }
+            | ServerMessage::Values { .. }
+            | ServerMessage::Owns { .. }
+            | ServerMessage::Controls { .. }
+            | ServerMessage::Call(_)
             | ServerMessage::Bye => {}
         }
     }

@@ -7,8 +7,6 @@
 //! indexes that follow the world's own change journals (`id_index`,
 //! `child_index`).
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{
@@ -96,11 +94,10 @@ impl SpawnObject {
 #[derive(Default)]
 struct IdNamespace(std::sync::RwLock<(u64, String)>);
 
-static NEXT_NAMESPACE_OWNER: AtomicU64 = AtomicU64::new(1);
-
 /// A new owner for [`set_id_namespace`]; a later one outranks an earlier one.
 pub fn new_id_namespace_owner() -> u64 {
-    NEXT_NAMESPACE_OWNER.fetch_add(1, Ordering::Relaxed)
+    // The process's ordinal source: later is larger in every linked copy.
+    next_ordinal()
 }
 
 /// Prefix every object id `world` generates from now on with `prefix`. A

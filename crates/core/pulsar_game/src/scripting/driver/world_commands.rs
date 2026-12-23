@@ -10,6 +10,7 @@ use pulsar_scenedb::{Entity, World};
 
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::commands::WorldCommand;
+use crate::scripting::traits::TraitCheck;
 use pulsar_events::builtin::{EntityDestroyed, EntitySpawned};
 
 /// Release what dropped commands reserved.
@@ -44,12 +45,50 @@ impl ScriptDriver {
                     let target = (entity != Entity::DANGLING).then_some(entity);
                     self.set_view_target(world, target);
                 }
+                WorldCommand::Remote(call) => self.pass_on(call),
                 WorldCommand::Host(request) => self.host_requests.push(request),
-                WorldCommand::RespawnPlayer => self.respawn_player(world, report),
+                WorldCommand::CallTrait {
+                    target,
+                    trait_ref,
+                    method,
+                    args,
+                } => self.apply_trait_call(world, target, &trait_ref, &method, &args, report),
+                WorldCommand::RespawnPlayer { player } => {
+                    self.respawn_player(world, player, report)
+                }
                 WorldCommand::SetSpawnPoint { position } => self.spawn_point = Some(position),
-                WorldCommand::EndMatch { won } => self.end_match(won),
+                WorldCommand::EndMatch { won } => self.end_match(world, won),
             }
         }
+    }
+
+    /// A script's `trait::call`. Calling on an object that does not implement
+    /// the trait does nothing; a trait nobody knows is reported.
+    fn apply_trait_call(
+        &mut self,
+        world: &mut World,
+        target: Entity,
+        trait_ref: &str,
+        method: &str,
+        args: &[pulsar_script_vm::Value],
+        report: &mut DriverReport,
+    ) {
+        if !world.is_alive(target) {
+            tracing::debug!(%trait_ref, %method, "trait call on an object that is gone");
+            return;
+        }
+        let known = self
+            .traits
+            .trait_id(&self.project_root, trait_ref)
+            .is_some();
+        if known
+            && !self.entity_implements_any(world, target, trait_ref)
+            && self.entity_trait_check(world, target, trait_ref) != TraitCheck::Unknown
+        {
+            tracing::debug!(%trait_ref, %method, "the object does not implement the trait");
+            return;
+        }
+        self.call_trait(world, target, trait_ref, method, args, report);
     }
 
     pub(super) fn apply_spawn(
@@ -195,6 +234,11 @@ impl ScriptDriver {
             // Ids of this client's own spawns never meet the server's.
             self.spawn_serial = self.spawn_serial.max(1 << 40);
         }
+    }
+
+    /// Whether someone plays in this game; not on a dedicated server.
+    pub(crate) fn set_local_player(&mut self, local_player: bool) {
+        self.local_player = local_player;
     }
 
     /// Build the server's instance of `class` in `entity`.

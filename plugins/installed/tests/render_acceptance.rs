@@ -4140,7 +4140,7 @@ fn a_mirrored_mesh_shows_its_outside() {
     let mut renderer = harness.renderer(&state);
     let mailbox = renderer.editor_mailbox();
     mailbox.set_viewport_debug_mode(helio_pass_buffer_view::NORMALS_VIEW);
-    let plain = harness.frames(&mut renderer, || {});
+    let plain = harness.still_frames(&mut renderer, 0);
     plain.dump("mirror_plain_normals");
 
     for (what, scale) in [
@@ -4605,18 +4605,48 @@ fn portal_content_moves_without_a_tsr_smear() {
             .unwrap();
     };
     const STEPS: usize = 12;
+    // The pipeline is built and the meshes load in the background, on a busy machine later than any
+    // fixed number of frames: until both are in, a frame shows the status screen or an empty scene.
+    let settle = |renderer: &mut HelioRenderer, camera: EditorCameraState| {
+        let start = std::time::Instant::now();
+        let mut last = Vec::new();
+        let mut same = 0;
+        let mut changed = usize::MAX;
+        while same < 8 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(120),
+                "the scene never came to rest: {changed} pixels still change"
+            );
+            for _ in 0..settle_frames().max(8) {
+                render(renderer, camera);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let next = harness.read_texture(&harness.texture, wgpu::TextureAspect::All);
+            let ready = renderer
+                .health()
+                .is_some_and(|(status, _)| status.is_ready());
+            changed = next
+                .chunks_exact(4)
+                .zip(last.chunks_exact(4))
+                .filter(|(a, b): &(&[u8], &[u8])| {
+                    (0..3).map(|i| a[i].abs_diff(b[i]) as u32).sum::<u32>() > PIXEL_THRESHOLD
+                })
+                .count();
+            // A temporal filter never holds every pixel still, so a few may change.
+            let still =
+                ready && last.len() == next.len() && changed <= (SIZE * SIZE / 200) as usize;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+    };
     let settled_at = |state: &LevelEditorState, camera: EditorCameraState| {
         let mut renderer = harness.renderer(state);
-        for _ in 0..settle_frames().max(8) {
-            render(&mut renderer, camera);
-        }
+        settle(&mut renderer, camera);
         harness.read_texture(&harness.texture, wgpu::TextureAspect::All)
     };
     let moved_in = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        for _ in 0..settle_frames().max(8) {
-            render(&mut renderer, at(0));
-        }
+        settle(&mut renderer, at(0));
         for i in 1..=STEPS {
             render(&mut renderer, at(i));
         }

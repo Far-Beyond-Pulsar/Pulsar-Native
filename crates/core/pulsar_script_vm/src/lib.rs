@@ -67,16 +67,16 @@ pub use link::{resolve_imports, FuncId, Instance, LinkedSubscription, Program};
 pub use manifest::{ManifestNative, ManifestValue, NativeManifest};
 pub use module::{
     BinOp, CollOp, Constant, DebugInfo, DebugRange, ErrorSite, EventDecl, EventField, EventRef,
-    Function, Import, Instr, Module, ModuleDecodeError, Param, Reg, RegisterSource, Signature,
-    SourceLoc, Subscription, SubscriptionScope, UnOp, Variable, BINARY_MAGIC, FORMAT_VERSION,
-    MIN_FORMAT_VERSION,
+    Function, Import, Instr, Module, ModuleDecodeError, Param, Reg, RegisterSource, Remote,
+    ReplicateTo, Replicated, RunsOn, Signature, SourceLoc, Subscription, SubscriptionScope, UnOp,
+    Variable, Watched, BINARY_MAGIC, FORMAT_VERSION, MIN_FORMAT_VERSION, REMOTE_NATIVE,
 };
 pub use module_builder::{
     BuildError, FunctionBuilder, FunctionHandle, Label, Local, ModuleBuilder,
 };
 pub use native::{
     Access, GenericNative, GenericProvider, Host, NativeBuilder, NativeFn, NativeProvider,
-    NativeRegistration, NativeRegistry, Origin, PolyNative,
+    NativeRegistration, NativeRegistry, Origin, PolyNative, PolyProvider,
 };
 pub use types::{
     ComponentAddressing, ComponentProvider, Obj, Outcome, ProvidedComponent, ScriptKey,

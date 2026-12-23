@@ -52,15 +52,16 @@ static CLOSING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 pub(crate) fn retire(handle: editor_task_queue::ServiceHandle<()>) {
     let mut closing = CLOSING.lock();
     let before = closing.take();
-    *closing = std::thread::Builder::new()
-        .name("Session sync close".into())
-        .spawn(move || {
-            if let Some(before) = before {
-                let _ = before.join();
-            }
-            let _ = handle.join();
-        })
-        .ok();
+    let spec =
+        editor_task_queue::ThreadSpec::new("Session sync close", editor_task_queue::ThreadRole::Io)
+            .owner("project session");
+    *closing = editor_task_queue::spawn_thread(spec, move || {
+        if let Some(before) = before {
+            let _ = before.join();
+        }
+        let _ = handle.join();
+    })
+    .ok();
 }
 
 pub(crate) fn wait_for_previous() {

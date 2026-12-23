@@ -175,8 +175,10 @@ pub(super) fn commit(
 ) -> bool {
     // Asked before the write, which can turn the choice the setting follows to Custom.
     let moves_others = store::moves_others(id);
+    let before = store::Before::of(id);
     match store::write(id, value) {
         Ok(()) => {
+            this.remember(before);
             if moves_others {
                 // Their controls are made again, showing the values they have now.
                 this.fields.retain(|held, _| held == id);

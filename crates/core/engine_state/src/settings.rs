@@ -124,6 +124,7 @@ impl GpuPreference {
         }
     }
 
+    #[cfg(feature = "gpu")]
     pub fn power(self) -> wgpu::PowerPreference {
         match self {
             Self::HighPerformance => wgpu::PowerPreference::HighPerformance,
@@ -240,6 +241,7 @@ impl DevicePolicy {
     /// the same GPU through DX12 compiles every pipeline again through
     /// Direct3D's shader compiler); without a Vulkan adapter every backend is
     /// available.
+    #[cfg(feature = "gpu")]
     pub fn backends(self) -> wgpu::Backends {
         match self.backend {
             BackendPreference::Vulkan => wgpu::Backends::VULKAN,
@@ -275,6 +277,7 @@ impl DevicePolicy {
         }
     }
 
+    #[cfg(feature = "gpu")]
     pub fn power_preference(self) -> wgpu::PowerPreference {
         self.gpu.power()
     }

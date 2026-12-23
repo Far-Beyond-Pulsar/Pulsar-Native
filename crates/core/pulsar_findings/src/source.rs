@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Finding, publish};
+use crate::{Finding, FindingAction, Message, publish};
 
 /// A plugin's check.
 pub struct FindingSource {
@@ -48,6 +48,76 @@ impl pulsar_plugins::Contribution for FindingSource {
 }
 
 pulsar_plugins::registration!(FindingSource);
+
+/// A plugin's translations of the [`Message`]s its findings carry, registered
+/// by its editor side. A game registers none and keeps the English.
+///
+/// ```ignore
+/// p.add(pulsar_findings::FindingTranslator {
+///     origin: p.origin(),
+///     id: "physics",
+///     prefix: "Physics.Problem.",
+///     template: |key| rust_i18n::t!(key).into_owned(),
+/// });
+/// ```
+pub struct FindingTranslator {
+    /// The plugin's root crate (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Stable within the plugin.
+    pub id: &'static str,
+    /// The start of the keys it translates.
+    pub prefix: &'static str,
+    /// The text of a key in the current language.
+    pub template: fn(&str) -> String,
+}
+
+impl pulsar_plugins::Contribution for FindingTranslator {
+    const CATEGORY: &'static str = "findings.translator";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.id.to_string()
+    }
+
+    fn label(&self) -> String {
+        self.prefix.to_string()
+    }
+}
+
+pulsar_plugins::registration!(FindingTranslator);
+
+/// `message` in the current language, `english` when nothing translates it.
+fn shown(message: Option<&Message>, english: &str) -> String {
+    message
+        .and_then(|message| {
+            let translator = pulsar_plugins::registered::<FindingTranslator>()
+                .find(|translator| message.key.starts_with(translator.prefix))?;
+            Some(message.shown(&translator.template))
+        })
+        .unwrap_or_else(|| english.to_owned())
+}
+
+impl Finding {
+    /// The title to show, in the editor's language.
+    pub fn shown_title(&self) -> String {
+        shown(self.title_message.as_ref(), &self.title)
+    }
+
+    /// The detail to show, in the editor's language.
+    pub fn shown_detail(&self) -> String {
+        shown(self.detail_message.as_ref(), &self.detail)
+    }
+}
+
+impl FindingAction {
+    /// The button's text, in the editor's language.
+    pub fn shown_label(&self) -> String {
+        shown(self.label_message.as_ref(), &self.label)
+    }
+}
 
 /// The store name of a registered source.
 fn source_name(source: &FindingSource) -> String {

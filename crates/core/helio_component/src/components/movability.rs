@@ -1,8 +1,9 @@
 //! The authored mobility of a mesh or light.
 //!
-//! Editor-facing twin of [`helio::Movability`]: a reflected enum the
-//! properties panel shows as a dropdown, with each variant's doc comment as
-//! its tooltip. It reaches the renderer as the movable flag of the mesh's
+//! The scene's own word for what Helio calls `Movability` (it converts to
+//! it): a reflected enum the properties panel shows as a dropdown, with each
+//! variant's doc comment as its tooltip, and what a server without a renderer
+//! goes by. It reaches the renderer as the movable flag of the mesh's
 //! derived draw row (the meshes' `StaticMeshDraw`), which passes key their
 //! caches on; CPU checks read it through [`object_movability`].
 
@@ -51,7 +52,12 @@ impl ObjectMovability {
 
     /// Whether its transform is promised never to change.
     pub fn is_fixed(self) -> bool {
-        !helio::Movability::from(self).can_move()
+        !self.can_move()
+    }
+
+    /// Whether its transform may change at runtime.
+    pub fn can_move(self) -> bool {
+        matches!(self, Self::Movable | Self::Dynamic)
     }
 }
 
@@ -82,8 +88,8 @@ impl pulsar_plugins::Contribution for MovabilityRegistration {
 
 pulsar_plugins::registration!(MovabilityRegistration);
 
-/// What may change about `object` at runtime: the least mobile of a
-/// `helio::Movability` placed on the object itself and the movability its
+/// What may change about `object` at runtime: the least mobile of the
+/// renderer's `Movability` placed on the object itself and the movability its
 /// component instances author (every [`MovabilityRegistration`]'s: the
 /// meshes', the lights').
 /// `None` when nothing authors one. Read from the authored values; nothing
@@ -91,20 +97,37 @@ pulsar_plugins::registration!(MovabilityRegistration);
 pub fn object_movability(
     world: &pulsar_scenedb::World,
     object: pulsar_scenedb::Entity,
-) -> Option<helio::Movability> {
-    let own = world.get::<helio::Movability>(object).copied();
+) -> Option<ObjectMovability> {
+    #[cfg(feature = "gpu")]
+    let own = world
+        .get::<helio::Movability>(object)
+        .map(|own| ObjectMovability::from(*own));
+    #[cfg(not(feature = "gpu"))]
+    let own = None;
     let authored = pulsar_scene_model::attachments::instances(world, object)
         .into_iter()
         .filter_map(|instance| {
             pulsar_plugins::registered::<MovabilityRegistration>()
                 .find_map(|registration| (registration.of)(world, instance))
-                .map(helio::Movability::from)
         });
     own.into_iter()
         .chain(authored)
         .min_by_key(|movability| *movability as u8)
 }
 
+#[cfg(feature = "gpu")]
+impl From<helio::Movability> for ObjectMovability {
+    fn from(value: helio::Movability) -> Self {
+        match value {
+            helio::Movability::Static => Self::Static,
+            helio::Movability::Stationary => Self::Stationary,
+            helio::Movability::Movable => Self::Movable,
+            helio::Movability::Dynamic => Self::Dynamic,
+        }
+    }
+}
+
+#[cfg(feature = "gpu")]
 impl From<ObjectMovability> for helio::Movability {
     fn from(value: ObjectMovability) -> Self {
         match value {

@@ -80,6 +80,18 @@ notes = "Attach, edit, save and undo are typed; nothing at runtime spawns the na
 
 
 [[class]]
+name = "ReplicationComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "pulsar_class::replication"
+disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME_PLAN.md)"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "crates/core/pulsar_class/src/replication.rs (an_enabled_component_is_the_rule)"
+status = "verified"
+
+
+[[class]]
 name = "SaveGameComponent"
 category = "Gameplay"
 world_registered = true
@@ -109,13 +121,13 @@ status = "unverified"
 
 [[schema]]
 type = "ObjectHidden"
-path = "pulsar_scene_model::components::ObjectHidden"
+path = "pulsar_scene_model::gpu_rows::ObjectHidden"
 buffers = ["object_hidden"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "NotShown's GPU registration on every insert, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: object visibility for the scene join (Phase 2)"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"
@@ -409,13 +421,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectFrame"
-path = "pulsar_scene_model::components::ObjectFrame"
+path = "pulsar_scene_model::gpu_rows::ObjectFrame"
 buffers = ["object_frame"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -423,13 +435,13 @@ status = "unverified"
 
 [[schema]]
 type = "ObjectParent"
-path = "pulsar_scene_model::components::ObjectParent"
+path = "pulsar_scene_model::gpu_rows::ObjectParent"
 buffers = ["object_parent"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -451,13 +463,13 @@ status = "unverified"
 
 [[schema]]
 type = "TransformRow"
-path = "pulsar_scene_model::components::TransformRow"
+path = "pulsar_scene_model::gpu_rows::TransformRow"
 buffers = ["object_transforms"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "its component's GPU registration, on every insert, write, removal and replay"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
 test = "none: no test names this row; the owning plugin's suites cover its behaviour"
@@ -882,13 +894,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectSelected"
-path = "pulsar_scene_model::components::ObjectSelected"
+path = "pulsar_scene_model::gpu_rows::ObjectSelected"
 buffers = ["object_selected"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "Selected's GPU registration (1 while the object is selected, zeroed on removal)"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the object's selection bit for the selection outline, keyed by object entity; a selection change writes only the rows of the objects whose selection changed"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs (a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection)"
@@ -896,13 +908,13 @@ status = "verified"
 
 [[schema]]
 type = "ObjectRemoteSelected"
-path = "pulsar_scene_model::components::ObjectRemoteSelected"
+path = "pulsar_scene_model::gpu_rows::ObjectRemoteSelected"
 buffers = ["object_remote_selected"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
 writer = "RemoteSelected's GPU registration (the participant's outline color while another participant of a shared session has the object selected, zeroed on removal)"
-owner = "pulsar_scene_model::components"
+owner = "pulsar_scene_model::gpu_rows"
 disposition = "keep: the outline color of a selection another participant made, keyed by object entity; written by the level editor's shared session, never by the local selection"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/collab.rs (cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color)"
@@ -1067,7 +1079,7 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/camera_ground.rs"
-count = 4
+count = 5
 owner = "engine_backend::subsystems::render::helio_renderer::camera_ground"
 disposition = "keep: cursors that say when the set of objects reporting ground under the camera may have changed"
 target_contract = ".agents/ECS.md"
@@ -1096,11 +1108,31 @@ status = "unverified"
 
 [[site]]
 pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/holders.rs"
+count = 1
+owner = "pulsar_scene_model::holders"
+disposition = "keep: the entities that have a component, kept from its journal; the editor viewport's selection proxies and sub-object selections are found through it instead of a scan"
+target_contract = ".agents/ECS.md"
+test = "crates/core/pulsar_scene_model/src/holders.rs (follows_inserts_removals_and_despawns)"
+status = "verified"
+
+[[site]]
+pattern = "change-cursor"
 file = "crates/core/pulsar_scene_model/src/journal_follower.rs"
 count = 1
 owner = "pulsar_scene_model::journal_follower"
 disposition = "keep: the shared reader of the derived indexes' cursors, with the rescan on overflow"
 target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/shown.rs"
+count = 2
+owner = "pulsar_scene_model::shown"
+disposition = "keep: which objects are shown is derived from the Visibility and Parent journals, so it costs work only when one changes"
+target_contract = ".agents/SCENEDB_MIGRATION.md"
 test = "none: no test names this row"
 status = "unverified"
 

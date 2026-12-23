@@ -102,6 +102,18 @@ impl Type {
         }
     }
 
+    /// Whether a value of this type means the same in another process, once
+    /// its entities are named: everything but components and unit.
+    pub fn can_travel(&self) -> bool {
+        match self {
+            Self::Unit | Self::Component(_) => false,
+            Self::List(element) => element.can_travel(),
+            Self::Map(key, value) => key.can_travel() && value.can_travel(),
+            Self::Tuple(items) => items.iter().all(Self::can_travel),
+            _ => true,
+        }
+    }
+
     pub fn component(name: impl Into<String>) -> Self {
         Self::Component(name.into())
     }

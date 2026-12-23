@@ -13,6 +13,10 @@ doctest = false
 ring = "0.17"
 parking_lot = { workspace = true }
 
+# Larger socket buffers.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+socket2 = { workspace = true }
+
 # ring takes its randomness from the browser only when told to.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }

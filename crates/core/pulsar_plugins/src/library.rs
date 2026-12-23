@@ -243,6 +243,80 @@ pub struct Imported {
     pub refused: Vec<String>,
 }
 
+/// Why [`import`] would not take all of `library`: one line per registration
+/// this engine refuses (another layout, or a category it does not have), and
+/// one per plugin whose id is not `expected`. Empty when it would take
+/// everything. Adds nothing: a caller that must refuse a whole library (a
+/// project's own plugin) asks this first.
+///
+/// # Safety
+///
+/// As for [`import`].
+pub unsafe fn refusals(library: &FfiLibrary, expected: &str) -> Result<Vec<String>, String> {
+    check_abi(library)?;
+    let mut refused = Vec::new();
+    // SAFETY: the caller's contract: the export's arrays live for the process.
+    let plugins = unsafe { std::slice::from_raw_parts(library.plugins, library.len) };
+    if plugins.is_empty() {
+        refused.push(format!(
+            "the library exports no plugin (expected {expected})"
+        ));
+    }
+    for plugin in plugins {
+        // SAFETY: as above.
+        let descriptor = PluginDescriptor::parse(unsafe { plugin.descriptor.get() })?;
+        if descriptor.id != expected {
+            refused.push(format!(
+                "the library exports plugin {}, not only {expected}",
+                descriptor.id
+            ));
+        }
+        // SAFETY: as above.
+        let entries = unsafe { std::slice::from_raw_parts(plugin.entries, plugin.len) };
+        for entry in entries {
+            // SAFETY: as above.
+            let category = unsafe { entry.category.get() };
+            if let Some(why) = refusal(&descriptor.id, category, entry.fingerprint) {
+                refused.push(why);
+            }
+        }
+    }
+    Ok(refused)
+}
+
+fn check_abi(library: &FfiLibrary) -> Result<(), String> {
+    if library.abi != LIBRARY_ABI {
+        return Err(format!(
+            "the library's plugin export is layout {} (this engine reads {LIBRARY_ABI}); it was \
+             built against another engine version",
+            library.abi
+        ));
+    }
+    Ok(())
+}
+
+fn importer_for(category: &str) -> Option<&'static Importer> {
+    inventory::iter::<Importer>
+        .into_iter()
+        .find(|importer| importer.category == category)
+}
+
+/// Why this engine does not take a registration, or `None` when it does.
+fn refusal(plugin: &str, category: &str, registered: u64) -> Option<String> {
+    match importer_for(category) {
+        None => Some(format!(
+            "plugin {plugin}: a `{category}` registration, a category this engine does not have"
+        )),
+        Some(importer) if (importer.fingerprint)() != registered => Some(format!(
+            "plugin {plugin}: its `{category}` registration was built against another layout of \
+             the type (fingerprint {registered:016x}, this engine's {:016x}); rebuild the plugin \
+             against this engine",
+            (importer.fingerprint)()
+        )),
+        Some(_) => None,
+    }
+}
+
 /// Import a library's plugins ([`exported`] in its copy): their
 /// descriptors join the installed set and their registrations the store,
 /// each as the host's type of its category when the fingerprints agree.
@@ -252,12 +326,7 @@ pub struct Imported {
 /// `library` is what the library's [`EXPORT_SYMBOL`] wrote, and the library
 /// is never unloaded.
 pub unsafe fn import(library: &FfiLibrary) -> Result<Imported, String> {
-    if library.abi != LIBRARY_ABI {
-        return Err(format!(
-            "the library's plugin export is layout {} (this engine reads {LIBRARY_ABI})",
-            library.abi
-        ));
-    }
+    check_abi(library)?;
     let mut imported = Imported::default();
     // SAFETY: the caller's contract: the export's arrays live for the process.
     let plugins = unsafe { std::slice::from_raw_parts(library.plugins, library.len) };
@@ -271,27 +340,15 @@ pub unsafe fn import(library: &FfiLibrary) -> Result<Imported, String> {
         for entry in entries {
             // SAFETY: as above.
             let category = unsafe { entry.category.get() };
-            let importer = inventory::iter::<Importer>
-                .into_iter()
-                .find(|importer| importer.category == category);
-            match importer {
-                None => imported.refused.push(format!(
-                    "plugin {}: a `{category}` registration, a category this engine does not have",
-                    descriptor.id
-                )),
-                Some(importer) if (importer.fingerprint)() != entry.fingerprint => {
-                    imported.refused.push(format!(
-                        "plugin {}: its `{category}` registration was built against another \
-                         layout of the type (fingerprint {:016x}, this engine's {:016x}); rebuild \
-                         the plugin against this engine",
-                        descriptor.id,
-                        entry.fingerprint,
-                        (importer.fingerprint)()
-                    ))
+            match refusal(&descriptor.id, category, entry.fingerprint) {
+                Some(why) => imported.refused.push(why),
+                None => {
+                    if let Some(importer) = importer_for(category) {
+                        // SAFETY: the fingerprints agree, and the value lives
+                        // for the process (the caller's contract).
+                        unsafe { (importer.import)(&mut builder, entry.value) }
+                    }
                 }
-                // SAFETY: the fingerprints agree, and the value lives for the
-                // process (the caller's contract).
-                Some(importer) => unsafe { (importer.import)(&mut builder, entry.value) },
             }
         }
         imported.plugins.push(descriptor.id.clone());
