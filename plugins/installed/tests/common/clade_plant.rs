@@ -73,9 +73,8 @@ impl Stand {
     }
 }
 
-/// Writes the plant and its stored volume into `project`. The two trees behind the subject stand
-/// past the hand-over of every camera of the case, so they are always impostors.
-pub fn write(project: &Path) -> Result<Stand, String> {
+/// Writes the plant into `project`.
+pub fn write_plant(project: &Path) -> Result<Stand, String> {
     let source = plant_species_gen::generate(&species(), SEED);
     let path = save::plant_path(project, "plants", "tree").map_err(|e| format!("{e:?}"))?;
     match save::write(&source, &path, true)? {
@@ -91,21 +90,18 @@ pub fn write(project: &Path) -> Result<Stand, String> {
     let radius = [bounds.min[0], bounds.max[0], bounds.min[2], bounds.max[2]]
         .into_iter()
         .fold(0.0f32, |reach, v| reach.max(v.abs()));
-    let stand = Stand {
+    Ok(Stand {
         radius,
         height: bounds.max[1],
-    };
+    })
+}
 
-    // The editor's default field of view places the two neighbours.
-    let back = -1.3 * stand.handover(std::f32::consts::FRAC_PI_4);
-    let plant = |x: f64, z: f64, yaw_degrees: f32| helio_foliage_api::PlacedInstance {
-        kind: 0,
-        position: [x, 0.0, z],
-        yaw_degrees,
-        tilt_degrees: [0.0, 0.0],
-        scale: 1.0,
-        variant: 0,
-    };
+/// Writes a stored volume of `placed` trees into `project`.
+pub fn write_stand(
+    project: &Path,
+    stand: &Stand,
+    placed: impl IntoIterator<Item = helio_foliage_api::PlacedInstance>,
+) -> Result<(), String> {
     let layer = helio_foliage_api::StoredFoliage::build(
         helio_foliage_api::DEFAULT_CELL_EDGE,
         vec![helio_foliage_api::StoredType {
@@ -114,13 +110,29 @@ pub fn write(project: &Path) -> Result<Stand, String> {
             radius: stand.radius,
             height: stand.height,
         }],
+        placed,
+    );
+    engine_fs::virtual_fs::write_file(&project.join(STAND_FILE), &layer.encode())
+        .map_err(|e| e.to_string())
+}
+
+/// Writes the plant and its stored volume into `project`. The two trees behind the subject stand
+/// past the hand-over of every camera of the case, so they are always impostors.
+pub fn write(project: &Path) -> Result<Stand, String> {
+    let stand = write_plant(project)?;
+    // The editor's default field of view places the two neighbours.
+    let back = -1.3 * stand.handover(std::f32::consts::FRAC_PI_4);
+    let plant = |x: f64, z: f64, yaw_degrees: f32| {
+        helio_foliage_api::PlacedInstance::upright(0, [x, 0.0, z], yaw_degrees, 1.0)
+    };
+    write_stand(
+        project,
+        &stand,
         [
             plant(0.0, 0.0, 0.0),
             plant(-8.0, back, 110.0),
             plant(8.0, back, 230.0),
         ],
-    );
-    engine_fs::virtual_fs::write_file(&project.join(STAND_FILE), &layer.encode())
-        .map_err(|e| e.to_string())?;
+    )?;
     Ok(stand)
 }

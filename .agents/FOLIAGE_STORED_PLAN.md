@@ -7,9 +7,9 @@ this file is what is decided and what is built.
 ## Decided
 
 - **Storage:** a binary file beside the level (decided with the user). 16-byte
-  records in cells, `helio_foliage_api::stored` (`StoredFoliage`).
-- **Reading:** shaders read the 16-byte records directly and decode them with
-  `STORED_INSTANCE_WGSL` (decided with the user). The impostor cull, the impostor
+  records in cells (32 bytes for a plant that hangs, is stretched or mirrored), `helio_foliage_api::stored` (`StoredFoliage`).
+- **Reading:** shaders read the records directly and decode them with
+  `STORED_SNIPPET` (decided with the user). The impostor cull, the impostor
   G-buffer vertex shader, the shadow caster cull and the proxy rule each read an
   instance through one accessor, so the four share one decode. They do not get
   expanded 208-byte rows.
@@ -19,13 +19,40 @@ this file is what is decided and what is built.
   atlas and representation slot).
 - Streamed ground cover (grass) stays as it is; it is not stored.
 
-## File format (version 1)
+## File format
 
 Header (32 bytes: magic `PULFOLI\0`, version, cell edge, type, cell and instance
 counts), type table (mesh, materials JSON, radius, height), padding to 16, cell
 table (32 bytes each), instance records (16 bytes each), FNV-1a 64 checksum.
 Instances of a cell are contiguous and sorted by type. Precision: 2 mm in x and z
-over a 128 m cell, 0.5 degree tilt, 0.05% scale.
+over a 128 m cell, 0.24 degree tilt, 0.05% scale.
+
+**How a plant may be turned** (`helio_foliage_api::stored_record`). The top two bits of a cell's `first` say how its
+plants are turned (`StoredForm`); a plant's index is that of its first 16-byte slot.
+
+| Form | Bytes | Holds | Written for |
+|---|---|---|---|
+| `Tilted` | 16 | yaw, then tilt x and tilt z to 30 degrees (`Rx * Ry * Rz`), one scale | cells of upright plants; every file from before the forms |
+| `Slope` | 16 | the same fields in a level's order (`Ry * Rx * Rz`) | a cell with a plant that leans |
+| `Free` | 32 | any turn, stretch or mirror: the axes of a `helio_mesh_api::MeshInstanceRecord`, 1/32767 of the longest | a plant that leans more than 30 degrees, is stretched by more than 0.5% or mirrored |
+
+- `Tilted` loses a direction: at a yaw of 90 degrees both tilts turn the plant about one axis, so a plant on a slope
+  there could not lean to one side at all. It stays readable (and draws as before), and leaning plants are no longer
+  written with it.
+- `StoredFoliage::build` puts the free plants of a square of ground in a cell of their own after the others' (same
+  `coord`), so only they pay for the second slot. A file without leaning or free plants is version 1, byte for byte what
+  it was; one with them is version 3 (version 2's type table), which older builds refuse.
+- Why the instance sets' 32-byte record and not a third one: position, type, seed and a bound on the stretch take 12
+  bytes, and a matrix with stretch and mirror 14 at the least at this precision (nine 12-bit components and an exponent),
+  so 28 at best; a pool indexed in 16-byte slots cannot use the 4 saved.
+- A plant's sphere, its lean in the wind and the drawers' rectangle for far points follow its own upright axis
+  (`stored_up`); those of a `Tilted` cell stay on the vertical, so an old file draws and culls as it did.
+- A cell with leaning or hanging plants is culled with a margin on every side for what they reach past the box of their
+  bases (`stored_cell_margin` + `stored_cell_lean`; `StoredCell::margin` is the same rule for picking).
+- **Limits.** Mirrored plants of a volume without virtual geometry draw as impostors at every distance: the classic
+  near drawer has one winding a draw. Impostor atlases hold views from above the plant by default, so a plant seen from
+  under its own base (one hanging upside down, from above) shows the nearest view they have; a level with many of those sets
+  `impostors.bake_views_from` to all around. The ground-conforming near rows leave a plant that leans over 45 degrees alone.
 
 ## Slices
 

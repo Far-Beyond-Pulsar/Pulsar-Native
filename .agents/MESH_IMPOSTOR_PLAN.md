@@ -803,9 +803,9 @@ has to change. No producer, contract or setting exists: a map nothing reads woul
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
 word 0), after the instances' `gather` and before `allot`, each source records its own dispatches that append
-`TracedTree` rows with `instance = TRACED_PLACED` and their own placement (frame-space `origin`, the rotation's
-first two columns as snorm16 pairs in `turn`, `inverse_scale`) and add to the cells' counts. The grid's rows
-(`TracedFrame`, `TracedTree`, 64 bytes now, `mesh_traced_cells`, `mesh_traced_turn`/`_rotation`) moved into
+`TracedTree` rows with `instance = TRACED_PLACED` and their own placement (frame-space `origin` and the 3x3
+matrix to mesh space as nine snorm16 over a half float, `size` and `home`: any turn, stretch or mirror) and add to the cells' counts. The grid's rows
+(`TracedFrame`, `TracedTree`, 64 bytes now, `mesh_traced_cells`, `mesh_traced_placed`/`_home`) moved into
 `TRACED_SHADOWS_SNIPPET`, the one place both sides read them (layout test `wgsl_rows::the_traced_grid_rows_match_the_rust`).
 `fill` runs over the whole tree list (its own dispatch word), so it covers the sources' casters. A source's
 revision folds into the grid key. Placed casters cast into no face, so every receiver traces them, including
