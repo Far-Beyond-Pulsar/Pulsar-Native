@@ -9,7 +9,7 @@ use pulsar_state_sync::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
 use super::fields;
-use super::protocol::{decode, encode, ClientMessage, Report, ServerMessage, PROTOCOL};
+use super::protocol::{decode, encode, Call, ClientMessage, Report, ServerMessage, PROTOCOL};
 use super::{layout, schema, Lanes};
 
 /// A report goes with every tick that heard something, and this often anyway:
@@ -173,6 +173,11 @@ impl Remote {
                     }
                 }
                 Event::State(_, bytes) => self.receive_state(&bytes),
+                Event::Loose(_, bytes) => {
+                    if let Some(call) = decode(&bytes).next().flatten() {
+                        self.inbox.push_back(ServerMessage::Call(call));
+                    }
+                }
                 Event::Message(..) => {}
             }
         }
@@ -186,7 +191,7 @@ impl Remote {
                 position_step,
                 cell_size,
                 send_hz,
-                level,
+                ..
             } => {
                 let sizes = [position_step, cell_size, send_hz];
                 let usable = sizes.iter().all(|size| size.is_finite() && **size > 0.0);
@@ -203,13 +208,6 @@ impl Remote {
                         send_hz: *send_hz,
                     },
                 });
-                if level.is_some() {
-                    self.inbox.push_back(ServerMessage::Level {
-                        tick: 0,
-                        level: level.clone(),
-                    });
-                }
-                return;
             }
             ServerMessage::Level { tick, .. } => {
                 if let Some(joined) = &mut self.joined {
@@ -291,6 +289,19 @@ impl Remote {
             }
         }
         self.connection.flush(now);
+    }
+
+    pub fn say(&mut self, message: &ClientMessage) {
+        self.connection.send(&encode(message));
+    }
+
+    /// Have the server run `call`.
+    pub fn call(&mut self, call: Call, reliable: bool, now: u64) {
+        let loose = (!reliable).then(|| encode(&call));
+        match loose.filter(|bytes| bytes.len() <= pulsar_net::game::MAX_STATE) {
+            Some(bytes) => self.connection.send_loose(&bytes, now),
+            None => self.say(&ClientMessage::Call(call)),
+        }
     }
 
     pub fn close(&mut self, now: u64) {

@@ -211,6 +211,11 @@ impl Viewer {
         self.known.len()
     }
 
+    /// Whether the player was told about object `id`, which is in the grid.
+    pub fn knows(&self, id: u32) -> bool {
+        self.known.contains_key(&id)
+    }
+
     /// Objects that came into range since [`Viewer::select`].
     pub fn entered(&self) -> &[u32] {
         &self.entered

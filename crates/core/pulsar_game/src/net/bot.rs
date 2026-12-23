@@ -113,6 +113,9 @@ impl Bot {
             ServerMessage::Welcome { .. }
             | ServerMessage::Destroyed { .. }
             | ServerMessage::Values { .. }
+            | ServerMessage::Owns { .. }
+            | ServerMessage::Controls { .. }
+            | ServerMessage::Call(_)
             | ServerMessage::Bye => {}
         }
     }

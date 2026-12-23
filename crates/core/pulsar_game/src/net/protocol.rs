@@ -6,14 +6,30 @@ use bincode::{Decode, Encode};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 3;
+pub(super) const PROTOCOL: u32 = 4;
+
+/// Most bytes the arguments of one call may take.
+pub(super) const MAX_CALL: usize = 4096;
+
+/// Call function `function` of the object's class (its place in
+/// `Module::remote`). Goes both ways, as a message or loose.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Call {
+    pub net: u32,
+    pub function: u16,
+    pub args: Vec<u8>,
+}
 
 /// A reliable message of the server. Several may travel as one.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ServerMessage {
     Welcome {
         protocol: u32,
+        /// The number the player goes by.
+        player: u32,
         level: Option<String>,
+        /// The server's tick when that level began.
+        since: u32,
         position_step: f64,
         cell_size: f64,
         /// Sends a second.
@@ -68,12 +84,29 @@ pub(super) enum ServerMessage {
     Destroyed {
         stable_id: String,
     },
+    /// Object `net` belongs to this player, or does not any more. It may not
+    /// be here yet.
+    Owns {
+        net: u32,
+        yours: bool,
+    },
+    /// The player controls object `net`, 0 for none.
+    Controls {
+        net: u32,
+    },
+    Call(Call),
     Bye,
 }
 
 /// A reliable message of a client.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
+    /// It has loaded the level that began at tick `since`: its player joins
+    /// the game.
+    Ready {
+        since: u32,
+    },
+    Call(Call),
     Bye,
 }
 

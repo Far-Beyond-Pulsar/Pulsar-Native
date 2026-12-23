@@ -19,6 +19,8 @@ mod bot;
 mod client;
 mod delivery;
 mod fields;
+#[cfg(test)]
+mod player_tests;
 mod protocol;
 mod remote;
 mod server;
@@ -279,6 +281,10 @@ impl TickLoop {
         let started = Instant::now();
         let server = server::Server::new(host, settings, started)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
+        if let Some(driver) = &self.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_networked();
+        }
         self.net = Some(Box::new(NetSession {
             side: Side::Server {
                 server: Box::new(server),
@@ -306,12 +312,11 @@ impl TickLoop {
         let connection =
             pulsar_net::game::Client::new(Box::new(socket), server, password, settings.timeout_us)?;
         if let Some(driver) = &self.scripts {
-            driver
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .set_authority(false);
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_authority(false);
+            driver.set_networked();
         }
-        pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world);
+        pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
             side: Side::Client(Box::new(client::Client::new(connection))),
             started: Instant::now(),
