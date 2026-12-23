@@ -74,6 +74,7 @@ mod config;
 mod event_hub;
 mod frame;
 mod game_instance;
+mod mirrored;
 mod native_libs;
 mod player;
 mod plugin_scripts;
@@ -89,6 +90,7 @@ pub use config::{
     MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE,
 };
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
+pub(crate) use mirrored::replicated_schema;
 pub use report::{DriverReport, LockTimes};
 pub(crate) use roles::PossessionAttachment;
 
@@ -199,6 +201,10 @@ pub struct ScriptDriver {
     authority: bool,
     /// Whether someone plays here: a dedicated server has no player of its own.
     local_player: bool,
+    /// What the server says of this client's objects.
+    mirror: mirrored::Mirror,
+    /// The objects whose script started, once a server asked for them.
+    starts: Option<Vec<Entity>>,
     /// What plugins run themselves (`plugin_scripts`).
     plugin_scripts: plugin_scripts::PluginScripts,
     reloads: ReloadRequests,
@@ -268,6 +274,8 @@ impl ScriptDriver {
             spawn_serial: 0,
             authority: true,
             local_player: true,
+            mirror: Default::default(),
+            starts: None,
             plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,

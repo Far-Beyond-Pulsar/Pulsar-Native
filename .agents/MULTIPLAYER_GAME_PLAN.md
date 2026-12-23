@@ -331,14 +331,13 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 
 **Limits, for later phases**
 
-- Marking is Rust only: no editor, Blueprint or script surface (M4).
-- Scripts still run on clients, including `world::spawn`, which makes a local-only object (M4: authority
-  node).
+- Scripts still run on clients, including `world::spawn`, which makes a local-only object (section 16:
+  `game::has_authority`).
 - A replicated child sends its parent-relative transform; one spawned at run time under a parent arrives
   unparented, and interest measures the local position.
 - The client's camera position is trusted (M5: possession).
-- Components and variables do not replicate, so a plain object spawned from nothing has no mesh on the
-  client: only class instances and level objects look right (M4).
+- A plain object spawned from nothing has no mesh on the client: only class instances and level objects look
+  right.
 - The play panel does not use `--listen` or the dedicated server (M6).
 
 ## 14. Replication for many players, as built (2026-12-22)
@@ -375,7 +374,7 @@ send orders (channel)                                          per player: copy 
 
 **Not built**: velocity in the blocks (a steadily moving object still changes every send), a repeat time for reliable
 messages that follows the round trip (it is fixed at 100 ms), congestion control, many datagrams per system call,
-replicated fields other than the transform, and more than one server for one world.
+and more than one server for one world. Variables and properties are section 16.
 
 ## 15. The dedicated server, as built (2026-12-23)
 
@@ -406,3 +405,42 @@ replicated fields other than the transform, and more than one server for one wor
 
 **Not built**: a server in the editor's build configurations and play panel (M6), a server for another platform than
 the one that builds it, meshes reduced to what collision needs, and a slower tick when nobody is connected.
+
+## 16. Replicated variables and properties, as built (2026-12-23)
+
+What an object says of itself besides where it is. The core is `pulsar_state_sync::cells::values`; the game's part is
+`pulsar_game::net::fields` (what is said) and `scripting/driver/mirrored.rs` (what a client does with it).
+
+**What is replicated**
+
+- A class variable with "Replicated" set in the Blueprint editor's variable details, or `@replicated()` on a
+  TypeScript field. "When it changes" (`@onChange("method")`) names an event that runs on clients when a new value
+  arrives. It runs once a frame at most, after all of the frame's values are in place, and not on the server.
+- A component property with `#[property(replicated)]`: `HealthComponent.health` and `max_health`, and a light's
+  `enabled`, `intensity` and `color` so far.
+- An object replicates when its class has a replicated variable, when it has a `ReplicationComponent`, or when Rust
+  called `TickLoop::replicate`. The component also turns it off, and says who has the object: players near it, or
+  everyone. The game state always is replicated to everyone; a client mirrors it and spawns none of its own.
+
+**How a value travels**
+
+- Values go in the same datagrams as the segments, encoded once for everyone who gets them, and are not repeated as
+  such: a value whose datagram was lost is sent again with the value it has by then. A client can miss a value that
+  was overwritten soon after; it never ends on an old one, because every value carries the tick it was said at.
+- An object's `Spawn` says how many values belong to it, and it is made once they are here, so its first `begin_play`
+  already sees them. A value too long for a datagram goes as a reliable message, one over 16 KB is refused.
+- A variable is compared once a tick with what was last said. Properties are read only when their component changed.
+- A client that writes a replicated variable itself gets the server's value back within 8 frames. A property it
+  writes stays until the server's next change, so plugins ask who decides before they write one.
+- The server and the client must have the same class: `Spawn` carries a hash of its replicated variables, and values of
+  a class that differs are refused.
+
+**Scripts**: `game::has_authority` ("Has Authority") is true on the server and in a game without a network. Rust and
+plugins ask `pulsar_class::replication::has_authority(world)`; `HealthComponent` takes damage only there.
+
+**Not built**: variables for the object's owner only (the setting is stored; nobody owns an object yet), arrays sent as
+what changed in them, a rate or priority per variable, and exported Rust actors with replicated variables (the export
+refuses the class).
+
+**How much it takes**: [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)'s runs gave the same numbers with this in
+place. Its bots' objects say no values.

@@ -222,6 +222,11 @@ impl Outlet<'_> {
         self.link.put(&mut socket.0, STATE, payload, now_us);
     }
 
+    /// Queue a reliable message. `false`: the peer has stopped acknowledging.
+    pub fn send(&mut self, message: &[u8]) -> bool {
+        self.link.reliable.send(message)
+    }
+
     /// Send queued reliable messages, repeats and a keepalive, as
     /// [`Host::flush`] does for everyone.
     pub fn flush(&mut self, socket: &mut Socket, now_us: u64) {

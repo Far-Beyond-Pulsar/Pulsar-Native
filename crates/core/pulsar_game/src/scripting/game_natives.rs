@@ -145,6 +145,27 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::has_authority")
+                .doc(
+                    "Whether this copy of the game decides what happens: true on the server \
+                     and in a game without a network, false on a player's machine that joined \
+                     a server. Scripts run on both; branch on this so that rules (damage, \
+                     score, spawning) run once, on the server, and players see the result \
+                     through replicated variables.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Has Authority")
+                .build(|host: &mut Host<'_>| {
+                    pulsar_class::replication::has_authority(host.world())
+                })
+        },
+    }
+}
+
 /// Queue a gameplay command on the running driver frame; warn outside one.
 fn command(native: &str, command: WorldCommand) {
     if !queue(command) {

@@ -8,8 +8,10 @@
 //! least as close as the noise assumed. The tolerance is `K` times that
 //! noise, and never below the value's resolution (`floor`): what a change
 //! smaller than is not a rendering fault (an 8-bit capture's rounding, one
-//! speckle pixel). A value a build only reports (GPU times, this machine's)
-//! takes a wide band and never fails.
+//! speckle pixel). A distance to the truth (a path tracer's image) fails only
+//! when it grows: an improvement passes. A value a build only reports (GPU
+//! times, this machine's) takes a wide band and is shown as above it; a GPU time
+//! there fails only where the run asks for it (`--gpu-times`).
 
 use serde::{Deserialize, Serialize};
 
@@ -25,8 +27,23 @@ pub enum Check {
     Below,
     /// Within the tolerance of the reference, either way.
     Near,
-    /// Reported only (this machine's numbers): never fails.
+    /// A measure against the truth ([`truth_error`]): no further from it than
+    /// the reference by the tolerance. Closer passes.
+    Truth,
+    /// This machine's numbers: reported, and marked when above the reference
+    /// by more than the tolerance.
     Report,
+}
+
+/// What a measured value says, which decides how it is judged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Meaning {
+    /// How much a build's output changed.
+    Change,
+    /// How far it is from the truth.
+    Truth,
+    /// This machine's numbers (GPU times, frame statistics).
+    Machine,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -55,14 +72,27 @@ pub struct Expect {
     pub values: Vec<Value>,
 }
 
-/// How a value is judged, from its name and whether its metric only reports.
-pub fn check_for(value: &str, report_only: bool) -> Check {
-    if report_only {
-        return Check::Report;
+/// How a value is judged, from its name and what it says.
+pub fn check_for(value: &str, meaning: Meaning) -> Check {
+    match (meaning, short(value)) {
+        (Meaning::Machine, _) => Check::Report,
+        (Meaning::Truth, _) => Check::Truth,
+        (Meaning::Change, "mad" | "tile_max") => Check::Below,
+        (Meaning::Change, _) => Check::Near,
     }
-    match value {
-        "mad" | "tile_max" => Check::Below,
-        _ => Check::Near,
+}
+
+/// A value's own name, without its metric's (`lit_pt.canopy.mre`: `mre`).
+pub fn short(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// How far a value measured against the truth is from it: a light ratio's
+/// distance from 1, an error itself.
+pub fn truth_error(name: &str, value: f64) -> f64 {
+    match short(name) {
+        "ratio" => (value - 1.0).abs(),
+        _ => value,
     }
 }
 
@@ -89,7 +119,7 @@ pub const REPORT_BAND: f64 = 0.25;
 /// `below` values `runs` are already leave-one-out distances; for the
 /// others each run's value is taken against the mean of the others.
 pub fn from_runs(name: &str, check: Check, runs: Vec<f64>) -> Value {
-    let short = name.rsplit('.').next().unwrap_or(name);
+    let short = short(name);
     let n = runs.len() as f64;
     let mean = runs.iter().sum::<f64>() / n.max(1.0);
     let (reference, noise) = match check {
@@ -130,6 +160,8 @@ pub enum Verdict {
     Pass,
     Fail,
     Report,
+    /// This machine's number, above its reference by more than its band.
+    Above,
 }
 
 pub fn judge(value: &Value, measured: f64) -> Verdict {
@@ -143,6 +175,13 @@ pub fn judge(value: &Value, measured: f64) -> Verdict {
     match value.check {
         Check::Below if measured <= value.tolerance => Verdict::Pass,
         Check::Near if (measured - value.reference).abs() <= value.tolerance => Verdict::Pass,
+        Check::Truth
+            if truth_error(&value.name, measured)
+                <= truth_error(&value.name, value.reference) + value.tolerance =>
+        {
+            Verdict::Pass
+        }
+        Check::Report if measured > value.reference + value.tolerance => Verdict::Above,
         Check::Report => Verdict::Report,
         _ => Verdict::Fail,
     }
@@ -161,6 +200,25 @@ mod tests {
         assert!((v.tolerance - 1.35).abs() < 1e-9);
         assert_eq!(judge(&v, 11.3), Verdict::Pass);
         assert_eq!(judge(&v, 11.4), Verdict::Fail);
+    }
+
+    #[test]
+    fn an_image_closer_to_the_truth_passes_and_a_further_one_fails() {
+        let error = from_runs("lit_pt.mre", Check::Truth, vec![0.93; 3]);
+        assert_eq!(judge(&error, 0.16), Verdict::Pass);
+        assert_eq!(judge(&error, 0.94), Verdict::Fail);
+        // Too bright by 8%: 2% too dark is closer, 9% too dark is not.
+        let ratio = from_runs("lit_pt.ratio", Check::Truth, vec![1.08; 3]);
+        assert_eq!(judge(&ratio, 0.98), Verdict::Pass);
+        assert_eq!(judge(&ratio, 0.91), Verdict::Fail);
+    }
+
+    #[test]
+    fn a_gpu_time_above_its_band_is_marked_and_a_faster_one_is_not() {
+        let time = from_runs("gpu_graphics_ms", Check::Report, vec![4.0; 3]);
+        assert_eq!(judge(&time, 4.9), Verdict::Report);
+        assert_eq!(judge(&time, 5.1), Verdict::Above);
+        assert_eq!(judge(&time, 1.0), Verdict::Report);
     }
 
     #[test]

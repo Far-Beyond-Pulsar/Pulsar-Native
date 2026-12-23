@@ -855,6 +855,7 @@ helio-pass-indirect-dispatch = { path = "plugins/vendor/meshes/feature/indirect-
 helio-pass-occlusion-cull = { path = "plugins/vendor/meshes/feature/occlusion-cull" }
 helio-pass-mesh-rays = { path = "plugins/vendor/meshes/feature/rays" }
 helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise" }
+helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
 helio-pass-shadow-dirty = { path = "plugins/vendor/meshes/feature/shadow-dirty" }
