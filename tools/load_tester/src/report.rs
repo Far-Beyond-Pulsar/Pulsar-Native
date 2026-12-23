@@ -17,8 +17,6 @@ pub struct Outcome {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Loaded,
-    /// Alone, it needs another plugin first; the run with all of them decides.
-    NeedsDependency,
     /// Its plugin is part of this executable.
     Linked,
     Failed,
