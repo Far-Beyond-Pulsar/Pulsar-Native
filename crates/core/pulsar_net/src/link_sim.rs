@@ -1,10 +1,11 @@
 //! A worse network than the one at hand: a [`Datagrams`] that loses and
 //! delays what passes through it, both ways, for tests and load tests.
 
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::udp::{Datagrams, MAX_DATAGRAM};
 

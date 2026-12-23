@@ -276,7 +276,7 @@ impl PointerSampler {
     /// Wait (at most `limit`) for a running tick to end, then the sequence number.
     /// `None` when it did not end in time.
     pub fn wait_for_idle_tick(&self, limit: std::time::Duration) -> Option<u64> {
-        let start = std::time::Instant::now();
+        let start = crate::clock::Instant::now();
         loop {
             let seq = self.tick_sequence();
             if seq % 2 == 0 {

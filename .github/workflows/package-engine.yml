@@ -23,8 +23,8 @@ jobs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
-    # Experimental platforms report but do not fail the run: wgpu's DX12 shader compiler has no 32-bit
-    # Windows build, and the shared libraries have not been built with `cross`.
+    # Experimental platforms report but do not fail the run: the shared libraries have not been built
+    # with `cross`. There is no 32-bit Windows editor: wgpu's DX12 shader compiler has no build for it.
     continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
@@ -32,7 +32,6 @@ jobs:
         include:
           - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
           - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
-          - { platform: windows-i686, os: windows-latest, target: i686-pc-windows-msvc, experimental: true }
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true }
           - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }

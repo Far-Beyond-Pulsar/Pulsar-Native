@@ -99,6 +99,30 @@ impl TickLoop {
     ) -> (crate::windowed_app::PulsarApp, Arc<AtomicBool>) {
         use crate::windowed_app::PulsarApp;
 
+        let (bridge, primary_handle) = self.prepare_session(proxy, &content);
+        let initial_windows = vec![(primary_handle, primary_window)];
+
+        // Capture running_flag so the app can stop the ECS after exit.
+        let running_flag = Arc::clone(&self.running_flag);
+
+        // PulsarApp owns the TickLoop; it spawns the ECS thread in `resumed()`
+        // *after* all initial windows are open. The renderer shares THIS
+        // loop's scene store (cloned handle) -- one world for gameplay and
+        // rendering.
+        let app = PulsarApp::new(bridge, self, initial_windows, content, display);
+        (app, running_flag)
+    }
+
+    /// What every host that draws the game does before its tick thread starts:
+    /// gives game code a window manager, prepares the engine on `content`,
+    /// starts the game instance and asks for the startup level. Returns the
+    /// bridge gameplay pushes cameras to, and the handle of the host's primary
+    /// view.
+    pub(crate) fn prepare_session(
+        &mut self,
+        proxy: winit::event_loop::EventLoopProxy<WindowCommand>,
+        content: &pulsar_content::ContentRoot,
+    ) -> (Arc<WindowBridge>, WindowHandle) {
         self.render_loop_pumps_assets = true;
 
         // Build the bridge using the event loop proxy so the ECS thread can
@@ -112,29 +136,19 @@ impl TickLoop {
         // Pre-allocate a handle for the primary window so the game's setup can
         // record it before the level starts (e.g. store it in an actor).
         let primary_handle = WindowHandle::next();
-        let initial_windows = vec![(primary_handle, primary_window)];
-
-        // Capture running_flag so the app can stop the ECS after exit.
-        let running_flag = Arc::clone(&self.running_flag);
 
         // Settings schemas, the global EngineContext (component hydration
         // and runtime behaviours may read it) and the asset root, all
         // before any scene loading.
         tracing::info!(root = %content.root().display(), packaged = content.is_packaged(), "Loading game content");
-        if let Err(error) = crate::standalone::prepare_engine(&content) {
+        if let Err(error) = crate::standalone::prepare_engine(content) {
             tracing::error!("{error}");
         }
         // The game instance first, then the startup level is asked for; the
         // tick thread loads it. The windows' renderers take its pipeline (or,
         // with no level, the fallback) when they are made.
-        crate::standalone::start_game(&mut self, &content);
-        crate::level_pipeline::select_requested_level_pipeline(&self, &content);
-
-        // PulsarApp owns the TickLoop; it spawns the ECS thread in `resumed()`
-        // *after* all initial windows are open. The renderer shares THIS
-        // loop's scene store (cloned handle) -- one world for gameplay and
-        // rendering.
-        let app = PulsarApp::new(bridge, self, initial_windows, content, display);
-        (app, running_flag)
+        crate::standalone::start_game(self, content);
+        crate::level_pipeline::select_requested_level_pipeline(self, content);
+        (bridge, primary_handle)
     }
 }

@@ -170,3 +170,12 @@ Build.Game.LaunchFailed: "無法啟動遊戲：%{error}"
 Build.Game.NonZeroExit: "遊戲以非零狀態碼結束。"
 Build.Game.Crashed: "遊戲當機：\n%{output}"
 Build.Game.CrashedWithReport: "遊戲當機。\n報告已儲存至 %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "安裝"
+Build.Requirements.Installing: "下載中… %{percent}%"
+Build.Requirements.Offer: "%{name}：下載大小 %{size}，%{licence} 授權條款，來源"
+Build.Requirements.InstallTask: "正在安裝 %{name}"
+Build.Requirements.Downloading: "正在下載 %{source}"
+Build.Requirements.InstallFailed: "無法安裝 %{name}：%{error}"
+Build.Requirements.InstallStopped: "安裝已中止，請查看工作視窗"

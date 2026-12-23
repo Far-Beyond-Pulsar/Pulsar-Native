@@ -3,8 +3,8 @@
 //! Datagram, once open: `head (1) | ack (14)? | body`. The head says what the
 //! body is, and whether an [`Ack`] is before it.
 
+use crate::clock::Instant;
 use std::net::SocketAddr;
-use std::time::Instant;
 
 use super::congestion::Congestion;
 use super::path::{Ack, Path, Received};

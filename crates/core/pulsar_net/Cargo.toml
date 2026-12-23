@@ -20,6 +20,8 @@ socket2 = { workspace = true }
 # ring takes its randomness from the browser only when told to.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 
 [lints]
 workspace = true
