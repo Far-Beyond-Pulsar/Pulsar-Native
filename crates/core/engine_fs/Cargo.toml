@@ -41,6 +41,11 @@ tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tokio = { version = "1", default-features = false, features = ["sync"] }
+# The packaged content is fetched over HTTP (src/providers/packaged.rs).
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Response", "Window"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

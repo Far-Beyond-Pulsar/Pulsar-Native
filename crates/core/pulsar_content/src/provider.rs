@@ -15,7 +15,8 @@ use engine_fs::{FsEntry, FsMetadata, FsProvider, LocalFsProvider};
 
 use crate::pak::PakSet;
 
-/// A local filesystem with a pak mounted (read-only) at `root`.
+/// A filesystem with a pak mounted (read-only) at `root`: the local disk, or in
+/// a browser the fetched content ([`over`](ContentFsProvider::over)).
 pub struct ContentFsProvider {
     root: PathBuf,
     pak: Arc<PakSet>,

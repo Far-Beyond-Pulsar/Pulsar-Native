@@ -15,7 +15,7 @@ yet.**
 | macOS | entry, `.app`, signing, notarisation, launch, logs | none; never built on a Mac | all verification |
 | iOS | entry, `.app`, signing settings, install, launch, console | none; never built on a Mac | all verification; touch; lifecycle |
 | Meta Quest | the Android APK under Quest's name | none | it is not a VR app |
-| Web | refuses the build before Cargo | none | the engine does not run in a browser |
+| Web | requirements report the build tools, then refuses the build; content provider | none | the engine does not run in a browser |
 
 The launch and log contract compiled and ran in the user's build of 2026-12-05. Written after that
 build, so not compiled: the Windows runtime, console and signing work, the Linux link flags, the macOS
@@ -135,6 +135,22 @@ To try on a headset, in order (stop at the first failure and read its log):
 The engine does not build for `wasm32` yet, and the platform plugin still refuses the build. The goal
 is a standalone game, not the editor.
 
+Tools a web build needs; the plugin's requirements check and report each:
+
+| Tool | Why | Checked by |
+|---|---|---|
+| `wasm32-unknown-unknown` standard library | the target | `std_target` |
+| `clang` with a wasm32 backend (LLVM; `CC_wasm32_unknown_unknown` overrides) | `zstd-sys` and `ring` are C | `clang --print-targets` |
+| `llvm-ar` (`AR_wasm32_unknown_unknown` overrides) | archives the compiled C | `llvm-ar --version` |
+| `wasm-bindgen` command line, the exact version in the project's `Cargo.lock` | the page's JavaScript | `wasm-bindgen --version` |
+
+Packaged content without a disk (built, not yet used by a web program): `engine_fs::PackagedFsProvider`
+holds the content folder in memory, read only, behind `virtual_fs`; `load` fetches the files that
+`content.index` names (one content-relative path per line) with `fetch_over_http`. The entry installs it
+with `virtual_fs::set_provider` before `ContentRoot::packaged`; `ContentRoot::install` then mounts the pak
+over it (`ContentFsProvider::over`). The web package step has to write `content.index`. The whole content
+is held in memory; range requests per pak block are the later step if that is too much.
+
 Done (#2272, the dependency graph; `pulsar_game/tests/web_dependencies.rs` keeps it): what a browser
 lacks is a target-specific dependency of the crate that owns it, so native graphs are unchanged.
 
@@ -170,24 +186,41 @@ search includes test code):
 | `notify` | `engine_fs` watchers | nothing to watch | unverified whether it compiles |
 | `inventory` registrations | the whole engine | wasm32 runs them only if the module's constructors are called | unverified |
 
-Order: (1) LLVM, then the check below until it is clean; (2) decide how the three `dylib` crates link
+Order: (1) LLVM, then the check above until it is clean; (2) decide how the three `dylib` crates link
 statically, then `cargo build`; (3) the renderer comes up (clock, adapter and device without
-blocking); (4) content and settings without a disk; (5) no threads; (6) registrations, then packaging.
+blocking); (4) content at start (the provider exists: the entry has to call it), settings and saves
+without a disk; (5) no threads; (6) registrations, then packaging.
 
 Left, in order:
 
 1. Whatever that check still reports in Rust.
-2. Link implementations statically: `scenedb_api`, `profiling_api` and `reflection_dylib` are `dylib`
-   crates, which `cargo build` refuses for wasm32 (`cargo check` does not), and their implementations
-   are loaded at run time. A crate type cannot differ by target, so this needs a decision. A web
-   program then calls `install` before the first use (and `profiling_impl` drops its `database` table).
-3. Run time: `std::time::Instant` and `SystemTime` panic (`web-time`), threads fail to spawn
-   (task queue services, rayon, watchers), `pollster::block_on` cannot wait for the adapter or device.
-4. Content over HTTP or origin storage instead of the disk.
-5. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
+2. Link statically (needs a decision). `scenedb_api`, `profiling_api` and `reflection_dylib` are
+   `dylib` crates: `cargo build` refuses them for wasm32 (`cargo check` does not), a crate type cannot
+   differ by target, and Cargo refuses a dependency whose path differs by target, so no `cfg` in a
+   manifest solves it. Options:
+   - (recommended, unproven) a `RUSTC_WRAPPER` set only by the web platform's `build_settings`, turning
+     `--crate-type dylib` into `rlib` (and `cdylib` into `rlib` for `profiling_impl`), in the target
+     probe too. No manifest, feature or hash of a desktop build changes. It needs a small program the
+     build can run as the wrapper, and a first experiment to confirm Cargo accepts it.
+   - split each into an `rlib` with the code and a `dylib` that re-exports it: clean, but changes the
+     desktop libraries and every hash, in three other repositories.
+   - add `rlib` to their crate types: changes how desktop links them (two copies of statics). No.
+   Then the web program calls `scenedb_impl::install_static` (and a matching one for `profiling_impl`,
+   without its `database` table) before the first use.
+3. Run time: `std::time::Instant` and `SystemTime` panic. About 270 uses in some 20 crates of the game's
+   graph, Helio's included; `web-time` is `std::time` on native, so each crate can name it for wasm32
+   only. It needs a wasm32 `check` to confirm that no `Instant` crosses between a converted and an
+   unconverted crate, so it follows step 1.
+4. Threads fail to spawn (`editor_task_queue` services, watchers, `pulsar_net`, streaming workers;
+   `rayon` itself falls back to the calling thread), and `pollster::block_on` cannot wait for the adapter
+   or device: the entry has to create them asynchronously.
+5. Disk beyond content: settings, saves and caches; `ContentRoot::asset_root` unpacks to a temporary
+   directory for loaders that open by OS path (`pulsar_game`'s Android entry uses it).
+6. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
    has none of `pulsar_std`'s yet.
-6. Package: `wasm-bindgen`, a page, a local server; launch in a browser and relay the console as the log.
-7. Renderer limits on WebGPU.
+7. Package: the entry, `content.index`, `wasm-bindgen`, a page, a local server; launch in a browser and
+   relay the console as the log.
+8. Renderer limits on WebGPU (WebGPU only: no WebGL fallback).
 
 Estimate: 6-8 weeks to a rendered level, 10-14 to a usable game. Decide whether it is wanted at all.
 

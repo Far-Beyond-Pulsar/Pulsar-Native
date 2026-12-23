@@ -4432,6 +4432,7 @@ dependencies = [
  "editor_task_queue",
  "futures",
  "ignore",
+ "js-sys",
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "pulsar-multiplayer-core",
@@ -4451,6 +4452,9 @@ dependencies = [
  "ureq 3.4.0",
  "urlencoding",
  "uuid 1.25.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
