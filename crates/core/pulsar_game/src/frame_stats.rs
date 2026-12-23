@@ -80,8 +80,6 @@ pub struct FrameStats {
     cpu_samples: u32,
     cpu_passes: Vec<(&'static str, f64, u32)>,
     reports: u32,
-    // TEST ONLY (streaming check): the stages of the frame being drawn.
-    pub(crate) last: [Duration; 8],
 }
 
 impl FrameStats {
@@ -102,7 +100,6 @@ impl FrameStats {
             cpu_samples: 0,
             cpu_passes: Vec::new(),
             reports: 0,
-            last: [Duration::ZERO; 8],
         }
     }
 
@@ -111,7 +108,6 @@ impl FrameStats {
     }
 
     fn add(&mut self, stage: usize, time: Duration) {
-        self.last[stage] = time; // TEST ONLY (streaming check)
         let stage = &mut self.stages[stage];
         stage.total += time;
         stage.worst = stage.worst.max(time);

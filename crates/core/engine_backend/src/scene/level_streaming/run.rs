@@ -94,21 +94,6 @@ impl LevelStreaming {
         (loaded, self.loaded.len())
     }
 
-    /// TEST ONLY (streaming check): how near `source` the nearest cell that is not wholly in is,
-    /// scaled to a smallest cell's range.
-    pub fn nearest_missing(&self, source: [f64; 3]) -> f64 {
-        let arriving = match &self.work {
-            Some(Work::Load { cell, .. }) => Some(*cell),
-            _ => None,
-        };
-        let cells = self.plan.cells.iter().enumerate();
-        cells
-            .filter(|(index, _)| !self.loaded[*index] || arriving == Some(*index))
-            .map(|(_, cell)| cell.bounds.distance_to(source) / cell.range)
-            .fold(f64::INFINITY, f64::min)
-            * self.plan.settings.load_range
-    }
-
     /// Whether the object `stable_id` is not in the world because its cell is
     /// out. An object that is absent and not streamed out was destroyed by
     /// play; whoever records what play did (a save) must tell the two apart.

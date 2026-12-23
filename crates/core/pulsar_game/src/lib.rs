@@ -77,8 +77,6 @@ pub mod android;
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
 pub mod standalone;
-// TEST ONLY (streaming check)
-mod streaming_check;
 
 // A dedicated server: what a generated server's `main` calls.
 #[cfg(not(target_arch = "wasm32"))]

@@ -52,23 +52,6 @@ impl TickLoop {
     /// Bring the level's cells near the viewer and the player's view target in
     /// and take the others out.
     pub(in crate::tick) fn stream_level(&mut self) {
-        // TEST ONLY (streaming check)
-        let began = std::time::Instant::now();
-        self.stream_level_now();
-        if crate::streaming_check::active() {
-            use engine_backend::scene::SceneWorldExt as _;
-            let took = began.elapsed();
-            let store = self.scene_store.read_traced();
-            let world = &store.world;
-            let streaming = self.levels.streaming.as_ref();
-            let cells = streaming.map(|s| (s.cells(), s.nearest_missing(world.asset_focus())));
-            let objects =
-                crate::streaming_check::wants_count().then(|| world.descendants_of(None).len());
-            crate::streaming_check::tick(took, cells, world.asset_work_pending(), objects);
-        }
-    }
-
-    fn stream_level_now(&mut self) {
         let Some(streaming) = &mut self.levels.streaming else {
             return;
         };
