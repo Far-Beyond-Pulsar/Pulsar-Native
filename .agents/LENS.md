@@ -26,12 +26,12 @@ hosts reach it only through kind-free registrations (`ViewFieldOfViewRegistratio
 ## Graph placement
 
 ```text
-FogComposite -> Transparent -> TSR / FXAA -> LensPass -> LensFlarePass -> PostProcess
+MediaComposite -> Transparent -> TSR / FXAA -> LensPass -> LensFlarePass -> PostProcess
 ```
 
 The lens works in scene-linear radiance, before anything is metered, bloomed or
 tone mapped (`add_scene_linear_chain` in `helio-default-passes`). It reads the AA
-output (`tsr_color` / `fxaa_color` / `fogged_hdr`) and the scene depth, writes
+output (the frame's scene colour) and the scene depth, writes
 `lens_color` and publishes `lens_resolved` (`ResolvedLens`, 88 bytes) for the
 flare pass. The old DoF pass is gone.
 

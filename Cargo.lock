@@ -7622,6 +7622,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-media-composite"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-mesh-rays"
 version = "0.1.0"
 dependencies = [
@@ -7655,6 +7666,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -8315,6 +8327,7 @@ dependencies = [
  "helio-pass-gtao",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -8664,6 +8677,7 @@ dependencies = [
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-reference",
  "pollster 0.4.0",
  "profiling_api",
