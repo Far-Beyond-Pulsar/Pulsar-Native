@@ -110,6 +110,43 @@ pub fn is_opaque(path: &std::path::Path) -> Result<bool, String> {
         .all(|alpha| *alpha == u8::MAX))
 }
 
+/// The mean colour of the image file at `path`, in linear light: what its last
+/// mip shows as a colour texture. Its alpha is not weighed. Decodes the file:
+/// for a loader or a job ([`crate::texture_assets::mean_colour`] keeps the
+/// answer).
+pub fn mean_colour(path: &std::path::Path) -> Result<[f32; 3], String> {
+    let bytes = engine_fs::virtual_fs::read_file(path).map_err(|error| error.to_string())?;
+    let texels = decode(&bytes)?.into_rgba8();
+    let count = u64::from(texels.width()) * u64::from(texels.height());
+    if count == 0 {
+        return Err("the image has no texels".into());
+    }
+    // How many texels hold each value of each channel: exact, and one power
+    // a value rather than a texel.
+    let mut counts = [[0u64; 256]; 3];
+    for texel in texels.as_raw().chunks_exact(4) {
+        for (channel, counts) in counts.iter_mut().enumerate() {
+            counts[texel[channel] as usize] += 1;
+        }
+    }
+    let linear = |value: usize| {
+        let c = value as f64 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Ok(counts.map(|counts| {
+        let sum: f64 = counts
+            .iter()
+            .enumerate()
+            .map(|(value, held)| linear(value) * *held as f64)
+            .sum();
+        (sum / count as f64) as f32
+    }))
+}
+
 fn is_two_channel(dds: &Dds) -> bool {
     const ATI2: u32 = u32::from_le_bytes(*b"ATI2");
     const BC5U: u32 = u32::from_le_bytes(*b"BC5U");
@@ -231,6 +268,19 @@ mod tests {
         };
         assert_eq!(is_opaque(&dds_file("solid.dds", 0)), Ok(true));
         assert_eq!(is_opaque(&dds_file("cut.dds", 3)), Ok(false));
+    }
+
+    #[test]
+    fn a_mean_colour_is_taken_in_linear_light() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("half.png");
+        // Half the texels white, half black, whatever their alpha: half the
+        // light (188 as an sRGB byte, not 128).
+        let texels = [255, 255, 0, 255, 0, 0, 0, 7];
+        image::save_buffer(&path, &texels, 2, 1, image::ColorType::Rgba8).unwrap();
+        let [r, g, b] = mean_colour(&path).unwrap();
+        assert!((r - 0.5).abs() < 1e-6 && (g - 0.5).abs() < 1e-6 && b == 0.0);
+        assert!(mean_colour(&dir.path().join("missing.png")).is_err());
     }
 
     #[test]
