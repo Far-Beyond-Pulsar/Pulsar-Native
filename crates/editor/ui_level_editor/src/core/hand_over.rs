@@ -61,6 +61,7 @@ pub fn write(folder: &Path) -> Result<(), String> {
             &folder.join(format!("{index}.level")),
         )?);
     }
+    levels.extend(pass_on(&LEFT.lock(), folder)?);
     let list = serde_json::to_vec_pretty(&levels).map_err(|error| error.to_string())?;
     virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     virtual_fs::write_file(&folder.join(LIST), &list).map_err(|error| error.to_string())
@@ -103,6 +104,21 @@ fn write_level(
         camera,
         selection,
     }))
+}
+
+/// Levels nobody opened again go to the editor after this one, with their contents:
+/// the folder they came in may be written over.
+fn pass_on(levels: &[Level], folder: &Path) -> Result<Vec<Level>, String> {
+    let mut passed = levels.to_vec();
+    for (index, level) in passed.iter_mut().enumerate() {
+        if let Some(contents) = level.unsaved()? {
+            let file = folder.join(format!("left-{index}.level"));
+            virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            virtual_fs::write_file(&file, &contents).map_err(|error| error.to_string())?;
+            level.contents = Some(file);
+        }
+    }
+    Ok(passed)
 }
 
 /// The levels of the editor before this one that are not open again yet.
@@ -206,6 +222,26 @@ mod tests {
         let mut names: Vec<_> = level.objects.iter().map(|object| &object.name).collect();
         names.sort();
         assert_eq!(names, ["House", "Tower"]);
+    }
+
+    #[test]
+    fn a_level_nobody_opened_again_goes_on_to_the_next_editor() {
+        let folder = tempfile::tempdir().unwrap();
+        let (first, second) = (folder.path().join("0"), folder.path().join("1"));
+        std::fs::create_dir(&first).unwrap();
+        std::fs::write(first.join("0.level"), "unsaved").unwrap();
+        let level = |contents| Level {
+            path: Some("town.level".into()),
+            contents,
+            camera: None,
+            selection: vec![],
+        };
+        let left = [level(Some(first.join("0.level"))), level(None)];
+
+        let passed = pass_on(&left, &second).unwrap();
+        std::fs::remove_dir_all(&first).unwrap();
+        assert_eq!(passed[0].unsaved(), Ok(Some(b"unsaved".to_vec())));
+        assert_eq!(passed[1], left[1]);
     }
 
     #[test]
