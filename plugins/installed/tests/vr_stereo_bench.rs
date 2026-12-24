@@ -600,6 +600,7 @@ fn stereo_cost_of_a_real_level() {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     });
     let views = std::array::from_fn(|i| targets[i].create_view(&Default::default()));

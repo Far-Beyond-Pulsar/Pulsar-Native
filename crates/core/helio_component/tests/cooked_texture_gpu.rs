@@ -66,6 +66,7 @@ fn sample_levels(gpu: &Gpu, cooked: &CookedTexture) -> Vec<[f32; 4]> {
         format: cooked.wgpu_format(),
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     };
     // Slot 0 is the reserved "no texture" slot; the texture takes the next.
     let mut store = TextureStore::new(2);

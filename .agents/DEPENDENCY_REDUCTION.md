@@ -84,7 +84,7 @@ run.
 
 Git repositories in the lock: `Gamma` (3 crates), `priority-threadpool` (2), `Mockaco` (5 crates **at two revisions**
 `e36ce16...` in `ui_git_manager`/`ui_multiplayer` and `e3bb374...` in `plugins/vendor/code_editor`: 5 duplicate
-packages), `wgpu` fork (`helio/v30.0.1`: wgpu, wgpu-core, wgpu-hal, wgpu-types, naga, ... one revision), `Solid3D`
+packages), `wgpu` fork (`helio/v31.0.1`: wgpu, wgpu-core, wgpu-hal, wgpu-types, naga, ... one revision), `Solid3D`
 (6 crates, **two revisions**: `a87fdf0...` in Helio/meshes asset-compat, `b9eb501...` in `asset_viewer`: `solid-rs` and
 `solid-fbx` twice), `Pulsar-Dialog`, `PIF-rs`, `Quark`, `Discord-RPC-RS`, `ToolbeltRS`, `UASSET`, `tree-sitter-md`.
 
