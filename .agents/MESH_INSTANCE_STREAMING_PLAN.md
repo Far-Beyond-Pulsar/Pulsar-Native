@@ -1,7 +1,7 @@
 # Streaming mesh instance sets (design, not built)
 
 What of a set (`MESH_INSTANCE_SETS.md`) can leave memory by distance, under the rules of `LEVEL_STREAMING_PLAN.md`. Numbers are
-**calculated** for ElectricDreams, the whole level (2,292,380 pieces, 1,510 placement groups, 568 meshes), from its placements, bounds and
+**calculated** for the large sample level used to test instancing, the whole level (2,292,380 pieces, 1,510 placement groups, 568 meshes), from its placements, bounds and
 cooked files at its ten reference cameras; nothing was run. 50 meshes without a cook are scaled in. MiB throughout.
 
 ## 1. What it would save on this level

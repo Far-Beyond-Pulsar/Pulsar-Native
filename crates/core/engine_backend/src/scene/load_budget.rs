@@ -35,7 +35,9 @@ mod tests {
         assert_eq!(bytes(config), None);
         let set = |mb| {
             config
-                .set(streaming::NS, streaming::OWNER, "load_budget_mb", ConfigValue::Int(mb))
+                .owner_handle(streaming::NS, streaming::OWNER)
+                .unwrap()
+                .set("load_budget_mb", ConfigValue::Int(mb))
                 .unwrap()
         };
         let watch = Watch::new(config, streaming::OWNER);
