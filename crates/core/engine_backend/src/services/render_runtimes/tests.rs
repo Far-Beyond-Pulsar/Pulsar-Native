@@ -226,6 +226,7 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         eye.as_image_copy(),

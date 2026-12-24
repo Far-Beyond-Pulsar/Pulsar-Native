@@ -138,6 +138,7 @@ fn both_eyes_draw_into_the_layers_of_one_image() {
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let layers = [0, 1].map(|layer| {
         image.create_view(&wgpu::TextureViewDescriptor {

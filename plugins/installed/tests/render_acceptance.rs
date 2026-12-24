@@ -221,6 +221,7 @@ impl Harness {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         // Look at the origin from +Z, far enough to frame the mesh's bounds.
         let distance = (mesh_radius * 4.0).max(3.0) as f64;

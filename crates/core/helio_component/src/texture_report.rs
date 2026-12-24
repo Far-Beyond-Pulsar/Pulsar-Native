@@ -710,7 +710,7 @@ mod tests {
             );
             let format = row.format.expect("a format");
             assert_eq!(
-                format.is_srgb(),
+                format.has_srgb_suffix(),
                 usage == ReportUse::Color,
                 "colour is sRGB, data and normals are not: {format:?}"
             );
