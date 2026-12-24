@@ -103,7 +103,11 @@ mod vulkan {
         let memory = properties.memory_properties;
         // The card's own heap: a small second one is a window the CPU sees.
         let heap = (0..memory.memory_heap_count as usize)
-            .filter(|&heap| memory.memory_heaps[heap].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .filter(|&heap| {
+                memory.memory_heaps[heap]
+                    .flags
+                    .contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
+            })
             .max_by_key(|&heap| memory.memory_heaps[heap].size)?;
         Some(CardMemory {
             budget: budget.heap_budget[heap],
