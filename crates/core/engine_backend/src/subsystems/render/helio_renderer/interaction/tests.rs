@@ -1,7 +1,7 @@
 //! Tests for gizmo hit-testing, dragging and picking.
 use super::math::projected_ring_angle;
 use super::*;
-use crate::scene::pick::{PickRegistration, PickShape};
+use crate::scene::pick::{PickRegistration, PickShape, RayTest};
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
 
@@ -681,7 +681,7 @@ inventory::submit! {
             // The right half only (x >= 0), at the box's front face.
             let t = (0.5 - origin.z) / direction.z;
             let x = origin.x + direction.x * t;
-            Some((t >= 0.0 && x >= 0.0).then_some(t))
+            Some(RayTest::Done((t >= 0.0 && x >= 0.0).then_some(t)))
         }),
         triangles: None,
         sub_objects: None,
@@ -697,7 +697,7 @@ inventory::submit! {
         name: "test.triangles_only",
         shape: |_, _| None,
         hit: None,
-        triangles: Some(|world, visit| {
+        triangles: Some(|world, _wanted, visit| {
             for (object, _) in world.query::<&TestTrianglesOnly>() {
                 let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
                 if !visit(object, [at(-1.0, -1.0), at(-1.0, 1.0), at(1.0, 1.0)]) {
@@ -781,7 +781,7 @@ fn a_kind_with_triangles_only_is_not_picked_but_its_triangles_are_visited() {
         None
     );
     let mut seen = Vec::new();
-    crate::scene::pick::content_triangles(&world, &mut |object, _| {
+    crate::scene::pick::content_triangles(&world, &|_| true, &mut |object, _| {
         seen.push(object);
         true
     });

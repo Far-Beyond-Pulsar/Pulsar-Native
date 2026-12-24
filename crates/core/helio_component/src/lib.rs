@@ -39,6 +39,7 @@ pub mod texture_assets;
 pub mod texture_demand;
 #[cfg(feature = "gpu")]
 pub mod texture_detail;
+pub mod texture_failures;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;
 pub mod texture_options;

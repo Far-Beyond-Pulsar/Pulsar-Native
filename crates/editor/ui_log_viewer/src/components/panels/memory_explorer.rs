@@ -520,6 +520,7 @@ impl MemoryExplorerPanel {
                         owners: &owners,
                         textures: Some(&textures),
                         cache: pulsar_scenedb::residency_stats(),
+                        loads: pulsar_scenedb::load_budget_use(),
                         derived: pulsar_scenedb::derived_stats(),
                         tracking_was_on: tracking,
                         label: "",
@@ -851,6 +852,22 @@ impl MemoryExplorerPanel {
                         cache.rebuilds,
                         cache.prefetches,
                         cache.joined,
+                    ),
+                    cx,
+                )
+            })
+            .child({
+                // What large assets take while they load, against
+                // `streaming.load_budget_mb`.
+                let loads = pulsar_scenedb::load_budget_use();
+                self.stat(
+                    "Load budget",
+                    format!(
+                        "{} / {} · {} waiting · peak {}",
+                        fmt_bytes(loads.in_flight),
+                        fmt_bytes(loads.limit),
+                        loads.waiting,
+                        fmt_bytes(loads.peak),
                     ),
                     cx,
                 )

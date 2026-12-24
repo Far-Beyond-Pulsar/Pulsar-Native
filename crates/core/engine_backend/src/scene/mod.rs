@@ -15,6 +15,7 @@ mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
+mod load_budget;
 pub mod runtime_level;
 use lock::SceneLockExt as _;
 
@@ -136,6 +137,7 @@ pub const LEVEL_ASSET_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// [`LEVEL_ASSET_WAIT`] finishes through the renderer's per-frame pump.
 pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
     profiling::profile_scope!("scene::resolve_level_assets");
+    load_budget::follow();
     if !world.resolve_assets_blocking(LEVEL_ASSET_WAIT) {
         tracing::warn!(
             "Level assets still loading after {:?}; they appear as they finish",
@@ -155,6 +157,7 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// Components are relinked here first when asset links changed
 /// ([`asset_links`]), so what they now name loads in the same call.
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+    load_budget::follow();
     if asset_links::take_change(shared) {
         game_hooks::relink_assets(&mut shared.write_traced().world);
     }
@@ -190,7 +193,23 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
     #[cfg(feature = "render")]
     scene.world.advance_texture_uploads(frame_upload_budget());
+    if report.pending == 0 {
+        note_load_peak();
+    }
     report
+}
+
+/// Assets settled: logs the most the loads in flight took, once per new height.
+fn note_load_peak() {
+    static TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let used = pulsar_scenedb::load_budget_use();
+    if used.peak > TOLD.fetch_max(used.peak, std::sync::atomic::Ordering::Relaxed) {
+        tracing::info!(
+            peak_mib = used.peak >> 20,
+            budget_mib = used.limit >> 20,
+            "Assets loaded; the loads in flight took at most this much memory"
+        );
+    }
 }
 
 /// What one frame may write of staged textures: project settings
@@ -268,23 +287,26 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// lies outside the cone that holds the view frustum
 /// ([`pulsar_scenedb::World::asset_viewer`], when the host says which way it
 /// looks): what is in view loads and uploads before what is beside or behind
-/// the viewer, and a nearer thing beats a further one in either group. Screen
-/// size follows from the distance (an object of one size covers fewer pixels the
-/// further it is); bounds are not known here, so the ranking does not scale
-/// by them. Parent-relative transforms rank by their local position, which is
+/// the viewer, and a nearer thing beats a further one in either group. The
+/// distance is divided by the object's scale here and by the asset's own extent
+/// in SceneDB ([`pulsar_scenedb::register_asset_extent`], where its kind knows
+/// it), so what is large on screen comes first. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world
+    let pulsar_scene_model::TransformValue {
+        position, scale, ..
+    } = world
         .get::<pulsar_scene_model::Transform>(entity)?
-        .load()
-        .position;
+        .load();
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
     let outside = world
         .asset_viewer()
         .map_or(0.0, |view| outside_view(&view, delta, distance));
-    Some((distance * (1.0 + OUTSIDE_VIEW_STRETCH * f64::from(outside))) as f32)
+    let size = scale.iter().fold(0.0f32, |most, side| most.max(side.abs()));
+    let ranked = distance * (1.0 + OUTSIDE_VIEW_STRETCH * f64::from(outside));
+    Some((ranked / f64::from(size.max(1.0e-3))) as f32)
 }
 
 /// How much further a thing is ranked behind the view: at most this many

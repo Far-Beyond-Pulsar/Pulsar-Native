@@ -257,6 +257,19 @@ to 0.45 s old. The players look and have no character. `--work` makes a zone's t
 busy for the director and not for the machine. Whether 10,000 players get 30 sends a second is a question for several
 machines, and was not tried.
 
+## A player in a browser (2026-12-24)
+
+What one costs the server's network thread next to a desktop player (`MULTIPLAYER_GAME_PLAN.md`, section 25), for a state
+of 1,000 bytes. Release build, `cargo test --release -p pulsar_net what_a_page_costs -- --ignored --nocapture`:
+
+| | Desktop | Browser |
+|---|---:|---:|
+| One send, us | 2.4 | 4.1 |
+| One datagram read, us | 0.9 | 3.0 |
+| Bytes of the datagram | 1,034 | 1,101 |
+
+It is sealed twice, by us and by QUIC. `net_bots` has no browser players.
+
 ## What it leaves out
 
 - Players send where they look from and nothing else: the server takes no gameplay input yet.

@@ -4,11 +4,14 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 
+#[cfg(not(target_family = "wasm"))]
+use super::browser::Identity;
+use super::browser::{Browsers, Handle, Session};
 use super::door::Door;
 use super::link::Link;
-use super::{drain, handshake_datagram, handshake_step, Channel, Event, Way, OPEN_SECRET};
+use super::{drain, handshake_datagram, handshake_step, Channel, Event, Way, OPEN_SECRET, SEALED};
 use crate::secure::{Roster, SecureError};
-use crate::udp::{Datagrams, UdpLane};
+use crate::udp::{Datagrams, UdpLane, HEADERS};
 
 /// Connections at once, whatever the game asks for.
 pub const MAX_PEERS: usize = 4096;
@@ -47,6 +50,14 @@ impl Datagrams for Metered {
         sent
     }
 
+    fn room(&self) -> usize {
+        self.io.room()
+    }
+
+    fn headers(&self) -> usize {
+        self.io.headers()
+    }
+
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
         let received = self.io.recv_from(buf)?;
         self.traffic.received += 1;
@@ -55,8 +66,55 @@ impl Datagrams for Metered {
     }
 }
 
+/// The way to one player: the socket, or a browser's session on it.
+pub(super) struct Through<'a> {
+    io: &'a mut dyn Datagrams,
+    session: Option<&'a mut Session>,
+}
+
+impl<'a> Through<'a> {
+    pub fn new(io: &'a mut dyn Datagrams, session: Option<&'a mut Session>) -> Self {
+        Self { io, session }
+    }
+
+    /// A browser is told that this is the end.
+    fn end(self, now_us: u64) {
+        if let Some(session) = self.session {
+            session.end(self.io, now_us);
+        }
+    }
+}
+
+impl Datagrams for Through<'_> {
+    fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
+        match &mut self.session {
+            Some(session) => session.send(self.io, buf),
+            None => self.io.send_to(buf, to),
+        }
+    }
+
+    /// Nothing is read here: what comes is handed on.
+    fn recv_from(&mut self, _: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        Err(io::ErrorKind::WouldBlock.into())
+    }
+
+    fn room(&self) -> usize {
+        match &self.session {
+            Some(session) => session.room(),
+            None => self.io.room(),
+        }
+    }
+
+    fn headers(&self) -> usize {
+        let around = self.session.as_ref().map_or(0, |session| session.around());
+        self.io.headers() + around
+    }
+}
+
 struct Peer {
     link: Link,
+    /// The browser they play in, if they do.
+    browser: Option<Handle>,
     /// Sent again if the client repeats its proof.
     proof: Vec<u8>,
 }
@@ -68,6 +126,7 @@ pub struct Socket(Metered);
 pub struct Outlet<'a> {
     peer: u32,
     link: &'a mut Link,
+    session: Option<&'a mut Session>,
 }
 
 impl Outlet<'_> {
@@ -76,9 +135,24 @@ impl Outlet<'_> {
         self.peer
     }
 
+    /// Largest state datagram that goes in one piece: a longer one, up to
+    /// [`MAX_STATE`](super::MAX_STATE) bytes, may go in two.
+    pub fn most(&self) -> usize {
+        let room = self.session.as_ref().map(|session| session.room());
+        room.map_or(super::MAX_STATE, |room| room.saturating_sub(SEALED))
+    }
+
+    /// What a state datagram costs besides what is in it, IP and UDP headers
+    /// included.
+    pub fn overhead(&self) -> usize {
+        let around = self.session.as_ref().map(|session| session.around());
+        HEADERS + SEALED + around.unwrap_or(0)
+    }
+
     /// Send a state datagram (at most [`MAX_STATE`](super::MAX_STATE) bytes) now.
     pub fn send_state(&mut self, socket: &mut Socket, payload: &[u8], now_us: u64) {
-        self.link.send_state(&mut socket.0, payload, now_us);
+        let mut io = Through::new(&mut socket.0, self.session.as_deref_mut());
+        self.link.send_state(&mut io, payload, now_us);
     }
 
     /// Bytes that may be sent now, IP and UDP headers included. State sent on
@@ -101,7 +175,8 @@ impl Outlet<'_> {
     /// Send queued reliable messages, repeats and a keepalive, as
     /// [`Host::flush`] does for everyone.
     pub fn flush(&mut self, socket: &mut Socket, now_us: u64) {
-        self.link.flush(&mut socket.0, now_us);
+        let mut io = Through::new(&mut socket.0, self.session.as_deref_mut());
+        self.link.flush(&mut io, now_us);
     }
 }
 
@@ -110,6 +185,7 @@ pub struct Host {
     /// The socket it reads, then more handles on it ([`Host::split`]).
     sockets: Vec<Socket>,
     door: Door,
+    pub(super) browsers: Option<Browsers>,
     joined: Joined,
     timeout_us: u64,
 }
@@ -137,6 +213,7 @@ impl Host {
                 traffic: Traffic::default(),
             })],
             door: Door::new(Roster::new(Some(password.unwrap_or(OPEN_SECRET))))?,
+            browsers: None,
             joined: Joined {
                 peers: HashMap::new(),
                 sessions: HashMap::new(),
@@ -145,6 +222,27 @@ impl Host {
             },
             timeout_us,
         })
+    }
+
+    /// Take players in a browser too, who are shown `identity`. Once there are
+    /// some, those who come from now on are.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn admit_browsers(&mut self, identity: &Identity, now_us: u64) {
+        match &mut self.browsers {
+            Some(browsers) => browsers.set_identity(identity),
+            None => self.browsers = Some(Browsers::new(identity, self.timeout_us, now_us)),
+        }
+    }
+
+    /// The connection of `peer`, and the way to them.
+    fn reach(&mut self, peer: u32) -> Option<(&mut Link, Through<'_>)> {
+        let peer = self.joined.peers.get_mut(&peer)?;
+        let browsers = self.browsers.as_mut();
+        let session = browsers
+            .zip(peer.browser)
+            .and_then(|(all, it)| all.session(it));
+        let through = Through::new(&mut self.sockets[0].0, session);
+        Some((&mut peer.link, through))
     }
 
     /// What the socket carried so far.
@@ -170,9 +268,12 @@ impl Host {
                 traffic: Traffic::default(),
             }));
         }
+        let browsers = self.browsers.iter_mut().flat_map(Browsers::players);
+        let mut browsers: HashMap<u32, &mut Session> = browsers.collect();
         let outlets = self.joined.peers.iter_mut().map(|(&peer, p)| Outlet {
             peer,
             link: &mut p.link,
+            session: browsers.remove(&peer),
         });
         (outlets.collect(), &mut self.sockets)
     }
@@ -180,7 +281,11 @@ impl Host {
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         let joined = &self.joined;
-        joined.peers.is_empty() && joined.sessions.is_empty() && joined.joined_from.is_empty()
+        let browsers = self.browsers.as_ref();
+        joined.peers.is_empty()
+            && joined.sessions.is_empty()
+            && joined.joined_from.is_empty()
+            && browsers.is_none_or(Browsers::is_empty)
     }
 
     /// What only this end and `peer` know, and is of this connection alone.
@@ -203,59 +308,95 @@ impl Host {
     /// Send a state datagram (at most [`MAX_STATE`](super::MAX_STATE) bytes)
     /// now.
     pub fn send_state(&mut self, peer: u32, payload: &[u8], now_us: u64) {
-        if let Some(p) = self.joined.peers.get_mut(&peer) {
-            (p.link).send_state(&mut self.sockets[0].0, payload, now_us);
+        if let Some((link, mut io)) = self.reach(peer) {
+            link.send_state(&mut io, payload, now_us);
         }
     }
 
     /// Send a message (at most [`MAX_STATE`](super::MAX_STATE) bytes) now,
     /// once.
     pub fn send_loose(&mut self, peer: u32, payload: &[u8], now_us: u64) {
-        if let Some(p) = self.joined.peers.get_mut(&peer) {
-            (p.link).send_loose(&mut self.sockets[0].0, payload, now_us);
+        if let Some((link, mut io)) = self.reach(peer) {
+            link.send_loose(&mut io, payload, now_us);
         }
     }
 
     /// Forget `peer`, after sending what is queued for it.
     pub fn disconnect(&mut self, peer: u32, now_us: u64) {
-        if let Some(mut p) = self.joined.peers.remove(&peer) {
-            p.link.flush(&mut self.sockets[0].0, now_us);
-            self.joined.sessions.remove(&p.link.lane.sid());
-            self.joined.joined_from.retain(|_, id| *id != peer);
-        }
+        let Some((link, mut io)) = self.reach(peer) else {
+            return;
+        };
+        link.flush(&mut io, now_us);
+        io.end(now_us);
+        self.joined.forget(peer);
     }
 
     /// Send queued reliable messages, repeats, answers and keepalives.
     pub fn flush(&mut self, now_us: u64) {
-        for peer in self.joined.peers.values_mut() {
-            peer.link.flush(&mut self.sockets[0].0, now_us);
+        let (mut outlets, sockets) = self.split(1);
+        for outlet in &mut outlets {
+            outlet.flush(&mut sockets[0], now_us);
         }
     }
 
     /// Read what arrived.
     pub fn poll(&mut self, now_us: u64, events: &mut Vec<Event>) {
-        let (door, joined) = (&mut self.door, &mut self.joined);
+        let Self {
+            sockets,
+            door,
+            browsers,
+            joined,
+            timeout_us,
+        } = self;
+        let io = &mut sockets[0].0;
         door.sweep(now_us);
-        drain(
-            &mut self.sockets[0].0,
-            |io, datagram, from| match handshake_step(datagram) {
-                Some((1, hello)) => door.hello(io, hello, from, now_us),
-                Some((3, proof)) => {
-                    events.extend(joined.enter(io, door, proof, from, now_us));
-                }
-                Some(_) => {}
-                None => joined.open(io, datagram, from, now_us, events),
-            },
-        );
-        joined.drop_quiet(now_us, self.timeout_us, events);
+        drain(io, |io, datagram, from| {
+            let mut through = Through::new(io, None);
+            let ours = joined.hear(&mut through, door, datagram, from, now_us, events);
+            if let Some(browsers) = browsers.as_mut().filter(|_| !ours) {
+                browsers.take(io, datagram, from, now_us);
+            }
+        });
+        if let Some(browsers) = browsers {
+            let gone = browsers.step(io, now_us, |io, datagram, from| {
+                joined.hear(io, door, datagram, from, now_us, events);
+            });
+            for peer in gone {
+                joined.forget(peer);
+                events.push(Event::Disconnected(peer));
+            }
+        }
+        for peer in joined.quiet(now_us, *timeout_us) {
+            self.disconnect(peer, now_us);
+            events.push(Event::Disconnected(peer));
+        }
     }
 }
 
 impl Joined {
+    /// A datagram came through `io`. `false`: it is none of ours.
+    fn hear(
+        &mut self,
+        io: &mut Through<'_>,
+        door: &mut Door,
+        datagram: &mut [u8],
+        from: SocketAddr,
+        now_us: u64,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        match handshake_step(datagram) {
+            Some((1, hello)) => door.hello(io, hello, from, now_us),
+            Some((3, proof)) => events.extend(self.enter(io, door, proof, from, now_us)),
+            Some(_) => {}
+            None => return self.open(io, datagram, from, now_us, events),
+        }
+        true
+    }
+
     /// A client shows its proof.
     fn enter(
         &mut self,
-        io: &mut dyn Datagrams,
+        io: &mut Through<'_>,
         door: &mut Door,
         proof: &[u8],
         from: SocketAddr,
@@ -278,38 +419,53 @@ impl Joined {
         self.sessions.insert(link.lane.sid(), id);
         self.joined_from.insert(from, id);
         let proof = entrant.proof;
-        self.peers.insert(id, Peer { link, proof });
+        let session = io.session.as_deref_mut();
+        let browser = session.map(|session| {
+            session.peer = Some(id);
+            session.handle
+        });
+        self.peers.insert(
+            id,
+            Peer {
+                link,
+                browser,
+                proof,
+            },
+        );
         Some(Event::Connected(id))
     }
 
+    /// A sealed datagram came. `false`: no connection has its id.
     fn open(
         &mut self,
-        io: &mut dyn Datagrams,
+        io: &mut Through<'_>,
         datagram: &mut [u8],
         from: SocketAddr,
         now_us: u64,
         events: &mut Vec<Event>,
-    ) {
+    ) -> bool {
         let session = UdpLane::sid_of(datagram).and_then(|sid| self.sessions.get(&sid));
         let Some(&id) = session else {
-            return;
+            return false;
         };
-        if let Some(peer) = self.peers.get_mut(&id) {
+        let browser = io.session.as_ref().map(|session| session.handle);
+        let peer = self.peers.get_mut(&id).filter(|p| p.browser == browser);
+        if let Some(peer) = peer {
             peer.link.open(io, datagram, from, now_us, id, events);
         }
+        true
     }
 
-    /// Forget who has not been heard of for too long.
-    fn drop_quiet(&mut self, now_us: u64, timeout_us: u64, events: &mut Vec<Event>) {
-        let (sessions, joined_from) = (&mut self.sessions, &mut self.joined_from);
-        self.peers.retain(|&id, p| {
-            let alive = now_us < p.link.heard_us + timeout_us;
-            if !alive {
-                events.push(Event::Disconnected(id));
-                sessions.remove(&p.link.lane.sid());
-                joined_from.retain(|_, joined| *joined != id);
-            }
-            alive
-        });
+    /// Who has not been heard of for too long.
+    fn quiet(&self, now_us: u64, timeout_us: u64) -> Vec<u32> {
+        let quiet = |(_, p): &(&u32, &Peer)| now_us >= p.link.heard_us + timeout_us;
+        self.peers.iter().filter(quiet).map(|(id, _)| *id).collect()
+    }
+
+    fn forget(&mut self, peer: u32) {
+        if let Some(p) = self.peers.remove(&peer) {
+            self.sessions.remove(&p.link.lane.sid());
+            self.joined_from.retain(|_, id| *id != peer);
+        }
     }
 }

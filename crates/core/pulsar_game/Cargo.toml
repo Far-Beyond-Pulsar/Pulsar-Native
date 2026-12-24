@@ -118,6 +118,8 @@ signal-hook = { version = "0.3", default-features = false }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = "1"
+# The page's storage has who plays (src/net/identity.rs).
+wasm-bindgen = "0.2"
 # UUIDs take their randomness from the browser.
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the
@@ -137,6 +139,8 @@ pulsar_language = { workspace = true }
 # end-to-end generated-project cargo check (tests/generated_project_compiles).
 engine_class_derive = { workspace = true }
 tempfile = { workspace = true }
+# Certificates for a server that browsers join (src/net/browsers.rs).
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }

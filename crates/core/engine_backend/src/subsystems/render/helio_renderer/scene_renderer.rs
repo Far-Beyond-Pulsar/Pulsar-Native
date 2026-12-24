@@ -772,6 +772,7 @@ impl SceneRenderer {
                 history_frames: settings.number("upscale_history_frames") as f32,
                 moving_history_frames: settings.number("upscale_moving_history_frames") as f32,
                 filter_sigma: settings.number("upscale_filter_width") as f32,
+                sharpening: settings.number("upscale_sharpening") as f32,
             });
             // The first build of a pipeline shows its own status instead.
             let drawing = self.renderer.pipeline_status().is_ready();
