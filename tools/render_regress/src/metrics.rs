@@ -158,6 +158,10 @@ const EDGE: usize = 2;
 ///   [`SPECKLE`], or darker than all, in clusters of [`SPECKLE_CLUSTER`] or
 ///   more: noise and late light, noise and late shadow. An edge a pixel off
 ///   is neither;
+/// - `dot_share`: the share of pixels standing out from the 3 x 3 around them
+///   by over [`SPECKLE`] more than any pixel within [`EDGE`] does in the
+///   settled picture ([`standing_out`]): an edge or a thin gap broken into
+///   dots or steps, which `bright_share` takes for an edge a pixel off;
 /// - `grain`: how much a pixel differs from the mean of the 3 x 3 around it,
 ///   over what it does in the settled picture: above 1 the moving picture is
 ///   noisier, below 1 blurred;
@@ -184,9 +188,17 @@ pub fn moving(moving: &Frame, settled: &Frame) -> Result<Values> {
             .map(|(v, m)| m - v > SPECKLE)
             .collect(),
     );
+    let out = standing_out(&a, w, h);
+    let at_rest = extreme(&standing_out(&b, w, h), w, h, EDGE, f32::max);
+    let dots = out
+        .iter()
+        .zip(&at_rest)
+        .filter(|(v, m)| *v - *m > SPECKLE)
+        .count();
     let mut values = vec![
         ("bright_share", bright),
         ("dark_share", dark),
+        ("dot_share", dots as f64 / (w * h).max(1) as f64),
         ("grain", grain(&a, w, h) / grain(&b, w, h).max(1e-6)),
     ];
     let reduced = |frame: &Frame| -> Result<Linear> {
@@ -256,6 +268,25 @@ fn extreme(
             .collect()
     };
     pass(&pass(values, true), false)
+}
+
+/// How far each pixel is from the median of the 3 x 3 around it: nothing on a
+/// flat surface and along an edge, the whole contrast for a dot of up to
+/// 2 x 2 pixels and for a line a pixel wide. 0 on the border.
+fn standing_out(values: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![0.0; w * h];
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let mut around = [0.0f32; 9];
+            for (k, row) in (y - 1..=y + 1).enumerate() {
+                around[k * 3..k * 3 + 3]
+                    .copy_from_slice(&values[row * w + x - 1..=row * w + x + 1]);
+            }
+            let (_, median, _) = around.select_nth_unstable_by(4, f32::total_cmp);
+            out[y * w + x] = (values[y * w + x] - *median).abs();
+        }
+    }
+    out
 }
 
 /// The mean absolute difference of a pixel from the 3 x 3 around it, over
@@ -495,7 +526,39 @@ mod tests {
         let blocks = 16.0 / f64::from(w * h);
         assert_eq!(value(&found, "bright_share"), blocks);
         assert_eq!(value(&found, "dark_share"), blocks);
+        assert_eq!(value(&same, "dot_share"), 0.0);
+        assert_eq!(value(&shifted, "dot_share"), 0.0);
         assert!(value(&found, "grain") > 1.0);
+    }
+
+    #[test]
+    fn an_edge_that_breaks_into_dots_in_motion_is_measured() {
+        // A bright gap three pixels wide down a dark wall, beside a lit half.
+        let (w, h) = (64u32, 48u32);
+        let picture = |gap: &dyn Fn(usize, usize) -> bool| Frame {
+            width: w,
+            height: h,
+            rgb: (0..(w * h) as usize)
+                .map(|i| {
+                    let (x, y) = (i % w as usize, i / w as usize);
+                    [if x >= 40 || gap(x, y) { 200 } else { 60 }; 3]
+                })
+                .collect(),
+        };
+        let value =
+            |m: &[(&str, f64)], name: &str| m.iter().find(|(n, _)| *n == name).expect(name).1;
+        let settled = picture(&|x, _| (20..23).contains(&x));
+        let moved = moving(&picture(&|x, _| (21..24).contains(&x)), &settled).expect("measures");
+        assert_eq!(value(&moved, "dot_share"), 0.0, "a gap a pixel off");
+        // The same gap in motion: 2 x 2 dots, two rows apart.
+        let dotted = picture(&|x, y| (20..22).contains(&x) && y / 2 % 2 == 0);
+        let found = moving(&dotted, &settled).expect("measures");
+        assert_eq!(value(&found, "bright_share"), 0.0);
+        // Every pixel of the 12 dots but the first one's row on the border.
+        assert_eq!(
+            value(&found, "dot_share"),
+            (12 * 4 - 2) as f64 / f64::from(w * h)
+        );
     }
 
     #[test]
