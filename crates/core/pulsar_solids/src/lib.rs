@@ -13,6 +13,11 @@
 //! What walks needs more than a simulation does: the trees and rocks standing
 //! on the ground as well ([`SolidSource::footing`]).
 //!
+//! The columns stand on the world's ground plane, and the ones of a ball (a
+//! planet) run out from its middle: it says that it is one
+//! ([`SolidSource::ball`]), and what walks all the way round it asks for
+//! those ([`SolidSource::round_footing`]).
+//!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
 //! ([`SolidSource::panels`]).
@@ -48,6 +53,7 @@ use glam::{DQuat, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 pub mod loose;
+pub mod round;
 
 /// The surface of what does not say what it is made of.
 pub const UNNAMED: &str = "";
@@ -413,6 +419,18 @@ pub trait SolidSource: Send + Sync {
     /// ([`Footing::Components`] or not) is the same for every area, an empty
     /// one too.
     fn footing(&self, _area: &ColumnArea, _out: &mut SolidColumns) -> Footing {
+        Footing::Components
+    }
+
+    /// The ball it is, around the middle of its [`Self::frame`], if it is one.
+    fn ball(&self) -> Option<round::Ball> {
+        None
+    }
+
+    /// [`Self::footing`] of a ball, all the way round it: heights are metres
+    /// from its middle. What changed since is in [`Self::block_changes`],
+    /// and moving or turning it changes nothing.
+    fn round_footing(&self, _area: &round::RoundArea, _out: &mut SolidColumns) -> Footing {
         Footing::Components
     }
 
