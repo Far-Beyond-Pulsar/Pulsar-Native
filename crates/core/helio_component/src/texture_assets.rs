@@ -1080,8 +1080,22 @@ pub fn bind_texture(bound: &mut BoundTexture, path: &str, view: &AssetView, what
 /// position, as it does a derived collector's fields).
 pub fn collect_texture(path: &str, out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>) {
     // A component shows its image as a colour.
+    collect_texture_for(path, TextureUse::Color, out);
+}
+
+/// [`collect_texture`] for an image a component reads as numbers (a decal's
+/// roughness), not as a colour.
+pub fn collect_data_texture(path: &str, out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>) {
+    collect_texture_for(path, TextureUse::Data, out);
+}
+
+fn collect_texture_for(
+    path: &str,
+    usage: TextureUse,
+    out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>,
+) {
     if let Some(source) = texture_source(path) {
-        want_use(&source, TextureUse::Color);
+        want_use(&source, usage);
     }
     out.push(texture_asset_id(path).handle());
 }
@@ -1097,6 +1111,29 @@ pub fn texture_slot(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
     what: &str,
 ) -> u32 {
+    texture_slot_for(bound, path, TextureUse::Color, options, mirror, what)
+}
+
+/// [`texture_slot`] for an image read as numbers (stored linear, mips averaged
+/// as plain numbers).
+pub fn data_texture_slot(
+    bound: &BoundTexture,
+    path: &str,
+    options: TextureOptions,
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    what: &str,
+) -> u32 {
+    texture_slot_for(bound, path, TextureUse::Data, options, mirror, what)
+}
+
+fn texture_slot_for(
+    bound: &BoundTexture,
+    path: &str,
+    usage: TextureUse,
+    options: TextureOptions,
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    what: &str,
+) -> u32 {
     let Some(image) = bound.image_for(texture_asset_id_of(path)) else {
         return u32::MAX;
     };
@@ -1105,7 +1142,7 @@ pub fn texture_slot(
         current.id,
         current.version,
         image,
-        TextureUse::Color,
+        usage,
         options,
         mirror,
         TextureUpload::Whole,
