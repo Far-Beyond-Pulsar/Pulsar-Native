@@ -1193,6 +1193,7 @@ dependencies = [
  "ui_common",
  "view-icons-api",
  "wgpu",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -8700,9 +8701,12 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "helio",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-air-light",
+ "helio-pass-debug-overlay",
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",
@@ -8710,6 +8714,7 @@ dependencies = [
  "helio-pass-reference",
  "pollster 0.4.0",
  "profiling_api",
+ "scenedb_api",
  "wgpu",
 ]
 

@@ -21,6 +21,13 @@ fn scene(objects: impl IntoIterator<Item = Object>) -> (LevelEditorState, HelioR
         "general": { "light_type": "Directional" },
         "intensity": { "intensity": 20.0 },
     });
+    scene_under(sun, objects)
+}
+
+fn scene_under(
+    sun: serde_json::Value,
+    objects: impl IntoIterator<Item = Object>,
+) -> (LevelEditorState, HelioRenderer) {
     let sky = json!({ "clouds_enabled": true, "cloud_coverage": 0.5 });
     let sea = json!({ "bounded": false, "wave_amplitude": 0.05 });
     let mut all = vec![
@@ -142,6 +149,29 @@ fn fog_lies_between_the_eye_and_the_water() {
     assert!(far < 0.2 * near, "the far water is clear: {far} of {near}");
 }
 
+/// Fog that takes nothing from the sun itself still holds the light of the sky
+/// the sun makes: a dense bank is bright, and bluer than white.
+#[test]
+fn fog_out_of_the_sun_holds_the_light_of_the_sky() {
+    let Some(screen) = screen() else { return };
+    let sun = json!({
+        "general": { "light_type": "Directional" },
+        "intensity": { "intensity": 20.0 },
+        "volumetrics": { "affects_volumetric_fog": false },
+    });
+    let dense = json!({ "mode": "Uniform", "extinction": 0.5 });
+    let bank = Object::new("GlobalFogComponent", [0.0; 3], dense);
+    let (level, mut renderer) = scene_under(sun, [bank]);
+    let frame = screen.frame(&level, &mut renderer, "fog_out_of_the_sun");
+    let [red, green, blue] = mean(&frame, [10, 10, 90, 90]);
+    println!("the bank: {red:.1} {green:.1} {blue:.1}");
+    assert!(green > 40.0, "the bank is dark: {green} of 255");
+    assert!(
+        blue > red,
+        "the bank is not the sky's: {red} red, {blue} blue"
+    );
+}
+
 /// What the media cost at 1920x1080, one more of them at a time.
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
@@ -160,7 +190,7 @@ fn what_the_media_cost() {
         assert!(!costs.is_empty(), "no GPU timings");
         eprintln!("{name}: {:.3} ms in all", costs.values().sum::<f32>());
         for (pass, ms) in costs {
-            if ["Media", "Fog", "Fluid", "Cloud", "Transparen"]
+            if ["Air", "Media", "Fog", "Fluid", "Cloud", "Transparen"]
                 .iter()
                 .any(|part| pass.contains(part))
             {

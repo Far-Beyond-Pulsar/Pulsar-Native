@@ -187,6 +187,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
+| kernel (spine) | no node: `AirLight` (`helio-pass-air-light`), `GIAir` (gi) | the light fog and smoke scatter from all sides (`helio_frame_api::air_light`) | added by the first medium of a graph (`air_light::request`); run only while one of the media that asked has a row; GI's source only where GI updates its probes |
 | kernel (spine) | no node: `FrameSampling` (`helio-spine` `sampling`) | the frame's sampling masks (`helio_frame_api::sampling`: spatiotemporal blue noise, `//!use frame_sampling`; the frame's hash is `//!use frame_hash`, a snippet with no pass) | added by the first reader of a graph where it asks (`sampling::request`); a graph without a reader schedules none, and a reader in a graph without the spine fails to build |
 | kernel | no node: `Denoise` (`helio-pass-denoise`, feature `helio.denoise`) | the frame's denoiser (`helio_frame_api::denoise`) | added after a producer's passes by `denoise::filter`; without a producer nothing is scheduled |
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |
@@ -486,7 +487,11 @@ and wires that keep the order change nothing a renderer builds.
 may swap alone (`FeatureRegistrar::swappable`) or together (`swap_group`, `swap_shares`); a
 `GraphAssetPipeline` reports the registry's policy for every graph, since independence is a
 property of a node's constructor, not of the graph it is in. Helio's own (spine, SSR, planar
-reflections, FXAA, perf overlay, debug draw) are declared by their features.
+reflections, FXAA, perf overlay, debug draw) are declared by their features. The new graph is
+built off the frame and takes over every pipeline the edit leaves as it is: only the edited
+shaders compile (Helio `docs/shader-hot-reload.md`). `installed_plugins --test shader_reload`
+edits every shader file the default pipeline draws with and names any whose edit goes nowhere;
+a shader built with `device.create_shader_module` instead of `helio_core::shader::module` is one.
 
 ## Layout
 
@@ -661,7 +666,8 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
   render graph editor runs it; a renderer does not). A packaged game snapshots the folder as
   the packager's process had it.
 - Plugin passes declare no hot-reload swap policy yet (`FeatureRegistrar::swappable`): a
-  shader edit in one rebuilds the graph whole.
+  shader edit in one replaces the graph whole (its unedited pipelines are taken over), so the
+  passes lose their history for a moment.
 - Plugin passes join by slot/phase placement at registration; a plugin node that must sit
   between two kernel nodes inside one slot is ordered by its `order` only (there is no
   per-pin after/before hint).

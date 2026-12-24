@@ -15,6 +15,10 @@ name = "pass_scopes"
 path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 
 [[test]]
+name = "scene_membership"
+path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
+
+[[test]]
 name = "denoise_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
 
@@ -22,12 +26,23 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/de
 name = "media_composite"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/tests/composite.rs"
 
+[[test]]
+name = "shader_reload"
+path = "../../crates/renderer/helio/crates/helio/tests/shader_reload.rs"
+
+[[test]]
+name = "air_light"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
+helio = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
+helio-pass-air-light = { workspace = true }
+helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }
@@ -35,6 +50,7 @@ helio-pass-media-composite = { workspace = true }
 helio-pass-reference = { workspace = true }
 pollster = "0.4"
 profiling = { workspace = true }
+pulsar_scenedb = { workspace = true }
 wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
