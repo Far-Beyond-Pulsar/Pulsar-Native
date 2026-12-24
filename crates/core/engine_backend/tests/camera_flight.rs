@@ -52,6 +52,7 @@ impl Viewport {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let scene: engine_backend::scene::SharedScene =
             std::sync::Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));

@@ -555,6 +555,7 @@ mod tests {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let readback = TextureReadback::new(&device, "gpu objects test readback", size);
         assert!(matches!(readback.take(), TextureCopy::Empty));

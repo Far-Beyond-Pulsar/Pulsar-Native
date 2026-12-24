@@ -55,6 +55,7 @@ fn it_shows_the_level_through_the_viewports_lens() {
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let mut editor = HelioRenderer::new(scene.clone());
     let view = target.create_view(&Default::default());
