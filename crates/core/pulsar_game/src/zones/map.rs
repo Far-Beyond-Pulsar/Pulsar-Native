@@ -23,6 +23,10 @@
 //!
 //! `"border": 80` beside them says how far across its edge each zone knows what
 //! stands there, in metres; 50 if it is left out.
+//!
+//! A map of this kind stays as it is while the world is played. One whose
+//! borders change is made anew by the world's director
+//! ([`super::directory`]).
 
 use std::collections::BTreeMap;
 
@@ -32,7 +36,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_ZONES: usize = 1024;
 
 /// How deep the ground may be cut.
-const DEEPEST: usize = 64;
+pub(super) const DEEPEST: usize = 64;
 
 /// A zone of a [`ZoneMap`], by its place in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,20 +44,20 @@ pub struct Zone(pub(crate) u16);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
-enum Ground {
+pub(super) enum Ground {
     Zone(String),
     Cut(Box<Cut>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Cut {
+pub(super) struct Cut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    x: Option<f64>,
+    pub x: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    z: Option<f64>,
-    below: Ground,
-    above: Ground,
+    pub z: Option<f64>,
+    pub below: Ground,
+    pub above: Ground,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,7 +70,7 @@ struct File {
 }
 
 /// [`ZoneMap::border`] of a map that does not say.
-fn usual_border() -> f64 {
+pub(super) fn usual_border() -> f64 {
     50.0
 }
 
@@ -100,6 +104,12 @@ pub struct Area {
 }
 
 impl Area {
+    /// The area of a zone that has no ground: every place is outside.
+    const NOWHERE: Self = Self {
+        least: [f64::INFINITY; 2],
+        greatest: [f64::NEG_INFINITY; 2],
+    };
+
     /// How far apart the two are.
     pub fn gap(&self, other: &Self) -> f64 {
         let [x, z] = [0, 1].map(|axis| {
@@ -109,7 +119,7 @@ impl Area {
         x.hypot(z)
     }
 
-    const EVERYWHERE: Self = Self {
+    pub(super) const EVERYWHERE: Self = Self {
         least: [f64::NEG_INFINITY; 2],
         greatest: [f64::INFINITY; 2],
     };
@@ -128,12 +138,46 @@ impl Area {
 /// The zones of a world; see the module doc.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ZoneMap {
+    /// By the zones' numbers.
     names: Vec<String>,
+    /// Empty where there is no server.
     addresses: Vec<String>,
     areas: Vec<Area>,
     ground: Ground,
+    /// The same as `ground`, to look a place up; the last is the whole.
+    cuts: Vec<Division>,
     border: f64,
+    /// Of a world whose borders change.
+    changing: Option<Changing>,
 }
+
+/// One cut of the ground, or none of it: the whole is one zone's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Division {
+    axis: usize,
+    at: f64,
+    below: Side,
+    above: Side,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    Zone(Zone),
+    Cut(usize),
+}
+
+/// What a map has besides that is one of many, one after the other.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Changing {
+    /// Which world it is.
+    pub world: String,
+    /// Counts the maps of this world.
+    pub version: u64,
+}
+
+/// The zone that a world with borders that change begins with. It has all that
+/// the level begins with, and takes in who is new.
+pub(crate) const FIRST: Zone = Zone(0);
 
 impl ZoneMap {
     /// Read a map from the text of its file.
@@ -161,25 +205,82 @@ impl ZoneMap {
         if let Some(name) = areas.keys().find(|name| !zones.contains_key(**name)) {
             return Err(MapError::Unknown((*name).to_owned()));
         }
-        let areas = zones.keys().map(|name| {
-            let area = areas.get(name.as_str()).copied();
-            area.ok_or_else(|| MapError::Nowhere(name.clone()))
-        });
-        let areas = areas.collect::<Result<_, _>>()?;
+        if let Some(name) = zones.keys().find(|name| !areas.contains_key(name.as_str())) {
+            return Err(MapError::Nowhere(name.clone()));
+        }
+        Self::of(zones.into_iter().collect(), ground, border, None)
+    }
+
+    /// The map of `zones`, each with its name and its server's address, in the
+    /// order of their numbers. One that has no part of `ground` has none.
+    pub(super) fn of(
+        zones: Vec<(String, String)>,
+        ground: Ground,
+        border: f64,
+        changing: Option<Changing>,
+    ) -> Result<Self, MapError> {
+        let mut parts: BTreeMap<&str, Area> = BTreeMap::new();
+        share_out(&ground, Area::EVERYWHERE, DEEPEST, &mut parts)?;
+        let numbers: BTreeMap<&str, Zone> = (zones.iter().enumerate())
+            .map(|(number, (name, _))| (name.as_str(), Zone(number as u16)))
+            .collect();
+        let area = |(name, _): &(String, String)| parts.get(name.as_str()).copied();
+        let areas = zones.iter().map(|zone| area(zone).unwrap_or(Area::NOWHERE));
+        let areas = areas.collect();
+        let mut cuts = Vec::new();
+        divide(&ground, &numbers, &mut cuts)?;
         let (names, addresses) = zones.into_iter().unzip();
         Ok(Self {
             names,
             addresses,
             areas,
             ground,
+            cuts,
             border,
+            changing,
         })
     }
 
-    /// What two servers must agree on, as text: who has which ground. Where
-    /// their servers are may change.
+    /// What two servers must agree on, as text: who has which ground, or whose
+    /// borders these are if they change. Where their servers are may change.
     pub(crate) fn identity(&self) -> String {
-        serde_json::to_string(&self.ground).unwrap_or_default()
+        match &self.changing {
+            Some(changing) => format!("world {}", changing.world),
+            None => serde_json::to_string(&self.ground).unwrap_or_default(),
+        }
+    }
+
+    /// Which of the maps of a world with borders that change; 0 if they do not.
+    pub(crate) fn version(&self) -> u64 {
+        self.changing
+            .as_ref()
+            .map_or(0, |changing| changing.version)
+    }
+
+    /// The zone that has what the level has at `place` when the world begins.
+    /// It is the same however the borders change. The one of the level's start
+    /// takes in who is new.
+    pub(crate) fn begins_with(&self, place: [f64; 3]) -> Zone {
+        match self.changing {
+            Some(_) => FIRST,
+            None => self.at(place),
+        }
+    }
+
+    /// Whether `zone` gave its ground away, or waits for some: it is to have
+    /// nothing then.
+    pub(crate) fn is_bare(&self, zone: Zone) -> bool {
+        self.changing.is_some() && !self.has_ground(zone)
+    }
+
+    /// Whether there is nothing of `zone`: it has no ground and no server.
+    pub(crate) fn rests(&self, zone: Zone) -> bool {
+        self.is_bare(zone) && self.address(zone).is_empty()
+    }
+
+    /// Whether `zone` has a part of the ground.
+    pub(crate) fn has_ground(&self, zone: Zone) -> bool {
+        self.area(zone) != Area::NOWHERE
     }
 
     pub fn zones(&self) -> impl Iterator<Item = Zone> + '_ {
@@ -187,11 +288,8 @@ impl ZoneMap {
     }
 
     pub fn named(&self, name: &str) -> Option<Zone> {
-        // They come sorted out of the file.
-        let at = self
-            .names
-            .binary_search_by(|known| known.as_str().cmp(name));
-        at.ok().map(|at| Zone(at as u16))
+        let at = self.names.iter().position(|known| known == name);
+        at.map(|at| Zone(at as u16))
     }
 
     pub fn name(&self, zone: Zone) -> &str {
@@ -208,32 +306,61 @@ impl ZoneMap {
         self.border
     }
 
+    /// The ground of `zone`; one that has none is outside of everything.
     pub fn area(&self, zone: Zone) -> Area {
-        self.areas[usize::from(zone.0)]
+        let area = self.areas.get(usize::from(zone.0));
+        area.copied().unwrap_or(Area::NOWHERE)
     }
 
     /// Whose `place` is.
     pub fn at(&self, place: [f64; 3]) -> Zone {
-        let mut ground = &self.ground;
+        let mut side = Side::Cut(self.cuts.len() - 1);
         loop {
-            match ground {
-                // Every name was looked up when the map was read.
-                Ground::Zone(name) => return self.named(name).unwrap_or(Zone(0)),
-                Ground::Cut(cut) => {
-                    let below = match (cut.x, cut.z) {
-                        (Some(x), _) => place[0] < x,
-                        (_, Some(z)) => place[2] < z,
-                        _ => true,
-                    };
-                    ground = if below { &cut.below } else { &cut.above };
+            match side {
+                Side::Zone(zone) => return zone,
+                Side::Cut(cut) => {
+                    let cut = &self.cuts[cut];
+                    let below = place[cut.axis] < cut.at;
+                    side = if below { cut.below } else { cut.above };
                 }
             }
         }
     }
 }
 
+/// Put `ground` into `cuts`, its parts first.
+fn divide(
+    ground: &Ground,
+    numbers: &BTreeMap<&str, Zone>,
+    cuts: &mut Vec<Division>,
+) -> Result<Side, MapError> {
+    let (axis, at, below, above) = match ground {
+        Ground::Zone(name) => {
+            let zone = numbers.get(name.as_str()).copied();
+            let zone = Side::Zone(zone.ok_or_else(|| MapError::Unknown(name.clone()))?);
+            (0, 0.0, zone, zone)
+        }
+        Ground::Cut(cut) => {
+            let below = divide(&cut.below, numbers, cuts)?;
+            let above = divide(&cut.above, numbers, cuts)?;
+            match (cut.x, cut.z) {
+                (Some(x), None) => (0, x, below, above),
+                (None, Some(z)) => (2, z, below, above),
+                _ => return Err(MapError::Cut),
+            }
+        }
+    };
+    cuts.push(Division {
+        axis,
+        at,
+        below,
+        above,
+    });
+    Ok(Side::Cut(cuts.len() - 1))
+}
+
 /// Give every zone in `ground` its part of `area`.
-fn share_out<'g>(
+pub(super) fn share_out<'g>(
     ground: &'g Ground,
     area: Area,
     deeper: usize,

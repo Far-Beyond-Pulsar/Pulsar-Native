@@ -1154,6 +1154,7 @@ name = "audio_component"
 version = "0.1.0"
 dependencies = [
  "audio_mixer",
+ "audio_space",
  "bytemuck",
  "cpal",
  "editor_task_queue",
@@ -1163,6 +1164,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio-scene-join",
+ "inventory",
  "profiling_api",
  "pulsar_component_lifecycle",
  "pulsar_reflection",
@@ -1170,6 +1172,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -1238,6 +1241,10 @@ dependencies = [
  "ui_shell",
  "wgpu",
 ]
+
+[[package]]
+name = "audio_space"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -8091,7 +8098,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
@@ -8139,24 +8145,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-vg-dense"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-mats",
- "helio-pass-vg-cull",
- "helio-pass-vg-raster",
- "helio-vg-format",
- "helio-vg-stream",
- "log",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-vg-raster"
 version = "0.1.0"
 dependencies = [
@@ -8166,6 +8154,7 @@ dependencies = [
  "helio-frame-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-hiz",
  "helio-pass-vg-cull",
  "helio-portal-api",
  "helio-tasks",
@@ -8189,7 +8178,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-tasks",
  "helio-vg-format",
@@ -15858,7 +15846,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
- "pulsar_script_vm",
+ "pulsar_script_module",
 ]
 
 [[package]]
@@ -15868,6 +15856,7 @@ dependencies = [
  "glam 0.33.5",
  "pulsar_script_codegen",
  "pulsar_script_math",
+ "pulsar_script_module",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -15881,6 +15870,16 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+]
+
+[[package]]
+name = "pulsar_script_module"
+version = "0.1.0"
+dependencies = [
+ "bincode 2.0.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -15939,11 +15938,11 @@ dependencies = [
 name = "pulsar_script_vm"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
  "inventory",
  "libloading 0.9.0",
  "pulsar_hot_code",
  "pulsar_reflection",
+ "pulsar_script_module",
  "pulsar_script_vm_test_library",
  "scenedb_api",
  "serde",

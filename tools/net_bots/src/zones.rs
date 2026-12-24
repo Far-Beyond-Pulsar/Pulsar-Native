@@ -1,45 +1,33 @@
 //! A world on several servers: one process for each zone and one for the
 //! gateway that the players join, as they run in earnest. Objects walk from
 //! zone to zone all the time.
-//!
-//! Where an object is depends on its number and the time alone, so whichever
-//! server has it moves it on. An NPC (`--npcs`) decides itself, on the server
-//! that has it.
 
-use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform, TransformValue};
 use engine_fs::virtual_fs;
-use pulsar_class::replication::{Copied, ReplicationComponent};
 use pulsar_core::TickMode;
 use pulsar_game::net::{Gateway, InStep};
 use pulsar_game::tick::TickLoop;
 use pulsar_game::zones::{Zone, ZoneMap};
-use pulsar_scenedb::Entity;
-use pulsar_world_registry::instances::attach_value;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::children::{commands, say, Child};
-use crate::scenario::{Every, Random, Scenario, SPEED};
+use crate::scenario::Scenario;
 use crate::server::{configure, open_project, stats, usage, wait, Measuring};
-use crate::{npcs, server, Result};
+use crate::things::{level, lost_or_doubled, Things};
+use crate::{directed, npcs, server, Result};
 
-const SECRET: &str = "only for this load test";
-const LEVEL: &str = "world.level";
+pub const SECRET: &str = "only for this load test";
+pub const LEVEL: &str = "world.level";
 const MAP: &str = "zones.json";
 /// How often a server writes what changed: the default of the project settings.
 const KEEP_EVERY: Duration = Duration::from_secs(5);
-/// How often a zone looks for what came from the others.
-const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How long what is on its way at the end gets to arrive.
-const SETTLE: Duration = Duration::from_secs(3);
-/// The numbers of the objects a zone makes begin this far from the next one's.
-const NUMBERS: usize = 100_000_000;
+pub const SETTLE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -102,7 +90,7 @@ impl World {
     /// Start the gateway. It speaks as a server does.
     pub fn gateway(&self) -> Result<Child> {
         let path = self.folder.path().to_str().ok_or("an unusual folder")?;
-        Child::start(&["gateway", &self.description, path])
+        Child::start(&["gateway", &self.description, path, "1"])
     }
 
     pub fn tell(&mut self, command: &Command) -> Result<()> {
@@ -123,18 +111,20 @@ impl World {
     /// more than one.
     pub fn settle(&mut self) -> Result<(Vec<(String, [f64; 3])>, usize)> {
         self.tell(&Command::Settle)?;
-        let mut everywhere = HashMap::new();
-        let mut doubled = 0;
+        let mut everywhere = Vec::new();
         for zone in &mut self.zones {
             let Said::Settled { objects } = zone.hear()? else {
                 return Err("a zone did not say where its objects are".into());
             };
-            for (id, at) in objects {
-                doubled += usize::from(everywhere.insert(id, at).is_some());
-            }
+            everywhere.extend(objects);
         }
-        let lost = self.objects.abs_diff(everywhere.len());
-        Ok((everywhere.into_iter().collect(), doubled + lost))
+        let ids = everywhere.iter().map(|(id, _)| id.as_str());
+        let wrong = lost_or_doubled(self.objects, ids);
+        wrong
+            .iter()
+            .take(8)
+            .for_each(|wrong| eprintln!("  {wrong}"));
+        Ok((everywhere, wrong.len()))
     }
 }
 
@@ -172,98 +162,10 @@ fn map(scenario: &Scenario) -> Result<Value> {
     Ok(json!({ "zones": zones, "ground": ground }))
 }
 
-fn level(scenario: &Scenario) -> Value {
-    let mut objects = Vec::with_capacity(scenario.everything() + 1);
-    let mut components = serde_json::Map::new();
-    let mut add = |id: String, position: [f64; 3], has: Vec<npcs::Component>| {
-        objects.push(json!({
-            "id": id, "name": "Object", "object_type": "Empty", "parent": null,
-            "visible": true, "locked": false, "props": {},
-            "transform": { "position": position,
-                           "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] },
-        }));
-        let has = has
-            .into_iter()
-            .map(|(class, data)| json!({ "class_name": class, "enabled": true, "data": data }));
-        components.insert(id, has.collect());
-    };
-    if scenario.npcs {
-        // Each server has one: it is not replicated.
-        let navmesh = npcs::navmesh(scenario.side());
-        add("navmesh".into(), [0.0; 3], vec![navmesh]);
-    }
-    for number in 0..scenario.everything() {
-        let moves = number < scenario.movers();
-        let mut has = vec![("ReplicationComponent", json!({}))];
-        let mut position = Route::of(number, scenario).at(now());
-        match (scenario.npcs, moves) {
-            (true, true) => has.push(npcs::of_team("Player")),
-            (true, false) => {
-                position = npcs::outside(position);
-                has.extend(npcs::mind(number));
-            }
-            _ => {}
-        }
-        add(scenario.id(number, moves), position, has);
-    }
-    json!({ "version": "2.1", "objects": objects, "components": components })
-}
-
-/// Seconds, the same for every process here.
-fn now() -> f64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.unwrap_or_default().as_secs_f64()
-}
-
-/// Where an object walks: to and fro between the world's edges.
-struct Route {
-    start: [f64; 2],
-    speed: [f64; 2],
-    side: f64,
-}
-
-impl Route {
-    fn of(number: usize, scenario: &Scenario) -> Self {
-        let mut random = Random::new(number as u64);
-        // The first ones of numbers side by side are alike.
-        for _ in 0..4 {
-            random.next();
-        }
-        let side = scenario.side();
-        let start = [random.next() * side, random.next() * side];
-        let speed = [(); 2].map(|()| (random.next() * 2.0 - 1.0) * SPEED);
-        Self { start, speed, side }
-    }
-
-    fn at(&self, time: f64) -> [f64; 3] {
-        let [x, z] = [0, 1].map(|axis| {
-            let way = (self.start[axis] + self.speed[axis] * time).rem_euclid(self.side * 2.0);
-            if way > self.side {
-                self.side * 2.0 - way
-            } else {
-                way
-            }
-        });
-        [x, 0.0, z]
-    }
-}
-
-struct Object {
-    entity: Entity,
-    /// `None`: it stands, or goes where it wants.
-    route: Option<Route>,
-}
-
 /// The game of one zone and what is in it.
 struct Land {
     game: TickLoop,
-    scenario: Scenario,
-    objects: HashMap<String, Object>,
-    /// Those that came from other zones since it was set to 0.
-    came: usize,
-    looked: Instant,
-    respawns: Every,
-    made: usize,
+    things: Things,
 }
 
 impl Land {
@@ -285,117 +187,10 @@ impl Land {
         if scenario.npcs {
             npcs::settle(&mut game)?;
         }
-        let mut land = Self {
-            game,
-            objects: HashMap::new(),
-            came: 0,
-            looked: Instant::now(),
-            respawns: Every::new(scenario.respawns / scenario.zones as f64),
-            made: (number + 1) * NUMBERS,
-            scenario,
-        };
-        land.look();
-        land.came = 0;
-        Ok(land)
-    }
-
-    /// Find what came and what went.
-    fn look(&mut self) {
-        self.looked = Instant::now();
-        let store = self.game.scene_store.read_traced();
-        let world = &store.world;
-        self.objects
-            .retain(|_, object| world.is_alive(object.entity));
-        for entity in world.children_of(None) {
-            let Some(id) = world.stable_id_of(entity) else {
-                continue;
-            };
-            if self.objects.contains_key(id) || world.get::<Copied>(entity).is_some() {
-                continue;
-            }
-            let mover = id.strip_prefix("mover");
-            if mover.is_none() && !id.starts_with("still") && !id.starts_with("npc") {
-                continue;
-            }
-            let number = mover.and_then(|number| number.parse().ok());
-            let route = number.map(|number| Route::of(number, &self.scenario));
-            self.came += 1;
-            self.objects.insert(id.to_owned(), Object { entity, route });
-        }
-    }
-
-    /// Move the movers, and replace the objects whose turn it is.
-    fn step(&mut self, seconds: f64) -> Result<()> {
-        if self.looked.elapsed() >= LOOK_EVERY {
-            self.look();
-        }
-        let time = now();
-        {
-            let mut store = self.game.scene_store.write_traced();
-            for object in self.objects.values() {
-                let Some(route) = &object.route else { continue };
-                if let Some(mut place) = store.world.get_mut::<Transform>(object.entity) {
-                    place.get_mut().position = route.at(time);
-                }
-            }
-        }
-        for _ in 0..self.respawns.due(seconds) {
-            // A map has no order: any of them, but for whom the NPCs look out.
-            let npcs = self.scenario.npcs;
-            let mut goes = self.objects.iter();
-            let goes = goes.find(|(_, object)| !npcs || object.route.is_none());
-            let Some(id) = goes.map(|(id, _)| id.clone()) else {
-                break;
-            };
-            let Some(old) = self.objects.remove(&id) else {
-                break;
-            };
-            self.replace(&old)?;
-        }
-        Ok(())
-    }
-
-    fn replace(&mut self, old: &Object) -> Result<()> {
-        let mut store = self.game.scene_store.write_traced();
-        let world = &mut store.world;
-        // It may be on its way to the next zone.
-        if !world.is_alive(old.entity) {
-            return Ok(());
-        }
-        let Some(position) = world
-            .get::<Transform>(old.entity)
-            .map(|it| it.load().position)
-        else {
-            return Ok(());
-        };
-        world.despawn_tree(old.entity);
-        // It stands where the other was: a route of its own is far from here.
-        let number = self.made;
-        self.made += 1;
-        let id = self.scenario.id(number, false);
-        let object = SpawnObject::new("Object")
-            .with_id(&id)
-            .with_transform(TransformValue {
-                position,
-                ..TransformValue::default()
-            });
-        let entity = world.spawn_object(object).map_err(|e| e.to_string())?;
-        attach_value(world, entity, ReplicationComponent::default()).map_err(|e| e.to_string())?;
-        if self.scenario.npcs {
-            npcs::attach(world, entity, npcs::mind(number))?;
-        }
-        let route = None;
-        self.objects.insert(id, Object { entity, route });
-        Ok(())
-    }
-
-    fn places(&self) -> Vec<(String, [f64; 3])> {
-        let store = self.game.scene_store.read_traced();
-        let place = |(id, object): (&String, &Object)| {
-            let place = store.world.get::<Transform>(object.entity)?;
-            Some((id.clone(), place.load().position))
-        };
-        self.objects.iter().filter_map(place).collect()
+        let mut things = Things::new(scenario);
+        things.look(&game);
+        things.came = 0;
+        Ok(Self { game, things })
     }
 }
 
@@ -415,7 +210,7 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
     let scenario: Scenario = serde_json::from_str(scenario)?;
     configure(&scenario)?;
     let step = Duration::from_secs_f64(1.0 / f64::from(scenario.rate));
-    let seconds = scenario.seconds;
+    let (seconds, npcs) = (scenario.seconds, scenario.npcs);
     let memory_empty = usage().0;
     let mut land = Land::new(scenario, folder, number)?;
     say(&Said::Ready)?;
@@ -430,7 +225,7 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
         match commands.try_recv() {
             Ok(Command::Measure) => {
                 measuring = Some(Measuring::start(stats(&land.game)));
-                land.came = 0;
+                land.things.came = 0;
             }
             Ok(Command::Settle) => settling = Some(Instant::now()),
             Err(TryRecvError::Empty) => {}
@@ -439,8 +234,8 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
 
         let start = Instant::now();
         if settling.is_none() {
-            land.step(step.as_secs_f64())?;
-        } else if land.scenario.npcs {
+            land.things.step(&mut land.game, step.as_secs_f64())?;
+        } else if npcs {
             // Those too that were on their way from another zone.
             npcs::stop(&mut land.game.scene_store.write_traced().world);
         }
@@ -457,15 +252,15 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
             } else {
                 say(&Said::Measured(Measured {
                     served: current.finish(stats(&land.game), 0, memory_empty),
-                    objects: land.objects.len(),
-                    came: land.came,
+                    objects: land.things.objects.len(),
+                    came: land.things.came,
                 }))?;
             }
         }
         if !settled && settling.is_some_and(|since| since.elapsed() >= SETTLE) {
             settled = true;
-            land.look();
-            let objects = land.places();
+            land.things.look(&land.game);
+            let objects = land.things.places(&land.game);
             say(&Said::Settled { objects })?;
         }
         wait(&mut due, step);
@@ -474,12 +269,19 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
 }
 
 /// The process of the gateway. It says and hears what a server does.
-pub fn run_gateway(scenario: &str, folder: &Path) -> Result<()> {
+pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
     let scenario: Scenario = serde_json::from_str(scenario)?;
     configure(&scenario)?;
-    let map = read_map(folder)?;
     let local = ([127, 0, 0, 1], 0).into();
-    let mut gateway = Gateway::open(1, &map, SECRET, local, None, None)?;
+    let mut gateway = if scenario.servers == 0 {
+        Gateway::open(number, &read_map(folder)?, SECRET, local, None, None)?
+    } else {
+        let director = directed::director_of(folder)?;
+        let stop = AtomicBool::new(false);
+        let director = (director.as_str(), SECRET);
+        Gateway::open_directed(number, director, local, None, None, &stop)?
+            .ok_or("nobody told it to stop")?
+    };
     let give_up = Instant::now() + Duration::from_secs(20);
     while gateway.status().objects < scenario.everything() {
         if !gateway.step() || Instant::now() > give_up {

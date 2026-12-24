@@ -72,8 +72,6 @@ impl PulsarApp {
         // Script problems from Play-in-Editor join the
         // language server's in the problems panel.
         super::script_problems::watch(drawers.problems_drawer.clone(), cx);
-        // Classes that are two languages' (the host's one-language rule).
-        super::class_problems::watch(drawers.problems_drawer.clone(), project_path.clone(), cx);
         // Performance, project and editor findings, and the plugins' checks.
         super::findings::watch(cx);
 
@@ -84,6 +82,12 @@ impl PulsarApp {
             cx,
         );
         let language_servers = connect_language_servers(project_path.as_ref(), window, cx);
+        super::class_problems::watch(
+            drawers.problems_drawer.clone(),
+            &language_servers,
+            project_path.clone(),
+            cx,
+        );
 
         // Initialize palette manager global
         ui_common::command_palette::PaletteManager::init(cx);
@@ -137,6 +141,7 @@ impl PulsarApp {
             },
         };
 
+        super::event_handlers::show_current_diagnostics(&mut app, cx);
         app.state.task_queue_watch = Some(watch_task_queue(cx));
         sync_file_types_into_drawer(&mut app, cx);
         if has_project {

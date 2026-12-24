@@ -236,7 +236,7 @@ impl Delivery {
                 self.tell_all(&ServerMessage::Level { tick, level });
             }
             // For a server of a world in zones.
-            Order::Near(..) => {}
+            Order::Near(..) | Order::Servers(_) => {}
             Order::Destroyed { stable_id } => {
                 if self.destroyed.len() == MAX_DESTROYED {
                     self.destroyed.pop_front();
@@ -308,6 +308,7 @@ impl Delivery {
         shown.stats.traffic = self.host.traffic();
         if sent {
             shown.stats.sends += 1;
+            shown.stats.busy += self.times.network();
             shown.stats.times = std::mem::take(&mut self.times);
         }
     }

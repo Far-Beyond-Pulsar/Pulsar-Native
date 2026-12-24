@@ -20,14 +20,15 @@ fn the_program() {
     let root = std::env::var(PROJECT).unwrap();
     let arguments = std::env::var(ARGUMENTS).unwrap();
     let options = ServerOptions::from_args(arguments.split_whitespace()).unwrap();
-    let report = serve(options, |game| {
+    let setup = |game: &mut TickLoop| {
         game.enable_scripting(Path::new(&root));
         use pulsar_settings::project::multiplayer as keys;
         let settings = engine_state::settings::global_config();
         let settings = settings.owner_handle(keys::NS, keys::OWNER).unwrap();
         settings.set(keys::KEEP_WORLD_S.0, 1_i64).unwrap();
         Ok(())
-    });
+    };
+    let report = serve(options, setup, |_| {});
     println!("report: {}", report.unwrap().to_json());
 }
 
@@ -37,7 +38,7 @@ fn program(root: &Path, world: &Path, ticks: u32) -> Command {
     program_with(root, &arguments)
 }
 
-fn program_with(root: &Path, arguments: &str) -> Command {
+pub(super) fn program_with(root: &Path, arguments: &str) -> Command {
     let arguments = format!("--content {} {arguments}", root.display());
     let mut program = Command::new(std::env::current_exe().unwrap());
     program
@@ -100,7 +101,7 @@ fn a_server_program_goes_on_with_its_world() {
 }
 
 /// Stops with the test, however that ends.
-struct Running(std::process::Child);
+pub(super) struct Running(pub std::process::Child);
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -109,7 +110,7 @@ impl Drop for Running {
     }
 }
 
-fn run(root: &Path, arguments: &str) -> Running {
+pub(super) fn run(root: &Path, arguments: &str) -> Running {
     let mut program = program_with(root, arguments);
     let program = program.stdout(Stdio::null()).stderr(Stdio::null());
     Running(program.spawn().unwrap())

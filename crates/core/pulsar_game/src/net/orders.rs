@@ -14,6 +14,8 @@ use crate::zones::Zone;
 pub(super) enum Order {
     /// For the server of a zone next to this one.
     Near(Zone, Near),
+    /// Where the servers of the other zones are now.
+    Servers(Vec<(Zone, String)>),
     /// The world as of a tick.
     Publish(Publication),
     /// The game is on another level, or on none.

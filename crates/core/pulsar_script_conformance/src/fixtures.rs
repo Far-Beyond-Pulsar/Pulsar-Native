@@ -1,8 +1,8 @@
 //! Hand-assembled fixture modules. Used by `build.rs` (to generate Rust for
 //! them) and by the tests (to interpret and drive them), so this file may use
-//! only `pulsar_script_vm`.
+//! only `pulsar_script_module`.
 
-use pulsar_script_vm::{
+use pulsar_script_module::{
     BinOp, CollOp, Constant, DebugInfo, DebugRange, EventDecl, EventField, EventRef, Function,
     Import, Instr, Module, Param, Signature, SourceLoc, Subscription, SubscriptionScope, Type,
     UnOp, Variable,

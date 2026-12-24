@@ -200,9 +200,25 @@ pub fn class_problems(project_root: &Path) -> Vec<ClassProblem> {
 }
 
 pub(crate) fn problems_of_dirs(dirs: &[PathBuf]) -> Vec<ClassProblem> {
+    visit_class_languages(dirs, |_, _| {})
+}
+
+/// Check the one-language rule and visit each unambiguous class in the same
+/// pass. The editor uses the valid classes to discover language servers.
+pub fn visit_class_languages(
+    dirs: &[PathBuf],
+    mut visit: impl FnMut(&'static Language, &Path),
+) -> Vec<ClassProblem> {
     let registry = LanguageRegistry::current();
     dirs.iter()
-        .filter_map(|dir| language_in(&registry, dir).err())
+        .filter_map(|dir| match language_in(&registry, dir) {
+            Ok(Some(language)) => {
+                visit(language, dir);
+                None
+            }
+            Ok(None) => None,
+            Err(problem) => Some(problem),
+        })
         .collect()
 }
 
@@ -226,6 +242,12 @@ mod tests {
         let one = class(root.path(), "One", &["graph_save.json"]);
 
         let problems = class_problems(root.path());
+        let mut valid = Vec::new();
+        let scanned = visit_class_languages(&find_class_dirs(root.path()), |language, dir| {
+            valid.push((language.id, dir.to_path_buf()));
+        });
+        assert_eq!(scanned, problems);
+        assert_eq!(valid, [("test.blueprint", one.clone())]);
         assert_eq!(problems.len(), 1, "{problems:?}");
         match &problems[0] {
             ClassProblem::MultipleLanguages {

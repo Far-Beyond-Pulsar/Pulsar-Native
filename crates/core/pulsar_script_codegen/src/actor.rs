@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use pulsar_script_vm::{Module, SubscriptionScope};
+use pulsar_script_module::{Module, SubscriptionScope};
 
 use crate::{generate_with, CodegenError, Options};
 

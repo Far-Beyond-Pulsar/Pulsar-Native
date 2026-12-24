@@ -879,7 +879,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"
@@ -1047,11 +1047,21 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/pulsar_game/src/save/track.rs"
-count = 7
+count = 12
 owner = "core::pulsar_game::save::track (ChangeTracker)"
-disposition = "keep: one set of cursors per running level, over the object columns and every registered component class, read once a tick, so a saved game knows what changed since the level loaded without looking at every object; an overflow marks the whole class, and the encoder drops what is the same as the level"
+disposition = "keep: one set of cursors per running level, over the object columns and every registered component class, read once a tick, so a saved game knows what changed since the level loaded without looking at every object; an overflow marks the whole class, and the encoder drops what is the same as the level. Five more (Watched::Making, over Name, ObjectType, RenderProps, RoleEntity and PlayerSpawn) are opened only while a server keeps its world: they say which objects made in play the next cut has to write again"
 target_contract = "Phase 5; 04-state-notifications.md"
-test = "crates/core/pulsar_game/src/save/tests.rs (a_saved_game_comes_back_as_it_was, a_save_holds_only_what_changed)"
+test = "crates/core/pulsar_game/src/save/tests.rs (a_saved_game_comes_back_as_it_was, a_save_holds_only_what_changed); crates/core/pulsar_game/src/save/tests/keep.rs (a_cut_writes_only_what_is_new)"
+status = "verified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_game/src/net/capture.rs"
+count = 4
+owner = "core::pulsar_game::net::capture (Server)"
+disposition = "keep: a game server's own two cursors, over ReplicationComponent (which objects players are told of, and how) and over Owner (which player an object belongs to), each opened by the first capture and read once a send; only what a change names is looked at again, and an overflow looks at all of them"
+target_contract = "Phase 5; 04-state-notifications.md"
+test = "crates/core/pulsar_game/src/net/tests.rs (a_component_says_which_players_have_an_object, what_objects_say_reaches_every_player)"
 status = "verified"
 
 [[site]]

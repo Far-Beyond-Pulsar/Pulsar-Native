@@ -124,34 +124,43 @@ impl Store for Fragile {
     }
 }
 
-struct Server {
-    game: TickLoop,
+pub(super) struct Server {
+    pub game: TickLoop,
     alive: Arc<AtomicBool>,
 }
 
-/// A world in three zones.
-struct Land {
+/// A world in zones.
+pub(super) struct Land {
     dir: Project,
-    map: Arc<ZoneMap>,
+    pub map: Arc<ZoneMap>,
     hub: Hub,
-    shelves: [Shelf; 3],
-    servers: [Option<Server>; 3],
+    shelves: Vec<Shelf>,
+    pub servers: Vec<Option<Server>>,
 }
 
 impl Land {
     fn new(dir: Project) -> Self {
-        let mut land = Self {
-            dir,
-            map: Arc::new(ZoneMap::read(MAP).unwrap()),
-            hub: Hub::default(),
-            shelves: Default::default(),
-            servers: Default::default(),
-        };
+        let mut land = Self::of(dir, ZoneMap::read(MAP).unwrap());
         (0..3).for_each(|zone| land.start(zone));
         land
     }
 
-    fn start(&mut self, zone: usize) {
+    /// Without a server.
+    pub fn of(dir: Project, map: ZoneMap) -> Self {
+        Self {
+            dir,
+            map: Arc::new(map),
+            hub: Hub::default(),
+            shelves: Vec::new(),
+            servers: Vec::new(),
+        }
+    }
+
+    pub fn start(&mut self, zone: usize) {
+        while self.servers.len() <= zone {
+            self.servers.push(None);
+            self.shelves.push(Shelf::default());
+        }
         let alive = Arc::new(AtomicBool::new(true));
         let store = Fragile {
             shelf: self.shelves[zone].clone(),
@@ -162,7 +171,7 @@ impl Land {
         let known = game
             .keep_world_in(Box::new(store), Duration::from_secs(3600))
             .unwrap();
-        let me = self.map.named(INSIDE[zone].0).unwrap();
+        let me = Zone(zone as u16);
         let line = self.hub.line(me);
         game.join_zones(Arc::clone(&self.map), me, line).unwrap();
         if known {
@@ -175,18 +184,25 @@ impl Land {
         self.servers[zone] = Some(Server { game, alive });
     }
 
-    fn crash(&mut self, zone: usize) {
+    pub fn crash(&mut self, zone: usize) {
         let server = self.servers[zone].take().unwrap();
         server.alive.store(false, Ordering::SeqCst);
-        self.hub.unplug(self.map.named(INSIDE[zone].0).unwrap());
+        self.hub.unplug(Zone(zone as u16));
         drop(server);
     }
 
-    fn game(&mut self, zone: usize) -> &mut TickLoop {
+    /// End the server of `zone` as one that is told to stop.
+    pub fn close(&mut self, zone: usize) {
+        let mut server = self.servers[zone].take().unwrap();
+        server.game.end_session();
+        self.hub.unplug(Zone(zone as u16));
+    }
+
+    pub fn game(&mut self, zone: usize) -> &mut TickLoop {
         &mut self.servers[zone].as_mut().unwrap().game
     }
 
-    fn tick(&mut self) {
+    pub fn tick(&mut self) {
         for server in self.servers.iter_mut().flatten() {
             server.game.tick_once();
         }
@@ -429,7 +445,7 @@ fn a_store_and_a_zone_belong_together() {
 }
 
 /// Everything there is, over all servers, with its coins.
-fn count(land: &mut Land) -> BTreeMap<String, Vec<i32>> {
+pub(super) fn count(land: &mut Land) -> BTreeMap<String, Vec<i32>> {
     let mut found: BTreeMap<String, Vec<i32>> = BTreeMap::new();
     for server in land.servers.iter().flatten() {
         let store = server.game.scene_store.read();
