@@ -534,21 +534,21 @@
             },
             {
               "material": "boulder",
-              "texture": "assets/ground/Stone.material",
+              "texture": "assets/ground/MoonRock.material",
               "tile_m": 3.6,
               "colour_from_texture": false,
               "scatter": true
             },
             {
               "material": "anorthosite",
-              "texture": "assets/ground/Stone.material",
+              "texture": "assets/ground/MoonRock.material",
               "tile_m": 3.6,
               "colour_from_texture": false,
               "scatter": true
             },
             {
               "material": "basalt",
-              "texture": "assets/ground/DarkStone.material",
+              "texture": "assets/ground/MoonRock.material",
               "tile_m": 4.0,
               "colour_from_texture": false,
               "scatter": true
