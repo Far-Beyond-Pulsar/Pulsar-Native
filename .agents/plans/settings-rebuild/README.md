@@ -41,7 +41,7 @@ two data-flow problems called out below.
 | `editor.radial_menu` | `items` | built-in action list | Same; parses and displays configured actions |
 | `editor.source_control` | `auto_fetch` | `true` | `ui_git_manager`; controls background remote fetches |
 | `editor.source_control` | `auto_fetch_interval_minutes` | `5` | Same; schedules fetch interval |
-| `project.graphics` | `bloom_enabled` | `true` | `engine_backend/.../editor_postprocess.rs`; controls editor-camera bloom |
+| `project.graphics` | `bloom_enabled` | `true` | `engine_backend/.../post_baseline.rs`; bloom of the editor viewport and of a game |
 | `project.graphics` | `bloom_intensity` | `1.0` | Same; scales bloom intensity |
 | `project.streaming` | `texture_stream_pool_mb` | `512` | Renderer and SceneDB bridge; sets residency budget (REMOVED 2026-12-01: bounded no texture, see `TEXTURE_STREAMING_PLAN.md`) |
 | `project.streaming` | `virtual_texturing_enabled` | `false` | Renderer construction; opts into texture streaming |

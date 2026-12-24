@@ -95,11 +95,15 @@ impl HelioRenderer {
         // screenshot is still of the level.
         if req.crop.is_none() {
             if let Some(shown) = self.show_stand_in(&req) {
+                self.end_flight(Err("a headset draws this viewport's level".into()));
                 self.viewport_size = previous_viewport_size;
                 return shown;
             }
         }
 
+        if req.crop.is_none() {
+            self.steer_flight(clock.start);
+        }
         let needs_resize = self.poll_camera_input(req.crop.is_some())?;
         frame_diagnostic!((self.frame_count, width, height));
 
@@ -392,6 +396,16 @@ impl HelioRenderer {
         phases.mark("render");
 
         let frame_ms = self.record_frame_timing(clock, phases, render_ms);
+        if crop.is_none() {
+            self.record_flight(
+                inner,
+                req,
+                clock.start,
+                activity.driven,
+                render_succeeded,
+                frame_ms,
+            );
+        }
         self.report_gpu_profile(
             inner,
             FrameTimes {
@@ -432,7 +446,9 @@ impl HelioRenderer {
         let SurfaceSpec { width, height, .. } = req.surface;
         let crop = req.crop;
         let viewport_resized = changes.needs_resize || self.viewport_size != (width, height);
-        let realtime = crop.is_none() && self.viewport_realtime.load(Ordering::Acquire);
+        let realtime = crop.is_none()
+            && self.viewport_realtime.load(Ordering::Acquire)
+            && !self.flight_freezes_time();
         let (scene_revision, animated) = {
             profiling::profile_scope!("helio_scene_store_read (revision)");
             let store = self.scene_store.read_traced();
@@ -536,7 +552,8 @@ impl HelioRenderer {
         self.temporal_settling
             .observe_activity(inner.scene.renderer.settling_frames(), temporal_activity);
         let settling = self.temporal_settling.needs_frame();
-        let is_idle = !temporal_activity && !settling && !self.keep_rendering;
+        let flying = self.flight.is_some();
+        let is_idle = !temporal_activity && !settling && !self.keep_rendering && !flying;
         // The temporal resolve keeps settling for as long as anything animates,
         // so it says nothing of its own: a frame is the user's while something
         // they did or the scene did drives it, and for a moment after (the
@@ -548,7 +565,9 @@ impl HelioRenderer {
         let converging = self
             .last_driven
             .is_some_and(|at| now.duration_since(at) < DRIVEN_CONVERGENCE);
-        self.frame_kind = if is_idle {
+        self.frame_kind = if flying {
+            FrameKind::Measured
+        } else if is_idle {
             FrameKind::Idle
         } else if driven || converging {
             FrameKind::Interactive
@@ -563,6 +582,7 @@ impl HelioRenderer {
             temporal_activity,
             is_idle,
             camera_stopped,
+            driven,
         }
     }
 }

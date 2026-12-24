@@ -103,6 +103,8 @@ pub fn floor(value: &str, reference: f64) -> f64 {
         // whole step within a tile (fewer pixels to average its rounding).
         "mad" => 0.25 / 255.0,
         "tile_max" => 1.0 / 255.0,
+        // 1 pixel in 10,000 of the picture.
+        "bright_share" | "dark_share" => 1.0e-4,
         // 0.2% of the light.
         "lum_ratio" | "ratio" | "mre" => 0.002,
         // One speckle pixel a frame; an event frame.

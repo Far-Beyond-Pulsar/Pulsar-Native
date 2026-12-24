@@ -10,6 +10,8 @@
 //!   the same ones; rebuilt only when one of them is replaced.
 //! - [`ReadbackRing`]: GPU-to-CPU copies through a ring of reused
 //!   `MAP_READ` buffers, mapped asynchronously; the frame never waits.
+//! - [`TextureReadback`]: a picture's pixels on the CPU, through one reused
+//!   buffer; the frame never waits.
 //! - [`Uploads`]: a staging pool for CPU-to-GPU writes, recorded into an
 //!   encoder from reused `MAP_WRITE` chunks ([`wgpu::util::StagingBelt`])
 //!   instead of `Queue::write_buffer`, which makes a new staging buffer for
@@ -293,6 +295,120 @@ impl ReadbackRing {
     }
 }
 
+/// Where a [`TextureReadback`]'s copy stands.
+#[derive(Default)]
+pub enum TextureCopy {
+    /// Nothing was copied, or the last copy was taken.
+    #[default]
+    Empty,
+    /// The GPU has not finished it.
+    Pending,
+    /// The pixels, 4 bytes each, in tightly packed rows.
+    Ready(Vec<u8>),
+    /// The device refused to map it (it is lost).
+    Failed,
+}
+
+/// The pixels of a texture of 4-byte texels, copied to the CPU without
+/// waiting for the GPU: [`copy`](Self::copy) submits, [`take`](Self::take)
+/// hands the pixels over once the map callback has fired, which any poll of
+/// the device drives. One picture at a time, through one reused buffer.
+pub struct TextureReadback {
+    buffer: wgpu::Buffer,
+    size: (u32, u32),
+    padded_row: u32,
+    state: Arc<Mutex<TextureCopy>>,
+}
+
+impl TextureReadback {
+    /// For pictures of `size`.
+    pub fn new(device: &wgpu::Device, label: &str, size: (u32, u32)) -> Self {
+        let padded_row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        Self {
+            buffer: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: u64::from(padded_row) * u64::from(size.1),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            size,
+            padded_row,
+            state: Arc::default(),
+        }
+    }
+
+    /// The pictures' size.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Whether the last copy is still on the GPU; the next one must wait.
+    pub fn is_pending(&self) -> bool {
+        matches!(*self.lock(), TextureCopy::Pending)
+    }
+
+    /// Submit a copy of `texture` (this readback's size, `COPY_SRC`). Not
+    /// while one [`is_pending`](Self::is_pending).
+    pub fn copy(&self, device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        let (width, height) = self.size;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Texture readback"),
+        });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        *self.lock() = TextureCopy::Pending;
+        let state = Arc::clone(&self.state);
+        let buffer = self.buffer.clone();
+        let (padded_row, row) = (self.padded_row as usize, width as usize * 4);
+        self.buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let pixels = result.ok().and_then(|()| {
+                    let pixels = buffer.slice(..).get_mapped_range().ok().map(|mapped| {
+                        let mut pixels = Vec::with_capacity(row * height as usize);
+                        for line in mapped.chunks(padded_row) {
+                            pixels.extend_from_slice(&line[..row]);
+                        }
+                        pixels
+                    });
+                    buffer.unmap();
+                    pixels
+                });
+                *state.lock().unwrap_or_else(|e| e.into_inner()) =
+                    pixels.map_or(TextureCopy::Failed, TextureCopy::Ready);
+            });
+    }
+
+    /// Where the copy stands; a finished or failed one is handed over and
+    /// forgotten.
+    pub fn take(&self) -> TextureCopy {
+        let mut state = self.lock();
+        match *state {
+            TextureCopy::Pending => TextureCopy::Pending,
+            _ => std::mem::take(&mut *state),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, TextureCopy> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 /// A staging pool for CPU-to-GPU writes into one encoder at a time (clones
 /// share it).
 ///
@@ -450,6 +566,52 @@ mod tests {
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(ring.copy(&device, &mut encoder, &source, 16));
         assert_eq!(ring.created(), 3);
+    }
+
+    /// A picture whose rows are not a multiple of the copy alignment comes
+    /// back in tightly packed rows, and one readback serves many pictures.
+    #[test]
+    fn a_textures_pixels_come_back_in_packed_rows() {
+        let (device, queue) = gpu();
+        let size = (3, 2);
+        let extent = wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let readback = TextureReadback::new(&device, "gpu objects test readback", size);
+        assert!(matches!(readback.take(), TextureCopy::Empty));
+        for picture in 0..3u8 {
+            let pixels: Vec<u8> = (0..24).map(|i| i + picture).collect();
+            queue.write_texture(
+                texture.as_image_copy(),
+                &pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(12),
+                    rows_per_image: None,
+                },
+                extent,
+            );
+            readback.copy(&device, &queue, &texture);
+            assert!(readback.is_pending());
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let TextureCopy::Ready(read) = readback.take() else {
+                panic!("the copy finished");
+            };
+            assert_eq!(read, pixels);
+            assert!(matches!(readback.take(), TextureCopy::Empty));
+        }
     }
 
     /// A bind group is rebuilt only when a bound buffer is replaced.

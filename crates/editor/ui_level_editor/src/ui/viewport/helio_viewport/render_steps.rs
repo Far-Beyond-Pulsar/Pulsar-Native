@@ -154,6 +154,7 @@ impl HelioViewport {
             state.build.pending_camera.is_some()
                 || state.build.pending_keep_rendering.is_some()
                 || state.build.pending_camera_query.is_some()
+                || state.build.pending_flight.is_some()
         };
         if !pending {
             return;
@@ -173,6 +174,9 @@ impl HelioViewport {
             if let Some(camera) = engine.editor_camera_state() {
                 let _ = reply.send(camera);
             }
+        }
+        if let Some(flight) = state.build.pending_flight.take() {
+            engine.fly(flight);
         }
     }
 

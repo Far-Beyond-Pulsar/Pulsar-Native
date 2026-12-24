@@ -4,6 +4,10 @@
 
 use crate::frames::{linear_to_srgb, luminance, Frame, Linear};
 use crate::Result;
+use std::path::PathBuf;
+
+/// What a measure gives: names and values.
+pub type Values = Vec<(&'static str, f64)>;
 
 /// The side of a tile `tile_max` takes, in reduced pixels.
 pub const TILE: u32 = 16;
@@ -123,6 +127,156 @@ pub fn region_mask(
         .collect()
 }
 
+/// How much brighter (or darker) than what it is held against a pixel must
+/// be to count as a speckle, in sRGB-encoded luminance.
+pub const SPECKLE: f32 = 40.0 / 255.0;
+/// The pixels a speckle has at least: lone ones are edges aliasing.
+pub const SPECKLE_CLUSTER: usize = 4;
+
+/// Rec. 709 luminance of the sRGB-encoded values, 0 to 1.
+fn encoded_luminance(frame: &Frame) -> Vec<f32> {
+    frame
+        .rgb
+        .iter()
+        .map(|p| {
+            0.2126 * f32::from(p[0]) / 255.0
+                + 0.7152 * f32::from(p[1]) / 255.0
+                + 0.0722 * f32::from(p[2]) / 255.0
+        })
+        .collect()
+}
+
+/// How far a settled view's edge may lie from a moving one's of the same
+/// pose, in pixels: the sub-pixel jitter and the resolve's filter.
+const EDGE: usize = 2;
+
+/// What moving did to a picture: a frame of a moving camera against the same
+/// view at rest (a camera flight's pairs), both at full size.
+///
+/// - `bright_share`, `dark_share`: the share of pixels brighter than every
+///   pixel of the settled picture within [`EDGE`] of them by over
+///   [`SPECKLE`], or darker than all, in clusters of [`SPECKLE_CLUSTER`] or
+///   more: noise and late light, noise and late shadow. An edge a pixel off
+///   is neither;
+/// - `grain`: how much a pixel differs from the mean of the 3 x 3 around it,
+///   over what it does in the settled picture: above 1 the moving picture is
+///   noisier, below 1 blurred;
+/// - [`image`]'s `mad`, `lum_ratio` and `tile_max` of the two, reduced.
+pub fn moving(moving: &Frame, settled: &Frame) -> Result<Values> {
+    if moving.width != settled.width || moving.height != settled.height {
+        return Err("a moving picture and its settled one differ in size".into());
+    }
+    let (w, h) = (moving.width as usize, moving.height as usize);
+    let (a, b) = (encoded_luminance(moving), encoded_luminance(settled));
+    let lowest = extreme(&b, w, h, EDGE, f32::min);
+    let highest = extreme(&b, w, h, EDGE, f32::max);
+    let share =
+        |set: Vec<bool>| clustered(&set, w, h, SPECKLE_CLUSTER) as f64 / (w * h).max(1) as f64;
+    let bright = share(
+        a.iter()
+            .zip(&highest)
+            .map(|(v, m)| v - m > SPECKLE)
+            .collect(),
+    );
+    let dark = share(
+        a.iter()
+            .zip(&lowest)
+            .map(|(v, m)| m - v > SPECKLE)
+            .collect(),
+    );
+    let mut values = vec![
+        ("bright_share", bright),
+        ("dark_share", dark),
+        ("grain", grain(&a, w, h) / grain(&b, w, h).max(1e-6)),
+    ];
+    let reduced = |frame: &Frame| -> Result<Linear> {
+        let whole = crate::frames::mean(std::slice::from_ref(frame))?;
+        Ok(crate::frames::reduce(
+            &whole,
+            crate::frames::factor_for(whole.width),
+        ))
+    };
+    values.extend(image(&reduced(moving)?, &reduced(settled)?)?);
+    Ok(values)
+}
+
+/// [`moving`] of each pair of files in order, an image loaded at a time.
+pub fn moving_pairs(moving_files: &[PathBuf], settled_files: &[PathBuf]) -> Result<Vec<Values>> {
+    if moving_files.len() != settled_files.len() {
+        return Err(format!(
+            "{} moving pictures and {} settled ones",
+            moving_files.len(),
+            settled_files.len()
+        )
+        .into());
+    }
+    moving_files
+        .iter()
+        .zip(settled_files)
+        .map(|(a, b)| moving(&crate::frames::load(a)?, &crate::frames::load(b)?))
+        .collect()
+}
+
+/// The mean of each value over several measurements of the same kind.
+pub fn mean_of(measured: &[Values]) -> Values {
+    let Some(first) = measured.first() else {
+        return Vec::new();
+    };
+    first
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| {
+            let sum: f64 = measured.iter().map(|values| values[i].1).sum();
+            (*name, sum / measured.len() as f64)
+        })
+        .collect()
+}
+
+/// `pick` over the square of `radius` around each pixel, a row pass and a
+/// column pass.
+fn extreme(
+    values: &[f32],
+    w: usize,
+    h: usize,
+    radius: usize,
+    pick: fn(f32, f32) -> f32,
+) -> Vec<f32> {
+    let pass = |source: &[f32], across: bool| -> Vec<f32> {
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let (at, last, stride) = if across { (x, w - 1, 1) } else { (y, h - 1, w) };
+                let from = at.saturating_sub(radius);
+                let to = (at + radius).min(last);
+                (from..=to)
+                    .map(|k| source[i + k * stride - at * stride])
+                    .reduce(pick)
+                    .unwrap_or(source[i])
+            })
+            .collect()
+    };
+    pass(&pass(values, true), false)
+}
+
+/// The mean absolute difference of a pixel from the 3 x 3 around it, over
+/// the pixels that have one.
+fn grain(values: &[f32], w: usize, h: usize) -> f64 {
+    let (mut sum, mut n) = (0.0f64, 0u64);
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let mut box_sum = 0.0f32;
+            for row in y - 1..=y + 1 {
+                box_sum += values[row * w + x - 1..=row * w + x + 1]
+                    .iter()
+                    .sum::<f32>();
+            }
+            sum += f64::from((values[y * w + x] - box_sum / 9.0).abs());
+            n += 1;
+        }
+    }
+    sum / n.max(1) as f64
+}
+
 /// The temporal measures reported, not checked: means of the small,
 /// quantized changes a still burst has left, whose spread between runs of one
 /// build under a loaded machine (5-8% on voxel_flight's holds) is wider than
@@ -137,8 +291,8 @@ pub const TEMPORAL_REPORTED: &[&str] = &[
 /// A burst's temporal measures, on the sRGB-encoded luminance of
 /// consecutive frames (the definitions voxel_craft's flicker work settled):
 ///
-/// - `speckle_px`: pixels brighter by over 40/255 than both the frames before
-///   and after, in 8-connected clusters of 4 or more (a leaf cell or two lit
+/// - `speckle_px`: pixels brighter by over [`SPECKLE`] than both the frames before
+///   and after, in 8-connected clusters of [`SPECKLE_CLUSTER`] or more (a leaf cell or two lit
 ///   for a frame; lone pixels are edges aliasing), a frame;
 /// - `temporal_sd`: each pixel's standard deviation over the burst, its mean
 ///   (and `temporal_sd_p99`);
@@ -150,19 +304,7 @@ pub fn temporal(frames: &[Frame]) -> Result<Vec<(&'static str, f64)>> {
     if frames.len() < 3 {
         return Err("a burst needs 3 frames or more".into());
     }
-    let lum: Vec<Vec<f32>> = frames
-        .iter()
-        .map(|f| {
-            f.rgb
-                .iter()
-                .map(|p| {
-                    0.2126 * f32::from(p[0]) / 255.0
-                        + 0.7152 * f32::from(p[1]) / 255.0
-                        + 0.0722 * f32::from(p[2]) / 255.0
-                })
-                .collect()
-        })
-        .collect();
+    let lum: Vec<Vec<f32>> = frames.iter().map(encoded_luminance).collect();
     let (w, h) = (frames[0].width as usize, frames[0].height as usize);
     let pixels = (w * h) as f64;
     let (mut mean_dl, mut changing, mut events) = (0.0f64, 0.0f64, 0u32);
@@ -191,9 +333,9 @@ pub fn temporal(frames: &[Frame]) -> Result<Vec<(&'static str, f64)>> {
     let mut speckles = 0.0f64;
     for k in 1..lum.len() - 1 {
         let pops: Vec<bool> = (0..w * h)
-            .map(|i| (lum[k][i] - lum[k - 1][i].max(lum[k + 1][i])) * 255.0 > 40.0)
+            .map(|i| lum[k][i] - lum[k - 1][i].max(lum[k + 1][i]) > SPECKLE)
             .collect();
-        speckles += clustered(&pops, w, h, 4) as f64;
+        speckles += clustered(&pops, w, h, SPECKLE_CLUSTER) as f64;
     }
     speckles /= (lum.len() - 2) as f64;
     Ok(vec![
@@ -304,6 +446,56 @@ mod tests {
         ];
         let m = temporal(&frames).expect("measures");
         assert_eq!(m[0], ("speckle_px", 4.0));
+    }
+
+    /// A noisy patch, a missing shadow's and a picture a pixel aside: the
+    /// first two are found, the last is not a fault.
+    #[test]
+    fn moving_finds_speckles_and_lost_light_but_not_a_shifted_edge() {
+        // Half a stripe at the end: moving a pixel brings no new one in.
+        let (w, h) = (72u32, 64u32);
+        let picture = |change: &dyn Fn(usize, usize, u8) -> u8, shift: usize| {
+            let mut rgb = Vec::new();
+            for y in 0..h as usize {
+                for x in 0..w as usize {
+                    let base = if (x + shift) / 16 % 2 == 0 { 60 } else { 200 };
+                    rgb.push([change(x, y, base); 3]);
+                }
+            }
+            Frame {
+                width: w,
+                height: h,
+                rgb,
+            }
+        };
+        let value =
+            |m: &[(&str, f64)], name: &str| m.iter().find(|(n, _)| *n == name).expect(name).1;
+        let settled = picture(&|_, _, v| v, 0);
+        let same = moving(&settled, &settled).expect("measures");
+        assert_eq!(value(&same, "bright_share"), 0.0);
+        assert_eq!(value(&same, "grain"), 1.0);
+        let shifted = moving(&picture(&|_, _, v| v, 1), &settled).expect("measures");
+        assert_eq!(value(&shifted, "bright_share"), 0.0);
+        assert_eq!(value(&shifted, "dark_share"), 0.0);
+        // A 4 x 4 block of light on a dark stripe, one of shadow on a light one.
+        let block = |x: usize, y: usize, at: usize| (at..at + 4).contains(&x) && y / 4 == 5;
+        let faulty = picture(
+            &|x, y, v| {
+                if block(x, y, 4) {
+                    250
+                } else if block(x, y, 22) {
+                    20
+                } else {
+                    v
+                }
+            },
+            0,
+        );
+        let found = moving(&faulty, &settled).expect("measures");
+        let blocks = 16.0 / f64::from(w * h);
+        assert_eq!(value(&found, "bright_share"), blocks);
+        assert_eq!(value(&found, "dark_share"), blocks);
+        assert!(value(&found, "grain") > 1.0);
     }
 
     #[test]

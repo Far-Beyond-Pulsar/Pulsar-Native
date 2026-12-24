@@ -4196,6 +4196,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_flight"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "engine_fs",
+ "pulsar_mcp",
+ "pulsar_plugins",
+ "serde_json",
+ "ureq 3.4.0",
+]
+
+[[package]]
 name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [

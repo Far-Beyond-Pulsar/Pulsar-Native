@@ -200,6 +200,8 @@ struct FrameActivity {
     temporal_activity: bool,
     is_idle: bool,
     camera_stopped: bool,
+    /// The user, the scene or content streaming in drove this frame.
+    driven: bool,
 }
 
 /// Timings of one drawn frame, in milliseconds.
@@ -212,6 +214,7 @@ struct FrameTimes {
 }
 
 mod camera_move;
+mod flight;
 mod frame;
 mod frame_report;
 mod frame_steps;
@@ -627,7 +630,7 @@ impl HelioEditorMailbox {
 
     /// Show or hide bloom in the viewport (the toolbar's Bloom toggle). The
     /// project's graphics settings must also enable it; see
-    /// [`crate::scene::EditorPostProcess`]. Takes the state, not a toggle,
+    /// [`crate::scene::PostBaseline`]. Takes the state, not a toggle,
     /// so the viewport follows the toolbar even if an update is superseded.
     pub fn set_viewport_bloom(&self, enabled: bool) {
         self.viewport_bloom.store(enabled, Ordering::Release);
@@ -834,6 +837,8 @@ pub struct HelioRenderer {
     pub static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
     /// Finished moves and history steps, taken by the UI (`ViewportEdit`).
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
+    /// The camera flight being made ([`super::camera_flight`]).
+    flight: Option<Box<flight::ActiveFlight>>,
     /// The game controller's state between frames.
     pad: pad_move::PadControl,
     /// A headset's eye this renderer draws from, instead of its camera.
@@ -964,8 +969,6 @@ struct HelioInner {
     /// Frame-pacing revision; never used as a renderer-side world mirror.
     last_scene_revision: u64,
     has_rendered_frame: bool,
-    /// The post-process baseline last set on this graph's resolver.
-    applied_postprocess: Option<crate::scene::EditorPostProcess>,
     /// The debug mode last handed to the graph (0: lit).
     applied_debug_mode: u32,
     /// The graph the published debug views were read from
@@ -1109,6 +1112,7 @@ impl HelioRenderer {
             last_driven: None,
             static_drag_warning: Arc::new(Mutex::new(None)),
             edits: Arc::new(Mutex::new(Vec::new())),
+            flight: None,
             pad: Default::default(),
             eye_view: None,
             stand_in: None,
@@ -1501,12 +1505,9 @@ impl HelioRenderer {
         true
     }
 
-    /// Keep the viewport's post-process baseline in step with the toolbar's
-    /// Bloom toggle and the project's graphics settings: a renderer setting
-    /// ([`crate::scene::EditorPostProcess`]), published as the frame's
-    /// `helio_pass_postprocess::POST_BASELINE` (a view payload), so nothing
-    /// is written into the scene. Returns whether it changed this frame.
-    /// Also drains the legacy feature commands, which carry no state.
+    /// Hand the toolbar's Bloom toggle to the scene renderer, which owns the
+    /// post-process baseline; returns whether the baseline changed. Also
+    /// drains the legacy feature commands, which carry no state.
     fn apply_postprocess_baseline(&mut self) -> bool {
         while let Ok(command) = self.command_receiver.try_recv() {
             match command {
@@ -1515,35 +1516,17 @@ impl HelioRenderer {
                 }
             }
         }
-        let desired = crate::scene::EditorPostProcess::from_project_settings(
-            self.viewport_bloom.load(Ordering::Acquire),
-        );
-        let Some(inner) = self.inner.as_mut() else {
-            return false;
-        };
-        if inner.applied_postprocess == Some(desired) {
-            return false;
-        }
-        inner.scene.set_view_payload(
-            helio_pass_postprocess::POST_BASELINE.key(),
-            Some(Arc::new(desired.settings())),
-        );
-        inner.applied_postprocess = Some(desired);
-        tracing::info!(
-            bloom = desired.bloom_enabled,
-            intensity = desired.bloom_intensity,
-            "Editor viewport post-process updated"
-        );
-        true
+        let shown = self.viewport_bloom.load(Ordering::Acquire);
+        self.inner.as_mut().is_some_and(|inner| {
+            inner.scene.show_bloom(shown);
+            inner.scene.sync_post_baseline()
+        })
     }
 
-    /// The post-process baseline the editor viewport publishes, once the
-    /// renderer is initialized and has published one.
+    /// The post-process baseline the viewport draws over, once the renderer
+    /// is initialized and has published one.
     pub fn postprocess_defaults(&mut self) -> Option<helio_pass_postprocess::PostProcessSettings> {
-        let inner = self.inner.as_mut()?;
-        inner
-            .applied_postprocess
-            .map(|baseline| baseline.settings())
+        self.inner.as_ref()?.scene.post_baseline()
     }
 
     pub fn is_initialized(&self) -> bool {

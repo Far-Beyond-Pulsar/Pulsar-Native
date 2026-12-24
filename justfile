@@ -175,6 +175,18 @@ render-regress-build *cases:
 render-regress *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/render_regress.exe") {{args}}; exit $LASTEXITCODE
 
+# Flies the editor's viewport camera, near and far, and measures it (tools/editor_flight; "Camera flights" in
+# .agents/MCP.md): `just editor-flight --project <dir> --out <dir>`. Build the editor first, in release; it is
+# taken from the same target directory unless `--editor <exe>` names another.
+[windows]
+editor-flight *args:
+    cargo build --release --locked -p editor_flight; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/editor_flight.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+editor-flight *args:
+    cargo build --release --locked -p editor_flight
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/editor_flight" {{args}}
+
 # Test a specific crate together with the dynamic implementation libraries
 # (`profiling_impl`, `scenedb_impl`, `pulsar_workspace_hack`) in one unified
 # feature selection: `cargo test` alone does not build `cdylib` targets, so we

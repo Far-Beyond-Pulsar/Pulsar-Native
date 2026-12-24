@@ -9,6 +9,7 @@ pub use handle_utils::{handle_to_usize, usize_to_handle};
 /// What a host publishes to show another participant's camera in the scene
 /// (`GpuRenderer::set_editor_markers`).
 pub use helio_frame_api::editor_markers::EditorMarker;
+pub use helio_renderer::camera_flight;
 pub use helio_renderer::{
     altitude_speed_scale, AnimatedContentRegistration, CameraGround, CameraInput, CameraSync,
     CaptureView, DeviceOwner, DrawnFieldOfView, DrawnResolution, EditorCameraState, EditorLines,

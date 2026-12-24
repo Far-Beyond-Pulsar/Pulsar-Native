@@ -1,8 +1,10 @@
-//! The toolbar's Bloom toggle reaches the renderer: after each rendered frame
-//! the viewport's post-process baseline (`POST_BASELINE`, a renderer
-//! setting) carries the toggle's state; nothing is written into the scene.
+//! The post-process baseline (`POST_BASELINE`, a renderer setting; nothing is
+//! written into the scene): a game draws over the one the editor's viewport
+//! does, and the toolbar's Bloom toggle reaches the viewport's.
 
-use engine_backend::subsystems::render::HelioRenderer;
+use engine_backend::subsystems::render::{
+    DeviceOwner, FrameProjection, FrameView, HelioRenderer, SceneRenderer, SceneRendererOptions,
+};
 
 // Large enough for the lens-flare mip chain (it rejects very small targets).
 const SIZE: u32 = 320;
@@ -83,4 +85,49 @@ fn toolbar_bloom_toggle_updates_the_resolver_baseline() {
     mailbox.set_viewport_bloom(true);
     render(&mut renderer, &device, &queue);
     assert_eq!(baseline_bloom(&mut renderer), Some(true), "toggle back on");
+}
+
+/// The project's bloom settings were once the editor viewport's alone: a level
+/// glowed in the editor and not in its game.
+#[test]
+fn a_game_draws_over_the_editors_baseline() {
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let scene: engine_backend::scene::SharedScene =
+        std::sync::Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let mut editor = HelioRenderer::new(scene.clone());
+    render(&mut editor, &device, &queue);
+
+    let mut game = SceneRenderer::new(
+        device.into(),
+        queue.into(),
+        &scene,
+        SIZE,
+        SIZE,
+        FORMAT,
+        SceneRendererOptions::game(DeviceOwner::Host, false),
+    );
+    let view = FrameView {
+        coordinate_space: None,
+        eye: glam::DVec3::ZERO,
+        forward: glam::Vec3::NEG_Z,
+        up: glam::Vec3::Y,
+        aspect: 1.0,
+        projection: FrameProjection::Perspective {
+            fov_y: 1.0,
+            near: 0.1,
+            far: 100.0,
+        },
+        crop: None,
+    };
+    game.prepare_frame(&view, [SIZE; 2]);
+    let bytes = |settings: Option<helio_pass_postprocess::PostProcessSettings>| {
+        bytemuck::bytes_of(&settings.expect("a baseline").to_gpu()).to_vec()
+    };
+    assert_eq!(
+        bytes(game.post_baseline()),
+        bytes(editor.postprocess_defaults())
+    );
 }

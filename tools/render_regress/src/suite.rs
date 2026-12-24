@@ -165,6 +165,18 @@ pub fn measure(
                     m.values.push((format!("{id}.{value}"), v, meaning));
                 }
             }
+            MetricKind::Moving => {
+                let settled = metric
+                    .settled
+                    .as_deref()
+                    .ok_or("a moving metric needs its settled frames")?;
+                let settled = frames::matching(out, settled)?;
+                let pairs = metrics::moving_pairs(&files, &settled)?;
+                used.extend(settled);
+                for (value, v) in metrics::mean_of(&pairs) {
+                    m.values.push((format!("{id}.{value}"), v, Meaning::Change));
+                }
+            }
             MetricKind::Log => {
                 let prefix = metric
                     .prefix

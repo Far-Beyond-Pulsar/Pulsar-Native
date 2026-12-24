@@ -228,6 +228,10 @@ pub struct SceneRenderer {
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
+    /// The post-process baseline last published, and whether this host shows
+    /// bloom ([`Self::show_bloom`]).
+    post_baseline: Option<crate::scene::PostBaseline>,
+    bloom_shown: bool,
     /// The frame's [`FrameView::crop`] is a window of a live view ([`ViewWindow`]), not a capture tile.
     live_window: bool,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
@@ -410,6 +414,8 @@ impl SceneRenderer {
             pipeline_reported: true,
             pipeline_build: options.pipeline_build,
             view_payloads: Vec::new(),
+            post_baseline: None,
+            bloom_shown: true,
             construct_pump: options.construct_pump.clone(),
             gpu_profile: super::core::GpuProfilerData::default(),
             gpu_reported: None,
@@ -547,6 +553,40 @@ impl SceneRenderer {
             self.view_payloads.push((key, payload));
         }
         changed
+    }
+
+    /// Whether this view shows bloom where the project enables it (it does
+    /// unless told otherwise: the editor's Bloom toggle).
+    pub fn show_bloom(&mut self, shown: bool) {
+        self.bloom_shown = shown;
+    }
+
+    /// Keep the post-process baseline in step with the project's graphics
+    /// settings ([`crate::scene::PostBaseline`]), published as the frame's
+    /// `helio_pass_postprocess::POST_BASELINE`; nothing is written into the
+    /// scene. Every frame does it; returns whether it changed, for a host
+    /// that asks before deciding whether to draw one.
+    pub fn sync_post_baseline(&mut self) -> bool {
+        let desired = crate::scene::PostBaseline::from_project_settings(self.bloom_shown);
+        if self.post_baseline == Some(desired) {
+            return false;
+        }
+        self.set_view_payload(
+            helio_pass_postprocess::POST_BASELINE.key(),
+            Some(Arc::new(desired.settings())),
+        );
+        self.post_baseline = Some(desired);
+        tracing::info!(
+            bloom = desired.bloom_enabled,
+            intensity = desired.bloom_intensity,
+            "Post-process baseline updated"
+        );
+        true
+    }
+
+    /// The post-process baseline published last.
+    pub fn post_baseline(&self) -> Option<helio_pass_postprocess::PostProcessSettings> {
+        self.post_baseline.map(|baseline| baseline.settings())
     }
 
     /// What the renderer was told to run; [`PipelineState::reason`] says why
@@ -731,6 +771,7 @@ impl SceneRenderer {
         for (key, payload) in published.payloads {
             payloads.insert_any(key, payload);
         }
+        self.sync_post_baseline();
         for (key, payload) in &self.view_payloads {
             payloads.insert_any(key, payload.clone());
         }

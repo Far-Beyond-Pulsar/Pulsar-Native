@@ -10,6 +10,7 @@
 //!   exposed as `ai_tools` / `capabilities_for_file` / `execute_ai_tool`,
 //!   that mutate those states through the ordinary `SceneCommand` path.
 
+mod camera_flight;
 mod game_screenshot;
 pub mod screenshot_tool;
 pub mod sessions;

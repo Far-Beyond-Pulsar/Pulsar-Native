@@ -699,6 +699,14 @@ impl GpuRenderer {
         }
     }
 
+    /// Make a camera flight from the next frame (`HelioRenderer::fly`).
+    pub fn fly(&mut self, flight: crate::subsystems::render::camera_flight::CameraFlight) {
+        match self.helio_renderer.as_mut() {
+            Some(r) => r.fly(flight),
+            None => flight.refuse("the viewport has no renderer".into()),
+        }
+    }
+
     pub fn set_editor_camera_state(&mut self, state: EditorCameraState) {
         if let Some(r) = self.helio_renderer.as_mut() {
             r.set_editor_camera_state(state);

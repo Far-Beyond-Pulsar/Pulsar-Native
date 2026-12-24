@@ -11,7 +11,8 @@
 //! | Window | Last frame | Draws |
 //! |---|---|---|
 //! | minimized, or the tab hidden | | nothing (the runtime sleeps: no frame, no timer) |
-//! | not focused | any | at `viewport.unfocused_fps` (default 8; 0 pauses it) |
+//! | not minimized | [`FrameKind::Measured`] (something times the frames: a camera flight) | at the output's pace |
+//! | not focused | any other | at `viewport.unfocused_fps` (default 8; 0 pauses it) |
 //! | focused | [`FrameKind::Interactive`] (the user, an edit, content streaming in, the temporal resolve settling) | at the output's pace |
 //! | focused | [`FrameKind::Ambient`] (only content that moves on its own: wind, water, particles) | at `viewport.ambient_fps` (default 15; 0 keeps the output's pace: free-run) |
 //! | focused | [`FrameKind::Idle`] (nothing changed: the renderer skipped the frame) | a cheap poll for the next change |
@@ -36,6 +37,9 @@ pub enum FrameKind {
     Ambient,
     /// Nothing changed: the renderer drew nothing.
     Idle,
+    /// Something measures the frames (a camera flight): a focused window's
+    /// pace, focused or not.
+    Measured,
 }
 
 impl FrameKind {
@@ -44,6 +48,7 @@ impl FrameKind {
             Self::Interactive => 0,
             Self::Ambient => 1,
             Self::Idle => 2,
+            Self::Measured => 3,
         }
     }
 
@@ -51,6 +56,7 @@ impl FrameKind {
         match bits {
             1 => Self::Ambient,
             2 => Self::Idle,
+            3 => Self::Measured,
             _ => Self::Interactive,
         }
     }
@@ -231,7 +237,7 @@ impl PacingPolicy {
                 base.max(Duration::from_secs_f32(1.0 / fps))
             }
         };
-        if !presence.focused && self.reduce_unfocused {
+        if !presence.focused && self.reduce_unfocused && last != FrameKind::Measured {
             return if self.unfocused_fps <= 0.0 {
                 Pace::Asleep
             } else {
@@ -239,7 +245,7 @@ impl PacingPolicy {
             };
         }
         match last {
-            FrameKind::Interactive => Pace::Every(base),
+            FrameKind::Interactive | FrameKind::Measured => Pace::Every(base),
             FrameKind::Ambient => Pace::Every(at_most(self.ambient_fps)),
             FrameKind::Idle => Pace::Every(base.max(IDLE_POLL)),
         }
@@ -526,6 +532,21 @@ mod tests {
     }
 
     #[test]
+    fn measured_frames_keep_the_outputs_pace_in_an_unfocused_window() {
+        let policy = PacingPolicy::default();
+        for presence in [FOCUSED, BACKGROUND] {
+            assert_eq!(
+                policy.pace(DISPLAY, presence, FrameKind::Measured),
+                Pace::Every(DISPLAY)
+            );
+        }
+        assert_eq!(
+            policy.pace(DISPLAY, MINIMIZED, FrameKind::Measured),
+            Pace::Asleep
+        );
+    }
+
+    #[test]
     fn the_ambient_override_parses_a_rate_and_ignores_anything_else() {
         assert_eq!(super::parse_fps("0"), Some(0.0));
         assert_eq!(super::parse_fps(" 60 "), Some(60.0));
@@ -662,7 +683,12 @@ mod tests {
         for presence in [FOCUSED, BACKGROUND, MINIMIZED] {
             assert_eq!(Presence::from_bits(presence.to_bits()), presence);
         }
-        for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
+        for kind in [
+            FrameKind::Interactive,
+            FrameKind::Ambient,
+            FrameKind::Idle,
+            FrameKind::Measured,
+        ] {
             assert_eq!(FrameKind::from_bits(kind.to_bits()), kind);
         }
     }

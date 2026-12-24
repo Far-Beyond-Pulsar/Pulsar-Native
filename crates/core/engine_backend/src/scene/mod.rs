@@ -80,9 +80,9 @@ pub use helio_bridge::{
     SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
 };
 #[cfg(feature = "render")]
-pub mod editor_postprocess;
+pub mod post_baseline;
 #[cfg(feature = "render")]
-pub use editor_postprocess::EditorPostProcess;
+pub use post_baseline::PostBaseline;
 
 /// Hook a `World` up to the SceneDB Inspector (CPU + GPU live view). Inert
 /// unless this process was launched by `scenedb_inspector`; safe to call for

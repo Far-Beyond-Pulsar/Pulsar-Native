@@ -128,6 +128,22 @@ temporal deviation, mean change, changing share, events) of the PNGs in a folder
 `shot_PP_*.png` grouped by pose (voxel_craft's `VOXEL_CRAFT_BURST`). This replaces
 voxel_craft's `tools/flicker.py`.
 
+## Measure a camera flight
+
+`just render-regress flight <dir>`: the pairs of pictures the editor's `viewport_flight` tool wrote
+(`moving_NN.png`, `settled_NN.png`, see "Camera flights" in [MCP.md](MCP.md)), a line a pair and their mean:
+
+| Value | |
+|---|---|
+| `bright_share`, `dark_share` | share of pixels, in clusters of four or more, brighter (or darker) in motion than everything within two pixels of them at rest: noise, and light or shadow that is late. An edge a pixel off is neither |
+| `grain` | how much a pixel differs from the mean of its 3 x 3, over the same at rest: above 1 noisier, below 1 blurred |
+| `mad` | mean absolute difference of the encoded values |
+| `lum_ratio` | mean luminance in motion over at rest (light that lags) |
+| `tile_max` | the largest difference of a tile's mean: a shadow or an object that is late, where the picture's mean hides it |
+
+A case takes the same values with a `type = "moving"` metric (`frames = "moving_*.png"`, `settled =
+"settled_*.png"`).
+
 ## Add a case
 
 Add a `[[case]]` to the plugin's `regression/cases.toml` (see the existing ones: `guards`

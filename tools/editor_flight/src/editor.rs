@@ -1,0 +1,186 @@
+//! The editor as a child process, and its MCP server.
+
+use crate::Result;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How often a starting editor is asked whether it is ready.
+const POLL: Duration = Duration::from_millis(500);
+
+/// An editor with a level open. Closed when dropped.
+pub struct Editor {
+    process: Child,
+    server: Server,
+}
+
+/// Where a server answers, and the token it wants.
+pub struct Server {
+    pub url: String,
+    pub token: String,
+}
+
+impl Server {
+    /// Call `tool` and return its structured result; its own failure is an
+    /// error with its text. Waits as long as the tool runs: a flight has its
+    /// own limit.
+    pub fn call(&self, tool: &str, arguments: Value) -> Result<Value> {
+        let request = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": arguments },
+        });
+        let answer: Value = ureq::post(&self.url)
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .send_json(request)
+            .map_err(|e| format!("{tool}: {e}"))?
+            .body_mut()
+            .read_json()
+            .map_err(|e| format!("{tool}: {e}"))?;
+        if let Some(error) = answer["error"]["message"].as_str() {
+            return Err(format!("{tool}: {error}").into());
+        }
+        let result = &answer["result"];
+        if result["isError"] == true {
+            let text = result["content"][0]["text"].as_str();
+            return Err(format!("{tool}: {}", text.unwrap_or("it failed")).into());
+        }
+        Ok(result["structuredContent"].clone())
+    }
+}
+
+impl Editor {
+    /// Start `program` on `project` and wait, for `limit` at most, until its
+    /// level's viewport draws. It keeps its own `engine.log`; what it prints
+    /// as an error shows here.
+    pub fn start(program: &Path, project: &Path, limit: Duration) -> Result<Self> {
+        let process = Command::new(program)
+            .arg("--project-path")
+            .arg(project)
+            .arg("--skip-compatibility-notice")
+            .env("PULSAR_MCP", "1")
+            // Any free port: another editor may have the default one.
+            .env("PULSAR_MCP_PORT", "0")
+            .env("PULSAR_BACKGROUND_WINDOWS", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
+        // From here on dropping `editor` closes it.
+        let mut editor = Self {
+            process,
+            server: Server {
+                url: String::new(),
+                token: String::new(),
+            },
+        };
+        let deadline = Instant::now() + limit;
+        let pid = editor.process.id();
+        editor.server = editor.until(deadline, "its MCP server did not start", |_| {
+            pulsar_mcp::list_endpoints()
+                .into_iter()
+                .find(|endpoint| endpoint.pid == pid)
+                .map(|endpoint| Server {
+                    url: endpoint.url,
+                    token: endpoint.token,
+                })
+                .ok_or_else(|| "no endpoint file".into())
+        })?;
+        editor.until(deadline, "its level did not open", |editor| {
+            editor.call("level_editor_get_camera", json!({}))
+        })?;
+        Ok(editor)
+    }
+
+    pub fn call(&self, tool: &str, arguments: Value) -> Result<Value> {
+        self.server.call(tool, arguments)
+    }
+
+    /// `ask` until it answers; at `deadline`, or once the editor is gone, an
+    /// error that says what was awaited and the last reason.
+    fn until<T>(
+        &mut self,
+        deadline: Instant,
+        awaited: &str,
+        ask: impl Fn(&Self) -> Result<T>,
+    ) -> Result<T> {
+        loop {
+            let reason = match ask(self) {
+                Ok(answer) => return Ok(answer),
+                Err(reason) => reason,
+            };
+            if let Some(status) = self.process.try_wait()? {
+                return Err(format!("the editor closed ({status}); see its engine.log").into());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("{awaited} in time: {reason}").into());
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        // It holds nothing to save: only its viewport's camera moved.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pulsar_mcp::{Annotations, McpConfig, McpServer, McpToolRegistration, ToolResult};
+
+    fn half(arguments: &str) -> ToolResult {
+        let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+        match arguments["of"].as_f64() {
+            Some(value) => ToolResult::json(&json!({ "half": value / 2.0 })),
+            None => ToolResult::error("`of` must be a number"),
+        }
+    }
+
+    pulsar_plugins::inventory::submit! {
+        McpToolRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "half",
+            title: "Half",
+            description: "Half of a number.",
+            input_schema: r#"{"type":"object","properties":{"of":{}}}"#,
+            annotations: Annotations::READ_ONLY,
+            call: half,
+        }
+    }
+
+    #[test]
+    fn a_tools_result_and_its_failure_reach_the_caller() {
+        let running = McpServer::start(McpConfig::default()).expect("a server");
+        let server = Server {
+            url: format!("http://{}/mcp", running.local_addr()),
+            token: running.token().to_owned(),
+        };
+        let answer = server.call("half", json!({ "of": 5 })).expect("an answer");
+        assert_eq!(answer["half"], 2.5);
+        let failed = server.call("half", json!({})).expect_err("a failure");
+        assert!(failed.to_string().contains("must be a number"), "{failed}");
+        assert!(server.call("no_such_tool", json!({})).is_err());
+        let stranger = Server {
+            token: "wrong".into(),
+            ..server
+        };
+        assert!(stranger.call("half", json!({ "of": 5 })).is_err());
+    }
+
+    #[test]
+    fn a_program_that_closes_is_not_waited_for() {
+        // This test's own program, given arguments it does not know, exits.
+        let program = std::env::current_exe().expect("a program");
+        let started = Instant::now();
+        let error = Editor::start(&program, &std::env::temp_dir(), Duration::from_secs(60))
+            .err()
+            .expect("it is no editor");
+        assert!(error.to_string().contains("closed"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+}

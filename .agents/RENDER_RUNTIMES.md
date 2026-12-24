@@ -247,9 +247,10 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 |---|---|
 | hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer. With `editor.viewport.hidden_release_seconds` above 0 (default 0: off) a tab hidden that long also frees its renderer's GPU resources (state Stopped, `scheduler::hidden_step`), and a tab that starts hidden builds only when shown; showing it builds the renderer again |
 | window minimized | nothing (the same) |
-| window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
+| window not focused, nothing being measured | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
 | focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at the output's pace |
 | focused, `Ambient` (only content that moves on its own: wind, water, particles) | at `editor.viewport.ambient_fps` (default 15; 0: the output's pace, free-run) |
+| shown, `Measured` (a camera flight is running, `render::camera_flight`), focused or not | at the output's pace: an unfocused rate would measure the policy instead of the frame |
 | focused, `Idle` (the renderer found nothing to draw and skipped the frame) | a 60 Hz poll for the next change; no GPU work, no published frame |
 
 Who tells a runtime its tab is hidden: the dock. `TabPanel` (`wgpui-component`) tells every panel whether it is the

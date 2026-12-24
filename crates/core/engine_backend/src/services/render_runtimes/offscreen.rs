@@ -1,7 +1,6 @@
 //! An offscreen output with an asynchronous readback (thumbnails, captures).
-use std::sync::{Arc, Mutex};
-
 use super::{global, FrameTarget};
+use crate::gpu::{TextureCopy, TextureReadback};
 
 /// An offscreen output: a texture on the engine's device, read back without
 /// blocking the frame (thumbnails, captures). [`OffscreenTarget::take_image`]
@@ -12,17 +11,7 @@ pub struct OffscreenTarget {
     format: wgpu::TextureFormat,
     size: (u32, u32),
     texture: wgpu::Texture,
-    readback: wgpu::Buffer,
-    padded_row: u32,
-    state: Arc<Mutex<Readback>>,
-}
-
-#[derive(Default)]
-enum Readback {
-    #[default]
-    Empty,
-    Pending,
-    Ready(Vec<u8>),
+    readback: TextureReadback,
 }
 
 impl OffscreenTarget {
@@ -44,14 +33,7 @@ impl OffscreenTarget {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let padded_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Offscreen runtime readback"),
-            size: u64::from(padded_row) * u64::from(height),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let readback = TextureReadback::new(&device, "Offscreen runtime readback", (width, height));
         Some(Self {
             device,
             queue,
@@ -59,8 +41,6 @@ impl OffscreenTarget {
             size: (width, height),
             texture,
             readback,
-            padded_row,
-            state: Arc::new(Mutex::new(Readback::Empty)),
         })
     }
 
@@ -68,13 +48,9 @@ impl OffscreenTarget {
     /// finished; `None` before. The device is polled without waiting.
     pub fn take_image(&self) -> Option<Vec<u8>> {
         let _ = self.device.poll(wgpu::PollType::Poll);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        match std::mem::take(&mut *state) {
-            Readback::Ready(pixels) => Some(pixels),
-            other => {
-                *state = other;
-                None
-            }
+        match self.readback.take() {
+            TextureCopy::Ready(pixels) => Some(pixels),
+            _ => None,
         }
     }
 }
@@ -97,10 +73,7 @@ impl FrameTarget for OffscreenTarget {
     }
 
     fn ready(&self) -> bool {
-        !matches!(
-            *self.state.lock().unwrap_or_else(|e| e.into_inner()),
-            Readback::Pending
-        )
+        !self.readback.is_pending()
     }
 
     fn draw(
@@ -112,52 +85,7 @@ impl FrameTarget for OffscreenTarget {
         if draw(&view, width, height).is_none() {
             return false;
         }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Offscreen runtime readback"),
-            });
-        encoder.copy_texture_to_buffer(
-            self.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &self.readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(self.padded_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit([encoder.finish()]);
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = Readback::Pending;
-        let state = Arc::clone(&self.state);
-        let buffer = self.readback.clone();
-        let padded_row = self.padded_row as usize;
-        let row = width as usize * 4;
-        self.readback
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                let pixels = result.ok().and_then(|()| {
-                    let pixels = buffer.slice(..).get_mapped_range().ok().map(|mapped| {
-                        let mut pixels = Vec::with_capacity(row * height as usize);
-                        for line in mapped.chunks(padded_row) {
-                            pixels.extend_from_slice(&line[..row]);
-                        }
-                        pixels
-                    });
-                    buffer.unmap();
-                    pixels
-                });
-                *state.lock().unwrap_or_else(|e| e.into_inner()) = match pixels {
-                    Some(pixels) => Readback::Ready(pixels),
-                    None => Readback::Empty,
-                };
-            });
+        self.readback.copy(&self.device, &self.queue, &self.texture);
         true
     }
 }

@@ -227,7 +227,6 @@ impl HelioRenderer {
             interaction: SceneInteraction::default(),
             last_scene_revision: 0,
             has_rendered_frame: false,
-            applied_postprocess: None,
             applied_debug_mode: 0,
             published_graph_revision: None,
             editor_lines: None,
