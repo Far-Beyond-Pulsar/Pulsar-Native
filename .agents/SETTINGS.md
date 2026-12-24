@@ -121,7 +121,10 @@ matching settings (label, key, description) stay, and every folder opens.
 
 **Changed from default**, the checkbox under the search box, keeps only the settings that differ from their default,
 over every page and with the advanced ones: what an old project still stores. The list is made when it is checked (or
-the search changes), so a setting reset from it stays in view until then.
+the search changes), so a setting reset from it stays in view until then. **Reset all**, beside the
+checkbox while a listed setting still differs, puts every setting in the list back to its default (with a search, only
+what the search left). It asks first and names the settings (`handlers::reset_all`); like any other change it is
+written by Save and undone by closing without saving.
 
 Controls by `FieldType`: switch, dropdown (over string or integer values), slider (a range of 200
 steps at most, written when the mouse button is released; a longer range is a number input), number input
