@@ -309,7 +309,7 @@ dragged. While playing, the current task is written above it.
 
 ### 7.4 Navigation types (`.navtypes`)
 
-Bodies drawn to scale beside a step, ground types with colour and cost, and how teams regard each other.
+Bodies drawn to scale beside a step, ground types with colour and cost.
 
 ### 7.5 A task's graph
 
@@ -319,7 +319,7 @@ opening a running task shows its live wires.
 
 ### Assistant tools (MCP)
 
-`behavior_read`, `behavior_edit`, `nav_test_path`, `npc_list`, `npc_why` (the recorder's sentences).
+`behavior_format`, `behavior_read`, `behavior_write`, `nav_test_path`, `npc_list`, `npc_why` (the recorder's sentences).
 
 ## 8. Phases
 
@@ -433,7 +433,8 @@ Ground that can be dug or built on is walked on as it is now, in the editor and 
   props meet in one tile. Slope comes from the columns beside. A tile's stamp mixes in its columns only where there is
   such ground, so older `.navmesh` files stay valid.
 - **Who builds.** One `NavmeshBuilder`: a scene subsystem in the editor (editor tasks), and in a game the plugin's tick
-  (`build::play`, on the shared worker pool), because a server has no scene renderer to install subsystems. A game reads
+  (`build::play`), because a server has no scene renderer to install subsystems. A game builds on threads that no frame waits
+  for (`editor_task_queue::pools::spawn_background`): on the ones ticks use, each tick waited for the tiles before it. A game reads
   colliders once, then follows only the ground. A packaged level without such ground still builds nothing.
 - **Order.** Tiles that were dug are a job of their own, before the rest. The old tile stays until the new one is there.
   Agents look again when their way changed, those that lost it first.
@@ -584,6 +585,23 @@ Someone new gets an NPC that does something without learning the plugin first.
   each goes, how far and wide it sees and hears, whom it sees, and the branch of its tree that runs ("Fight > Chase"). The engine has no
   text for debug lines, so the letters are strokes of their own (`show/letters.rs`). The editor draws the same of a selected NPC.
 
+- **Watching in the behavior editor** (`component/src/watch.rs`, `behavior/src/why.rs`, `editor/src/behavior/watch.rs`). *Watch*
+  lists the NPCs of the open levels that run the file. The one chosen is looked at ten times a second while the level is
+  played: its cards light up, its memory shows what it holds, and under the tree is what it does, why it does nothing that comes first
+  ("Fight needs Target is set") and its last decisions. It is known by its id, so it is watched again after Stop and Play. A brain
+  keeps its decisions (512 at most) only while its `is_watched` says so; the editor sets just that flag, for the game that Play runs is
+  another library in the same world. A look waits for no lock: if the game is in a step, the next one sees it.
+- **Bodies and ground** (`editor/src/types.rs`, from the Navigation panel). Bodies drawn to one scale between the steepest slope and
+  the highest step they take, kinds of ground with colour and what a metre costs. Open levels follow the saved file
+  (`navigation::file_changed`): costs at once, a body that changed has its tiles built again.
+- **An assistant's tools** (`editor/src/ai_tools.rs`, in the chat panel and over MCP): `behavior_format` (cards, settings, layout of
+  the file), `behavior_read`, `behavior_write` (refused with the reasons if it could not run; one undo step if the file is open),
+  `npc_list`, `npc_why`, `nav_test_path`.
+- **What an NPC remembers is in its component** (`AiControllerComponent::remembers`): the behavior a script gave it and every value of
+  its memory that is neither a sense's nor as it began, objects by their id. It is written when it changes, so a saved game and the next
+  server of a shared world have it, and applied when the behavior begins there. A server that hands an NPC on takes its word
+  again when it comes back. What it was in the middle of is not kept: it decides again.
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
@@ -612,7 +630,7 @@ twenty lost. A guard on patrol and a group of six stay within 0.27 m of where th
 joins after the group's first is gone still gets the other five whole.
 
 `plugins/installed/tests/npcs_zones.rs`: a level that two servers share. A guard whose round leads over the edge goes back
-and forth between them, is never on both, and keeps its round; a group is made once.
+and forth between them, is never on both, keeps its round and what it was told; a group is made once.
 
 ### What NPCs may cost
 
@@ -628,11 +646,9 @@ is the least they can take.
 
 ### Not built
 
-- Watching a run in the behavior editor, and the timeline of decisions: a game is its own process and nothing carries this to
-  the editor yet. In the game itself F9 shows it.
-- An editor for `Navigation.navtypes`; a change of it is seen when the level is opened again.
+- Watching, in the behavior editor, a game that Build & Run started: it is its own process. There F9 shows it. A task graph's
+  live wires while its task runs.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
-- MCP tools.
 - Class macros are not offered inside task graphs.
 - Test Path shows length, not time. Crossing a link plays no animation.
 - An idle agent pushed aside does not walk back.

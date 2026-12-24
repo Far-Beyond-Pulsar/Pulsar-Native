@@ -87,7 +87,7 @@ impl GameViewport {
             game.stop();
         }
         self.loaded = None;
-        self.captured = false;
+        self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
         state.play.pie.pending_asset_updates.clear();

@@ -2,6 +2,7 @@
 //! meanwhile: the programs that `pulsar package --server` builds, with the
 //! same command line. Only what moves the objects is this tool's.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_fs::virtual_fs;
 use pulsar_game::server::{serve, ServerOptions};
 use pulsar_game::tick::TickLoop;
@@ -18,9 +19,9 @@ use std::time::{Duration, Instant};
 use crate::children::{commands, say, Child};
 use crate::scenario::{Random, Scenario};
 use crate::server::configure;
-use crate::things::{level, lost_or_doubled, Things};
+use crate::things::{lost_or_doubled, write_level, Things};
 use crate::zones::{LEVEL, SECRET, SETTLE};
-use crate::Result;
+use crate::{npcs, Result};
 
 const FILE: &str = "world.json";
 const SECRET_FILE: &str = "secret";
@@ -166,13 +167,10 @@ impl Programs {
         let director_at = free_address()?;
         let rules: Value = serde_json::from_str(&scenario.rules)?;
         let world = json!({ "director": director_at, "rules": rules });
-        for (name, text) in [
-            (FILE, world.to_string()),
-            (SECRET_FILE, SECRET.to_owned()),
-            (LEVEL, level(scenario).to_string()),
-        ] {
+        for (name, text) in [(FILE, world.to_string()), (SECRET_FILE, SECRET.to_owned())] {
             virtual_fs::write_file(&folder.path().join(name), text.as_bytes())?;
         }
+        write_level(scenario, folder.path())?;
         let mut programs = Self {
             scenario: scenario.clone(),
             description: serde_json::to_string(scenario)?,
@@ -359,7 +357,7 @@ impl Programs {
             }
             places.sort_by(|(one, _), (other, _)| one.cmp(other));
             let ids = places.iter().map(|(id, _)| id.as_str());
-            let wrong = lost_or_doubled(self.scenario.objects, ids);
+            let wrong = lost_or_doubled(self.scenario.everything(), ids);
             let rests = before.as_ref() == Some(&places);
             if (wrong.is_empty() && rests) || begun.elapsed() > REST {
                 wrong
@@ -420,6 +418,9 @@ pub fn run(scenario: &str, arguments: &[String]) -> Result<()> {
         game.enable_scripting(&content);
         // Another game: what it has is what it finds.
         *things.borrow_mut() = Some(Things::new(scenario.clone()));
+        if scenario.npcs {
+            npcs::build(&mut game.scene_store.write_traced().world);
+        }
         configure(&scenario).map_err(|error| error.to_string())
     };
     let play = |game: &mut TickLoop| {
@@ -439,6 +440,9 @@ pub fn run(scenario: &str, arguments: &[String]) -> Result<()> {
             }
         }
         if stands.get() {
+            if scenario.npcs {
+                npcs::stop(&mut game.scene_store.write_traced().world);
+            }
             return;
         }
         let objects = things.objects.len() as u64;

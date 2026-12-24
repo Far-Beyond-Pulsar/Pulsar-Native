@@ -1,55 +1,80 @@
 //! What is in a world on several servers, and how it moves.
 //!
 //! Where an object is depends on its number and the time alone, so whichever
-//! server has it moves it on.
+//! server has it moves it on. An NPC (`--npcs`) decides itself, on the server
+//! that has it.
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform, TransformValue};
+use engine_fs::virtual_fs;
 use pulsar_class::replication::{Copied, ReplicationComponent};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::Entity;
 use pulsar_world_registry::instances::attach_value;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::scenario::{Crowd, Every, Random, Scenario, SPEED};
-use crate::Result;
+use crate::zones::LEVEL;
+use crate::{npcs, Result};
 
 /// How often a zone looks for what came from the others.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// The level that every zone begins with a part of.
-pub fn level(scenario: &Scenario) -> Value {
-    let movers = scenario.movers();
-    let mut objects = Vec::with_capacity(scenario.objects);
+/// Write the level that every zone begins with a part of, and what belongs to
+/// it, into the project at `root`.
+pub fn write_level(scenario: &Scenario, root: &Path) -> Result<()> {
+    let navmesh = match scenario.npcs {
+        true => npcs::ship(scenario.side(), root)?,
+        false => String::new(),
+    };
+    let level = level(scenario, &navmesh).to_string();
+    Ok(virtual_fs::write_file(&root.join(LEVEL), level.as_bytes())?)
+}
+
+fn level(scenario: &Scenario, navmesh: &str) -> Value {
+    let mut objects = Vec::with_capacity(scenario.everything() + 1);
     let mut components = serde_json::Map::new();
-    for number in 0..scenario.objects {
-        let id = name(number, number < movers);
+    let mut add = |id: String, position: [f64; 3], has: Vec<npcs::Component>| {
         objects.push(json!({
             "id": id, "name": "Object", "object_type": "Empty", "parent": null,
             "visible": true, "locked": false, "props": {},
-            "transform": { "position": Route::of(number, scenario).at(now()),
+            "transform": { "position": position,
                            "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] },
         }));
-        components.insert(
-            id,
-            json!([{ "class_name": "ReplicationComponent", "enabled": true, "data": {} }]),
-        );
+        let has = has
+            .into_iter()
+            .map(|(class, data)| json!({ "class_name": class, "enabled": true, "data": data }));
+        components.insert(id, has.collect());
+    };
+    if scenario.npcs {
+        // Each server has one: it is not replicated.
+        let navmesh = npcs::navmesh(scenario.side(), navmesh);
+        add("navmesh".into(), [0.0; 3], vec![navmesh]);
+    }
+    for number in 0..scenario.everything() {
+        let moves = number < scenario.movers();
+        let mut has = vec![("ReplicationComponent", json!({}))];
+        let mut position = Route::of(number, scenario).at(now());
+        match (scenario.npcs, moves) {
+            (true, true) => has.push(npcs::of_team("Player")),
+            (true, false) => {
+                position = npcs::outside(position);
+                has.extend(npcs::mind(number));
+            }
+            _ => {}
+        }
+        add(scenario.id(number, moves), position, has);
     }
     json!({ "version": "2.1", "objects": objects, "components": components })
 }
 
-fn name(number: usize, moves: bool) -> String {
-    let kind = if moves { "mover" } else { "still" };
-    format!("{kind}{number}")
-}
-
 /// The number of the level's object that `id` is, or came to replace.
 fn first_of(id: &str) -> Option<usize> {
-    let number = id
-        .strip_prefix("mover")
-        .or_else(|| id.strip_prefix("still"))?;
+    let mut kinds = ["mover", "still", "npc"].iter();
+    let number = kinds.find_map(|kind| id.strip_prefix(kind))?;
     number.split('.').next()?.parse().ok()
 }
 
@@ -122,7 +147,7 @@ impl Route {
 
 pub struct Object {
     entity: Entity,
-    /// `None`: it stands.
+    /// `None`: it stands, or goes where it wants.
     route: Option<Route>,
 }
 
@@ -166,10 +191,10 @@ impl Things {
             if self.objects.contains_key(id) || world.get::<Copied>(entity).is_some() {
                 continue;
             }
-            let mover = id.strip_prefix("mover");
-            if mover.is_none() && !id.starts_with("still") {
+            if first_of(id).is_none() {
                 continue;
             }
+            let mover = id.strip_prefix("mover");
             let number = mover.and_then(|number| number.parse().ok());
             let route = number.map(|number| Route::of(number, &self.scenario));
             self.came += 1;
@@ -192,10 +217,13 @@ impl Things {
                 }
             }
         }
-        let share = self.objects.len() as f64 / self.scenario.objects.max(1) as f64;
+        let share = self.objects.len() as f64 / self.scenario.everything().max(1) as f64;
         for _ in 0..self.respawns.due(seconds * share) {
-            // A map has no order: any of them.
-            let Some(id) = self.objects.keys().next().cloned() else {
+            // A map has no order: any of them, but for whom the NPCs look out.
+            let npcs = self.scenario.npcs;
+            let mut goes = self.objects.iter();
+            let goes = goes.find(|(_, object)| !npcs || object.route.is_none());
+            let Some(id) = goes.map(|(id, _)| id.clone()) else {
                 break;
             };
             let Some(old) = self.objects.remove(&id) else {
@@ -223,7 +251,8 @@ impl Things {
         // It stands where the other was: a route of its own is far from here.
         self.made += 1;
         let first = first_of(before).ok_or("an object with another name")?;
-        let id = format!("still{first}.{}-{}", self.mine, self.made);
+        let kind = self.scenario.id(first, false);
+        let id = format!("{kind}.{}-{}", self.mine, self.made);
         let object = SpawnObject::new("Object")
             .with_id(&id)
             .with_transform(TransformValue {
@@ -232,6 +261,9 @@ impl Things {
             });
         let entity = world.spawn_object(object).map_err(|e| e.to_string())?;
         attach_value(world, entity, ReplicationComponent::default()).map_err(|e| e.to_string())?;
+        if self.scenario.npcs {
+            npcs::attach(world, entity, npcs::mind(first))?;
+        }
         let route = None;
         self.objects.insert(id, Object { entity, route });
         Ok(())

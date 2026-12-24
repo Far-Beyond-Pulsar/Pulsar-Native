@@ -7,6 +7,7 @@ use pulsar_component_lifecycle::{ActorCx, ActorRegistration, SessionScope};
 use pulsar_events::EventHub;
 use pulsar_hot_code::current;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, ComponentId, Entity, World};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// One class's lifecycle: its registered table.
 #[derive(Clone, Copy)]
@@ -48,17 +49,24 @@ impl Lifecycle {
     }
 }
 
-/// Every class's lifecycle in the frame's deterministic order (type name).
-pub(super) fn lifecycles() -> Vec<Lifecycle> {
-    let mut all: Vec<Lifecycle> = crate::runtime::actors()
-        .iter()
-        .copied()
-        .map(Lifecycle)
-        .collect();
+/// Every class's lifecycle in the frame's deterministic order (type name),
+/// sorted again only when the registered classes change.
+pub(super) fn lifecycles() -> Arc<[Lifecycle]> {
+    type Ordered = ((usize, usize), Arc<[Lifecycle]>);
+    static ORDERED: Mutex<Option<Ordered>> = Mutex::new(None);
+    let actors = crate::runtime::actors();
+    let key = (actors.as_ptr() as usize, actors.len());
+    let mut ordered = ORDERED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, all)) = ordered.as_ref().filter(|(known, _)| *known == key) {
+        return all.clone();
+    }
+    let mut all: Vec<Lifecycle> = actors.iter().copied().map(Lifecycle).collect();
     all.sort_by_key(|lifecycle| {
         let key = lifecycle.key();
         (key.type_name, key.component_type)
     });
+    let all: Arc<[Lifecycle]> = all.into();
+    *ordered = Some((key, all.clone()));
     all
 }
 
@@ -100,7 +108,7 @@ pub fn tick_live_components(
     process_component_removals_mut(world, events, state);
 
     let registrations = lifecycles();
-    for lifecycle in &registrations {
+    for lifecycle in registrations.iter() {
         let component_type = lifecycle.key().component_type;
         state
             .removal_cursors
