@@ -172,6 +172,78 @@ fn fog_out_of_the_sun_holds_the_light_of_the_sky() {
     );
 }
 
+/// A wide pale floor under a high sun and a clear sky, in fog of extinction
+/// `air` if any, without and with a dark cloud of smoke over the middle.
+fn without_and_with_smoke(screen: &Screen, name: &str, air: Option<f32>) -> [image::RgbaImage; 2] {
+    [false, true].map(|smoky| {
+        let sun = json!({
+            "general": { "light_type": "Directional" },
+            "intensity": { "intensity": 20.0 },
+        });
+        let pale = json!({
+            "base_color": [0.6, 0.6, 0.6, 1.0],
+            "metallic": 0.0,
+            "roughness": 0.9,
+            "emissive_color": [0.0, 0.0, 0.0],
+            "emissive_intensity": 0.0,
+            "alpha": 1.0,
+        });
+        let dark = json!({
+            "density": 40.0,
+            "albedo": [0.1, 0.1, 0.1],
+            "emission": [0.0, 0.0, 0.0],
+            "preset": "Blobs",
+            "size": [12.0, 6.0, 12.0],
+        });
+        let clear = json!({ "clouds_enabled": false });
+        let mut objects = vec![
+            Object {
+                // 25 degrees from straight down.
+                rotation: [-25.0, 0.0, 0.0],
+                ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
+            },
+            Object::new("AtmosphereComponent", [0.0; 3], clear),
+            Object::block([0.0, -0.5, 0.0], [200.0, 1.0, 200.0], pale),
+        ];
+        objects.extend(air.map(fog));
+        if smoky {
+            objects.push(Object::new("FluidVolumeComponent", [0.0, 8.0, 0.0], dark));
+        }
+        let level = level(&objects);
+        let camera = EditorCameraState {
+            position: [0.0, 3.0, 22.0],
+            yaw: 0.0,
+            pitch: -0.1,
+        };
+        let mut renderer = stage(&level, camera);
+        let name = format!("{name}{}", if smoky { "_under_smoke" } else { "" });
+        screen.frame(&level, &mut renderer, &name)
+    })
+}
+
+/// Smoke casts a shadow, on the floor and on the fog between.
+#[test]
+fn smoke_shades_what_lies_under_it() {
+    let Some(screen) = screen() else { return };
+    // How bright a part of the frame is with the smoke, of what it was.
+    let kept = |[without, with]: &[image::RgbaImage; 2], part| {
+        let [without, with] = [without, with].map(|image| mean(image, part).iter().sum::<f64>());
+        println!("{part:?}: {with:.0} of {without:.0}");
+        with / without
+    };
+    let floor = without_and_with_smoke(&screen, "floor", None);
+    let foggy = without_and_with_smoke(&screen, "foggy_floor", Some(0.1));
+    let (under, aside) = (
+        kept(&floor, [45, 57, 58, 62]),
+        kept(&floor, [2, 80, 10, 95]),
+    );
+    // The floor behind the shadow, seen through the shaded air above it.
+    let air = kept(&foggy, [45, 44, 58, 50]);
+    assert!(under < 0.7, "the floor keeps {under} of its light");
+    assert!((aside - 1.0).abs() < 0.03, "beside the shadow: {aside}");
+    assert!(air < 0.97, "the fog keeps {air} of its light");
+}
+
 /// What the media cost at 1920x1080, one more of them at a time.
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
