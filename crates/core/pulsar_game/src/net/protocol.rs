@@ -1,10 +1,10 @@
 //! What the two sides say to each other. The state of objects itself is
-//! `pulsar_state_sync::cells`' datagrams, from the server only.
+//! `pulsar_scenedb::cells`' datagrams, from the server only.
 
 use bincode::config::{self, Configuration, Limit, LittleEndian, Varint};
 use bincode::{Decode, Encode};
 use pulsar_scene_model::piloted::{Ask, Stand};
-use pulsar_state_sync::cells::Ack;
+use pulsar_scenedb::cells::Ack;
 
 use super::logs::Piece;
 
@@ -148,6 +148,9 @@ pub(super) enum ServerMessage {
         since: u32,
         position_step: f64,
         cell_size: f64,
+        /// The fingerprint of the layout that the server makes of the two: how
+        /// the bytes of an object's state lie.
+        layout: u64,
         /// Sends a second.
         send_hz: f64,
         /// Values name objects by their stable ids: the numbers are not those

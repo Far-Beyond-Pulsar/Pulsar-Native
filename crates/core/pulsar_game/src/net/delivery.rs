@@ -12,7 +12,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
-use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
+use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
 use super::orders::{Heard, Made, Order, Passed, Publication};
@@ -20,7 +20,7 @@ use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
     PROTOCOL,
 };
-use super::{NetSettings, ServerStats, StepTimes};
+use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
 const POLL: Duration = Duration::from_millis(1);
@@ -102,6 +102,8 @@ pub(super) struct Delivery {
     shown: Arc<Mutex<Shown>>,
     started: Instant,
     world: Fanout,
+    /// The fingerprint of how it writes the state of an object.
+    layout: u64,
     players: BTreeMap<u32, Player>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
@@ -116,7 +118,7 @@ pub(super) struct Delivery {
     since: u32,
     /// Published and not sent yet, and what changed since the last send.
     due: Option<u32>,
-    changes: Vec<Change>,
+    frames: Vec<Frame>,
     values: Vec<Value>,
     gone: Vec<u32>,
     mail: Vec<(u32, ServerMessage)>,
@@ -152,6 +154,7 @@ impl Delivery {
             shown,
             started,
             world,
+            layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
@@ -160,7 +163,7 @@ impl Delivery {
             level: None,
             since: 0,
             due: None,
-            changes: Vec::new(),
+            frames: Vec::new(),
             values: Vec::new(),
             gone: Vec::new(),
             mail: Vec::new(),
@@ -223,7 +226,7 @@ impl Delivery {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Publish(publication) => self.publish(publication),
+            Order::Publish(publication) => self.publish(*publication),
             Order::Level { tick, level, .. } => {
                 // What is due is about the level that ended.
                 self.due = None;
@@ -260,14 +263,11 @@ impl Delivery {
 
     fn publish(&mut self, publication: Publication) {
         let Publication {
-            tick,
-            changes,
-            news,
-            ..
+            tick, frame, news, ..
         } = publication;
         self.due = Some(tick);
         self.tick = tick;
-        self.changes.extend(changes);
+        self.frames.extend(frame);
         self.values.extend(news.values.into_iter().map(Value::from));
         for net in &news.gone {
             self.spawns.remove(net);
@@ -434,6 +434,7 @@ impl Delivery {
             since: self.since,
             position_step: self.settings.position_step,
             cell_size: self.settings.cell_size,
+            layout: self.layout,
             send_hz: 1e6 / self.settings.send_interval_us as f64,
             by_name: self.numbers.is_some(),
         })];
@@ -542,7 +543,7 @@ impl Delivery {
             let everywhere = self.everywhere.contains_key(&passed.net);
             let players = self.players.iter().filter(|(id, player)| match passed.to {
                 Some(to) => **id == to,
-                None => everywhere || player.viewer.knows(passed.net),
+                None => everywhere || player.viewer.knows(id_of(passed.net)),
             });
             let players: Vec<u32> = players.map(|(id, _)| *id).collect();
             let loose = (!passed.reliable).then(|| encode(&Loose::Call(passed.call.clone())));
@@ -565,8 +566,9 @@ impl Delivery {
     /// Send every player what is new for it as of `tick`.
     fn deliver(&mut self, tick: u32) {
         let mut since = Instant::now();
-        let (changes, values) = (self.changes.drain(..), self.values.drain(..));
-        self.world.begin(tick, changes, values, self.gone.drain(..));
+        let (frames, values) = (self.frames.drain(..), self.values.drain(..));
+        let gone = self.gone.drain(..).map(id_of);
+        self.world.begin(tick, frames, values, gone);
         let world = &self.world;
         let mut looking: Vec<&mut Player> = self.players.values_mut().filter(|p| p.looks).collect();
         looking
@@ -577,7 +579,8 @@ impl Delivery {
         self.post();
         self.tell_logs();
         self.times.reliable += lap(&mut since);
-        self.world.encode();
+        let parts = self.world.encode_parts(rayon::current_num_threads());
+        parts.into_par_iter().for_each(EncodePart::run);
         self.times.encode += lap(&mut since);
         self.send();
         self.times.state += lap(&mut since);
@@ -606,15 +609,17 @@ impl Delivery {
         let mut messages = Vec::new();
         for (&id, player) in &self.players {
             let viewer = &player.viewer;
-            let spawns = viewer.entered().iter().filter_map(|n| self.spawns.get(n));
+            let spawns = viewer.entered().iter();
+            let spawns = spawns.filter_map(|id| self.spawns.get(&number_of(*id)));
             messages.extend(together(spawns.map(Vec::as_slice)).map(|bytes| (id, bytes)));
             let most = viewer.left().len().max(viewer.dropped().len());
             for from in (0..most).step_by(MAX_LEFT) {
-                let part = |all: &[u32]| all.iter().skip(from).take(MAX_LEFT).copied().collect();
+                let left = viewer.left().iter().skip(from).take(MAX_LEFT);
+                let dropped = viewer.dropped().iter().skip(from).take(MAX_LEFT);
                 let left = ServerMessage::Left {
                     tick,
-                    objects: part(viewer.left()),
-                    segments: part(viewer.dropped()),
+                    objects: left.map(|id| number_of(*id)).collect(),
+                    segments: dropped.copied().collect(),
                 };
                 messages.push((id, encode(&left)));
             }

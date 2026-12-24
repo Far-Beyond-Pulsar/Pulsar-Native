@@ -120,14 +120,14 @@ impl Server {
         for (zone, near) in near {
             self.order(Order::Near(zone, near));
         }
-        let (changes, placed) = self.grid.publish(self.tick);
+        let (frame, placed) = self.grid.publish();
         news.placed = placed;
-        self.order(Order::Publish(Publication {
+        self.order(Order::Publish(Box::new(Publication {
             tick: self.tick,
             slot: self.slot,
-            changes,
+            frame,
             news,
-        }));
+        })));
         destroyed
     }
 
