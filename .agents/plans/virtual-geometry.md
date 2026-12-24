@@ -442,3 +442,25 @@ cull and raster, leaving out the runs in which "before" stalled (see below):
   none did. The job queue is the same in both, so it is not known to be gone. 2 s is what a wait
   cut at `SLOT_SPIN_MAX` could take: `queue_reserve` offers slots before they are written, and a
   workgroup that takes one spins on it, which relies on the writer being scheduled meanwhile.
+
+## Upkeep follows changes; memory comes back (2026-12-22, #1599)
+
+As built (phase 3 of the review):
+
+- **A still scene costs nothing per asset.** `virtual_geometry_host.rs` keeps one record per content
+  and looks only at the contents and instances that changed, that wait for a load or a cut, or all of
+  them when a setting changed. The streamer's per-frame work follows the pages requested this frame,
+  not the pages that exist. Host sync with nothing changing, unoptimized build: 1,000 meshes with
+  100 instances each 16.4 ms to 6 us, 1,000 with 10 each 3.7 ms to 2 us.
+- **Released data is freed.** Each `request_asset` pairs with one `release_asset`; an asset nobody
+  asks for leaves the tables and its pages leave the pool. The page pool grows by half (never past
+  its budget) and shrinks when half of it or more would stay free, moving the resident pages down
+  (`Scheduler::shrink`), so a level change gives the memory back.
+- **Materials.** `helio_mats::compute` sorts by up to 256 programs with points in the frame (it was
+  the first 64 in the scene's list; every later one was shaded by the table for good). The GPU marks
+  a program it meets without a bin, and it has one when the mark is read back, frames later. Until
+  then the table shades it.
+- **The traversal does not spin on a queue slot.** Jobs were offered to other workgroups before they
+  were written, and one that took such a slot read it in a loop until its writer had run, which a GPU
+  does not promise. They are now offered once written; a workgroup that still meets an unwritten slot
+  goes on with its other jobs and asks again a wave later. This is the likely cause of the 2 s frames above.
