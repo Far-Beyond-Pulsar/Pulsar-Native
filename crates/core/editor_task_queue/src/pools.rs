@@ -1,4 +1,4 @@
-//! The engine's one rayon pool and one tokio runtime.
+//! The engine's rayon pools and its one tokio runtime.
 //!
 //! Library code that parallelises or spawns async work without naming a pool
 //! (`par_iter`, `rayon::join`, `tokio::spawn`, `Handle::current()`) ends up on
@@ -23,13 +23,15 @@ use crate::threads::ThreadGuard;
 use crate::threads::{self, ThreadRole, ThreadSpec};
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
 /// Pool name shown for rayon workers.
 pub const RAYON_POOL: &str = "rayon";
 /// Pool name shown for tokio workers.
 pub const TOKIO_POOL: &str = "tokio";
+
+/// Pool name shown for the workers of [`spawn_background`].
+pub const BACKGROUND_POOL: &str = "rayon-background";
 
 /// Make rayon's global pool ours. Call once at startup, before anything uses
 /// rayon (the first `par_iter` would otherwise create the default pool, whose
@@ -39,36 +41,64 @@ pub const TOKIO_POOL: &str = "tokio";
 pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
     let mut builder = rayon::ThreadPoolBuilder::new()
         .thread_name(|index| format!("rayon-{index}"))
-        .spawn_handler(|thread| {
-            let mut spawn = std::thread::Builder::new();
-            if let Some(name) = thread.name() {
-                spawn = spawn.name(name.to_owned());
-            }
-            if let Some(bytes) = thread.stack_size() {
-                spawn = spawn.stack_size(bytes);
-            }
-            let name = thread.name().unwrap_or("rayon").to_owned();
-            spawn.spawn(move || {
-                let _registered = threads::register_current_thread(
-                    ThreadSpec::new(name, ThreadRole::Compute)
-                        .pool(RAYON_POOL)
-                        .owner("rayon global pool"),
-                );
-                // The registered state stays `Running`: rayon has no park hook,
-                // so mark it unknown instead of claiming it is busy.
-                if let Some(handle) = threads::current_thread() {
-                    handle.mark_unknown();
-                }
-                thread.run();
-            })?;
-            Ok(())
-        });
+        .spawn_handler(|thread| start_worker(thread, RAYON_POOL, "rayon global pool"));
     if let Some(threads) = threads {
         builder = builder.num_threads(threads);
     }
     builder
         .build_global()
         .map_err(|error| format!("rayon's global pool was already created: {error}"))
+}
+
+/// Run long parallel work that no frame waits for (building a navmesh while
+/// the game plays), on a pool of its own with half of the cores. Every
+/// `par_iter` inside `work` runs there too.
+///
+/// A frame waits for each `par_iter` of its own, and rayon's workers finish
+/// what they are at first: work of many milliseconds given to the global
+/// pool holds up every frame until it is done.
+pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads((cores / 2).max(1))
+            .thread_name(|index| format!("{BACKGROUND_POOL}-{index}"))
+            .spawn_handler(|thread| start_worker(thread, BACKGROUND_POOL, "background work"))
+            .build()
+            .expect("the machine starts threads")
+    })
+    .spawn(work);
+}
+
+/// Start a rayon worker as a registered thread.
+fn start_worker(
+    thread: rayon::ThreadBuilder,
+    pool: &'static str,
+    owner: &'static str,
+) -> std::io::Result<()> {
+    let mut spawn = std::thread::Builder::new();
+    if let Some(name) = thread.name() {
+        spawn = spawn.name(name.to_owned());
+    }
+    if let Some(bytes) = thread.stack_size() {
+        spawn = spawn.stack_size(bytes);
+    }
+    let name = thread.name().unwrap_or(pool).to_owned();
+    spawn.spawn(move || {
+        let _registered = threads::register_current_thread(
+            ThreadSpec::new(name, ThreadRole::Compute)
+                .pool(pool)
+                .owner(owner),
+        );
+        // The registered state stays `Running`: rayon has no park hook,
+        // so mark it unknown instead of claiming it is busy.
+        if let Some(handle) = threads::current_thread() {
+            handle.mark_unknown();
+        }
+        thread.run();
+    })?;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

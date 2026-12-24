@@ -2,6 +2,7 @@
 //! gateway that the players join, as they run in earnest. Objects walk from
 //! zone to zone all the time.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_fs::virtual_fs;
 use pulsar_core::TickMode;
 use pulsar_game::net::{Gateway, InStep};
