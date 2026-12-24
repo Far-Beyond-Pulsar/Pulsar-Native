@@ -84,6 +84,11 @@ impl Link {
         self.congestion.held_back();
     }
 
+    /// Bytes of reliable messages on `channel` that have not arrived yet.
+    pub fn queued(&self, channel: Channel) -> usize {
+        self.outboxes[channel as usize].queued()
+    }
+
     /// Queue a reliable message. `false`: the peer has stopped answering.
     pub fn send(&mut self, channel: Channel, message: &[u8]) -> bool {
         self.outboxes[channel as usize].send(message)

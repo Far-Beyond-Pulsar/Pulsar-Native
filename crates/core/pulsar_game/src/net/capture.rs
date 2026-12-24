@@ -66,6 +66,16 @@ impl Server {
         self.read_owners(world, &mut news);
         self.read_places(world, &mut news);
         self.read_fields(world, driver.as_deref(), &mut news);
+        news.logs = self.logs.news(world);
+        if self.zone && !news.logs.is_empty() {
+            // The other zones would not have it, nor who comes from them.
+            news.logs.clear();
+            if !std::mem::replace(&mut self.said_no_logs, true) {
+                tracing::error!(
+                    "Players of a world in zones do not see what its terrain is changed to"
+                );
+            }
+        }
         if let Some(driver) = driver.as_deref_mut() {
             let new = self.new.iter();
             let new = new.filter_map(|entity| Some((*self.numbers.get(entity)?, *entity)));

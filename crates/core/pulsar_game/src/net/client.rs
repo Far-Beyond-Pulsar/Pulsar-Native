@@ -14,6 +14,7 @@ use pulsar_scenedb::{Entity, World};
 
 use super::copies::Copies;
 use super::fields;
+use super::logs::Waiting;
 use super::protocol::{Call, ClientMessage, ServerMessage};
 use super::remote::Remote;
 use super::shown::Shown;
@@ -71,6 +72,9 @@ pub(super) struct Client {
     corrections: usize,
     /// Calls on objects that are expected.
     held: Vec<Call>,
+    /// When the level the server is in began there.
+    since: u32,
+    logs: Waiting,
 }
 
 impl Client {
@@ -92,6 +96,8 @@ impl Client {
             enforced: 0,
             corrections: 0,
             held: Vec::new(),
+            since: 0,
+            logs: Waiting::default(),
         }
     }
 
@@ -187,12 +193,14 @@ impl Client {
                 } => {
                     self.become_player(game, PlayerId::from(player));
                     self.ready = Some(since);
+                    self.since = since;
                     if level.is_some() {
                         self.change_level(game, level);
                     }
                 }
                 ServerMessage::Level { tick, level } => {
                     self.ready = Some(tick);
+                    self.since = tick;
                     self.change_level(game, level);
                 }
                 ServerMessage::Spawn {
@@ -245,6 +253,7 @@ impl Client {
                     self.take_control(game);
                 }
                 ServerMessage::Call(call) => self.call(game, call),
+                ServerMessage::Log { since, piece } => self.logs.add(since, piece),
                 ServerMessage::Values { .. } => {}
             }
         }
@@ -589,6 +598,7 @@ impl Client {
                 self.write_fresh(game);
                 self.spawn_arrived(game);
                 let mut store = game.scene_store.write_traced();
+                self.logs.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
                 self.enforce(&mut store.world, now);
                 drop(store);

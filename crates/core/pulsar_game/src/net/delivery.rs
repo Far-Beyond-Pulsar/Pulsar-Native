@@ -31,6 +31,8 @@ pub(super) const MAX_DESTROYED: usize = 4096;
 /// Objects and segments one message says left: it has to fit
 /// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
 pub(super) const MAX_LEFT: usize = 4096;
+/// Bytes of logs on their way to a player at once.
+const MAX_LOGS_QUEUED: usize = 512 * 1024;
 /// Calls a player may make each second; as many may come at once.
 const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
@@ -59,6 +61,8 @@ struct Player {
     lost: bool,
     calls: Allowance,
     asks: Allowance,
+    /// How many of [`Delivery::logs`] it was sent.
+    logs: usize,
 }
 
 /// How often a player may say something: so many a second, and as many at
@@ -103,6 +107,9 @@ pub(super) struct Delivery {
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
     everywhere: BTreeMap<u32, Vec<u8>>,
+    /// All that was said of components' logs in this level, for those who
+    /// come late.
+    logs: Vec<Vec<u8>>,
     destroyed: VecDeque<String>,
     level: Option<String>,
     /// The tick at which it began.
@@ -148,6 +155,7 @@ impl Delivery {
             players: BTreeMap::new(),
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
+            logs: Vec::new(),
             destroyed: VecDeque::new(),
             level: None,
             since: 0,
@@ -187,6 +195,7 @@ impl Delivery {
             if self.now() >= self.flushed_us + FLUSH_US {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
+                self.tell_logs();
                 self.host.flush(self.flushed_us);
                 self.times.reliable += lap(&mut since);
             }
@@ -226,11 +235,13 @@ impl Delivery {
                 self.destroyed.clear();
                 self.spawns.clear();
                 self.everywhere.clear();
+                self.logs.clear();
                 self.values.clear();
                 self.gone.clear();
                 self.world.clear_values();
                 for player in self.players.values_mut() {
                     player.viewer.reset();
+                    player.logs = 0;
                     player.placed = false;
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
@@ -272,6 +283,10 @@ impl Delivery {
         self.gone.extend(news.gone);
         self.mail.extend(news.mail);
         self.calls.extend(news.calls);
+        let since = self.since;
+        let logs = news.logs.into_iter();
+        self.logs
+            .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
         // A newer one is all they need.
         self.stood = news.stood;
         for player in self.players.values_mut() {
@@ -408,6 +423,7 @@ impl Delivery {
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
                 asks: Allowance::new(ASKS_PER_S, now),
+                logs: 0,
             },
         );
         tracing::info!(player = id, "Player joined");
@@ -559,11 +575,29 @@ impl Delivery {
         self.times.interest += lap(&mut since);
         self.introduce(tick);
         self.post();
+        self.tell_logs();
         self.times.reliable += lap(&mut since);
         self.world.encode();
         self.times.encode += lap(&mut since);
         self.send();
         self.times.state += lap(&mut since);
+    }
+
+    /// Tell the players what they have not heard of the logs, no faster than
+    /// it gets there.
+    fn tell_logs(&mut self) {
+        for (id, player) in &mut self.players {
+            while let Some(piece) = self.logs.get(player.logs) {
+                if self.host.queued(*id, Channel::Bulk) > MAX_LOGS_QUEUED {
+                    break;
+                }
+                if !self.host.send(*id, Channel::Bulk, piece) {
+                    player.lost = true;
+                    break;
+                }
+                player.logs += 1;
+            }
+        }
     }
 
     /// Tell the players about the objects that came into and went out of

@@ -16,6 +16,9 @@
 //! machine at once and on the server by the same asks
 //! (`pulsar_scene_model::piloted`); where the two differ, the server is right.
 //!
+//! What components keep that grows without end goes to every player piece by
+//! piece ([`logs`]).
+//!
 //! The server's game thread only publishes what changed, into the segments of
 //! `pulsar_state_sync::cells`, and never waits for the network: a thread of
 //! its own ([`delivery`]) holds the connections and decides what each player
@@ -32,6 +35,9 @@ mod fields;
 mod gateway;
 mod grid;
 mod identity;
+mod logs;
+#[cfg(test)]
+mod logs_tests;
 mod merge;
 mod orders;
 #[cfg(test)]

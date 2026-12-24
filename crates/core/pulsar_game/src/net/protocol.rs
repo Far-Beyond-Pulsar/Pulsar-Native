@@ -6,6 +6,8 @@ use bincode::{Decode, Encode};
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
+use super::logs::Piece;
+
 /// Changed whenever a message or the state layout changes.
 pub(super) const PROTOCOL: u32 = 10;
 
@@ -216,6 +218,12 @@ pub(super) enum ServerMessage {
         turn: u32,
     },
     Call(Call),
+    /// What is new in a component's log ([`super::logs`]), in the level that
+    /// began at tick `since`.
+    Log {
+        since: u32,
+        piece: Piece,
+    },
     Bye,
 }
 

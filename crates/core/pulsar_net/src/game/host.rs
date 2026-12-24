@@ -193,6 +193,12 @@ impl Host {
         self.joined.peers.get(&peer).map(|p| p.link.way())
     }
 
+    /// Bytes of reliable messages on `channel` that `peer` does not have yet.
+    pub fn queued(&self, peer: u32, channel: Channel) -> usize {
+        let peer = self.joined.peers.get(&peer);
+        peer.map_or(0, |p| p.link.queued(channel))
+    }
+
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
     /// stopped acknowledging.
     pub fn send(&mut self, peer: u32, channel: Channel, message: &[u8]) -> bool {

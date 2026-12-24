@@ -23,6 +23,7 @@ use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
 use super::grid::Grid;
+use super::logs::Told;
 use super::orders::{Heard, Order, To};
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
@@ -102,6 +103,10 @@ pub(super) struct Server {
     pub(super) watch: PropertyWatch,
     /// Follows who owns what, once it was opened.
     pub(super) owners: Option<ChangeCursor>,
+    /// What was told of the components' logs.
+    pub(super) logs: Told,
+    /// It was said that a zone does not tell of them.
+    pub(super) said_no_logs: bool,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
     /// Who came again through another gateway, by the number they had.
@@ -210,6 +215,8 @@ impl Server {
             ruled: HashMap::new(),
             watch: PropertyWatch::new(),
             owners: None,
+            logs: Told::default(),
+            said_no_logs: false,
             players: BTreeMap::new(),
             turned_away: Vec::new(),
             piloted: HashSet::new(),
@@ -276,6 +283,7 @@ impl Server {
         }
         self.numbers.clear();
         self.rules = None;
+        self.logs = Told::default();
         self.start_over = true;
         if let Some(across) = &mut self.across {
             across.start_over();

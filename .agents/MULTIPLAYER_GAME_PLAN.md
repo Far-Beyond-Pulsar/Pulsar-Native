@@ -805,3 +805,22 @@ clock, network or disk), `zones/{office,desk}.rs` (the director's and the server
 
 **Not built**: starting and ending machines by itself (the numbers are there for whatever does), moving a zone to a
 better machine, more than one level.
+
+## 25. Logs: what a component keeps that only grows, as built (2026-12-24)
+
+The edits of a voxel terrain are too many to send again as a property whenever there is one more. A component's crate
+registers its log (`pulsar_class::replication::ReplicatedLogRegistration`): `news` hands over what was not told yet as
+pieces of at most 48 KB, `hear` takes a piece in on a player's machine. What is in a piece is the crate's.
+
+- **Server**: `capture` asks every log at each send (`net/logs.rs`); one with nothing new costs a comparison. The network
+  thread keeps the pieces of the level, encoded, and how many each player was sent, so who joins late is told the same
+  row from its beginning. It sends them on the bulk channel, at most 512 KB on the way to a player at once.
+- **Client**: a piece names the object by its stable id, the class and which of them it is, and the level by the tick it
+  began at. It waits until that object is there; one of an earlier level is dropped.
+- **Everyone** in the level hears all of it, wherever they are.
+- **A terrain's piece** (`helio_voxel_data`, `journal/pieces.rs`) says after how many edits it goes and their hash, so a
+  level that is not the server's is noticed, and an undo is one that goes on from earlier. Edits in the level's own edit
+  file are not sent: players have it.
+
+**Not built**: zones (a server of one zone sends none and says so once), prediction of a player's own edit, keeping only
+what is near a player.

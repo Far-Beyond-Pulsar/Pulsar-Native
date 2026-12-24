@@ -14,7 +14,7 @@ use crate::tick::TickLoop;
 mod fixtures;
 
 /// A level with a door and a lamp, both at `x`.
-fn write_level(project: &std::path::Path, name: &str, x: f64) {
+pub(super) fn write_level(project: &std::path::Path, name: &str, x: f64) {
     let object = |id: &str| {
         serde_json::json!({
             "id": id, "name": id, "object_type": "Empty",
@@ -32,7 +32,7 @@ fn write_level(project: &std::path::Path, name: &str, x: f64) {
         .expect("a level file");
 }
 
-fn game() -> TickLoop {
+pub(super) fn game() -> TickLoop {
     pulsar_settings::register_all_settings(engine_state::settings::global_config());
     let mut game = TickLoop::new(crate::TickMode::default(), 0);
     game.set_blocking_level_loads(true);
@@ -57,7 +57,7 @@ fn replicate_all(game: &mut TickLoop) {
     }
 }
 
-fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> bool) {
+pub(super) fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done(games) {
         assert!(Instant::now() < deadline, "timed out: {what}");
