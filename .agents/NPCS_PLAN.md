@@ -527,9 +527,12 @@ Everyone who has senses looks and listens on all cores (`component/src/senses/lo
   terrain only around bodies, so the ground answers from a small record of its own per navmesh tile, read from the columns
   the tile is built from. Where someone digs, a view opens as the way does. It exists where a navmesh is; elsewhere only
   colliders hide anything. Cells are 30 cm wide, and what is in the same cell as an eye does not hide.
-- **Hearing.** A noise is kept for a second, until everyone has had a turn. Through something solid it
-  carries half as far. An NPC tells of the loudest noise since it last listened, one a turn. The sound engine has no
-  propagation yet; when it says how loud something is at a place, `Looker::hear` is where that goes in.
+- **Hearing.** A noise is kept for a second, until everyone has had a turn, and an NPC tells of the loudest since it last
+  listened, one a turn. How it spreads the audio plugin says (`audio_api`): the first NPC near enough to hear a noise has
+  it asked for, one search off the frame serves all of them, and they hear it at their next turn, 0.1 to 0.3 s after it
+  was made. It comes around corners, by doors that are open and through walls by what they are made of; one that comes
+  out of a portal is looked for at the portal. Where nobody answers (no audio plugin, more than 64 noises asked about at
+  once, or half a second gone by) it goes straight, and through something solid half as far.
 - **Tried and dropped.** Asking the voxel world for each ray: 15 to 23 microseconds where bricks are loaded, and it loads
   those that are not. A question of its own to physics that ends at any hit: a tenth faster than `raycast` on four cores.
 

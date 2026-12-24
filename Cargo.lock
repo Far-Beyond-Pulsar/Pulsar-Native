@@ -1150,9 +1150,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio_api"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
+]
+
+[[package]]
 name = "audio_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "audio_mixer",
  "audio_space",
  "bytemuck",
@@ -12108,10 +12117,15 @@ name = "npcs-examples"
 version = "0.1.0"
 dependencies = [
  "blueprint_editor_plugin",
+ "engine_backend",
+ "engine_state",
  "gpui-ce",
  "npcs_editor",
  "npcs_plugin",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
+ "pulsar_game",
+ "pulsar_world_registry",
  "serde_json",
  "ui",
 ]
@@ -12136,6 +12150,7 @@ name = "npcs_component"
 version = "0.1.0"
 dependencies = [
  "atomic_refcell",
+ "audio_api",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -12167,6 +12182,7 @@ dependencies = [
 name = "npcs_editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "blueprint_api",
  "engine_backend",
  "engine_fs",
@@ -12188,6 +12204,8 @@ dependencies = [
  "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
  "tracing",
  "ui",
  "ui_common",

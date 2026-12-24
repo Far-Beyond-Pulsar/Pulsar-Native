@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins as _;
 use installed_plugins::audio_plugin::audio_component::{live, system};
+use installed_plugins::npcs_plugin::npcs_component::senses::{self, Noise};
 use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
 use installed_plugins::physics_plugin::assets::Asset;
 use pulsar_content::ContentRoot;
@@ -185,6 +186,7 @@ fn move_to(world: &mut World, object: Entity, at: [f64; 3]) {
 
 const WALL: &str = "ColliderComponent";
 const SOUND: &str = "AudioSourceComponent";
+const PORTAL: &str = "PortalComponent";
 
 fn solid(half: [f64; 3]) -> Value {
     json!({ "half_extents": half })
@@ -290,31 +292,27 @@ fn a_wall_of_the_levels_colliders_is_heard_between_a_sound_and_the_view() {
     game.behind("beside", 0.0..0.5);
 }
 
-/// A door on a kinematic body, as a script moves one.
+/// A wall as high as a house, with a doorway in front of the view. Its door,
+/// on a kinematic body as a script moves one, and where that is open and shut.
+fn doorway(world: &mut World) -> (Entity, [f64; 3], [f64; 3]) {
+    let half = [15.0, 5.0, 0.15];
+    for (id, x) in [("left", -15.6), ("right", 15.6)] {
+        put(world, id, [x, 5.0, 3.0], WALL, solid(half));
+    }
+    let lintel = solid([0.6, 3.9, 0.15]);
+    put(world, "lintel", [0.0, 6.1, 3.0], WALL, lintel);
+    let (open, shut) = ([1.4, 1.1, 2.7], [0.0, 1.1, 2.8]);
+    let door = put(world, "door", open, WALL, solid([0.6, 1.1, 0.03]));
+    let body = json!({ "body_type": "Kinematic" });
+    give(world, door, "RigidBodyComponent", body);
+    (door, open, shut)
+}
+
 #[test]
 fn a_physics_door_is_heard_to_shut_and_to_open() {
     let _project = one_at_a_time();
     let mut game = Listening::new();
-    // A wall as high as a house, with a doorway in front of the view.
-    let half = [15.0, 5.0, 0.15];
-    for (id, x) in [("left", -15.6), ("right", 15.6)] {
-        put(&mut game.world, id, [x, 5.0, 3.0], WALL, solid(half));
-    }
-    put(
-        &mut game.world,
-        "lintel",
-        [0.0, 6.1, 3.0],
-        WALL,
-        solid([0.6, 3.9, 0.15]),
-    );
-    let (open, shut) = ([1.4, 1.1, 2.7], [0.0, 1.1, 2.8]);
-    let door = put(&mut game.world, "door", open, WALL, solid([0.6, 1.1, 0.03]));
-    give(
-        &mut game.world,
-        door,
-        "RigidBodyComponent",
-        json!({ "body_type": "Kinematic" }),
-    );
+    let (door, open, shut) = doorway(&mut game.world);
     game.radio("radio", [0.0, 1.5, 6.0], false);
 
     let clear = game.behind("radio", 0.0..2.0);
@@ -379,20 +377,11 @@ fn every_surface_type_of_a_physics_material_is_heard_as_its_own_kind_of_wall() {
     }
 }
 
-/// Two closed rooms 200 m apart, further than the sound reaches, and a portal
-/// from the one the view is in to the one the radio is in.
-#[test]
-fn a_sound_is_heard_through_a_portal() {
-    let _project = one_at_a_time();
-    let mut game = Listening::new();
-    let far = 200.0;
-    put(
-        &mut game.world,
-        "far ground",
-        [far, -0.5, 0.0],
-        WALL,
-        solid([50.0, 0.5, 50.0]),
-    );
+/// Two closed rooms, one around the view and one `far` from it. Each has a
+/// portal on its wall at +z; gives the far one, which leads nowhere yet.
+fn rooms(world: &mut World, far: f64) -> Entity {
+    let ground = solid([50.0, 0.5, 50.0]);
+    put(world, "far ground", [far, -0.5, 0.0], WALL, ground);
     for (room, x) in [("near", 0.0), ("far", far)] {
         let walls = [
             ([x - 5.2, 2.0, 0.0], [0.2, 2.0, 5.4]),
@@ -402,32 +391,31 @@ fn a_sound_is_heard_through_a_portal() {
             ([x, 4.2, 0.0], [5.4, 0.2, 5.4]),
         ];
         for (wall, (at, half)) in walls.into_iter().enumerate() {
-            put(
-                &mut game.world,
-                &format!("{room} {wall}"),
-                at,
-                WALL,
-                solid(half),
-            );
+            put(world, &format!("{room} {wall}"), at, WALL, solid(half));
         }
     }
     let portal = |link: i32| json!({ "link_id": link, "width": 2.0, "height": 2.6 });
-    // Both on the wall at +z, looked at from their -z.
+    // Looked at from their -z.
     let at = |x: f64| [x, 1.4, 4.95];
-    put(
-        &mut game.world,
-        "here",
-        at(0.0),
-        "PortalComponent",
-        portal(7),
-    );
-    let there = put(
-        &mut game.world,
-        "there",
-        at(far),
-        "PortalComponent",
-        portal(0),
-    );
+    put(world, "here", at(0.0), PORTAL, portal(7));
+    put(world, "there", at(far), PORTAL, portal(0))
+}
+
+/// Says where the portal leads: to the other one of its number.
+fn link(world: &mut World, portal: Entity, link: i32) {
+    let link = json!(link);
+    pulsar_world_registry::set_component_property(world, portal, PORTAL, 0, "link_id", link)
+        .unwrap();
+}
+
+/// Further apart than the sound reaches, and then the portal leads from the
+/// one the view is in to the one the radio is in.
+#[test]
+fn a_sound_is_heard_through_a_portal() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let far = 200.0;
+    let there = rooms(&mut game.world, far);
     game.radio("radio", [far, 1.5, 2.0], false);
     let level = || {
         let shown = live::sessions().last().unwrap().watch();
@@ -450,23 +438,92 @@ fn a_sound_is_heard_through_a_portal() {
         }
     };
     until(&mut game, "nothing yet", &|level| level <= -80.0);
-    let link = |game: &mut Listening, link: i32| {
-        let (class, value) = ("PortalComponent", json!(link));
-        pulsar_world_registry::set_component_property(
-            &mut game.world,
-            there,
-            class,
-            0,
-            "link_id",
-            value,
-        )
-        .unwrap();
-    };
-    link(&mut game, 7);
+    link(&mut game.world, there, 7);
     // 5 m to it and 3 m on from it.
     let loud = until(&mut game, "through the portal", &|level| level > -30.0);
     println!("{loud:?} through the portal");
     game.behind("radio", 0.0..0.5);
-    link(&mut game, 0);
+    link(&mut game.world, there, 0);
     until(&mut game, "silent again", &|level| level <= -80.0);
+}
+
+/// A guard who listens, and nothing in the level that plays a sound.
+struct Guard {
+    game: Listening,
+    guard: Entity,
+}
+
+impl Guard {
+    fn at(at: [f64; 3]) -> Self {
+        let mut game = Listening::new();
+        let senses = json!({ "hearing": 40.0, "forgets_after": 1.0 });
+        let guard = put(&mut game.world, "guard", at, "SensesComponent", senses);
+        Self { game, guard }
+    }
+
+    /// A frame: the systems, and then what the NPCs do where scripts run.
+    fn step(&mut self) {
+        self.game.step();
+        senses::look(&mut self.game.world, 1.0 / 60.0);
+    }
+
+    /// Where the guard hears a noise that carries `reach` metres: nowhere, when
+    /// they have not within a second.
+    fn hears(&mut self, at: [f64; 3], reach: f32) -> Option<[f64; 3]> {
+        // What they heard before is forgotten.
+        for _ in 0..90 {
+            self.step();
+        }
+        let (at, by) = (at.into(), None);
+        senses::noise(&mut self.game.world, Noise { at, reach, by });
+        // Those who are near enough listen.
+        for _ in 0..15 {
+            self.step();
+        }
+        // Noises are followed by the clock, the steps are not. A build without
+        // optimization takes long to read the walls.
+        for _ in 0..40 {
+            self.step();
+            std::thread::sleep(Duration::from_millis(100));
+            let known = senses::known(&self.game.world, self.guard);
+            if let Some(heard) = known.heard {
+                return Some(heard.to_array());
+            }
+        }
+        None
+    }
+}
+
+#[test]
+fn a_character_hears_a_step_through_the_open_door_and_a_shot_through_the_shut_one() {
+    let _project = one_at_a_time();
+    // On the other side of the doorway than what they are to hear.
+    let mut guard = Guard::at([0.0, 0.0, 6.0]);
+    let (door, open, shut) = doorway(&mut guard.game.world);
+    let (ahead, aside) = ([0.0; 3], [8.0, 0.0, 1.0]);
+    assert_eq!(guard.hears(ahead, 10.0), Some(ahead), "6 m, clear");
+    assert_eq!(guard.hears(aside, 11.0), None, "round the corner");
+    assert_eq!(guard.hears(aside, 35.0), Some(aside), "louder");
+
+    move_to(&mut guard.game.world, door, shut);
+    assert_eq!(guard.hears(ahead, 10.0), None, "the door is shut");
+    assert_eq!(guard.hears(ahead, 100.0), Some(ahead), "a shot");
+    move_to(&mut guard.game.world, door, open);
+    assert_eq!(guard.hears(ahead, 10.0), Some(ahead), "it is open again");
+}
+
+#[test]
+fn a_character_goes_to_the_portal_a_noise_came_out_of() {
+    let _project = one_at_a_time();
+    let mut guard = Guard::at([0.0, 0.0, 0.0]);
+    let there = rooms(&mut guard.game.world, 200.0);
+    let noise = [200.0, 0.0, 2.0];
+    assert_eq!(guard.hears(noise, 15.0), None);
+    link(&mut guard.game.world, there, 7);
+    // 5 m to it and 3 m on from it.
+    let heard = guard.hears(noise, 15.0).expect("through the portal");
+    let off = [0, 1, 2].map(|i| (heard[i] - [0.0, 1.4, 4.95][i]).abs());
+    assert!(off.iter().all(|off| *off < 0.1), "{heard:?}");
+    link(&mut guard.game.world, there, 0);
+    assert_eq!(guard.hears(noise, 15.0), None);
 }
