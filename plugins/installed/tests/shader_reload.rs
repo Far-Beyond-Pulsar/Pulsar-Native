@@ -98,7 +98,8 @@ fn edited(text: &str) -> String {
 #[test]
 fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Pulsar.toml"), "# a test project\n").unwrap();
+    engine_fs::virtual_fs::write_file(&dir.path().join("Pulsar.toml"), b"# a test project\n")
+        .unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(dir.path().display().to_string());
 
@@ -174,13 +175,9 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
 
     hot::index_composed();
     let files = hot::files_in_use();
-    if let Some(list) = std::env::var_os("SHADER_RELOAD_FILES") {
-        let names: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
-        std::fs::write(list, names.join("\n")).unwrap();
-    }
     assert!(files.len() > 100, "only {} files found", files.len());
     for path in &files {
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = engine_fs::virtual_fs::read_to_string(path).unwrap();
         hot::set_override(path, edited(&text));
     }
     let edits = hot::generation();
@@ -231,7 +228,7 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         .iter()
         .find(|path| path.ends_with("shaders/postprocess.wgsl"))
         .expect("the grading shader");
-    let text = std::fs::read_to_string(one).unwrap();
+    let text = engine_fs::virtual_fs::read_to_string(one).unwrap();
     hot::set_override(one, format!("// edited again\n{text}"));
     let started = std::time::Instant::now();
     draw(&mut renderer);
