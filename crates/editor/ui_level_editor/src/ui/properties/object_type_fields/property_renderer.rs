@@ -29,11 +29,13 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY, RUNTIME_TYPE_REGISTRY};
 use pulsar_scenedb::World;
 use std::any::Any;
+use std::rc::Rc;
 use std::sync::Arc;
 use ui::{button::ButtonVariants as _, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
 
 use super::{CardMember, CardMeta, ObjectTypeFieldsSection, PropertyMetadataCacheEntry};
 use crate::core::commands::{execute_command, SceneCommand};
+use ui_common::card_values::CardValues;
 use ui_common::inspector_model::{CardDesc, PropDesc};
 
 /// A card's values for an unresolved instance (data this build could not
@@ -373,7 +375,7 @@ impl ObjectTypeFieldsSection {
         // was just pulled fresh, so they must look again.
         self.property_state
             .mark_stale(&format!("{class_name}#{idx}"));
-        self.world_value_cache.insert(card_key, values);
+        self.world_value_cache.insert(card_key, Rc::new(values));
         Some(())
     }
 
@@ -454,28 +456,33 @@ impl ObjectTypeFieldsSection {
             )
         };
 
-        let Some(value) = self
-            .world_value_cache
-            .get(&card_key)
-            .and_then(|values| values.get(prop_ix))
-        else {
+        let Some(values) = self.world_value_cache.get(&card_key).map(Rc::clone) else {
             return empty();
         };
-        let row = ui_common::render_property_row_runtime(
-            &mut self.property_state,
-            "level",
-            // Per-INSTANCE editor identity: two cards of
-            // one class must never share widget state.
-            &editor_key,
-            &class_name,
-            &prop.display_name,
-            prop.name,
-            prop.type_info,
-            value.as_ref(),
-            write_back,
-            window,
-            cx,
-        );
+        let Some(value) = values.get(prop_ix) else {
+            return empty();
+        };
+        let card = CardValues {
+            properties: Arc::clone(&properties),
+            values: Rc::clone(&values),
+        };
+        let row = card.show(|| {
+            ui_common::render_property_row_runtime(
+                &mut self.property_state,
+                "level",
+                // Per-INSTANCE editor identity: two cards of
+                // one class must never share widget state.
+                &editor_key,
+                &class_name,
+                &prop.display_name,
+                prop.name,
+                prop.type_info,
+                value.as_ref(),
+                write_back,
+                window,
+                cx,
+            )
+        });
 
         let row = match slot_default_values
             .as_ref()
