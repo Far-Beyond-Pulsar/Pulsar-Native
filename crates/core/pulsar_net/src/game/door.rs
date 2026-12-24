@@ -77,6 +77,11 @@ pub(super) struct Door {
     roster: Roster,
     cookies: hmac::Key,
     pending: HashMap<SocketAddr, Pending>,
+    admission: Admission,
+}
+
+/// How many handshakes may begin, from one address and in all.
+pub(super) struct Admission {
     everyone: Allowance,
     addresses: HashMap<IpAddr, Allowance>,
 }
@@ -92,6 +97,48 @@ fn customer(address: SocketAddr) -> IpAddr {
     }
 }
 
+impl Default for Admission {
+    fn default() -> Self {
+        Self {
+            everyone: Allowance {
+                left: FROM_ALL_PER_S,
+                as_of_us: 0,
+            },
+            addresses: HashMap::new(),
+        }
+    }
+}
+
+impl Admission {
+    /// Whether one more handshake may begin.
+    pub fn admits(&mut self, from: SocketAddr, now_us: u64) -> bool {
+        // Players on this machine come from one address, however many.
+        let near = [
+            Ipv4Addr::LOCALHOST.into(),
+            IpAddr::from(Ipv6Addr::LOCALHOST),
+        ];
+        if !near.contains(&from.ip().to_canonical()) {
+            if self.addresses.len() >= MAX_ADDRESSES {
+                let rested = |a: &mut Allowance| now_us < a.as_of_us + 1_000_000;
+                self.addresses.retain(|_, address| rested(address));
+            }
+            let known = self.addresses.len() < MAX_ADDRESSES;
+            let customer = customer(from);
+            if !known && !self.addresses.contains_key(&customer) {
+                return false;
+            }
+            let address = self.addresses.entry(customer).or_insert(Allowance {
+                left: FROM_ONE,
+                as_of_us: now_us,
+            });
+            if !address.take(FROM_ONE_PER_S, FROM_ONE, now_us) {
+                return false;
+            }
+        }
+        self.everyone.take(FROM_ALL_PER_S, FROM_ALL_PER_S, now_us)
+    }
+}
+
 impl Door {
     pub fn new(roster: Roster) -> Result<Self, SecureError> {
         let cookies = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
@@ -100,11 +147,7 @@ impl Door {
             roster,
             cookies,
             pending: HashMap::new(),
-            everyone: Allowance {
-                left: FROM_ALL_PER_S,
-                as_of_us: 0,
-            },
-            addresses: HashMap::new(),
+            admission: Admission::default(),
         })
     }
 
@@ -131,34 +174,6 @@ impl Door {
         let span = now_us / COOKIE_US;
         let is_of = |span| self.cookie(hello, from, span).as_ref()[..COOKIE] == *cookie;
         is_of(span) || is_of(span.wrapping_sub(1))
-    }
-
-    /// Whether one more handshake may begin.
-    fn admits(&mut self, from: SocketAddr, now_us: u64) -> bool {
-        // Players on this machine come from one address, however many.
-        let near = [
-            Ipv4Addr::LOCALHOST.into(),
-            IpAddr::from(Ipv6Addr::LOCALHOST),
-        ];
-        if !near.contains(&from.ip().to_canonical()) {
-            if self.addresses.len() >= MAX_ADDRESSES {
-                let rested = |a: &mut Allowance| now_us < a.as_of_us + 1_000_000;
-                self.addresses.retain(|_, address| rested(address));
-            }
-            let known = self.addresses.len() < MAX_ADDRESSES;
-            let customer = customer(from);
-            if !known && !self.addresses.contains_key(&customer) {
-                return false;
-            }
-            let address = self.addresses.entry(customer).or_insert(Allowance {
-                left: FROM_ONE,
-                as_of_us: now_us,
-            });
-            if !address.take(FROM_ONE_PER_S, FROM_ONE, now_us) {
-                return false;
-            }
-        }
-        self.everyone.take(FROM_ALL_PER_S, FROM_ALL_PER_S, now_us)
     }
 
     /// Have room for one more handshake. Who has waited longest had two
@@ -188,7 +203,7 @@ impl Door {
             let _ = io.send_to(&handshake_datagram(5, &cookie.as_ref()[..COOKIE]), from);
             return;
         }
-        if !self.holds(cookie, hello, from, now_us) || !self.admits(from, now_us) {
+        if !self.holds(cookie, hello, from, now_us) || !self.admission.admits(from, now_us) {
             return;
         }
         if let Ok((state, challenge)) = ServerHandshake::on_client_hello(hello, &self.roster) {
@@ -253,7 +268,7 @@ mod tests {
         let (here, there) = (addr("1.2.3.4:5"), addr("1.2.3.4:6"));
         let message = hello();
         door.hello(&mut near, &message, here, LATER);
-        assert!(door.pending.is_empty() && door.addresses.is_empty());
+        assert!(door.pending.is_empty() && door.admission.addresses.is_empty());
         let answer = answers(&mut far).remove(0);
         assert_eq!((answer[0], answer.len()), (5, 1 + COOKIE));
         assert!(answer.len() < message.len(), "it makes nothing larger");
@@ -269,7 +284,7 @@ mod tests {
             here,
             LATER,
         );
-        assert!(door.pending.is_empty() && door.addresses.is_empty());
+        assert!(door.pending.is_empty() && door.admission.addresses.is_empty());
         assert!(answers(&mut far).is_empty());
 
         door.hello(&mut near, &with(&message), here, LATER + COOKIE_US);

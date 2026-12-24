@@ -1,6 +1,9 @@
 //! A game's connections over one UDP socket: a [`Host`] and its [`Client`]s.
 //!
 //! ```text
+//! browser     players in a browser: the same datagrams in WebTransport
+//! page        such a player's side: a socket that is a WebTransport session
+//! halves      datagrams that are too long for one
 //! door        who gets in: the join cookie, limits, the handshake
 //! link        one connection: channels in sealed datagrams
 //!   path        which datagrams arrived, and how long a round trip takes
@@ -16,11 +19,16 @@
 //!
 //! Polled by the owner; time is the owner's, in microseconds.
 
+#[cfg_attr(target_family = "wasm", path = "game/browser/nobody.rs")]
+mod browser;
 mod client;
 mod congestion;
 mod door;
+mod halves;
 mod host;
 mod link;
+#[cfg(target_arch = "wasm32")]
+pub mod page;
 mod path;
 
 use std::io;
@@ -28,17 +36,21 @@ use std::net::{SocketAddr, UdpSocket};
 
 use crate::udp::{Datagrams, MAX_DATAGRAM, MAX_PAYLOAD};
 
+#[cfg(not(target_family = "wasm"))]
+pub use browser::{Identity, IdentityError};
 pub use client::{Client, HOST};
 pub use host::{Host, Outlet, Socket, Traffic, MAX_PEERS};
 
 /// Largest state datagram or loose message a caller may send.
 pub const MAX_STATE: usize = MAX_PAYLOAD - path::Ack::BYTES;
+/// Bytes a link puts around what it carries, at most.
+const SEALED: usize = MAX_DATAGRAM - MAX_STATE;
 /// The secret of a game with no password: traffic is sealed, anyone may join.
 pub const OPEN_SECRET: &str = "pulsar-game-open";
 
 const MAGIC: &[u8; 4] = b"PSH1";
-/// Bytes of the IP and UDP headers.
-const HEADERS: usize = 28;
+/// Largest datagram read. A browser's are longer than ours ([`browser`]).
+const MAX_READ: usize = 1500;
 /// Datagrams read in one poll, so that a flood does not hold up the rest.
 const MAX_READS: usize = 8192;
 /// What the system is asked to keep of what was not read or sent yet. It may
@@ -112,7 +124,7 @@ fn handshake_step(datagram: &[u8]) -> Option<(u8, &[u8])> {
 
 /// Read every waiting datagram.
 fn drain(io: &mut dyn Datagrams, mut each: impl FnMut(&mut dyn Datagrams, &mut [u8], SocketAddr)) {
-    let mut buffer = [0u8; MAX_DATAGRAM + 1];
+    let mut buffer = [0u8; MAX_READ];
     for _ in 0..MAX_READS {
         match io.recv_from(&mut buffer) {
             Ok((length, from)) => {
