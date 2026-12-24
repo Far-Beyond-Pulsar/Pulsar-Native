@@ -32,6 +32,7 @@ impl OffscreenTarget {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let readback = TextureReadback::new(&device, "Offscreen runtime readback", (width, height));
         Some(Self {
