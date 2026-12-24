@@ -821,6 +821,10 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
         nav.delete_path(materials.join("Duel.level"), window, cx)
     });
     assert!(!materials.join("Duel.level").exists());
+    // Its notification, which offers to undo the delete, hides itself.
+    ed.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(30));
     ed.draw();
 
     // A pane whose rows overflow it scrolls on its own, with a scrollbar.
