@@ -289,7 +289,9 @@ flight runs at a time; the viewport must be shown, its window need not be focuse
 
 `tools/editor_flight` (`just editor-flight --project <dir> --out <dir>`) does it from nothing: starts the editor on
 a project with its windows behind the others, flies the stored paths (`flights/walk.json` near the ground,
-`flights/climb.json` up to 1500 m and back) and prints every number on its own line.
+`flights/climb.json` up to 1500 m and back) and prints every number on its own line. `--project` also takes a
+folder of projects and flies each. A level that needs its own path (an interior) has it in
+`flights/<project folder's name>/`, which flies that project alone.
 
 ## Not built yet
 
