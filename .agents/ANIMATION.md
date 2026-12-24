@@ -352,6 +352,9 @@ Semantics worth knowing:
   objects look along -z: a mesh that faces +z goes on a child object turned by 180 degrees. Mirrored sources use the
   left/right table derived from bone **names** (`Left/Right`, `_L/_R`, `.L/.R`,
   `L_/R_`); unpaired sided bones are reported by `MirrorTable::unpaired`.
+- Pose Search keeps step: nobody recorded walks at exactly the character's speed, and the feet would slide by the
+  difference, so the found motion plays up to 1.3 times faster or 0.75 times slower (set at each search,
+  `rate_in_step`). With *Root Motion From Everything* the clip moves the character and plays as recorded.
 
 ### State machines
 
