@@ -38,6 +38,8 @@ use futures::{select_biased, FutureExt as _};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
 use serde_json::{json, Value};
 
+use engine_fs::watchers::{watch_file_boxed, WatchFile};
+
 use crate::diagnostics::{DiagnosticsStore, ServerId};
 use crate::documents::Documents;
 use crate::protocol::Connection;
@@ -126,6 +128,8 @@ pub struct LanguageServer {
     config_changed: bool,
     /// The configuration files of the current process.
     baseline: config::Baseline,
+    /// What watches them (see [`LanguageServer::watch_with`]).
+    watch: WatchFile,
     started_at: Option<Instant>,
     /// What starting is doing now ("Installing the server...").
     detail: String,
@@ -171,6 +175,7 @@ impl LanguageServer {
             generation: 0,
             config_changed: false,
             baseline: Default::default(),
+            watch: watch_file_boxed,
             started_at: None,
             detail: String::new(),
             last_activity: Instant::now(),
@@ -324,6 +329,12 @@ impl LanguageServer {
         ));
     }
 
+    /// Watch configuration files through the host's watcher. A server started
+    /// by a plugin's code would otherwise subscribe to a table nothing serves.
+    pub(crate) fn watch_with(&mut self, watch: WatchFile) {
+        self.watch = watch;
+    }
+
     /// Start the process (a no-op while one is running).
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.start_with(Transport::Process, cx);
@@ -352,7 +363,7 @@ impl LanguageServer {
         self.child = Arc::new(Mutex::new(None));
         self.generation += 1;
         self.config_changed = false;
-        self.baseline = config::Baseline::default();
+        self.baseline = config::Baseline::new(self.watch);
         let baseline = self.baseline.clone();
         let files = self.language.config_files;
         let generation = self.generation;

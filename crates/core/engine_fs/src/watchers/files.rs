@@ -27,6 +27,16 @@ pub struct FileWatch {
     callback: Arc<Callback>,
 }
 
+/// [`watch_file`] as a pointer a host hands to code that may run in a plugin
+/// library. A library has its own copy of this crate, so of the watched-file
+/// table too, and no watcher thread serves that copy.
+pub type WatchFile = fn(PathBuf, Box<dyn Fn() + Send + Sync>) -> FileWatch;
+
+/// The [`WatchFile`] of the image that takes its address.
+pub fn watch_file_boxed(path: PathBuf, callback: Box<dyn Fn() + Send + Sync>) -> FileWatch {
+    watch_file(path, callback)
+}
+
 /// Observe a local file under an indexed project, including creation, removal
 /// and either endpoint of a rename. The callback runs on the index worker
 /// after the burst, with no registry lock held. The file may no longer exist.
@@ -34,11 +44,12 @@ pub fn watch_file(path: PathBuf, callback: impl Fn() + Send + Sync + 'static) ->
     #[cfg(windows)]
     let path = path_key(&path);
     let callback: Arc<Callback> = Arc::new(callback);
-    WATCHES
-        .lock()
-        .entry(path.clone())
-        .or_default()
-        .push(Arc::downgrade(&callback));
+    let mut watches = WATCHES.lock();
+    let entries = watches.entry(path.clone()).or_default();
+    // A subscription dropped in another image could not take its entry out.
+    entries.retain(|weak| weak.strong_count() > 0);
+    entries.push(Arc::downgrade(&callback));
+    drop(watches);
     FileWatch { path, callback }
 }
 

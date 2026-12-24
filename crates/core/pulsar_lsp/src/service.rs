@@ -51,6 +51,9 @@ pub struct LanguageServers {
     /// is registered.
     setting_watches: HashMap<&'static str, pulsar_settings::plugin::Subscription>,
     plugin_generation: u64,
+    /// The watcher of the image that created the service: the editor's, which
+    /// the file index thread serves. Plugins call into the service too.
+    watch: engine_fs::watchers::WatchFile,
     _tick: Option<Task<()>>,
 }
 
@@ -91,6 +94,7 @@ impl LanguageServers {
             settings_rx,
             setting_watches: HashMap::new(),
             plugin_generation: pulsar_plugins::generation(),
+            watch: engine_fs::watchers::watch_file_boxed,
             _tick: Some(tick),
         }
     }
@@ -194,8 +198,12 @@ impl LanguageServers {
         }
         let project_root = self.project_root.clone().unwrap_or_else(|| root.clone());
         let diagnostics = self.diagnostics.clone();
+        let watch = self.watch;
         let server = cx.new(|_| {
-            LanguageServer::new(language, spec, root, project_root, settings, diagnostics)
+            let mut server =
+                LanguageServer::new(language, spec, root, project_root, settings, diagnostics);
+            server.watch_with(watch);
+            server
         });
         let subscription = cx.subscribe(&server, |_, server, event: &ServerEvent, cx| {
             // A restart queues both stop events before subscribers run. Keep

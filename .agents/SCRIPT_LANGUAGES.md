@@ -107,7 +107,10 @@ For local projects the file index watcher observes each running server's `config
 its root. The server records the contents after `prepare_workspace`, so a generated file
 or a save with unchanged contents does not trigger a restart. When a running server prepares the
 workspace again for a new file, what that preparation writes is added to the record, while a change
-made before it still restarts. The service combines root
+made before it still restarts. The
+watches go through the watcher of the image that created `LanguageServers` (the editor): a
+plugin library has its own copy of `engine_fs`, whose watched-file table no thread serves, and
+a plugin can be what starts a server. The service combines root
 changes with plugin settings notifications on its two-second tick. A root change restarts
 that instance. A change to the chosen server's executable, arguments or initialization
 options restarts its running instances. Trace changes apply live. A stopped sibling stays

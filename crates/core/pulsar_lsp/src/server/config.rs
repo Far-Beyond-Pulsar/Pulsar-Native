@@ -2,7 +2,7 @@
 
 use super::Msg;
 use engine_fs::virtual_fs as vfs;
-use engine_fs::watchers::{watch_file, FileWatch};
+use engine_fs::watchers::{watch_file_boxed, FileWatch, WatchFile};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hasher};
 use std::io::Read;
@@ -11,13 +11,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The contents of one launch's watched files as the server knows them.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Baseline(Arc<State>);
 
-#[derive(Default)]
 struct State {
     files: Mutex<HashMap<PathBuf, Watched>>,
     preparing: AtomicUsize,
+    /// The host's watcher: this code may be a plugin library's copy.
+    watch: WatchFile,
+}
+
+impl Default for Baseline {
+    fn default() -> Self {
+        Self::new(watch_file_boxed)
+    }
 }
 
 struct Watched {
@@ -26,6 +33,14 @@ struct Watched {
 }
 
 impl Baseline {
+    pub(super) fn new(watch: WatchFile) -> Self {
+        Self(Arc::new(State {
+            files: Default::default(),
+            preparing: Default::default(),
+            watch,
+        }))
+    }
+
     fn files(&self) -> MutexGuard<'_, HashMap<PathBuf, Watched>> {
         self.0.files.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -71,7 +86,7 @@ pub(super) fn watch(
         .map(|file| {
             let path = root.join(file);
             let changed = observe(&path, tx.clone(), baseline.clone());
-            watch_file(path, changed)
+            (baseline.0.watch)(path, Box::new(changed))
         })
         .collect()
 }
@@ -220,5 +235,23 @@ mod tests {
         baseline.absorb(|| changed());
         assert!(matches!(rx.try_recv(), Ok(Msg::ConfigChanged)));
         disk.delete_path(&path).unwrap();
+    }
+
+    #[test]
+    fn files_are_watched_through_the_watcher_the_server_was_given() {
+        static ASKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+        fn host(path: PathBuf, callback: Box<dyn Fn() + Send + Sync>) -> FileWatch {
+            ASKED.lock().unwrap().push(path.clone());
+            watch_file_boxed(path, callback)
+        }
+        let (tx, _rx) = flume::unbounded();
+        let watches = watch(
+            &std::env::temp_dir(),
+            &["a.toml"],
+            &tx,
+            &Baseline::new(host),
+        );
+        assert_eq!(watches.len(), 1);
+        assert!(ASKED.lock().unwrap()[0].ends_with("a.toml"));
     }
 }
