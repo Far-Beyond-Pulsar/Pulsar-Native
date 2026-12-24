@@ -213,6 +213,14 @@ fn project_settings(
     Ok(settings)
 }
 
+/// `path` without a Windows drive path's verbatim prefix; anything else as is.
+fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => rest.into(),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Package a project. See the crate doc.
 pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> {
     let project = virtual_fs::canonicalize(&options.project).map_err(|e| {
@@ -276,11 +284,14 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if options.skip_build {
         tracing::warn!("--skip-build: the game executable was not built");
     } else {
+        // Cargo cannot read a verbatim (`\\?\`) path in a manifest, which
+        // is what canonicalizing gives on Windows.
+        let build_root = without_verbatim_prefix(&project);
         let synced =
-            pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
+            pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
         report.warnings.extend(synced.problems);
         report.executable = Some(build_game(
-            &project,
+            &build_root,
             &options.out,
             options.target.as_deref(),
             options.server,
