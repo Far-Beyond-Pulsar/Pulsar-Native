@@ -11,11 +11,11 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
 pub mod runtime_level;
-mod level_part;
 use lock::SceneLockExt as _;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
@@ -96,6 +96,7 @@ pub fn install_scenedb_inspector(world: &mut pulsar_scenedb::World) -> bool {
 pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
     false
 }
+pub use level_part::LevelPart;
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
@@ -103,7 +104,6 @@ pub use pulsar_scene_model::{
     SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
-pub use level_part::LevelPart;
 pub use runtime_level::{
     EditorCamera, HydrationProgress, LevelExtras, LevelHydration, PreparedLevelFile, RuntimeLevel,
     RuntimeLevelError,
