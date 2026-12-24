@@ -2764,7 +2764,7 @@
     "player_character_blueprint": "plugins/Gameplay/classes/PlayerCharacter.class/graph_save.json",
     "player_start": [
       0.0,
-      6371170.0,
+      6371168.4,
       0.0
     ]
   }

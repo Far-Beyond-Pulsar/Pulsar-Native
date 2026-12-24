@@ -1,7 +1,7 @@
 use crate::scene_edit::ObjectType;
 use crate::scene_edit::SceneObjectData;
 use crate::state::{HierarchyDragPayload, LevelEditorState};
-use engine_backend::services::gpu_renderer::GpuRenderer;
+use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::{prelude::*, *};
 use rust_i18n::t;
 use std::collections::HashSet;
@@ -908,7 +908,7 @@ impl HierarchyPanel {
         &mut self,
         state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-        gpu_engine: Arc<std::sync::Mutex<GpuRenderer>>,
+        mailbox: Option<HelioEditorMailbox>,
         wrapper_entity: WeakEntity<V>,
         add_button: AnyElement,
         cx: &mut Context<V>,
@@ -942,7 +942,7 @@ impl HierarchyPanel {
             add_button,
             {
                 let state_clone = state_arc.clone();
-                let gpu_engine = gpu_engine.clone();
+                let mailbox = mailbox.clone();
                 Button::new("add_folder")
                     .icon(IconName::FolderPlus)
                     .ghost()
@@ -951,7 +951,7 @@ impl HierarchyPanel {
                     .on_click(move |_, _, _| {
                         use crate::commands::{execute_command, SceneCommand};
                         use crate::scene_edit::{ObjectType, SceneObjectData};
-                        let transform = editor_camera_spawn_transform(&gpu_engine);
+                        let transform = editor_camera_spawn_transform(mailbox.as_ref());
                         let mut state = state_clone.write();
                         execute_command(
                             &mut state,
@@ -1160,15 +1160,11 @@ impl HierarchyPanel {
 /// while the hierarchy is open does not leave newly created objects at a
 /// stale position.
 pub(crate) fn editor_camera_spawn_transform(
-    gpu_engine: &Arc<std::sync::Mutex<GpuRenderer>>,
+    mailbox: Option<&HelioEditorMailbox>,
 ) -> crate::scene_edit::Transform {
     let mut transform = crate::scene_edit::Transform::default();
-    if let Some(camera) = gpu_engine
-        .try_lock()
-        .ok()
-        .and_then(|engine| engine.editor_camera_state())
-    {
-        transform.position = camera.position;
+    if let Some(mailbox) = mailbox {
+        transform.position = mailbox.camera().position;
     }
     transform
 }

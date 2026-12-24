@@ -104,6 +104,7 @@ impl HelioRenderer {
         frame_diagnostic!((self.frame_count, width, height));
 
         let camera_update = self.update_camera(clock.dt, req.crop.is_some());
+        self.publish_camera();
         phases.mark("camera");
         self.configure_gizmo_view();
         self.viewport_size = previous_viewport_size;

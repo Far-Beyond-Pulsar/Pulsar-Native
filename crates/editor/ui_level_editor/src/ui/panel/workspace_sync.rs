@@ -20,6 +20,7 @@ impl LevelEditorPanel {
         let viewport = self.viewport.clone();
         let viewport_input_state = self.viewport_input_state.clone();
         let toolbar = self.toolbar.clone();
+        let mailbox = self.helio_mailbox.clone();
 
         let viewport_panel =
             workspace.update(cx, |workspace, cx| {
@@ -49,7 +50,7 @@ impl LevelEditorPanel {
                 // Create right dock panels
                 let hierarchy_panel = cx.new(|cx| {
                     use crate::HierarchyPanelWrapper;
-                    HierarchyPanelWrapper::new(shared_state.clone(), gpu.clone(), window, cx)
+                    HierarchyPanelWrapper::new(shared_state.clone(), mailbox.clone(), window, cx)
                 });
                 let properties_panel = cx.new(|cx| {
                     use crate::PropertiesPanelWrapper;

@@ -43,12 +43,10 @@ impl HelioRenderer {
     /// engine mutex. Consuming the mailbox before camera input and idle
     /// detection means the saved pose cannot be silently skipped.
     pub(super) fn adopt_pending_camera_state(&mut self) {
-        let pending_camera = self
-            .pending_camera_state
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.take());
-        if let Some(queued) = pending_camera {
+        let mailbox = Arc::clone(&self.pending_camera_state);
+        let mut pending = mailbox.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(queued) = pending.take() {
+            // Under the mailbox's lock: whoever asks where the camera is finds the pose queued or shown.
             self.set_editor_camera_state(queued.state);
             self.view_changed = true;
             self.reset_taa_next_frame |= queued.jump;

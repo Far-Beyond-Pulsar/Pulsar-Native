@@ -2,7 +2,7 @@
 
 use crate::state::LevelEditorState;
 use crate::ui::HierarchyPanel;
-use engine_backend::services::gpu_renderer::GpuRenderer;
+use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::*;
 use rust_i18n::t;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ use ui::{
 pub struct HierarchyPanelWrapper {
     hierarchy: HierarchyPanel,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
-    gpu_engine: Arc<std::sync::Mutex<GpuRenderer>>,
+    mailbox: Option<HelioEditorMailbox>,
     focus_handle: FocusHandle,
     pump_started: bool,
 }
@@ -32,14 +32,14 @@ pub struct HierarchyPanelWrapper {
 impl HierarchyPanelWrapper {
     pub fn new(
         state: Arc<parking_lot::RwLock<LevelEditorState>>,
-        gpu_engine: Arc<std::sync::Mutex<GpuRenderer>>,
+        mailbox: Option<HelioEditorMailbox>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
             hierarchy: HierarchyPanel::new(),
             state,
-            gpu_engine,
+            mailbox,
             focus_handle: cx.focus_handle(),
             pump_started: false,
         }
@@ -89,13 +89,13 @@ impl HierarchyPanelWrapper {
             .tooltip(t!("LevelEditor.Hierarchy.AddObject"))
             .on_click({
                 let state_clone = self.state.clone();
-                let gpu_engine = self.gpu_engine.clone();
+                let mailbox = self.mailbox.clone();
                 move |_, _, _cx| {
                     use crate::commands::{execute_command, SceneCommand};
                     use crate::scene_edit::{ObjectType, SceneObjectData};
 
                     let transform =
-                        crate::ui::hierarchy::editor_camera_spawn_transform(&gpu_engine);
+                        crate::ui::hierarchy::editor_camera_spawn_transform(mailbox.as_ref());
                     let mut state = state_clone.write();
                     let new_object = SceneObjectData {
                         id: String::new(),
@@ -153,7 +153,7 @@ impl HierarchyPanelWrapper {
             self.hierarchy.render(
                 &state,
                 self.state.clone(),
-                self.gpu_engine.clone(),
+                self.mailbox.clone(),
                 wrapper_entity,
                 add_button,
                 cx,

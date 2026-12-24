@@ -146,9 +146,9 @@
         "enabled": true,
         "data": {
           "enabled": true,
-          "placement": "PlanetAtOwner",
-          "planet_radius_km": 0.0001,
-          "thickness_km": 0.0001,
+          "placement": "OpenSpace",
+          "planet_radius_km": 6360.0,
+          "thickness_km": 100.0,
           "ground_albedo": [
             0.3,
             0.3,

@@ -1,5 +1,17 @@
 use super::*;
 
+/// The viewport's camera, for what starts from the view: Play, saving, placing an object. From the mailbox, which
+/// always answers: the renderer itself is locked for the whole of a frame, and a missed read would start Play at the
+/// origin and save the level without its camera.
+pub(crate) fn editor_camera(mailbox: &HelioEditorMailbox) -> LevelEditorCameraState {
+    let camera = mailbox.camera();
+    LevelEditorCameraState {
+        position: camera.position,
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+    }
+}
+
 impl LevelEditorPanel {
     /// Cheap read-only snapshot of the Play-In-Editor state this panel acts on.
     pub(super) fn pie_signature(&self) -> (bool, bool, bool, bool) {
@@ -53,22 +65,7 @@ impl LevelEditorPanel {
     }
 
     pub(super) fn current_editor_camera_state(&self) -> Option<LevelEditorCameraState> {
-        // `.try_lock()`, not `.lock()`: camera pose is continuously-mutated
-        // state (touched every frame by the render thread's own camera-input
-        // handling), not a one-shot command, so it doesn't fit the mailbox
-        // shape -- but this call site is load/save/construction only, never
-        // per-frame and never on the drag path, so a rare missed read here
-        // (falls through to `None`, already handled by every caller) is a
-        // fine tradeoff against ever blocking the UI thread on it.
-        self.gpu_engine
-            .try_lock()
-            .ok()
-            .and_then(|engine| engine.editor_camera_state())
-            .map(|camera| LevelEditorCameraState {
-                position: camera.position,
-                yaw: camera.yaw,
-                pitch: camera.pitch,
-            })
+        self.helio_mailbox.as_ref().map(editor_camera)
     }
 
     pub(super) fn apply_editor_camera_state(&mut self, camera: Option<&LevelEditorCameraState>) {

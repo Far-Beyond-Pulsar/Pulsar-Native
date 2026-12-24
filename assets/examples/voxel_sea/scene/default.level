@@ -953,7 +953,7 @@
             2100.0
           ],
           "surface_height_offset": 0.0,
-          "wave_amplitude": 0.25
+          "wave_amplitude": 0.05
         }
       }
     ],
@@ -2092,8 +2092,8 @@
     "player_character_blueprint": "plugins/Gameplay/classes/PlayerCharacter.class/graph_save.json",
     "player_start": [
       0.0,
-      1003.0,
-      -2.0
+      1001.8,
+      4.0
     ]
   }
 }
