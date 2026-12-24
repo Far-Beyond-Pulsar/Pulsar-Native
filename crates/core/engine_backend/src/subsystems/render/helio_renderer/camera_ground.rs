@@ -1,12 +1,14 @@
 //! The ground under a camera, as the scene's content reports it.
 //!
 //! Any component may report ground through its methods, called by name the
-//! way scripts call them: `ground_altitude(x, y, z)` (height above the
+//! way scripts call them: `eye_altitude(x, y, z)` (height above the
 //! ground below), `ground_up_x/_y/_z(x, y, z)` (the local vertical),
 //! `ground_lift(x, y, z)` (how far a point inside solid ground must rise to
 //! leave it), `clip_near(x, y, z)` and `clip_far(x, y, z)` (the clip planes
 //! the content certifies around an eye). A voxel terrain reports them; the
-//! renderer and cameras know no kind of content. A method that fails (its
+//! renderer and cameras know no kind of content. They are asked on the
+//! frame's thread, so content answers at once: roughly where it would have
+//! to make ground first, and better in a later frame. A method that fails (its
 //! world not built yet) reports nothing for that content.
 //!
 //! Cameras use them to scale their speed with altitude and stand on the
@@ -67,7 +69,7 @@ impl GroundQueries {
                 return found.providers.clone();
             }
         }
-        let kinds = pulsar_world_registry::components_with_method("ground_altitude");
+        let kinds = pulsar_world_registry::components_with_method("eye_altitude");
         self.providers_of(world, kinds)
     }
 
@@ -183,7 +185,7 @@ impl GroundQueries {
         let nearest = self
             .providers(world)
             .into_iter()
-            .filter_map(|provider| Some((ask(world, provider, "ground_altitude", eye)?, provider)))
+            .filter_map(|provider| Some((ask(world, provider, "eye_altitude", eye)?, provider)))
             .min_by(|(a, _), (b, _)| a.total_cmp(b));
         let pulled = pulsar_gravity::Gravity {
             level: DVec3::ZERO,
