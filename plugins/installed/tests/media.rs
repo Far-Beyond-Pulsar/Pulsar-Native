@@ -5,7 +5,7 @@
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use installed_plugins as _;
+use installed_plugins::post_plugin::post_component::{PostProcessVolumeComponent, TonemapOperator};
 use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
@@ -87,6 +87,17 @@ fn fog(extinction: f32) -> Object {
         "height_falloff": 0.15,
     });
     Object::new("GlobalFogComponent", [0.0; 3], properties)
+}
+
+/// The picture as values of the scene's light: no tone curve, no exposure.
+fn scene_light() -> Object {
+    let mut plain = PostProcessVolumeComponent::default();
+    plain.unbound = true;
+    plain.settings.tonemap_operator = TonemapOperator::None;
+    plain.overrides.override_local_exposure = true;
+    plain.settings.local_exposure_shadow_contrast = 1.0;
+    let plain = serde_json::to_value(plain).expect("a component's values");
+    Object::new("PostProcessVolumeComponent", [0.0; 3], plain)
 }
 
 /// How green a part of the frame is: the pane is, nothing else here.
@@ -173,12 +184,13 @@ fn fog_out_of_the_sun_holds_the_light_of_the_sky() {
 }
 
 /// A wide pale floor under a high sun and a clear sky, in fog of extinction
-/// `air` if any, without and with a dark cloud of smoke over the middle.
+/// `air` if any, without and with a dark cloud of smoke over the middle, as
+/// values of the scene's light: a tone curve flattens a shadow in bright fog.
 fn without_and_with_smoke(screen: &Screen, name: &str, air: Option<f32>) -> [image::RgbaImage; 2] {
     [false, true].map(|smoky| {
         let sun = json!({
             "general": { "light_type": "Directional" },
-            "intensity": { "intensity": 20.0 },
+            "intensity": { "intensity": 5.0 },
         });
         let pale = json!({
             "base_color": [0.6, 0.6, 0.6, 1.0],
@@ -205,6 +217,7 @@ fn without_and_with_smoke(screen: &Screen, name: &str, air: Option<f32>) -> [ima
             Object::new("AtmosphereComponent", [0.0; 3], clear),
             Object::block([0.0, -0.5, 0.0], [200.0, 1.0, 200.0], pale),
         ];
+        objects.push(scene_light());
         objects.extend(air.map(fog));
         if smoky {
             objects.push(Object::new("FluidVolumeComponent", [0.0, 8.0, 0.0], dark));
@@ -238,10 +251,11 @@ fn smoke_shades_what_lies_under_it() {
         kept(&floor, [2, 80, 10, 95]),
     );
     // The floor behind the shadow, seen through the shaded air above it.
+    // Path traced, it keeps 0.90.
     let air = kept(&foggy, [45, 44, 58, 50]);
     assert!(under < 0.7, "the floor keeps {under} of its light");
     assert!((aside - 1.0).abs() < 0.03, "beside the shadow: {aside}");
-    assert!(air < 0.97, "the fog keeps {air} of its light");
+    assert!(air < 0.95, "the fog keeps {air} of its light");
 }
 
 /// What the media cost at 1920x1080, one more of them at a time.
