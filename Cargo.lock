@@ -11089,6 +11089,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rayon",
+ "rustc-hash 2.1.3",
  "scenedb_api",
  "serde",
  "serde_json",

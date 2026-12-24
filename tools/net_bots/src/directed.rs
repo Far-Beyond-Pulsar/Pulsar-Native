@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::children::{commands, say, Child};
 use crate::scenario::{Random, Scenario};
 use crate::server::configure;
-use crate::things::{level, lost_or_doubled, Things};
+use crate::things::{lost_or_doubled, write_level, Things};
 use crate::zones::{LEVEL, SECRET, SETTLE};
 use crate::{npcs, Result};
 
@@ -167,13 +167,10 @@ impl Programs {
         let director_at = free_address()?;
         let rules: Value = serde_json::from_str(&scenario.rules)?;
         let world = json!({ "director": director_at, "rules": rules });
-        for (name, text) in [
-            (FILE, world.to_string()),
-            (SECRET_FILE, SECRET.to_owned()),
-            (LEVEL, level(scenario).to_string()),
-        ] {
+        for (name, text) in [(FILE, world.to_string()), (SECRET_FILE, SECRET.to_owned())] {
             virtual_fs::write_file(&folder.path().join(name), text.as_bytes())?;
         }
+        write_level(scenario, folder.path())?;
         let mut programs = Self {
             scenario: scenario.clone(),
             description: serde_json::to_string(scenario)?,

@@ -433,7 +433,8 @@ Ground that can be dug or built on is walked on as it is now, in the editor and 
   props meet in one tile. Slope comes from the columns beside. A tile's stamp mixes in its columns only where there is
   such ground, so older `.navmesh` files stay valid.
 - **Who builds.** One `NavmeshBuilder`: a scene subsystem in the editor (editor tasks), and in a game the plugin's tick
-  (`build::play`, on the shared worker pool), because a server has no scene renderer to install subsystems. A game reads
+  (`build::play`), because a server has no scene renderer to install subsystems. A game builds on threads that no frame waits
+  for (`editor_task_queue::pools::spawn_background`): on the ones ticks use, each tick waited for the tiles before it. A game reads
   colliders once, then follows only the ground. A packaged level without such ground still builds nothing.
 - **Order.** Tiles that were dug are a job of their own, before the rest. The old tile stays until the new one is there.
   Agents look again when their way changed, those that lost it first.

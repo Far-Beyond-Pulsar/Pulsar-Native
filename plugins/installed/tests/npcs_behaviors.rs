@@ -190,7 +190,7 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     game.until("the first point again", 12.0, near(-4.0));
 
     // Told of the player, from outside: it drops the patrol at once.
-    let mut tell = |world: &mut World, method: &str, mut args: Vec<Box<dyn std::any::Any>>| {
+    let tell = |world: &mut World, method: &str, mut args: Vec<Box<dyn std::any::Any>>| {
         let class = component_id_for_class("AiControllerComponent").unwrap();
         world
             .call_component_method(mind, class, method, &mut args)

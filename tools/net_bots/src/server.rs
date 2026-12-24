@@ -139,7 +139,7 @@ impl World {
                 npcs::build(world);
                 let home = SpawnObject::new("Navmesh").with_id("navmesh");
                 let home = world.spawn_object(home).map_err(|e| e.to_string())?;
-                npcs::attach(world, home, [npcs::navmesh(scenario.side())])?;
+                npcs::attach(world, home, [npcs::navmesh(scenario.side(), "")])?;
             }
             npcs::settle(&mut game)?;
         }

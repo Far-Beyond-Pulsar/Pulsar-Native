@@ -242,7 +242,7 @@ task (`Slow micro task: name`), so an outlier is not lost in the mean.
   `par_iter`, `rayon::join` and `rayon::spawn` anywhere then run on it. rayon has
   no park hook, so its workers show state "Not reported".
 * `spawn_background(work)`: long parallel work that no frame waits for, on a
-  second rayon pool with half of the cores (`rayon-background`); every `par_iter`
+  second rayon pool with half of the cores (`rayon-background`) and a lower priority; every `par_iter`
   inside it runs there too. A frame waits for each `par_iter` of its own, and a
   worker finishes what it is at first, so work of many milliseconds given to the
   global pool holds up every frame until it is done.

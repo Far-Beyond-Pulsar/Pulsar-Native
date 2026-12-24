@@ -6,22 +6,35 @@
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform, TransformValue};
+use engine_fs::virtual_fs;
 use pulsar_class::replication::{Copied, ReplicationComponent};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::Entity;
 use pulsar_world_registry::instances::attach_value;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::scenario::{Crowd, Every, Random, Scenario, SPEED};
+use crate::zones::LEVEL;
 use crate::{npcs, Result};
 
 /// How often a zone looks for what came from the others.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// The level that every zone begins with a part of.
-pub fn level(scenario: &Scenario) -> Value {
+/// Write the level that every zone begins with a part of, and what belongs to
+/// it, into the project at `root`.
+pub fn write_level(scenario: &Scenario, root: &Path) -> Result<()> {
+    let navmesh = match scenario.npcs {
+        true => npcs::ship(scenario.side(), root)?,
+        false => String::new(),
+    };
+    let level = level(scenario, &navmesh).to_string();
+    Ok(virtual_fs::write_file(&root.join(LEVEL), level.as_bytes())?)
+}
+
+fn level(scenario: &Scenario, navmesh: &str) -> Value {
     let mut objects = Vec::with_capacity(scenario.everything() + 1);
     let mut components = serde_json::Map::new();
     let mut add = |id: String, position: [f64; 3], has: Vec<npcs::Component>| {
@@ -38,7 +51,7 @@ pub fn level(scenario: &Scenario) -> Value {
     };
     if scenario.npcs {
         // Each server has one: it is not replicated.
-        let navmesh = npcs::navmesh(scenario.side());
+        let navmesh = npcs::navmesh(scenario.side(), navmesh);
         add("navmesh".into(), [0.0; 3], vec![navmesh]);
     }
     for number in 0..scenario.everything() {

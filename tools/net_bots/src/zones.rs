@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::children::{commands, say, Child};
 use crate::scenario::Scenario;
 use crate::server::{configure, open_project, stats, usage, wait, Measuring};
-use crate::things::{level, lost_or_doubled, Things};
+use crate::things::{lost_or_doubled, write_level, Things};
 use crate::{directed, npcs, server, Result};
 
 pub const SECRET: &str = "only for this load test";
@@ -67,7 +67,7 @@ impl World {
         let folder = tempfile::tempdir()?;
         let file = |name: &str| folder.path().join(name);
         virtual_fs::write_file(&file(MAP), map(scenario)?.to_string().as_bytes())?;
-        virtual_fs::write_file(&file(LEVEL), level(scenario).to_string().as_bytes())?;
+        write_level(scenario, folder.path())?;
         let description = serde_json::to_string(scenario)?;
         let path = folder
             .path()

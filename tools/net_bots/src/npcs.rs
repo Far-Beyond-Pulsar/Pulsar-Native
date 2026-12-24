@@ -5,7 +5,9 @@
 //! player would be, for them to see.
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use npcs_plugin::npcs_component::{navigation, AiControllerComponent, NavAgentComponent};
+use engine_backend::scene::{SceneWorldExt as _, SpawnObject};
+use npcs_plugin::npcs_component::{self, navigation, AiControllerComponent, NavAgentComponent};
+use pulsar_core::TickMode;
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_solids::{
@@ -14,9 +16,11 @@ use pulsar_solids::{
 use pulsar_world_registry::instances::{attach_component, ComponentPayload};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::server::open_project;
 use crate::Result;
 
 /// Metres from one house to the next, and how large one is.
@@ -74,13 +78,36 @@ pub fn build(world: &mut World) {
 }
 
 /// What can be walked on, `side` metres a side from the origin, for an object
-/// at the origin.
-pub fn navmesh(side: f64) -> Component {
+/// at the origin. Its tiles are read from `file`, or built when that is empty.
+pub fn navmesh(side: f64, file: &str) -> Component {
     let navmesh = json!({
         "size": [side, 20.0, side],
         "middle": [side / 2.0, 0.0, side / 2.0],
+        "tiles_asset": file,
     });
     ("NavmeshComponent", navmesh)
+}
+
+/// Build the town's navmesh and write it into the project at `root`, as the
+/// editor does before a game is packaged: each server reads it when it starts.
+/// Returns the file's name in the project.
+pub fn ship(side: f64, root: &Path) -> Result<String> {
+    open_project(root);
+    let mut game = TickLoop::new(TickMode::Fixed { dt: Duration::ZERO }, 1);
+    {
+        let world = &mut game.scene_store.write_traced().world;
+        build(world);
+        let home = world
+            .spawn_object(SpawnObject::new("Navmesh"))
+            .map_err(|error| error.to_string())?;
+        attach(world, home, [navmesh(side, "")])?;
+    }
+    settle(&mut game)?;
+    let written = npcs_component::build::save(&mut game.scene_store.write_traced().world);
+    Ok(written
+        .into_iter()
+        .next()
+        .ok_or("the navmesh was not written")?)
 }
 
 /// Wait until the town can be walked on.
