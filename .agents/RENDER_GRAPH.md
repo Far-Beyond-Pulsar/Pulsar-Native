@@ -156,7 +156,7 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | materials | `host.material_textures` | Host::material_textures | host inputs (data only: it supplies the texture table, no pass) |
 
 The virtual geometry node builds the whole chain (stream begin, BVH, inputs, early and
-late cull and raster, stream end, dense tier, shade) as one unit, because the passes hand
+late cull and raster, stream end, shade) as one unit, because the passes hand
 each other runtime state and buffers; it builds only for a `VgSettings` runtime and where the
 device supports it. The probe's config has no host part, so the meshes' `configure_renderer`
 gives a config without `VgSettings` an idle placeholder runtime (a renderer's config has the
@@ -187,6 +187,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
+| kernel (spine) | no node: `AirLight` (`helio-pass-air-light`), `GIAir` (gi) | the light fog and smoke scatter from all sides (`helio_frame_api::air_light`) | added by the first medium of a graph (`air_light::request`); run only while one of the media that asked has a row; GI's source only where GI updates its probes |
 | kernel (spine) | no node: `FrameSampling` (`helio-spine` `sampling`) | the frame's sampling masks (`helio_frame_api::sampling`: spatiotemporal blue noise, `//!use frame_sampling`; the frame's hash is `//!use frame_hash`, a snippet with no pass) | added by the first reader of a graph where it asks (`sampling::request`); a graph without a reader schedules none, and a reader in a graph without the spine fails to build |
 | kernel | no node: `Denoise` (`helio-pass-denoise`, feature `helio.denoise`) | the frame's denoiser (`helio_frame_api::denoise`) | added after a producer's passes by `denoise::filter`; without a producer nothing is scheduled |
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |

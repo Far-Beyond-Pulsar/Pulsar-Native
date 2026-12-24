@@ -16,12 +16,27 @@ parking_lot = { workspace = true }
 # Larger socket buffers.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 socket2 = { workspace = true }
+# Players in a browser (src/game/browser.rs): QUIC, HTTP/3's framing and the
+# certificate a browser asks for. Neither has threads, sockets or a clock.
+quinn-proto = { version = "0.11", default-features = false, features = ["rustls-ring"] }
+wtransport-proto = "0.7"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14", default-features = false }
+time = { version = "0.3", default-features = false, features = ["std"] }
+bytes = "1"
 
 # ring takes its randomness from the browser only when told to.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
 # `std::time` panics in a browser (the `clock` module).
 web-time = "1"
+# A page's way to a server (src/game/page.rs).
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 
 [lints]
 workspace = true

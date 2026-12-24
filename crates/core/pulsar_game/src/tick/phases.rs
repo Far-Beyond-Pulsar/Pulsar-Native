@@ -91,15 +91,19 @@ impl TickLoop {
         }
         let mut store = self.scene_store.write_traced();
         // The point of view this tick's component systems see.
-        let view = crate::camera_selection::select_world_camera(&store, self.view_targets.local());
-        let scope = self.component_runtime.scope_mut();
-        match view {
-            Some(camera) => {
-                scope.insert_resource(pulsar_component_lifecycle::ViewPose {
+        let view = self.head_view.get().or_else(|| {
+            crate::camera_selection::select_world_camera(&store, self.view_targets.local()).map(
+                |camera| pulsar_component_lifecycle::ViewPose {
                     position: camera.position.to_array(),
                     forward: camera.forward.to_array(),
                     up: camera.up.to_array(),
-                });
+                },
+            )
+        });
+        let scope = self.component_runtime.scope_mut();
+        match view {
+            Some(view) => {
+                scope.insert_resource(view);
             }
             None => {
                 scope.remove_resource::<pulsar_component_lifecycle::ViewPose>();
@@ -234,14 +238,12 @@ impl TickLoop {
         engine_backend::scene::pump_assets(&self.scene_store);
     }
 
-    /// The world's change history only covers the current frame, so the
-    /// frame's moves are checked before it closes. Anything this tick
-    /// moved that is authored fixed is a bug (it is logged once).
-    pub(super) fn close_change_window(&mut self) {
-        let store = self.scene_store.read_traced();
+    /// Anything this tick moved that is authored fixed is a bug (it is logged
+    /// once).
+    pub(super) fn check_static_moves(&mut self) {
         if let Some(watch) = &mut self.static_moves {
-            watch.poll(&store.world);
+            profiling::profile_scope!("TickLoop::check_static_moves");
+            watch.poll(&self.scene_store.read_traced().world);
         }
-        engine_backend::scene::end_change_window(&store.world);
     }
 }

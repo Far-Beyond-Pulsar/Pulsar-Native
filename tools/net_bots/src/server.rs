@@ -8,10 +8,12 @@ use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::Entity;
 use pulsar_settings::project::multiplayer as settings;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use crate::children::{commands, say};
+use crate::npcs;
 use crate::scenario::{percentile, Every, Random, Scenario, Walker};
 use crate::Result;
 
@@ -77,15 +79,18 @@ struct Object {
     id: String,
     entity: Entity,
     walker: Walker,
+    /// It decides itself where it goes.
+    thinks: bool,
 }
 
 /// The game and what moves in it.
 struct World {
+    /// The project whose content the NPCs read.
+    _project: tempfile::TempDir,
+    scenario: Scenario,
     game: TickLoop,
     objects: Vec<Object>,
     random: Random,
-    side: f64,
-    movers: usize,
     made: usize,
     respawns: Every,
     next_respawn: usize,
@@ -110,56 +115,103 @@ pub fn configure(scenario: &Scenario) -> Result<()> {
     Ok(())
 }
 
+/// Work in the project at `root`, as a server's process does in its game's.
+pub fn open_project(root: &Path) {
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(root.to_string_lossy().into_owned());
+    engine_fs::virtual_fs::mount_project(root);
+}
+
 impl World {
     fn new(scenario: &Scenario) -> Result<Self> {
-        let game = TickLoop::new(
+        let project = tempfile::tempdir()?;
+        open_project(project.path());
+        let mut game = TickLoop::new(
             TickMode::Fixed {
                 dt: Duration::from_secs_f64(1.0 / f64::from(scenario.rate)),
             },
             1,
         );
+        if scenario.npcs {
+            game.enable_scripting(project.path());
+            {
+                let world = &mut game.scene_store.write_traced().world;
+                npcs::build(world);
+                let home = SpawnObject::new("Navmesh").with_id("navmesh");
+                let home = world.spawn_object(home).map_err(|e| e.to_string())?;
+                npcs::attach(world, home, [npcs::navmesh(scenario.side(), "")])?;
+            }
+            npcs::settle(&mut game)?;
+        }
+        let objects = scenario.everything();
         let mut world = Self {
+            _project: project,
+            scenario: scenario.clone(),
             game,
-            objects: Vec::with_capacity(scenario.objects),
+            objects: Vec::with_capacity(objects),
             random: Random::new(7),
-            side: scenario.side(),
-            movers: scenario.movers(),
             made: 0,
             respawns: Every::new(scenario.respawns),
             next_respawn: 0,
         };
-        for index in 0..scenario.objects {
-            let object = world.make(index < world.movers)?;
+        for index in 0..objects {
+            let object = world.make(index < scenario.movers())?;
             world.objects.push(object);
         }
         Ok(world)
     }
 
     fn make(&mut self, moves: bool) -> Result<Object> {
-        let walker = Walker::new(&mut self.random, self.side, moves);
-        let kind = if moves { "mover" } else { "still" };
-        let id = format!("{kind}{}", self.made);
+        let mut walker = Walker::new(&mut self.random, self.scenario.side(), moves);
+        let thinks = self.scenario.npcs && !moves;
+        if thinks {
+            walker.position = npcs::outside(walker.position);
+        }
+        let id = self.scenario.id(self.made, moves);
         self.made += 1;
         let object = SpawnObject::new("Object")
             .with_id(&id)
             .with_transform(transform(walker.position));
-        let spawned = self
-            .game
-            .scene_store
-            .write_traced()
-            .world
-            .spawn_object(object);
+        let mut store = self.game.scene_store.write_traced();
+        let spawned = store.world.spawn_object(object);
         let entity = spawned.map_err(|error| error.to_string())?;
+        if thinks {
+            npcs::attach(&mut store.world, entity, npcs::mind(self.made))?;
+        } else if self.scenario.npcs {
+            npcs::attach(&mut store.world, entity, [npcs::of_team("Player")])?;
+        }
+        drop(store);
         self.game.replicate(entity);
-        Ok(Object { id, entity, walker })
+        Ok(Object {
+            id,
+            entity,
+            walker,
+            thinks,
+        })
+    }
+
+    /// Where everything is, now that nothing moves.
+    fn stand_still(&mut self) -> Vec<(String, [f64; 3])> {
+        let mut store = self.game.scene_store.write_traced();
+        if self.scenario.npcs {
+            npcs::stop(&mut store.world);
+        }
+        let objects = self.objects.iter().map(|object| {
+            let own = store.world.get::<Transform>(object.entity);
+            let own = own.filter(|_| object.thinks).map(|it| it.load().position);
+            let place = own.unwrap_or(object.walker.position);
+            (object.id.clone(), place)
+        });
+        objects.collect()
     }
 
     /// Move the movers, and replace the objects whose turn it is.
     fn step(&mut self, seconds: f64) -> Result<()> {
+        let (movers, side) = (self.scenario.movers(), self.scenario.side());
         {
             let mut store = self.game.scene_store.write_traced();
-            for object in &mut self.objects[..self.movers] {
-                object.walker.walk(seconds, self.side);
+            for object in &mut self.objects[..movers] {
+                object.walker.walk(seconds, side);
                 if let Some(mut place) = store.world.get_mut::<Transform>(object.entity) {
                     place.get_mut().position = object.walker.position;
                 }
@@ -177,7 +229,7 @@ impl World {
                 .write_traced()
                 .world
                 .despawn_tree(entity);
-            self.objects[index] = self.make(index < self.movers)?;
+            self.objects[index] = self.make(index < movers)?;
         }
         Ok(())
     }
@@ -274,6 +326,33 @@ impl Measuring {
     }
 }
 
+impl Measured {
+    /// Two servers of the same world as one: what they did together, and the
+    /// slower one's times.
+    pub fn with(self, other: Self) -> Self {
+        Self {
+            seconds: self.seconds.max(other.seconds),
+            ticks: self.ticks.min(other.ticks),
+            sends: self.sends.min(other.sends),
+            tick_p50: self.tick_p50.max(other.tick_p50),
+            tick_p99: self.tick_p99.max(other.tick_p99),
+            tick_max: self.tick_max.max(other.tick_max),
+            send_p50: self.send_p50.max(other.send_p50),
+            send_p99: self.send_p99.max(other.send_p99),
+            parts: self.parts,
+            cores: self.cores + other.cores,
+            sent: self.sent + other.sent,
+            sent_bytes: self.sent_bytes + other.sent_bytes,
+            refused: self.refused + other.refused,
+            received: self.received + other.received,
+            received_bytes: self.received_bytes + other.received_bytes,
+            players: self.players + other.players,
+            memory_empty: self.memory_empty + other.memory_empty,
+            memory: self.memory + other.memory,
+        }
+    }
+}
+
 pub fn stats(game: &TickLoop) -> ServerStats {
     game.server_stats().unwrap_or_default()
 }
@@ -300,11 +379,7 @@ pub fn run(scenario: &str) -> Result<()> {
             Ok(Command::Settle) => {
                 settled = true;
                 say(&Said::Settled {
-                    objects: world
-                        .objects
-                        .iter()
-                        .map(|object| (object.id.clone(), object.walker.position))
-                        .collect(),
+                    objects: world.stand_still(),
                 })?;
             }
             Err(TryRecvError::Empty) => {}

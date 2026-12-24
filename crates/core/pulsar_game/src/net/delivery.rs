@@ -12,15 +12,16 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
-use pulsar_state_sync::cells::{Budget, Change, Fanout, Parcel, Value, Viewer};
+use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
+use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication};
 use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
     PROTOCOL,
 };
-use super::{NetSettings, ServerStats, StepTimes};
+use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
 const POLL: Duration = Duration::from_millis(1);
@@ -36,9 +37,9 @@ const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
 /// one for each step at most, 60 a second.
 const ASKS_PER_S: f64 = 120.0;
-/// Bytes the transport adds to a state datagram: IP and UDP headers, the
-/// session, its counter and the seal.
-const OVERHEAD: usize = 28 + pulsar_net::udp::MAX_DATAGRAM - pulsar_net::game::MAX_STATE;
+/// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
+/// less goes in one piece, it goes in two.
+const LEAST_DATAGRAM: usize = 1150;
 
 /// What the game can see of the network thread.
 #[derive(Default)]
@@ -61,43 +62,19 @@ struct Player {
     asks: Allowance,
 }
 
-/// How often a player may say something: so many a second, and as many at
-/// once.
-struct Allowance {
-    per_s: f64,
-    left: f64,
-    as_of_us: u64,
-}
-
-impl Allowance {
-    fn new(per_s: f64, now: u64) -> Self {
-        Self {
-            per_s,
-            left: per_s,
-            as_of_us: now,
-        }
-    }
-
-    /// Whether it may be said once more now.
-    fn take(&mut self, now: u64) -> bool {
-        let since = now.saturating_sub(std::mem::replace(&mut self.as_of_us, now));
-        self.left = (self.left + since as f64 * 1e-6 * self.per_s).min(self.per_s);
-        let may = self.left >= 1.0;
-        if may {
-            self.left -= 1.0;
-        }
-        may
-    }
-}
-
 pub(super) struct Delivery {
     host: Host,
+    /// What browsers are shown, if they may join.
+    #[cfg(not(target_arch = "wasm32"))]
+    certificate: Option<super::browsers::Shown>,
     settings: NetSettings,
     orders: Receiver<Order>,
     heard: Sender<Heard>,
     shown: Arc<Mutex<Shown>>,
     started: Instant,
     world: Fanout,
+    /// The fingerprint of how it writes the state of an object.
+    layout: u64,
     players: BTreeMap<u32, Player>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
@@ -109,7 +86,7 @@ pub(super) struct Delivery {
     since: u32,
     /// Published and not sent yet, and what changed since the last send.
     due: Option<u32>,
-    changes: Vec<Change>,
+    frames: Vec<Frame>,
     values: Vec<Value>,
     gone: Vec<u32>,
     mail: Vec<(u32, ServerMessage)>,
@@ -139,12 +116,15 @@ impl Delivery {
     ) -> Self {
         Self {
             host,
+            #[cfg(not(target_arch = "wasm32"))]
+            certificate: None,
             settings,
             orders,
             heard,
             shown,
             started,
             world,
+            layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
@@ -152,7 +132,7 @@ impl Delivery {
             level: None,
             since: 0,
             due: None,
-            changes: Vec::new(),
+            frames: Vec::new(),
             values: Vec::new(),
             gone: Vec::new(),
             mail: Vec::new(),
@@ -181,6 +161,10 @@ impl Delivery {
         while self.take_orders() {
             beat();
             let mut since = Instant::now();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(shown) = &mut self.certificate {
+                shown.renew(&mut self.host, self.started.elapsed().as_micros() as u64);
+            }
             self.receive();
             self.times.receive += lap(&mut since);
             let sent = self.due.take().map(|tick| self.deliver(tick));
@@ -214,7 +198,7 @@ impl Delivery {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Publish(publication) => self.publish(publication),
+            Order::Publish(publication) => self.publish(*publication),
             Order::Level { tick, level, .. } => {
                 // What is due is about the level that ended.
                 self.due = None;
@@ -236,7 +220,13 @@ impl Delivery {
                 self.tell_all(&ServerMessage::Level { tick, level });
             }
             // For a server of a world in zones.
-            Order::Near(..) => {}
+            Order::Near(..) | Order::Servers(_) => {}
+            #[cfg(not(target_arch = "wasm32"))]
+            Order::Browsers(certificate) => {
+                let (now, (shown, identity)) = (self.now(), *certificate);
+                shown.show(&identity, &mut self.host, now);
+                self.certificate = Some(shown);
+            }
             Order::Destroyed { stable_id } => {
                 if self.destroyed.len() == MAX_DESTROYED {
                     self.destroyed.pop_front();
@@ -249,14 +239,11 @@ impl Delivery {
 
     fn publish(&mut self, publication: Publication) {
         let Publication {
-            tick,
-            changes,
-            news,
-            ..
+            tick, frame, news, ..
         } = publication;
         self.due = Some(tick);
         self.tick = tick;
-        self.changes.extend(changes);
+        self.frames.extend(frame);
         self.values.extend(news.values.into_iter().map(Value::from));
         for net in &news.gone {
             self.spawns.remove(net);
@@ -308,6 +295,7 @@ impl Delivery {
         shown.stats.traffic = self.host.traffic();
         if sent {
             shown.stats.sends += 1;
+            shown.stats.busy += self.times.network();
             shown.stats.times = std::mem::take(&mut self.times);
         }
     }
@@ -417,6 +405,7 @@ impl Delivery {
             since: self.since,
             position_step: self.settings.position_step,
             cell_size: self.settings.cell_size,
+            layout: self.layout,
             send_hz: 1e6 / self.settings.send_interval_us as f64,
             by_name: self.numbers.is_some(),
         })];
@@ -525,7 +514,7 @@ impl Delivery {
             let everywhere = self.everywhere.contains_key(&passed.net);
             let players = self.players.iter().filter(|(id, player)| match passed.to {
                 Some(to) => **id == to,
-                None => everywhere || player.viewer.knows(passed.net),
+                None => everywhere || player.viewer.knows(id_of(passed.net)),
             });
             let players: Vec<u32> = players.map(|(id, _)| *id).collect();
             let loose = (!passed.reliable).then(|| encode(&Loose::Call(passed.call.clone())));
@@ -548,8 +537,9 @@ impl Delivery {
     /// Send every player what is new for it as of `tick`.
     fn deliver(&mut self, tick: u32) {
         let mut since = Instant::now();
-        let (changes, values) = (self.changes.drain(..), self.values.drain(..));
-        self.world.begin(tick, changes, values, self.gone.drain(..));
+        let (frames, values) = (self.frames.drain(..), self.values.drain(..));
+        let gone = self.gone.drain(..).map(id_of);
+        self.world.begin(tick, frames, values, gone);
         let world = &self.world;
         let mut looking: Vec<&mut Player> = self.players.values_mut().filter(|p| p.looks).collect();
         looking
@@ -559,7 +549,8 @@ impl Delivery {
         self.introduce(tick);
         self.post();
         self.times.reliable += lap(&mut since);
-        self.world.encode();
+        let parts = self.world.encode_parts(rayon::current_num_threads());
+        parts.into_par_iter().for_each(EncodePart::run);
         self.times.encode += lap(&mut since);
         self.send();
         self.times.state += lap(&mut since);
@@ -571,15 +562,17 @@ impl Delivery {
         let mut messages = Vec::new();
         for (&id, player) in &self.players {
             let viewer = &player.viewer;
-            let spawns = viewer.entered().iter().filter_map(|n| self.spawns.get(n));
+            let spawns = viewer.entered().iter();
+            let spawns = spawns.filter_map(|id| self.spawns.get(&number_of(*id)));
             messages.extend(together(spawns.map(Vec::as_slice)).map(|bytes| (id, bytes)));
             let most = viewer.left().len().max(viewer.dropped().len());
             for from in (0..most).step_by(MAX_LEFT) {
-                let part = |all: &[u32]| all.iter().skip(from).take(MAX_LEFT).copied().collect();
+                let left = viewer.left().iter().skip(from).take(MAX_LEFT);
+                let dropped = viewer.dropped().iter().skip(from).take(MAX_LEFT);
                 let left = ServerMessage::Left {
                     tick,
-                    objects: part(viewer.left()),
-                    segments: part(viewer.dropped()),
+                    objects: left.map(|id| number_of(*id)).collect(),
+                    segments: dropped.copied().collect(),
                 };
                 messages.push((id, encode(&left)));
             }
@@ -593,11 +586,12 @@ impl Delivery {
     fn send(&mut self) {
         let now = self.now();
         self.flushed_us = now;
-        let budget = Budget {
-            bytes_per_s: self.settings.bytes_per_s,
-            burst: self.settings.burst_bytes,
-            datagram: pulsar_net::game::MAX_STATE,
-            overhead: OVERHEAD,
+        let settings = self.settings;
+        let budget = |outlet: &Outlet<'_>| Budget {
+            bytes_per_s: settings.bytes_per_s,
+            burst: settings.burst_bytes,
+            datagram: outlet.most().max(LEAST_DATAGRAM),
+            overhead: outlet.overhead(),
         };
         let world = &self.world;
         let (outlets, sockets) = self.host.split(rayon::current_num_threads());
@@ -615,6 +609,7 @@ impl Delivery {
                 if player.looks {
                     let lost = &mut player.lost;
                     let limit = outlet.allowance(now);
+                    let budget = budget(outlet);
                     let send = |parcel: Parcel<'_>| match parcel {
                         Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
                         Parcel::Values {

@@ -10,7 +10,7 @@ use crate::gpu::{GpuLeafField, gpu_mirror_codegen, has_gpu_attr, parse_gpu_attr}
 use crate::properties::{
     PropertyAttrOptions, PropertyCategoryDefinition, extract_class_category,
     extract_property_categories, generate_property_metadata, generate_property_method_items,
-    parse_property_attr,
+    parse_property_attr, property_defaults_impl,
 };
 
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
@@ -137,6 +137,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         &property_method_items,
         &json,
     );
+    let property_defaults = property_defaults_impl(input, &property_fields, &sub_props_fields);
     let events_opt_outs = events_opt_outs(&input.data);
     let registration = if markers.skip_registration {
         quote! {}
@@ -151,6 +152,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
     Ok(quote! {
         #generated
+        #property_defaults
         #registration
         #(#sub_props_assertions)*
         #(
@@ -551,8 +553,8 @@ pub(crate) fn struct_has_gpu_vec_field(fields: &syn::Fields) -> bool {
     })
 }
 
-/// `Vec<T>`, or `Arc<[T]>` (the same variable-length field held shared:
-/// SceneDB's derive takes both, `as_vec_elem_type`).
+/// `Vec<T>`, or `Arc<[T]>` or `SharedSlice<T>` (the same variable-length field
+/// held shared: SceneDB's derive takes all three, `as_vec_elem_type`).
 pub(crate) fn is_vec_type(ty: &syn::Type) -> bool {
     let syn::Type::Path(type_path) = ty else {
         return false;
@@ -560,7 +562,7 @@ pub(crate) fn is_vec_type(ty: &syn::Type) -> bool {
     let Some(last) = type_path.path.segments.last() else {
         return false;
     };
-    if last.ident == "Vec" {
+    if last.ident == "Vec" || last.ident == "SharedSlice" {
         return true;
     }
     if last.ident != "Arc" {

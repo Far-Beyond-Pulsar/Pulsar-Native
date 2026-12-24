@@ -1,13 +1,13 @@
 //! The players' process: many [`Bot`]s on a few threads, each behind a bad
 //! link of its own.
 
-use pulsar_game::net::Bot;
+use pulsar_game::net::{Bot, Seen};
 use pulsar_net::game::{bind, Client};
 use pulsar_net::link_sim::LinkSim;
 use pulsar_net::player::PlayerKey;
 use pulsar_net::udp::Datagrams;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -17,15 +17,18 @@ use std::time::{Duration, Instant};
 
 use crate::children::{commands, say};
 use crate::scenario::{percentile, Every, Random, Scenario, Walker, CELL, MARGIN, RADIUS};
+use crate::things::now;
 use crate::{Result, JOIN_DEADLINE};
 
-/// A game polls its connection once a frame.
-const FRAME: Duration = Duration::from_micros(16_667);
 const TIMEOUT_US: u64 = 10_000_000;
 /// How long a player who quits is kept, so that the goodbye crosses the link.
 const GOODBYE: Duration = Duration::from_secs(1);
 const AGES_EVERY: Duration = Duration::from_millis(500);
 const COMPARE_EVERY: Duration = Duration::from_millis(100);
+/// How many wrong objects a thread tells of.
+const EXAMPLES: usize = 8;
+/// Players of a thread whose objects are looked at for how old they are.
+const SAMPLED: usize = 250;
 /// How long the players get to end with the server's state.
 const COMPARE_DEADLINE: Duration = Duration::from_secs(15);
 /// The position step of the project settings, and rounding.
@@ -67,6 +70,9 @@ pub struct Measured {
     pub rejoin_p50: f64,
     pub rejoin_max: f64,
     pub rejoined: usize,
+    /// The longest the players' own process was late with a frame, in
+    /// milliseconds: what is measured above has it in it.
+    pub late_max: f64,
 }
 
 /// Counted over every player.
@@ -87,6 +93,8 @@ pub struct Compared {
     pub unanswered: usize,
     /// Players without a connection at the end.
     pub absent: usize,
+    /// Some of what was wrong, in words.
+    pub examples: Vec<String>,
 }
 
 impl Compared {
@@ -131,6 +139,7 @@ enum Answer {
         ages: Vec<f64>,
         objects: Vec<f64>,
         rejoins: Vec<f64>,
+        late: Duration,
     },
     Compared(Compared),
 }
@@ -138,7 +147,9 @@ enum Answer {
 /// The players of one thread.
 struct Group {
     scenario: Scenario,
-    server: SocketAddr,
+    /// The gateways, or the one server.
+    servers: Vec<SocketAddr>,
+    connected: usize,
     arrived: Arc<AtomicU64>,
     players: Vec<Player>,
     /// Those who said goodbye, and when.
@@ -149,7 +160,10 @@ struct Group {
     next_rejoin: usize,
     lost: usize,
     unanswered: usize,
-    standing: bool,
+    /// The longest that a frame was late.
+    late: Duration,
+    /// Since when nobody walks.
+    stood: Option<f64>,
 }
 
 impl Group {
@@ -160,7 +174,9 @@ impl Group {
         };
         let seed = (self.random.next() * 1e15) as u64;
         let link = LinkSim::new(socket, self.scenario.link(), seed);
-        let client = Client::new(Box::new(link), self.server, None, TIMEOUT_US)?;
+        let server = self.servers[self.connected % self.servers.len()];
+        self.connected += 1;
+        let client = Client::new(Box::new(link), server, None, TIMEOUT_US)?;
         Ok(Bot::new(client, PlayerKey::new()?.0))
     }
 
@@ -190,14 +206,17 @@ impl Group {
     /// One frame of every player. Returns how long those who got in took.
     fn frame(&mut self) -> Result<Vec<Duration>> {
         let now_us = self.clock.elapsed().as_micros() as u64;
-        let (standing, side) = (self.standing, self.scenario.side());
+        let frame = self.scenario.frame();
+        let (standing, side) = (self.stood.is_some(), self.scenario.side());
+        let (crowd, time) = (self.scenario.crowd(), self.stood.unwrap_or_else(now));
         let mut entered = Vec::new();
         let mut broken = Vec::new();
         for (index, player) in self.players.iter_mut().enumerate() {
             if !standing {
-                player.walker.walk(FRAME.as_secs_f64(), side);
+                player.walker.walk(frame.as_secs_f64(), side);
             }
-            player.bot.look_from(player.walker.position);
+            let place = crowd.moves(player.walker.position, time);
+            player.bot.look_from(place);
             player.bot.tick(now_us);
             let waited = player.asked.elapsed();
             match (player.bot.joined(), player.joined) {
@@ -224,7 +243,7 @@ impl Group {
             self.reconnect(index)?;
         }
         if !standing && !self.players.is_empty() {
-            for _ in 0..self.rejoins.due(FRAME.as_secs_f64()) {
+            for _ in 0..self.rejoins.due(frame.as_secs_f64()) {
                 let index = self.next_rejoin % self.players.len();
                 self.next_rejoin += 1;
                 let mut old = self.reconnect(index)?;
@@ -248,10 +267,13 @@ impl Group {
             if each(self, entered) {
                 break;
             }
-            due += FRAME;
+            due += self.scenario.frame();
             match due.checked_duration_since(Instant::now()) {
                 Some(wait) => std::thread::sleep(wait),
-                None => due = Instant::now(),
+                None => {
+                    self.late = self.late.max(due.elapsed());
+                    due = Instant::now();
+                }
             }
         }
         Ok(())
@@ -276,6 +298,7 @@ impl Group {
     fn measure(&mut self) -> Result<Answer> {
         let (mut ages, mut objects, mut rejoins) = (Vec::new(), Vec::new(), Vec::new());
         let mut sampled = Instant::now();
+        self.late = Duration::ZERO;
         let most = Duration::from_secs_f64(self.scenario.seconds);
         self.play(most, |group, entered| {
             rejoins.extend(entered.iter().map(|time| time.as_secs_f64() * 1e3));
@@ -289,6 +312,7 @@ impl Group {
             ages,
             objects,
             rejoins,
+            late: self.late,
         })
     }
 
@@ -297,7 +321,10 @@ impl Group {
         let ticks = |bot: &Bot| bot.objects().map(|seen| seen.tick).max();
         let newest = self.players.iter().filter_map(|p| ticks(&p.bot)).max();
         let Some(newest) = newest else { return };
-        for player in self.players.iter().filter(|p| p.bot.joined()) {
+        // A few of each age are as good as all.
+        let every = self.players.len().div_ceil(SAMPLED).max(1);
+        let sampled = self.players.iter().step_by(every);
+        for player in sampled.filter(|p| p.bot.joined()) {
             objects.push(player.bot.objects().count() as f64);
             ages.extend(
                 player
@@ -310,21 +337,24 @@ impl Group {
     }
 
     fn compare(&mut self, objects: &Objects) -> Result<Answer> {
-        let truth: HashMap<&str, [f64; 3]> =
-            objects.iter().map(|(id, at)| (id.as_str(), *at)).collect();
+        let truth = Truth::new(objects);
         let start = Instant::now();
         let mut looked = start;
+        let mut pause = COMPARE_EVERY;
         let mut compared = Compared::default();
         self.play(COMPARE_DEADLINE, |group, _| {
-            if looked.elapsed() < COMPARE_EVERY {
+            if looked.elapsed() < pause {
                 return false;
             }
-            looked = Instant::now();
+            let begun = Instant::now();
             compared = Compared::default();
-            for player in &group.players {
-                compare(&player.bot, &truth, &mut compared);
+            for (index, player) in group.players.iter().enumerate() {
+                compare(index, player, &truth, &mut compared);
             }
             compared.settled_ms = start.elapsed().as_secs_f64() * 1e3;
+            looked = Instant::now();
+            // Most of the time is for playing on.
+            pause = COMPARE_EVERY.max(begun.elapsed() * 5);
             compared.wrong() == 0
         })?;
         compared.lost = self.lost;
@@ -347,7 +377,7 @@ impl Group {
             })?;
             match command {
                 Some(Command::Measure) => answers.send(self.measure()?)?,
-                Some(Command::Stand) => self.standing = true,
+                Some(Command::Stand) => self.stood = Some(now()),
                 Some(Command::Compare { objects }) => answers.send(self.compare(&objects)?)?,
                 None => return Ok(()),
             }
@@ -360,43 +390,92 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     squares.sum::<f64>().sqrt()
 }
 
+/// Where every object is, by id and by where it is.
+struct Truth<'a> {
+    at: HashMap<&'a str, [f64; 3]>,
+    /// In squares as wide as a player sees.
+    near: HashMap<[i64; 2], Vec<&'a str>>,
+}
+
+fn square(at: [f64; 3]) -> [i64; 2] {
+    [at[0], at[2]].map(|along| (along / RADIUS).floor() as i64)
+}
+
+impl<'a> Truth<'a> {
+    fn new(objects: &'a Objects) -> Self {
+        let mut near: HashMap<_, Vec<_>> = HashMap::new();
+        for (id, at) in objects {
+            near.entry(square(*at)).or_default().push(id.as_str());
+        }
+        let at = objects.iter().map(|(id, at)| (id.as_str(), *at));
+        Self {
+            at: at.collect(),
+            near,
+        }
+    }
+
+    /// Those that a player who looks from `view` may see, and some more.
+    fn around(&self, view: [f64; 3]) -> impl Iterator<Item = &'a str> + '_ {
+        let [x, z] = square(view);
+        let squares = (x - 1..=x + 1).flat_map(move |x| (z - 1..=z + 1).map(move |z| [x, z]));
+        let there = squares.filter_map(|square| self.near.get(&square));
+        there.flatten().copied()
+    }
+}
+
 /// Add to `result` what `bot` has wrong. A metre around the radius is not
 /// judged: there rounding decides. A player gets whole cells, so it may have
 /// what is a cell's diagonal past the margin.
-fn compare(bot: &Bot, truth: &HashMap<&str, [f64; 3]>, result: &mut Compared) {
+fn compare(index: usize, player: &Player, truth: &Truth<'_>, result: &mut Compared) {
+    let bot = &player.bot;
     if !bot.joined() {
         result.absent += 1;
         return;
     }
     let view = bot.view();
-    let mine: HashMap<&str, [f64; 3]> = bot.objects().map(|s| (s.id, s.position)).collect();
-    for (id, at) in truth {
-        match mine.get(id) {
-            Some(seen) => {
-                result.compared += 1;
-                if (0..3).any(|i| (seen[i] - at[i]).abs() > STEP) {
-                    result.misplaced += 1;
-                }
-            }
-            None if distance(*at, view) < RADIUS - 1.0 => {
-                result.compared += 1;
-                result.missing += 1;
-            }
-            None => {}
+    let mut mine = HashSet::new();
+    let wrong = |result: &mut Compared, what: &str, id: &str, seen: Option<Seen<'_>>| {
+        if result.examples.len() < EXAMPLES {
+            let at = truth.at.get(id);
+            let away = at.map(|at| distance(*at, view));
+            let since = player.asked.elapsed();
+            result.examples.push(format!(
+                "player {index}, asked to join {since:?} ago: {what} {id}, which is at {at:?}, \
+                 {away:?} away; seen: {seen:?}"
+            ));
+        }
+    };
+    for seen in bot.objects() {
+        mine.insert(seen.id);
+        let Some(at) = truth.at.get(seen.id) else {
+            result.extra += 1;
+            wrong(result, "gone", seen.id, Some(seen));
+            continue;
+        };
+        result.compared += 1;
+        if (0..3).any(|i| (seen.position[i] - at[i]).abs() > STEP) {
+            result.misplaced += 1;
+            wrong(result, "misplaced", seen.id, Some(seen));
+        }
+        if distance(*at, view) > RADIUS + MARGIN + CELL * 2.0 {
+            result.extra += 1;
+            wrong(result, "too far", seen.id, Some(seen));
         }
     }
-    let gone = |id: &str| {
-        truth
-            .get(id)
-            .is_none_or(|at| distance(*at, view) > RADIUS + MARGIN + CELL * 2.0)
-    };
-    result.extra += mine.keys().filter(|id| gone(id)).count();
+    for id in truth.around(view) {
+        if distance(truth.at[id], view) < RADIUS - 1.0 && !mine.contains(id) {
+            result.compared += 1;
+            result.missing += 1;
+            wrong(result, "missing", id, None);
+        }
+    }
 }
 
 fn sum(parts: Vec<Answer>, arrived: u64) -> Said {
     let (mut ages, mut objects, mut rejoins) = (Vec::new(), Vec::new(), Vec::new());
     let mut total = Compared::default();
     let (mut everyone, mut last) = (0, Duration::ZERO);
+    let mut late = Duration::ZERO;
     let (mut measured, mut compared) = (false, false);
     for part in parts {
         match part {
@@ -408,7 +487,9 @@ fn sum(parts: Vec<Answer>, arrived: u64) -> Said {
                 ages: a,
                 objects: o,
                 rejoins: r,
+                late: l,
             } => {
+                late = late.max(l);
                 measured = true;
                 ages.extend(a);
                 objects.extend(o);
@@ -424,6 +505,7 @@ fn sum(parts: Vec<Answer>, arrived: u64) -> Said {
                 total.lost += part.lost;
                 total.unanswered += part.unanswered;
                 total.absent += part.absent;
+                total.examples.extend(part.examples);
             }
         }
     }
@@ -438,6 +520,7 @@ fn sum(parts: Vec<Answer>, arrived: u64) -> Said {
             rejoin_p50: percentile(&mut rejoins, 0.5),
             rejoin_max: percentile(&mut rejoins, 1.0),
             rejoined: rejoins.len(),
+            late_max: late.as_secs_f64() * 1e3,
         })
     } else {
         Said::Joined {
@@ -447,9 +530,11 @@ fn sum(parts: Vec<Answer>, arrived: u64) -> Said {
     }
 }
 
-pub fn run(scenario: &str, server: &str) -> Result<()> {
+/// `servers`: their addresses, with commas between.
+pub fn run(scenario: &str, servers: &str) -> Result<()> {
     let scenario: Scenario = serde_json::from_str(scenario)?;
-    let server: SocketAddr = server.parse()?;
+    let servers = servers.split(',').map(str::parse);
+    let servers = servers.collect::<std::result::Result<Vec<SocketAddr>, _>>()?;
     let arrived = Arc::new(AtomicU64::new(0));
     let threads = scenario.player_threads.clamp(1, scenario.bots.max(1));
     let (answer, answers) = channel();
@@ -458,7 +543,8 @@ pub fn run(scenario: &str, server: &str) -> Result<()> {
         let count = scenario.bots / threads + usize::from(thread < scenario.bots % threads);
         let mut group = Group {
             scenario: scenario.clone(),
-            server,
+            servers: servers.clone(),
+            connected: thread,
             arrived: arrived.clone(),
             players: Vec::with_capacity(count),
             leaving: Vec::new(),
@@ -468,7 +554,8 @@ pub fn run(scenario: &str, server: &str) -> Result<()> {
             next_rejoin: 0,
             lost: 0,
             unanswered: 0,
-            standing: false,
+            late: Duration::ZERO,
+            stood: None,
         };
         let (command, commands) = channel();
         let answer = answer.clone();

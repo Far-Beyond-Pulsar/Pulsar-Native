@@ -1,9 +1,17 @@
 //! A level as the editor draws it, read back as a picture.
 
+// Every test binary compiles this module and uses its own part of it.
+#![allow(dead_code)]
+
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::{place_component, ComponentPayload};
+use serde_json::{json, Value};
 use ui_level_editor::LevelEditorState;
 
 pub const WIDTH: u32 = 640;
@@ -17,7 +25,8 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub fn new() -> Option<Self> {
+    /// With `rays`, the frame traces its shadows where the adapter can.
+    fn new(rays: bool) -> Option<Self> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -28,7 +37,7 @@ impl Screen {
         }
         let features = helio::usable_adapter_features(&adapter);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: helio::required_wgpu_features(features),
+            required_features: helio::required_wgpu_features_with(features, rays),
             required_limits: helio::required_wgpu_limits(adapter.limits()),
             experimental_features: helio::required_experimental_features(features),
             ..Default::default()
@@ -53,6 +62,12 @@ impl Screen {
             queue,
             target,
         })
+    }
+
+    /// Whether its frames trace their shadows.
+    pub fn traces_shadows(&self) -> bool {
+        let rays = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+        self.device.features().contains(rays)
     }
 
     /// The level as it stands (with `SCREEN_DUMP_DIR`, written there as a PNG).
@@ -126,6 +141,54 @@ impl Screen {
     }
 }
 
+impl Screen {
+    /// What each pass costs in a settled frame of `size` pixels: the median of
+    /// 60 frames, milliseconds.
+    pub fn costs(
+        &self,
+        level: &LevelEditorState,
+        renderer: &mut HelioRenderer,
+        size: [u32; 2],
+    ) -> BTreeMap<&'static str, f32> {
+        // Loads and compiles everything first.
+        self.frame(level, renderer, "costs");
+        let [width, height] = size;
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("screen-costs"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let mut taken = BTreeMap::<_, Vec<f32>>::new();
+        for frame in 0..120 {
+            renderer.render_frame(&self.device, &self.queue, &view, width, height, FORMAT);
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            if frame < 60 {
+                continue;
+            }
+            for (pass, ms) in renderer.gpu_timings().map(|t| t.1).unwrap_or_default() {
+                taken.entry(pass).or_default().push(ms);
+            }
+        }
+        let median = |mut ms: Vec<f32>| {
+            ms.sort_by(f32::total_cmp);
+            ms[ms.len() / 2]
+        };
+        taken.into_iter().map(|(k, ms)| (k, median(ms))).collect()
+    }
+}
+
 /// The engine as a level needs it, and a renderer that looks at one.
 pub fn stage(level: &LevelEditorState, camera: EditorCameraState) -> HelioRenderer {
     let mut renderer = HelioRenderer::new(level.scene.shared_scene());
@@ -139,18 +202,100 @@ pub fn stage(level: &LevelEditorState, camera: EditorCameraState) -> HelioRender
     renderer
 }
 
+/// An object with one component.
+pub struct Object {
+    pub class: &'static str,
+    pub position: [f64; 3],
+    pub rotation: [f32; 3],
+    pub scale: [f32; 3],
+    pub properties: Value,
+}
+
+impl Object {
+    pub fn new(class: &'static str, position: [f64; 3], properties: Value) -> Self {
+        Self {
+            class,
+            position,
+            rotation: [0.0; 3],
+            scale: [1.0; 3],
+            properties,
+        }
+    }
+
+    /// A box of one colour, `size` metres.
+    pub fn block(position: [f64; 3], size: [f32; 3], material: Value) -> Self {
+        let cube = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/meshes/primitives/SM_Cube.fbx"
+        );
+        let properties = json!({ "mesh_asset": cube, "legacy_material_override": material });
+        Self {
+            // The cube is 200 units wide.
+            scale: size.map(|metres| metres / 200.0),
+            ..Self::new("StaticMeshComponent", position, properties)
+        }
+    }
+}
+
+pub fn level(objects: &[Object]) -> LevelEditorState {
+    let level = LevelEditorState::new();
+    for (index, object) in objects.iter().enumerate() {
+        let world = &mut *level.scene.world_mut();
+        let name = format!("{} {index}", object.class);
+        let entity = world
+            .spawn_object(SpawnObject::new(&name).with_id(&name))
+            .unwrap();
+        let mut transform = world.get_mut::<Transform>(entity).unwrap();
+        let placed = transform.get_mut();
+        placed.position = object.position;
+        placed.rotation = object.rotation;
+        placed.scale = object.scale;
+        drop(transform);
+        let payload = ComponentPayload::Json(object.properties.clone());
+        place_component(world, entity, NewInstance::new(object.class), payload).unwrap();
+    }
+    level
+}
+
+/// `None` (and the test says so) without a hardware GPU.
 pub fn screen() -> Option<Screen> {
+    screen_with(true)
+}
+
+/// One whose frames draw shadow maps.
+pub fn screen_without_rays() -> Option<Screen> {
+    screen_with(false)
+}
+
+fn screen_with(rays: bool) -> Option<Screen> {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .with_test_writer()
         .try_init();
-    let screen = Screen::new();
+    let screen = Screen::new(rays);
     if screen.is_none() {
         eprintln!("skipping: no hardware GPU");
     }
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
     screen
+}
+
+/// The mean of a part of the frame, in hundredths of it: left, top, right,
+/// bottom.
+pub fn mean(image: &image::RgbaImage, [left, top, right, bottom]: [u32; 4]) -> [f64; 3] {
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for y in top * HEIGHT / 100..bottom * HEIGHT / 100 {
+        for x in left * WIDTH / 100..right * WIDTH / 100 {
+            let pixel = image.get_pixel(x, y);
+            for (sum, value) in sum.iter_mut().zip(pixel.0) {
+                *sum += f64::from(value);
+            }
+            count += 1.0;
+        }
+    }
+    sum.map(|sum| sum / count)
 }
 
 /// How many of the pixels in a part of the frame differ. The part is in

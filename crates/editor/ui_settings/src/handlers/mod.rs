@@ -1,14 +1,18 @@
 //! What the settings screen does: rebuild its pages, search, navigate the
 //! tree, jump to a section, follow the scroll, reset a setting, save.
 
-use engine_state::{GlobalSettings, ProjectSettings};
+use engine_state::{GlobalSettings, ProjectSettings, SettingInfo};
 use gpui::{px, Context, ListOffset, Window};
-use ui::{notification::Notification, ContextModal as _};
+use rust_i18n::t;
+use ui::{confirm::Confirmation, notification::Notification, ContextModal as _};
 
 use crate::components::SettingsScreen;
 use crate::utils::model::{self, SettingId, Target, WindowKind, PLUGINS_FOLDER};
 use crate::utils::store;
 use crate::utils::{game, multiuser};
+
+/// How many settings the "Reset all" question names before it counts the rest.
+const NAMED_IN_QUESTION: usize = 12;
 
 /// Rebuild every page from the settings database (the plugin set changed, or
 /// the window opened), keeping the selection when its page still exists.
@@ -21,9 +25,17 @@ pub fn rebuild(screen: &mut SettingsScreen) {
     refilter(screen);
 }
 
-/// Apply the search to the pages and refresh the tree and the content.
+/// Apply the search and "changed only" to the pages and refresh the tree and
+/// the content.
 fn refilter(screen: &mut SettingsScreen) {
-    screen.pages = model::filter_pages(&screen.all_pages, &screen.query);
+    screen.pages = if screen.changed_only {
+        let changed = model::keep_settings(&screen.all_pages, |info| {
+            is_changed(screen, &SettingId::of(info))
+        });
+        model::filter_pages(&changed, &screen.query)
+    } else {
+        model::filter_pages(&screen.all_pages, &screen.query)
+    };
     let selected_shown = screen
         .selected_page
         .as_deref()
@@ -38,7 +50,7 @@ fn refilter(screen: &mut SettingsScreen) {
 
 /// The tree rows for the current pages and open rows.
 pub fn refresh_tree(screen: &mut SettingsScreen) {
-    screen.tree = model::tree_rows(&screen.pages, &screen.expanded, !screen.query.is_empty());
+    screen.tree = model::tree_rows(&screen.pages, &screen.expanded, screen.is_narrowed());
 }
 
 /// The content rows of the selected page, scrolled to its top.
@@ -48,11 +60,11 @@ fn refresh_content(screen: &mut SettingsScreen) {
 }
 
 /// The rows of the selected page; its advanced sections while they were opened,
-/// or a search is on.
+/// or the pages are narrowed.
 fn layout_rows(screen: &mut SettingsScreen) {
     let (rows, headings) = match screen.current_page() {
         Some((_, page)) => {
-            let advanced = screen.advanced_open.contains(&page.id) || !screen.query.is_empty();
+            let advanced = screen.advanced_open.contains(&page.id) || screen.is_narrowed();
             model::content_rows(page, advanced)
         }
         None => (Vec::new(), Vec::new()),
@@ -66,7 +78,7 @@ pub fn open_advanced(screen: &mut SettingsScreen) {
     let Some(id) = screen.current_page().map(|(_, page)| page.id.clone()) else {
         return;
     };
-    if screen.advanced_open.insert(id) && screen.query.is_empty() {
+    if screen.advanced_open.insert(id) && !screen.is_narrowed() {
         let shown = screen.rows.len();
         layout_rows(screen);
         // The rows before the one that stood for them are the same.
@@ -83,6 +95,17 @@ pub fn set_query(screen: &mut SettingsScreen, query: String) {
         return;
     }
     screen.query = query;
+    refilter(screen);
+}
+
+/// Show only the settings that differ from their default, or all of them. The
+/// list is made now: a setting reset while it is shown stays, so the reset can
+/// be seen.
+pub fn set_changed_only(screen: &mut SettingsScreen, changed_only: bool) {
+    if screen.changed_only == changed_only {
+        return;
+    }
+    screen.changed_only = changed_only;
     refilter(screen);
 }
 
@@ -264,6 +287,91 @@ pub fn reset_setting(
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }
     screen.fields.remove(id);
+}
+
+/// The settings the pages show that differ from their default: what "Reset all"
+/// resets. Beside each, its page's title.
+fn changed_shown(screen: &SettingsScreen) -> Vec<(&str, &SettingInfo)> {
+    screen
+        .pages
+        .iter()
+        .flat_map(|page| {
+            page.sections
+                .iter()
+                .flat_map(|section| &section.settings)
+                .map(|info| (page.title.as_str(), info))
+        })
+        .filter(|(_, info)| is_changed(screen, &SettingId::of(info)))
+        .collect()
+}
+
+/// Whether "Reset all" is offered: in the list of changed settings, while one
+/// of them still differs.
+pub fn can_reset_all(screen: &SettingsScreen) -> bool {
+    screen.changed_only && !changed_shown(screen).is_empty()
+}
+
+/// The question "Reset all" asks, naming the settings it will reset (the first
+/// [`NAMED_IN_QUESTION`] of them).
+fn reset_all_question(changed: &[(&str, &SettingInfo)]) -> Confirmation {
+    let mut lines: Vec<String> = Vec::new();
+    let mut last_page = None;
+    for (page, info) in changed.iter().take(NAMED_IN_QUESTION) {
+        let label = info.label.as_deref().unwrap_or(&info.key);
+        match lines.last_mut() {
+            Some(line) if last_page == Some(*page) => {
+                line.push_str(", ");
+                line.push_str(label);
+            }
+            _ => lines.push(format!("{page}: {label}")),
+        }
+        last_page = Some(*page);
+    }
+    if let Some(more) = changed
+        .len()
+        .checked_sub(NAMED_IN_QUESTION)
+        .filter(|n| *n > 0)
+    {
+        lines.push(t!("Settings.ResetAll.More", count = more).to_string());
+    }
+    let title = match changed.len() {
+        1 => t!("Settings.ResetAll.TitleOne").to_string(),
+        count => t!("Settings.ResetAll.Title", count = count).to_string(),
+    };
+    Confirmation::new(title)
+        .message(format!(
+            "{}\n\n{}",
+            lines.join("\n"),
+            t!("Settings.ResetAll.Unsaved")
+        ))
+        .ok_text(t!("Settings.ResetAll.Reset").to_string())
+        .danger()
+}
+
+/// Ask, then put every changed setting in the list back to its default.
+pub fn reset_all(
+    screen: &mut SettingsScreen,
+    window: &mut Window,
+    cx: &mut Context<SettingsScreen>,
+) {
+    let changed = changed_shown(screen);
+    if changed.is_empty() {
+        return;
+    }
+    let what = reset_all_question(&changed);
+    // The settings the question names, not the ones changed when it is answered.
+    let ids: Vec<_> = changed
+        .iter()
+        .map(|(_, info)| (SettingId::of(info), info.requires_restart()))
+        .collect();
+    let confirm = screen.confirm.clone();
+    confirm.ask(what, window, cx, move |screen, _, cx| {
+        for (id, requires_restart) in &ids {
+            reset_setting(screen, id, *requires_restart, cx);
+        }
+        cx.notify();
+    });
+    cx.notify();
 }
 
 /// Whether the setting differs from its default.

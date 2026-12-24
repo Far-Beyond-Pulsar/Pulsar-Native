@@ -33,7 +33,6 @@ pub mod capability;
 pub mod class_schema;
 pub mod compiled;
 pub mod debugger;
-pub mod error;
 pub mod events;
 pub mod exec;
 pub mod interp;
@@ -42,13 +41,15 @@ pub mod library;
 pub mod link;
 pub mod manifest;
 pub mod migrate;
-pub mod module;
 pub mod module_builder;
 pub mod native;
 pub(crate) mod stdlib;
 pub mod types;
 pub mod value;
-pub mod verify;
+
+/// The module format, its verifier and the errors: a crate of their own, so a
+/// build script can use them without linking SceneDB.
+pub use pulsar_script_module::{error, module, verify};
 
 pub use capability::{CapabilityPolicy, CAPABILITY_ATTR};
 pub use class_schema::{ClassSchema, DeclaredField, SchemaField};
@@ -83,7 +84,6 @@ pub use types::{
     ScriptValue, Type, TypeRegistry, ValueOpsRegistration,
 };
 pub use value::{MapKey, Object, Value};
-pub use verify::verify;
 
 /// Used by this crate's macros. Not a stable API.
 #[doc(hidden)]

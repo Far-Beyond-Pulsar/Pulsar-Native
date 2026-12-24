@@ -284,12 +284,12 @@ pub fn render_property_row_runtime<V: 'static>(
 }
 
 // ============================================================================
-// Class-instance overrides
+// Values that differ from their default
 // ============================================================================
 
-/// Override state of one property row: for an object built from a class
-/// (a placed class instance), whether the row's value differs from the
-/// class default, and how to put the default back.
+/// Whether one property row's value differs from its default (the class's, for
+/// an object built from a class; otherwise what the component declares, see
+/// `pulsar_reflection::PropertyDefaults`), and how to put the default back.
 ///
 /// `on_revert` should go through the panel's normal write path (the same
 /// `write_back` the row's editor uses) with the default value, so a revert
@@ -297,13 +297,18 @@ pub fn render_property_row_runtime<V: 'static>(
 #[derive(Clone)]
 pub struct PropertyOverride {
     pub overridden: bool,
+    /// What the revert button says it does.
+    pub tooltip: &'static str,
     pub on_revert: Option<Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>>,
 }
 
+/// The room a row keeps for its revert button.
+const REVERT_WIDTH: f32 = 20.0;
+
 /// Wrap a row from [`render_property_row_runtime`] with its override
 /// state: an accent bar marks an overridden value, and a revert button
-/// restores the class default. Rows that are not overridden render with the
-/// same layout (so columns line up) and no button.
+/// restores the default. Rows that are not overridden keep the room of both,
+/// so columns line up and nothing moves when a value starts to differ.
 pub fn decorate_property_override<V: 'static>(
     row: AnyElement,
     id: impl Into<ElementId>,
@@ -319,26 +324,28 @@ pub fn decorate_property_override<V: 'static>(
         .min_h(px(18.0))
         .rounded(px(1.0))
         .when(state.overridden, |d| d.bg(cx.theme().primary));
-    let mut out = h_flex()
+    let revert = state.on_revert.clone().filter(|_| state.overridden);
+    h_flex()
         .w_full()
         .items_center()
         .gap_1()
         .child(marker)
-        .child(div().flex_1().min_w_0().child(row));
-    if state.overridden {
-        if let Some(on_revert) = state.on_revert.clone() {
-            out = out.child(
-                Button::new(id)
-                    .icon(IconName::Undo)
-                    .ghost()
-                    .xsmall()
-                    .tooltip("Revert to class default")
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        on_revert(window, cx);
-                    }),
-            );
-        }
-    }
-    out.into_any_element()
+        .child(div().flex_1().min_w_0().child(row))
+        .child(
+            div()
+                .w(px(REVERT_WIDTH))
+                .flex_shrink_0()
+                .children(revert.map(|on_revert| {
+                    Button::new(id)
+                        .icon(IconName::Undo)
+                        .ghost()
+                        .xsmall()
+                        .tooltip(state.tooltip)
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            on_revert(window, cx);
+                        })
+                })),
+        )
+        .into_any_element()
 }

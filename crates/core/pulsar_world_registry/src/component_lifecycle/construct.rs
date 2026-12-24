@@ -10,7 +10,7 @@ use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
 /// The classes with a `construct`, in the frame's order.
 fn constructible() -> Vec<&'static ActorRegistration> {
     lifecycles()
-        .into_iter()
+        .iter()
         .map(|lifecycle| lifecycle.0)
         .filter(|registration| registration.table.construct.is_some())
         .collect()

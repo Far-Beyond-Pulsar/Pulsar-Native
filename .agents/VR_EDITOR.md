@@ -91,7 +91,8 @@ Beside these, the connections in existing code:
 `pulsar_game::headset` (Windows, Linux, Android) runs a game through OpenXR without the editor:
 `HeadsetGpu` makes the device through the runtime, `HeadsetGame` paces the game loop on
 `xrWaitFrame`, draws each eye with its own renderer and publishes the controllers as
-`GamepadChanged`. Android reaches it through `pulsar_game::android::run_headset`; the Quest platform
+`GamepadChanged`. It also gives the tick the player's head (`head_view`), so component systems, sounds
+above all, see and hear from the head instead of the camera the player is seated at. Android reaches it through `pulsar_game::android::run_headset`; the Quest platform
 plugin builds that entry (`.agents/PLATFORM_PLUGINS_PLAN.md`, section 6). No desktop entry calls it
 yet. Nothing of it has run.
 

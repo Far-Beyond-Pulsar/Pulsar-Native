@@ -43,7 +43,7 @@ setting: `advanced(display_pixels(number(...)))`), all generic, none naming a ki
 | `live`, `live_then_rebuild`, `after_restart` (none: rebuild) | when a change shows (`Applies`) | a setting that rebuilds the renderer, itself or through what follows it, ends its description with "Takes some seconds to apply"; while a renderer rebuilds, a line under the title bar says so (`rendering::rebuilding`) |
 | `advanced` | few people need it | its section stands last on the page, in the tree under **Advanced**, behind a "Show Advanced Settings" button; a search shows it |
 | `display_pixels`, `metres` | the unit | "In display pixels." |
-| `only_when(key, "a|b", ..)` | does something only while a sibling has one of these values | shown as text meanwhile (`enabled_when`) |
+| `only_when(key, "a|b", ..)` | does something only while a sibling has one of these values | shown as text meanwhile (`enabled_when`), with a line naming the sibling it waits for; `level_editor_set_session_setting` answers `in_effect: false` with the same `note` (`pulsar_settings::project::no_effect_note`) |
 | `following(Follows { group, key, values }, ..)` | a choice (the driver, in any group) gives it a value per option | shows the value in effect and "Set by <choice>: <option>"; changing it turns the choice to Custom |
 | `replaces(key, unit, ..)` | an older project stores it under `key`, in `unit` | - |
 
@@ -74,6 +74,13 @@ opens a project must load them: unloaded, it runs on schema defaults. When savin
 
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
+
+For a local project, the file index watcher reloads each registered `plugin` group's TOML
+after an external save, including replacement by rename. The project override wins over the
+default. Removing a key or deleting the file restores defaults for the removed values. An
+unsaved edit in the editor takes precedence for that group. The previous values survive
+malformed TOML or a validation error such as invalid JSON in a language server's
+`initialization_options`. Only changes to effective values notify the group's listeners.
 
 A setting a plugin's runtime reads (physics, audio, input, screen UI, motion capture) is a
 `project` one: `ProjectSettingsRegistration`, with the plugin's own module holding the schema,
@@ -111,6 +118,13 @@ another page, after that page's first layout). Scrolling highlights the section 
 
 Search filters both: a page or section whose title matches keeps all of it, otherwise only the
 matching settings (label, key, description) stay, and every folder opens.
+
+**Changed from default**, the checkbox under the search box, keeps only the settings that differ from their default,
+over every page and with the advanced ones: what an old project still stores. The list is made when it is checked (or
+the search changes), so a setting reset from it stays in view until then. **Reset all**, beside the
+checkbox while a listed setting still differs, puts every setting in the list back to its default (with a search, only
+what the search left). It asks first and names the settings (`handlers::reset_all`); like any other change it is
+written by Save and undone by closing without saving.
 
 Controls by `FieldType`: switch, dropdown (over string or integer values), slider (a range of 200
 steps at most, written when the mouse button is released; a longer range is a number input), number input
@@ -162,7 +176,8 @@ Two engine settings are deliberately mounted twice because they are two decision
 | `editor.renderer` | this machine's editor | the editor's device, created at startup before any project is open (`engine::startup`, `DevicePolicy::editor`) |
 | `project.renderer_device` | the device a build runs | a game, after `prepare_engine` loaded the project (`DevicePolicy::project`) |
 
-Both provide the graphics backend, GPU preference, hardware ray queries, static BLAS build and
+Both provide the graphics backend, GPU preference, hardware ray queries, static BLAS build,
+Video Memory Blocks (`memory_blocks`: how much the device takes from the driver at a time, small by default) and
 maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount and the host passes it
 to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
 a game can never be created with (or default because of) the developer machine's editor settings.
@@ -278,6 +293,7 @@ window shows the value as text meanwhile; search still finds them). A dependant 
 | `texture_load_retries` | 3 | 1 to 100 | `reconcile_detail_within` (`fail`) | live |
 | `texture_read_ahead` | 8 | 1 to 1024 | `reconcile_detail_within` (cooked reads in flight when `asset_bind_max_per_frame` is 0) | live |
 | `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (caps every preset's `max_size`; the `-1` "from Streaming" values of Custom) | live for floor and bias; a size applies when a texture next loads |
+| `load_budget_mb` | 0 (a sixteenth of the machine's memory, 256 MB to 4 GB) | new | `engine_backend::scene::load_budget`, SceneDB's `set_load_budget` | live |
 | `cpu_cache_mb`, `derived_cache_mb` | 1024, 32768 | existing | SceneDB's residency cache and `engine_backend::scene::helio_bridge::install_derived_cache` | on load |
 
 Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation
@@ -416,8 +432,8 @@ about 2.25 times as many of them (computed from the sizes, not measured).
 **Removed.** `impostors.max_march_steps`, `refine_steps` and `small_plant_refine_steps` went with the march they
 tuned. A stored value is ignored and its line stays in the project's file.
 
-**What applies when.** At once: all of `clade`, all of `virtual_geometry` but `page_budget_mb` (restart),
-`far_point_size`, `thin_size`, `clade_max_clusters`, `clade_placement_depth_cull` (`StoredLive`), and the
+**What applies when.** At once: all of `clade`, all of `virtual_geometry` but `keep_thin_shapes`
+(restart), `far_point_size`, `thin_size`, `clade_max_clusters`, `clade_placement_depth_cull` (`StoredLive`), and the
 impostors' baking, memory and debug settings, `drawn_leaf_normals`, `cast_shadows`, `traced_shadow_block`. So
 is Near Tree Detail. Everything else rebuilds, `switch_size`, `dissolve_band` and `views_per_ray` (Far Tree
 Detail) among them: they are constants of the G-buffer programs.

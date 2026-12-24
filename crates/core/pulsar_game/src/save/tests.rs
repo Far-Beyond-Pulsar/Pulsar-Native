@@ -1,6 +1,7 @@
 //! Saved games end to end over the tick loop: a level played, changed in
 //! every way a save holds, saved, and loaded into another run.
 
+use pulsar_class::replication::CopyOf;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ mod fixtures;
 use fixtures::*;
 
 mod across;
+mod directed;
 mod gateway;
 mod keep;
 mod killed;
@@ -35,6 +37,7 @@ mod served;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_that_change;
 
 const HERO: &str = "hero-guid";
 const SPAWNER: &str = "spawner-guid";
@@ -413,6 +416,7 @@ fn change_everything(game: &TickLoop) {
     let made = world
         .spawn_object(SpawnObject::new("Made").with_id("made"))
         .unwrap();
+    world.insert(made, CopyOf("chest".into()));
     pulsar_world_registry::attach_value(
         world,
         made,
@@ -451,6 +455,11 @@ fn a_saved_game_comes_back_as_it_was() {
     }
     assert_eq!(after.len(), before.len() + 1, "nothing else is there");
     assert!(!after.contains_key("under_gone"));
+    {
+        let world = &again.scene_store.read().world;
+        let copy = world.get(entity(world, "made"));
+        assert_eq!(copy, Some(&CopyOf("chest".into())));
+    }
 
     // The variables are the saved ones, not begin_play's; the frame after the
     // load ticked once.
@@ -875,7 +884,6 @@ fn what_following_the_changes_costs() {
                 tracker.follow(&world);
             }
             follows.push(start.elapsed());
-            engine_backend::scene::end_change_window(&world);
         }
         writes.sort();
         follows.sort();

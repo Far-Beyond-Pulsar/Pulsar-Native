@@ -553,8 +553,9 @@ With ray queries the march also traces the frame's TLAS before the terrain sun-o
 (`shaders/ray_fog_rays.wgsl`). Its query loop never confirmed a candidate, so light went through every
 alpha-tested mesh. A cut-out candidate now stops the ray where the meshes' `cut_out_shadow` says the surface is
 (`helio_mesh_api::RAY_CUT_OUT_SNIPPET`, the materials' `vg_alpha`, as the sun's surface rays), from either
-side. At most 32 candidates a ray and 16 alpha tests (`MAX_CUT_OUTS`); past either the ray is blocked and
-counted in `ray_fog.rays_cut`. Sheets and canopy volumes still pass. Opaque triangles are never candidates and
+side. At most `MESH_RAY_CANDIDATES` (1024) candidates a ray, past which it is blocked and counted in
+`ray_fog.rays_cut`, and 16 alpha tests (`MAX_CUT_OUTS`), past which each further card dims it by its material's mean
+coverage (`cut_out_mean`). Sheets and canopy volumes still pass. Opaque triangles are never candidates and
 a scene without cut-outs reads no material or texture. Worst case per pixel: 64 taps x 16 alpha reads.
 The ray march binds 11 more storage buffers (19 in all, as many as the adapter's limits allow sun rays).
 Stored foliage is still not in the TLAS.

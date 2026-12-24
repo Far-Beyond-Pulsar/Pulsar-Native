@@ -43,6 +43,10 @@ impl Keeper {
             let key = format!("{ZONE}ended/{id}");
             self.pending.values.insert(key, Some(Vec::new()));
         }
+        for id in moves.ended_went {
+            let key = format!("{ZONE}ended/{id}");
+            self.pending.values.insert(key, None);
+        }
         for (zone, number) in moves.done {
             self.pending.values.insert(parcel_key(&zone, number), None);
         }

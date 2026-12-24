@@ -11,8 +11,8 @@
 //! dev dependencies: the editor, every plugin (as a library and linked), the tools, the examples and the
 //! tests. A feature only a test asks for therefore ships too, so a feature of a crate inside the libraries
 //! must only add code: what behaves differently in a test has to be switched on by the test.
-//! Run `cargo run -p hack_gen` after a dependency or feature change; CI runs it with
-//! `--check`.
+//! Run `cargo run -p hack_gen` after a dependency or feature change. With `--check` it changes no file and
+//! fails when the committed manifest is out of date.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -275,7 +275,12 @@ fn dependency(
     }
 }
 
-fn generate(root: &Path) -> Result<String> {
+/// `text` with LF line endings: Git for Windows checks files out with CRLF, the generated tables use LF.
+fn with_lf(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+fn generate(root: &Path, header: &str) -> Result<String> {
     let roots = plugin_roots(root)?;
     let libraries: Vec<String> = SHARED_LIBRARIES.iter().map(|p| p.to_string()).collect();
 
@@ -400,12 +405,6 @@ fn generate(root: &Path) -> Result<String> {
             table(pinned)
         ));
     }
-    let header = virtual_fs::read_to_string(
-        &root
-            .join("tools")
-            .join("workspace_hack")
-            .join("Cargo.toml.head"),
-    )?;
     Ok(format!("{header}{body}"))
 }
 
@@ -416,14 +415,19 @@ fn main() -> Result<()> {
     // The engine depends on the hack, so resolving with the current hack would feed its own pins (every
     // platform's) back into the answer: resolve with it empty, and put the file back if only checking.
     let current = virtual_fs::read_to_string(&manifest).ok();
-    let header = virtual_fs::read_to_string(
+    let header = with_lf(&virtual_fs::read_to_string(
         &root
             .join("tools")
             .join("workspace_hack")
             .join("Cargo.toml.head"),
-    )?;
+    )?);
+    // Cargo rewrites the lockfile for the empty hack, dropping what the hack depends on: put it back as well. After
+    // a regeneration the next cargo command brings it up to date.
+    let lockfile = root.join("Cargo.lock");
+    let locked = virtual_fs::read_to_string(&lockfile)?;
     virtual_fs::write_file(&manifest, header.as_bytes())?;
-    let generated = generate(&root);
+    let generated = generate(&root, &header);
+    virtual_fs::write_file(&lockfile, locked.as_bytes())?;
     if check || generated.is_err() {
         if let Some(current) = &current {
             virtual_fs::write_file(&manifest, current.as_bytes())?;
@@ -431,7 +435,7 @@ fn main() -> Result<()> {
     }
     let generated = generated?;
     if check {
-        if current.is_some_and(|current| current == generated) {
+        if current.is_some_and(|current| with_lf(&current) == generated) {
             return Ok(());
         }
         return Err("tools/workspace_hack is out of date: run `cargo run -p hack_gen`".into());

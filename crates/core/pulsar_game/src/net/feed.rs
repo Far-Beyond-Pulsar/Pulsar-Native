@@ -83,7 +83,10 @@ impl Feed {
     pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
         Some(match order {
             // Not for them.
-            Order::Near(..) => return None,
+            Order::Near(..) | Order::Servers(_) => return None,
+            // They have players' connections, and certificates of their own.
+            #[cfg(not(target_arch = "wasm32"))]
+            Order::Browsers(_) => return None,
             Order::Level { level, start, .. } => {
                 *self = Self {
                     level,
@@ -204,6 +207,7 @@ mod tests {
             stable_id: format!("it{net}"),
             name: String::new(),
             class: String::new(),
+            copy_of: String::new(),
             role: String::new(),
             values: 0,
             schema: 0,
@@ -220,11 +224,11 @@ mod tests {
             start: true,
         });
         let publish = |slot, news| {
-            Order::Publish(Publication {
+            Order::Publish(Box::new(Publication {
                 slot,
                 news,
                 ..Publication::default()
-            })
+            }))
         };
         let made = |net| Made {
             net,

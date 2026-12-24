@@ -19,12 +19,15 @@
 //! ([`TickLoop::keep_world`]).
 //!
 //! With `--zones` it is one of several that have one world together
-//! ([`crate::zones`]): the server of a zone, or a gateway that players join
-//! ([`crate::net::Gateway`]).
+//! ([`crate::zones`]): the server of a zone ([`host`]: of whichever needs one),
+//! a gateway that players join ([`crate::net::Gateway`]), or the director
+//! ([`direct`]).
 //!
 //! What it prints goes to standard output; `--log FILE` also writes it to a
 //! file that never takes more disk than the project's limit.
 
+mod direct;
+mod host;
 mod log;
 mod options;
 mod pace;
@@ -55,7 +58,7 @@ const STATUS_EVERY: Duration = Duration::from_secs(60);
 /// Run the server with this process's command line. Returns the exit code: 0
 /// when it was stopped, 1 when it could not start or, with `--ticks`, scripts
 /// failed, 2 for bad arguments.
-pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
+pub fn run(setup: impl Fn(&mut TickLoop) -> Result<(), String>) -> i32 {
     let options = match ServerOptions::from_env() {
         Ok(options) => options,
         Err(message) => {
@@ -66,7 +69,7 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
         }
     };
     let counted = options.ticks.is_some();
-    match serve(options, setup) {
+    match serve(options, setup, |_| {}) {
         Ok(report) if counted => {
             // The report on stdout is the process interface (a parent parses it).
             // style: allow println - the server's output is its interface
@@ -84,10 +87,13 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
     }
 }
 
-/// [`run`] with explicit options. Returns once the server stopped.
+/// [`run`] with explicit options, calling `play` before each tick: what the
+/// program itself does in the game, besides its scripts. Returns once the
+/// server stopped.
 pub fn serve(
     options: ServerOptions,
-    setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
+    setup: impl Fn(&mut TickLoop) -> Result<(), String>,
+    play: impl Fn(&mut TickLoop),
 ) -> Result<HeadlessReport, String> {
     let part = Part::of(&options)?;
     let content = standalone::install_content(&LaunchOptions {
@@ -98,15 +104,65 @@ pub fn serve(
     standalone::prepare_engine(&content)?;
     log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
 
-    if let Part::Gateway { map, number } = &part {
-        part::run_gateway(&options, map, *number)?;
-        return Ok(HeadlessReport::default());
+    let step = options.step();
+    match &part {
+        Part::Gateway { ground, number } => {
+            part::run_gateway(&options, ground, *number)?;
+            return Ok(HeadlessReport::default());
+        }
+        Part::Director { file } => {
+            direct::run_director(&options, file)?;
+            return Ok(HeadlessReport::default());
+        }
+        Part::Host { file, address } => {
+            host::run_host(&options, (file, address), &content, (&setup, &play))?;
+            return Ok(HeadlessReport::default());
+        }
+        Part::Whole | Part::Zone { .. } => {}
     }
 
-    let rate = options
-        .tick_rate
-        .unwrap_or_else(|| setting(keys::TICK_RATE_HZ) as u32);
-    let step = Duration::from_secs_f64(1.0 / f64::from(rate));
+    let mut game = begin_game(&options, step, &setup)?;
+    // Before anyone can join: another server may have the world.
+    let known = match options.world() {
+        Some(world) => {
+            let every = Duration::from_secs(setting(keys::KEEP_WORLD_S));
+            game.keep_world(&world, every)
+                .map_err(|error| format!("--world: {error}"))?
+        }
+        None => false,
+    };
+    if let Part::Zone { map, me } = &part {
+        let (secret, listen) = (options.zone_secret()?, options.zone_listen.as_deref());
+        game.serve_zone(Arc::clone(map), *me, &secret, listen)
+            .map_err(|error| format!("--zone {}: {error}", map.name(*me)))?;
+        tracing::info!(zone = map.name(*me), "Dedicated server");
+    } else {
+        serve_players(&mut game, &options)?;
+    }
+    let stop = stop_signal();
+    let turn = Turn {
+        goes_on: &mut |_, _| !stop.load(Ordering::Relaxed),
+        play: &play,
+    };
+    run_level(&mut game, &content, &options, (step, known), turn)
+}
+
+/// What a program adds to each game it makes.
+type Setup<'a> = dyn Fn(&mut TickLoop) -> Result<(), String> + 'a;
+
+/// What is done before each tick.
+struct Turn<'a> {
+    /// `false`: there is no other tick.
+    goes_on: &'a mut dyn FnMut(&mut TickLoop, &mut Pace) -> bool,
+    /// What the program does in the game: a part of the tick, for the clock.
+    play: &'a dyn Fn(&mut TickLoop),
+}
+
+fn begin_game(
+    options: &ServerOptions,
+    step: Duration,
+    setup: &Setup<'_>,
+) -> Result<TickLoop, String> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut game = TickLoop::new(TickMode::Fixed { dt: step }, threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
@@ -117,31 +173,11 @@ pub fn serve(
     // For the report of a counted run; a server that stays up would only pile
     // them up.
     game.collect_script_problems(options.ticks.is_some());
-
-    // Before anyone can join: another server may have the world.
-    let known = match options.world() {
-        Some(world) => {
-            let every = Duration::from_secs(setting(keys::KEEP_WORLD_S));
-            game.keep_world(&world, every)
-                .map_err(|error| format!("--world: {error}"))?
-        }
-        None => false,
-    };
-
-    match &part {
-        Part::Zone { map, me } => {
-            let (secret, listen) = (options.zone_secret()?, options.zone_listen.as_deref());
-            game.serve_zone(Arc::clone(map), *me, &secret, listen)
-                .map_err(|error| format!("--zone {}: {error}", map.name(*me)))?;
-            tracing::info!(zone = map.name(*me), tick_rate = rate, "Dedicated server");
-        }
-        _ => serve_players(&mut game, &options, rate)?,
-    }
-    run_level(&mut game, &content, &options, step, known)
+    Ok(game)
 }
 
 /// Take players: the world is this server's alone.
-fn serve_players(game: &mut TickLoop, options: &ServerOptions, rate: u32) -> Result<(), String> {
+fn serve_players(game: &mut TickLoop, options: &ServerOptions) -> Result<(), String> {
     if game.has_kept_zone() {
         return Err("--world: it is a zone's of a world on several servers; \
                     give --zones and --zone too"
@@ -156,22 +192,25 @@ fn serve_players(game: &mut TickLoop, options: &ServerOptions, rate: u32) -> Res
     )?;
     tracing::info!(
         %address,
-        tick_rate = rate,
         password = password.is_some(),
         "Dedicated server"
     );
+    if let Some(certificate) = options.certificate()? {
+        let admitted = game.admit_browsers(certificate);
+        admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
+    }
     Ok(())
 }
 
-/// Load the first level, or with `known` the world that was kept, and tick until the server is told to stop.
+/// Load the first level, or with `known` the world that was kept, and tick
+/// while the `turn` goes on.
 fn run_level(
     game: &mut TickLoop,
     content: &ContentRoot,
     options: &ServerOptions,
-    step: Duration,
-    known: bool,
+    (step, known): (Duration, bool),
+    turn: Turn<'_>,
 ) -> Result<HeadlessReport, String> {
-    let stop = stop_signal();
     let level = match &options.level {
         _ if known => {
             standalone::start_game_instance(game, content);
@@ -193,13 +232,13 @@ fn run_level(
     let control = game.control();
     let mut levels_loaded = Vec::new();
     let mut pace = Pace::new(step, Instant::now());
-    if options.zone.is_some() {
+    if options.zone.is_some() || options.host.is_some() {
         pace = pace.in_step();
     }
     let mut status = Instant::now() + STATUS_EVERY;
     let mut ran = 0;
     while options.ticks.is_none_or(|ticks| ran < ticks) {
-        if stop.load(Ordering::Relaxed) || control.quit_requested() {
+        if control.quit_requested() || !(turn.goes_on)(game, &mut pace) {
             break;
         }
         let zone_error = || game.zone_error().map(ToString::to_string);
@@ -209,6 +248,7 @@ fn run_level(
             return Err(error);
         }
         let started = Instant::now();
+        (turn.play)(game);
         game.tick_once();
         step_scene(game);
         ran += 1;

@@ -47,12 +47,16 @@ not candidates.
 
 ## Doubts (read, not a finding)
 - `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
-  spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_IDLE_SPIN_MAX` are generated from
-  `helio_pass_vg_cull::{SLOT_SPIN_MAX, IDLE_SPIN_MAX}` (test `the_shader_s_bounds_are_the_rust_constants`), and a wait
-  that is cut is counted in `stats_ext::SPIN_CUT`. The cull also keeps a cluster wider than `SW_MAX_CLUSTER_PX` (128 px)
+  spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_WAVE_MAX` are generated from
+  `helio_pass_vg_cull::{SLOT_SPIN_MAX, WAVE_MAX}` (test `the_shader_s_bounds_are_the_rust_constants`), and a wait
+  that is cut is counted in `stats_ext::SPIN_CUT`.
+  **Total budgets since 2026-12-23** (tested on the CPU only): the first bounds were 2^20 for each wait, reset by any
+  progress; at a microsecond or more a turn that is past the driver's 2 s watchdog, so they guarded nothing. Now a
+  thread's slot reads (2^14) and a workgroup's waves (2^15) are budgets for the whole dispatch, under a second at the
+  latencies `reference::traversal_ceiling_us` assumes (assumed, not measured). A cut is logged once and both queues
+  are cleared, or the next frames would read its leftover jobs. The cull also keeps a cluster with an edge that can cover more than `SW_MAX_EDGE_PX` (128 px)
   off the software raster (`stats_ext::SW_TOO_LARGE`), under that raster's own 256 px box cap. Still data-bounded
-  there: the compare-exchange retry on workgroup memory (`do_group`; the shared queue has none since 2026-12-22) and `dense_fully_covered`'s tile
-  loop (at most the screen's tiles, a cluster).
+  there: the compare-exchange retry on workgroup memory (`do_group`; the shared queue has none since 2026-12-22).
 - `plugins/vendor/meshes/feature/impostor/shaders/bake_trace.wgsl:351`: a bare `loop {}` with a data-dependent exit.
 - `plugins/vendor/meshes/feature/vg-raster/shaders/vg_sw_raster.wgsl`: triangle loops over float extents (a huge triangle is one thread's work).
 - `plugins/vendor/water`: every loop over the volume rows stops at `WATER_MAX_VOLUMES` (`water_volume.wgsl`, Plugin_Water#19). They never looped over lights; water lighting reads the z-binned list (row 4).

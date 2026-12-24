@@ -103,7 +103,11 @@ pub(super) fn build_center_dock(
 ) -> DockItem {
     let t = std::time::Instant::now();
     let center_dock_item = if create_level_editor {
-        let level_editor = cx.new(|cx| LevelEditorPanel::new(window, cx));
+        // It opens the level the saved layout shows, so the restore finds it.
+        let project = engine_state::get_project_path().map(PathBuf::from);
+        let saved_level: Box<dyn FnOnce() -> Option<PathBuf> + Send> =
+            Box::new(move || project.and_then(|root| super::layout::saved_level(&root)));
+        let level_editor = cx.new(|cx| LevelEditorPanel::new_startup(saved_level, window, cx));
         DockItem::tabs(
             vec![Arc::new(level_editor.clone())],
             Some(0),
@@ -334,9 +338,9 @@ fn run_finding_action(
     }
 }
 
-/// Creates the language servers service, opens the project in it (the
-/// servers its languages start eagerly begin now; the rest start on their
-/// first file) and subscribes the app to its events and to the diagnostics
+/// Takes the project's language servers service, shared with every other
+/// window of that project (the first window creates it: the servers its
+/// languages start eagerly begin then, the rest on their first file) and subscribes the app to its events and to the diagnostics
 /// store. Depends on the project path being published (the plugins' settings
 /// are registered by then); the plugin manager step needs its result.
 pub(super) fn connect_language_servers(
@@ -344,10 +348,7 @@ pub(super) fn connect_language_servers(
     window: &mut Window,
     cx: &mut Context<PulsarApp>,
 ) -> Entity<LanguageServers> {
-    let language_servers = cx.new(LanguageServers::new);
-    if let Some(project) = project_path {
-        language_servers.update(cx, |servers, cx| servers.set_project(project.clone(), cx));
-    }
+    let language_servers = LanguageServers::shared(project_path.map(PathBuf::as_path), cx);
     cx.subscribe_in(
         &language_servers,
         window,

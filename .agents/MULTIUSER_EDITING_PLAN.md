@@ -519,7 +519,7 @@ Files: `core/collab/secure.rs` (handshake, records, credentials), `udp.rs` (data
 ### 17.8 Games (2026-12-22)
 
 A game does not use the parts above: a copy of every changed object per player does not scale past about 50 players
-(`MULTIPLAYER_LOAD_TEST.md`). `pulsar_state_sync::cells` replaced the game layer that was here (`Session`,
+(`MULTIPLAYER_LOAD_TEST.md`). `pulsar_scenedb::cells` replaced the game layer that was here (`Session`,
 `InterestMap`, `FieldSender`, `shared`), see `MULTIPLAYER_GAME_PLAN.md` section 14. `TickInterp` and `Predictor`
 stayed. The editor keeps `Endpoint` and `Interp`: a few peers that each send what they change, with string keys and
 no positions to divide the world by.

@@ -1,11 +1,13 @@
 //! Picking in the viewport: the object under a ray, the objects inside a
 //! screen box, and the surface point a placement follows.
 use super::math::{ray_aabb, ray_plane_intersection, rotation_matrix};
+use super::pick_query::{Candidate, PickQuery};
 use super::registrations::view_icon;
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pick::{
-    local_bounds, local_hits, nearest_sub_object, sub_objects_of, SelectionVolume, VolumeHits,
+    local_bounds, local_hits, nearest_sub_object, sub_objects_of, DeferredRayTest, RayTest,
+    SelectionVolume, VolumeHits,
 };
 use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
@@ -114,53 +116,55 @@ impl SceneInteraction {
         SelectionVolume::new(planes.to_vec(), eye)
     }
 
-    /// The object a ray from `origin` (world) along `direction` hits first.
+    /// The object a ray from `origin` (world) along `direction` hits first. Waits for geometry
+    /// that must be read; a thread that must not takes [`Self::pick_query`].
     pub fn pick(&self, world: &World, origin: DVec3, direction: Vec3) -> Option<String> {
+        self.pick_query(world, origin, direction)
+            .resolve()
+            .map(|picked| picked.id)
+    }
+
+    /// The objects a ray from `origin` (world) along `direction` may hit.
+    pub fn pick_query(&self, world: &World, origin: DVec3, direction: Vec3) -> PickQuery {
         let direction = direction.normalize_or_zero();
         if direction == Vec3::ZERO {
-            return None;
+            return PickQuery::default();
         }
         let origin = self.view.relative(origin.to_array());
-
-        // Of objects hit at the same distance (a duplicate starts on its
-        // source), the selected one stays picked; then the lowest id.
         let selected = world.selected_entity();
-        world
+        let candidates = world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
                 if !world.is_shown(entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
-                // An object with an editor icon (a light's billboard) picks
-                // by its icon, not by a box around nothing.
-                if let Some(size) = view_icon(world, entity) {
-                    let distance = icon_hit(self.view, transform, size, origin, direction)?;
-                    return Some((distance, Some(entity) != selected, id.0.clone()));
-                }
-                // Otherwise by what it draws: an object without content (an
-                // empty, a folder, a mesh not loaded yet) is picked in the
-                // hierarchy.
-                let (min, max) = object_bounds(world, entity, transform, self.view)?;
-                let broad_phase = ray_aabb(origin, direction, min, max)?;
-                let (has_geometry, triangle_hit) =
-                    content_hit_distance(world, entity, transform, self.view, origin, direction);
-                let distance = if has_geometry {
-                    triangle_hit?
-                } else {
-                    broad_phase
+                let mut candidate = match view_icon(world, entity) {
+                    // An object with an editor icon (a light's billboard) picks
+                    // by its icon, not by a box around nothing.
+                    Some(size) => {
+                        let at = icon_hit(self.view, transform, size, origin, direction)?;
+                        Candidate {
+                            id: String::new(),
+                            yields: true,
+                            bounds: at,
+                            hit: Some(at),
+                            tests: Vec::new(),
+                        }
+                    }
+                    // Otherwise by what it draws: an object without content (an
+                    // empty, a folder, a mesh not loaded yet) is picked in the
+                    // hierarchy.
+                    None => {
+                        content_candidate(world, entity, transform, self.view, origin, direction)?
+                    }
                 };
-                Some((distance, Some(entity) != selected, id.0.clone()))
+                candidate.id = id.0.clone();
+                candidate.yields = Some(entity) != selected;
+                Some(candidate)
             })
-            .min_by(
-                |(left, left_other, left_id), (right, right_other, right_id)| {
-                    left.partial_cmp(right)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| left_other.cmp(right_other))
-                        .then_with(|| left_id.cmp(right_id))
-                },
-            )
-            .map(|(_, _, stable_id)| stable_id)
+            .collect();
+        PickQuery { candidates }
     }
 
     /// The sub-object of the object id (a layer's plant) that a ray hits first: the sub-object a click
@@ -185,7 +189,8 @@ impl SceneInteraction {
 
     /// Surface point beneath a viewport ray, ignoring the object currently
     /// being placed (and its descendants) so a live placement cannot hit
-    /// itself while following the cursor.
+    /// itself while following the cursor. Waits for geometry that must be read;
+    /// a thread that must not takes [`Self::placement_query`].
     pub fn placement_point(
         &self,
         world: &World,
@@ -193,12 +198,27 @@ impl SceneInteraction {
         direction: Vec3,
         ignore_id: Option<&str>,
     ) -> Option<DVec3> {
+        let hit = self
+            .placement_query(world, origin, direction, ignore_id)
+            .resolve()?;
+        Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(hit.distance))
+    }
+
+    /// The objects whose surface a placement ray may meet ([`Self::placement_point`]);
+    /// only the distance of its answer means anything.
+    pub fn placement_query(
+        &self,
+        world: &World,
+        origin: DVec3,
+        direction: Vec3,
+        ignore_id: Option<&str>,
+    ) -> PickQuery {
         let direction = direction.normalize_or_zero();
         if direction == Vec3::ZERO {
-            return None;
+            return PickQuery::default();
         }
         let relative_origin = self.view.relative(origin.to_array());
-        let nearest = world
+        let candidates = world
             .query::<&StableId>()
             .filter_map(|(entity, _id)| {
                 if ignore_id.is_some_and(|ignored| {
@@ -217,26 +237,55 @@ impl SceneInteraction {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
-                let (min, max) = object_bounds(world, entity, transform, self.view)?;
-                let broad_phase = ray_aabb(relative_origin, direction, min, max)?;
-                let (has_geometry, triangle_hit) = content_hit_distance(
+                content_candidate(
                     world,
                     entity,
                     transform,
                     self.view,
                     relative_origin,
                     direction,
-                );
-                if has_geometry {
-                    triangle_hit
-                } else {
-                    Some(broad_phase)
-                }
+                )
             })
-            .filter(|distance| distance.is_finite() && *distance >= 0.0)
-            .min_by(f32::total_cmp)?;
-        Some(origin + direction.as_dvec3() * nearest as f64)
+            .collect();
+        PickQuery { candidates }
     }
+}
+
+/// What the ray may hit of the object's content: `None` when it misses the box
+/// around it, or everything in it.
+fn content_candidate(
+    world: &World,
+    entity: Entity,
+    transform: TransformValue,
+    view: View,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<Candidate> {
+    let (min, max) = object_bounds(world, entity, transform, view)?;
+    let bounds = ray_aabb(origin, direction, min, max)?;
+    let content = test_content(world, entity, transform, view, origin, direction);
+    let hit = if content.any {
+        content.hit
+    } else {
+        Some(bounds)
+    };
+    (hit.is_some() || !content.deferred.is_empty()).then_some(Candidate {
+        id: String::new(),
+        yields: true,
+        bounds,
+        hit,
+        tests: content.deferred,
+    })
+}
+
+/// How the ray meets an object's content.
+#[derive(Default)]
+struct ContentTest {
+    /// Whether the object has content to test.
+    any: bool,
+    /// The nearest hit found so far.
+    hit: Option<f32>,
+    deferred: Vec<DeferredRayTest>,
 }
 
 /// The ray in the object's local space (rotation and scale undone, so the direction's length keeps a hit
@@ -261,33 +310,36 @@ fn local_ray(
 /// The AABB above is a broad phase only: treating it as the hit made empty
 /// space inside concave meshes selectable. The ray goes into the object's
 /// local space so the content's test stays well-conditioned under rotation
-/// and non-uniform scale. Returns whether the object has content to test,
-/// and the nearest hit.
-fn content_hit_distance(
+/// and non-uniform scale.
+fn test_content(
     world: &World,
     entity: Entity,
     transform: TransformValue,
     view: View,
     origin: Vec3,
     direction: Vec3,
-) -> (bool, Option<f32>) {
-    let degenerate = local_ray(transform, view, origin, direction).is_none();
-    let (local_origin, local_direction) =
-        local_ray(transform, view, origin, direction).unwrap_or((Vec3::ZERO, Vec3::Z));
-    let mut has_content = false;
-    let mut nearest: Option<f32> = None;
-    local_hits(world, entity, local_origin, local_direction, |hit| {
-        has_content = true;
-        if degenerate {
+) -> ContentTest {
+    let local = local_ray(transform, view, origin, direction);
+    let (local_origin, local_direction) = local.unwrap_or((Vec3::ZERO, Vec3::Z));
+    let mut content = ContentTest::default();
+    local_hits(world, entity, local_origin, local_direction, |test| {
+        content.any = true;
+        // Nothing of a degenerate object can be hit.
+        if local.is_none() {
             return;
         }
         // The local direction is the inverse transform of a unit world
         // direction, so a hit parameter is a world distance.
-        if let Some(t) = hit.filter(|t| *t >= 0.0 && t.is_finite()) {
-            nearest = Some(nearest.map_or(t, |best| best.min(t)));
+        match test {
+            RayTest::Done(hit) => {
+                if let Some(t) = hit.filter(|t| *t >= 0.0 && t.is_finite()) {
+                    content.hit = Some(content.hit.map_or(t, |best| best.min(t)));
+                }
+            }
+            RayTest::Deferred(test) => content.deferred.push(test),
         }
     });
-    (has_content, nearest)
+    content
 }
 
 /// A ray against an icon of `size` (world units per unit of depth) facing

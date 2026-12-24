@@ -86,6 +86,10 @@ are last-writer-wins per slot (no cross-process lock).
   `0` occurs today; the machinery is in place and unit tested but never run with
   two windows.
 - A window without a level-editor tab (empty anchor group) accepts any centre.
+- The first level panel loads the level the saved layout shows
+  (`layout/saved_level.rs`), else the project's `default_map`, else
+  `scene/default.level` (`ui_level_editor` `ui/panel/startup_level.rs`), so the
+  restore gives that panel to the matching tab.
 
 ## Save
 

@@ -93,6 +93,9 @@ pub struct TickLoop {
     /// (possession), read by the hosts' camera selection (see
     /// [`view_targets`](Self::view_targets)).
     view_targets: crate::view_target::ViewTargets,
+    /// The player's head while a headset shows the game; set by its host (see
+    /// [`head_view`](Self::head_view)).
+    head_view: crate::head_view::HeadView,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
     #[cfg(feature = "client")]
@@ -271,6 +274,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -336,6 +340,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -493,6 +498,12 @@ impl TickLoop {
         self.view_targets.clone()
     }
 
+    /// Where a player in a headset looks from. Clone it before the loop moves
+    /// to its thread: the headset's host sets it each frame.
+    pub fn head_view(&self) -> crate::head_view::HeadView {
+        self.head_view.clone()
+    }
+
     /// What the script phase did so far (instances started, objects
     /// spawned, errors).
     pub fn script_stats(&self) -> &ScriptStats {
@@ -536,7 +547,7 @@ impl TickLoop {
         if self.advance_level_flow() {
             self.pump_assets();
             self.run_net(true);
-            self.close_change_window();
+            self.check_static_moves();
             if let Some(pointer) = &self.pointer {
                 pointer.end_tick();
             }
@@ -550,8 +561,8 @@ impl TickLoop {
         crate::latency::tick_systems_done(latency_stamp);
 
         // Actors can remove/disable live components after their component
-        // tick. End their owner-scoped lifecycle now, before SceneDB's
-        // end-of-window cleanup drains the independent removal journal.
+        // tick. End their owner-scoped lifecycle now, before a handler or a
+        // script runs.
         {
             profiling::profile_scope!("TickLoop::removals_after_components");
             self.process_component_removals();
@@ -567,8 +578,8 @@ impl TickLoop {
         self.sync_sublevels();
 
         // Script commands may remove or disable typed components after the
-        // native component and actor phases. Drain those lifecycle endings
-        // before closing the SceneDB change window as well.
+        // native component and actor phases. End those lifecycles this tick
+        // as well.
         {
             profiling::profile_scope!("TickLoop::removals_after_scripts");
             self.process_component_removals();
@@ -581,7 +592,7 @@ impl TickLoop {
         // of it wins over what ran here.
         self.run_net(false);
         self.read_changes();
-        self.close_change_window();
+        self.check_static_moves();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.

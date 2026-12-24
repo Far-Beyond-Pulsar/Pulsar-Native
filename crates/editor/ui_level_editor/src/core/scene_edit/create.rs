@@ -13,8 +13,17 @@ use crate::scene_edit::{ObjectType, Transform};
 use crate::state::LevelEditorState;
 
 /// Add an object of the registered create entry `id` and select it.
-pub fn create(state: &mut LevelEditorState, id: &str) -> CommandResult {
-    crate::extend::create(state, id)
+/// `view_point` is where the user looks, for the entries that ask
+/// ([`LevelEditorState::create_point`]).
+pub fn create(
+    state: &mut LevelEditorState,
+    id: &str,
+    view_point: Option<[f64; 3]>,
+) -> CommandResult {
+    state.pending_view_point = view_point;
+    let result = crate::extend::create(state, id);
+    state.pending_view_point = None;
+    result
 }
 
 /// Add an object at a viewport context-menu's captured world-space point.

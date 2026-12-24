@@ -46,8 +46,18 @@ impl Reporting {
         self.soon = true;
     }
 
+    /// Whether a pool grew a few seconds ago and what it left is not counted
+    /// yet (the report counts it, on a task: asked for once a second).
+    fn checking_pools(&self, now: Instant) -> bool {
+        super::replaced_pools::check_due(now)
+            && self
+                .last
+                .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(1))
+    }
+
     fn due(&mut self, now: Instant) -> bool {
         let due = self.soon
+            || self.checking_pools(now)
             || self
                 .last
                 .is_none_or(|last| now.saturating_duration_since(last) >= REPORT_EVERY);
@@ -119,7 +129,9 @@ impl RenderRuntimes {
             ),
             move |_| {
                 let renderers = crate::services::gpu_renderer::GpuRenderer::alive();
-                tracing::info!("{}", describe(&vram::snapshot(false), renderers, &runtimes));
+                let snapshot = vram::snapshot(false);
+                tracing::info!("{}", describe(&snapshot, renderers, &runtimes));
+                super::replaced_pools::check(&snapshot.devices, Instant::now());
                 Ok::<(), String>(())
             },
         );

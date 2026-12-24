@@ -512,9 +512,8 @@ fn reverts_and_variable_edits_are_undoable_commands() {
     let result = execute_command(
         &mut state,
         SceneCommand::RevertComponentProperty {
-            id: a.clone(),
+            targets: vec![(a.clone(), index)],
             class_name: "LightComponent".into(),
-            component_index: index,
             prop_name: "intensity".into(),
         },
     );
@@ -566,6 +565,52 @@ fn reverts_and_variable_edits_are_undoable_commands() {
 /// A class rebuild lands between an edit and its undo. Undo restores
 /// the instance's own overrides but builds it from the class as it is now:
 /// nothing of the old definition comes back, and redo works the same way.
+/// "Reset all" on the class card changes nothing until its question is
+/// answered with yes, and is then one undo step.
+#[gpui::test]
+fn resetting_all_overrides_asks_first(cx: &mut gpui::TestAppContext) {
+    use crate::state::LevelEditorState;
+    use crate::ui::properties::object_type_fields::ObjectTypeFieldsSection;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let mut state = LevelEditorState::new();
+    let id = {
+        let mut world = state.scene.world_mut();
+        let id = place(&mut world, &dir, 0.0);
+        let entity = light_instance(&world, &id);
+        world
+            .get_mut::<LightComponent>(entity)
+            .unwrap()
+            .intensity
+            .intensity = 9.0;
+        id
+    };
+    state.scene.select_object(Some(id.clone()));
+    let scene = state.scene.scene.clone();
+    let state = std::sync::Arc::new(parking_lot::RwLock::new(state));
+    let intensity = || light(&state.read().scene.world(), &id).intensity.intensity;
+
+    cx.update(ui::init);
+    let (section, cx) = cx.add_window_view(|window, cx| {
+        ObjectTypeFieldsSection::new(id.clone(), scene, state.clone(), window, cx)
+    });
+    for (answer, left) in [("escape", 9.0), ("enter", 1.0)] {
+        section.update_in(cx, |section, window, cx| {
+            section.ask_reset_class_overrides(&id, "Lamp", window, cx);
+            assert!(section.confirm.is_open(cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear());
+        assert_eq!(intensity(), 9.0, "asking changes nothing");
+        cx.simulate_keystrokes(answer);
+        assert!(!section.read_with(cx, |section, cx| section.confirm.is_open(cx)));
+        assert_eq!(intensity(), left, "after {answer}");
+    }
+    state.write().scene.undo();
+    assert_eq!(intensity(), 9.0, "one undo brings the changes back");
+}
+
 #[test]
 fn undo_past_a_class_rebuild_keeps_the_current_class() {
     use crate::commands::{execute_command, SceneCommand};

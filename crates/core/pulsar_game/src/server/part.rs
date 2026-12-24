@@ -7,8 +7,10 @@ use std::time::Instant;
 
 use pulsar_settings::project::multiplayer as keys;
 
+use super::host::ZONE_IN_WORLD;
 use super::{stop_signal, ServerOptions, STATUS_EVERY};
 use crate::net::{setting, Gateway};
+use crate::zones::world::WorldFile;
 use crate::zones::{Zone, ZoneMap};
 
 /// Where a server of a world in zones without `--zone-secret-file` takes what
@@ -20,8 +22,30 @@ const SHORTEST_SECRET: usize = 16;
 /// See the module doc.
 pub(super) enum Part {
     Whole,
-    Zone { map: Arc<ZoneMap>, me: Zone },
-    Gateway { map: Arc<ZoneMap>, number: u8 },
+    Zone {
+        map: Arc<ZoneMap>,
+        me: Zone,
+    },
+    Gateway {
+        ground: Ground,
+        number: u8,
+    },
+    /// A server of whichever zone needs one.
+    Host {
+        file: WorldFile,
+        address: String,
+    },
+    Director {
+        file: WorldFile,
+    },
+}
+
+/// Which zones a world is in.
+pub(super) enum Ground {
+    /// Always these.
+    Stays(Arc<ZoneMap>),
+    /// Those the director says.
+    Changes(WorldFile),
 }
 
 impl Part {
@@ -30,6 +54,8 @@ impl Part {
             let stray = [
                 ("--zone", options.zone.is_some()),
                 ("--gateway", options.gateway.is_some()),
+                ("--host", options.host.is_some()),
+                ("--director", options.director),
                 ("--zone-listen", options.zone_listen.is_some()),
                 ("--zone-secret-file", options.zone_secret_file.is_some()),
             ];
@@ -41,9 +67,21 @@ impl Part {
         };
         let text = engine_fs::virtual_fs::read_to_string(path)
             .map_err(|error| format!("--zones {}: {error}", path.display()))?;
-        let map =
-            ZoneMap::read(&text).map_err(|error| format!("--zones {}: {error}", path.display()))?;
-        let map = Arc::new(map);
+        let wrong = |error| format!("--zones {}: {error}", path.display());
+        if options.metrics.is_some() && !options.director {
+            return Err("--metrics is for the director: it knows all zones".to_owned());
+        }
+        if let Some(file) = WorldFile::read(&text).map_err(wrong)? {
+            return Self::of_changing(options, file);
+        }
+        if options.host.is_some() || options.director {
+            return Err(format!(
+                "--host and --director are for zones that change: {} does not say where the \
+                 director is",
+                path.display()
+            ));
+        }
+        let map = Arc::new(ZoneMap::read(&text).map_err(wrong)?);
         match (&options.zone, options.gateway) {
             (Some(name), None) => {
                 let me = map
@@ -56,23 +94,65 @@ impl Part {
                             .to_owned(),
                     );
                 }
-                let of_players = [
-                    ("--port", options.port.is_some()),
-                    ("--max-players", options.max_players.is_some()),
-                    ("--password-file", options.password_file.is_some()),
-                ];
-                if let Some((flag, _)) = of_players.iter().find(|(_, given)| *given) {
-                    return Err(format!("{flag} is for the gateway: players join there"));
-                }
+                options.has_no_players()?;
                 Ok(Self::Zone { map, me })
             }
-            (None, Some(number)) => Ok(Self::Gateway { map, number }),
+            (None, Some(number)) => {
+                let ground = Ground::Stays(map);
+                Ok(Self::Gateway { ground, number })
+            }
             _ => Err("--zones needs --zone NAME or --gateway N, one of them".to_owned()),
         }
+    }
+
+    /// Of a world whose zones change.
+    fn of_changing(options: &ServerOptions, file: WorldFile) -> Result<Self, String> {
+        let part = match (&options.host, options.director, options.gateway) {
+            (Some(address), false, None) => Self::Host {
+                file,
+                address: address.clone(),
+            },
+            (None, true, None) => Self::Director { file },
+            (None, false, Some(number)) => {
+                let ground = Ground::Changes(file);
+                return Ok(Self::Gateway { ground, number });
+            }
+            _ => {
+                return Err(
+                    "a world with a director needs --host ADDRESS, --gateway N or --director, \
+                     one of them"
+                        .to_owned(),
+                )
+            }
+        };
+        options.has_no_players()?;
+        let world = options.world().unwrap_or_default();
+        if !world.contains(ZONE_IN_WORLD) {
+            return Err(format!(
+                "--world needs {ZONE_IN_WORLD} in it: each zone is kept in a place of its own, \
+                 which any of the servers can open"
+            ));
+        }
+        Ok(part)
     }
 }
 
 impl ServerOptions {
+    /// Whether nothing was given that is about players, who join a gateway.
+    fn has_no_players(&self) -> Result<(), String> {
+        let of_players = [
+            ("--port", self.port.is_some()),
+            ("--max-players", self.max_players.is_some()),
+            ("--password-file", self.password_file.is_some()),
+            ("--browsers", self.browsers),
+            ("--certificate", self.certificate.is_some()),
+        ];
+        match of_players.iter().find(|(_, given)| *given) {
+            Some((flag, _)) => Err(format!("{flag} is for the gateway: players join there")),
+            None => Ok(()),
+        }
+    }
+
     /// What the servers of a world in zones know, and nobody else: who has it
     /// can be one of them.
     pub(super) fn zone_secret(&self) -> Result<String, String> {
@@ -92,25 +172,34 @@ impl ServerOptions {
     }
 }
 
-/// Be the gateway `number` of the world of `map` until told to stop.
+/// Be the gateway `number` of the world on `ground` until told to stop.
 pub(super) fn run_gateway(
     options: &ServerOptions,
-    map: &ZoneMap,
+    ground: &Ground,
     number: u8,
 ) -> Result<(), String> {
     let stop = stop_signal();
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
     let secret = options.zone_secret()?;
-    let mut gateway = Gateway::open(
-        number,
-        map,
-        &secret,
-        ([0, 0, 0, 0], port).into(),
-        password.as_deref(),
-        options.max_players,
-    )
-    .map_err(|error| error.to_string())?;
+    let address = ([0, 0, 0, 0], port).into();
+    let (password, most) = (password.as_deref(), options.max_players);
+    let gateway = match ground {
+        Ground::Stays(map) => {
+            Gateway::open(number, map, &secret, address, password, most).map(Some)
+        }
+        Ground::Changes(file) => {
+            let director = (file.director.as_str(), secret.as_str());
+            Gateway::open_directed(number, director, address, password, most, &stop)
+        }
+    };
+    let Some(mut gateway) = gateway.map_err(|error| error.to_string())? else {
+        return Ok(());
+    };
+    if let Some(certificate) = options.certificate()? {
+        let admitted = gateway.admit_browsers(certificate);
+        admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
+    }
     let mut status = Instant::now() + STATUS_EVERY;
     while !stop.load(Ordering::Relaxed) {
         if !gateway.step() {
@@ -120,7 +209,7 @@ pub(super) fn run_gateway(
             let now = gateway.status();
             tracing::info!(
                 zones = now.zones,
-                of = map.zones().count(),
+                of = now.of,
                 players = now.players,
                 objects = now.objects,
                 "Status"
@@ -172,6 +261,56 @@ mod tests {
             (with(&["east", "--gateway", "1"]), "one of them"),
             (with(&["east", "--port", "9000"]), "for the gateway"),
             (with(&["east", "--max-players", "9"]), "for the gateway"),
+        ] {
+            let Err(error) = wrong else {
+                panic!("it is taken: {why}");
+            };
+            assert!(error.contains(why), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_server_of_a_world_that_changes_knows_its_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, text).unwrap();
+            format!("--zones={}", file.display())
+        };
+        let changing = write("world.json", r#"{ "director": "d:1" }"#);
+        let fixed = write(
+            "zones.json",
+            r#"{ "zones": { "a": "a:1" }, "ground": "a" }"#,
+        );
+        let kept = "--world={zone}.world";
+        let with = |more: &[&str]| part(&[&[changing.as_str()], more].concat());
+
+        let host = with(&["--host", "h:1", kept]);
+        assert!(matches!(host, Ok(Part::Host { address, .. }) if address == "h:1"));
+        let director = with(&["--director", "--metrics", "m:1", kept]);
+        assert!(matches!(director, Ok(Part::Director { file }) if file.director == "d:1"));
+        let gateway = with(&["--gateway", "3", "--port", "9000"]);
+        let number = gateway.map(|it| match it {
+            Part::Gateway {
+                ground: Ground::Changes(_),
+                number,
+            } => number,
+            _ => 0,
+        });
+        assert_eq!(number, Ok(3));
+
+        for (wrong, why) in [
+            (part(&["--host", "h:1"]), "needs --zones"),
+            (part(&["--director"]), "needs --zones"),
+            (with(&[]), "one of them"),
+            (with(&["--zone", "a"]), "one of them"),
+            (with(&["--host", "h:1", "--director", kept]), "one of them"),
+            (with(&["--host", "h:1", "--gateway", "1"]), "one of them"),
+            (with(&["--host", "h:1", "--world", "w"]), "{zone}"),
+            (with(&["--host", "h:1", "--port", "1", kept]), "the gateway"),
+            (with(&["--host", "h:1", "--metrics", "m:1"]), "director"),
+            (part(&[&fixed, "--host", "h:1", kept]), "zones that change"),
+            (part(&[&fixed, "--director", kept]), "zones that change"),
         ] {
             let Err(error) = wrong else {
                 panic!("it is taken: {why}");

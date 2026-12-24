@@ -12,9 +12,14 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled,
 };
+use rust_i18n::t;
 use ui::{
-    h_flex, input::TextInput, scroll::Scrollbar, v_flex, ActiveTheme as _, Icon, IconName,
-    Sizable as _,
+    button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
+    h_flex,
+    input::TextInput,
+    scroll::Scrollbar,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
 
 use super::{empty_note, SettingsScreen};
@@ -33,21 +38,55 @@ impl SettingsScreen {
             .border_r_1()
             .border_color(theme.sidebar_border)
             .child(
-                div().w_full().p_3().child(
-                    TextInput::new(&self.search)
-                        .w_full()
-                        .small()
-                        .prefix(
-                            Icon::new(IconName::Search)
-                                .size_4()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .cleanable(),
-                ),
+                v_flex()
+                    .w_full()
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        TextInput::new(&self.search)
+                            .w_full()
+                            .small()
+                            .prefix(
+                                Icon::new(IconName::Search)
+                                    .size_4()
+                                    .text_color(theme.muted_foreground),
+                            )
+                            .cleanable(),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .h_6()
+                            .justify_between()
+                            .child(
+                                Checkbox::new("changed-only")
+                                    .small()
+                                    .label("Changed from default")
+                                    .checked(self.changed_only)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        crate::handlers::set_changed_only(this, *on);
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(crate::handlers::can_reset_all(self), |this| {
+                                this.child(
+                                    Button::new("reset-all-changed")
+                                        .label(t!("Settings.ResetAll.Button").to_string())
+                                        .xsmall()
+                                        .ghost()
+                                        .tooltip(t!("Settings.ResetAll.Tooltip").to_string())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            crate::handlers::reset_all(this, window, cx);
+                                        })),
+                                )
+                            }),
+                    ),
             )
             .child(if count == 0 {
                 empty_note(
-                    if self.query.is_empty() {
+                    if self.changed_only && self.query.is_empty() {
+                        "Nothing is changed."
+                    } else if self.query.is_empty() {
                         "No settings are registered."
                     } else {
                         "Nothing matches your search."

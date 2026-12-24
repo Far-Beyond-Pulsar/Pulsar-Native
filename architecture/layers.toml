@@ -19,6 +19,9 @@ dev_dependencies = true
 # Directories whose .rs/.wgsl files are read for kind names (only crates of
 # layers without `names_kinds` count).
 dirs = ["crates", "tools"]
+# Terms that have a kind's word in them and name no kind: the most that may
+# wait in a queue is its high-water mark (a browser's `incomingHighWaterMark`).
+idioms = ["high water mark"]
 
 [fs]
 # Who may touch the real disk (`cargo repo-check fs`): the

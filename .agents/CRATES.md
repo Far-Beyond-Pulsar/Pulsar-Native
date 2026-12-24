@@ -72,9 +72,10 @@ The heart of the engine.
 | `pulsar_scene_model` | Scene object components (`StableId`, `Name`, `Transform`, `Visibility`, hierarchy), component-instance entities (`attachments`) and sublevel placements (`sublevels`) |
 | `pulsar_component_lifecycle` | The component lifecycle capability registry (L1): the `Actor`/`WorldActor` traits (`construct`, `begin_play`, `tick`, `end_play`), `ActorTable`, `ActorRegistration` (category `component.lifecycle`), `ActorIndex`. Depends on SceneDB, events and the plugin gate only, never reflection or the script VM, so no lifecycle function is reachable from Blueprints (its `crate_edges` test pins it; `just arch` checks layers, not crate pairs) |
 | `pulsar_world_registry` | Typed component classes in SceneDB's `World`: registration, boundary decode, object feeds, change watches, component lifecycles |
-| `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread; what walks (NPCs) asks for the footing, which counts what stands on the ground and names what is still loading; what collides (physics) takes a source's surface instead, as blocks of triangles around its bodies |
+| `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread; what walks (NPCs) asks for the footing, which counts what stands on the ground and names what is still loading; what collides (physics) takes a source's surface instead, as blocks of triangles around its bodies; what is solid and moves (doors, lifts) is in none of these, and whoever asks for it (sound) gets it as boxes; what is still, upright and thinner than a reader's columns (a pane, a fence) it gets as flat panels (`SolidSource::panels`). Each may name the surface type it is made of (a collider the one of its `.physmat`). What leads elsewhere at once (a portal) registers its `Passage`s (`PassagesRegistration`) |
 | `pulsar_settings` | Settings store (wraps `pulsar-config`) |
-| `pulsar_script_vm` | Language-neutral script bytecode: module format, verifier, linker, VM, natives, shared `exec` semantics, `compiled` code contract, `migrate` planner, and `module_builder` (`ModuleBuilder`/`FunctionBuilder`: typed registers, labels and loops, constants and imports, native calls checked against the registry, variables with stable ids, events, debug info; what a text language's lowering emits through, `.agents/SCRIPT_LANGUAGES.md`) |
+| `pulsar_script_module` | The script module format (JSON and binary), `Type`, the verifier and the errors, without the VM. Links no shared library, so build scripts can use it; `pulsar_script_vm` re-exports it |
+| `pulsar_script_vm` | Language-neutral script bytecode: `pulsar_script_module`'s format and verifier, linker, VM, natives, shared `exec` semantics, `compiled` code contract, `migrate` planner, and `module_builder` (`ModuleBuilder`/`FunctionBuilder`: typed registers, labels and loops, constants and imports, native calls checked against the registry, variables with stable ids, events, debug info; what a text language's lowering emits through, `.agents/SCRIPT_LANGUAGES.md`) |
 | `pulsar_script_runtime` | Runs script classes on entities: lifecycle, events, transactional hot reload with state migration, saved state |
 | `pulsar_script_math` | glam math types (Vec2/3/4, DVec3, Quat, Mat4) as script value types with natives |
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
@@ -302,17 +303,19 @@ cargo cannot load the workspace without them.
 |---|---|---|
 | `materials` | [Plugin_Materials](https://github.com/Far-Beyond-Pulsar/Plugin_Materials) | `pulsar.materials`: material assets and instances, the material table, templates, the graph compiler and graph editor |
 | `meshes` | [Plugin_Meshes](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes) | `pulsar.meshes`: static, skeletal and virtual-geometry meshes, their drawers, culling, import and LOD |
-| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing) with the project's buses, saved mixes and ducking (`.mixer` files), the Audio Mixer window, the sound tab and the speaker icons |
+| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing) with the project's buses, saved mixes and ducking (`.mixer` files), sound around walls and the reverb of places (`audio_space`), how noises spread for characters that listen (`api`, `audio_api`), the Audio Mixer window, the sound tab and the speaker icons |
 | `lights` | [Plugin_Lights](https://github.com/Far-Beyond-Pulsar/Plugin_Lights) | `pulsar.lights`: lights and reflection captures, the light list, shadows, the lighting models |
 | `sky` | [Plugin_Sky](https://github.com/Far-Beyond-Pulsar/Plugin_Sky) | `pulsar.sky`: the atmosphere, clouds and the sky's lighting inputs (`.agents/SKY.md`) |
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
 | `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
+| `vehicles` | none yet: ordinary files of this repository, not a submodule | `pulsar.vehicles`: tires, suspension, engine and gearbox of cars, trucks and trailers, over physics, meshes, audio and input (interfaces only so far) |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |
+| `vehicles` | [Plugin_Vehicles](https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles) | `pulsar.vehicles`: vehicles on the physics seams, wheel, engine and hull assets, editors |
 | `foliage` | [Plugin_Foliage](https://github.com/Far-Beyond-Pulsar/Plugin_Foliage) | `pulsar.foliage`: foliage and the level's wind |
 | `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
@@ -383,9 +386,10 @@ on main. Pins still waiting on an upstream PR are listed, with that PR, in
 `.github/submodule-pin-exceptions.txt`; the check flags a line as stale once
 its pin lands upstream, and the line should then be deleted.
 
-**Mesh bounds.** Native PMSH v5 stores a validated local-space AABB computed
+**Mesh bounds.** Native PMSH (v5 and later) stores a validated local-space AABB computed
 from the final converted vertex payload. The geometry content id still hashes
-only vertex/index bytes. v1-v4 remain readable and derive the same AABB during
+only vertex/index bytes. v6 lays vertices and indices out as the GPU takes them, so the file is mapped instead of
+copied (`.agents/MEMORY.md`, rule 7); v1-v5 remain readable. v1-v4 derive the same AABB during
 decode; the component's GPU culling sphere is derived from the AABB. The level
 editor uses resident CPU geometry and a content-id keyed BVH for triangle-true
 viewport picking, with the bounds serving only as broad phase.
