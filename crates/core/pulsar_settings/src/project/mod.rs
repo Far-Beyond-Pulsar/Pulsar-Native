@@ -120,12 +120,65 @@ pub fn unit_of(tags: &[String]) -> Option<&str> {
 /// from `read`) is the one it asks for. A sibling that cannot be read does not
 /// disable the setting.
 pub fn enabled_by_siblings(tags: &[String], read: impl Fn(&str) -> Option<String>) -> bool {
+    unmet_condition(tags, read).is_none()
+}
+
+/// The first [`ENABLED_WHEN_PREFIX`] condition of `tags` that does not hold, as
+/// (sibling key, wanted values joined by `|`, its value now).
+fn unmet_condition(
+    tags: &[String],
+    read: impl Fn(&str) -> Option<String>,
+) -> Option<(&str, &str, String)> {
     tags.iter()
         .filter_map(|tag| tag.strip_prefix(ENABLED_WHEN_PREFIX))
         .filter_map(|condition| condition.split_once('='))
-        .all(|(key, wanted)| {
-            read(key).is_none_or(|value| wanted.split('|').any(|one| one == value))
+        .find_map(|(key, wanted)| {
+            let value = read(key)?;
+            (!wanted.split('|').any(|one| one == value)).then_some((key, wanted, value))
         })
+}
+
+/// What to say where `namespace/owner/key` is set while it has no effect: the
+/// sibling setting it waits for, by its label (`None`: it takes effect).
+pub fn no_effect_note(
+    cfg: &pulsar_config::ConfigManager,
+    namespace: &str,
+    owner: &str,
+    key: &str,
+) -> Option<String> {
+    use pulsar_config::{ConfigValue, FieldType};
+    let settings = cfg.list_settings(namespace, owner)?;
+    let tags = &settings.iter().find(|info| info.key == key)?.tags;
+    let read = |key: &str| {
+        let value = (namespace == rendering::NS)
+            .then(|| rendering::in_effect(cfg, owner, key))
+            .flatten()
+            .or_else(|| cfg.get(namespace, owner, key).ok())?;
+        match value {
+            ConfigValue::String(text) => Some(text),
+            ConfigValue::Bool(on) => Some(on.to_string()),
+            ConfigValue::Int(number) => Some(number.to_string()),
+            _ => None,
+        }
+    };
+    let (sibling, wanted, value) = unmet_condition(tags, read)?;
+    let sibling_info = settings.iter().find(|info| info.key == sibling);
+    let name = sibling_info
+        .and_then(|info| info.label.as_deref())
+        .unwrap_or(sibling);
+    let option = |value: &str| match sibling_info.and_then(|info| info.field_type.as_ref()) {
+        Some(FieldType::Dropdown { options }) => options
+            .iter()
+            .find(|o| o.value == value)
+            .map_or_else(|| value.to_owned(), |o| o.label.clone()),
+        _ => value.to_owned(),
+    };
+    let wanted: Vec<String> = wanted.split('|').map(option).collect();
+    Some(format!(
+        "No effect while {name} is {}. It applies while {name} is {}.",
+        option(&value),
+        wanted.join(" or ")
+    ))
 }
 
 #[cfg(test)]

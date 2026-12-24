@@ -28,6 +28,9 @@ pub(super) enum Order {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Players in a browser may join, and are shown this.
+    #[cfg(not(target_arch = "wasm32"))]
+    Browsers(Box<(super::browsers::Shown, pulsar_net::game::Identity)>),
 }
 
 #[derive(Default)]

@@ -51,8 +51,8 @@ pub fn request_engine_device(
 }
 
 /// The engine's device on `adapter`: what the `host` window asks for, with
-/// Helio's features and limits on top, and `policy`'s ray tracing tier. For a
-/// host that makes the device some other way than
+/// Helio's features and limits on top, and `policy`'s ray tracing tier and
+/// memory blocks. For a host that makes the device some other way than
 /// [`request_engine_device`] (through OpenXR).
 pub fn engine_device_descriptor<'a>(
     adapter: &wgpu::Adapter,
@@ -65,6 +65,8 @@ pub fn engine_device_descriptor<'a>(
     pulsar_scenedb::gpu::set_owner_hook(|| {
         Box::new(wgpu::wgt::allocation_owner::root_scope("SceneDB"))
     });
+    // A pool that grew is let go of by every bind group kept over it.
+    pulsar_scenedb::gpu::on_buffer_replaced(super::replaced_pools::replaced);
     let ray_query = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
     let adapter_features = helio::usable_adapter_features(adapter);
     let info = adapter.get_info();
@@ -139,8 +141,47 @@ pub fn engine_device_descriptor<'a>(
         required_features: features,
         required_limits,
         experimental_features,
-        memory_hints: host.memory_hints.clone(),
+        memory_hints: memory_hints(&host.memory_hints, policy),
         trace: host.trace.clone(),
         default_queue: wgpu::QueueDescriptor::default(),
+    }
+}
+
+/// The policy's memory blocks for a host that asked for nothing in particular
+/// (wgpu's default); what a phone or a standalone headset asks for stays.
+fn memory_hints(
+    host: &wgpu::MemoryHints,
+    policy: &engine_state::settings::DevicePolicy,
+) -> wgpu::MemoryHints {
+    match host {
+        wgpu::MemoryHints::Performance => policy.memory_blocks.hints(),
+        asked => asked.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_state::settings::{DevicePolicy, MemoryBlocks};
+
+    #[test]
+    fn a_desktop_device_takes_the_chosen_blocks_and_a_phone_keeps_its_own() {
+        let blocks = |host: wgpu::MemoryHints, memory_blocks| {
+            let policy = DevicePolicy {
+                memory_blocks,
+                ..DevicePolicy::project()
+            };
+            match memory_hints(&host, &policy) {
+                wgpu::MemoryHints::Manual {
+                    suballocated_device_memory_block_size: size,
+                } => Some((size.start >> 20, size.end >> 20)),
+                _ => None,
+            }
+        };
+        let desktop = wgpu::MemoryHints::default;
+        assert_eq!(blocks(desktop(), MemoryBlocks::Small), Some((16, 64)));
+        assert_eq!(blocks(desktop(), MemoryBlocks::Large), Some((128, 256)));
+        let phone = wgpu::MemoryHints::MemoryUsage;
+        assert_eq!(blocks(phone, MemoryBlocks::Large), None);
     }
 }

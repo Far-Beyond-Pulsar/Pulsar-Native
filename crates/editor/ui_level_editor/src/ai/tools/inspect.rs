@@ -102,6 +102,8 @@ pub fn level_editor_set_keep_rendering(ctx: &ToolContext, keep: bool) -> Result<
 /// Change a project setting in memory for this editor session; nothing is
 /// written to the project's files. Renderer settings apply live. A setting that
 /// a quality choice decides turns that choice to Custom, so the value counts.
+/// A value that has no effect now (another setting decides) answers with
+/// `in_effect: false` and a `note` saying which.
 ///
 /// # Arguments
 /// * `owner` - The settings page's key, e.g. `gi` or `rendering`.
@@ -130,7 +132,18 @@ pub fn level_editor_set_session_setting(
     };
     engine_state::settings::renderer_settings::set(global_config(), &owner, &key, parsed)
         .map_err(|e| anyhow!("{owner}/{key}: {e}"))?;
-    Ok(json!({ "owner": owner, "key": key, "value": value }))
+    let mut answer = json!({ "owner": owner, "key": key, "value": value });
+    // Stored, and yet the view may not change: say so.
+    if let Some(note) = engine_state::settings::renderer_settings::no_effect_note(
+        global_config(),
+        NS_PROJECT,
+        &owner,
+        &key,
+    ) {
+        answer["in_effect"] = json!(false);
+        answer["note"] = json!(note);
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

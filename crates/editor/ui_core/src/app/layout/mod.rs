@@ -138,8 +138,10 @@ mod owned;
 mod probe;
 mod resolve;
 mod store;
+mod saved_level;
 mod window_geometry;
 
+pub(super) use saved_level::saved_level;
 pub(crate) use resolve::{lazy_builder, lazy_probe};
 
 use std::time::Duration;

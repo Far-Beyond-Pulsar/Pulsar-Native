@@ -803,9 +803,9 @@ has to change. No producer, contract or setting exists: a map nothing reads woul
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
 word 0), after the instances' `gather` and before `allot`, each source records its own dispatches that append
-`TracedTree` rows with `instance = TRACED_PLACED` and their own placement (frame-space `origin`, the rotation's
-first two columns as snorm16 pairs in `turn`, `inverse_scale`) and add to the cells' counts. The grid's rows
-(`TracedFrame`, `TracedTree`, 64 bytes now, `mesh_traced_cells`, `mesh_traced_turn`/`_rotation`) moved into
+`TracedTree` rows with `instance = TRACED_PLACED` and their own placement (frame-space `origin` and the 3x3
+matrix to mesh space as nine snorm16 over a half float, `size` and `home`: any turn, stretch or mirror) and add to the cells' counts. The grid's rows
+(`TracedFrame`, `TracedTree`, 64 bytes now, `mesh_traced_cells`, `mesh_traced_placed`/`_home`) moved into
 `TRACED_SHADOWS_SNIPPET`, the one place both sides read them (layout test `wgsl_rows::the_traced_grid_rows_match_the_rust`).
 `fill` runs over the whole tree list (its own dispatch word), so it covers the sources' casters. A source's
 revision folds into the grid key. Placed casters cast into no face, so every receiver traces them, including
@@ -1378,7 +1378,8 @@ no ray queries) | `maps`. Since the lighting rewrite's r6 the sun is the direct 
 and packs it into `DIRECTIONAL_VISIBILITY`, times an earlier occluder's term for the same sun (the impostors'). Deferred takes that
 as the sun's whole shadow. The disk is `GpuLight::shape.y`, one size for the maps, the rays and the shading. With `maps` the kinds
 that draw into the maps are answered from them and the others (voxel terrain) still trace (`Stream::from_shadow_maps`). Cut-outs are
-alpha-tested with the meshes' shared `cut_out_shadow`, at most `MAX_CUT_OUTS` a ray. A shadow ray never meets the far canopy's boxes
+alpha-tested with the meshes' shared `cut_out_shadow`, at most `MAX_CUT_OUTS` a ray (further ones dim it by their
+material's mean coverage). A shadow ray never meets the far canopy's boxes
 (`RAY_MASK_SURFACES`); past `shadows.sun_far_cover_from` the cover grid dims the sun instead (`CANOPY_COVER_SNIPPET`, in the pack
 stage). The sun ray pass that did this first (`SunRayPass`, with `sun_ray_samples`, `sun_ray_cut_outs`, `sun_ray_range`,
 `sun_volume_shadows`) is deleted: Helio `rendering.md`, "What the review of r1 to r6 found".

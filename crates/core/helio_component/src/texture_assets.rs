@@ -163,10 +163,9 @@ impl LoadedTexture {
         let column = Self::usage_column(usage);
         self.held.cooked[row][column].get_or_init(|| {
             let (path, cap) = (self.held.source.clone(), self.held.cap);
-            pulsar_scenedb::Residency::lazy(
-                |cooked: &CookedTexture| cooked.byte_size(),
-                move || cook_from_source(&path, cap, format, usage),
-            )
+            pulsar_scenedb::Residency::lazy(CookedTexture::heap_bytes, move || {
+                cook_from_source(&path, cap, format, usage)
+            })
         })
     }
 
@@ -205,9 +204,23 @@ impl LoadedTexture {
 
     /// Let go of what is held for `usage` (the GPU holds the texture now); the
     /// residency cache and the derived-data cache still serve a rebuild.
+    ///
+    /// A mapped form leaves the residency cache too: it counts for nothing
+    /// there, and the system may take its pages back at any time. A later need
+    /// maps and reads it again on a loader thread instead of waiting for the
+    /// disk on the frame's.
     pub fn unpin(&self, usage: TextureUse) {
         if let Ok(mut pinned) = self.held.pinned.lock() {
             pinned.retain(|(_, u, _)| *u != usage);
+        }
+        let column = Self::usage_column(usage);
+        for residency in self.held.cooked.iter().filter_map(|row| row[column].get()) {
+            if residency
+                .resident_value()
+                .is_some_and(|cooked| cooked.is_mapped())
+            {
+                residency.release();
+            }
         }
     }
 
@@ -615,7 +628,14 @@ fn source_resolved_with(
 /// of its first load), tier 1 the full-size one the world then upgrades to,
 /// nearest first. An image already within the coarse size, or with progressive
 /// loading off, is complete at tier 0.
-fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
+pub(crate) fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
+    let loaded = read_texture_tier(source, tier);
+    // A file that cannot be read is a Problems entry until it loads.
+    crate::texture_failures::note_load(source, &loaded);
+    loaded
+}
+
+fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     let path = std::path::Path::new(source);
     let values = texture_source_values(source);
     let (full_cap, coarse) = (values.max_size, values.coarse_size);
@@ -908,8 +928,8 @@ fn cook_from_source(
         cook_as(&rgba, width, height, format, usage)
     };
     let bytes =
-        pulsar_scenedb::derive_cached(&request, || cook_now().map(|cooked| cooked.to_bytes()))?;
-    match CookedTexture::from_bytes_expecting(&bytes, format, usage) {
+        pulsar_scenedb::derive_mapped(&request, || cook_now().map(|cooked| cooked.to_bytes()))?;
+    let cooked = match CookedTexture::from_bytes_expecting(bytes, format, usage) {
         Ok(cooked) => Ok(cooked),
         Err(error) => {
             tracing::warn!(
@@ -919,12 +939,15 @@ fn cook_from_source(
             // Replace the entry through the cache, so the repair is stored and
             // the next load is a read.
             pulsar_scenedb::forget_derived(&request);
-            let bytes = pulsar_scenedb::derive_cached(&request, || {
+            let bytes = pulsar_scenedb::derive_mapped(&request, || {
                 cook_now().map(|cooked| cooked.to_bytes())
             })?;
-            CookedTexture::from_bytes_expecting(&bytes, format, usage)
+            CookedTexture::from_bytes_expecting(bytes, format, usage)
         }
-    }
+    }?;
+    // Read in here, on the loader thread, not by the upload.
+    cooked.touch();
+    Ok(cooked)
 }
 
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
@@ -1073,7 +1096,8 @@ pub fn bind_texture(bound: &mut BoundTexture, path: &str, view: &AssetView, what
             });
         }
         None => {
-            tracing::warn!("{what} texture '{path}' is unavailable ({:?})", view.state);
+            // A failed load is reported once by the loader, not per component.
+            tracing::debug!("{what} texture '{path}' is unavailable ({:?})", view.state);
             bound.0 = None;
         }
     }
@@ -1084,8 +1108,22 @@ pub fn bind_texture(bound: &mut BoundTexture, path: &str, view: &AssetView, what
 /// position, as it does a derived collector's fields).
 pub fn collect_texture(path: &str, out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>) {
     // A component shows its image as a colour.
+    collect_texture_for(path, TextureUse::Color, out);
+}
+
+/// [`collect_texture`] for an image a component reads as numbers (a decal's
+/// roughness), not as a colour.
+pub fn collect_data_texture(path: &str, out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>) {
+    collect_texture_for(path, TextureUse::Data, out);
+}
+
+fn collect_texture_for(
+    path: &str,
+    usage: TextureUse,
+    out: &mut Vec<pulsar_scenedb::handle_ledger::HandleId>,
+) {
     if let Some(source) = texture_source(path) {
-        want_use(&source, TextureUse::Color);
+        want_use(&source, usage);
     }
     out.push(texture_asset_id(path).handle());
 }
@@ -1101,6 +1139,29 @@ pub fn texture_slot(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
     what: &str,
 ) -> u32 {
+    texture_slot_for(bound, path, TextureUse::Color, options, mirror, what)
+}
+
+/// [`texture_slot`] for an image read as numbers (stored linear, mips averaged
+/// as plain numbers).
+pub fn data_texture_slot(
+    bound: &BoundTexture,
+    path: &str,
+    options: TextureOptions,
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    what: &str,
+) -> u32 {
+    texture_slot_for(bound, path, TextureUse::Data, options, mirror, what)
+}
+
+fn texture_slot_for(
+    bound: &BoundTexture,
+    path: &str,
+    usage: TextureUse,
+    options: TextureOptions,
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    what: &str,
+) -> u32 {
     let Some(image) = bound.image_for(texture_asset_id_of(path)) else {
         return u32::MAX;
     };
@@ -1109,7 +1170,7 @@ pub fn texture_slot(
         current.id,
         current.version,
         image,
-        TextureUse::Color,
+        usage,
         options,
         mirror,
         TextureUpload::Whole,

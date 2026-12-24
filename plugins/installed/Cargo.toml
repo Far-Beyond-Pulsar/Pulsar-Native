@@ -60,6 +60,7 @@ editor_terminal = { workspace = true, optional = true }
 trait_editor_plugin = { workspace = true, optional = true }
 plugin_typescript = { workspace = true, optional = true }
 ui_editor_plugin = { workspace = true }
+vehicles_plugin = { workspace = true }
 view_icons_plugin = { workspace = true }
 voxel_plugin = { workspace = true }
 water_plugin = { workspace = true }
@@ -122,6 +123,7 @@ editor = [
     "dep:trait_editor_plugin",
     "dep:plugin_typescript",
     "ui_editor_plugin/editor",
+    "vehicles_plugin/editor",
     "view_icons_plugin/editor",
     "voxel_plugin/editor",
     "water_plugin/editor",
@@ -129,6 +131,10 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
+# Cars in a level against the bench they are tuned on (tests/vehicles.rs).
+pulsar_findings = { workspace = true }
+vehicles_sim = { workspace = true }
+vehicles_assets = { workspace = true }
 toml = { workspace = true }
 # A project's dedicated server, generated and built (tests/server_build.rs).
 pulsar_project = { workspace = true }
@@ -242,6 +248,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 helio-frame-api = { workspace = true }
 helio-mesh-api = { workspace = true }
+pulsar_scene_model = { workspace = true }
 helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).

@@ -164,10 +164,10 @@ encoders are acquired: an editor that stops drawing keeps its pool until it draw
 
 ## Still open
 
-- CPU copies of mesh geometry held as SceneDB asset payloads while referenced (about 1.3 GB on this
-  level, per world: two open copies of the level hold two). Dropping them after upload needs every CPU
-  reader (BLAS builds, picking, impostor preparation, physics) to go through `Residency` instead; owner:
-  the meshes plugin. Not changed.
+- CPU copies of mesh geometry (about 1.3 GB on this level): a `.mesh` of format 6 is mapped, so they
+  are clean file pages now (`.agents/MEMORY.md`, rule 7). A project's older files stay on the heap
+  until rewritten; a packaged game reads from its pak and stays on the heap. The saving on this level
+  is not measured yet.
 - A renderer rebuild's transient +2 GB peak (two renderers and the compiles at once).
 - The driver's own pool of 32 MiB push-buffer blocks keeps the peak of a burst (2.69 GB stayed after the
   trim in the A/B editor); only avoiding bursts helps. Driver heap objects not tied to encoders (hundreds

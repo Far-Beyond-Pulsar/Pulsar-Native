@@ -46,6 +46,7 @@
 use helio_core::texture_mips::{TexelKind, mip_chain};
 #[cfg(not(target_arch = "wasm32"))]
 use intel_tex_2::{RgSurface, RgbaSurface, bc5, bc7};
+use pulsar_scenedb::SharedSlice;
 
 const MAGIC: [u8; 4] = *b"PTX2";
 const HEADER_LEN: usize = 24;
@@ -307,7 +308,8 @@ pub struct CookedTexture {
     pub width: u32,
     pub height: u32,
     levels: Vec<std::ops::Range<usize>>,
-    bytes: Vec<u8>,
+    /// The derived-data file mapped, or a copy in memory where there is none.
+    bytes: SharedSlice<u8>,
 }
 
 impl CookedTexture {
@@ -330,9 +332,26 @@ impl CookedTexture {
         (0..self.mip_count()).map(|level| self.mip(level)).collect()
     }
 
-    /// Bytes held in memory (what the residency budget counts).
+    /// Bytes of all levels: what the texture takes on the GPU.
     pub fn byte_size(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// Bytes this holds in memory (what the residency budget counts): none
+    /// when the levels are a mapped file.
+    pub fn heap_bytes(&self) -> usize {
+        self.bytes.heap_bytes()
+    }
+
+    /// Whether the levels are a mapped file, which another load maps again.
+    pub fn is_mapped(&self) -> bool {
+        self.bytes.is_mapped()
+    }
+
+    /// Reads the levels in, so that whoever uploads them does not wait for the
+    /// disk. For a loader thread.
+    pub fn touch(&self) {
+        self.bytes.touch();
     }
 
     /// How many of the largest levels [`Self::without_top_mips`] leaves off
@@ -354,10 +373,23 @@ impl CookedTexture {
             return self.clone();
         }
         let (width, height) = level_extent(self.width, self.height, drop);
-        let levels = (drop..self.mip_count())
-            .map(|level| self.mip(level).to_vec())
+        // The levels lie one after another, the largest first.
+        let start = self.levels[drop as usize].start;
+        let levels = self.levels[drop as usize..]
+            .iter()
+            .map(|level| level.start - start..level.end - start)
             .collect();
-        Self::from_levels(self.format, self.usage, width, height, levels)
+        Self {
+            format: self.format,
+            usage: self.usage,
+            width,
+            height,
+            levels,
+            bytes: self
+                .bytes
+                .part(start..self.bytes.len())
+                .expect("a level lies in the bytes"),
+        }
     }
 
     /// Bytes this texture would take on the GPU after dropping `drop` levels.
@@ -384,7 +416,7 @@ impl CookedTexture {
             width,
             height,
             levels: ranges,
-            bytes,
+            bytes: bytes.into(),
         }
     }
 
@@ -413,7 +445,7 @@ impl CookedTexture {
     /// is a miss, not an upload (BC5 and BC7 blocks are the same size, so the
     /// lengths alone cannot tell them apart).
     pub fn from_bytes_expecting(
-        bytes: &[u8],
+        bytes: impl Into<SharedSlice<u8>>,
         format: CookFormat,
         usage: TextureUse,
     ) -> Result<Self, String> {
@@ -431,8 +463,9 @@ impl CookedTexture {
     }
 
     /// Parse the container, refusing anything whose lengths do not match what
-    /// its format and size require.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+    /// its format and size require. A mapped container is shared, not copied.
+    pub fn from_bytes(bytes: impl Into<SharedSlice<u8>>) -> Result<Self, String> {
+        let bytes = bytes.into();
         let word = |at: usize| -> Result<u32, String> {
             bytes
                 .get(at..at + 4)
@@ -475,7 +508,9 @@ impl CookedTexture {
             width,
             height,
             levels,
-            bytes: bytes[data_start..].to_vec(),
+            bytes: bytes
+                .part(data_start..offset)
+                .ok_or("cooked texture is truncated")?,
         })
     }
 }
@@ -912,7 +947,7 @@ mod tests {
                 }
                 let cooked = cook_as(&solid(8, 8, [9, 8, 7, 255]), 8, 8, format, usage).unwrap();
                 let bytes = cooked.to_bytes();
-                let read = CookedTexture::from_bytes(&bytes).unwrap();
+                let read = CookedTexture::from_bytes(&bytes[..]).unwrap();
                 assert_eq!(read, cooked);
                 assert_eq!(read.usage, usage);
 
@@ -922,17 +957,20 @@ mod tests {
                 );
                 let mut extra = bytes.clone();
                 extra.push(0);
-                assert!(CookedTexture::from_bytes(&extra).is_err(), "trailing bytes");
+                assert!(
+                    CookedTexture::from_bytes(&extra[..]).is_err(),
+                    "trailing bytes"
+                );
                 let mut wrong_magic = bytes.clone();
                 wrong_magic[0] = b'X';
-                assert!(CookedTexture::from_bytes(&wrong_magic).is_err());
+                assert!(CookedTexture::from_bytes(&wrong_magic[..]).is_err());
                 let mut wrong_length = bytes.clone();
                 wrong_length[HEADER_LEN] ^= 1; // level 0's recorded length
-                assert!(CookedTexture::from_bytes(&wrong_length).is_err());
+                assert!(CookedTexture::from_bytes(&wrong_length[..]).is_err());
                 let mut wrong_use = bytes.clone();
                 wrong_use[8] = 9;
                 assert!(
-                    CookedTexture::from_bytes(&wrong_use).is_err(),
+                    CookedTexture::from_bytes(&wrong_use[..]).is_err(),
                     "unknown use"
                 );
             }
@@ -1139,33 +1177,36 @@ mod tests {
         let bytes = cooked.to_bytes();
         assert_eq!(&bytes[..4], b"PTX2");
         assert_eq!(bytes[4], 2, "format code");
-        assert_eq!(CookedTexture::from_bytes(&bytes).unwrap(), cooked);
+        assert_eq!(CookedTexture::from_bytes(&bytes[..]).unwrap(), cooked);
         let (bc5, normal) = (CookFormat::Bc5, TextureUse::Normal);
-        assert!(CookedTexture::from_bytes_expecting(&bytes, bc5, normal).is_ok());
+        assert!(CookedTexture::from_bytes_expecting(&bytes[..], bc5, normal).is_ok());
         // A BC7 or RGBA8 request meeting a BC5 entry (the lengths of BC5 and BC7 agree) is a miss.
-        assert!(CookedTexture::from_bytes_expecting(&bytes, CookFormat::Bc7, normal).is_err());
-        assert!(CookedTexture::from_bytes_expecting(&bytes, CookFormat::Rgba8, normal).is_err());
+        assert!(CookedTexture::from_bytes_expecting(&bytes[..], CookFormat::Bc7, normal).is_err());
+        assert!(
+            CookedTexture::from_bytes_expecting(&bytes[..], CookFormat::Rgba8, normal).is_err()
+        );
         // And the other way round.
         let bc7 = cook_as(&dome_normals(8), 8, 8, CookFormat::Bc7, normal)
             .unwrap()
             .to_bytes();
-        assert!(CookedTexture::from_bytes_expecting(&bc7, bc5, normal).is_err());
+        assert!(CookedTexture::from_bytes_expecting(&bc7[..], bc5, normal).is_err());
         assert!(
-            CookedTexture::from_bytes_expecting(&bc7, CookFormat::Bc7, TextureUse::Color).is_err()
+            CookedTexture::from_bytes_expecting(&bc7[..], CookFormat::Bc7, TextureUse::Color)
+                .is_err()
         );
         // BC5 claiming to be a colour or data is damage.
         for usage_code in [0u8, 1] {
             let mut damaged = bytes.clone();
             damaged[8] = usage_code;
             assert!(
-                CookedTexture::from_bytes(&damaged).is_err(),
+                CookedTexture::from_bytes(&damaged[..]).is_err(),
                 "use {usage_code}"
             );
         }
         // A code from the future is refused, as it always was.
         let mut future = bytes.clone();
         future[4] = 3;
-        assert!(CookedTexture::from_bytes(&future).is_err());
+        assert!(CookedTexture::from_bytes(&future[..]).is_err());
     }
 
     #[test]
@@ -1190,7 +1231,7 @@ mod tests {
         // Version 1 had the magic "PTX1" and no use field.
         let mut old = vec![b'P', b'T', b'X', b'1'];
         old.extend_from_slice(&[0; 20]);
-        assert!(CookedTexture::from_bytes(&old).is_err());
+        assert!(CookedTexture::from_bytes(&old[..]).is_err());
     }
 }
 
