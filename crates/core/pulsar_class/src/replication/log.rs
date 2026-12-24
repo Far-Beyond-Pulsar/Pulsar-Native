@@ -49,5 +49,5 @@ pulsar_plugins::registration!(ReplicatedLogRegistration);
 
 /// Every kind of log there is.
 pub fn logs() -> impl Iterator<Item = &'static ReplicatedLogRegistration> {
-    pulsar_plugins::registered::<ReplicatedLogRegistration>().into_iter()
+    pulsar_plugins::registered::<ReplicatedLogRegistration>()
 }

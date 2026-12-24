@@ -25,7 +25,7 @@ pub(super) enum ZoneSays {
     News {
         /// Which send it is, as all zones count them.
         slot: u64,
-        news: News,
+        news: Box<News>,
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
@@ -104,7 +104,7 @@ impl Feed {
                 self.slot = publication.slot;
                 ZoneSays::News {
                     slot: publication.slot,
-                    news: publication.news,
+                    news: Box::new(publication.news),
                 }
             }
         })
@@ -188,7 +188,10 @@ impl Feed {
         let slot = self.slot;
         let mut all = vec![self.begin()];
         all.extend(destroyed);
-        all.push(ZoneSays::News { slot, news });
+        all.push(ZoneSays::News {
+            slot,
+            news: Box::new(news),
+        });
         all
     }
 }
@@ -284,7 +287,7 @@ mod tests {
             },
             ZoneSays::News {
                 slot: 11,
-                news: whole,
+                news: Box::new(whole),
             },
         ];
         assert_eq!(feed.whole(), expected);

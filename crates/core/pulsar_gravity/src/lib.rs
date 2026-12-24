@@ -275,8 +275,14 @@ mod tests {
     fn a_well_without_size_or_reach_is_no_trouble() {
         let p = DVec3::new(3.0, 4.0, 0.0);
         for well in [
-            Well { radius: 0.0, ..EARTH },
-            Well { reach: 0.0, ..EARTH },
+            Well {
+                radius: 0.0,
+                ..EARTH
+            },
+            Well {
+                reach: 0.0,
+                ..EARTH
+            },
             Well { centre: p, ..EARTH },
         ] {
             assert!(gravity(LEVEL, &[well]).at(p).is_finite(), "{well:?}");
