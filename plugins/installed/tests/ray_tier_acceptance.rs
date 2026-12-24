@@ -613,12 +613,16 @@ fn gi_bounce_takes_each_material_s_colour() {
 /// A card cut out by its graph's texture alpha (left half leaves, right
 /// half holes), upright between the sun and the ground: the ground in its
 /// shadow is darker behind the leaves than behind the holes, in the lit
-/// frame and in GI's sun visibility.
+/// frame and in GI's sun visibility. Where the device has opacity micromaps, the
+/// card is traced with the ones made from its texture.
 #[test]
 fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
     let Some((device, queue)) = device() else {
         return;
     };
+    let micromaps = device
+        .features()
+        .contains(wgpu::Features::EXPERIMENTAL_OPACITY_MICROMAP);
     let frames = Frames::new(device, queue);
     let dir = assets();
     let leaf = dir.join("half_leaf.png");
@@ -659,6 +663,12 @@ fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
     let mut renderer = renderer_for(&state);
     let lit = frames.render(&mut renderer, 240);
     dump("cut_out_lit", &lit);
+    let traced_with = renderer
+        .frame_stats()
+        .and_then(|stats| stats.get("meshes.ray_micromaps"))
+        .unwrap_or(0);
+    eprintln!("meshes traced with micromaps: {traced_with} (device has them: {micromaps})");
+    assert_eq!(traced_with, u64::from(micromaps));
     // The shadow falls about 1.7 m toward the eye from the card's middle.
     let leaves = mean_at(&lit, Vec3::new(-1.0, 0.0, 0.9));
     let holes = mean_at(&lit, Vec3::new(1.0, 0.0, 0.9));
