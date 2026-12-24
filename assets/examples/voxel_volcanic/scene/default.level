@@ -1,0 +1,909 @@
+{
+  "version": "2.1",
+  "objects": [
+    {
+      "id": "voxel_planet",
+      "name": "Volcanic Planet",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Volcanic Planet",
+      "props": {}
+    },
+    {
+      "id": "voxel_sun",
+      "name": "Sun",
+      "object_type": {
+        "Light": "Directional"
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          38.0,
+          -120.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Sun",
+      "props": {}
+    },
+    {
+      "id": "post_process",
+      "name": "Post Process",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "children": [],
+      "scene_path": "Post Process",
+      "props": {}
+    }
+  ],
+  "components": {
+    "voxel_planet": [
+      {
+        "class_name": "VoxelTerrainComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "shape": "Sphere",
+          "planet_radius": 1800000.0,
+          "voxel_size": 0.1,
+          "generator_id": "helio.terrain",
+          "generator_version": 1,
+          "seed": 3,
+          "generator_parameters": "",
+          "gravity": 5.0,
+          "gravity_reach": 2.0,
+          "air": "Custom",
+          "air_density": 1.0,
+          "air_tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "air_haze": 1.0,
+          "editable": true,
+          "source_revision": 0,
+          "edits": {
+            "terrain": 0,
+            "edits": []
+          },
+          "features": [
+            {
+              "density": 0.3,
+              "far_height_m": 0.0,
+              "far_material": 0,
+              "field_scale_m": 1400.0,
+              "field_threshold": 0.1,
+              "growths": [
+                {
+                  "blocks": 0,
+                  "form": "Arch",
+                  "material": 20,
+                  "max_size_m": 48.0,
+                  "min_size_m": 22.0,
+                  "second_material": 9,
+                  "seed": 60,
+                  "species": "Oak",
+                  "variants": 6
+                }
+              ],
+              "height_wander_m": 0.0,
+              "height_wander_scale_m": 0.0,
+              "max_height_m": 1000000000.0,
+              "max_moisture": 1.0,
+              "max_relief_m": 7.0,
+              "max_temperature_c": 1000.0,
+              "min_height_m": -1000000000.0,
+              "min_moisture": 0.0,
+              "min_temperature_c": -1000.0,
+              "name": "arches",
+              "sink_m": 0.0,
+              "spacing_m": 100.0,
+              "surfaces": []
+            },
+            {
+              "density": 0.35,
+              "far_height_m": 0.0,
+              "far_material": 0,
+              "field_scale_m": 1400.0,
+              "field_threshold": 0.1,
+              "growths": [
+                {
+                  "blocks": 0,
+                  "form": "Spire",
+                  "material": 20,
+                  "max_size_m": 24.0,
+                  "min_size_m": 7.0,
+                  "second_material": 9,
+                  "seed": 61,
+                  "species": "Oak",
+                  "variants": 6
+                }
+              ],
+              "height_wander_m": 0.0,
+              "height_wander_scale_m": 0.0,
+              "max_height_m": 1000000000.0,
+              "max_moisture": 1.0,
+              "max_relief_m": 7.0,
+              "max_temperature_c": 1000.0,
+              "min_height_m": -1000000000.0,
+              "min_moisture": 0.0,
+              "min_temperature_c": -1000.0,
+              "name": "spires",
+              "sink_m": 0.0,
+              "spacing_m": 38.0,
+              "surfaces": []
+            },
+            {
+              "density": 0.12,
+              "far_height_m": 0.0,
+              "far_material": 0,
+              "field_scale_m": 0.0,
+              "field_threshold": -1.0,
+              "growths": [
+                {
+                  "blocks": 0,
+                  "form": "Boulder",
+                  "material": 20,
+                  "max_size_m": 2.2,
+                  "min_size_m": 0.4,
+                  "second_material": 9,
+                  "seed": 62,
+                  "species": "Oak",
+                  "variants": 6
+                }
+              ],
+              "height_wander_m": 0.0,
+              "height_wander_scale_m": 0.0,
+              "max_height_m": 1000000000.0,
+              "max_moisture": 1.0,
+              "max_relief_m": 0.0,
+              "max_temperature_c": 1000.0,
+              "min_height_m": -1000000000.0,
+              "min_moisture": 0.0,
+              "min_temperature_c": -1000.0,
+              "name": "boulders",
+              "sink_m": 0.0,
+              "spacing_m": 11.0,
+              "surfaces": []
+            }
+          ],
+          "materials": [
+            {
+              "material": "basalt",
+              "texture": "assets/ground/DarkStone.material",
+              "tile_m": 4.0,
+              "colour_from_texture": false,
+              "restyle": true,
+              "colour": [
+                0.052,
+                0.047,
+                0.047,
+                1.0
+              ],
+              "roughness": 0.9,
+              "scatter": true
+            },
+            {
+              "material": "dark_stone",
+              "texture": "assets/ground/DarkStone.material",
+              "tile_m": 4.0,
+              "colour_from_texture": false,
+              "restyle": true,
+              "colour": [
+                0.064,
+                0.056,
+                0.053,
+                1.0
+              ],
+              "roughness": 0.9,
+              "scatter": true
+            },
+            {
+              "material": "gravel",
+              "texture": "assets/ground/Gravel.material",
+              "tile_m": 1.5,
+              "colour_from_texture": false,
+              "restyle": true,
+              "colour": [
+                0.105,
+                0.06,
+                0.046,
+                1.0
+              ],
+              "roughness": 0.9,
+              "scatter": true
+            }
+          ]
+        }
+      },
+      {
+        "class_name": "VoxelTerrainLayersComponent",
+        "enabled": true,
+        "data": {
+          "climate": {
+            "continentality_km": 2000.0,
+            "equator_c": 28.0,
+            "lapse_c_per_km": 6.5,
+            "latitude_deg": 0.0,
+            "maps": false,
+            "ocean": true,
+            "pole": [
+              0.0,
+              1.0,
+              1.0
+            ],
+            "pole_c": -22.0,
+            "rain_shadow_m": 2000.0,
+            "snow_c": -3.0,
+            "texel_km": 50.0,
+            "wetness": 1.0
+          },
+          "layers": [
+            {
+              "base_m": 150.0,
+              "coverage": 0.5,
+              "enabled": true,
+              "height_m": 900.0,
+              "kind": "Continents",
+              "mask": "Everywhere",
+              "octaves": 4,
+              "persistence": 0.5,
+              "ratio": 0.0,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 700.0
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.5,
+              "enabled": true,
+              "height_m": 400.0,
+              "kind": "Hills",
+              "mask": "Everywhere",
+              "octaves": 4,
+              "persistence": 0.5,
+              "ratio": 0.0,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 40.0
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.5,
+              "enabled": true,
+              "height_m": 2400.0,
+              "kind": "Mountains",
+              "mask": "Land",
+              "octaves": 7,
+              "persistence": 0.47,
+              "ratio": 0.0,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 120.0,
+              "scale_km": 20.0
+            },
+            {
+              "base_m": 4.0,
+              "coverage": 1.0,
+              "enabled": true,
+              "height_m": 100.0,
+              "kind": "Rivers",
+              "mask": "Everywhere",
+              "octaves": 4,
+              "persistence": 0.5,
+              "ratio": 4.0,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 1.0,
+              "scale_km": 10.0
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.3,
+              "enabled": true,
+              "height_m": 100.0,
+              "kind": "Craters",
+              "mask": "Everywhere",
+              "octaves": 3,
+              "persistence": 1.0,
+              "ratio": 0.12,
+              "ratio2": 0.7,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 9.0
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.45,
+              "enabled": true,
+              "height_m": 14.0,
+              "kind": "Cliffs",
+              "mask": "Everywhere",
+              "octaves": 4,
+              "persistence": 0.5,
+              "ratio": 0.12,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 12.0
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.5,
+              "enabled": true,
+              "height_m": 16.0,
+              "kind": "Erosion",
+              "mask": "Everywhere",
+              "octaves": 4,
+              "persistence": 0.5,
+              "ratio": 0.25,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 0.4
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.5,
+              "enabled": true,
+              "height_m": 100.0,
+              "kind": "Roughness",
+              "mask": "Everywhere",
+              "octaves": 9,
+              "persistence": 0.5,
+              "ratio": 0.045,
+              "ratio2": 0.0,
+              "ratio3": 0.0,
+              "region_km": 100.0,
+              "scale_km": 0.512
+            }
+          ],
+          "materials": "Rules",
+          "rock": "Basalt",
+          "rules": [
+            {
+              "band_m": 0.0,
+              "material": "Lava",
+              "max_depth_m": 0.6,
+              "max_erosion": 1.0,
+              "max_height_m": 1000000.0,
+              "max_moisture": 1.0,
+              "max_slope": 1000.0,
+              "max_temperature_c": 1000.0,
+              "min_depth_m": 0.0,
+              "min_erosion": -1.0,
+              "min_height_m": -1000000.0,
+              "min_moisture": 0.0,
+              "min_slope": 0.0,
+              "min_temperature_c": -1000.0,
+              "odd_bands": false,
+              "patch_km": 0.0,
+              "patch_share": 0.5,
+              "river_bed": "Only",
+              "speck_share": 1.0
+            },
+            {
+              "band_m": 0.0,
+              "material": "Gravel",
+              "max_depth_m": 0.5,
+              "max_erosion": 1.0,
+              "max_height_m": 1000000.0,
+              "max_moisture": 1.0,
+              "max_slope": 0.35,
+              "max_temperature_c": 1000.0,
+              "min_depth_m": 0.0,
+              "min_erosion": -1.0,
+              "min_height_m": -1000000.0,
+              "min_moisture": 0.0,
+              "min_slope": 0.0,
+              "min_temperature_c": -1000.0,
+              "odd_bands": false,
+              "patch_km": 0.4,
+              "patch_share": 0.25,
+              "river_bed": "Any",
+              "speck_share": 1.0
+            },
+            {
+              "band_m": 4.0,
+              "material": "DarkStone",
+              "max_depth_m": 1000000.0,
+              "max_erosion": 1.0,
+              "max_height_m": 1000000.0,
+              "max_moisture": 1.0,
+              "max_slope": 1000.0,
+              "max_temperature_c": 1000.0,
+              "min_depth_m": 0.0,
+              "min_erosion": -1.0,
+              "min_height_m": -1000000.0,
+              "min_moisture": 0.0,
+              "min_slope": 0.5,
+              "min_temperature_c": -1000.0,
+              "odd_bands": true,
+              "patch_km": 0.0,
+              "patch_share": 0.5,
+              "river_bed": "Any",
+              "speck_share": 1.0
+            }
+          ],
+          "soil": "Dirt",
+          "soil_depth_m": 0.7,
+          "surface": "Grass",
+          "volumes": {
+            "caves": {
+              "bend_m": 6.0,
+              "chamber_floor": 0.5,
+              "chamber_height": 0.45,
+              "chamber_max_m": 22.0,
+              "chamber_min_m": 8.0,
+              "chambers": 0.0,
+              "cover_m": 8.0,
+              "depth_max_m": 40.0,
+              "depth_min_m": 15.0,
+              "enabled": true,
+              "entrance_lift_m": 20.0,
+              "entrances": 0.6,
+              "hub_chambers": 0.0,
+              "links": 0.9,
+              "max_depth_m": 200.0,
+              "roughness": 0.15,
+              "roughness_m": 5.0,
+              "share": 0.6,
+              "spacing_m": 400.0,
+              "tunnel_floor": 0.4,
+              "tunnel_height": 0.6,
+              "tunnel_max_m": 9.0,
+              "tunnel_min_m": 4.0
+            },
+            "cliffs": {
+              "depth_m": 4.0,
+              "enabled": true,
+              "noise": 0.4,
+              "region_km": 3.0,
+              "share": 0.5,
+              "slope_max": 1.8,
+              "slope_min": 0.9,
+              "strata_m": 3.0
+            }
+          }
+        }
+      },
+      {
+        "class_name": "AtmosphereComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "placement": "PlanetAtOwner",
+          "planet_radius_km": 1800.0,
+          "thickness_km": 70.0,
+          "ground_albedo": [
+            0.06,
+            0.055,
+            0.05
+          ],
+          "sun_angular_radius_deg": 0.26786,
+          "rayleigh_scattering": [
+            0.0045,
+            0.0062,
+            0.0085
+          ],
+          "rayleigh_scale_height_km": 9.0,
+          "mie_scattering": [
+            0.016,
+            0.013,
+            0.011
+          ],
+          "mie_absorption": [
+            0.01,
+            0.012,
+            0.014
+          ],
+          "mie_scale_height_km": 2.6,
+          "mie_anisotropy": 0.72,
+          "ozone_absorption": [
+            0.00065,
+            0.001881,
+            8.5e-05
+          ],
+          "ozone_center_km": 25.0,
+          "ozone_width_km": 30.0,
+          "clouds_enabled": true,
+          "cloud_bottom_km": 2.6,
+          "cloud_top_km": 4.8,
+          "cloud_coverage": 0.5,
+          "cloud_type": 0.6,
+          "cloud_extinction_per_km": 40.0,
+          "cloud_weather_km": 24.0,
+          "cloud_shape_km": 6.0,
+          "cloud_detail_km": 0.8,
+          "cloud_erosion": 0.45,
+          "cloud_wind": [
+            8.0,
+            0.0,
+            3.0
+          ],
+          "cloud_albedo": [
+            0.62,
+            0.57,
+            0.54
+          ],
+          "cloud_seed": 3
+        }
+      },
+      {
+        "class_name": "GlobalFogComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "mode": "HeightBased",
+          "extinction": 0.0016,
+          "albedo": [
+            0.7,
+            0.6,
+            0.54
+          ],
+          "emission": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "anisotropy": 0.7,
+          "height_falloff": 0.0025,
+          "height": 0.0,
+          "planet_center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "planet_radius": 1800000.0
+        }
+      }
+    ],
+    "voxel_sun": [
+      {
+        "class_name": "LightComponent",
+        "enabled": true,
+        "data": {
+          "general": {
+            "enabled": true,
+            "affects_world": true,
+            "light_type": "Directional",
+            "light_channels": 255,
+            "lighting_channel_0": true,
+            "lighting_channel_1": false,
+            "lighting_channel_2": false
+          },
+          "intensity": {
+            "intensity": 3.0,
+            "intensity_units": "Lumens",
+            "exposure_compensation": 0.0,
+            "inverse_squared_falloff": true,
+            "indirect_intensity": 1.0,
+            "max_draw_distance": 0.0,
+            "max_distance_fade_range": 0.0
+          },
+          "color": {
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "use_temperature": false,
+            "temperature_kelvin": 6500.0,
+            "temperature_tint": 0.0,
+            "color_saturation": 1.0,
+            "color_contrast": 1.0,
+            "use_physical_light_color": true
+          },
+          "attenuation": {
+            "range": 4.0,
+            "falloff_start": 0.0,
+            "attenuation_exponent": 2.0,
+            "source_radius": 0.0,
+            "source_length": 0.0,
+            "inner_cone_angle": 30.0,
+            "outer_cone_angle": 45.0
+          },
+          "shadows": {
+            "cast_shadows": true,
+            "cast_static_shadows": true,
+            "cast_dynamic_shadows": true,
+            "cast_volumetric_shadow": true,
+            "cast_contact_shadows": false,
+            "shadow_bias": 0.5,
+            "shadow_normal_bias": 0.5,
+            "shadow_slope_bias": 0.5,
+            "shadow_filter_sharpen": 0.0,
+            "shadow_softness": 1.0,
+            "shadow_resolution_scale": 1.0,
+            "contact_shadow_non_shadow_casting_intensity": 0.0
+          },
+          "volumetrics": {
+            "affects_volumetric_fog": true,
+            "volumetric_scattering_intensity": 1.0,
+            "volumetric_shadow_intensity": 1.0,
+            "fog_inscattering_intensity": 1.0,
+            "contact_shadow_length": 0.0
+          },
+          "light_function": {
+            "light_function_material": "",
+            "light_function_scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "light_function_fade_distance": 0.0,
+            "light_function_disabled_brightness": 0.0
+          },
+          "performance": {
+            "mobile_quality_level": "High",
+            "ray_tracing_inclusion": true,
+            "virtual_shadow_map_enabled": true,
+            "shadow_cache_mode": "Auto",
+            "per_view_visibility_mask": 65535
+          },
+          "advanced": {
+            "affects_translucency": true,
+            "affects_reflections": true,
+            "affects_global_illumination": true,
+            "specular_scale": 1.0,
+            "diffuse_scale": 1.0
+          }
+        }
+      }
+    ],
+    "post_process": [
+      {
+        "class_name": "PostProcessVolumeComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "size": [
+            2000.0,
+            2000.0,
+            2000.0
+          ],
+          "priority": 0.0,
+          "blend_radius": 200.0,
+          "blend_weight": 1.0,
+          "unbound": true,
+          "override_exposure": false,
+          "override_bloom": false,
+          "override_color_grading": true,
+          "override_tonemap": true,
+          "override_vignette": false,
+          "override_chromatic_aberration": false,
+          "override_film_grain": false,
+          "override_depth_of_field": false,
+          "override_motion_blur": false,
+          "override_hdr_output": false,
+          "override_volumetric_fog": false,
+          "override_lens_flare": false,
+          "exposure_mode": "Manual",
+          "exposure_compensation": 0.0,
+          "exposure_min": -4.0,
+          "exposure_max": 4.0,
+          "exposure_speed_up": 0.5,
+          "exposure_speed_down": 1.0,
+          "bloom_enabled": false,
+          "bloom_intensity": 0.3,
+          "bloom_threshold": 1.0,
+          "bloom_knee": 0.1,
+          "bloom_radius": 1.0,
+          "bloom_tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color_saturation": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color_contrast": [
+            1.06,
+            1.06,
+            1.06
+          ],
+          "color_gamma": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color_gain": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "color_offset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "white_balance_enabled": false,
+          "white_temp": 6500.0,
+          "white_tint": 0.0,
+          "tonemap_operator": "AgxPunchy",
+          "tonemap_exposure": 2.0,
+          "tonemap_white_point": 1.0,
+          "vignette_enabled": false,
+          "vignette_intensity": 0.0,
+          "vignette_smoothness": 0.5,
+          "vignette_roundness": 0.5,
+          "vignette_color": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "ca_enabled": false,
+          "ca_intensity": 0.0,
+          "ca_start_offset": 0.0,
+          "grain_enabled": false,
+          "grain_intensity": 0.0,
+          "grain_response": 1.0,
+          "grain_size": 1.0,
+          "dof_enabled": false,
+          "dof_focal_distance": 100.0,
+          "dof_focal_region": 50.0,
+          "dof_near_transition": 100.0,
+          "dof_far_transition": 100.0,
+          "dof_scale": 1.0,
+          "dof_max_bokeh_size": 10.0,
+          "dof_aperture_blades": 5,
+          "dof_aperture_rotation": 0.0,
+          "dof_sensor_diagonal": 43.3,
+          "motion_blur_enabled": false,
+          "motion_blur_amount": 0.0,
+          "motion_blur_max": 64.0,
+          "blend_weight_bloom": 1.0,
+          "blend_weight_dof": 1.0,
+          "blend_weight_motion_blur": 1.0,
+          "blend_weight_vignette": 1.0,
+          "blend_weight_ca": 1.0,
+          "blend_weight_grain": 1.0,
+          "blend_weight_exposure": 1.0,
+          "hdr_output_mode": "Ldr",
+          "hdr_max_nits": 1000.0,
+          "hdr_ui_brightness": 200.0,
+          "fog_enabled": false,
+          "fog_mode": "Uniform",
+          "fog_density": 0.02,
+          "fog_height_falloff": 0.05,
+          "fog_start_distance": 0.0,
+          "fog_max_distance": 1000.0,
+          "fog_height": 0.0,
+          "fog_scattering_anisotropy": 0.0,
+          "fog_color": [
+            0.5,
+            0.6,
+            0.7
+          ],
+          "fog_emissive": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "lift_color": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gamma_color": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gain_color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "shadows_max": 0.3,
+          "highlights_min": 0.7,
+          "shadow_highlight_balance": 0.5,
+          "hue_shift": 0.0,
+          "lut_intensity": 1.0,
+          "lens_flare": {
+            "enabled": false,
+            "quality": "Economical",
+            "profile": "Spherical",
+            "intensity": 0.3,
+            "threshold": 2.0,
+            "soft_knee": 1.0,
+            "ghost_count": 4,
+            "ghost_intensity": 1.0,
+            "halo_intensity": 0.5,
+            "glare_intensity": 0.3,
+            "streak_intensity": 0.5,
+            "dispersion": 0.01,
+            "aperture_f_number": 2.8,
+            "focal_length_mm": 50.0,
+            "sensor_width_mm": 36.0,
+            "vignette": 1.0,
+            "starburst_intensity": 0.3,
+            "starburst_length": 0.25,
+            "aperture_blades": 6,
+            "aperture_rotation_degrees": 0.0,
+            "coating_strength": 0.8,
+            "ghost_rim": 0.5,
+            "dirt_intensity": 0.0,
+            "light_sources": true,
+            "light_intensity": 1.0,
+            "field_margin": 0.35,
+            "response_time": 0.06
+          }
+        }
+      }
+    ]
+  },
+  "metadata": {
+    "created": "2026-12-24T00:00:00Z",
+    "modified": "2026-12-24T00:00:00Z",
+    "editor_version": "0.1.34"
+  },
+  "editor": {
+    "camera": {
+      "position": [
+        0.0,
+        1800224.0,
+        0.0
+      ],
+      "yaw": 0.0,
+      "pitch": -0.07
+    }
+  }
+}

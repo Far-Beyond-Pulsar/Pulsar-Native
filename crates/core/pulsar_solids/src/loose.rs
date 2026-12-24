@@ -16,7 +16,7 @@ use std::sync::Arc;
 use glam::{IVec3, Mat3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
-use crate::{Everything, Placement, Region};
+use crate::{Everything, Met, Placement, Ray, Region};
 
 /// A body of a source, as the source names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -97,6 +97,13 @@ pub trait LooseSource: Send + Sync {
     /// other than by [`Self::moved`]: dug, put elsewhere, gone. Cursors are as
     /// [`crate::SolidSource::changes`]'; [`LooseId::EVERYTHING`] is all.
     fn changes(&self, cursor: u64, out: &mut Vec<LooseId>) -> u64;
+
+    /// The body a line of the world meets first, near something that moves or
+    /// not, and where. One that meets none by itself says so for all.
+    fn raycast(&self, ray: &Ray) -> Option<(LooseId, Met)> {
+        let _ = ray;
+        None
+    }
 
     /// Where the bodies in the simulation are after a run of it.
     fn moved(&self, bodies: &[LooseMoved]);

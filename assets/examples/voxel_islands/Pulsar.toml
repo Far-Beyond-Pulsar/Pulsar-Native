@@ -1,0 +1,2 @@
+# Pulsar project: Islands: a small voxel planet of green islands in a sea.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_islands

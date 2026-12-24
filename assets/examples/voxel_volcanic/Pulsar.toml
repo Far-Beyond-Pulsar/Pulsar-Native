@@ -1,0 +1,2 @@
+# Pulsar project: Volcanic: a voxel planet of basalt and lava.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_volcanic

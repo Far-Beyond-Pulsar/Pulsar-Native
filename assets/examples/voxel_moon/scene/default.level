@@ -517,37 +517,43 @@
               "material": "regolith",
               "texture": "assets/ground/MoonDust.material",
               "tile_m": 3.1,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "mare",
               "texture": "assets/ground/MoonDust.material",
               "tile_m": 3.1,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "ejecta",
               "texture": "assets/ground/MoonDust.material",
               "tile_m": 3.1,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "boulder",
               "texture": "assets/ground/Stone.material",
               "tile_m": 3.6,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "anorthosite",
               "texture": "assets/ground/Stone.material",
               "tile_m": 3.6,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "basalt",
               "texture": "assets/ground/DarkStone.material",
               "tile_m": 4.0,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             }
           ]
         }

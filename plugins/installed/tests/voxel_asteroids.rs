@@ -11,7 +11,7 @@ use installed_plugins::{physics_plugin, voxel_plugin};
 use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
-use pulsar_solids::{loose::LooseSource, Region};
+use pulsar_solids::{loose::LooseSource, Ray, Region};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState};
 use voxel_plugin::voxel_component::{
     asteroids::field::Field, runtime::wait_for_voxel_worlds, AsteroidFieldComponent,
@@ -85,8 +85,13 @@ impl Space {
 
     /// The first rock down from `from`, and how far.
     fn below(&self, from: DVec3) -> Option<(f64, u32)> {
-        let (distance, at) = self.rocks().raycast(from, DVec3::NEG_Y, 200.0)?;
-        Some((distance, at.rock))
+        let ray = Ray {
+            from,
+            way: DVec3::NEG_Y,
+            reach: 200.0,
+        };
+        let (rock, met) = self.rocks().raycast(&ray)?;
+        Some((met.distance, rock.0 as u32))
     }
 }
 

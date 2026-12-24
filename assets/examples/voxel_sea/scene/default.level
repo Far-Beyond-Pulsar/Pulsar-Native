@@ -636,49 +636,58 @@
               "material": "grass",
               "texture": "assets/ground/Grass.material",
               "tile_m": 2.5,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "dry_grass",
               "texture": "assets/ground/DryGrass.material",
               "tile_m": 2.0,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "dirt",
               "texture": "assets/ground/Soil.material",
-              "tile_m": 1.3
+              "tile_m": 1.3,
+              "scatter": true
             },
             {
               "material": "sand",
               "texture": "assets/ground/Sand.material",
-              "tile_m": 1.8
+              "tile_m": 1.8,
+              "scatter": true
             },
             {
               "material": "snow",
               "texture": "assets/ground/Snow.material",
               "tile_m": 4.0,
-              "colour_from_texture": false
+              "colour_from_texture": false,
+              "scatter": true
             },
             {
               "material": "gravel",
               "texture": "assets/ground/Gravel.material",
-              "tile_m": 1.5
+              "tile_m": 1.5,
+              "scatter": true
             },
             {
               "material": "clay",
               "texture": "assets/ground/Clay.material",
-              "tile_m": 2.0
+              "tile_m": 2.0,
+              "scatter": true
             },
             {
               "material": "stone",
               "texture": "assets/ground/Stone.material",
-              "tile_m": 3.6
+              "tile_m": 3.6,
+              "scatter": true
             },
             {
               "material": "dark_stone",
               "texture": "assets/ground/DarkStone.material",
-              "tile_m": 4.0
+              "tile_m": 4.0,
+              "scatter": true
             }
           ]
         }

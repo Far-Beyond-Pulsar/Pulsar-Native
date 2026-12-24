@@ -33,7 +33,7 @@ lighting) are documented in `plugins/vendor/voxel/world/README.md` and
 | Voxel bodies | `voxel_component` (`bodies.rs`) | Where each rock and piece is, for the `VOXEL_BODIES` payload and physics' `pulsar_solids::loose`. |
 | World queries | `voxel_component` (`world.rs`, `sculpt.rs`) | Recipe/brush mapping, block API, scripting world methods (ground queries, sculpting), editor framing, journal compaction. |
 | Runtime | `voxel_component` (`runtime.rs`, `sync.rs`) | One world per terrain built off the game thread, the `VoxelWorlds` scene subsystem, the `VOXEL_FRAME` payload; `VoxelWorldSync`: journals and skies follow their world (`sky_for_air`, `haze_for_air`). |
-| Ready-made worlds | `voxel_component` (`presets.rs`), `assets/examples/voxel_*` | `VoxelWorldPreset` (Earth, Moon, Desert, Blocks): an example level's world added to a level in one step (`add_voxel_world`), taking over its sky, sun, haze, wind, ground cover and look. |
+| Ready-made worlds | `voxel_component` (`presets.rs`), `assets/examples/voxel_*` | `VoxelWorldPreset` (Earth, Moon, Desert, Volcanic, Ice, Red desert, Islands, Blocks): an example level's world added to a level in one step (`add_voxel_world`), taking over its sky, sun, haze, wind, ground cover and look. |
 | Canonical world, feature | The plugin's `world` (`helio-voxel-world`), `api` (`helio-voxel-data`) and `feature` (`helio-pass-voxel-planet`) crates in `plugins/vendor/voxel/` | Grid, terrain generators, edits, `Planet` queries and ray casts, the chunk passes and `VoxelFeature`. |
 | Viewport renderer | `engine_backend/.../helio_renderer/renderer.rs` | Camera (ground queries through component methods), camera-relative frames, publishing views, tool rays. No voxel code. |
 | Editor | `ui_level_editor` (`state/voxel.rs`, `tool_modes/voxel_sculpt/`, `tool_modes/terrain/`, `ui/viewport/build_handlers.rs`, panel handlers) | Create Voxel Terrain (`SceneCommand::AddVoxelWorld`), sculpt tool, strokes and undo, focus, generator picker, settings components. |
@@ -102,7 +102,8 @@ layers: Warp, Continents, Mountains, Hills, Roughness, Erosion, Craters,
 Basins and Plateau, each with a mask (everywhere, land, above deep sea), plus
 caves, overhangs and a material style (Earthlike, Lunar, Layered). Whether a
 sphere is a planet or a moon is the game's choice: the component's presets
-(`earth`, `moon`, `flat`) are just data, and a game can build or randomize
+(the generator's `TerrainLayers::PRESETS`: `earth`, `desert`, `moon`, `volcanic`,
+`ice`, `red_desert`, `islands`, `flat`) are just data, and a game can build or randomize
 its own stacks. Blueprints call `use_preset`, `add_layer`, `remove_layer`,
 `layer_count` and `set_layer_enabled` / `height` / `scale` / `coverage` on
 the settings component, and every setting of the world on the terrain
@@ -131,7 +132,13 @@ exposure 2 (3.5 on the Moon, sunlit regolith under a black sky), contrast
 1.06. `voxel_blocks` is Earth's world on flat ground without edges (a
 flat layer stack, `InfinitePlane`). The `voxel_example_levels` test loads
 each and compares it with voxel_flight's. These levels are the editor's
-ready-made worlds (Create Voxel Terrain). `voxel_worlds` is Earth with the
+ready-made worlds (Create Voxel Terrain), and so are `voxel_volcanic` (cones and
+craters over seas and rivers of lava), `voxel_ice` (snow and ice with ice
+spires), `voxel_red_desert` (dry river beds, stone arches and spires; the size
+of Mars) and `voxel_islands` (a planet of 60 km under a round sea, with its
+`WaterVolumeComponent`), whose ground and features are the generator's presets
+of the same names; the test checks each against its preset. **Add Asteroids**
+in the same panel adds a field of them (`presets::add_asteroid_field`). `voxel_worlds` is Earth with the
 Moon and the Desert added to it as **Add a Planet** adds them
 (`presets::add_planet`: each an object of its own with its ground, gravity
 and air, in the first world's sky and clear of its pull), which the same test
@@ -298,7 +305,7 @@ positions in world metres, material ids from `terrain::material` (0 is air):
 | `planet_radius()`, `set_planet_radius(m)`; `plane_size()`, `set_plane_size(m)` | The world's size. |
 | `set_voxel_size(m)` | The base voxel edge (0.1 to 1 m). |
 | `seed()`, `set_seed(seed)` | The generator's seed. |
-| `use_feature_preset(name)`, `feature_spawn_count()` | Features: `"earth"`, `"moon"`, `"desert"` or `"none"`. |
+| `use_feature_preset(name)`, `feature_spawn_count()` | Features: `"earth"`, `"moon"`, `"desert"`, `"volcanic"`, `"ice"`, `"red_desert"`, `"islands"` or `"none"`. |
 | `air()`, `set_air(name)` | `"custom"`, `"none"`, `"earthlike"`, `"thin"` or `"dense"`. |
 | `air_density()`, `air_haze()`, `air_tint_red/green/blue()` and their `set_*` | How much air, its haze (the sky's aerosols and the ground haze) and the sky's tint. |
 | `is_editable()`, `set_editable(on)` | Whether the world can be dug and built. |

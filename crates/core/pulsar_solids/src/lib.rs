@@ -20,6 +20,10 @@
 //! that moves or turns (a planet) keeps its blocks and takes along what is on
 //! it.
 //!
+//! A line of any length asks the source itself where it ends
+//! ([`SolidSource::raycast`]): a shot or a line of sight goes much further than
+//! anyone keeps blocks.
+//!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
 //!
@@ -254,6 +258,39 @@ pub struct Frame {
     pub object: Entity,
 }
 
+/// A line from `from` along `way` (of unit length), `reach` metres long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub from: DVec3,
+    pub way: DVec3,
+    pub reach: f64,
+}
+
+impl Ray {
+    pub fn at(&self, distance: f64) -> DVec3 {
+        self.from + self.way * distance
+    }
+
+    /// This line of the world, in the frame at `place`.
+    pub fn seen_from(&self, place: &Placement) -> Self {
+        Self {
+            from: place.to_local(self.from),
+            way: place.rotation.inverse() * self.way,
+            reach: self.reach,
+        }
+    }
+}
+
+/// Where a [`Ray`] meets something first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Met {
+    /// Metres along it; 0 when it starts inside.
+    pub distance: f64,
+    /// Out of what is solid, in the frame the line was given in. Zero when it
+    /// starts inside.
+    pub normal: DVec3,
+}
+
 /// Some solid things: one terrain, or everything one kind placed.
 pub trait SolidSource: Send + Sync {
     /// Adds what is solid in each column of `area`. False when the source
@@ -297,6 +334,15 @@ pub trait SolidSource: Send + Sync {
     /// [`Region::EVERYWHERE`] may also move the blocks.
     fn block(&self, _id: BlockId) -> Block {
         Block::Open
+    }
+
+    /// Where a line first meets its surface, both in its own frame: at any
+    /// distance, whether or not anybody asked for the blocks there, and as
+    /// they have it. Very far away it may pass what is thinner than a view
+    /// from the line's start would show. None where it meets nothing, where
+    /// the source knows nothing yet, and from one that has no blocks.
+    fn raycast(&self, _ray: &Ray) -> Option<Met> {
+        None
     }
 }
 
