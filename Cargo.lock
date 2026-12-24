@@ -1150,9 +1150,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio_api"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
+]
+
+[[package]]
 name = "audio_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "audio_mixer",
  "audio_space",
  "bytemuck",
@@ -12143,6 +12152,7 @@ name = "npcs_component"
 version = "0.1.0"
 dependencies = [
  "atomic_refcell",
+ "audio_api",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",

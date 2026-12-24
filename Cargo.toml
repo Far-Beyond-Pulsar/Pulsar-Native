@@ -172,6 +172,7 @@ members = [
     "plugins/vendor/npcs/editor",
     "plugins/vendor/npcs/examples",
     "plugins/vendor/audio",
+    "plugins/vendor/audio/api",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
@@ -555,6 +556,7 @@ npcs_plugin                        = { path = "plugins/vendor/npcs" }
 npcs_component                     = { path = "plugins/vendor/npcs/component" }
 npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
+audio_api = { path = "plugins/vendor/audio/api" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_mixer = { path = "plugins/vendor/audio/mixer" }
 audio_space = { path = "plugins/vendor/audio/space" }
