@@ -119,6 +119,10 @@ another page, after that page's first layout). Scrolling highlights the section 
 Search filters both: a page or section whose title matches keeps all of it, otherwise only the
 matching settings (label, key, description) stay, and every folder opens.
 
+**Changed from default**, the checkbox under the search box, keeps only the settings that differ from their default,
+over every page and with the advanced ones: what an old project still stores. The list is made when it is checked (or
+the search changes), so a setting reset from it stays in view until then.
+
 Controls by `FieldType`: switch, dropdown (over string or integer values), slider (a range of 200
 steps at most, written when the mouse button is released; a longer range is a number input), number input
 (clamped, stepped; integers stay integers), text input (a list is comma separated), color

@@ -40,6 +40,16 @@ same) and takes its widgets from there; do not hand-roll a label and control
 row, or the columns stop lining up. `Inspector::wrap_row` draws the hairlines,
 the tint of every second property and the hover.
 
+## Changed values
+
+A property whose value differs from its default has an accent bar before it and a revert button after it
+(`ui_common::decorate_property_override`; both keep their room when absent, so nothing moves). The default is the
+class slot's for a component a class placed, else what the component declares (`PropertyDefaults`, see
+`REFLECTION.md`). The properties panel and World Settings show it. The button runs
+`SceneCommand::RevertComponentProperty`: undoable, on every object of a selection that is edited as one, each to its
+own default. Whether a value differs is found out when its row is first drawn and kept until the card's values
+change, so a long list is not compared every frame.
+
 ## Card status lines
 
 A plugin whose component has work going on in the background registers
