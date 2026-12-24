@@ -395,7 +395,7 @@ Two causes, measured:
 
 ## Tight bounds, one raster choice, no dense tier (2026-12-22, #1599)
 
-As built (phase 1 of the review; format 6, cook revision 16):
+As built (phase 1 of the review; format 7, cook revision 17):
 
 - **Two jobs, two bounds.** A cluster's record keeps the sphere of the group it was made from: every
   cluster of a group must be cut at the same distance, so the error is projected at that sphere. It
@@ -404,8 +404,9 @@ As built (phase 1 of the review; format 6, cook revision 16):
   edge, both rounded outwards. The group's sphere was 3 to 6 times the cluster's own radius.
 - **Culling.** After the cut, the frustum, both Hi-Z phases, the cone test and the tile estimate all
   use the box, through one module (`vg_cull_bounds.wgsl`: sphere or oriented box, exact screen
-  rectangle, at most 2x2 pyramid texels). Hierarchy nodes and instances keep their own bounds and go
-  through the same functions. A plant's composed clusters grow the box by what the placed parts can
+  rectangle, at most 2x2 pyramid texels). A hierarchy node also holds the box of what is below each
+  child, and each level of detail has its own subtree, so a hidden group is one test, not one for
+  each of its clusters. Instances go through the same functions. A plant's composed clusters grow the box by what the placed parts can
   be wider on screen.
 - **Raster choice.** The compute raster is chosen by the longest edge a triangle of the cluster can
   have on screen (`sw_edge_px`), not by the cluster's width over a guessed edge factor, which at the
@@ -416,3 +417,22 @@ As built (phase 1 of the review; format 6, cook revision 16):
 - **Tier 3 is gone** (`helio-pass-vg-dense`, the tile classifier, its proxy ladder, settings, debug
   views and acceptance test). It was opt-in, never beat the compute raster at any measured density
   and cost two bins, a pass between raster and shade, and an id space of its own.
+
+Measured before (Pulsar-Native `e25b38f7`) and after (`254e1277`) with `vg_stress` at 1080p, as
+shipped, on an RTX Spark N1X laptop: four alternating runs, each a mean over the last frames of a
+settled camera. Cull is the early and late cull with the Hi-Z between them. Medians in ms:
+
+| View | Clusters drawn | Cull | Raster | Cull + raster |
+|---|---|---|---|---|
+| crowd-forest | -49% | 3.7* to 4.2 | 18.0 to 8.5 | 22.7* to 12.8 |
+| hero-canopy | -36% | 3.1* to 4.4 | 14.8 to 8.0 | 17.6* to 12.4 |
+| hero-courtyard | -58% | 3.1 to 3.9 | 15.7 to 5.5 | 18.7 to 9.4 |
+| hero-green-dragon-closeup | -77% | 2.9 to 2.7 | 13.5 to 2.6 | 17.2 to 5.4 |
+| hero-lucy | -57% | 3.3 to 3.9 | 16.8 to 6.5 | 20.0 to 10.4 |
+| hero-thai | -92% | 3.1 to 1.3 | 14.4 to 1.2 | 17.5 to 2.6 |
+| normal-overview | -22% | 74.4 to 4.2 | 13.7 to 8.3 | 87.9 to 12.4 |
+
+`*` the one run of four without a stall. Before, `VgCullEarly` stalled in 11 of 28 captures, by about
+70 ms or twice that (all four of normal-overview), with no job lost. After, none of 28 did. The
+cause is not known: the job queue is the same in both, so it may come back. In four views the cull
+itself costs 0.5 to 1.3 ms more, which the raster gives back several times over.

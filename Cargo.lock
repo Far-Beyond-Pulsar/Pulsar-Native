@@ -11049,6 +11049,7 @@ dependencies = [
  "helio-vg-stream",
  "helio_component",
  "image",
+ "meshopt",
  "naga",
  "parking_lot 0.12.5",
  "plugin_editor_api",
