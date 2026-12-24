@@ -48,21 +48,27 @@ fn draw(screen: &Screen, name: &str, casts_shadows: bool) -> image::RgbaImage {
         yaw: 0.0,
         pitch: -0.5,
     };
-    screen.frame(&level, &mut stage(&level, camera), name)
+    let mut renderer = stage(&level, camera);
+    // Two frames are compared: the waves stand still.
+    renderer.editor_mailbox().set_viewport_realtime(false);
+    screen.frame(&level, &mut renderer, name)
 }
 
 fn a_wall_takes_the_sun_from_the_water(screen: &Screen, tier: &str) {
-    // The glare on the wall's side of its shadow's edge, over the glare on the
-    // other side. Both are of one frame, as the waves move between two.
-    let share = |name, casts_shadows| {
-        let frame = draw(screen, &format!("{tier}_{name}"), casts_shadows);
-        let [behind, open] =
-            [[40, 25, 49, 80], [51, 25, 60, 80]].map(|part| mean(&frame, part).iter().sum::<f64>());
-        behind / open
-    };
-    let (lit, shadowed) = (share("unshadowed", false), share("shadowed", true));
-    assert!(lit > 0.8, "[{tier}] the glare lies across the edge: {lit}");
-    assert!(shadowed < 0.4, "[{tier}] {shadowed} of the glare is left");
+    let [lit, shadowed] = [("unshadowed", false), ("shadowed", true)]
+        .map(|(name, casts_shadows)| draw(screen, &format!("{tier}_{name}"), casts_shadows));
+    // How much of the glare is left on the wall's side of its shadow's edge,
+    // and on the other side.
+    let [behind, open] = [[40, 25, 49, 80], [51, 25, 60, 80]].map(|part| {
+        let [lit, shadowed] = [&lit, &shadowed].map(|f| mean(f, part).iter().sum::<f64>());
+        shadowed / lit
+    });
+    eprintln!("[{tier}] {behind:.3} of the glare is left behind the wall, {open:.3} beside it");
+    assert!(behind < 0.6, "[{tier}] {behind} of the glare is left");
+    assert!(
+        open > 0.8,
+        "[{tier}] the sun beside the wall falls to {open}"
+    );
 }
 
 #[test]

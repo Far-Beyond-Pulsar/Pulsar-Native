@@ -13,6 +13,14 @@
 //! What walks needs more than a simulation does: the trees and rocks standing
 //! on the ground as well ([`SolidSource::footing`]).
 //!
+//! What is thinner than a reader's columns stands between two of them as often
+//! as not. A reader to whom that matters asks for it as it is
+//! ([`SolidSource::panels`]).
+//!
+//! Every solid thing may say what it is made of: the name of its surface type
+//! ("wood"), or [`UNNAMED`]. The names are open: whoever owns the thing gives
+//! them, and a reader that does not know one treats it as unnamed.
+//!
 //! What is solid and moves (a door on its hinge, a lift) is in none of that,
 //! or everything around it would change all the time. Who has a use for it
 //! asks for it as boxes ([`SolidSource::movers`]).
@@ -40,6 +48,9 @@ use glam::{DQuat, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 pub mod loose;
+
+/// The surface of what does not say what it is made of.
+pub const UNNAMED: &str = "";
 
 /// A rectangle of vertical columns, sampled at their centres. Lengths are
 /// metres in the world's frame, +Y up.
@@ -75,13 +86,23 @@ impl ColumnArea {
     }
 }
 
+/// A stretch of a column that is solid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solid {
+    /// May be -infinity.
+    pub bottom: f64,
+    /// May be infinity.
+    pub top: f64,
+    pub surface: &'static str,
+}
+
 /// The solid height intervals of an area's columns.
 #[derive(Clone, Debug, Default)]
 pub struct SolidColumns {
-    /// Column, bottom, top.
-    solids: Vec<(u32, f64, f64)>,
+    /// By column.
+    solids: Vec<(u32, Solid)>,
     /// Column, height.
-    sheets: Vec<(u32, f64)>,
+    sheets: Vec<(u32, f64, &'static str)>,
 }
 
 /// Metres of solid under a sheet that has open space below it.
@@ -100,8 +121,18 @@ impl SolidColumns {
 
     /// `column` is solid from `bottom` (may be -infinity) up to `top`.
     pub fn add(&mut self, column: usize, bottom: f64, top: f64) {
+        self.add_of(column, bottom, top, UNNAMED);
+    }
+
+    /// [`Self::add`] of what is made of `surface`.
+    pub fn add_of(&mut self, column: usize, bottom: f64, top: f64, surface: &'static str) {
         if bottom < top {
-            self.solids.push((column as u32, bottom, top));
+            let solid = Solid {
+                bottom,
+                top,
+                surface,
+            };
+            self.solids.push((column as u32, solid));
         }
     }
 
@@ -110,33 +141,70 @@ impl SolidColumns {
     /// way down, unless something else is solid under it. Then it is
     /// [`SHEET`] thick: a bridge, an awning.
     pub fn add_sheet(&mut self, column: usize, height: f64) {
-        self.sheets.push((column as u32, height));
+        self.add_sheet_of(column, height, UNNAMED);
     }
 
-    fn settle_sheets(&mut self) {
+    /// [`Self::add_sheet`] of what is made of `surface`.
+    pub fn add_sheet_of(&mut self, column: usize, height: f64, surface: &'static str) {
+        self.sheets.push((column as u32, height, surface));
+    }
+
+    fn sort(&mut self) {
+        self.solids.sort_unstable_by(|(a, one), (b, other)| {
+            a.cmp(b).then(one.bottom.total_cmp(&other.bottom))
+        });
+    }
+
+    fn settle(&mut self) {
+        self.sort();
         if self.sheets.is_empty() {
             return;
         }
-        let order =
-            |a: &(u32, f64, f64), b: &(u32, f64, f64)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
-        self.solids.sort_unstable_by(order);
         self.sheets
             .sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let solids = self.solids.len();
         let mut last = None;
-        for (column, height) in self.sheets.drain(..) {
+        for (column, height, surface) in self.sheets.drain(..) {
             let first = self.solids[..solids].partition_point(|solid| solid.0 < column);
             let lowest = self.solids[..solids]
                 .get(first)
                 .filter(|solid| solid.0 == column);
-            let on_something = last == Some(column) || lowest.is_some_and(|solid| solid.1 < height);
+            let on_something =
+                last == Some(column) || lowest.is_some_and(|(_, solid)| solid.bottom < height);
             let bottom = if on_something {
                 height - SHEET
             } else {
                 f64::NEG_INFINITY
             };
-            self.solids.push((column, bottom, height));
+            let solid = Solid {
+                bottom,
+                top: height,
+                surface,
+            };
+            self.solids.push((column, solid));
             last = Some(column);
+        }
+        self.sort();
+    }
+
+    /// What is solid in the first `columns` columns, in order: `visit` is
+    /// given each column's, lowest first and none over another. Where two
+    /// were, the one that starts lower is; what is over its top is the
+    /// other's.
+    pub fn solid(&mut self, columns: usize, mut visit: impl FnMut(&[Solid])) {
+        self.settle();
+        let mut solids = self.solids.iter().peekable();
+        let mut stack: Vec<Solid> = Vec::new();
+        for column in 0..columns as u32 {
+            stack.clear();
+            while let Some((_, solid)) = solids.next_if(|solid| solid.0 == column) {
+                let below = stack.last().map_or(f64::NEG_INFINITY, |below| below.top);
+                let bottom = solid.bottom.max(below);
+                if bottom < solid.top {
+                    stack.push(Solid { bottom, ..*solid });
+                }
+            }
+            visit(&stack);
         }
     }
 
@@ -145,25 +213,15 @@ impl SolidColumns {
     /// solid's top, since space with nothing below it holds nothing. The
     /// highest ends at infinity.
     pub fn open(&mut self, columns: usize, mut visit: impl FnMut(&[[f64; 2]])) {
-        self.settle_sheets();
-        self.solids
-            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        let mut solids = self.solids.iter().peekable();
         let mut open = Vec::new();
-        for column in 0..columns as u32 {
+        self.solid(columns, |solids| {
             open.clear();
-            let mut top: Option<f64> = None;
-            while let Some(&(_, bottom, solid_top)) = solids.next_if(|solid| solid.0 == column) {
-                if let Some(top) = top.filter(|&top| top < bottom) {
-                    open.push([top, bottom]);
-                }
-                top = Some(top.map_or(solid_top, |top| top.max(solid_top)));
-            }
-            if let Some(top) = top.filter(|&top| top < f64::INFINITY) {
-                open.push([top, f64::INFINITY]);
-            }
+            let ends = solids.iter().skip(1).map(|solid| solid.bottom);
+            let ends = ends.chain([f64::INFINITY]);
+            let between = solids.iter().zip(ends).map(|(solid, end)| [solid.top, end]);
+            open.extend(between.filter(|[low, high]| low < high));
             visit(&open);
-        }
+        });
     }
 }
 
@@ -304,6 +362,35 @@ pub struct Mover {
     /// From the centre to the middle of a face, one for each of its three
     /// directions.
     pub half: [Vec3; 3],
+    pub surface: &'static str,
+}
+
+/// Something flat that stands upright and stays where it is, thinner than
+/// whoever asked can see in columns: a pane, a plank fence, a curtain, or the
+/// part of one that a triangle of a mesh is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panel {
+    /// Around the middle of it, one after the other, in the world's frame. A
+    /// triangle has its last one twice.
+    pub corners: [DVec3; 4],
+    /// Metres from one side to the other.
+    pub thick: f32,
+    pub surface: &'static str,
+}
+
+impl Panel {
+    /// How far it may lean and stand upright: the sine of 20 degrees.
+    pub const LEAN: f32 = 0.342;
+
+    /// The box around its corners.
+    pub fn bounds(&self) -> Region {
+        let [a, rest @ ..] = self.corners;
+        let around = Region { min: a, max: a };
+        rest.into_iter().fold(around, |around, corner| Region {
+            min: around.min.min(corner),
+            max: around.max.max(corner),
+        })
+    }
 }
 
 impl Mover {
@@ -352,6 +439,12 @@ pub trait SolidSource: Send + Sync {
     /// it was a moment ago. A source may start to keep them as it is first
     /// asked, and stop when nobody asks for a while: ask again and again.
     fn movers(&self, _region: &Region, _out: &mut Vec<Mover>) {}
+
+    /// Adds what this source holds in `region` that stays where it is, stands
+    /// upright and is thinner than `width`. Its [`Self::columns`] tell of the
+    /// same things where one happens to stand on a column's centre. None, as
+    /// unless a source says otherwise, when nothing of it is as thin.
+    fn panels(&self, _region: &Region, _width: f32, _out: &mut Vec<Panel>) {}
 
     /// Adds the blocks of its surface that may reach into `region`, each with
     /// a box that holds it, all in its own frame.
@@ -566,6 +659,31 @@ mod tests {
     }
 
     #[test]
+    fn a_column_says_what_each_part_of_it_is_made_of() {
+        let mut out = SolidColumns::default();
+        // A floor on the ground, a wall that starts in it, and a stone in it.
+        out.add_of(0, 0.9, 4.0, "glass");
+        out.add_of(0, DEEP, 1.0, "dirt");
+        out.add_of(0, -3.0, -2.0, "stone");
+        out.add_sheet_of(0, 6.0, "metal");
+        let mut solids = Vec::new();
+        out.solid(1, |found| solids.extend_from_slice(found));
+        let solid = |bottom, top, surface| Solid {
+            bottom,
+            top,
+            surface,
+        };
+        assert_eq!(
+            solids,
+            [
+                solid(DEEP, 1.0, "dirt"),
+                solid(1.0, 4.0, "glass"),
+                solid(6.0 - SHEET, 6.0, "metal"),
+            ]
+        );
+    }
+
+    #[test]
     fn centres_run_along_x_first() {
         let area = ColumnArea {
             min: [10.0, -2.0],
@@ -617,6 +735,7 @@ mod tests {
         let door = Mover {
             centre: DVec3::new(100.0, 1.0, 0.0),
             half: [Vec3::X * 0.5, Vec3::Y, Vec3::Z * 0.02].map(|v| turn * v),
+            surface: "wood",
         };
         let bounds = door.bounds();
         assert!((bounds.max.x - 100.0 - 0.52 / 2f64.sqrt()).abs() < 1e-5);
