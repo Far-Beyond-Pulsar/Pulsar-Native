@@ -1,9 +1,10 @@
 //! Sounds in a packaged game, end to end with every installed plugin: a
 //! Blueprint plays one with the `Play Sound` node and stops it by its
-//! handle, a level's audio source plays with it, both out of the pak, and a
-//! paused game holds them. A wall of the level's colliders is heard, by what
+//! handle, a level's audio sources play with it, one of them a sound graph, all
+//! out of the pak, and a paused game holds them. A wall of the level's colliders is heard, by what
 //! its physics material says it is made of, and a portal lets it through.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -103,6 +104,12 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     );
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
+    // Named by the graph and by nothing else.
+    std::fs::write(root.join("assets/wind.wav"), hum()).unwrap();
+    let graph = json!({ "output": { "from": "wind" }, "nodes": {
+        "wind": { "kind": "file", "file": "assets/wind.wav", "looping": true },
+    }});
+    write(&root.join("assets/wind.sound"), &graph.to_string());
     write_class(
         root,
         "Player",
@@ -113,9 +120,14 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     write(
         &root.join("scene/a.level"),
         &level(
-            vec![object("radio", 0.0), object("player", 0.0)],
+            vec![
+                object("radio", 0.0),
+                object("hill", 0.0),
+                object("player", 0.0),
+            ],
             json!({
                 "radio": [component("AudioSourceComponent", json!({ "sound_asset": "assets/hum.wav" }))],
+                "hill": [component("AudioSourceComponent", json!({ "sound_asset": "assets/wind.sound" }))],
                 "player": [component("ClassInstance", json!({ "class": "", "class_name": "Player" }))],
             }),
             json!({}),
@@ -123,12 +135,18 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     );
     let out = tempfile::tempdir().unwrap();
     package_loose(root, out.path());
-    let content = ContentRoot::open(out.path().join("Content")).unwrap();
+    let content = out.path().join("Content");
+    assert!(
+        content.join("assets/wind.wav").is_file(),
+        "what a graph plays"
+    );
+    let content = ContentRoot::open(content).unwrap();
     content.install();
 
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.enable_project_scripting().expect("scripting starts");
-    // How many sounds play after each tick, and whether they are held.
+    // How many sounds play after each tick, and whether they are held. What a
+    // graph is made of plays once its file is found.
     let seen: Arc<Mutex<Vec<(usize, bool)>>> = Arc::default();
     let sink = Arc::clone(&seen);
     let report = standalone::run_headless_with(
@@ -159,10 +177,10 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     .expect("the headless run completes");
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen[29], (2, false), "both play: {seen:?}");
-    assert_eq!(seen[30], (2, true), "held as it is paused: {seen:?}");
+    assert_eq!(seen[29], (3, false), "all play: {seen:?}");
+    assert_eq!(seen[30], (3, true), "held as it is paused: {seen:?}");
     assert_eq!(seen[31].1, false, "the next tick lets them go on: {seen:?}");
-    assert_eq!(seen.last(), Some(&(1, false)), "one was stopped: {seen:?}");
+    assert_eq!(seen.last(), Some(&(2, false)), "one was stopped: {seen:?}");
 }
 
 /// Adds a component to an object and sets its `properties`.
@@ -253,6 +271,45 @@ impl Listening {
         self.hub.flush(pulsar_events::FlushPoint::AfterSystems);
     }
 
+    /// A box whose physics material names `surface`, `half` to each side.
+    fn made_of(&mut self, id: &str, surface: SurfaceType, at: [f64; 3], half: [f64; 3]) -> Entity {
+        let material = PhysicsMaterial {
+            surface,
+            ..PhysicsMaterial::default()
+        };
+        let path = self.folder.path().join(format!("{}.physmat", surface.id()));
+        std::fs::write(&path, material.to_text()).unwrap();
+        let properties = json!({ "half_extents": half, "physics_material": path });
+        put(&mut self.world, id, at, WALL, properties)
+    }
+
+    /// Everything that plays, by its file without the number of the take,
+    /// until all of `wanted` did.
+    fn until_heard(&mut self, wanted: &[&str]) -> BTreeSet<String> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut heard = BTreeSet::new();
+        while !wanted.iter().all(|name| heard.contains(*name)) {
+            assert!(Instant::now() < deadline, "{heard:?} and not {wanted:?}");
+            self.step();
+            if let Some(session) = live::sessions().last() {
+                let shown = session.watch();
+                let of = |asset: &str| {
+                    let take = asset.rsplit_once('_');
+                    take.map_or(asset, |(bank, _)| bank).to_owned()
+                };
+                for sound in &shown.sounds {
+                    // A sound graph is heard as what it is made of.
+                    match &sound.made_of[..] {
+                        [] => heard.extend([of(&sound.asset)]),
+                        parts => heard.extend(parts.iter().map(|part| of(part))),
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        heard
+    }
+
     /// The decibels taken from `object`'s sound, once they are in `wanted`.
     fn behind(&mut self, object: &str, wanted: std::ops::Range<f32>) -> f32 {
         self.behind_as(object, |loss| wanted.contains(&loss))
@@ -299,6 +356,76 @@ fn a_wall_of_the_levels_colliders_is_heard_between_a_sound_and_the_view() {
     game.behind("behind", 3.0..25.0);
     game.behind("through", 0.0..0.01);
     game.behind("beside", 0.0..0.5);
+}
+
+/// A crate that falls, and a character that walks: what is heard is chosen by
+/// the physics materials of what they fall and walk on.
+#[test]
+fn a_falling_crate_and_a_walking_character_sound_of_what_they_meet() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    game.made_of(
+        "plate",
+        SurfaceType::Metal,
+        [4.0, 0.05, 0.0],
+        [1.0, 0.05, 1.0],
+    );
+    let falling = game.made_of("crate", SurfaceType::Wood, [4.0, 2.5, 0.0], [0.25; 3]);
+    give(&mut game.world, falling, "RigidBodyComponent", json!({}));
+    give(&mut game.world, falling, "ImpactSoundComponent", json!({}));
+    let heard = game.until_heard(&["hit_wood", "hit_metal"]);
+    assert_eq!(heard.len(), 2, "{heard:?}");
+
+    let walk = "CharacterControllerComponent";
+    for (surface, x) in [(SurfaceType::Grass, -3.0), (SurfaceType::Gravel, 0.0)] {
+        game.made_of(surface.id(), surface, [x, 0.05, 6.0], [1.5, 0.05, 1.0]);
+    }
+    let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+    let walker = put(&mut game.world, "walker", [-4.4, 1.05, 6.0], walk, speed);
+    give(&mut game.world, walker, "FootstepComponent", json!({}));
+    let steps = ["step_grass", "step_gravel"];
+    let mut heard = game.until_heard(&steps);
+    heard.retain(|bank| bank.starts_with("step_"));
+    assert_eq!(heard.len(), 2, "{heard:?}");
+}
+
+/// Where a step is a sound graph, that says what is heard: it is told what the
+/// ground is made of and how fast the character goes.
+#[test]
+fn a_character_steps_as_its_sound_graph_says() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let graph = json!({
+        "parameters": [{ "name": "Surface", "value": "default" }, { "name": "Speed", "value": 0.0 }],
+        "output": { "from": "both" },
+        "nodes": {
+            "both": { "kind": "layers", "branches": [{ "from": "ground" }, { "from": "pace" }] },
+            "ground": { "kind": "switch", "by": "Surface", "otherwise": "hall",
+                "branches": [{ "from": "lawn", "is": "grass" }] },
+            "lawn": { "kind": "recording", "recording": "step_snow" },
+            "hall": { "kind": "recording", "recording": "step_glass" },
+            "pace": { "kind": "blend", "by": "Speed", "branches": [
+                { "from": "walk", "within": [0.5, 3.0] }, { "from": "run", "within": [4.0, 9.0] },
+            ]},
+            "walk": { "kind": "recording", "recording": "hit_cloth" },
+            "run": { "kind": "recording", "recording": "hit_metal" },
+        },
+    });
+    let steps = game.folder.path().join("steps.sound");
+    std::fs::write(&steps, graph.to_string()).unwrap();
+    for (surface, x) in [(SurfaceType::Grass, -3.0), (SurfaceType::Gravel, 0.0)] {
+        game.made_of(surface.id(), surface, [x, 0.05, 6.0], [1.5, 0.05, 1.0]);
+    }
+    let walk = "CharacterControllerComponent";
+    let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+    let walker = put(&mut game.world, "walker", [-4.4, 1.05, 6.0], walk, speed);
+    let own = json!({ "sound_asset": steps });
+    give(&mut game.world, walker, "FootstepComponent", own);
+    let heard = game.until_heard(&["step_snow", "step_glass", "hit_cloth"]);
+    assert!(
+        !heard.contains("step_grass") && !heard.contains("step_gravel"),
+        "{heard:?}"
+    );
 }
 
 /// A wall as high as a house, with a doorway in front of the view. Its door,
