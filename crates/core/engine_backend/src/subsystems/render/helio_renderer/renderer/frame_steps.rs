@@ -161,7 +161,7 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        let viewport_fov_y = inner.scene.viewport_fov_y();
+        let lens = inner.scene.plain_lens();
         let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
@@ -179,9 +179,9 @@ impl HelioRenderer {
                     }
                 } else {
                     FrameProjection::Perspective {
-                        fov_y: viewport_fov_y,
-                        near: 0.1,
-                        far: 10_000.0,
+                        fov_y: lens.fov_y,
+                        near: lens.near,
+                        far: lens.far,
                     }
                 },
                 crop,
@@ -190,7 +190,7 @@ impl HelioRenderer {
         );
         // The view's optics (a lens) may set the field of view the frame
         // drew with; picking and the gizmo project with that one.
-        self.drawn_fov_y = prepared.fov_y.unwrap_or(viewport_fov_y);
+        self.drawn_fov_y = prepared.fov_y.unwrap_or(lens.fov_y);
         self.drawn_field_of_view = prepared.field_of_view;
         prepared
     }

@@ -734,11 +734,7 @@ impl EmbeddedGame {
         self.sync_freecam();
         let view_target = self.session.tick_loop.view_targets().local();
         let world_camera = select_world_camera(&self.scene_store.read_traced(), view_target);
-        let cam = world_camera.unwrap_or_else(|| {
-            let ground = self.renderer.camera_ground(self.freecam.position());
-            self.freecam.follow_ground(ground);
-            self.freecam.to_render_camera()
-        });
+        let cam = world_camera.unwrap_or_else(|| self.freecam.view(&mut self.renderer));
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let frame = self
             .renderer

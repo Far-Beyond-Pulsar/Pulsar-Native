@@ -47,5 +47,5 @@ pub use renderer::{
 };
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,
-    PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+    PlainLens, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
 };

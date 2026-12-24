@@ -15,7 +15,7 @@ pub use helio_renderer::{
     CaptureView, DeviceOwner, DrawnFieldOfView, DrawnResolution, EditorCameraState, EditorLines,
     EditorLinesRegistration, EyeView, FlyCamera, FrameCrop, FrameProjection, FrameView,
     GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox, HelioRenderer, PadAction,
-    PadInput, PendingPointerEvent, PipelineBuildMode, PreparedFrame, RayAction,
+    PadInput, PendingPointerEvent, PipelineBuildMode, PlainLens, PreparedFrame, RayAction,
     RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
     SceneRendererOptions, StaticDragWarning, ToolRay, ViewFieldOfViewRegistration, ViewKind,
     ViewOverscanRegistration, ViewPayload, ViewWindow, ViewportDebugLegend, ViewportDebugView,

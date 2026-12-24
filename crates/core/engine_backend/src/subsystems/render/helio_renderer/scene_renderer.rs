@@ -164,6 +164,16 @@ pub enum FrameProjection {
     },
 }
 
+/// The perspective of a view with no camera of its own
+/// ([`SceneRenderer::plain_lens`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlainLens {
+    /// Vertical field of view, radians.
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
 /// A frame placed by [`SceneRenderer::prepare_frame`].
 pub struct PreparedFrame {
     pub camera: Camera,
@@ -716,17 +726,21 @@ impl SceneRenderer {
         self.ground.lift_out_of_ground(&mut scene.world, eye)
     }
 
-    /// Place this frame's camera and hand the renderer what the scene's
-    /// content publishes. `size` is the frame's in pixels.
-    /// The editor viewport's vertical field of view in radians: the project setting
-    /// `rendering.camera_fov_y_degrees` (live, default 45).
-    pub fn viewport_fov_y(&mut self) -> f32 {
-        (self
-            .project_settings
-            .load()
-            .renderer
-            .number("camera_fov_y_degrees") as f32)
-            .to_radians()
+    /// The lens of a view with no camera of its own, the editor's viewport and
+    /// a game's free camera alike, so that both show a level the same way. The
+    /// field of view is the project setting `rendering.camera_fov_y_degrees`
+    /// (live, default 45).
+    pub fn plain_lens(&mut self) -> PlainLens {
+        PlainLens {
+            fov_y: (self
+                .project_settings
+                .load()
+                .renderer
+                .number("camera_fov_y_degrees") as f32)
+                .to_radians(),
+            near: 0.1,
+            far: 10_000.0,
+        }
     }
 
     /// The setting the plugins' optics replace in the view of the last
@@ -742,6 +756,8 @@ impl SceneRenderer {
         super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
     }
 
+    /// Place this frame's camera and hand the renderer what the scene's
+    /// content publishes. `size` is the frame's in pixels.
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {

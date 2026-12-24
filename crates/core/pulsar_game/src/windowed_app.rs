@@ -422,13 +422,7 @@ impl GameWindow {
         pacer.sampling();
         let cam = {
             let ecs_camera = sample(&mut self.renderer);
-            ecs_camera.unwrap_or_else(|| {
-                // The freecam stands on the ground's local vertical and
-                // flies faster the higher it is, as the editor camera does.
-                let ground = self.renderer.camera_ground(self.freecam.position());
-                self.freecam.follow_ground(ground);
-                self.freecam.to_render_camera()
-            })
+            ecs_camera.unwrap_or_else(|| self.freecam.view(&mut self.renderer))
         };
         // `Renderer::render` tracks its own frame delta internally (wind/TAA/
         // foliage clocks all advance from that), so there is nothing to push

@@ -476,8 +476,9 @@ frames with no database read, and a budget or ceiling change moving the detail w
 ## Viewport field of view (2026-12-10)
 
 `rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
-editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
-`SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.
+editor's level viewport and of a game's free camera (a level with no camera of its own), so Play shows what the viewport
+showed. It lives in `helio-settings` (`RENDERER` group) and is read each frame through `SceneRenderer::plain_lens`, with
+the near and far planes both use; game cameras keep their own. The forest reference A/B sets it to 60.
 A camera lens that drives the field of view overrides it (`.agents/LENS.md`): the viewport's performance overlay shows the
 field of view drawn and what set it (`FOV 45.0° (project)`, `FOV 27.0° (lens)`), from `RendererDetails::field_of_view`.
 
