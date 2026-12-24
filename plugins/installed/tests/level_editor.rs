@@ -51,6 +51,16 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "AiControllerComponent",
             ],
         ),
+        (
+            "npc_guard",
+            &[
+                "PatrolRouteComponent",
+                "NavAgentComponent",
+                "SensesComponent",
+                "NoticeableComponent",
+                "AiControllerComponent",
+            ],
+        ),
         ("light_point", &["LightComponent"]),
         ("light_spot", &["LightComponent"]),
         ("light_directional", &["LightComponent"]),

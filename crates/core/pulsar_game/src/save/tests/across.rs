@@ -142,6 +142,15 @@ fn a_zone_knows_what_stands_across_its_edge() {
     world.start(NORTH);
     assert_eq!(world.has("door"), [SOUTH]);
     world.until("it is told of again", |world| is_copy(world, NORTH, "door"));
+    // Nor does a copy make it one of its own again: the level has the door
+    // here, and what is kept says that it is gone.
+    let game = world.zones[NORTH].as_mut().unwrap();
+    game.forget_last_cut();
+    world.rest();
+    world.zones[NORTH] = None;
+    world.start(NORTH);
+    assert_eq!(world.has("door"), [SOUTH]);
+    world.until("it is told of again", |world| is_copy(world, NORTH, "door"));
     let doomed = which(world.zone(SOUTH), "door").unwrap();
     let store = &world.zone(SOUTH).scene_store;
     store.write().world.despawn_tree(doomed);

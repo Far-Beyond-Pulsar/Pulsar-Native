@@ -89,6 +89,22 @@ pub fn on_diagnostics_event(
     app.notify_status_bar(cx);
 }
 
+/// Show what the diagnostics store already holds in the Problems drawer: a
+/// later window of a project joins a running service, whose earlier changes
+/// it was not there to hear.
+pub(super) fn show_current_diagnostics(app: &mut PulsarApp, cx: &mut Context<PulsarApp>) {
+    let store = app.state.language_servers.read(cx).diagnostics();
+    let labels: std::collections::BTreeSet<String> = store
+        .read(cx)
+        .all()
+        .into_iter()
+        .map(|(_, source, _)| source.label())
+        .collect();
+    for label in labels {
+        diagnostics_feed::refresh_source(app, &store, &label, cx);
+    }
+}
+
 pub fn on_tab_panel_event(
     app: &mut PulsarApp,
     _tabs: &Entity<ui::dock::TabPanel>,

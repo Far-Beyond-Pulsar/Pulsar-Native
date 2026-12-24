@@ -20,8 +20,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::ComponentMeta;
 
 use super::capture::{
-    capture_component, capture_object, capture_parent, component_keys, generated_by, Capture,
-    CapturedObject, Savable, Touched,
+    capture_component, capture_object, capture_parent, component_keys, generated_by, kept_here,
+    Capture, CapturedObject, Savable, Touched,
 };
 use super::format::TransformState;
 use super::sublevels::Shown;
@@ -257,7 +257,7 @@ impl Scan<'_> {
             }
             let before = self.tracker.gone_before.iter();
             let still = before.filter(|id| {
-                let now = self.world.entity_for(id);
+                let now = kept_here(self.world, id);
                 now.is_none_or(|object| self.places.of.contains_key(&object))
             });
             gone.extend(still.cloned());
