@@ -14655,6 +14655,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -14697,6 +14698,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "ui_level_editor",
@@ -15997,11 +15999,6 @@ dependencies = [
 [[package]]
 name = "pulsar_state_sync"
 version = "0.1.0"
-dependencies = [
- "rayon",
- "rustc-hash 2.1.3",
- "web-time",
-]
 
 [[package]]
 name = "pulsar_std"

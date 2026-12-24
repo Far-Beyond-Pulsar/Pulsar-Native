@@ -17,7 +17,7 @@ every rule is written once.
 
 | Piece | Where | State |
 |---|---|---|
-| Replication to many players: segments per grid cell, encoded once, acked baselines, interest, byte budgets | `pulsar_state_sync::cells` | built, used by the game (section 14) |
+| Replication to many players: segments per grid cell, byte diffs made once, acked baselines, interest, byte budgets | `pulsar_scenedb::cells` | built, used by the game (section 14) |
 | Interpolation by tick | `pulsar_state_sync::TickInterp` | built, used by the game's client |
 | Prediction and reconciliation | `pulsar_state_sync::Predictor` | built, **not wired into anything** |
 | Fixed-step tick loop, headless run of a game | `pulsar_game` (`tick.rs`, `standalone.rs --headless --frames N`) | built |
@@ -63,7 +63,7 @@ aim_yaw: f32,
 
 - The attribute is read by the class derive and registered through reflection, the same registry the editor's
   per-field collaboration policy uses. The vocabulary for conditions follows SceneDB's replication types.
-- It maps onto `pulsar_state_sync::cells`: numeric fields become lanes of a segment kind (schema, quantisation);
+- It maps onto `pulsar_scenedb::cells`: numeric fields become numbers of a layout (quantised);
   everything else goes as reliable messages, encoded once per object.
 - `Transform` replicates for an entity marked replicated, with its own quantisation.
 - **Remote calls**: `#[remote(server)]`, `#[remote(owner)]`, `#[remote(all)]` on a method, reliable or not. A
@@ -303,7 +303,7 @@ All confirmed.
 
 ## 12. Unverified
 
-- `pulsar_state_sync::cells` has only met simulated and loopback links with independent loss, not a real network.
+- `pulsar_scenedb::cells` has only met simulated and loopback links with independent loss, not a real network.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
 
@@ -340,35 +340,42 @@ reliable and a state channel). The editor session still uses `stream`; it was no
   right.
 - The play panel does not use `--listen` or the dedicated server (M6).
 
-## 14. Replication for many players, as built (2026-12-22)
+## 14. Replication for many players, as built (2026-12-24)
 
-Built for servers with hundreds of players: no shared copy of the world, lock-free segments per grid cell, and a cost
-per player that depends on what is near it. The core is `pulsar_state_sync::cells`, which knows no world, socket or
-clock; `pulsar_game::net` connects it.
+Built for servers with hundreds of players: no shared copy of the world, segments per grid cell that no two threads
+share, and a cost per player that depends on what is near it. The core is SceneDB's: `pulsar_scenedb::cells`, which
+knows no socket or clock; `pulsar_game::net` connects it. (`pulsar_scenedb::cells::world` does the same for the
+`#[replicate]` fields of any `World`; the game has its own rules about who replicates what, and uses the core.)
 
 ```
-game thread                         arena                      network thread, and its helpers
-read what changed        ->   segments of 8 objects,     ->    per player: what is in range and due
-publish the segments          32 versions each                 per segment: one block for each baseline in use
-send orders (channel)                                          per player: copy its blocks, seal, send
+game thread                         frame                      network thread, and its helpers
+read what changed        ->   the blocks of bytes         ->   keeps 32 versions of each segment
+write it into blocks          that changed, moved              per player: what is in range and due
+send orders (channel)                                          per segment: one diff for each baseline in use
+                                                               per player: copy its diffs, seal, send
 ```
 
-- **Segments.** The objects of a cell (50 m) are in segments of 8 slots. An object that crosses into another cell
+- **Segments.** The objects of a cell (50 m) are in segments of a few slots, each a block of bytes: a record of fixed
+  size per object. An object that crosses into another cell
   changes segment, a little past the edge so that one standing on it does not go back and forth. Positions are whole
   steps from the cell's corner, so they are as exact 100 km away as at the origin.
-- **Publishing takes no lock.** Every segment has a ring of its last 32 versions, each tagged with the tick it is
-  from. A reader that is overtaken while it copies notices and does not use what it read. A segment in which nothing
-  changed gets no new version and costs nothing further.
+- **Publishing takes no lock.** The game hands over a `Frame`: the blocks that changed, and it is the network
+  thread's from then on. Four may wait; after that the changes stay with the publisher until there is room, so a slow
+  network thread costs a bounded amount and gets the newest state. A segment in which nothing changed is not in it.
 - **The game never waits for the network.** `net::server` runs in the tick: it reads the transforms and publishes.
   `net::delivery` is a thread of its own. When it is slower than the game, it leaves out the ticks it was overtaken by.
-- **Encoded once.** A block says how a segment differs from a version the client has. Players who have the same
-  version get the same bytes, so in a crowd the cost of encoding does not grow with the number of players.
+- **Diffed once.** What is sent is which bytes of a segment's block differ from a version the client has, as offsets
+  and the new bytes. Players who have the same version get the same diff, so in a crowd the cost of encoding does not
+  grow with the number of players.
 - **Rates by distance.** A segment in the nearest third of the radius is due in every send, then in every second, then
   in every fourth. Within a player's byte budget the most overdue go first, so nothing starves.
 - **Lost datagrams are not repeated.** A client acknowledges which datagrams came; the next block builds on what it
   has. Something that has come to rest is sent again once its datagram must be lost.
 - **Reliable messages** say which objects exist (`Spawn`, encoded once per object), which left and which objects of
   the level were destroyed. An object is made on the client when both its introduction and its state are there.
+- **What a client reads cannot reach outside a block.** Every diff in a datagram is checked against the block's size
+  before a byte of it is written, in safe code, into the client's own copy and never into a `World`. Both sides
+  compare the fingerprint of the layout when a client joins (`Welcome`). The server reads no diffs from players.
 - **Bounds.** 2^17 segments, 32 versions of each, 64 datagrams in flight per player, 4,096 players, 4,096 destroyed
   level objects remembered for those who join later.
 
@@ -409,7 +416,7 @@ the one that builds it, meshes reduced to what collision needs, and a slower tic
 
 ## 16. Replicated variables and properties, as built (2026-12-23)
 
-What an object says of itself besides where it is. The core is `pulsar_state_sync::cells::values`; the game's part is
+What an object says of itself besides where it is. The core is `pulsar_scenedb::cells` too (`Value`); the game's part is
 `pulsar_game::net::fields` (what is said) and `scripting/driver/mirrored.rs` (what a client does with it).
 
 **What is replicated**

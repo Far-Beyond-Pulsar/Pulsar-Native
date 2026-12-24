@@ -3,22 +3,10 @@ name = "pulsar_state_sync"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Game-grade replication core: quantised lanes, lock-free segments per grid cell for many players, baseline/ack delta frames, tick interpolation, prediction. No editor, no engine, no transport."
+description = "Game-grade replication core: quantised lanes, baseline/ack delta frames, tick interpolation, prediction. No editor, no engine, no transport."
 
 [lib]
 doctest = false
-
-[dependencies]
-rayon = "1"
-rustc-hash = "2"
-
-[[bench]]
-name = "cells"
-harness = false
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-# `std::time` panics in a browser (the `clock` module).
-web-time = "1"
 
 [lints]
 workspace = true

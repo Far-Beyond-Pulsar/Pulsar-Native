@@ -74,6 +74,14 @@ impl CardMeta {
     }
 }
 
+/// What each property of a card goes back to, aligned with the card's cached
+/// property metadata (`None`: the property has no default).
+pub(super) struct CardDefaults {
+    pub values: Vec<Option<Box<dyn Any>>>,
+    /// What the revert button says.
+    pub tooltip: &'static str,
+}
+
 /// Items before the card items in the virtual list: the object header, the
 /// transform, the icon row, the component tree and the diagnostic banner.
 pub(super) const LEADING_ITEMS: usize = 5;
@@ -151,12 +159,13 @@ pub struct ObjectTypeFieldsSection {
     /// The project's classes, scanned once per section (selection).
     pub(super) class_registry: Option<pulsar_class::ClassRegistry>,
     /// Class defaults of this object's components that were built from a
-    /// class slot, by component index; drives the override markers and
-    /// "revert to class default" on those cards.
+    /// class slot, by component index; what `card_defaults` takes for them.
     pub(super) slot_defaults: HashMap<usize, crate::scene_edit::classes::SlotDefault>,
-    /// Per card, each property's class default (aligned with the card's
-    /// cached property metadata), read once from `slot_defaults`.
-    pub(super) slot_default_values: HashMap<usize, Arc<Vec<Option<Box<dyn Any>>>>>,
+    /// Per card, what each property goes back to.
+    pub(super) card_defaults: HashMap<(String, usize), Arc<CardDefaults>>,
+    /// Per card, whether each property differs from its default, found out when
+    /// its row is first drawn and kept until the card's values or defaults change.
+    pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
     /// The class variables card data, when this object is a class root.
     pub(super) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
     /// Re-read `slot_defaults` / `class_view` on the next render.
@@ -258,7 +267,8 @@ impl ObjectTypeFieldsSection {
             subs_epoch: 0, // corrected against the live epoch on first render
             class_registry: None,
             slot_defaults: HashMap::new(),
-            slot_default_values: HashMap::new(),
+            card_defaults: HashMap::new(),
+            changed_values: HashMap::new(),
             class_view: None,
             class_cache_dirty: true,
             class_defs_generation: 0,
@@ -277,6 +287,12 @@ impl ObjectTypeFieldsSection {
         self.unsubscribable_classes.clear();
         self.subs_epoch = self.state_arc.read().scene.rebuild_epoch;
         self.class_cache_dirty = true;
+    }
+
+    /// The defaults may be others now: read them, and what differs, again.
+    fn forget_defaults(&mut self) {
+        self.card_defaults.clear();
+        self.changed_values.clear();
     }
 
     /// Re-read the class caches (slot defaults, class variables card) when
@@ -320,7 +336,7 @@ impl ObjectTypeFieldsSection {
                 crate::scene_edit::classes::class_root_of(&world.world, &self.object_id).is_some()
             };
             if !belongs_to_class {
-                self.slot_default_values.clear();
+                self.forget_defaults();
                 self.class_cache_dirty = false;
                 self.class_defs_generation = generation;
                 self.class_view_revision = revision;
@@ -330,7 +346,7 @@ impl ObjectTypeFieldsSection {
         self.class_view_revision = revision;
         self.class_cache_dirty = false;
         self.class_defs_generation = generation;
-        self.slot_default_values.clear();
+        self.forget_defaults();
         let registry = self
             .class_registry
             .get_or_insert_with(crate::scene_edit::classes::project_registry);
@@ -502,6 +518,7 @@ impl ObjectTypeFieldsSection {
                     .world_value_cache
                     .get(&card)
                     .is_some_and(|shown| displayed_values_equal(shown, &values));
+                self.changed_values.remove(&card);
                 self.world_value_cache.insert(card.clone(), Rc::new(values));
                 self.dirty_classes.remove(&card);
                 if !unchanged {
