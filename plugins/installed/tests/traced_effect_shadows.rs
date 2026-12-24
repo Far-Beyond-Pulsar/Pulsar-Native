@@ -1,5 +1,5 @@
 //! Effects in the shadow of the scene's meshes where the frame is ray traced
-//! and draws no shadow maps: particles, neural fluids and lens flares. Each
+//! and draws no shadow maps: particles, neural fluids, lens flares and water. Each
 //! plugin's feature builds its own node (so it is the node that chooses rays
 //! over the maps nobody draws), beside a pass that publishes a sun, a TLAS and
 //! its rows as the lights' and the meshes' plugins do. A wall between the sun
@@ -21,6 +21,7 @@ use helio_core::{
 };
 use helio_feature_api::{BuildEnv, Feature, FeatureSet, FrameDesc, NodeBuild, NodeRegistry};
 use helio_frame_api::color::SCENE_COLOR;
+use helio_frame_api::depth::HIZ_NEAREST;
 use helio_light_api::{GpuLight, LightType, LIGHT_LIST};
 use helio_mesh_api::{RayInstance, MESH_INDICES, MESH_VERTICES, RAY_INSTANCES};
 use installed_plugins as _;
@@ -96,7 +97,7 @@ impl SceneInput for Scene {
     }
 }
 
-/// The frame before the effect: a black scene colour, the TLAS and its rows,
+/// The frame before the effect: a black scene colour, no depth, the TLAS and its rows,
 /// the light grid (the sun in it) and the flare's settings.
 struct Stage {
     casters: Option<(BlasManager, TlasManager, wgpu::Buffer)>,
@@ -111,14 +112,19 @@ impl RenderPass for Stage {
     fn writes(&self) -> &'static [&'static str] {
         &[
             SCENE_COLOR,
+            HIZ_NEAREST,
             helio_core::resource_keys::RENDER_ENVIRONMENT,
             RAY_INSTANCES,
             helio_light_api::LIGHT_ZBINS,
+            helio_light_api::LIGHT_ZBIN_DATA,
             helio_lens_api::FLARE_SETTINGS,
         ]
     }
     fn declare_resources(&self, builder: &mut ResourceBuilder) {
         builder.write_color_raw(SCENE_COLOR, HDR, ResourceSize::MatchSurface);
+        // Zeros, as made: nothing is near.
+        let nearest = wgpu::TextureFormat::R32Float;
+        builder.write_color_raw(HIZ_NEAREST, nearest, ResourceSize::MatchSurface);
     }
     fn publish<'a>(&self, registry: &mut helio_core::ResourceRegistry<'a>) {
         // SAFETY: the pass outlives the frame it publishes to.
@@ -134,6 +140,7 @@ impl RenderPass for Stage {
             },
             "Stage",
         );
+        registry.write_buffer_binding(helio_light_api::LIGHT_ZBIN_DATA, &this.grid, "Stage");
         registry.write_buffer(
             ResourceKey::new(helio_lens_api::FLARE_SETTINGS),
             &this.flare,
@@ -555,10 +562,10 @@ impl Rig {
     }
 }
 
-/// A wall takes the sun from the effect, glass tints it (`tints`; an effect
-/// that only dims takes the tint's mean), and a sun without shadows is
-/// everywhere.
-fn is_shadowed_by_meshes(effect: Effect, tints: bool) {
+/// A wall takes the sun from the effect, all but `kept` of its light at most;
+/// glass tints the rest (`tints`; an effect that only dims takes the tint's
+/// mean), and a sun without shadows is everywhere.
+fn is_shadowed_by_meshes(effect: Effect, tints: bool, kept: f32) {
     let Some(mut rig) = Rig::new(effect) else {
         return;
     };
@@ -577,13 +584,13 @@ fn is_shadowed_by_meshes(effect: Effect, tints: bool) {
     let behind = rig.settled();
     eprintln!("behind the wall: {behind}");
     assert!(
-        behind.max_element() < 0.01 * open.min_element(),
+        (behind / open).max_element() < kept,
         "behind the wall {behind}, in the open {open}"
     );
 
     let tint = Vec3::new(0.75, 0.5, 0.25);
     rig.wall(Wall::Glass(tint));
-    let glass = rig.settled() / open;
+    let glass = (rig.settled() - behind) / (open - behind);
     eprintln!("behind glass: {glass} of it");
     let expected = if tints { tint } else { Vec3::splat(0.5) };
     assert!((glass - expected).abs().max_element() < 0.03, "{glass}");
@@ -662,6 +669,7 @@ fn particles() {
             settles: 4,
         },
         true,
+        0.01,
     );
 }
 
@@ -701,6 +709,7 @@ fn neural_fluids() {
             settles: 120,
         },
         true,
+        0.01,
     );
 }
 
@@ -719,5 +728,39 @@ fn lens_flares() {
             settles: 2,
         },
         false,
+        0.01,
+    );
+}
+
+/// A pool under the sun. Its sky and its reflections are not the sun's.
+#[test]
+fn water() {
+    // Lavapipe (Mesa 25.2) crashes in the water's underwater shaders.
+    let software = |adapter: wgpu::Adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default()));
+    if adapter.is_ok_and(software) {
+        eprintln!("skipped: a software device");
+        return;
+    }
+    let toward_sun = Vec3::new(1.0, 1.0, 0.0).normalize();
+    let mut pool = helio_pass_water_sim::GpuWaterVolume::default_ocean();
+    pool.bounds_min = [-2.0, -4.0, -7.0, 0.0];
+    pool.bounds_max = [2.0, -1.0, -3.0, -2.0];
+    pool.wave_params[0] = 0.0;
+    pool.water_color = [0.2, 0.2, 0.4, 0.05];
+    pool.sun_direction = toward_sun.extend(1.0).to_array();
+    pool.world_phase[2] = 1.0;
+    is_shadowed_by_meshes(
+        Effect {
+            feature: |set| with(helio_pass_water_sim::WaterFeature, set),
+            node: "helio.pass.water_sim",
+            image: SCENE_COLOR,
+            rows: vec![("water_volumes", bytes_of(&[pool]))],
+            toward_sun,
+            settles: 4,
+        },
+        true,
+        0.5,
     );
 }

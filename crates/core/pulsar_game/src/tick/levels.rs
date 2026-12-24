@@ -455,6 +455,45 @@ impl TickLoop {
         }
     }
 
+    /// Read the level in the world from its file again, or `sublevel`, one it
+    /// shows: as a load does, on a worker.
+    pub(crate) fn read_level_again(
+        &self,
+        sublevel: Option<String>,
+    ) -> Receiver<Result<PreparedLevelFile, String>> {
+        let content = self.content_for_levels();
+        let level = self.levels.current_level().map(str::to_owned);
+        let source = level.as_ref().and_then(|name| self.levels.source_of(name));
+        let read = move || {
+            let content = content.ok_or("no game content is installed")?;
+            match sublevel {
+                Some(level) => {
+                    sublevels::read(&level, &pulsar_class::ClassRegistry::scan(content.root()))
+                }
+                None => {
+                    let level = level.ok_or("no level is loaded")?;
+                    read_level(&content, &level, source).map(|(_, level)| level)
+                }
+            }
+        };
+        let (send, result) = std::sync::mpsc::channel();
+        if self.levels.blocking {
+            let _ = send.send(read());
+            return result;
+        }
+        let spec = editor_task_queue::ThreadSpec::new(
+            "level-read-again",
+            editor_task_queue::ThreadRole::Io,
+        );
+        let worker = move || {
+            let _ = send.send(read());
+        };
+        if let Err(error) = editor_task_queue::spawn_thread(spec.owner("pulsar_game"), worker) {
+            tracing::error!("No thread to read the level: {error}");
+        }
+        result
+    }
+
     pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;

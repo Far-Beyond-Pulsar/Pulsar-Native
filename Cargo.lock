@@ -1154,6 +1154,7 @@ name = "audio_component"
 version = "0.1.0"
 dependencies = [
  "audio_mixer",
+ "audio_space",
  "bytemuck",
  "cpal",
  "editor_task_queue",
@@ -1163,6 +1164,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio-scene-join",
+ "inventory",
  "profiling_api",
  "pulsar_component_lifecycle",
  "pulsar_reflection",
@@ -1170,6 +1172,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -1238,6 +1241,10 @@ dependencies = [
  "ui_shell",
  "wgpu",
 ]
+
+[[package]]
+name = "audio_space"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -8091,7 +8098,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
@@ -8139,24 +8145,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-vg-dense"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-mats",
- "helio-pass-vg-cull",
- "helio-pass-vg-raster",
- "helio-vg-format",
- "helio-vg-stream",
- "log",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-vg-raster"
 version = "0.1.0"
 dependencies = [
@@ -8166,6 +8154,7 @@ dependencies = [
  "helio-frame-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-hiz",
  "helio-pass-vg-cull",
  "helio-portal-api",
  "helio-tasks",
@@ -8189,7 +8178,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-tasks",
  "helio-vg-format",
@@ -8283,6 +8271,8 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-hiz",
  "helio-scene-join",
  "helio-settings",
@@ -11082,6 +11072,7 @@ dependencies = [
  "helio-vg-stream",
  "helio_component",
  "image",
+ "meshopt",
  "naga",
  "parking_lot 0.12.5",
  "plugin_editor_api",
@@ -11814,11 +11805,14 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
+ "npcs_plugin",
  "pulsar_class",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -12154,6 +12148,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "physics_api",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -12214,13 +12209,21 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
+ "helio",
  "npcs_component",
  "npcs_editor",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_class",
+ "pulsar_content",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
@@ -22568,6 +22571,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
