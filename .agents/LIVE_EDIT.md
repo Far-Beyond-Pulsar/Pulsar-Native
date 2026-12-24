@@ -19,12 +19,32 @@ reloads WGSL by itself. A game's own Rust code has its own way (`.agents/HOT_REL
 | A function that is generic, `#[inline]` or (optimised builds) short, and that other crates use | **New start**: those crates have a copy |
 | Formatting, comments, tests | Nothing |
 
+**Enter** in the terminal of `just live` starts the editor again, for an edit that needs it, with the work
+that is open: see "A new start" below.
+
 What stays as it is after a live edit:
 
 - A closure or a future that exists already keeps running the old code. The next one made has the new code. An
   event handler of a panel is made each time the panel draws, so it changes with the next frame.
 - Statics and thread locals keep their values.
 - What ran at start (registrations, constructors) does not run again.
+
+## A new start
+
+Press Enter in the tool's terminal. The next editor opens the same project with the same tabs, panels and
+windows (the layout, `.agents/LAYOUT.md`), and each open level as it was: unsaved changes, camera and selection. The level
+files are not written; the levels are still marked as unsaved.
+
+- On Linux the new editor is built while the old one goes on; when it does not build, the old one stays. Windows lets
+  nobody replace a running program's files, so there the editor ends first, and starts once the build works.
+- The editor refuses, says why and goes on, when another tab (a class, a script, a material) or a settings window
+  has unsaved changes, or an unsaved level is being played. Save or stop, then press Enter again.
+- Not kept: undo histories, a running game, a shared editing session.
+
+The editor's side is the MCP tool `editor_hand_over` (`ui_core/src/app/hand_over.rs`,
+`ui_level_editor/src/core/hand_over.rs`): it writes the levels into a folder and ends the editor. An editor started with
+`PULSAR_CONTINUE_FROM` naming that folder goes on with them. The tool uses `target/<profile>/live_edit_work`, which
+holds the last two.
 
 ## How it works
 
@@ -56,7 +76,7 @@ The tool is a workspace of its own: as a member it would load, and hold, librari
 ## Tests
 
 `cargo test` in `tools/live_edit` runs the whole tool on a small program of three crates, in dev and release:
-functions, statics, thread locals, closures, panics through new code, constants, compile errors and a changed struct.
+functions, statics, thread locals, closures, panics through new code, constants, compile errors, a changed struct, and a new start (the small program answers as the editor's tool server does).
 `.github/workflows/live-edit.yml` does so on Linux and Windows.
 
 ## Limits

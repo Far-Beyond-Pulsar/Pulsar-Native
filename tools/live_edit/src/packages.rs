@@ -21,7 +21,7 @@ pub struct Package {
 
 /// The packages with a library that are built from this checkout, those of other
 /// workspaces in it as well, by name.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Packages(BTreeMap<String, Package>);
 
 impl Packages {

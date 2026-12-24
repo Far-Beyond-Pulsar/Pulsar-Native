@@ -1,13 +1,13 @@
 //! The whole tool on a small program of three crates, which says what it does.
 #![allow(clippy::disallowed_methods)]
 
-use std::io::{BufRead as _, BufReader};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(30);
 
 const FILES: [(&str, &str); 7] = [
     (
@@ -142,10 +142,13 @@ handle = { path = "../handle" }
     ),
     (
         "program/src/main.rs",
-        r#"
+        r##"
+use std::io::{Read as _, Write as _};
 use std::time::Duration;
 
 fn main() {
+    println!("goes on from {:?}", std::env::var("PULSAR_CONTINUE_FROM").ok());
+    std::thread::spawn(serve);
     std::panic::set_hook(Box::new(|_| ()));
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(1));
@@ -159,7 +162,37 @@ fn main() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
-"#,
+
+/// What the tool asks of the editor, over the same protocol.
+fn serve() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let folder = std::path::PathBuf::from(std::env::var("ENDPOINTS").unwrap());
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(format!("endpoint-{}.json", std::process::id()));
+    let endpoint = format!("{{\"url\":\"http://{address}/mcp\",\"token\":\"t\"}}");
+    std::fs::write(&file, endpoint).unwrap();
+    for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let mut asked = [0; 4096];
+        let size = stream.read(&mut asked).unwrap();
+        let asked = String::from_utf8_lossy(&asked[..size]).into_owned();
+        let ends = asked.contains("editor_hand_over");
+        let is_busy = ends && std::path::Path::new("busy").exists();
+        let answer = if is_busy {
+            r#"{"result":{"isError":true,"content":[{"text":"save Hero.class first"}]}}"#
+        } else {
+            r#"{"result":{"structuredContent":{"project":null}}}"#
+        };
+        write!(stream, "HTTP/1.1 200 OK\r\n\r\n{answer}").unwrap();
+        if ends && !is_busy {
+            drop(stream);
+            std::fs::remove_file(&file).unwrap();
+            std::process::exit(0);
+        }
+    }
+}
+"##,
     ),
 ];
 
@@ -185,6 +218,11 @@ impl Run {
             .env_remove("CARGO_TARGET_DIR")
             .env("RUST_LOG", "debug")
             .env("NO_COLOR", "1")
+            .env(
+                "ENDPOINTS",
+                pulsar_install_layout::appdata_dir().join("mcp"),
+            )
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -231,6 +269,11 @@ impl Run {
 
     fn path(&self, file: &str) -> PathBuf {
         self.folder.path().join(file)
+    }
+
+    fn press_enter(&self) {
+        let mut stdin = self.tool.stdin.as_ref().unwrap();
+        stdin.write_all(b"\n").unwrap();
     }
 
     #[track_caller]
@@ -310,7 +353,7 @@ fn takes_edits(arguments: &[&str]) {
         "pub name: String,",
         "pub name: String, pub locked: bool,",
     );
-    run.says("door needs a new start: the struct Door");
+    run.says("the struct Door in lib.rs changed");
     run.edit(
         "door/src/lib.rs",
         "pub name: String, pub locked: bool,",
@@ -318,6 +361,32 @@ fn takes_edits(arguments: &[&str]) {
     );
     run.says("door: nothing");
     run.says("is open: front 96 wide, a steel one rings 5");
+
+    // A new start takes that too, once the program lets go of what is open.
+    run.edit(
+        "door/src/lib.rs",
+        "pub name: String,",
+        "pub name: String, pub locked: bool,",
+    );
+    run.says("door needs a new start");
+    write(&run.path("busy"), "");
+    run.edit(
+        "door/src/lib.rs",
+        "name: name.to_owned(),",
+        "name: name.to_owned(), locked: true,",
+    );
+    run.says("door needs a new start");
+    run.press_enter();
+    run.says("The editor goes on: save Hero.class first");
+    std::fs::remove_file(run.path("busy")).unwrap();
+    run.press_enter();
+    let from = run.says("goes on from Some");
+    assert!(from.contains("live_edit_work"), "{from}");
+    run.says("Ready");
+    run.edit("handle/src/lib.rs", "a steel one", "gold");
+    run.says("handle: live");
+    // The door is new as well, with the closure of now.
+    run.says("is open: front 96 wide, gold sings FRONT");
 }
 
 #[test]
