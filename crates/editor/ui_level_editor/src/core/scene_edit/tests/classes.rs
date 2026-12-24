@@ -512,9 +512,8 @@ fn reverts_and_variable_edits_are_undoable_commands() {
     let result = execute_command(
         &mut state,
         SceneCommand::RevertComponentProperty {
-            id: a.clone(),
+            targets: vec![(a.clone(), index)],
             class_name: "LightComponent".into(),
-            component_index: index,
             prop_name: "intensity".into(),
         },
     );

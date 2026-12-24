@@ -234,14 +234,12 @@ impl TickLoop {
         engine_backend::scene::pump_assets(&self.scene_store);
     }
 
-    /// The world's change history only covers the current frame, so the
-    /// frame's moves are checked before it closes. Anything this tick
-    /// moved that is authored fixed is a bug (it is logged once).
-    pub(super) fn close_change_window(&mut self) {
-        let store = self.scene_store.read_traced();
+    /// Anything this tick moved that is authored fixed is a bug (it is logged
+    /// once).
+    pub(super) fn check_static_moves(&mut self) {
         if let Some(watch) = &mut self.static_moves {
-            watch.poll(&store.world);
+            profiling::profile_scope!("TickLoop::check_static_moves");
+            watch.poll(&self.scene_store.read_traced().world);
         }
-        engine_backend::scene::end_change_window(&store.world);
     }
 }

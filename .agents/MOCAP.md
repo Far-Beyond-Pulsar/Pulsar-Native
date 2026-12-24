@@ -110,9 +110,11 @@ registered as a service; the viewport only reads the mailbox.
 
 1. Format + capture core + VMC + synthetic + recorder + the editor shell with
    viewport, sources, timeline, skeleton. (this branch)
-2. Camera backend and the blit surface verified on hardware; Helio skeleton preview; bake to
-   `.animseq` through `skeletal_assets` with a retarget map; `MocapPlayback`
-   component.
+2. Camera backend and the blit surface verified on hardware; Helio skeleton preview.
+   An animation of a take is built: `mocap_capture::take_to_bvh` writes the character's
+   posed bones as a `.bvh` and the project's import makes the skeleton and `.animseq`
+   (retarget with an `.ikretarget`). One format in between keeps the root bone, the key
+   reduction and the skeleton in one place, the importer.
 3. Pose estimation plugin (ONNX runtime, body/hands/face), multi-camera
    calibration and triangulation, IMU suits.
 4. Cleanup tools (foot lock, outlier rejection, keyframe reduction), take
@@ -146,7 +148,7 @@ own `PoseBus` and `VideoMailbox`.
   buffer per feed). A camera alone has no joints until a pose estimator exists,
   so Record needs a pose or sensor source (the HUD says so).
 - **Target skeleton:** recording needs none; a take keeps its sources' rigs.
-  Choosing a skeleton happens when a take is baked or retargeted (phase 2).
+  An animation made of it has the bones of the character the scene shows.
 
 The reader always scans chunk headers to find blocks; `INDX` is for external
 tools and is not required to open a crashed take.

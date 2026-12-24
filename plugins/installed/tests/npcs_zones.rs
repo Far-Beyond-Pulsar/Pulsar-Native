@@ -10,13 +10,16 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt as _;
 use glam::DVec3;
 use installed_plugins as _;
-use npcs_plugin::npcs_component::AiControllerComponent;
+use npcs_plugin::npcs_component::controller::remember;
+use npcs_plugin::npcs_component::npcs_behavior::tree::Value as Tree;
+use npcs_plugin::npcs_component::{watch, AiControllerComponent};
 use pulsar_class::replication::Copied;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use pulsar_game::zones::ZoneMap;
+use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::{json, Value};
@@ -33,9 +36,21 @@ const GROUP: usize = 6;
 const FROM: f64 = -8.0;
 const TO: f64 = 8.0;
 
+/// What the guard is told at the start, in a memory value of its own.
+const PASSWORD: &str = "swordfish";
+
+/// The plugin's guard, with one more thing to remember.
+fn write_guard(root: &std::path::Path) {
+    let text = include_str!("../../vendor/npcs/assets/behaviors/Guard.behavior");
+    let mut guard: Value = serde_json::from_str(text).expect("a behavior");
+    let memory = guard["memory"].as_array_mut().expect("it remembers");
+    memory.push(json!({ "id": "m9", "name": "Password", "type": "text" }));
+    write(&root.join("guard.behavior"), &guard.to_string());
+}
+
 fn write_level(root: &std::path::Path) {
+    write_guard(root);
     let npc = |behavior: &str| {
-        let behavior = format!("plugins/NPCs/behaviors/{behavior}.behavior");
         vec![
             component("NavAgentComponent", json!({ "walk_speed": 3.0 })),
             component("SensesComponent", json!({})),
@@ -51,10 +66,10 @@ fn write_level(root: &std::path::Path) {
         object
     };
     let point = |x: f64| json!({ "position": [x, 0.0, 0.0], "wait": 0.0 });
-    let mut guard = npc("Guard");
+    let mut guard = npc("guard.behavior");
     let round = json!({ "points": [point(0.0), point(TO - FROM)] });
     guard.push(component("PatrolRouteComponent", round));
-    let mut villager = npc("Wander");
+    let mut villager = npc("plugins/NPCs/behaviors/Wander.behavior");
     let group = json!({ "count": GROUP, "radius": 4.0 });
     villager.push(component("NpcGroupComponent", group));
     let ground = json!({ "half_extents": [60.0, 0.5, 60.0] });
@@ -106,6 +121,21 @@ fn npcs(game: &TickLoop) -> BTreeMap<String, (DVec3, bool)> {
         .collect()
 }
 
+/// The guard of `game`, as something that thinks.
+fn guard(world: &World) -> Option<Entity> {
+    watch::find(world, "guard").filter(|&guard| watch::thoughts(world, guard).is_some())
+}
+
+/// What the guard of `game` has as its password.
+fn password(game: &TickLoop) -> Option<String> {
+    let store = game.scene_store.read_traced();
+    let memory = watch::thoughts(&store.world, guard(&store.world)?)?.memory;
+    let mut memory = memory.into_iter();
+    memory
+        .find(|(_, name, _)| name == "Password")
+        .map(|(.., value)| value)
+}
+
 /// Those that `game` decides about.
 fn own(game: &TickLoop) -> BTreeMap<String, DVec3> {
     let all = npcs(game).into_iter();
@@ -139,6 +169,24 @@ fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
     let mut games = ["west", "east"].map(|zone| server(root, &map, zone));
     assert_eq!(own(&games[WEST]).keys().collect::<Vec<_>>(), ["guard"]);
     assert_eq!(own(&games[EAST]).keys().collect::<Vec<_>>(), ["villager"]);
+
+    let told = Instant::now() + Duration::from_secs(20);
+    while password(&games[WEST]).is_none() {
+        assert!(Instant::now() < told, "the guard never began");
+        games[WEST].tick_once();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    {
+        let mut store = games[WEST].scene_store.write_traced();
+        let guard = guard(&store.world).expect("it thinks");
+        remember(
+            &mut store.world,
+            guard,
+            "Password".into(),
+            Tree::Text(PASSWORD.into()),
+        )
+        .expect("it has a place for it");
+    }
 
     // The guard's legs: the farthest it was to either side, in turns.
     let (mut legs, mut eastwards) = (Vec::<f64>::new(), true);
@@ -193,6 +241,12 @@ fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
             (eastwards, farthest) = (!eastwards, at.x);
         }
     }
+    let last = own(&games[WEST]).contains_key("guard");
+    assert_eq!(
+        password(&games[if last { WEST } else { EAST }]),
+        Some(format!("\"{PASSWORD}\"")),
+        "it forgot on its way"
+    );
     println!("the guard turned at {legs:.2?}");
     for (turn, at) in legs.iter().enumerate() {
         let corner = if turn % 2 == 0 { TO } else { FROM };
