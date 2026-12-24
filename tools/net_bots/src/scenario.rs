@@ -90,8 +90,28 @@ impl Scenario {
         }
     }
 
+    /// Replicated objects at any time. Among NPCs somebody walks for each
+    /// player, for them to see.
+    pub fn everything(&self) -> usize {
+        self.objects + if self.npcs { self.bots } else { 0 }
+    }
+
+    /// How many of [`Self::everything`] this tool moves, the first ones.
     pub fn movers(&self) -> usize {
-        self.objects * self.moving.min(100) / 100
+        match self.npcs {
+            true => self.bots,
+            false => self.objects * self.moving.min(100) / 100,
+        }
+    }
+
+    /// The id of an object that this tool moves, or does not.
+    pub fn id(&self, number: usize, moves: bool) -> String {
+        let kind = match (moves, self.npcs) {
+            (true, _) => "mover",
+            (_, true) => "npc",
+            _ => "still",
+        };
+        format!("{kind}{number}")
     }
 }
 

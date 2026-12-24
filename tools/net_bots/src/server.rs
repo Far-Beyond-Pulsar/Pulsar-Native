@@ -8,6 +8,7 @@ use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::Entity;
 use pulsar_settings::project::multiplayer as settings;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
@@ -86,14 +87,10 @@ struct Object {
 struct World {
     /// The project whose content the NPCs read.
     _project: tempfile::TempDir,
+    scenario: Scenario,
     game: TickLoop,
     objects: Vec<Object>,
     random: Random,
-    side: f64,
-    /// The first of the objects, which this tool moves. The rest stand still,
-    /// or are NPCs.
-    movers: usize,
-    npcs: bool,
     made: usize,
     respawns: Every,
     next_respawn: usize,
@@ -118,12 +115,17 @@ pub fn configure(scenario: &Scenario) -> Result<()> {
     Ok(())
 }
 
+/// Work in the project at `root`, as a server's process does in its game's.
+pub fn open_project(root: &Path) {
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(root.to_string_lossy().into_owned());
+    engine_fs::virtual_fs::mount_project(root);
+}
+
 impl World {
     fn new(scenario: &Scenario) -> Result<Self> {
         let project = tempfile::tempdir()?;
-        engine_state::EngineContext::new().set_global();
-        engine_state::set_project_path(project.path().to_string_lossy().into_owned());
-        engine_fs::virtual_fs::mount_project(project.path());
+        open_project(project.path());
         let mut game = TickLoop::new(
             TickMode::Fixed {
                 dt: Duration::from_secs_f64(1.0 / f64::from(scenario.rate)),
@@ -132,48 +134,40 @@ impl World {
         );
         if scenario.npcs {
             game.enable_scripting(project.path());
-            let home = SpawnObject::new("Navmesh").with_id("navmesh");
-            let home = (game.scene_store.write_traced().world)
-                .spawn_object(home)
-                .map_err(|error| error.to_string())?;
-            npcs::settle(&mut game, home, scenario.side())?;
+            {
+                let world = &mut game.scene_store.write_traced().world;
+                npcs::build(world);
+                let home = SpawnObject::new("Navmesh").with_id("navmesh");
+                let home = world.spawn_object(home).map_err(|e| e.to_string())?;
+                npcs::attach(world, home, [npcs::navmesh(scenario.side())])?;
+            }
+            npcs::settle(&mut game)?;
         }
-        // Among NPCs somebody walks for each player, for them to see.
-        let (objects, movers) = match scenario.npcs {
-            true => (scenario.objects + scenario.bots, scenario.bots),
-            false => (scenario.objects, scenario.movers()),
-        };
+        let objects = scenario.everything();
         let mut world = Self {
             _project: project,
+            scenario: scenario.clone(),
             game,
             objects: Vec::with_capacity(objects),
             random: Random::new(7),
-            side: scenario.side(),
-            movers,
-            npcs: scenario.npcs,
             made: 0,
             respawns: Every::new(scenario.respawns),
             next_respawn: 0,
         };
         for index in 0..objects {
-            let object = world.make(index < world.movers)?;
+            let object = world.make(index < scenario.movers())?;
             world.objects.push(object);
         }
         Ok(world)
     }
 
     fn make(&mut self, moves: bool) -> Result<Object> {
-        let mut walker = Walker::new(&mut self.random, self.side, moves);
-        let thinks = self.npcs && !moves;
+        let mut walker = Walker::new(&mut self.random, self.scenario.side(), moves);
+        let thinks = self.scenario.npcs && !moves;
         if thinks {
             walker.position = npcs::outside(walker.position);
         }
-        let kind = match (moves, thinks) {
-            (true, _) => "mover",
-            (_, true) => "npc",
-            _ => "still",
-        };
-        let id = format!("{kind}{}", self.made);
+        let id = self.scenario.id(self.made, moves);
         self.made += 1;
         let object = SpawnObject::new("Object")
             .with_id(&id)
@@ -182,9 +176,9 @@ impl World {
         let spawned = store.world.spawn_object(object);
         let entity = spawned.map_err(|error| error.to_string())?;
         if thinks {
-            npcs::animate(&mut store.world, entity, self.made)?;
-        } else if self.npcs {
-            npcs::stand_in(&mut store.world, entity)?;
+            npcs::attach(&mut store.world, entity, npcs::mind(self.made))?;
+        } else if self.scenario.npcs {
+            npcs::attach(&mut store.world, entity, [npcs::of_team("Player")])?;
         }
         drop(store);
         self.game.replicate(entity);
@@ -199,14 +193,13 @@ impl World {
     /// Where everything is, now that nothing moves.
     fn stand_still(&mut self) -> Vec<(String, [f64; 3])> {
         let mut store = self.game.scene_store.write_traced();
-        if self.npcs {
+        if self.scenario.npcs {
             npcs::stop(&mut store.world);
         }
         let objects = self.objects.iter().map(|object| {
-            let own = object
-                .thinks
-                .then(|| npcs::place(&store.world, object.entity));
-            let place = own.flatten().unwrap_or(object.walker.position);
+            let own = store.world.get::<Transform>(object.entity);
+            let own = own.filter(|_| object.thinks).map(|it| it.load().position);
+            let place = own.unwrap_or(object.walker.position);
             (object.id.clone(), place)
         });
         objects.collect()
@@ -214,10 +207,11 @@ impl World {
 
     /// Move the movers, and replace the objects whose turn it is.
     fn step(&mut self, seconds: f64) -> Result<()> {
+        let (movers, side) = (self.scenario.movers(), self.scenario.side());
         {
             let mut store = self.game.scene_store.write_traced();
-            for object in &mut self.objects[..self.movers] {
-                object.walker.walk(seconds, self.side);
+            for object in &mut self.objects[..movers] {
+                object.walker.walk(seconds, side);
                 if let Some(mut place) = store.world.get_mut::<Transform>(object.entity) {
                     place.get_mut().position = object.walker.position;
                 }
@@ -235,7 +229,7 @@ impl World {
                 .write_traced()
                 .world
                 .despawn_tree(entity);
-            self.objects[index] = self.make(index < self.movers)?;
+            self.objects[index] = self.make(index < movers)?;
         }
         Ok(())
     }

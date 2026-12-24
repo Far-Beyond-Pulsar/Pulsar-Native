@@ -882,7 +882,6 @@ fn what_following_the_changes_costs() {
                 tracker.follow(&world);
             }
             follows.push(start.elapsed());
-            engine_backend::scene::end_change_window(&world);
         }
         writes.sort();
         follows.sort();

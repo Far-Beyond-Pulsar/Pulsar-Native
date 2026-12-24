@@ -44,7 +44,7 @@ the v1 migrations assign one once and report it.
 |---|---|---|---|---|---|
 | `.skeleton` | `skeleton` | `assets::SkeletonAsset` | 1 | bones, bind pose, sockets | `preview_mesh` (hint) |
 | `.skmesh` | `skmesh` | `skmesh::SkeletalMeshAsset` | 1 | skin, LODs, material slots | **Skeleton** (authority) |
-| `.animseq` | `animseq` | `assets::AnimSeqAsset` | 1–5 (written lazily) | tracks, curves, root motion, notifies, **notify states**, **payload schemas** | Skeleton; `preview_mesh` (hint) |
+| `.animseq` | `animseq` | `assets::AnimSeqAsset` | 1–6 (written lazily) | tracks, curves, root motion, notifies, **notify states**, **payload schemas** | Skeleton; `preview_mesh` (hint) |
 | `.blendspace` | `blendspace` | `blend_space::BlendSpaceAsset` | 2 | 1D/2D axes, samples, sync | Skeleton, Sequence per sample |
 | `.montage` | `anim_montage` | `montage::AnimationMontageAsset` | 2 | slot tracks, segments, sections, blends, interrupt policy, notifies | Skeleton, Sequence per segment |
 | `.animgraph` | `anim_graph` | `anim_graph::AnimationGraphAsset` | 2 | Graphy `GraphDescription`, parameters, sub-graphs | Skeleton; Sequence, Blend Space, Montage, IK Rig, Retarget, Pose DB, linked Graph per node property |
@@ -80,7 +80,8 @@ parse failure.
     kept under `migrated_dropped_connections`.
 - `.animseq` keeps older versions unless its features require v4 (notify
   states, payload schemas, or a notify with a `schema`) or v5 (transform
-  interpolation data, below), so unchanged legacy features keep their version.
+  interpolation data, below) or v6 (a recording's packed keys, below), so
+  unchanged legacy features keep their version.
 - The editor/index call `parse_migrating` and only rewrites a file when an id
   had to be assigned; format upgrades happen on the user's next save.
 - `.animgraph` is written with all object keys sorted (`codec::to_stable_pretty`)
@@ -96,6 +97,24 @@ linear keys retain their version and sampling behavior. v1–v4 remain readable,
 including files from the earlier unversioned spline implementation. Old readers
 reject v5 instead of silently discarding its curves. No binary layout changes:
 `.animseq` is JSON; `.skmesh` is unaffected.
+
+### Packed keys (`.animseq` v6)
+
+A bone with 32 keys or more whose rotations are quaternions and that has no
+tangents (what importers and recorders make) is written as one base64 string
+(`packed`) in place of its `keyframes`: little-endian `f32`s, nothing rounded, and a
+place, scale or interpolation that never changes once. `skeletal_assets::packed` is
+the one reader and writer; in memory every track is `Keyframe`s. Shorter tracks stay
+readable JSON. A minute of a recorded person takes about a tenth of the size it took.
+
+### Motion from `.bvh`
+
+A `.bvh` imports as a skeleton and an `.animseq` (`helio_asset_compat`'s `bvh.rs`).
+The files carry no unit and no root bone: the unit follows from the person's height,
+the way over the ground moves to a root bone made under the hips and smoothed (what
+root motion and pose search read), and keys a straight line already gives are left
+out. The motion capture editor writes its takes as such files
+(`mocap_capture::take_to_bvh`), so both go through one importer.
 
 Previously flattened or projected imports need reimporting from the source to
 recover authored tangents. Loading an old linear asset never guesses missing
@@ -715,9 +734,9 @@ the file index starts, `engine_fs::watchers`, on any create or modify of an exis
 only publisher and a save reloads once. `engine_backend::scene::reload_updated_asset` reloads the graph/sequence a
 component holds directly through SceneDB and calls
 `helio_component::reload_animation_dependencies`: every component whose compiled
-graph's `dependencies` (resolved to canonical paths when the graph binds) include the
-file recompiles its graph from disk and swaps it in place (`set_graph` adoption keeps
-clocks, state machine states and parameter values of surviving nodes); active notify
+graph's `dependencies` (resolved to canonical paths when the graph loads) include the
+file gets its graph anew from disk, compiled once for all of them, and swaps it in place
+(`set_graph` adoption keeps clocks, state machine states and parameter values of surviving nodes); active notify
 states end with `reload`. A graph that no longer compiles keeps running as it was and
 reports diagnostics. Montage compiles are cached per component and dropped on any
 animation change; an instance already playing finishes with the version it started

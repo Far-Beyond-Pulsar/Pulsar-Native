@@ -11320,6 +11320,7 @@ dependencies = [
 name = "mocap_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_import",
  "bytemuck",
  "editor_task_queue",
  "engine_fs",
@@ -12120,10 +12121,15 @@ name = "npcs-examples"
 version = "0.1.0"
 dependencies = [
  "blueprint_editor_plugin",
+ "engine_backend",
+ "engine_state",
  "gpui-ce",
  "npcs_editor",
  "npcs_plugin",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
+ "pulsar_game",
+ "pulsar_world_registry",
  "serde_json",
  "ui",
 ]
@@ -12179,6 +12185,7 @@ dependencies = [
 name = "npcs_editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "blueprint_api",
  "engine_backend",
  "engine_fs",
@@ -12200,6 +12207,8 @@ dependencies = [
  "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
  "tracing",
  "ui",
  "ui_common",
@@ -19358,6 +19367,7 @@ name = "skeletal_assets"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "engine_fs",
  "glam 0.33.5",
  "graphy-blueprint",
@@ -19365,6 +19375,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "smallvec",
  "tempfile",
  "uuid 1.25.0",
 ]

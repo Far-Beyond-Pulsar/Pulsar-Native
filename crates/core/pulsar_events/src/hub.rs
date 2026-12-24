@@ -374,6 +374,13 @@ impl EventHub {
         self.inner.bus.subscriber_count(id, channel)
     }
 
+    /// Whether publishing event `id` on `channel` would tell anyone: someone
+    /// subscribed, or the debug tap is on. What raises events by the thousand
+    /// asks before it makes one.
+    pub fn hears(&self, id: u64, channel: Channel) -> bool {
+        self.inner.tap.enabled() || self.subscriber_count(id, channel) > 0
+    }
+
     /// Global-channel subscriber count of every registered event, by name.
     pub fn global_subscriber_counts(&self) -> Vec<(String, usize)> {
         self.inner

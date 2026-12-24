@@ -371,11 +371,9 @@ captures every authored World mutation, plus explicit transaction scopes for
 multi-write operations. Do not require every editor control to hand-build
 network messages.
 
-Each `World` currently has a `SharedChangeTracker` attached, while
-`end_change_window` drains/discards its pending data once per frame. Add a
-non-destructive independent cursor/fan-out or a single explicit owner that
-publishes captured changes to all consumers. Do not add a second destructive
-drain. Capture semantic stable IDs and field values, not only component event
+A scene's `SharedChangeTracker` only counts writes (`World::revision`); what
+was written is in the change journals. Add an independent cursor/fan-out or a
+single explicit owner that publishes captured changes to all consumers. Capture semantic stable IDs and field values, not only component event
 kinds. Coalesce high-frequency field changes at the transaction/frame boundary
 and keep scene state out of whole-world scans.
 

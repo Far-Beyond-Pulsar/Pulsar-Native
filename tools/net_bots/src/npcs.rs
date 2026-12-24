@@ -1,24 +1,19 @@
-//! The NPC plugin's part of a case (`--npcs`): the server's objects think.
+//! The NPC plugin's part of a case (`--npcs`): the servers' objects think.
 //!
 //! They live among houses on level ground. Most stroll about, one in four
 //! keeps guard and chases the players it sees. Somebody walks where each
 //! player would be, for them to see.
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::Transform;
-use glam::DVec3;
-use npcs_plugin::npcs_component::route::RoutePoint;
-use npcs_plugin::npcs_component::{
-    navigation, AiControllerComponent, NavAgentComponent, NavmeshComponent, NoticeableComponent,
-    PatrolRouteComponent, SensesComponent,
-};
+use npcs_plugin::npcs_component::{navigation, AiControllerComponent, NavAgentComponent};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_solids::{
     ColumnArea, Footing, PlacedSource, Region, SolidColumns, SolidSource, SolidsRegistration,
 };
+use pulsar_world_registry::instances::{attach_component, ComponentPayload};
 use pulsar_world_registry::pulsar_scene_model::attachments;
-use pulsar_world_registry::{attach_value, AttachError};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -69,21 +64,27 @@ pulsar_world_registry::inventory::submit! {
     }
 }
 
-/// Make the town, `side` metres a side from the origin, and wait until it can
-/// be walked on.
-pub fn settle(game: &mut TickLoop, home: Entity, side: f64) -> Result<()> {
-    {
-        let mut store = game.scene_store.write_traced();
-        let world = &mut store.world;
-        let here = world.spawn();
-        world.insert(here, TownHere(Arc::new(Town)));
-        let navmesh = NavmeshComponent {
-            size: [side as f32, 20.0, side as f32],
-            middle: [side as f32 / 2.0, 0.0, side as f32 / 2.0],
-            ..NavmeshComponent::default()
-        };
-        attach(attach_value(world, home, navmesh))?;
-    }
+/// A component as a level has it: its class and its values.
+pub type Component = (&'static str, Value);
+
+/// Build the town.
+pub fn build(world: &mut World) {
+    let here = world.spawn();
+    world.insert(here, TownHere(Arc::new(Town)));
+}
+
+/// What can be walked on, `side` metres a side from the origin, for an object
+/// at the origin.
+pub fn navmesh(side: f64) -> Component {
+    let navmesh = json!({
+        "size": [side, 20.0, side],
+        "middle": [side / 2.0, 0.0, side / 2.0],
+    });
+    ("NavmeshComponent", navmesh)
+}
+
+/// Wait until the town can be walked on.
+pub fn settle(game: &mut TickLoop) -> Result<()> {
     let until = Instant::now() + GROUND_DEADLINE;
     loop {
         game.tick_once();
@@ -102,8 +103,17 @@ pub fn settle(game: &mut TickLoop, home: Entity, side: f64) -> Result<()> {
     }
 }
 
-fn attach(done: std::result::Result<Entity, AttachError>) -> Result<()> {
-    done.map(drop).map_err(|error| error.to_string().into())
+pub fn attach(
+    world: &mut World,
+    object: Entity,
+    components: impl IntoIterator<Item = Component>,
+) -> Result<()> {
+    for (class, values) in components {
+        let spec = attachments::NewInstance::new(class);
+        attach_component(world, object, spec, ComponentPayload::Json(values))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 /// Out of the house `at` may be in: into the street beside it.
@@ -115,45 +125,31 @@ pub fn outside(mut at: [f64; 3]) -> [f64; 3] {
     at
 }
 
-/// Give `object` a mind.
-pub fn animate(world: &mut World, object: Entity, number: usize) -> Result<()> {
+/// What gives the NPC `number` a mind. A guard goes up and down the street.
+pub fn mind(number: usize) -> Vec<Component> {
     let guards = number % 4 == 0;
-    if guards {
-        attach(attach_value(world, object, round()))?;
-    }
     let behavior = if guards { "Guard" } else { "Wander" };
-    attach(attach_value(world, object, NavAgentComponent::default()))?;
-    attach(attach_value(world, object, SensesComponent::default()))?;
-    attach(attach_value(world, object, of_team("NPCs")))?;
-    let controller = AiControllerComponent {
-        behavior_asset: format!("plugins/NPCs/behaviors/{behavior}.behavior").into(),
-        ..AiControllerComponent::default()
-    };
-    attach(attach_value(world, object, controller))
-}
-
-/// Up and down the street.
-fn round() -> PatrolRouteComponent {
-    let point = |x| RoutePoint {
-        position: [x, 0.0, 0.0],
-        wait: 1.5,
-    };
-    PatrolRouteComponent {
-        points: vec![point(0.0), point(6.0)],
-        ..PatrolRouteComponent::default()
+    let behavior = format!("plugins/NPCs/behaviors/{behavior}.behavior");
+    let mut mind = vec![
+        ("NavAgentComponent", json!({})),
+        ("SensesComponent", json!({})),
+        of_team("NPCs"),
+        (
+            "AiControllerComponent",
+            json!({ "behavior_asset": behavior }),
+        ),
+    ];
+    if guards {
+        let point = |x: f64| json!({ "position": [x, 0.0, 0.0], "wait": 1.5 });
+        let round = json!({ "points": [point(0.0), point(6.0)] });
+        mind.push(("PatrolRouteComponent", round));
     }
+    mind
 }
 
-fn of_team(team: &str) -> NoticeableComponent {
-    NoticeableComponent {
-        team: team.into(),
-        ..NoticeableComponent::default()
-    }
-}
-
-/// Somebody NPCs see.
-pub fn stand_in(world: &mut World, object: Entity) -> Result<()> {
-    attach(attach_value(world, object, of_team("Player")))
+/// Somebody of `team`, for NPCs to notice.
+pub fn of_team(team: &str) -> Component {
+    ("NoticeableComponent", json!({ "team": team }))
 }
 
 /// Stop them all where they are.
@@ -165,10 +161,4 @@ pub fn stop(world: &mut World) {
     for component in minds.into_iter().chain(agents) {
         attachments::set_enabled(world, component, false);
     }
-}
-
-pub fn place(world: &World, object: Entity) -> Option<[f64; 3]> {
-    let transform = world.get::<Transform>(object)?;
-    let place = DVec3::from_array(pulsar_scenedb::SharedCell::load(transform).position);
-    Some(place.to_array())
 }
