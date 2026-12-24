@@ -13,11 +13,9 @@ use super::camera_ground::{altitude_speed_scale, CameraGround};
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::interaction::SceneInteraction;
 use super::pad_control::{PadAction, PadInput};
-#[cfg(test)]
-use super::scene_renderer::ortho_camera;
 use super::scene_renderer::{
-    ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection, FrameView, PreparedFrame,
-    SceneRenderer, SceneRendererOptions, ViewWindow,
+    drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
+    FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
 };
 type GizmoMode = GizmoType;
 
@@ -1899,26 +1897,23 @@ impl HelioRenderer {
     pub fn project_world_point(&self, point: DVec3) -> Option<[f32; 2]> {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let (forward, right, up) = self.camera_basis();
-        let relative = (point - self.view_eye()).as_vec3();
-        let (x, y) = if self.active_view.is_orthographic() {
-            let half_height = self.ortho_half_height();
-            (
-                relative.dot(right) / (half_height * aspect),
-                relative.dot(up) / half_height,
-            )
+        let (forward, _, up) = self.camera_basis();
+        let eye = self.cam.position;
+        let camera = if self.active_view.is_orthographic() {
+            ortho_camera(eye, forward, up, aspect, self.ortho_half_height())
         } else {
-            let depth = relative.dot(forward);
-            if depth <= 1.0e-4 {
-                return None;
-            }
-            let tan = (self.drawn_fov_y * 0.5).tan();
-            (
-                relative.dot(right) / (depth * tan * aspect),
-                relative.dot(up) / (depth * tan),
+            helio::Camera::perspective_look_to(
+                eye,
+                forward,
+                up,
+                self.drawn_fov_y,
+                aspect,
+                0.1,
+                1000.0,
             )
         };
-        Some([(x + 1.0) * 0.5, (1.0 - y) * 0.5])
+        let seen = drawn_view_of(&camera, [width, height]).project(point);
+        seen.in_front.then(|| seen.position.to_array())
     }
 
     /// The point of the first object under a normalized viewport pixel;

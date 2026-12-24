@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::net::InStep;
+
 /// How far the simulation may fall behind the clock and still catch up. Past
 /// it the time is lost: the world runs late rather than ever faster.
 const MOST_BEHIND: Duration = Duration::from_millis(250);
@@ -26,6 +28,8 @@ pub(super) struct Pace {
     step: Duration,
     /// When the next tick is due.
     due: Instant,
+    /// Of a zone's server.
+    in_step: Option<InStep>,
     load: Load,
 }
 
@@ -34,8 +38,15 @@ impl Pace {
         Self {
             step,
             due: now + step,
+            in_step: None,
             load: Load::default(),
         }
+    }
+
+    /// Tick when the servers of the other zones do.
+    pub fn in_step(mut self) -> Self {
+        self.in_step = InStep::new(self.step);
+        self
     }
 
     /// A tick ran from `started` to `now`. How long to wait for the next one;
@@ -53,6 +64,9 @@ impl Pace {
             self.due = now;
         }
         self.due += self.step;
+        if let Some(in_step) = &self.in_step {
+            self.due = in_step.steer(self.due);
+        }
         wait.filter(|wait| !wait.is_zero())
     }
 

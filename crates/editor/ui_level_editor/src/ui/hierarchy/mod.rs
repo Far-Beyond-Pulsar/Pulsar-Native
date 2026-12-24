@@ -1083,7 +1083,7 @@ impl HierarchyPanel {
                     }
                     let object_id = payload.object_id.clone();
                     let target_id = target_id.clone();
-                    let mods = modifiers.clone();
+                    let mods = *modifiers;
                     let state = state_arc_for_drop.clone();
                     let wrapper = wrapper_for_drop.clone();
 

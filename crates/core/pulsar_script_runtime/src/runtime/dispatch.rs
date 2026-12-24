@@ -40,6 +40,13 @@ impl ScriptRuntime {
         self.run_lifecycle(object_id, BEGIN_PLAY, world)
     }
 
+    /// Leave out `begin_play` of a spawned instance: it never begins, so
+    /// nothing of it runs by itself. It holds its variables, and answers who
+    /// calls it.
+    pub fn hold(&mut self, object_id: &str) {
+        self.pending_begin_play.retain(|id| id != object_id);
+    }
+
     /// Advance game time by `delta_time`, resume every waiting call that is
     /// due, then run `tick(delta_time)` on every instance that has begun,
     /// in spawn order. A failing instance does not stop the others.

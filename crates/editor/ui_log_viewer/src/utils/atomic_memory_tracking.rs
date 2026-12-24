@@ -250,7 +250,7 @@ impl AtomicMemoryCounters {
         }
 
         // Sort by size descending
-        result.sort_by(|a, b| b.1.cmp(&a.1));
+        result.sort_by_key(|entry| std::cmp::Reverse(entry.1));
         result
     }
 
@@ -338,7 +338,7 @@ impl AtomicMemoryCounters {
         }
 
         // Sort by size descending
-        entries.sort_by(|a, b| b.size.cmp(&a.size));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.size));
         entries
     }
 }

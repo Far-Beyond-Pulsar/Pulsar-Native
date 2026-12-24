@@ -13,19 +13,11 @@ use std::sync::mpsc::Sender;
 use super::build::{McpScreenshotOutcome, ScreenshotFormat};
 
 /// Playback domain — runtime parameters for scene simulation.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PlayDomain {
     /// Play-In-Editor control channel between the toolbar handlers (which start
     /// the build) and the viewport (which owns the non-`Send` `PieHost`).
     pub pie: PieControl,
-}
-
-impl Default for PlayDomain {
-    fn default() -> Self {
-        Self {
-            pie: PieControl::default(),
-        }
-    }
 }
 
 /// Cross-thread control for Play-In-Editor.

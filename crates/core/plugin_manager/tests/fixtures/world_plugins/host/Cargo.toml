@@ -19,4 +19,5 @@ pulsar_reflection     = { workspace = true }
 pulsar_scenedb        = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_plugins        = { workspace = true }
+asset_import          = { workspace = true }
 serde_json            = { workspace = true }

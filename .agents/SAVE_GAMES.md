@@ -183,7 +183,8 @@ the two after each; `PULSAR_NEWS_ROUNDS=500` is about 12,500 comparisons. Run it
 `news.rs`, `encode.rs` or `track.rs`: every mistake it found took several rare events in a row.
 
 Keys: `session`, `level/<n>/about`, `level/<n>/object/<id>`, `.../gone/<id>`, `.../script/<id>`, `.../sublevel/<id>`,
-and `player/<n>/<identity>`. A level that starts over gets a new number. A world of a newer format is refused and left
+and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME_PLAN.md`, section 22) also has `zone/...`: what is on
+its way to the other zones, how far it is with each, and who and what is gone (`save/keep.rs`). A level that starts over gets a new number. A world of a newer format is refused and left
 alone.
 
 ### The file

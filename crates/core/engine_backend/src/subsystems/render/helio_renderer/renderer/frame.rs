@@ -1,7 +1,6 @@
 //! One editor frame: input and camera updates, then the draw.
 
 use super::*;
-use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Called each GPUI frame from the viewport.

@@ -176,6 +176,8 @@ members = [
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
+    "plugins/vendor/audio/mixer",
+    "plugins/vendor/audio/editor",
     "plugins/vendor/platform_android",
     "plugins/vendor/platform_android/api",
     "plugins/vendor/platform_ios",
@@ -195,10 +197,6 @@ members = [
     "plugins/vendor/fog/feature/ray",
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
-    "plugins/vendor/neural_fog",
-    "plugins/vendor/neural_fog/component",
-    "plugins/vendor/neural_fog/feature",
-    "plugins/vendor/neural_fog/editor",
     "plugins/vendor/neural_fluids",
     "plugins/vendor/neural_fluids/component",
     "plugins/vendor/neural_fluids/feature",
@@ -359,10 +357,6 @@ members = [
     # Pulsar-Reflection, as editor plugins do.
     "crates/core/plugin_manager/tests/fixtures/world_plugins/host",
     "crates/core/plugin_manager/tests/fixtures/world_plugins/static_plugin",
-    # Plugins with dependencies on each other, for plugin_manager's load-order tests.
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/base",
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/top",
-    "crates/core/plugin_manager/tests/fixtures/dependency_plugins/orphan",
 ]
 
 # External plugin repositories are linked into `ui_core` as libraries, but own
@@ -371,6 +365,8 @@ members = [
 # workspace members and `cargo test --all` races their identically named
 # `standalone` examples into the same output file.
 exclude = [
+    # A workspace of its own, so the checks build without the engine (`cargo repo-check`).
+    "tools/repo_check",
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
@@ -561,15 +557,14 @@ npcs_component                     = { path = "plugins/vendor/npcs/component" }
 npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
 audio_component = { path = "plugins/vendor/audio/component" }
+audio_mixer = { path = "plugins/vendor/audio/mixer" }
+audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
-neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
-neural_fog_plugin    = { path = "plugins/vendor/neural_fog" }
-neural_fog_editor    = { path = "plugins/vendor/neural_fog/editor" }
 neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }
 neural_fluids_plugin    = { path = "plugins/vendor/neural_fluids" }
 neural_fluids_editor    = { path = "plugins/vendor/neural_fluids/editor" }
@@ -670,6 +665,10 @@ platform_web_plugin                = { path = "plugins/vendor/platform_web" }
 platform_windows_plugin            = { path = "plugins/vendor/platform_windows" }
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
+# Quasar, the sound processing library (its repository: Quasar): what the audio plugin's mixer is built on.
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
+quasar-core                        = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
+quasar-dsp                         = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
@@ -783,7 +782,6 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # water's apis; physics water's), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
-helio-pass-neural-fog = { path = "plugins/vendor/neural_fog/feature" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source
 # rows physics derives); its own feature crate is below.
 helio-pass-neural-fluids = { path = "plugins/vendor/neural_fluids/feature" }

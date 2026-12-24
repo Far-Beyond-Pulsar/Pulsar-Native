@@ -345,7 +345,7 @@ impl LevelEditorPanel {
 
         // Load engine settings for frame pacing configuration
         let settings = EngineSettings::default_path()
-            .and_then(|path| Some(EngineSettings::load(&path)))
+            .map(|path| EngineSettings::load(&path))
             .unwrap_or_default();
 
         let _max_viewport_fps = settings.advanced.max_viewport_fps;

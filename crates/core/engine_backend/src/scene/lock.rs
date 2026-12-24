@@ -367,7 +367,7 @@ fn wait_name(access: Access, site: Site, blocker: Option<(&str, Site)>) -> &'sta
     }
     let mut names = lock_table(&NAMES);
     if let Some(known) = names.get(&name) {
-        return *known;
+        return known;
     }
     let leaked: &'static str = Box::leak(name.clone().into_boxed_str());
     profiling::declare(profiling::Declaration::Scope {

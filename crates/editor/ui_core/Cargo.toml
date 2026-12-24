@@ -39,8 +39,6 @@ ui_session_sync.workspace = true
 ui_plugin_manager.workspace = true
 # The open project's own plugins, for the Problems panel.
 pulsar_project = { workspace = true }
-# The Tasks pane embedded in the unified sidebar's activity bar.
-ui_log_viewer.workspace = true
 ui_settings.workspace = true
 ui_about.workspace = true
 ui_documentation.workspace = true

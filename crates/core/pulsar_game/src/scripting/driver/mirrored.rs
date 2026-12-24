@@ -251,6 +251,18 @@ impl ScriptDriver {
         }
     }
 
+    /// `entity` is a copy of another zone's object, which says what its
+    /// variables are.
+    pub(super) fn mirror_copy(&mut self, entity: Entity) {
+        self.mirror
+            .objects
+            .insert(entity, MirroredObject::default());
+    }
+
+    pub(super) fn unmirror_copy(&mut self, entity: Entity) {
+        self.mirror.objects.remove(&entity);
+    }
+
     /// Nor of any other: the level ended.
     pub(crate) fn unmirror_all(&mut self) {
         self.mirror = Mirror::default();

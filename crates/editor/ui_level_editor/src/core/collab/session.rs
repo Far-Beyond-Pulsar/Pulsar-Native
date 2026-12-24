@@ -343,3 +343,47 @@ impl HostWire for PortHost {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PendingStamp, Stamp};
+    use std::io::Write;
+    use std::path::Path;
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+
+    /// The stamp the session would see, once its editor task has answered.
+    fn stamp(path: &Path) -> Option<Stamp> {
+        let pending = PendingStamp::ask(Some(path));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(answer) = pending.get() {
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "the stamp task did not answer");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_same_size_level_change_within_one_second_invalidates_the_stamp() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(b"level").unwrap();
+        let start = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        file.as_file().set_modified(start).unwrap();
+        let before = stamp(file.path()).unwrap();
+        assert_eq!(before.0, 5);
+        let later = start + Duration::from_millis(250);
+        file.as_file().set_modified(later).unwrap();
+        // Some filesystems only record whole seconds.
+        if file.as_file().metadata().unwrap().modified().unwrap() == later {
+            assert_eq!(
+                stamp(file.path()),
+                Some((5, Some(1_700_000_000_250_000_000)))
+            );
+            assert_ne!(stamp(file.path()), Some(before));
+        }
+        let path = file.path().to_owned();
+        file.close().unwrap();
+        assert_eq!(stamp(&path), None);
+    }
+}

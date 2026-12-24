@@ -110,7 +110,7 @@ pub fn from_allocator_report(index: usize, report: &wgpu::AllocatorReport) -> Gp
         group.largest = group.largest.max(allocation.size);
     }
     let mut groups: Vec<GpuNameGroup> = by_name.into_values().collect();
-    groups.sort_unstable_by(|a, b| b.bytes.cmp(&a.bytes));
+    groups.sort_unstable_by_key(|group| std::cmp::Reverse(group.bytes));
 
     GpuDeviceReport {
         index,

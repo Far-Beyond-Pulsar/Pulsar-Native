@@ -1,0 +1,153 @@
+//! The players of a gateway, between them and the zones.
+
+use super::*;
+
+impl Merge {
+    /// Take what a player here said.
+    pub fn hear_player(&mut self, heard: Heard) {
+        match heard {
+            Heard::Ready {
+                player,
+                since,
+                identity,
+            } => {
+                // It may not have heard yet that the level is another one.
+                if since.is_some_and(|since| since != self.since) || self.level.is_none() {
+                    return;
+                }
+                self.say_all(&GatewaySays::Joined {
+                    player: self.base + player,
+                    identity: identity.clone(),
+                });
+                self.players.insert(
+                    player,
+                    Player {
+                        identity,
+                        pawn: 0,
+                        turn: 0,
+                        at: None,
+                        view: None,
+                    },
+                );
+            }
+            Heard::Left { player } => {
+                if self.players.remove(&player).is_some() {
+                    let player = self.base + player;
+                    self.say_all(&GatewaySays::Left { player });
+                }
+            }
+            Heard::Call { player, mut call } => {
+                let Some(object) = self.objects.get(&call.net) else {
+                    return;
+                };
+                let zone = object.zone;
+                call.net = object.there;
+                let player = self.base + player;
+                self.say_to(zone, GatewaySays::Call { player, call });
+            }
+            Heard::Asks {
+                player,
+                turn,
+                first,
+                asks,
+            } => {
+                let known = self.players.get(&player).filter(|known| known.turn == turn);
+                let Some((zone, turn)) = known.and_then(|known| known.at) else {
+                    return;
+                };
+                let player = self.base + player;
+                let asks = write_ask_bytes(asks.into_iter());
+                let says = GatewaySays::Asks {
+                    player,
+                    turn,
+                    first,
+                    asks,
+                };
+                self.say_to(zone, says);
+            }
+            // What zones say to each other.
+            Heard::Met(_) | Heard::Lost(_) | Heard::Near(..) => {}
+        }
+    }
+
+    pub(super) fn say_to(&mut self, zone: Zone, says: GatewaySays) {
+        if self.zones.get(&zone).is_some_and(|zone| zone.speaks) {
+            self.say.push((zone, says));
+        }
+    }
+
+    /// The player here whom the zones call `player`.
+    pub(super) fn here(&self, player: u32) -> Option<u32> {
+        let here = player.checked_sub(self.base)?;
+        self.players.contains_key(&here).then_some(here)
+    }
+
+    pub(super) fn take_players(
+        &mut self,
+        zone: Zone,
+        views: Vec<(u32, [f64; 3])>,
+        stood: Vec<(u32, crate::net::protocol::Stood)>,
+    ) {
+        for (player, place) in views {
+            let player = self.here(player).and_then(|p| self.players.get_mut(&p));
+            if let Some(player) = player {
+                player.view = Some(place);
+            }
+        }
+        for (player, mut stood) in stood {
+            let Some(here) = self.here(player) else {
+                continue;
+            };
+            let player = &self.players[&here];
+            if player.at == Some((zone, stood.turn)) {
+                stood.turn = player.turn;
+                self.next.stood.retain(|(other, _)| *other != here);
+                self.next.stood.push((here, stood));
+            }
+        }
+    }
+
+    /// `zone` has `message` for the player `here`.
+    pub(super) fn tell(&mut self, zone: Zone, here: u32, message: ServerMessage) {
+        let message = match message {
+            ServerMessage::Owns { net, yours } => {
+                let Some(net) = self.number(zone, net) else {
+                    return;
+                };
+                let Some(object) = self.objects.get_mut(&net) else {
+                    return;
+                };
+                if (object.owner == Some(here)) == yours {
+                    return;
+                }
+                object.owner = yours.then_some(here);
+                ServerMessage::Owns { net, yours }
+            }
+            ServerMessage::Controls { net, turn } => {
+                let pawn = self.number(zone, net).unwrap_or(0);
+                let Some(player) = self.players.get_mut(&here) else {
+                    return;
+                };
+                let elsewhere = player.at.is_some_and(|(at, _)| at != zone);
+                if pawn == 0 && elsewhere {
+                    return;
+                }
+                player.at = Some((zone, turn));
+                if pawn == player.pawn {
+                    return;
+                }
+                player.pawn = pawn;
+                player.turn += 1;
+                if pawn == 0 {
+                    player.view = None;
+                }
+                let turn = player.turn;
+                ServerMessage::Controls { net: pawn, turn }
+            }
+            // Of an object that is this player's alone: said when it ends.
+            ServerMessage::Gone { .. } => return,
+            message => message,
+        };
+        self.next.tell(here, message);
+    }
+}

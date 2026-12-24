@@ -396,9 +396,13 @@ impl ViewportPanel {
     }
 
     /// Render the viewport panel.
+    ///
+    /// The state is read once here and passed down as `&LevelEditorState`.
+    /// Nothing below may lock it again: a second `read` on this thread waits
+    /// behind any thread already waiting to write, which waits for this one,
+    /// and the editor hangs. Plugin overlays do read it, so they come first.
     pub fn render<V>(
         &mut self,
-        state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
         action_context: FocusHandle,
@@ -416,8 +420,19 @@ impl ViewportPanel {
             self.input_state.take_zoom_delta(),
         );
 
+        let plugin_panels = self.plugin_debug_overlays(&state_arc, gpu_engine, cx);
+
         // Build the viewport UI
-        self.build_viewport_ui(state, state_arc, snapshot, gpu_engine, action_context, cx)
+        let state = state_arc.read();
+        self.build_viewport_ui(
+            &state,
+            state_arc.clone(),
+            snapshot,
+            plugin_panels,
+            gpu_engine,
+            action_context,
+            cx,
+        )
     }
 }
 

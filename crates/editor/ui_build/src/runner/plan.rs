@@ -356,12 +356,13 @@ fn plan_with(
 /// range at the end.
 pub fn progress_ranges(plan: &Plan) -> Vec<(u32, u32)> {
     let total: u32 = plan.steps.iter().map(Step::weight).sum();
+    let percent = |done: u32| (done * 100).checked_div(total).unwrap_or(100);
     let mut done = 0;
     let mut ranges = Vec::with_capacity(plan.steps.len());
     for step in &plan.steps {
-        let from = if total == 0 { 100 } else { done * 100 / total };
+        let from = percent(done);
         done += step.weight();
-        let to = if total == 0 { 100 } else { done * 100 / total };
+        let to = percent(done);
         ranges.push((from, to));
     }
     ranges

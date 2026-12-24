@@ -1,0 +1,309 @@
+//! The thread of a zone's server that talks to the other servers of its world:
+//! what the game tells goes to the gateways ([`super::feed`]), what players
+//! say comes from them, and what moves goes to and comes from other zones
+//! ([`crate::zones::moves`]). It never holds up the game.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bincode::{Decode, Encode};
+use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
+
+use super::across::{Across, Near};
+use super::feed::{Feed, GatewaySays, ZoneSays};
+use super::orders::{Heard, Order};
+use super::protocol::{read_asks, MAX_CALL};
+use super::server::Server;
+use super::{NetSession, NetSettings, Side};
+use crate::clock::Instant;
+use crate::tick::TickLoop;
+use crate::zones::links::{decode, encode, End, Event, Links};
+use crate::zones::moves::Word;
+use crate::zones::{self, Wire, Zone, ZoneError, ZoneMap};
+
+/// How long the thread waits for the game before it looks at the network.
+const POLL: Duration = Duration::from_millis(1);
+
+/// A word for a zone, in which conversation with it.
+type Spoken = (Zone, u64, Word);
+
+/// What the servers of two zones say to each other.
+#[derive(Encode, Decode)]
+enum Between {
+    Moves(Word),
+    Near(Near),
+}
+
+/// The game's end of the thread.
+pub(super) struct Post {
+    pub orders: Sender<Order>,
+    pub heard: Receiver<Heard>,
+    pub wire: Box<ZoneWire>,
+    pub thread: ServiceHandle<()>,
+}
+
+/// What moves, between the game and the thread.
+pub(super) struct ZoneWire {
+    said: Receiver<(Zone, zones::Heard)>,
+    say: Sender<Spoken>,
+    /// How often each zone was met: what is for a conversation that ended is
+    /// not said in the next.
+    met: BTreeMap<Zone, u64>,
+}
+
+impl Wire for ZoneWire {
+    fn listen(&mut self) -> Vec<(Zone, zones::Heard)> {
+        let said: Vec<_> = self.said.try_iter().collect();
+        for (zone, heard) in &said {
+            if matches!(heard, zones::Heard::Met) {
+                *self.met.entry(*zone).or_default() += 1;
+            }
+        }
+        said
+    }
+
+    fn say(&mut self, to: Zone, word: Word) {
+        let met = self.met.get(&to).copied().unwrap_or(0);
+        // The thread ends with the game.
+        let _ = self.say.send((to, met, word));
+    }
+}
+
+struct Worker {
+    links: Links,
+    feed: Feed,
+    orders: Receiver<Order>,
+    heard: Sender<Heard>,
+    said: Sender<(Zone, zones::Heard)>,
+    say: Receiver<Spoken>,
+    met: BTreeMap<Zone, u64>,
+    /// The gateways that are there, each with its players.
+    gateways: BTreeMap<u8, BTreeSet<u32>>,
+}
+
+impl Post {
+    /// Talk to the others over `links`.
+    pub fn open(links: Links) -> std::io::Result<Self> {
+        let (orders, their_orders) = channel();
+        let (hear, heard) = channel();
+        let (tell, said) = channel();
+        let (say, words) = channel();
+        let worker = Worker {
+            links,
+            feed: Feed::default(),
+            orders: their_orders,
+            heard: hear,
+            said: tell,
+            say: words,
+            met: BTreeMap::new(),
+            gateways: BTreeMap::new(),
+        };
+        let description =
+            ServiceDescription::new("Zone links", "multiplayer", "Zone net", ThreadRole::Io)
+                .owner("game");
+        let thread = editor_task_queue::spawn_service(description, move |ctx| {
+            worker.run(|| ctx.heartbeat());
+        })?;
+        let met = BTreeMap::new();
+        Ok(Self {
+            orders,
+            heard,
+            wire: Box::new(ZoneWire { said, say, met }),
+            thread,
+        })
+    }
+}
+
+impl TickLoop {
+    /// Be the server of the zone `me` of `map`, whose other servers know
+    /// `secret`, and listen for them on `listen` (`None`: the address in the
+    /// map). Players come through gateways ([`super::Gateway`]). Call it after
+    /// scripting is enabled and the world is kept
+    /// ([`keep_world`](Self::keep_world)), and before the first level.
+    pub fn serve_zone(
+        &mut self,
+        map: Arc<ZoneMap>,
+        me: Zone,
+        secret: &str,
+        listen: Option<&str>,
+    ) -> Result<(), ServeZoneError> {
+        let listen = listen.unwrap_or(map.address(me));
+        // Of two zones, one calls the other.
+        let others = map.zones().filter(|zone| *zone < me);
+        let others = others.map(|zone| (End::Zone(zone.0), map.address(zone).to_owned()));
+        let links = Links::new(End::Zone(me.0), secret, Some(listen), others.collect());
+        let links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
+        let Post {
+            orders,
+            heard,
+            wire,
+            thread,
+        } = Post::open(links).map_err(ServeZoneError::Thread)?;
+        let across = Across::new(Arc::clone(&map), me);
+        self.join_zones(map, me, wire)?;
+        if let Some(driver) = &self.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_networked();
+            driver.set_local_player(false);
+        }
+        let server = Server::of_zone(NetSettings::load(), across, (orders, heard), thread);
+        self.net = Some(Box::new(NetSession {
+            side: Side::Server {
+                server: Box::new(server),
+                dedicated: true,
+            },
+            started: Instant::now(),
+        }));
+        Ok(())
+    }
+}
+
+/// Why a server cannot have a zone.
+#[derive(Debug, thiserror::Error)]
+pub enum ServeZoneError {
+    #[error(transparent)]
+    Zone(#[from] ZoneError),
+    #[error("cannot listen on {0} for the other servers: {1}")]
+    Listen(String, std::io::Error),
+    #[error("cannot start the thread that talks to them: {0}")]
+    Thread(std::io::Error),
+}
+
+impl Worker {
+    fn run(mut self, beat: impl Fn()) {
+        loop {
+            beat();
+            match self.orders.recv_timeout(POLL) {
+                Ok(order) => self.tell(order),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            for order in self.orders.try_iter().collect::<Vec<_>>() {
+                self.tell(order);
+            }
+            for (zone, met, word) in self.say.try_iter() {
+                if self.met.get(&zone) == Some(&met) {
+                    self.links
+                        .say(End::Zone(zone.0), encode(&Between::Moves(word)).into());
+                }
+            }
+            let mut events = Vec::new();
+            self.links.poll(&mut events);
+            for event in events {
+                self.hear(event);
+            }
+        }
+    }
+
+    /// Tell every gateway what the game tells.
+    fn tell(&mut self, order: Order) {
+        if let Order::Near(zone, near) = order {
+            let bytes = encode(&Between::Near(near)).into();
+            return self.links.say(End::Zone(zone.0), bytes);
+        }
+        let Some(says) = self.feed.take(order) else {
+            return;
+        };
+        if self.gateways.is_empty() {
+            return;
+        }
+        let bytes: Arc<[u8]> = encode(&says).into();
+        for gateway in self.gateways.keys() {
+            self.links.say(End::Gateway(*gateway), Arc::clone(&bytes));
+        }
+    }
+
+    fn hear(&mut self, event: Event) {
+        match event {
+            Event::Met(End::Zone(zone)) => {
+                let zone = Zone(zone);
+                *self.met.entry(zone).or_default() += 1;
+                self.pass_on(zone, zones::Heard::Met);
+                let _ = self.heard.send(Heard::Met(zone));
+            }
+            Event::Lost(End::Zone(zone)) => {
+                self.pass_on(Zone(zone), zones::Heard::Lost);
+                let _ = self.heard.send(Heard::Lost(Zone(zone)));
+            }
+            Event::Said(End::Zone(zone), bytes) => match decode(&bytes) {
+                Some(Between::Moves(word)) => {
+                    self.pass_on(Zone(zone), zones::Heard::Word(word));
+                }
+                Some(Between::Near(near)) => {
+                    let _ = self.heard.send(Heard::Near(Zone(zone), near));
+                }
+                None => tracing::error!(zone, "Unreadable word from another zone"),
+            },
+            Event::Met(End::Gateway(gateway)) => {
+                tracing::info!(gateway, "A gateway is there");
+                self.gateways.insert(gateway, BTreeSet::new());
+                for says in self.feed.whole() {
+                    let says: &ZoneSays = &says;
+                    self.links.say(End::Gateway(gateway), encode(says).into());
+                }
+            }
+            Event::Lost(End::Gateway(gateway)) => {
+                tracing::warn!(gateway, "A gateway is gone, with its players");
+                for player in self.gateways.remove(&gateway).unwrap_or_default() {
+                    self.leaves(player);
+                }
+            }
+            Event::Said(End::Gateway(gateway), bytes) => match decode(&bytes) {
+                Some(says) => self.hear_gateway(gateway, says),
+                None => tracing::error!(gateway, "Unreadable word from a gateway"),
+            },
+        }
+    }
+
+    // The game stops listening only when it ends.
+    fn pass_on(&self, zone: Zone, heard: zones::Heard) {
+        let _ = self.said.send((zone, heard));
+    }
+
+    fn leaves(&mut self, player: u32) {
+        self.feed.forget(player);
+        let _ = self.heard.send(Heard::Left { player });
+    }
+
+    fn hear_gateway(&mut self, gateway: u8, says: GatewaySays) {
+        let heard = match says {
+            GatewaySays::Joined { player, identity } => {
+                self.gateways.entry(gateway).or_default().insert(player);
+                Heard::Ready {
+                    player,
+                    since: None,
+                    identity,
+                }
+            }
+            GatewaySays::Left { player } => {
+                if let Some(players) = self.gateways.get_mut(&gateway) {
+                    players.remove(&player);
+                }
+                return self.leaves(player);
+            }
+            GatewaySays::Call { player, call } if call.args.len() <= MAX_CALL => {
+                Heard::Call { player, call }
+            }
+            GatewaySays::Call { .. } => return,
+            GatewaySays::Asks {
+                player,
+                turn,
+                first,
+                asks,
+            } => {
+                let Some(asks) = read_asks(&asks) else {
+                    return;
+                };
+                Heard::Asks {
+                    player,
+                    turn,
+                    first,
+                    asks,
+                }
+            }
+        };
+        let _ = self.heard.send(heard);
+    }
+}

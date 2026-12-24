@@ -132,10 +132,12 @@ pub fn summarize(regions: impl IntoIterator<Item = RawRegion>) -> ProcessMemory 
         total.regions += 1;
     }
     memory.totals = totals.into_values().collect();
-    memory.totals.sort_unstable_by(|a, b| b.bytes.cmp(&a.bytes));
+    memory
+        .totals
+        .sort_unstable_by_key(|entry| std::cmp::Reverse(entry.bytes));
     memory
         .largest
-        .sort_unstable_by(|a, b| b.bytes.cmp(&a.bytes));
+        .sort_unstable_by_key(|entry| std::cmp::Reverse(entry.bytes));
     memory.largest.truncate(LARGEST_KEPT);
     memory
 }
@@ -303,7 +305,7 @@ pub fn attribute(regions: &[ResidentRegion]) -> Attribution {
         .into_iter()
         .map(|(bytes, (count, resident))| (bytes, count, resident))
         .collect();
-    gpu_system_allocations.sort_unstable_by(|a, b| b.2.cmp(&a.2));
+    gpu_system_allocations.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.2));
     let mut mapped_files: Vec<(usize, u64, u64)> = mapped
         .into_iter()
         .map(|(base, (committed, resident))| (base, committed, resident))
