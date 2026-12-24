@@ -64,6 +64,9 @@ fn run() -> Result<(), String> {
         .set_render_pipeline(Some(shipped_pipeline()));
     renderer.set_camera_jitter_override(Some([0.0, 0.0]));
     renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The case measures the scene: a grid on the ground is two surfaces at one
+    // height, drawn on one GPU and not on another.
+    renderer.editor_mailbox().set_viewport_grid(false);
 
     target.until(
         &mut renderer,

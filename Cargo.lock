@@ -8098,7 +8098,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
@@ -8146,24 +8145,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-vg-dense"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-mats",
- "helio-pass-vg-cull",
- "helio-pass-vg-raster",
- "helio-vg-format",
- "helio-vg-stream",
- "log",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-vg-raster"
 version = "0.1.0"
 dependencies = [
@@ -8173,6 +8154,7 @@ dependencies = [
  "helio-frame-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-hiz",
  "helio-pass-vg-cull",
  "helio-portal-api",
  "helio-tasks",
@@ -8196,7 +8178,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-tasks",
  "helio-vg-format",
