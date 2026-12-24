@@ -97,6 +97,21 @@ into the generator's parameters. Choosing a
 generator in the inspector attaches its settings component. Settings changes
 rebuild the world without recompiling shaders.
 
+**Slabs, stairs, panels and posts.** A block may fill only some of its cell's
+2x2x2 half cells: one byte, a bit each (`helio_voxel_world::shape::BlockShape`),
+which says a form and the way it faces. A shape comes with a material number,
+as in a palette of block states: `VoxelTerrainComponent::block_shapes` lists
+which number is what shape of what material (`voxel_component::shapes`), so
+cells, edits, saves and replication are what they were. The Sculpt tool and
+`set_block_shape` add what they place, counting down from 127 while a level's
+own materials count up from 29 (four ways to face, upright and upside down, are
+eight numbers for one material's stairs). The world's walks, its colliders
+(`skin.rs`, at half a cell), the columns navigation reads and the drawn walk
+(`shape_enter` in `chunk_tree.wgsl`) read the one table. Only blocks worlds have
+them; a world without any compiles and draws as before. Farther than the finest
+level a shaped block is drawn as a whole one, and so it is in an asteroid or a
+falling piece. An entry that blocks were built with has to stay as it is.
+
 **Layer stacks.** `helio.terrain` builds every world from an ordered list of
 layers: Warp, Continents, Mountains, Hills, Roughness, Erosion, Craters,
 Basins and Plateau, each with a mask (everywhere, land, above deep sea), plus
@@ -297,6 +312,8 @@ positions in world metres, material ids from `terrain::material` (0 is air):
 |---|---|
 | `get_block(x, y, z)` | Material of the block containing the point. |
 | `set_block(x, y, z, material)` | Makes that block `material` (0 removes it). |
+| `set_block_shape(x, y, z, material, form, toward_x, toward_y, toward_z, upside_down)` | Makes that block a "slab", "stairs", "corner_stairs", "panel" or "post" of `material`, its high side turned towards the direction. |
+| `block_form(x, y, z)` / `block_material(block)` | What form the block there has ("cube", "" for air); the material a block number (`get_block`, a block event's) is made of. |
 | `fill_sphere(x, y, z, radius, material)` | Fills or clears every block within `radius`. |
 | `fill_cube(x, y, z, half_size, material)` | The same for a ground-aligned cube. |
 | `raycast_distance(x, y, z, dx, dy, dz, max_distance)` | Distance to the first solid block, or -1. |
