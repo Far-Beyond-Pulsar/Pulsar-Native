@@ -739,7 +739,7 @@ for it).
 | Identity | `inst_identity` | Marks (visibility, refine hysteresis, software/hardware class) name an instance by its row in a run with a tree, and by translation, one rotation term and asset in a run that seeds its instances, whose rows change order every frame. Before, the foliage and portal runs' hysteresis followed the row, so it was noise whenever the list changed |
 | Two-pass occlusion (owner decision) | `occlusion_policy`, binding 27 `hiz_aux_tex`, `VgCullConfig::two_pass_over_current_hiz`, `record_phase_over`, `feature/vg` (`VgHizLateFoliage` added to the foliage run) | Foliage run only. Early phase: drop what this frame's depth before the run hides (exact, as before); keep what was visible last frame and last frame's pyramid (`hiz`, old view-projection) does not hide; defer the rest. Late phase: retest the deferred work against the depth before the run and the pyramid of the run's own early depth, both exact. Nothing this frame's depth leaves visible is missing. Follows the existing `two_phase_occlusion` setting; the portal run keeps one phase |
 | Thinned cluster drop (R6, cull side) | `try_cluster` | A composed cluster of one part (no `VG_CLUSTER_FLAG_PARTS`) whose part does not survive this frame is not emitted (`stats_ext::CLUSTERS_THINNED`). Same function and frame as the raster's collapse, so the pixels are the same |
-| Software bound (R7, cull side) | `choose_bin`, `SW_MAX_CLUSTER_PX` (128) | A cluster wider than 128 px at its nearest point takes the hardware bin whatever asked for the software one (tier lock, edge rule), counted in `stats_ext::SW_TOO_LARGE`. P4's box cap is 256 px, so no software triangle reaches it. `reference::choose_bin` has the same rule |
+| Software bound (R7, cull side) | `choose_bin`, `SW_MAX_EDGE_PX` (128) | A cluster whose longest edge can cover more than 128 px (since 2026-12-22; its sphere's width before) takes the hardware bin whatever asked for the software one (tier lock, edge rule), counted in `stats_ext::SW_TOO_LARGE`. P4's box cap is 256 px, so no software triangle reaches it. `reference::choose_bin` has the same rule |
 | Spin caps (R7) | `SLOT_SPIN_MAX`, `IDLE_SPIN_MAX` in `lib.rs`, generated into the shader | Same values as before (2^20), now shared with a test, and a cut wait is counted (`stats_ext::SPIN_CUT`) |
 | Counters | `state::STATS_EXT` (word 160, 8 words), `stats_ext`, `VgCullStats` | Instances rejected by frustum, occlusion, size; instances walked; clusters thinned; clusters kept off the software tier; waits cut. `state::WORDS` is 168 |
 | Device limit | `STORAGE_BUFFERS` (23, was 22), `virtual_geometry_supported` | One more storage buffer (the contexts) and one more sampled texture; the seed block is a uniform |
@@ -766,7 +766,7 @@ for it).
   is 1.2 px, above the drop. `flush_history` (10,000 km) now draws nothing, which is what it is for.
 - If the pass-list comparison (`installed_plugins`: `plugin_pass_lists`) stores the foliage run's passes,
   `VgHizLateFoliage` is new there.
-- P4 can assert `helio_pass_vg_cull::SW_MAX_CLUSTER_PX <= SW_MAX_EXTENT_PX`.
+- P4 asserts that a triangle of `helio_pass_vg_cull::SW_MAX_EDGE_PX` edges fits `SW_MAX_EXTENT_PX`.
 - Memory: contexts are 80 B a row of the instance buffer's capacity (10 MiB at 131,072 rows). Count it against
   the 64 MiB per-frame gate once P2's buffers grow.
 
@@ -864,7 +864,7 @@ drawn under a forced software mode loses triangles over 256 px; `stats[OVERSIZE_
 **To run (the builder).**
 
 ```text
-cargo check -p helio-pass-vg-raster -p helio-pass-vg -p helio-pass-vg-dense -p helio-pass-vg-shade --tests
+cargo check -p helio-pass-vg-raster -p helio-pass-vg -p helio-pass-vg-shade --tests
 cargo test -p helio-pass-vg-raster --lib            abi (the_software_cap_is_above_what_the_cull_routes,
                                                     the_shaders_bounds_are_the_rust_constants), reference
                                                     (a_triangle_over_the_pixel_box_cap_is_counted_and_not_drawn,
@@ -876,7 +876,7 @@ cargo test -p helio-pass-vg-raster --test gpu_composed --test gpu_bounds --test 
            --test gpu_masked --test gpu_composed_masked         on the hardware adapter (DX12, empty instance
                                                                 flags: the tests set them), then again with
                                                                 HELIO_TEST_FALLBACK_ADAPTER=1
-cargo test -p helio-pass-vg-shade -p helio-pass-vg-dense        readers of the raster's targets
+cargo test -p helio-pass-vg-shade                               readers of the raster's targets
 cargo test -p one_owner
 cargo clippy -p helio-pass-vg-raster --tests -- -D warnings
 ```

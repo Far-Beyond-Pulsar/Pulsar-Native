@@ -17,7 +17,7 @@
 //!   (and the Memory Explorer rows say so); turning the instance's
 //!   `virtual_geometry` off brings the full geometry back.
 //! * `every_mode_renders_without_validation_errors` cycles Auto,
-//!   ForceNonRtFallback, ForceHwRaster and Off under a validation error scope.
+//!   ForceHwRaster and Off under a validation error scope.
 //! * `toggling_virtual_geometry_*`: three distinct spheres side by side, the
 //!   middle one VG on; turning the left one on (an instance ahead of it in
 //!   the compacted rows), then the right one, then the left one off again,
@@ -679,7 +679,6 @@ fn every_mode_renders_without_validation_errors() {
     let mut frames = Vec::new();
     for mode in [
         VirtualGeometryMode::Auto,
-        VirtualGeometryMode::ForceNonRtFallback,
         VirtualGeometryMode::ForceHwRaster,
         VirtualGeometryMode::Off,
         VirtualGeometryMode::Auto,
