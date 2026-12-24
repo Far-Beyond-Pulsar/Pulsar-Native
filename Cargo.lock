@@ -1154,6 +1154,7 @@ name = "audio_component"
 version = "0.1.0"
 dependencies = [
  "audio_mixer",
+ "audio_space",
  "bytemuck",
  "cpal",
  "editor_task_queue",
@@ -1163,6 +1164,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio-scene-join",
+ "inventory",
  "profiling_api",
  "pulsar_component_lifecycle",
  "pulsar_reflection",
@@ -1170,6 +1172,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -1238,6 +1241,10 @@ dependencies = [
  "ui_shell",
  "wgpu",
 ]
+
+[[package]]
+name = "audio_space"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -8283,6 +8290,8 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-hiz",
  "helio-scene-join",
  "helio-settings",
