@@ -589,7 +589,7 @@
         "data": {
           "enabled": true,
           "mode": "HeightBased",
-          "extinction": 0.0016,
+          "extinction": 0.0008,
           "albedo": [
             0.7,
             0.6,
@@ -778,7 +778,7 @@
           "white_temp": 6500.0,
           "white_tint": 0.0,
           "tonemap_operator": "AgxPunchy",
-          "tonemap_exposure": 2.0,
+          "tonemap_exposure": 5.0,
           "tonemap_white_point": 1.0,
           "vignette_enabled": false,
           "vignette_intensity": 0.0,
