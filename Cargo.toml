@@ -123,6 +123,7 @@ members = [
     "tools/render_regress",
     # Load-tests a game's multiplayer server with headless players (`just net-bots`).
     "tools/net_bots",
+    # A player in a browser, and a check of one beside a desktop player (`just page-player`).
     "tools/page_player",
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
@@ -379,6 +380,8 @@ exclude = [
     # owned and resolved by WGPUI rather than polluting Pulsar's workspace graph.
     "crates/ui/wgpui",
     "crates/renderer/helio",
+    # `profiling_impl` once more, as an rlib: only a build for a browser may see it.
+    "crates/external/pulsar-profiling/crates/profiling_impl_web",
 ]
 
 default-members = ["crates/core/engine"]
