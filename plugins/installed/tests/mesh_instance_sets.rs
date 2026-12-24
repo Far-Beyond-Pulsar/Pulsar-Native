@@ -578,12 +578,16 @@ fn reversed_faces_are_the_same_faces_with_clusters_and_without() {
     assert!(depth * 20 <= changed.1, "{depth} of {changed:?}");
 }
 
-/// Two thousand pieces near one another over the ground: their shadows, as a set's and as objects'.
+/// Two thousand pieces near one another over the ground: their shadows, as a set's and as objects'. The mesh is
+/// light enough that every piece casts its own: past the budget a set's pieces share shadows, objects never do
+/// (`shadows_past_the_budget_look_like_those_of_objects`).
 #[test]
 fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
-    let (_turn, folder, Some(harness), mesh) = start() else {
+    let (_turn, folder, Some(harness), _) = start() else {
         return;
     };
+    let mesh = folder.0.join("light.mesh");
+    write_mesh(&mesh, &lumpy_mesh_of(false, 12, 20), CONTENT + 1);
     let mut many = state();
     let mut records = Vec::new();
     for i in 0..2_000 {

@@ -153,7 +153,7 @@ section, from the mesh's fallback. A face draws at most 24 million triangles
 no less than a quarter. Past it the pass finds a width in texels of the
 face under which only some casters are drawn: a piece half as wide with a chance of a quarter, which is its share of the area, and as wide as that
 width when it is. So the shade on the ground stays what it was, of fewer and coarser casters; leaving the smallest out altogether kept 57% of
-it on the test's field of 178,469 pieces. A record's own number decides, one pass adds the triangles up by width and a second finds the cut, so it is right the first time the face is
+it on the test's field of 178,469 pieces. A number from the record's position in its set decides, so splitting a set or loading its parts in another order keeps the same casters; one pass adds the triangles up by width and a second finds the cut, so it is right the first time the face is
 drawn. **Which ones, as the camera moves:** a face is drawn again
 only when its cascade moves on by a step of its lattice (or grows by an eighth of an octave), a light or a set changes; between those nothing changes. The
 cut then stays as long as what it leaves is three quarters to all of the budget; past that it goes to where seven eighths are drawn, and the
