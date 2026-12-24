@@ -13,9 +13,9 @@
 // Helio Scene writes.
 mod level_part;
 pub mod level_view;
+mod load_budget;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
-mod load_budget;
 pub mod runtime_level;
 use lock::SceneLockExt as _;
 
@@ -295,9 +295,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
     let pulsar_scene_model::TransformValue {
         position, scale, ..
-    } = world
-        .get::<pulsar_scene_model::Transform>(entity)?
-        .load();
+    } = world.get::<pulsar_scene_model::Transform>(entity)?.load();
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
