@@ -6,7 +6,8 @@
 //!
 //! Each person is about 14,000 triangles at their finest with five simpler
 //! levels, twenty bones, and runs the animation examples' locomotion graph
-//! with a speed of their own; every one of them moves every frame.
+//! with a speed of their own; every one of them moves every frame. Then once
+//! more "side by side", as a game runs: its tick on a thread of its own.
 //!
 //! ```text
 //! cargo test --release -p installed_plugins --test crowd_frames -- --ignored --nocapture
@@ -375,6 +376,49 @@ fn print_spans(count: usize, frames: usize) {
     }
 }
 
+/// As a game runs: its tick on a thread of its own, 60 times a second at
+/// most, while `draw` draws frame after frame.
+fn side_by_side(
+    game: &mut TickLoop,
+    scene: &SharedScene,
+    people: &[Person],
+    began: Instant,
+    measured: usize,
+    mut draw: impl FnMut(),
+) {
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let (mut frames, mut ticks) = (Vec::new(), Vec::new());
+    std::thread::scope(|threads| {
+        let ticking = threads.spawn(|| {
+            let mut ticks = Vec::new();
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let at = Instant::now();
+                walk(scene, people, began.elapsed().as_secs_f64());
+                game.tick_once();
+                std::thread::sleep(Duration::from_micros(16_667).saturating_sub(at.elapsed()));
+                ticks.push(ms(at));
+            }
+            ticks
+        });
+        for frame in 0..2 * measured {
+            let at = Instant::now();
+            draw();
+            if frame >= measured {
+                frames.push(ms(at));
+            }
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        ticks = ticking.join().expect("the game ticks");
+    });
+    println!(
+        "    side by side: a frame every {:.2} ms (95% {:.2}), a tick every {:.2} ms (95% {:.2})",
+        quantile(&mut frames, 0.5),
+        quantile(&mut frames, 0.95),
+        quantile(&mut ticks, 0.5),
+        quantile(&mut ticks, 0.95),
+    );
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
@@ -525,6 +569,20 @@ fn the_cost_of_looking_at_a_crowd() {
             if spans > 0 {
                 print_spans(spans, measured);
             }
+            side_by_side(&mut game, &scene, &people, began, measured, || {
+                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+                in_flight.extend(
+                    renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT),
+                );
+                while in_flight.len() > IN_FLIGHT {
+                    device
+                        .poll(wgpu::PollType::Wait {
+                            submission_index: in_flight.pop_front(),
+                            timeout: Some(Duration::from_secs(20)),
+                        })
+                        .expect("the GPU finishes the frame");
+                }
+            });
             if let Some(dir) = &pictures {
                 image::RgbaImage::from_raw(SIZE[0], SIZE[1], read(&device, &queue, &texture))
                     .expect("a whole picture")

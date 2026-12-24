@@ -185,8 +185,6 @@ members = [
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
-    "plugins/vendor/audio/mixer",
-    "plugins/vendor/audio/space",
     "plugins/vendor/audio/editor",
     "plugins/vendor/platform_android",
     "plugins/vendor/platform_android/api",
@@ -576,8 +574,6 @@ vehicles_assets                    = { path = "plugins/vendor/vehicles/assets" }
 vehicles_component                 = { path = "plugins/vendor/vehicles/component" }
 vehicles_editor                    = { path = "plugins/vendor/vehicles/editor" }
 audio_component = { path = "plugins/vendor/audio/component" }
-audio_mixer = { path = "plugins/vendor/audio/mixer" }
-audio_space = { path = "plugins/vendor/audio/space" }
 audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
@@ -687,10 +683,9 @@ platform_web_plugin                = { path = "plugins/vendor/platform_web" }
 platform_windows_plugin            = { path = "plugins/vendor/platform_windows" }
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
-# Quasar, the sound processing library (its repository: Quasar): what the audio plugin's mixer is built on.
-quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
-quasar-core                        = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
-quasar-dsp                         = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a7f59182959ed4cedbb0768bb7568f58f4d9dda9" }
+# Quasar, the audio engine (its repository: Quasar): playback, and how sound gets through a level.
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "5e282dabd1b6d6cfa15623982d563d5f6a376963" }
+quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "5e282dabd1b6d6cfa15623982d563d5f6a376963" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
