@@ -58,6 +58,10 @@ state is the first (`meshes_component::impostor_status`).
   `Inspector::set_extra_rows`; editors wake it through `PropertyStateManager::set_wake`.
 - Editors must not do work proportional to their data per frame. Skip `set_value` unless the value's address changed
   or `mark_stale` was called; the host calls `PropertyStateManager::mark_stale(editor_key)` when it re-reads a value.
+- An editor is given its own property only. One whose choices follow from another property of the card (the channels of
+  the chosen sound file) reads that with `ui_common::card_values::beside`, while it is made or its value is set. The
+  level editor puts the card's values up; where a panel does not, `beside` is `None` and the editor needs an answer for
+  that.
 - Cards and sections start collapsed, and so does everything inside a composite value; field editors are created
   when first drawn. The exception: a composite property with 1 to `value_tree::OPEN_BY_DEFAULT` (16) children starts open, in a
   host that registered a wake (`PropertyStateManager::set_wake`). It is decided when the editor is built, so edits
