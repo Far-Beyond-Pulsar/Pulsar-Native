@@ -53,6 +53,6 @@ impl HelioRenderer {
             (&picture.view, picture.size),
             (req.view, [width, height]),
         );
-        Some(Some(req.queue.submit([encoder.finish()])))
+        Some(req.queue.submit([encoder.finish()]))
     }
 }

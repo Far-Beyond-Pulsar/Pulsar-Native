@@ -39,6 +39,7 @@ fn render(renderer: &mut HelioRenderer, device: &wgpu::Device, queue: &wgpu::Que
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     renderer.render_frame(device, queue, &view, SIZE, SIZE, FORMAT);
