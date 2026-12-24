@@ -212,18 +212,6 @@ impl FileManagerDrawer {
         pasted
     }
 
-    /// Delete `paths` from disk.
-    pub fn delete_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        for path in paths {
-            let result = engine_fs::virtual_fs::delete_path(path);
-            if let Err(error) = result {
-                tracing::error!("delete: {}", error);
-            }
-            self.selected_items.remove(path);
-        }
-        self.files_changed(cx);
-    }
-
     /// Rename `old` to `new_name` in the same folder, carrying its colour and
     /// other metadata. Refuses an invalid name or one already taken.
     pub fn rename_path(
