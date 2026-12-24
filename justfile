@@ -176,15 +176,16 @@ render-regress *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/render_regress.exe") {{args}}; exit $LASTEXITCODE
 
 # Flies the editor's viewport camera, near and far, and measures it (tools/editor_flight; "Camera flights" in
-# .agents/MCP.md): `just editor-flight --project <dir> --out <dir>`. Build the editor first, in release; it is
-# taken from the same target directory unless `--editor <exe>` names another.
+# .agents/MCP.md): `just editor-flight --project <dir> --out <dir>`. Builds the editor with every plugin in it
+# (as `just build-linked`) and the tool in one cargo invocation: a tool built by another one rebuilds the shared
+# libraries under the editor, which then does not start. `--editor <exe>` flies another editor.
 [windows]
 editor-flight *args:
-    cargo build --release --locked -p editor_flight; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/editor_flight.exe") {{args}}; exit $LASTEXITCODE
+    cargo build -p editor_flight -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/editor_flight.exe") {{args}}; exit $LASTEXITCODE
 
 [unix]
 editor-flight *args:
-    cargo build --release --locked -p editor_flight
+    cargo build -p editor_flight -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/editor_flight" {{args}}
 
 # Test a specific crate together with the dynamic implementation libraries

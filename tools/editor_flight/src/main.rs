@@ -70,7 +70,33 @@ struct Stored {
     text: &'static str,
 }
 
+/// The levels of Intel's Sponza, which stand in one place: its base scene and
+/// the same with each add-on.
+const INTEL_SPONZA: &[&str] = &[
+    "intel_sponza",
+    "intel_sponza_day",
+    "intel_sponza_candles",
+    "intel_sponza_curtains",
+    "intel_sponza_flood",
+    "intel_sponza_ivy",
+    "intel_sponza_knight",
+    "intel_sponza_trees",
+];
+
 const STORED: &[Stored] = &[
+    // The length of the nave: the far view, a stop half a metre from a
+    // column, a step sideways past it, a stop at a curtain, the head turned.
+    Stored {
+        levels: INTEL_SPONZA,
+        name: "nave",
+        text: include_str!("../flights/intel_sponza/nave.json"),
+    },
+    // The shaded aisle behind the curtains.
+    Stored {
+        levels: INTEL_SPONZA,
+        name: "aisle",
+        text: include_str!("../flights/intel_sponza/aisle.json"),
+    },
     Stored {
         levels: &[],
         name: "walk",
@@ -294,13 +320,17 @@ mod tests {
 
     #[test]
     fn a_level_flies_what_is_asked_or_every_flight_for_it() {
-        let names = |asked: &[String]| -> Vec<String> {
-            let flights = flights("a level", asked).expect("flights");
-            flights.into_iter().map(|(name, _)| name).collect()
+        let names = |level: &str, asked: &[&str]| -> Result<Vec<String>> {
+            let asked: Vec<String> = asked.iter().map(|&name| name.to_owned()).collect();
+            let flights = flights(level, &asked)?;
+            Ok(flights.into_iter().map(|(name, _)| name).collect())
         };
-        assert_eq!(names(&[]), ["walk", "climb"]);
-        assert_eq!(names(&["climb".to_owned()]), ["climb"]);
-        assert!(flights("a level", &["no such flight".to_owned()]).is_err());
+        assert_eq!(names("a level", &[]).unwrap(), ["walk", "climb"]);
+        let sponza = names("intel_sponza_ivy", &[]).unwrap();
+        assert_eq!(sponza, ["nave", "aisle", "walk", "climb"]);
+        assert_eq!(names("a level", &["climb"]).unwrap(), ["climb"]);
+        assert!(names("a level", &["nave"]).is_err(), "through its walls");
+        assert!(names("a level", &["no such flight"]).is_err());
     }
 
     #[test]
