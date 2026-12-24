@@ -177,6 +177,7 @@ members = [
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
     "plugins/vendor/audio/mixer",
+    "plugins/vendor/audio/space",
     "plugins/vendor/audio/editor",
     "plugins/vendor/platform_android",
     "plugins/vendor/platform_android/api",
@@ -557,6 +558,7 @@ npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_mixer = { path = "plugins/vendor/audio/mixer" }
+audio_space = { path = "plugins/vendor/audio/space" }
 audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
