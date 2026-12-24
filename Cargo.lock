@@ -5890,6 +5890,7 @@ dependencies = [
  "helio-pass-perf-overlay",
  "helio-pass-reference",
  "helio-pass-sky",
+ "helio-pass-transparent",
  "helio-presets",
  "helio-vg-stream",
  "image",
