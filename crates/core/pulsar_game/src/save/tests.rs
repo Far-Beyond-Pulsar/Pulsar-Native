@@ -24,14 +24,18 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod across;
+mod gateway;
 mod keep;
 mod killed;
+mod killed_zones;
 mod left;
 mod news;
 mod players;
 mod served;
 mod streaming;
 mod sublevels;
+mod zones;
 
 const HERO: &str = "hero-guid";
 const SPAWNER: &str = "spawner-guid";

@@ -7643,30 +7643,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-neural-fog"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "helio-light-api",
- "helio-mats",
- "helio-mesh-api",
- "helio-scene-join",
- "helio-settings",
- "helio-tasks",
- "naga",
- "png",
- "pollster 0.4.0",
- "pulsar_reflection",
- "scenedb_api",
- "tracing",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-object-batch"
 version = "0.1.0"
 dependencies = [
@@ -9340,7 +9316,6 @@ dependencies = [
  "helio-pass-foliage-place",
  "helio-pass-mesh-rays",
  "helio-pass-neural-fluids",
- "helio-pass-neural-fog",
  "helio-pass-portal-cull",
  "helio-pass-ray-fog",
  "helio-pass-shadow",
@@ -9365,7 +9340,6 @@ dependencies = [
  "mocap_plugin",
  "naga",
  "neural_fluids_plugin",
- "neural_fog_plugin",
  "npcs_plugin",
  "openxr",
  "parking_lot 0.12.5",
@@ -11801,6 +11775,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "npcs_plugin",
+ "pulsar_class",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
@@ -11863,64 +11838,9 @@ dependencies = [
  "physics_plugin",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_class",
  "pulsar_plugins",
- "pulsar_settings",
- "pulsar_world_registry",
- "scenedb_api",
- "ui_level_editor",
- "wgpu",
-]
-
-[[package]]
-name = "neural_fog_component"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "engine_class_derive",
- "engine_fs",
- "engine_state",
- "helio-feature-api",
- "helio-pass-neural-fog",
- "helio-scene-join",
- "helio_component",
- "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_scenedb_derive",
- "pulsar_world_registry",
- "scenedb_api",
- "serde",
- "serde_json",
- "tracing",
- "wgpu",
-]
-
-[[package]]
-name = "neural_fog_editor"
-version = "0.1.0"
-dependencies = [
- "neural_fog_component",
- "rust-i18n",
- "ui_level_editor",
-]
-
-[[package]]
-name = "neural_fog_plugin"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "engine_backend",
- "glam 0.33.5",
- "helio",
- "helio-core",
- "helio-frame-api",
- "helio-pass-neural-fog",
- "helio-scene-join",
- "neural_fog_component",
- "neural_fog_editor",
- "physics_plugin",
- "plugin_editor_api",
- "pollster 0.4.0",
- "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",

@@ -7,6 +7,7 @@
 //! net_bots --bots 8 --seconds 5 --check         exit 1 if a player saw something wrong or was lost
 //! net_bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 //! net_bots --link-kb 20                         players on slow links
+//! net_bots --zones 4                            the world on four servers behind a gateway
 //! net_bots --flood 50000                        fake joins each second meanwhile
 //! net_bots --out <folder>                       also write report.md and report.json there
 //! ```
@@ -15,6 +16,9 @@
 //! runs, with no window or renderer) and the players in another
 //! (`pulsar_game::net::Bot`), over UDP on this machine. Every player's link
 //! loses and delays datagrams both ways (`pulsar_net::link_sim`).
+//!
+//! With `--zones`, each zone is a server in a process of its own (`zones`), and
+//! the players join a gateway in another.
 //!
 //! What the players do is what the server can take from a player today: they
 //! join, look from a place that moves, acknowledge, leave and come back. On
@@ -28,6 +32,7 @@ mod players;
 mod report;
 mod scenario;
 mod server;
+mod zones;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -67,6 +72,14 @@ enum Part {
     #[command(hide = true)]
     Server { scenario: String },
     #[command(hide = true)]
+    Zone {
+        scenario: String,
+        folder: PathBuf,
+        zone: usize,
+    },
+    #[command(hide = true)]
+    Gateway { scenario: String, folder: PathBuf },
+    #[command(hide = true)]
     Players { scenario: String, server: String },
     #[command(hide = true)]
     Flood { per_s: u32, server: String },
@@ -74,7 +87,14 @@ enum Part {
 
 fn run_case(scenario: &Scenario) -> Result<CaseReport> {
     let description = serde_json::to_string(scenario)?;
-    let mut server = Child::start(&["server", &description])?;
+    let mut world = match scenario.zones {
+        0 => None,
+        _ => Some(zones::World::start(scenario)?),
+    };
+    let mut server = match &world {
+        Some(world) => world.gateway()?,
+        None => Child::start(&["server", &description])?,
+    };
     let server::Said::Listening { address } = server.hear()? else {
         return Err("the server did not say where it listens".into());
     };
@@ -91,17 +111,26 @@ fn run_case(scenario: &Scenario) -> Result<CaseReport> {
 
     server.tell(&server::Command::Measure)?;
     players.tell(&players::Command::Measure)?;
+    if let Some(world) = &mut world {
+        world.tell(&zones::Command::Measure)?;
+    }
     let server::Said::Measured(served) = server.hear()? else {
         return Err("the server sent no measurements".into());
     };
     let players::Said::Measured(played) = players.hear()? else {
         return Err("the players sent no measurements".into());
     };
+    let measured = world.as_mut().map(zones::World::measured).transpose()?;
 
     players.tell(&players::Command::Stand)?;
-    server.tell(&server::Command::Settle)?;
-    let server::Said::Settled { objects } = server.hear()? else {
-        return Err("the server did not say where its objects are".into());
+    let (objects, lost_or_doubled) = if let Some(world) = &mut world {
+        world.settle()?
+    } else {
+        server.tell(&server::Command::Settle)?;
+        let server::Said::Settled { objects } = server.hear()? else {
+            return Err("the server did not say where its objects are".into());
+        };
+        (objects, 0)
     };
     players.tell(&players::Command::Compare { objects })?;
     let players::Said::Compared(compared) = players.hear()? else {
@@ -112,6 +141,8 @@ fn run_case(scenario: &Scenario) -> Result<CaseReport> {
         joined,
         join_ms,
         served,
+        zones: measured.unwrap_or_default(),
+        lost_or_doubled,
         played,
         compared,
     })
@@ -141,6 +172,14 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match &cli.part {
         Some(Part::Server { scenario }) => server::run(scenario).map(|()| true),
+        Some(Part::Zone {
+            scenario,
+            folder,
+            zone,
+        }) => zones::run(scenario, folder, *zone).map(|()| true),
+        Some(Part::Gateway { scenario, folder }) => {
+            zones::run_gateway(scenario, folder).map(|()| true)
+        }
         Some(Part::Players { scenario, server }) => players::run(scenario, server).map(|()| true),
         Some(Part::Flood { per_s, server }) => flood::run(*per_s, server).map(|()| true),
         None => run(&cli),

@@ -11,6 +11,7 @@ just net-bots --moving 10                        one object in ten moves
 just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
 just net-bots --link-kb 10                       players on slow links, 10 kB/s each
 just net-bots --flood 50000                      50,000 fake joins a second meanwhile
+just net-bots --zones 4                          the world on four servers behind a gateway
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
 just net-bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 just net-bots --out <folder>                     also write report.md and report.json
@@ -32,6 +33,9 @@ just net-bots --out <folder>                     also write report.md and report
   are first hellos, a third have a cookie nobody gave, and a third bring their cookie back and go no further.
 - With `--npcs` the objects are NPCs of the `pulsar.npcs` plugin with its own behaviors, in a town of houses with a navmesh: one in four
   is a guard that walks its round, the others wander, and each player has somebody in the world whom guards see and chase.
+- With `--zones` the world is on that many servers (`MULTIPLAYER_GAME_PLAN.md`, section 22), each a process with a store
+  of its own, and the players join a gateway in another one. Objects walk from zone to zone all the time. At the end
+  every object must be in exactly one zone, too.
 - At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
   (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
   past the margin are not extra.
@@ -139,6 +143,30 @@ Fake joins, players on links without a limit:
 
 `net.core.rmem_max` was 4 MB there. With the 208 kB many systems have, a flood fills the socket's buffer while the
 server sends, and real datagrams are lost too: raise it on a server.
+
+## One world on four servers (2026-12-23)
+
+10,000 moving objects, everything on the same 4 cores: four zones, the gateway and the players. "Putting together" is
+what the gateway's own thread takes to make one send of what the zones say.
+
+| Players | Servers | Putting together, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Half of the objects are at most this old, ms | 99% are |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 4 zones, 1 gateway | 6.1 | 2.4 | 5.5 | 30.1 | 13.7 | 33 | 199 |
+| 1,000 | 4 zones, 1 gateway | 5.3 | 18.6 | 48.7 | 30.9 | 13.3 | 32 | 291 |
+| 1,000 | one server | | 19.5 | 36.7 | 30.0 | 13.8 | 33 | 200 |
+
+- **It is correct.** Every object ended in exactly one zone, and every player with exactly the right objects, while 49 to
+  69 objects walked into each zone in 12 s.
+- **Players get the same**: as many bytes, and objects as fresh, as from one server.
+- A zone with 2,500 moving objects took 6 to 7 ms a tick with 50 players on the machine: a third of it is this tool
+  moving them. It is more for each object than in one server without a store, because a zone keeps its world and looks
+  for what has to go.
+- The gateway's send is that of a single server: about 1,000 players each. More players need more gateways.
+- **What it does not show** is that more servers carry more: that needs more than one machine, and was not tried.
+
+The zones' servers tick at the same moments by the clock on the wall (`net/slots.rs`). Before that the gateway got their
+news spread over a tick and sent 58 times a second instead of 30, with half as many bytes again. Machines whose clocks
+differ by more than about 8 ms get that too, and nothing worse.
 
 ## What it leaves out
 

@@ -18,7 +18,7 @@ use super::protocol::{Call, ClientMessage, ServerMessage};
 use super::remote::Remote;
 use super::shown::Shown;
 use super::{lanes_of, transform_of, Lanes};
-use crate::scripting::ArrivedCall;
+use crate::scripting::{ArrivedCall, Caller};
 use crate::tick::TickLoop;
 
 /// Calls that wait for their objects to be here, at most.
@@ -339,7 +339,7 @@ impl Client {
                     entity: object.entity,
                     function: call.function,
                     args: call.args,
-                    from: None,
+                    from: Caller::Server,
                 });
             }
             (None, _) if self.expected.contains_key(&call.net) && self.held.len() < MAX_HELD => {
@@ -364,13 +364,15 @@ impl Client {
         let objects = self.objects.iter();
         let numbers: HashMap<Entity, u32> = objects.map(|(net, o)| (o.entity, *net)).collect();
         let store = game.scene_store.read_traced();
+        let by_name = self.remote.rules().is_some_and(|rules| rules.by_name);
         for (function, call) in calls {
             let number = |entity: Entity| numbers.get(&entity).copied();
             let Some(net) = number(call.entity) else {
                 tracing::warn!(function = %call.function, "Not called: the server does not have the object");
                 continue;
             };
-            if let Some(args) = fields::write_args(&store.world, &call, number) {
+            let name = |entity: Entity| number(entity).filter(|_| !by_name);
+            if let Some(args) = fields::write_args(&store.world, &call, name) {
                 let sent = Call {
                     net,
                     function,

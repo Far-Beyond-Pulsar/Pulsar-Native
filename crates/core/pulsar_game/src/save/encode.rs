@@ -418,7 +418,8 @@ fn encode_players(capture: &Capture, registry: &ClassRegistry) -> BTreeMap<Strin
     away.chain(here).collect()
 }
 
-/// A player as [`super::capture::capture_player`] found them. There is no level
+/// A player, or what goes to another zone, as
+/// [`super::capture::capture_player`] found them. There is no level
 /// to compare with: each object is what it is made from and what differs from
 /// its class.
 pub(crate) fn encode_player(capture: &Capture, registry: &ClassRegistry) -> SaveData {

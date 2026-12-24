@@ -1,0 +1,531 @@
+//! The server's side in the game: what is replicated, read from the world.
+
+use engine_backend::scene::SceneWorldExt;
+use std::collections::HashSet;
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
+use pulsar_class::{ReplicationComponent, SeenBy};
+use pulsar_scene_model::piloted::Piloted;
+use pulsar_scene_model::{attachments, Transform};
+use pulsar_scenedb::{ChangeRead, Entity, World};
+use pulsar_script_runtime::WireEntity;
+use pulsar_script_vm::ReplicateTo;
+use pulsar_traits::builtin::{
+    GAME_MODE_ROLE, GAME_STATE_ROLE, PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE,
+};
+
+use super::across::{Near, Shown};
+use super::fields::{self, Fields};
+use super::orders::{Made, News, Order, Passed, Publication, Said, To};
+use super::protocol::{Call, ServerMessage, Stood};
+use super::server::{away, Object, Seat, Seen, Server};
+use super::{lanes_of, Replicated};
+use crate::roles::RoleEntity;
+use crate::scripting::remote::CallTo;
+use crate::scripting::ScriptDriver;
+use crate::tick::TickLoop;
+use crate::zones::Zone;
+
+impl Server {
+    /// Read what moved, changed, appeared and went since the last send, and
+    /// publish it.
+    /// Returns those of the level's objects that were destroyed.
+    pub(super) fn capture(&mut self, game: &TickLoop) -> Vec<String> {
+        let mut driver = game
+            .scripts
+            .as_ref()
+            .map(|driver| driver.lock().unwrap_or_else(|p| p.into_inner()));
+        let mut driver = driver.as_deref_mut();
+        let store = game.scene_store.read_traced();
+        let world = &store.world;
+        let mut news = News::default();
+        for player in self.turned_away.drain(..) {
+            let reason = "You joined again from somewhere else".to_owned();
+            news.tell(player, ServerMessage::Refused { reason });
+        }
+        for entity in self.candidates(world, driver.as_deref_mut()) {
+            self.judge(world, driver.as_deref(), entity, &mut news);
+        }
+        let went = driver.as_deref_mut().map(ScriptDriver::take_gone_on);
+        let went = went.unwrap_or_default();
+        let mut destroyed = self.drop_lost(world, game, &went, &mut news);
+        // What came and went between two sends was never told of.
+        let came = driver.as_deref_mut().map(ScriptDriver::take_came);
+        for stable_id in came.unwrap_or_default() {
+            let placed = self.placed.as_ref();
+            let is_level = placed.is_some_and(|placed| placed.contains(&stable_id));
+            let is_there = world.entity_for(&stable_id).is_some() || went.contains(&stable_id);
+            if is_level && !is_there && !destroyed.contains(&stable_id) {
+                destroyed.push(stable_id);
+            }
+        }
+        for stable_id in destroyed.iter().cloned() {
+            self.order(Order::Destroyed { stable_id });
+        }
+        self.read_owners(world, &mut news);
+        self.read_places(world, &mut news);
+        self.read_fields(world, driver.as_deref(), &mut news);
+        if let Some(driver) = driver.as_deref_mut() {
+            let new = self.new.iter();
+            let new = new.filter_map(|entity| Some((*self.numbers.get(entity)?, *entity)));
+            driver.number(new, &news.gone);
+            driver.number(std::iter::empty(), &news.went);
+        }
+        for entity in std::mem::take(&mut self.new) {
+            let Some(object) = self.objects.get(&entity) else {
+                continue;
+            };
+            let spawn = introduction(world, driver.as_deref(), entity, object);
+            match object.seen {
+                // Before what is said of it there.
+                Seen::By(player) => news.mail.insert(0, (player, spawn)),
+                seen => news.made.push(Made {
+                    net: object.net,
+                    spawn,
+                    everywhere: seen == Seen::Everyone,
+                }),
+            }
+        }
+        let views = self.read_players(world, driver.as_deref(), &mut news);
+        let stood = self.read_stands(world);
+        let mut near = Vec::new();
+        let mut calls = Vec::new();
+        if let Some(driver) = driver {
+            if let Some(across) = &mut self.across {
+                let near_ones = self.objects.iter();
+                let near_ones = near_ones.filter(|(_, object)| object.seen == Seen::Near);
+                near = across.tell(&Shown {
+                    world,
+                    driver,
+                    objects: &near_ones
+                        .map(|(entity, object)| (*entity, object.net))
+                        .collect(),
+                    values: &news.values,
+                });
+            }
+            calls = self.read_calls(world, driver, &mut near);
+        }
+        (news.views, news.stood, news.calls) = (views, stood, calls);
+        for (zone, near) in near {
+            self.order(Order::Near(zone, near));
+        }
+        let (changes, placed) = self.grid.publish(self.tick);
+        news.placed = placed;
+        self.order(Order::Publish(Publication {
+            tick: self.tick,
+            slot: self.slot,
+            changes,
+            news,
+        }));
+        destroyed
+    }
+
+    /// The objects that may have to be replicated, or not any more, since the
+    /// last call.
+    fn candidates(&mut self, world: &World, driver: Option<&mut ScriptDriver>) -> Vec<Entity> {
+        let marked = world.query::<&Replicated>().map(|(entity, _)| entity);
+        let roles = world.query::<&RoleEntity>().map(|(entity, _)| entity);
+        let mut all: Vec<Entity> = marked
+            .chain(roles)
+            .filter(|entity| !self.objects.contains_key(entity))
+            .collect();
+        if let Some(driver) = driver {
+            all.extend(driver.take_starts(std::mem::take(&mut self.start_over)));
+        }
+        let mut changes = Vec::new();
+        let complete = self.rules.as_mut().is_some_and(|cursor| {
+            matches!(
+                world.read_changes(cursor, &mut changes),
+                ChangeRead::Complete
+            )
+        });
+        if complete {
+            let owners = changes.iter().filter_map(|change| {
+                let owner = attachments::owner_of(world, change.entity);
+                owner.or_else(|| self.ruled.remove(&change.entity))
+            });
+            all.extend(owners);
+        } else {
+            self.rules = Some(world.open_change_cursor::<ReplicationComponent>());
+            self.ruled.clear();
+            let rules = world.query::<&ReplicationComponent>();
+            all.extend(rules.filter_map(|(rule, _)| attachments::owner_of(world, rule)));
+        }
+        all.sort_unstable_by_key(|entity| entity.bits());
+        all.dedup();
+        all
+    }
+
+    /// Take `entity` in, or let it go, by what it says now.
+    fn judge(
+        &mut self,
+        world: &World,
+        driver: Option<&ScriptDriver>,
+        entity: Entity,
+        news: &mut News,
+    ) {
+        if !world.is_alive(entity) {
+            // Its component went with it: `drop_lost` says what became of it.
+            return;
+        }
+        for instance in attachments::instances(world, entity) {
+            if world.get::<ReplicationComponent>(instance).is_some() {
+                self.ruled.insert(instance, entity);
+            }
+        }
+        let rule = seen(world, driver, entity);
+        if self.objects.get(&entity).map(|object| object.seen) == rule {
+            return;
+        }
+        if let Some(object) = self.objects.remove(&entity) {
+            self.let_go(entity, object, false, news);
+        }
+        let (Some(seen), Some(stable_id)) = (rule, world.stable_id_of(entity)) else {
+            return;
+        };
+        let object = Object {
+            net: self.next_id,
+            place: None,
+            said_place: Vec::new(),
+            stable_id: stable_id.to_owned(),
+            seen,
+            owner: replication::owner_of(world, entity).and_then(away),
+            fields: Fields::new(world, driver, entity, &mut self.watch),
+            values: 0,
+        };
+        self.next_id += 1;
+        if let Some(owner) = object.owner {
+            let net = object.net;
+            news.tell(owner, ServerMessage::Owns { net, yours: true });
+        }
+        self.numbers.insert(entity, object.net);
+        self.objects.insert(entity, object);
+        self.new.push(entity);
+    }
+
+    /// `went`: it goes on in another zone.
+    fn let_go(&mut self, entity: Entity, object: Object, went: bool, news: &mut News) {
+        self.numbers.remove(&entity);
+        object.fields.unwatch(&mut self.watch);
+        self.grid.remove(object.net, object.place);
+        if went {
+            news.went.push(object.net);
+            return;
+        }
+        news.gone.push(object.net);
+        if let Seen::By(player) = object.seen {
+            let gone = ServerMessage::Gone {
+                tick: self.tick,
+                objects: vec![object.net],
+            };
+            news.tell(player, gone);
+        }
+    }
+
+    /// Tell the players what became theirs, and what is not any more.
+    fn read_owners(&mut self, world: &World, news: &mut News) {
+        let mut changes = Vec::new();
+        let same = self.owners.as_mut().is_some_and(|cursor| {
+            let read = world.read_changes(cursor, &mut changes);
+            matches!(read, ChangeRead::Complete) && changes.is_empty()
+        });
+        if same {
+            return;
+        }
+        if self.owners.is_none() {
+            self.owners = Some(world.open_change_cursor::<Owner>());
+        }
+        for (entity, object) in &mut self.objects {
+            let owner = replication::owner_of(world, *entity).and_then(away);
+            if owner == object.owner {
+                continue;
+            }
+            object.fields.change_owner();
+            let net = object.net;
+            if let Some(before) = std::mem::replace(&mut object.owner, owner) {
+                news.tell(before, ServerMessage::Owns { net, yours: false });
+            }
+            if let Some(owner) = owner {
+                news.tell(owner, ServerMessage::Owns { net, yours: true });
+            }
+        }
+    }
+
+    /// Tell the players what they control; where each of them is.
+    fn read_players(
+        &mut self,
+        world: &World,
+        driver: Option<&ScriptDriver>,
+        news: &mut News,
+    ) -> Vec<(u32, [f64; 3])> {
+        let mut views = Vec::new();
+        for (player, seat) in &mut self.players {
+            let pawn = driver.and_then(|driver| driver.character_of(PlayerId::from(*player)));
+            let transform = pawn.and_then(|pawn| world.get::<Transform>(pawn));
+            if let Some(transform) = transform {
+                views.push((
+                    *player,
+                    pulsar_scenedb::SharedCell::load(transform).position,
+                ));
+            }
+            let net = pawn.and_then(|pawn| self.numbers.get(&pawn).copied());
+            let net = net.unwrap_or(0);
+            if net != seat.told {
+                // Whose character went to another zone has it still.
+                let went = net == 0 && news.went.contains(&seat.told);
+                *seat = Seat {
+                    told: net,
+                    pawn: pawn.filter(|_| net != 0),
+                    turn: seat.turn + 1,
+                    answered: 0,
+                    identity: std::mem::take(&mut seat.identity),
+                };
+                let turn = seat.turn;
+                if !went {
+                    news.tell(*player, ServerMessage::Controls { net, turn });
+                }
+            }
+        }
+        views
+    }
+
+    /// How the players' characters stand after what they asked.
+    fn read_stands(&mut self, world: &World) -> Vec<(u32, Stood)> {
+        let seats = self.players.iter_mut();
+        let stood = seats.filter_map(|(player, seat)| {
+            let (number, stand) = world.get::<Piloted>(seat.pawn?)?.stand()?;
+            let new = number > std::mem::replace(&mut seat.answered, number);
+            new.then(|| (*player, Stood::new(seat.turn, number, stand)))
+        });
+        stood.collect()
+    }
+
+    /// What values call `entity`; `None`: its stable id.
+    fn number_for_players(&self, entity: Entity) -> Option<u32> {
+        // The number a player has for it is the gateway's.
+        let numbers = (!self.zone).then_some(&self.numbers)?;
+        numbers.get(&entity).copied()
+    }
+
+    /// What scripts called that runs on the players' machines.
+    fn read_calls(
+        &self,
+        world: &World,
+        driver: &mut ScriptDriver,
+        near: &mut Vec<(Zone, Near)>,
+    ) -> Vec<Passed> {
+        let mut calls = Vec::new();
+        for (function, call) in driver.take_calls() {
+            let to = match call.to {
+                CallTo::Everyone => None,
+                CallTo::Player(player) => away(player),
+                // Of an object that another zone has.
+                CallTo::Server => {
+                    let name = |_| None;
+                    let args = fields::write_args(world, &call, name);
+                    let id = world.stable_id_of(call.entity);
+                    if let (Some(across), Some(args), Some(id)) = (&self.across, args, id) {
+                        near.extend(across.call(id, function, args, call.entity));
+                    }
+                    continue;
+                }
+            };
+            let Some(net) = self.numbers.get(&call.entity).copied() else {
+                tracing::debug!(function = %call.function, "Not called elsewhere: no player has the object");
+                continue;
+            };
+            let name = |entity: Entity| self.number_for_players(entity);
+            let Some(args) = fields::write_args(world, &call, name) else {
+                continue;
+            };
+            calls.push(Passed {
+                net,
+                to,
+                reliable: call.reliable,
+                call: Call {
+                    net,
+                    function,
+                    args,
+                },
+            });
+        }
+        calls
+    }
+
+    /// Let go of the objects that are not there any more.
+    /// Those of `went` go on in another zone.
+    fn drop_lost(
+        &mut self,
+        world: &World,
+        game: &TickLoop,
+        went: &HashSet<String>,
+        news: &mut News,
+    ) -> Vec<String> {
+        let mut all_destroyed = Vec::new();
+        let lost: Vec<(Entity, Object)> = self
+            .objects
+            .extract_if(|entity, _| world.get::<Transform>(*entity).is_none())
+            .collect();
+        for (entity, object) in lost {
+            let placed = self.placed.as_ref();
+            let went = went.contains(&object.stable_id) && !world.is_alive(entity);
+            let destroyed = !world.is_alive(entity)
+                && !went
+                && placed.is_some_and(|placed| placed.contains(&object.stable_id))
+                // Absent, but only because the server's own view is elsewhere.
+                && !game
+                    .level_streaming()
+                    .is_some_and(|level| level.is_streamed_out(&object.stable_id));
+            if destroyed {
+                all_destroyed.push(object.stable_id.clone());
+            }
+            self.let_go(entity, object, went, news);
+        }
+        all_destroyed
+    }
+
+    /// Where every object is.
+    fn read_places(&mut self, world: &World, news: &mut News) {
+        for (entity, object) in &mut self.objects {
+            let Some(transform) = world.get::<Transform>(*entity) else {
+                continue;
+            };
+            let lanes = lanes_of(&pulsar_scenedb::SharedCell::load(transform));
+            if object.seen != Seen::Near {
+                let place = fields::write_place(&lanes);
+                if place != object.said_place {
+                    news.values.push(Said {
+                        net: object.net,
+                        field: fields::PLACE,
+                        to: object.seen.audience(),
+                        bytes: place.clone(),
+                    });
+                    object.said_place = place;
+                }
+            } else if !self.grid.set(object.net, &mut object.place, &lanes) && !self.full {
+                self.full = true;
+                tracing::error!("Too many replicated objects; players do not see all of them");
+            }
+        }
+    }
+
+    /// What the objects say of themselves that they did not say before.
+    fn read_fields(&mut self, world: &World, driver: Option<&ScriptDriver>, news: &mut News) {
+        let changed: Vec<Entity> = self.watch.poll(world);
+        let numbers = (!self.zone).then_some(&self.numbers);
+        let name = |entity: Entity, put: &mut dyn FnMut(WireEntity<'_>)| {
+            let number = numbers.and_then(|numbers| numbers.get(&entity).copied());
+            fields::name_of(world, number, entity, put);
+        };
+        let new: HashSet<Entity> = self.new.iter().copied().collect();
+        for (entity, object) in &mut self.objects {
+            let (net, seen, owner) = (object.net, object.seen, object.owner);
+            let values = &mut news.values;
+            let mut count = 0;
+            let mut say = |said: fields::Said| {
+                let to = match said.to {
+                    ReplicateTo::Everyone => {
+                        count += 1;
+                        seen.audience()
+                    }
+                    // No player is number 0. It comes apart from the others,
+                    // so the object does not wait for it.
+                    ReplicateTo::Owner => To::Player(owner.unwrap_or(0)),
+                };
+                values.push(Said {
+                    net,
+                    field: said.field,
+                    to,
+                    bytes: said.bytes,
+                });
+            };
+            if let Some(driver) = driver {
+                object
+                    .fields
+                    .changed_variables(driver, *entity, &name, &mut say);
+            }
+            if new.contains(entity) {
+                object.fields.properties_of(world, None, &mut say);
+                object.values = count;
+            }
+        }
+        for instance in changed {
+            let owner = attachments::owner_of(world, instance);
+            let object = owner.filter(|owner| !new.contains(owner));
+            let Some(object) = object.and_then(|owner| self.objects.get(&owner)) else {
+                continue;
+            };
+            let to = object.seen.audience();
+            object.fields.properties_of(world, Some(instance), |said| {
+                news.values.push(Said {
+                    net: object.net,
+                    field: said.field,
+                    to,
+                    bytes: said.bytes,
+                });
+            });
+        }
+    }
+}
+
+/// The message that introduces an object to a player.
+fn introduction(
+    world: &World,
+    driver: Option<&ScriptDriver>,
+    entity: Entity,
+    object: &Object,
+) -> ServerMessage {
+    ServerMessage::Spawn {
+        net: object.net,
+        stable_id: object.stable_id.clone(),
+        name: world
+            .get::<pulsar_scene_model::Name>(entity)
+            .map_or_else(String::new, |name| name.0.clone()),
+        class: pulsar_class::world::class_instance_of(world, entity)
+            .map_or_else(String::new, |class| class.class_name),
+        copy_of: world
+            .get::<CopyOf>(entity)
+            .map_or_else(String::new, |copy| copy.0.clone()),
+        role: world
+            .get::<RoleEntity>(entity)
+            // Whose character it is, they are told (`read_players`).
+            .filter(|marker| marker.role != PLAYER_CHARACTER_ROLE)
+            .map_or_else(String::new, |marker| marker.role.to_owned()),
+        values: object.values,
+        schema: fields::schema_of(driver, entity),
+    }
+}
+
+/// Which players have `entity`; `None`: the server keeps it to itself.
+fn seen(world: &World, driver: Option<&ScriptDriver>, entity: Entity) -> Option<Seen> {
+    if world.get::<Copied>(entity).is_some() {
+        // The zone that has it tells of it.
+        return None;
+    }
+    let rule = replication::rule(world, entity);
+    let role = world.get::<RoleEntity>(entity).map(|marker| marker.role);
+    if role == Some(GAME_MODE_ROLE) || rule.as_ref().is_some_and(|rule| !rule.replicated) {
+        return None;
+    }
+    if role == Some(PLAYER_CONTROLLER_ROLE) {
+        return replication::owner_of(world, entity)
+            .and_then(away)
+            .map(Seen::By);
+    }
+    if let Some(rule) = rule {
+        return Some(match rule.seen_by {
+            SeenBy::Nearby => Seen::Near,
+            SeenBy::Everyone => Seen::Everyone,
+        });
+    }
+    if role == Some(GAME_STATE_ROLE) {
+        return Some(Seen::Everyone);
+    }
+    let says = || {
+        let module = fields::module_of(driver?, entity)?;
+        (!module.replicated.is_empty() || !module.remote.is_empty()).then_some(())
+    };
+    let marked = role == Some(PLAYER_CHARACTER_ROLE) || world.get::<Replicated>(entity).is_some();
+    (marked || says().is_some()).then_some(Seen::Near)
+}

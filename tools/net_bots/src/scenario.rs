@@ -12,7 +12,7 @@ pub const MARGIN: f64 = 20.0;
 /// The cell size of the project settings.
 pub const CELL: f64 = 50.0;
 /// Fastest walk of a player or an object, in metres a second and axis.
-const SPEED: f64 = 5.0;
+pub const SPEED: f64 = 5.0;
 /// How long a narrow link lets a datagram wait: a home router's.
 const LINK_QUEUE: Duration = Duration::from_millis(400);
 
@@ -26,7 +26,11 @@ pub struct Scenario {
     /// The objects are NPCs that think, among houses and the players they see.
     #[arg(long)]
     pub npcs: bool,
-    /// How many of them move, in percent.
+    /// Servers that share the world, each with a zone of it, behind a gateway
+    /// that has the players; 0: one server has it all.
+    #[arg(long, default_value_t = 0)]
+    pub zones: usize,
+    /// How many of the objects move, in percent.
     #[arg(long, default_value_t = 100)]
     pub moving: usize,
     /// Objects within a player's relevance radius, on average; decides the
@@ -105,6 +109,9 @@ impl fmt::Display for Scenario {
             self.latency,
             self.latency + self.jitter
         )?;
+        if self.zones > 0 {
+            write!(f, ", {} zones", self.zones)?;
+        }
         if self.link_kb > 0 {
             write!(f, ", {} kB/s a player", self.link_kb)?;
         }

@@ -60,6 +60,7 @@ use crate::save::format::SaveData;
 use crate::save::restore::{patch_level, Restore};
 use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
+use crate::zones::{Zone, ZoneMap};
 
 mod stages;
 mod streaming;
@@ -114,6 +115,9 @@ struct Prepared {
     /// The other levels of the saved game.
     left: Vec<SaveData>,
     prepared: PreparedLevelFile,
+    /// Of a world in zones: those of the level's objects that one zone has
+    /// and not all, by their ids.
+    shared_out: HashSet<String>,
     cells: Option<StreamedCells>,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
@@ -251,6 +255,14 @@ pub(crate) fn read_level(
     Ok((path, prepared))
 }
 
+/// How much of a level is taken.
+#[derive(Clone)]
+struct Shape {
+    streams: bool,
+    /// Only what this zone has.
+    zone: Option<(Arc<ZoneMap>, Zone)>,
+}
+
 /// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
 /// player left the requested level.
 fn prepare(
@@ -259,7 +271,7 @@ fn prepare(
     left: Option<Arc<SaveData>>,
     sources: &[(String, PathBuf)],
     saves: Option<SaveStore>,
-    streams: bool,
+    shape: Shape,
 ) -> Result<Prepared, String> {
     profiling::profile_scope!("level-prepare");
     let root = content.root().to_path_buf();
@@ -291,6 +303,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     let (path, mut prepared) = read_level(content, &level, source)?;
+    let part = shape.zone.as_ref();
+    let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
         patch_level(&mut prepared, &saved.save);
@@ -299,7 +313,8 @@ fn prepare(
     let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    let cells = streams
+    let cells = shape
+        .streams
         .then(|| {
             // What the save knows about is there from the start and stays.
             let kept = saved.as_ref().map(|saved| saved.save.strings());
@@ -311,6 +326,7 @@ fn prepare(
         saved,
         left: others,
         prepared,
+        shared_out: shared_out.unwrap_or_default(),
         cells,
         roles,
         pipeline,

@@ -13,6 +13,7 @@ engine_state = { workspace = true }
 glam = { workspace = true }
 # What thinks with `--npcs`, as a server has it.
 npcs_plugin = { path = "../../plugins/vendor/npcs", default-features = false }
+pulsar_class = { workspace = true }
 pulsar_core = { workspace = true }
 # As a dedicated server has it: no renderer, no window.
 pulsar_game = { path = "../../crates/core/pulsar_game", default-features = false }

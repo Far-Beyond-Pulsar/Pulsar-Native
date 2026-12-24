@@ -103,6 +103,11 @@ pub fn set_owner(world: &mut World, object: Entity, owner: Option<PlayerId>) {
     }
 }
 
+/// On a copy of an object that another server of the same world has, just
+/// across the edge of this one's part. What happens to it is decided there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Copied;
+
 /// Marks the world of a multiplayer client, on an entity of its own: a copy
 /// of the server's, which decides what happens.
 #[derive(Clone, Copy, Debug)]
@@ -194,6 +199,15 @@ pub fn has_returned(world: &World, player: PlayerId) -> bool {
 pub fn identity_of(world: &World, player: PlayerId) -> Option<&str> {
     let (_, identities) = world.query::<&Identities>().next()?;
     identities.names.get(&player).map(String::as_str)
+}
+
+/// The player on another machine who is `identity`.
+pub fn player_of(world: &World, identity: &str) -> Option<PlayerId> {
+    let (_, identities) = world.query::<&Identities>().next()?;
+    let mut names = identities.names.iter();
+    names
+        .find(|(_, name)| *name == identity)
+        .map(|(player, _)| *player)
 }
 
 #[cfg(test)]

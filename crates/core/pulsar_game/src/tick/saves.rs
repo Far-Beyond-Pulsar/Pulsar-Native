@@ -350,6 +350,7 @@ impl TickLoop {
         });
         drop(store);
         self.saves.tracker = Some(tracker);
+        self.zone_begins();
         self.keep_begins(saved.is_none());
     }
 

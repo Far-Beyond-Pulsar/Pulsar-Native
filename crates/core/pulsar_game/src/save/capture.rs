@@ -10,7 +10,7 @@ use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
     Transform, Visibility,
 };
-use pulsar_class::replication::CopyOf;
+use pulsar_class::replication::{Copied, CopyOf};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::CapturedState;
@@ -152,6 +152,8 @@ impl<'w> Savable<'w> {
             && (!level_instances::is_member(world, object)
                 || sublevel_display::is_from_file(world, object))
             && world.get::<Transient>(object).is_none()
+            // Another server keeps it.
+            && world.get::<Copied>(object).is_none()
             && world.get::<crate::scripts::ScriptTag>(object).is_none()
             && if self.has_rules {
                 pulsar_class::save_rule::is_saved(world, object)

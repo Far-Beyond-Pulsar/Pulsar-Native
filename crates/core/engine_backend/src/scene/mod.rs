@@ -43,7 +43,7 @@ pub mod class_spec;
 pub mod construct_pump;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
-pub use class_spec::{ClassSpec, ComponentsBuilder};
+pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub mod pick;
