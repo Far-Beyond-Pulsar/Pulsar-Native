@@ -694,3 +694,11 @@ default: a project that wants the shafts turns on `ray_fog.sun_maps` (Project Se
 - **Deleted:** nothing yet; P1 deletes the fog shader's own copy of the visibility functions when they move to
   `helio-light-api`.
 - **Verified:** nothing run. Read: the files cited above. Not verified: every item in section 7.
+
+### One media composite (2026-12-23)
+
+Ray fog has no composite of its own any more. Its feature publishes `ray_fog_layer` (the light it added; it takes
+none away) and `ray_fog_layer_info` (mean distance, surface distance) through `helio_frame_api::media`, and Helio's
+media composite puts it at its depth among the fog, smoke and clouds. `ray_fogged_hdr`, `ray_fog_composite.wgsl` and
+the froxel fog's `fog_composite` are gone; what the sections above say about them is the record of the first build.
+The froxel fog's own demand for the sun's maps moved from its composite to `VolumetricFogPass`.
