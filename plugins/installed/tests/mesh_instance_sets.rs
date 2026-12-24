@@ -206,6 +206,8 @@ struct Harness {
     texture: wgpu::Texture,
     /// How far the camera stands from its place, to the right.
     aside: std::cell::Cell<f64>,
+    /// How far the camera turns there and back between frames, in radians.
+    swing: std::cell::Cell<f32>,
 }
 
 struct Frame {
@@ -243,6 +245,7 @@ impl Harness {
             queue,
             texture,
             aside: Default::default(),
+            swing: std::cell::Cell::new(1e-3),
         })
     }
 
@@ -260,7 +263,8 @@ impl Harness {
         let view = self.texture.create_view(&Default::default());
         for frame in 0..frames {
             // A still camera lets the renderer skip frames.
-            let yaw = camera.yaw + if (frames - frame) % 2 == 0 { 1e-3 } else { 0.0 };
+            let turned = (frames - frame) % 2 == 0;
+            let yaw = camera.yaw + if turned { self.swing.get() } else { 0.0 };
             renderer.set_editor_camera_state(EditorCameraState { yaw, ..camera });
             renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
             renderer.render_frame(&self.device, &self.queue, &view, SIZE, SIZE, FORMAT);
@@ -292,7 +296,25 @@ impl Harness {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
-        // The fallback is swapped in, the pipelines compile, the shadow maps settle.
+        // The pipelines compile, however long that takes: until frames start with none on its way and ask for none.
+        loop {
+            let quiet = helio_core::compile::in_flight() == 0;
+            let asked = helio_core::compile::started();
+            self.frames(renderer, 4);
+            if quiet && helio_core::compile::started() == asked {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(600),
+                "{name}: pipelines still compile"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.settled(renderer, name)
+    }
+
+    /// The picture once the fallback is swapped in and the shadow maps are settled.
+    fn settled(&self, renderer: &mut HelioRenderer, name: &str) -> Frame {
         for _ in 0..30 {
             self.frames(renderer, 4);
             std::thread::sleep(Duration::from_millis(20));
@@ -322,6 +344,20 @@ impl Harness {
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect(),
         }
+    }
+
+    /// The picture with every shadow face's cut found anew, now that all is loaded. A cut stays while it leaves
+    /// three quarters to all of the budget, so the same view can be cut in more than one way, by what was drawn
+    /// before: while the scene loaded, or on the other side of the camera's swing.
+    fn cut_anew(&self, renderer: &mut HelioRenderer, name: &str) -> Frame {
+        let swing = self.swing.replace(1e-6);
+        // Another budget forgets the cuts.
+        set_shadow_budget(23.0);
+        self.frames(renderer, 4);
+        set_shadow_budget(24.0);
+        let frame = self.settled(renderer, name);
+        self.swing.set(swing);
+        frame
     }
 }
 
@@ -952,7 +988,11 @@ fn many_small_sets_draw_what_one_large_set_draws() {
             &format!("split_{turn}_{count}_{parts}"),
         );
         if count == all {
-            frames.push(picture);
+            let anew =
+                harness.cut_anew(&mut renderer, &format!("split_{turn}_{count}_{parts}_anew"));
+            let (color, _) = difference(&picture, &anew);
+            println!("{count} instances in {parts} sets: cut anew, {color} pixels differ");
+            frames.push(anew);
         }
         harness.cost(&mut renderer, &format!("{count} instances in {parts} sets"));
     }
@@ -962,11 +1002,17 @@ fn many_small_sets_draw_what_one_large_set_draws() {
     let (shaded, _) = difference(&harness.picture(&bare, true, "split_bare"), &frames[0]);
     println!("shadows change {shaded} pixels");
     assert!(shaded > 1_000, "the pieces cast shadows: {shaded}");
-    let (color, depth) = difference(&frames[0], &frames[1]);
-    println!("{color} pixels and {depth} depths differ");
+    // One set, the many, the many again and the one again.
     let all = (SIZE * SIZE) as usize;
+    let apart: Vec<_> = frames[1..]
+        .iter()
+        .map(|frame| difference(&frames[0], frame))
+        .collect();
+    println!("pixels and depths that differ from the first picture: {apart:?}");
     assert!(
-        color * 200 <= all && depth * 200 <= all,
-        "{color} pixels, {depth} depths"
+        apart
+            .iter()
+            .all(|(color, depth)| color * 200 <= all && depth * 200 <= all),
+        "pixels and depths that differ: {apart:?}"
     );
 }

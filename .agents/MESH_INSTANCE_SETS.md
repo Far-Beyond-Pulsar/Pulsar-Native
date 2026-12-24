@@ -157,7 +157,8 @@ it on the test's field of 178,469 pieces. A number from the record's position in
 drawn. **Which ones, as the camera moves:** a face is drawn again
 only when its cascade moves on by a step of its lattice (or grows by an eighth of an octave), a light or a set changes; between those nothing changes. The
 cut then stays as long as what it leaves is three quarters to all of the budget; past that it goes to where seven eighths are drawn, and the
-casters left change by a few and in width by an eighth of an octave. The choice depends on the widths in texels of that face, never on the distance from the eye, so
+casters left change by a few and in width by an eighth of an octave. So the same view can be cut in more than one way, by what the face drew before
+(while the level loaded, say); a change of a set or of the budget finds every cut anew. The choice depends on the widths in texels of that face, never on the distance from the eye, so
 the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many;
 `meshes.set_instances_drawn`, `meshes.set_clusters_drawn` and `meshes.set_triangles_drawn` say what the view drew. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
