@@ -111,6 +111,7 @@ eight numbers for one material's stairs). The world's walks, its colliders
 them; a world without any compiles and draws as before. Farther than the finest
 level a shaped block is drawn as a whole one, and so it is in an asteroid or a
 falling piece. An entry that blocks were built with has to stay as it is.
+`assets/examples/voxel_building` is a house of them.
 
 **Layer stacks.** `helio.terrain` builds every world from an ordered list of
 layers: Warp, Continents, Mountains, Hills, Roughness, Erosion, Craters,
