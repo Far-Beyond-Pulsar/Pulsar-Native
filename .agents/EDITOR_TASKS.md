@@ -241,6 +241,11 @@ task (`Slow micro task: name`), so an outlier is not lost in the mean.
   `spawn_handler`, so every worker is registered (role Compute, pool `rayon`).
   `par_iter`, `rayon::join` and `rayon::spawn` anywhere then run on it. rayon has
   no park hook, so its workers show state "Not reported".
+* `spawn_background(work)`: long parallel work that no frame waits for, on a
+  second rayon pool with half of the cores (`rayon-background`) and a lower priority; every `par_iter`
+  inside it runs there too. A frame waits for each `par_iter` of its own, and a
+  worker finishes what it is at first, so work of many milliseconds given to the
+  global pool holds up every frame until it is done.
 * `build_tokio_runtime(workers, on_start)`: workers register on start and report
   parked/running through tokio's park/unpark hooks. `tokio_handle()` is the
   engine runtime for code that needs async work and has no runtime;

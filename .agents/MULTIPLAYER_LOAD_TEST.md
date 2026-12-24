@@ -15,6 +15,7 @@ just net-bots --zones 4                          the world on four servers behin
 just net-bots --servers 6 --kill-every 20 --day 240   zones that split and join, a server killed every 20 s
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
 just net-bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
+just net-bots --npcs --objects 10000 --in-sight 700 --zones 4    the same NPCs on four servers
 just net-bots --out <folder>                     also write report.md and report.json
 ```
 
@@ -134,6 +135,40 @@ machine on the same day.
 
 A tick has 33.3 ms. With 250 players in this world nearly every NPC is near one of them, so this is a crowded case. All players
 joined, none was lost and each ended with exactly the server's objects.
+
+On several servers (2026-12-24), 100 players and 10,000 NPCs, one server and four zones one after the other on the same machine:
+
+| Servers | NPCs on each | Tick, ms | 99% of ticks, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Memory of each, MB | Cores for each |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| one | 10,000 | 23.4 | 36.3 | 4.5 | 15.8 | 30 | 35.4 | 225 | 1.49 |
+| 4 zones | 2,491 to 2,569 | 16.0 to 16.5 | 33 to 35 | | | 30 | | 350 | 0.50 to 0.53 |
+| and their gateway | | | | 5.1 | 24.5 | 31 | 46.1 | 90 | 0.36 |
+
+59 NPCs walked from zone to zone, what they know and are doing with them, and every player ended with exactly the right
+ones. The four zones, the gateway and the players share four cores, so this says that zones are right and not that they are faster.
+
+Zones that split, on servers that are killed (2026-12-24): 100 players, 5,000 NPCs, a crowd that wanders, a server killed every 15 s:
+
+```
+just net-bots --npcs --bots 100 --objects 5000 --in-sight 300 --servers 4 --day 50 --kill-every 15 --seconds 60
+  --rules '{"split_above":0.4,"merge_below":0.3,"split_after_s":3,"merge_after_s":5}'
+```
+
+| | Navmesh built on the threads of the tick | Read from its file |
+|---|---:|---:|
+| Splits, servers killed | 2, 3 | 2, 3 |
+| Longest without a server, ms | 819 | 1,207 |
+| Sent to each player, kB/s | 3.0 | 20.4 |
+| 99% of the objects are at most this old, ms | 14,600 | 915 |
+| Longest tick of a server, ms | 1,230 | 330 |
+| NPCs lost or doubled, of 5,000 | 0 | 0 |
+| Wrong at the end | 0 of 44,168 | 0 of 28,298 |
+
+Each server that takes a zone begins with the whole level. On the left it built the level's navmesh first, 30 s of work for a core, on the
+threads that each of its ticks waits for. Now a game builds on threads of its own that let others go first
+(`editor_task_queue::pools::spawn_background`): one server with 5,000 NPCs and no navmesh yet sends 30 times a second meanwhile, before
+3.5 times. And the tool writes the navmesh into the level first, as the editor does before a game is packaged, so servers only read it.
+What the one tick of 330 ms does was not looked into; the times a zone has no server at all are longer.
 
 ## Slow links and fake joins (2026-12-23)
 

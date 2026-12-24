@@ -583,7 +583,30 @@ pub fn slot_defaults(
     out
 }
 
-/// Whether a property value equals its class default (both serialized
+/// What property `prop_name` of `id`'s component at `index` goes back to when
+/// it is reset: the class slot's default for a component built from one, else
+/// what the component class declares (`pulsar_reflection::PropertyDefaults`).
+pub fn default_of_property(
+    world: &World,
+    id: &str,
+    index: usize,
+    class_name: &str,
+    prop_name: &str,
+) -> Option<Box<dyn std::any::Any>> {
+    // The registry is a scan of the project's class folders: only for objects
+    // a class placed.
+    if class_root_of(world, id).is_some() {
+        let slot = slot_defaults(world, id, &project_registry()).remove(&index);
+        if let Some(slot) = slot.filter(|slot| slot.class_name == class_name) {
+            return slot.property(prop_name);
+        }
+    }
+    pulsar_reflection::REGISTRY
+        .create_instance(class_name)?
+        .property_default(prop_name)
+}
+
+/// Whether a property value equals its default (both serialized
 /// through the reflection registry; float noise tolerated).
 pub fn property_equals_default(current: &dyn std::any::Any, default: &dyn std::any::Any) -> bool {
     let registry = &pulsar_reflection::RUNTIME_TYPE_REGISTRY;

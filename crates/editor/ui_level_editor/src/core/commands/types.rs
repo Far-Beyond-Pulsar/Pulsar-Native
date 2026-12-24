@@ -67,13 +67,14 @@ pub enum SceneCommand {
         transform: crate::scene_edit::Transform,
         parent_id: Option<String>,
     },
-    /// Put one property of a component built from a class slot back to the
-    /// class default. The default is read from the current class
-    /// definition; the write takes the same path as `SetComponentProperty`.
+    /// Put one property of each target (object, component index) back to its
+    /// default: the class slot's, from the current class definition, for a
+    /// component built from one, else what the component declares
+    /// (`pulsar_reflection::PropertyDefaults`). The write takes the same path
+    /// as `SetComponentProperty`.
     RevertComponentProperty {
-        id: String,
+        targets: Vec<(String, usize)>,
         class_name: String,
-        component_index: usize,
         prop_name: String,
     },
     /// Set a placed class instance's script variable (`Some`), stored as an
@@ -291,15 +292,13 @@ impl std::fmt::Debug for SceneCommand {
                 .field("parent_id", parent_id)
                 .finish(),
             Self::RevertComponentProperty {
-                id,
+                targets,
                 class_name,
-                component_index,
                 prop_name,
             } => f
                 .debug_struct("RevertComponentProperty")
-                .field("id", id)
+                .field("targets", targets)
                 .field("class_name", class_name)
-                .field("component_index", component_index)
                 .field("prop_name", prop_name)
                 .finish(),
             Self::SetClassVariable { id, name, value } => f

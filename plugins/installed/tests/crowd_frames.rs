@@ -14,7 +14,10 @@
 //!
 //! `CROWD_FRAMES_COUNTS` (default `0,1000,10000`), `CROWD_FRAMES_FRAMES`
 //! (measured in each view after as many to settle, 240), `CROWD_FRAMES_DIR`
-//! (where the pictures go; none without it).
+//! (where the pictures go; none without it), `CROWD_FRAMES_SPANS` (how many
+//! of the profiler's spans to print, the longest first: what the tick and the
+//! draw are made of. The profiler costs something itself, so take the totals
+//! from a run without it).
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -352,6 +355,26 @@ fn ms(since: Instant) -> f32 {
     since.elapsed().as_secs_f32() * 1e3
 }
 
+/// The longest `count` spans the profiler took in `frames` frames, and how often each ran in a frame.
+fn print_spans(count: usize, frames: usize) {
+    let mut spans = std::collections::HashMap::<String, (u64, u64)>::new();
+    for event in profiling::collect_events() {
+        let (took, times) = spans.entry(event.name).or_default();
+        *took += event.duration_ns;
+        *times += 1;
+    }
+    profiling::disable_profiling();
+    let mut spans: Vec<_> = spans.into_iter().collect();
+    spans.sort_by_key(|(_, (took, _))| std::cmp::Reverse(*took));
+    for (name, (took, times)) in spans.iter().take(count) {
+        println!(
+            "    {:9.3} ms {:8.1} times {name}",
+            *took as f64 / 1e6 / frames as f64,
+            *times as f64 / frames as f64
+        );
+    }
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
@@ -367,6 +390,8 @@ fn the_cost_of_looking_at_a_crowd() {
     let counts = std::env::var("CROWD_FRAMES_COUNTS").unwrap_or_else(|_| "0,1000,10000".into());
     let measured: usize = std::env::var("CROWD_FRAMES_FRAMES")
         .map_or(240, |frames| frames.parse().expect("a number of frames"));
+    let spans: usize = std::env::var("CROWD_FRAMES_SPANS")
+        .map_or(0, |spans| spans.parse().expect("a number of spans"));
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("crowd"),
         size: wgpu::Extent3d {
@@ -437,6 +462,10 @@ fn the_cost_of_looking_at_a_crowd() {
             let [mut ticks, mut draws, mut frames, mut cards] = [const { Vec::new() }; 4];
             let mut passes = std::collections::HashMap::<&'static str, f32>::new();
             for frame in 0..2 * measured {
+                if frame == measured && spans > 0 {
+                    profiling::enable_profiling();
+                    profiling::clear_events();
+                }
                 let at = Instant::now();
                 walk(&scene, &people, began.elapsed().as_secs_f64());
                 let ticking = Instant::now();
@@ -491,6 +520,9 @@ fn the_cost_of_looking_at_a_crowd() {
             passes.sort_by(|a, b| b.1.total_cmp(&a.1));
             for (pass, sum) in passes.iter().take(14) {
                 println!("    {:6.3} ms {pass}", sum / cards.len().max(1) as f32);
+            }
+            if spans > 0 {
+                print_spans(spans, measured);
             }
             if let Some(dir) = &pictures {
                 image::RgbaImage::from_raw(SIZE[0], SIZE[1], read(&device, &queue, &texture))

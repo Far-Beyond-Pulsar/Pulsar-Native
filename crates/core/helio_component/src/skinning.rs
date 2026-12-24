@@ -65,6 +65,17 @@ impl SharedPose {
     }
 }
 
+/// A pose of one instance's own.
+pub struct OwnPose {
+    pub instance: Entity,
+    /// Names each matrix of `pose` (skeleton bone ids, in the same order;
+    /// shared, so a pose a frame copies no names).
+    pub bones: std::sync::Arc<[String]>,
+    /// One model-space matrix per bone. Empty returns the mesh to its bind
+    /// pose.
+    pub pose: Vec<[[f32; 4]; 4]>,
+}
+
 /// How an animator reaches skinned meshes (the meshes submit the one).
 pub struct SkinnedMeshAccess {
     /// The package that submitted it: skipped while its plugin is disabled.
@@ -84,20 +95,13 @@ pub struct SkinnedMeshAccess {
     /// largest, or would if it were in view. `None` when nothing draws it (no
     /// renderer, or it has not been drawn yet).
     pub span: fn(world: &World, instance: Entity) -> Option<f32>,
-    /// Show `pose` on `instance` until [`Self::show_pose`] shows one of its
-    /// own. False when `instance` is not a skinned mesh.
-    pub show_shared:
-        fn(world: &mut World, instance: Entity, pose: &std::sync::Arc<SharedPose>) -> bool,
-    /// Show `pose` on `instance`: one model-space matrix per bone, `bones`
-    /// naming each (skeleton bone ids, in the same order; shared, so a pose
-    /// a frame copies no names). An empty pose returns the mesh to its bind
-    /// pose. False when `instance` is not a skinned mesh.
-    pub show_pose: fn(
-        world: &mut World,
-        instance: Entity,
-        bones: std::sync::Arc<[String]>,
-        pose: Vec<[[f32; 4]; 4]>,
-    ) -> bool,
+    /// Show each pose on its instance until [`Self::show_poses`] shows one of
+    /// the instance's own: a frame's whole crowd at once. What is not a
+    /// skinned mesh is passed over.
+    pub show_shared: fn(world: &mut World, shown: &[(Entity, std::sync::Arc<SharedPose>)]),
+    /// Show each pose on its instance: a frame's whole cast at once. What is
+    /// not a skinned mesh is passed over.
+    pub show_poses: fn(world: &mut World, shown: Vec<OwnPose>),
     /// The meshes animators drive now: every other skinned mesh holds its own
     /// pose. The animator calls this once a frame.
     pub set_animated: fn(world: &mut World, animated: &HashSet<Entity>),

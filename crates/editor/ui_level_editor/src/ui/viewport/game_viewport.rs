@@ -51,8 +51,8 @@ pub struct GameViewport {
     /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
     /// as modifier changes, never as keys.
     modifiers_down: [bool; 2],
-    /// Keys the game heard go down and not up.
-    keys_down: Vec<u32>,
+    /// The keys and mouse buttons the game was told are down.
+    held: Vec<InputEvent>,
     /// Where the panel was last painted, in window coordinates: pointer
     /// positions are fractions of it.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -101,7 +101,7 @@ impl GameViewport {
             last_frame: Instant::now(),
             captured: false,
             modifiers_down: [false; 2],
-            keys_down: Vec::new(),
+            held: Vec::new(),
             bounds: Default::default(),
             was_active: false,
             events_open: false,
@@ -214,20 +214,26 @@ impl GameViewport {
     }
 
     fn forward(&mut self, ev: InputEvent) {
+        if matches!(ev.kind, input_kind::KEY | input_kind::MOUSE_BUTTON) {
+            self.held
+                .retain(|held| (held.kind, held.button_or_key) != (ev.kind, ev.button_or_key));
+            if ev.pressed != 0 {
+                self.held.push(ev);
+            }
+        }
         if let Some(game) = &mut self.game {
             game.input(&ev);
         }
     }
 
-    fn forward_key(&mut self, key: u32, down: bool) {
-        self.forward(InputEvent {
-            kind: input_kind::KEY,
-            x: 0.0,
-            y: 0.0,
-            button_or_key: key,
-            pressed: u32::from(down),
-            delta: 0.0,
-        });
+    /// Give the keyboard and the mouse back to the editor. What the player
+    /// holds down is let go in the game, which hears nothing more of it.
+    fn release(&mut self) {
+        self.captured = false;
+        self.modifiers_down = [false; 2];
+        for held in std::mem::take(&mut self.held) {
+            self.forward(InputEvent { pressed: 0, ..held });
+        }
     }
 
     /// `position` (window coordinates) as a fraction of the panel the game is
@@ -276,12 +282,7 @@ impl GameViewport {
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key.as_str() == "escape" {
             if self.captured {
-                // It hears no more keys: those held are let go.
-                self.forward_modifiers(Modifiers::default());
-                for key in std::mem::take(&mut self.keys_down) {
-                    self.forward_key(key, false);
-                }
-                self.captured = false;
+                self.release();
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -290,9 +291,14 @@ impl GameViewport {
         if self.captured {
             // A held key repeats; the game hears one press, as in its own window.
             if !event.is_held {
-                let key = Self::key_code(event.keystroke.key.as_str());
-                self.keys_down.push(key);
-                self.forward_key(key, true);
+                self.forward(InputEvent {
+                    kind: input_kind::KEY,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: Self::key_code(event.keystroke.key.as_str()),
+                    pressed: 1,
+                    delta: 0.0,
+                });
             }
             cx.stop_propagation();
         }
@@ -307,7 +313,14 @@ impl GameViewport {
         {
             if self.modifiers_down[slot] != down {
                 self.modifiers_down[slot] = down;
-                self.forward_key(code, down);
+                self.forward(InputEvent {
+                    kind: input_kind::KEY,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: code,
+                    pressed: u32::from(down),
+                    delta: 0.0,
+                });
             }
         }
     }
@@ -326,9 +339,14 @@ impl GameViewport {
 
     fn on_key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.captured {
-            let key = Self::key_code(event.keystroke.key.as_str());
-            self.keys_down.retain(|down| *down != key);
-            self.forward_key(key, false);
+            self.forward(InputEvent {
+                kind: input_kind::KEY,
+                x: 0.0,
+                y: 0.0,
+                button_or_key: Self::key_code(event.keystroke.key.as_str()),
+                pressed: 0,
+                delta: 0.0,
+            });
             cx.stop_propagation();
         }
     }
@@ -642,6 +660,10 @@ impl GameViewport {
 
 impl Render for GameViewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Someone clicked elsewhere: the keys go there now.
+        if self.captured && !self.focus_handle.is_focused(window) {
+            self.release();
+        }
         self.poll_status(window, cx);
         self.ensure_surface(window);
         self.drive_surface();

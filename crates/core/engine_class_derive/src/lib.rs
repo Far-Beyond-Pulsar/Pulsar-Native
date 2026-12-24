@@ -9,6 +9,13 @@
 //!   get_properties`) -- name, category, min/max, a typed getter/setter --
 //!   for the properties panel to render an editor for. See the example
 //!   below.
+//! - `#[property(default = expr)]`, `#[property(no_default)]`: what the
+//!   property goes back to when a person resets it
+//!   (`pulsar_reflection::PropertyDefaults`, implemented for every class).
+//!   Without either it is the field's value in the class's `Default`. With
+//!   the `default` flag of `#[engine_class]`, `Default` is built from the
+//!   named ones; beside an `impl Default` of its own, a class must give the
+//!   same value there, or a new component already shows as changed.
 //! - `#[sub_props]` (a field whose type is itself `#[engine_class(...,
 //!   no_register)]`): flattens that nested type's own properties into the
 //!   containing struct's property list, AND (independently) composes its
