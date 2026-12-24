@@ -436,7 +436,11 @@ graph's toward zero).
 - **Crowds** (`component/src/share.rs`): characters under a twentieth of the view's height,
   and past 400 larger ones the smallest of those, show one pose together. Their clocks run
   as always (state machines, Montages, notifies, Pose Searches); what is left out is
-  sampling the pose. `AnimInstance::look` says what a pose is made of (which clips, where in
+  sampling the pose. Where frames are shorter than the 1/30 s of a clip one pose stands for
+  (1/15 s under a fiftieth of the view's height), a character's clocks move once a pose by the
+  whole of it, each in its turn (`clocks_due`), so its notifies and state changes come at most
+  that late; one that plays a Montage, has root motion or shows its own pose moves every frame.
+  `AnimInstance::look` says what a pose is made of (which clips, where in
   them in steps of 1/30 s, how much of each, in quarters), and every character with the same
   answer shows the same `helio_component::skinning::SharedPose`. The first to need one
   makes it with its own graph; it is kept while shown and about ten seconds after. Nothing
