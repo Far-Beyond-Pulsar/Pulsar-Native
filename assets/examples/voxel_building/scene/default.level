@@ -8980,7 +8980,6 @@
           "general": {
             "enabled": true,
             "density": 6.0,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
@@ -9062,7 +9061,6 @@
           "general": {
             "enabled": true,
             "density": 5.0,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
@@ -9144,7 +9142,6 @@
           "general": {
             "enabled": true,
             "density": 0.7,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
@@ -9226,7 +9223,6 @@
           "general": {
             "enabled": true,
             "density": 0.35,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
@@ -9308,7 +9304,6 @@
           "general": {
             "enabled": true,
             "density": 0.25,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
@@ -9390,7 +9385,6 @@
           "general": {
             "enabled": true,
             "density": 4.0,
-            "density_layer": 0,
             "kind": "Block"
           },
           "placement": {
