@@ -310,7 +310,7 @@ There is no behaviour change in the whole migration: every step is a pure refact
 
 ## 4. Scale: hitbox objects versus the provider's own structure
 
-Verified sizes: `StoredInstance` 16 bytes, `StoredCell` 32 bytes. The bench layer "trees" has 4,007,012 plants in
+Verified sizes: `StoredInstance` 16 bytes (a plant that hangs, is stretched or mirrored takes two), `StoredCell` 32 bytes. The bench layer "trees" has 4,007,012 plants in
 10,645 cells (about 376 a cell, from `bench/results/*.json`); the grass layer has 147,532 plants in 88 cells.
 Everything below that is not one of those is an **estimate** (derived, not measured).
 

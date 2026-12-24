@@ -49,7 +49,11 @@ impl HelioRenderer {
             .ok()
             .and_then(|mut pending| pending.take());
         if let Some(queued) = pending_camera {
-            self.set_editor_camera_state(queued.state);
+            let moved = self.camera_moves.load(Ordering::Acquire);
+            if queued.unmoved_since.is_some_and(|mark| mark != moved) {
+                return;
+            }
+            self.place_camera(queued.state);
             self.view_changed = true;
             self.reset_taa_next_frame |= queued.jump;
         }

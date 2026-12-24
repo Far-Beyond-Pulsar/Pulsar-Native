@@ -37,9 +37,11 @@ impl Performance {
         if bias > 0 {
             out.push(texture_detail(
                 bias,
+                helio_component::texture_detail::balanced_native_bytes(),
                 helio_component::texture_detail::vram_budget_bytes(),
             ));
         }
+        out.extend(load_budget(&pulsar_scenedb::load_budget_use()));
         let stats = pulsar_scenedb::residency_stats();
         if self.judge_cache(
             stats.resident_bytes as u64,
@@ -83,21 +85,59 @@ impl Performance {
     }
 }
 
-fn texture_detail(bias: u32, budget_bytes: u64) -> Finding {
+/// An asset that takes more than the whole load budget: it loads alone, while
+/// every other large one waits.
+fn load_budget(used: &pulsar_scenedb::LoadBudgetUse) -> Option<Finding> {
+    const MB: u64 = 1024 * 1024;
+    (used.largest > used.limit).then(|| {
+        Finding::new("load-budget", Category::Performance, Severity::Warning, "An asset needs more memory to load than the Load Budget")
+            .detail(format!(
+                "The largest asset takes {} MB while it loads and the Load Budget is {} MB, so it loads alone and the others wait. Raise Load Budget in Project Settings > Streaming, or split the asset.",
+                used.largest / MB,
+                used.limit / MB
+            ))
+            .subject("Asset loading")
+            .metric(format!("{} / {} MB", used.largest / MB, used.limit / MB))
+            .action("Open Streaming settings", streaming_settings())
+    })
+}
+
+fn texture_detail(bias: u32, full_bytes: u64, budget_bytes: u64) -> Finding {
+    const MB: u64 = 1024 * 1024;
+    let (full, budget) = (full_bytes.div_ceil(MB), budget_bytes / MB);
     let levels = if bias == 1 { "1 level" } else { "levels" };
     Finding::new("texture-detail", Category::Performance, Severity::Warning, "Textures are drawn below full detail")
         .detail(format!(
-            "The scene's textures do not fit the {} MB texture VRAM budget, so every texture is drawn {bias} mip {levels} lower (each level a quarter of the texels). Raise Texture VRAM Budget, lower Max Texture Size, or use fewer or smaller textures.",
-            budget_bytes / (1024 * 1024)
+            "At full detail the scene's textures take {full} MB and the texture VRAM budget is {budget} MB, so every texture is drawn {bias} mip {levels} lower (each level a quarter of the texels). Raise Texture VRAM Budget (MB) in Project Settings > Streaming > Textures, lower Max Texture Size, or use fewer or smaller textures."
         ))
         .subject("Textures")
-        .metric(format!("-{bias} mip"))
+        .metric(format!("-{bias} mip, {full} / {budget} MB"))
         .action("Open Streaming settings", streaming_settings())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_budget_finding_says_how_much_is_wanted_and_which_setting() {
+        const MB: u64 = 1024 * 1024;
+        let finding = texture_detail(1, 4000 * MB + 1, 3072 * MB);
+        assert!(finding.detail.contains("4001 MB"), "{}", finding.detail);
+        assert!(finding.detail.contains("3072 MB"));
+        assert!(finding.detail.contains("Texture VRAM Budget (MB)"));
+    }
+
+    #[test]
+    fn an_asset_past_the_load_budget_is_told_and_one_within_it_is_not() {
+        let used = |largest| pulsar_scenedb::LoadBudgetUse {
+            limit: 100,
+            largest,
+            ..Default::default()
+        };
+        assert!(load_budget(&used(101)).is_some());
+        assert!(load_budget(&used(100)).is_none());
+    }
 
     #[test]
     fn a_full_cache_that_rebuilds_tick_after_tick_is_thrashing_until_it_calms() {

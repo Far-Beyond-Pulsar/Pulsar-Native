@@ -35,12 +35,16 @@ pub struct Check {
 #[derive(Deserialize)]
 pub struct Scan {
     pub dirs: Vec<String>,
+    /// Terms that have a kind's word in them and name no kind.
+    #[serde(default)]
+    pub idioms: Vec<String>,
 }
 
 impl Default for Scan {
     fn default() -> Self {
         Self {
             dirs: vec!["crates".into(), "src".into()],
+            idioms: Vec::new(),
         }
     }
 }

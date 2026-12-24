@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use helio_component::cooked_texture::{COOK_VERSION, CookFormat};
+use helio_component::cooked_texture::{COOK_VERSION, CookFormat, TextureUse};
 use helio_component::texture_assets::{LoadedTexture, max_texture_size, set_preferred_cook_format};
 use pulsar_scenedb::{
     DerivedRequest, derive_cached, derived_stats, residency_budget, set_derived_cache_dir,
@@ -63,6 +63,17 @@ fn textures_are_cooked_once_rebuilt_from_disk_and_heal_a_bad_entry() {
     let cooked = first.cooked(CookFormat::Bc7).unwrap();
     assert_eq!((cooked.format, cooked.mip_count()), (CookFormat::Bc7, 7));
     assert_eq!(cache_files(&cache), 1);
+    // The texels stay in that file where files are mapped, and take no memory.
+    let mapped = cfg!(any(windows, target_os = "linux", target_os = "macos"));
+    assert_eq!(cooked.is_mapped(), mapped);
+    assert_eq!(cooked.heap_bytes() == 0, mapped);
+    assert_eq!(
+        cooked.byte_size(),
+        64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 16 * 3
+    );
+    let smaller = cooked.without_top_mips(1);
+    assert_eq!((smaller.width, smaller.is_mapped()), (32, mapped));
+    assert_eq!(smaller.mips(), cooked.mips()[1..]);
 
     // A second load of the same file is a hit: no cook.
     let second = LoadedTexture::load(&image).unwrap();
@@ -88,15 +99,15 @@ fn textures_are_cooked_once_rebuilt_from_disk_and_heal_a_bad_entry() {
     assert_eq!(cache_files(&cache), 2);
 
     // A value the residency cache drops is rebuilt by reading the file, not by
-    // decoding and encoding the source again.
+    // decoding and encoding the source again. A mapped one goes when it has been
+    // uploaded, one in memory when room is needed.
+    first.unpin(TextureUse::Color);
+    assert_eq!(first.is_resident(), !mapped);
     let old_budget = residency_budget();
     set_residency_budget(1);
     let other = write_png(scratch.path(), "floor.png", 64, 64, 90);
     let _filler = LoadedTexture::load(&other).unwrap();
-    assert!(
-        !first.is_resident(),
-        "the first texture was evicted for room"
-    );
+    assert!(!first.is_resident(), "the first texture is not held");
     let misses_before = derived_stats().misses;
     let hits_before = derived_stats().hits;
     assert_eq!(*first.cooked(CookFormat::Bc7).unwrap(), *cooked);
@@ -164,11 +175,13 @@ fn warming_an_evicted_texture_brings_it_back_ahead_of_use_and_a_resident_one_is_
         "already in memory"
     );
 
-    // Make the cache drop it.
+    // Make the cache drop it: a mapped one goes when it has been uploaded, one
+    // in memory when room is needed.
+    kept.unpin(TextureUse::Color);
     let old_budget = residency_budget();
     set_residency_budget(1);
     let _filler = LoadedTexture::load(&write_png(scratch.path(), "filler.png", 32, 32, 9)).unwrap();
-    assert!(!kept.is_resident_in(CookFormat::Rgba8), "evicted for room");
+    assert!(!kept.is_resident_in(CookFormat::Rgba8), "dropped");
     set_residency_budget(old_budget);
 
     // Evicted: warming starts the rebuild, and it finishes without anyone asking.

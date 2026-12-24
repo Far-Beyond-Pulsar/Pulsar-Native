@@ -147,6 +147,11 @@ pub fn next_bias(current: u32, native_bytes: u64, budget_bytes: u64, rule: Budge
 /// beside the record of another.
 static BALANCED_FOR: Mutex<u64> = Mutex::new(0);
 
+/// What the textures take at full detail, as the bias was last balanced for.
+pub fn balanced_native_bytes() -> u64 {
+    *BALANCED_FOR.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Set the detail bias for `native_bytes` of resident textures.
 pub(crate) fn rebalance(native_bytes: u64) -> u32 {
     rebalance_with(&crate::texture_policy::current(), native_bytes)

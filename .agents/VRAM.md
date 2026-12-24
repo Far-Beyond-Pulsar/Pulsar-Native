@@ -51,6 +51,62 @@ Not reporting use yet (they show allocated, use "not reported"): SceneDB's row
 buffers (growable and dirty-tracked columns: capacity is known, live rows are not
 reported), Helio's pass buffers, the texture store. Each is one claim in its owner.
 
+## Replaced buffers
+
+A scene buffer that grows is a new `wgpu::Buffer`, and wgpu keeps the old one while anything refers
+to it. A pass that sits idle refers to the last one it bound, if it only remakes its bind group when
+it runs. On a slice of 2,012 meshes the mesh pools had 9 vertex and 9 index buffers live after the
+load, 5.2 GB for 1.2 GB of geometry. The count is from the allocator; that idle ray passes held them
+comes from reading the code.
+
+- **The notice.** SceneDB calls every hook of `pulsar_scenedb::gpu::on_buffer_replaced` with the old
+  buffer before it lets go of it. The engine passes it to
+  `helio_core::gpu_cache::release_replaced_buffer`, which drops the bind groups over that buffer in
+  every `GpuCache` and `BindGroupSlot` of the process, whether their owner draws or not. Nothing is
+  destroyed: work already submitted, and a group somebody still holds, stay valid.
+- **The rule.** A bind group over a scene buffer that outlives its frame is held in a `GpuCache` or a
+  `BindGroupSlot`, never in a field of its own. A cache key that only has to tell whether a buffer is
+  the same one holds its identity, not the buffer: `helio_core::acceleration` kept the vertex and
+  index pool each ray structure was built from in its key, for as long as the structure lived.
+- **The check.** `services::render_runtimes::replaced_pools` counts a pool's live buffers in the
+  allocator report 5 s after a growth. More than one is a finding ("Video memory is held by old
+  buffers of a pool that grew", `.agents/PROBLEMS.md`). It names the pool, not the holder: wgpu does
+  not say who holds a buffer.
+- **Fewer growths.** `VarLenGpuPool::expect(n)` says how many elements are still to come; the next
+  growth makes room for them at once. Nothing is allocated by saying it.
+  `meshes_component::expected_geometry` says it for a level's meshes, from the headers of their files
+  and of their stored fallback cuts. A fallback that was never cut has no known size, so the first
+  load of a level still grows in steps.
+
+Open: a renderer thread that resolved the old buffer just before another thread's growth can make a
+group over it after the notice. If it then goes idle, it keeps that buffer; the check shows it.
+
+## Driver blocks
+
+What an allocator report reserves and does not allocate is free space in the driver blocks resources
+share. A block goes back to the driver when nothing is left in it, so what a load makes and drops
+(old pool buffers, staging, textures before their budget) leaves large blocks around, partly empty.
+**Video Memory Blocks** (`memory_blocks`, Renderer Device settings, after a restart) is how much is
+taken at a time: Small (16 MiB, doubling to 64 MiB; system memory half of that) by default, or Large
+(128 to 256 MiB). `PULSAR_MEMORY_BLOCKS=small` or `large` picks for one run of the editor and saves
+nothing. A resource above the block size gets memory of its own size either way. The MCP
+tool `memory_heap` with `report` lists, by block size, how many there are and what is unused in them.
+
+## A budget for ray structures (design note, not built)
+
+The slice holds 891 MiB of compacted BLASes, one per mesh geometry in the ray-traced scene, for as
+long as the mesh is in the level. A larger level grows this without a limit. The design:
+
+- One budget in MiB over all BLASes of a device, a setting; unset keeps today's behaviour.
+- Above it, the structures that matter least leave first, ordered by the bounding sphere's angular
+  size from the nearest camera, not by plain distance: a far mountain matters more to reflections and
+  shadows than a near pebble. A band between leaving and returning stops flicker at the edge.
+- An instance whose BLAS left is left out of the TLAS. Its reflection falls back to screen space and
+  the GI cache; its traced shadow is lost, so what casts a shadow into view needs a larger weight.
+- A rebuild on return is bounded per frame by triangles, as builds during a load are.
+- To decide first: what a missing caster looks like next to one that is there. Measure on the slice
+  before choosing a default.
+
 ## The VRAM Map (`crates/editor/ui_vram_map`)
 
 A window of its own (Tools menu and status bar, "VRAM Map"). A squarified treemap

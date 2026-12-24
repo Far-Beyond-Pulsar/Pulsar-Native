@@ -170,7 +170,8 @@ M2 can run beside M1. It is the largest and riskiest piece, because it touches e
 
 | M9 | Host migration: successor choice, authority handover, state the clients must keep | kill the host of 4 headless players; the others carry on with the same scores and objects |
 
-Out of scope until asked: rollback netcode and replays. One world on several servers is sections 22 and 24.
+Out of scope until asked: rollback netcode and replays. One world on several servers is sections 22 and 24, players in a
+browser section 25.
 
 ## 10. Project settings
 
@@ -389,6 +390,7 @@ call. Variables and properties are section 16, the transport section 18, several
 ```text
 <project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
                  [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
+                 [--browsers | --certificate FILE --certificate-key FILE]
                  [--zones FILE (--zone NAME | --gateway N | --host ADDRESS | --director)
                   [--zone-secret-file FILE] [--zone-listen ADDRESS] [--metrics ADDRESS]]
 ```
@@ -582,7 +584,7 @@ server should raise: `sysctl net.core.rmem_max=8388608`, and `wmem_max` too.
 - One system call for many datagrams. Measured on Linux: `sendmmsg` saves less than 10% of a send, and segmentation
   offload (GSO) needs several full datagrams for one player to save more, which a player seldom gets.
 - Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since section 14.
-- Finding the largest datagram a link takes: it is 1,200 bytes everywhere.
+- Finding the largest datagram a link takes: it is 1,200 bytes everywhere (for a browser, what its QUIC found).
 
 ## 19. Who a player is, as built (2026-12-23)
 
@@ -812,3 +814,60 @@ clock, network or disk), `zones/{office,desk}.rs` (the director's and the server
 
 **Not built**: starting and ending machines by itself (the numbers are there for whatever does), moving a zone to a
 better machine, more than one level.
+
+## 25. Players in a browser, as built (2026-12-24)
+
+A player in a browser joins the same server as everyone else, at the same UDP port, and says and hears the same
+messages. There is no second protocol, no proxy and no second set of limits.
+
+- **How it gets there.** A page may not open a UDP socket. It may open a WebTransport session, which is HTTP/3 over QUIC
+  and has datagrams. Each of those carries one of the sealed datagrams of section 18, byte for byte, so joining, channels,
+  loss, congestion and identity are the same code on both sides. QUIC's own streams are not used.
+- **One port.** A datagram that is neither of a connection of ours nor the start of one goes to QUIC (`game/browser.rs`).
+  That is `quinn-proto`, which has no threads and no sockets and is polled like the rest; `wtransport-proto` reads and
+  writes HTTP/3's frames, and `ring` does all cryptography.
+- **One congestion control.** Ours decides; QUIC's is switched off (`Unhindered`), because two of them on one connection
+  hold each other back.
+- **Limits.** An address has to prove itself (QUIC's Retry) before a handshake costs anything, and the handshakes an
+  address may begin are counted together with those of desktop players. At most 1,024 browsers are connected without
+  having joined, each for 10 s at most, and the oldest makes room for a newer one.
+- **A datagram that does not fit** goes in two halves (`game/halves.rs`). A cell needs 1,150 bytes and QUIC promises
+  less; in practice Chromium takes 1,211 and nothing is cut.
+- **Closing the tab** ends the connection at once, without a time-out.
+
+**The certificate.** A browser connects only to a server that shows one.
+
+| Server option | In code | What a page needs |
+|---|---|---|
+| `--certificate FILE --certificate-key FILE` | `Certificate::Files` | `name:port`. For a server with a name and a certificate of an authority. The files are read again every hour; a broken one is reported and the last stays |
+| `--browsers` | `Certificate::MadeHere` | `host:port#hash`. Made by the server, holds 12 days (browsers take 14 at most) and is replaced every 10. The hash is in the log and is what `TickLoop::admit_browsers` returns. It changes with the certificate and with each start |
+
+Without either, browsers are not answered. With zones the gateways take them (`Gateway::admit_browsers`), and the zones'
+servers refuse the options.
+
+**In the page** a game calls `TickLoop::connect("host:port#hash")` as it does anywhere. The key of section 19 is in the
+page's `localStorage` (`pulsar.player`, one entry of fixed size), so two tabs of one browser are the same player, and
+the later one takes over. A page cannot host.
+
+**Which browsers.** Tried: Chromium and Firefox. Safari has WebTransport since 26.4 and was not tried. The session is
+opened by the drafts all three know; newer ones need QUIC's `RESET_STREAM_AT`, which `quinn-proto` does not have.
+
+**The gate**: `just page-player --check --loss 0.05` (`tools/page_player`). It builds the game for the browser, opens it in
+a browser without a window, has a desktop player join the same server, both through links that lose datagrams, and
+compares what each sees with what the server has. Without `--check` it serves the page, to look at it. CI does not run
+it: it needs LLVM, `wasm-bindgen` and a browser. The tests in `game/browser/tests.rs` run everywhere, with a page
+written in Rust.
+
+| Browser | Loss each way | Both joined after | 200 objects moved, 20 ended | Largest difference |
+|---|---|---|---|---|
+| Chromium | 0%, 5%, 15% | 0.5 to 0.8 s | seen by both | 2 mm |
+| Firefox | 0%, 5%, 10% | 2.2 s, with its start | seen by both | within the same limit |
+
+What a browser player costs the server is in [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md).
+
+**Not built**
+
+- **A whole game in a browser.** This is the game without its renderer (`pulsar_game` without `client`): the world, its
+  replication and scripts' natives. Drawing it is [PLATFORM_PLUGINS_PLAN.md](PLATFORM_PLUGINS_PLAN.md), section 7.
+- Joining by code through the relay: a page needs an address.
+- A server whose address a page finds by itself, and handing the hash of a certificate made here to pages.

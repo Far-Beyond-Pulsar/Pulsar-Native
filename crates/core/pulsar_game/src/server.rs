@@ -195,6 +195,10 @@ fn serve_players(game: &mut TickLoop, options: &ServerOptions) -> Result<(), Str
         password = password.is_some(),
         "Dedicated server"
     );
+    if let Some(certificate) = options.certificate()? {
+        let admitted = game.admit_browsers(certificate);
+        admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
+    }
     Ok(())
 }
 

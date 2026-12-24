@@ -162,6 +162,50 @@ impl StaticBlasBuild {
     }
 }
 
+/// `small` or `large`: the editor's memory blocks for this run only.
+pub const MEMORY_BLOCKS_ENV: &str = "PULSAR_MEMORY_BLOCKS";
+
+/// How much video memory the device takes from the driver at a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemoryBlocks {
+    /// 16 MiB, then up to 64 MiB as there are more. A block goes back to the
+    /// driver only when nothing is left in it, so what a level's load made and
+    /// dropped keeps large blocks around, mostly empty. A resource above the
+    /// block size gets memory of exactly its own size either way.
+    #[default]
+    Small,
+    /// 128 MiB, then 256 MiB: fewer calls to the driver.
+    Large,
+}
+
+impl MemoryBlocks {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "large" => Self::Large,
+            _ => Self::Small,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Large => "large",
+        }
+    }
+
+    /// What wgpu is asked for. System memory blocks are half of these.
+    #[cfg(feature = "gpu")]
+    pub fn hints(self) -> wgpu::MemoryHints {
+        const MIB: u64 = 1 << 20;
+        wgpu::MemoryHints::Manual {
+            suballocated_device_memory_block_size: match self {
+                Self::Small => 16 * MIB..64 * MIB,
+                Self::Large => 128 * MIB..256 * MIB,
+            },
+        }
+    }
+}
+
 /// What a host creates its graphics device with
 /// ([`pulsar_settings::renderer_device`] describes the settings).
 ///
@@ -175,19 +219,36 @@ impl StaticBlasBuild {
 pub struct DevicePolicy {
     pub hardware_ray_queries: bool,
     pub static_blas_build: StaticBlasBuild,
+    pub memory_blocks: MemoryBlocks,
     pub backend: BackendPreference,
     pub gpu: GpuPreference,
     pub max_frame_latency: u32,
 }
 
 impl DevicePolicy {
-    /// This machine's editor, from `editor.renderer`.
+    /// This machine's editor, from `editor.renderer`. A scripted run picks the
+    /// memory blocks for itself with [`MEMORY_BLOCKS_ENV`], so two runs can be
+    /// compared without writing the saved settings.
     pub fn editor() -> Self {
-        Self::from_config(
+        let saved = Self::from_config(
             global_config(),
             NS_EDITOR,
             pulsar_settings::editor::renderer::OWNER,
-        )
+        );
+        saved.with_memory_blocks(std::env::var(MEMORY_BLOCKS_ENV).ok().as_deref())
+    }
+
+    /// This policy with the memory blocks `chosen` names, if it names any.
+    fn with_memory_blocks(self, chosen: Option<&str>) -> Self {
+        let memory_blocks = match chosen {
+            Some("small") => MemoryBlocks::Small,
+            Some("large") => MemoryBlocks::Large,
+            _ => self.memory_blocks,
+        };
+        Self {
+            memory_blocks,
+            ..self
+        }
     }
 
     /// The device a build runs, from `project.renderer_device`.
@@ -218,6 +279,10 @@ impl DevicePolicy {
             static_blas_build: StaticBlasBuild::parse(
                 &text(keys::STATIC_BLAS_BUILD)
                     .unwrap_or_else(|| keys::STATIC_BLAS_BUILD_DEFAULT.to_owned()),
+            ),
+            memory_blocks: MemoryBlocks::parse(
+                &text(keys::MEMORY_BLOCKS)
+                    .unwrap_or_else(|| keys::MEMORY_BLOCKS_DEFAULT.to_owned()),
             ),
             backend: BackendPreference::parse(
                 &text(keys::BACKEND_PREFERENCE)
@@ -1330,6 +1395,7 @@ unknown_extension = "keep me"
             "ray tracing is the default tier"
         );
         assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
+        assert_eq!(before.memory_blocks, MemoryBlocks::Small);
         assert_eq!(before.backend, BackendPreference::Auto);
         assert_eq!(before.gpu, GpuPreference::HighPerformance);
         assert_eq!(before.max_frame_latency, 1);
@@ -1365,6 +1431,14 @@ unknown_extension = "keep me"
             ConfigValue::String("fast_build".to_owned()),
         );
         assert_eq!(policy.static_blas_build, StaticBlasBuild::FastBuild);
+
+        let policy = set(keys::MEMORY_BLOCKS, ConfigValue::String("large".to_owned()));
+        assert_eq!(policy.memory_blocks, MemoryBlocks::Large);
+        // A run's own choice wins; anything else leaves the saved one.
+        let run = |chosen| policy.with_memory_blocks(chosen).memory_blocks;
+        assert_eq!(run(Some("small")), MemoryBlocks::Small);
+        assert_eq!(run(Some("other")), MemoryBlocks::Large);
+        assert_eq!(run(None), MemoryBlocks::Large);
 
         let policy = set(
             keys::BACKEND_PREFERENCE,

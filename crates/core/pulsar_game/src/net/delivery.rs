@@ -15,6 +15,7 @@ use pulsar_net::reliable::MAX_MESSAGE;
 use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
+use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication};
 use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
@@ -36,9 +37,9 @@ const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
 /// one for each step at most, 60 a second.
 const ASKS_PER_S: f64 = 120.0;
-/// Bytes the transport adds to a state datagram: IP and UDP headers, the
-/// session, its counter and the seal.
-const OVERHEAD: usize = 28 + pulsar_net::udp::MAX_DATAGRAM - pulsar_net::game::MAX_STATE;
+/// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
+/// less goes in one piece, it goes in two.
+const LEAST_DATAGRAM: usize = 1150;
 
 /// What the game can see of the network thread.
 #[derive(Default)]
@@ -61,37 +62,11 @@ struct Player {
     asks: Allowance,
 }
 
-/// How often a player may say something: so many a second, and as many at
-/// once.
-struct Allowance {
-    per_s: f64,
-    left: f64,
-    as_of_us: u64,
-}
-
-impl Allowance {
-    fn new(per_s: f64, now: u64) -> Self {
-        Self {
-            per_s,
-            left: per_s,
-            as_of_us: now,
-        }
-    }
-
-    /// Whether it may be said once more now.
-    fn take(&mut self, now: u64) -> bool {
-        let since = now.saturating_sub(std::mem::replace(&mut self.as_of_us, now));
-        self.left = (self.left + since as f64 * 1e-6 * self.per_s).min(self.per_s);
-        let may = self.left >= 1.0;
-        if may {
-            self.left -= 1.0;
-        }
-        may
-    }
-}
-
 pub(super) struct Delivery {
     host: Host,
+    /// What browsers are shown, if they may join.
+    #[cfg(not(target_arch = "wasm32"))]
+    certificate: Option<super::browsers::Shown>,
     settings: NetSettings,
     orders: Receiver<Order>,
     heard: Sender<Heard>,
@@ -141,6 +116,8 @@ impl Delivery {
     ) -> Self {
         Self {
             host,
+            #[cfg(not(target_arch = "wasm32"))]
+            certificate: None,
             settings,
             orders,
             heard,
@@ -184,6 +161,10 @@ impl Delivery {
         while self.take_orders() {
             beat();
             let mut since = Instant::now();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(shown) = &mut self.certificate {
+                shown.renew(&mut self.host, self.started.elapsed().as_micros() as u64);
+            }
             self.receive();
             self.times.receive += lap(&mut since);
             let sent = self.due.take().map(|tick| self.deliver(tick));
@@ -240,6 +221,12 @@ impl Delivery {
             }
             // For a server of a world in zones.
             Order::Near(..) | Order::Servers(_) => {}
+            #[cfg(not(target_arch = "wasm32"))]
+            Order::Browsers(certificate) => {
+                let (now, (shown, identity)) = (self.now(), *certificate);
+                shown.show(&identity, &mut self.host, now);
+                self.certificate = Some(shown);
+            }
             Order::Destroyed { stable_id } => {
                 if self.destroyed.len() == MAX_DESTROYED {
                     self.destroyed.pop_front();
@@ -599,11 +586,12 @@ impl Delivery {
     fn send(&mut self) {
         let now = self.now();
         self.flushed_us = now;
-        let budget = Budget {
-            bytes_per_s: self.settings.bytes_per_s,
-            burst: self.settings.burst_bytes,
-            datagram: pulsar_net::game::MAX_STATE,
-            overhead: OVERHEAD,
+        let settings = self.settings;
+        let budget = |outlet: &Outlet<'_>| Budget {
+            bytes_per_s: settings.bytes_per_s,
+            burst: settings.burst_bytes,
+            datagram: outlet.most().max(LEAST_DATAGRAM),
+            overhead: outlet.overhead(),
         };
         let world = &self.world;
         let (outlets, sockets) = self.host.split(rayon::current_num_threads());
@@ -621,6 +609,7 @@ impl Delivery {
                 if player.looks {
                     let lost = &mut player.lost;
                     let limit = outlet.allowance(now);
+                    let budget = budget(outlet);
                     let send = |parcel: Parcel<'_>| match parcel {
                         Parcel::Datagram(bytes) => outlet.send_state(socket, bytes, now),
                         Parcel::Values {

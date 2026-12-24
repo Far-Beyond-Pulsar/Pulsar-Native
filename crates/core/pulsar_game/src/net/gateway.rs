@@ -196,6 +196,14 @@ impl Gateway {
         self.merge.set_zones(&there.collect(), now);
     }
 
+    /// Tell the network thread.
+    pub(super) fn tell(&self, order: Order) {
+        if let Some(orders) = &self.orders {
+            // The thread ends only with this side, or by a panic it reports.
+            let _ = orders.send(order);
+        }
+    }
+
     /// Where players join.
     pub fn address(&self) -> SocketAddr {
         self.address
@@ -246,10 +254,7 @@ impl Gateway {
         let orders = self.merge.publish(now);
         let sends = orders.iter().any(|it| matches!(it, Order::Publish(_)));
         for order in orders {
-            if let Some(orders) = &self.orders {
-                // The thread ends only with this side, or by a panic it reports.
-                let _ = orders.send(order);
-            }
+            self.tell(order);
         }
         self.passing += begun.elapsed();
         if sends {
