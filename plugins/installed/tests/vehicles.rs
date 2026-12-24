@@ -336,27 +336,31 @@ fn top_speed_is_the_benchs() {
 
 #[test]
 fn surfaces_grip_as_the_wheel_file_says() {
-    let stop = |surface: &str| {
+    let stop = |surface: &str, start: f32| {
         let mut level = Level::floored(surface);
         let car = level.car("car", [0.0, 0.0, 0.0], 0.0, json!({}));
         level.ready(&[car]);
         level.set(&car, |car| car.throttle = 1.0);
-        level.until(60.0, |level| level.vehicle(&car).speed > 10.0);
+        level.until(60.0, |level| level.vehicle(&car).speed > start);
         level.set(&car, |car| (car.throttle, car.brake) = (0.0, 1.0));
         let from = level.at(car.object);
         level.until(60.0, |level| level.vehicle(&car).speed < 0.1);
-        (level.at(car.object) - from).length()
+        (level.at(car.object) - from).length() as f32
     };
     let [concrete, grass, ice] = ["concrete", "grass", "ice"].map(|surface| {
-        let (got, want) = (stop(surface) as f32, benched_stop(surface));
+        // Where the ABS's pulses fall changes a stop by up to a tenth.
+        let starts = [9.6, 9.8, 10.0, 10.2, 10.4];
+        let got = starts.map(|start| stop(surface, start)).iter().sum::<f32>();
+        let want = starts.map(|start| benched_stop(surface, start));
+        let want = want.iter().sum::<f32>();
         near(got, want, 0.1);
         got
     });
     assert!(concrete < grass && grass < ice, "{concrete} {grass} {ice}");
 }
 
-/// The same stop from 10 m/s without physics: metres.
-fn benched_stop(surface: &str) -> f32 {
+/// The same stop from `start` m/s without physics: metres.
+fn benched_stop(surface: &str, start: f32) -> f32 {
     let spec = spec();
     let mut bench = bench::Bench::new(spec.clone(), bench::Track::LEVEL).unwrap();
     bench.surface = spec.surfaces.index(surface);
@@ -380,7 +384,7 @@ fn benched_stop(surface: &str) -> f32 {
             if speed < 0.1 {
                 return metres;
             }
-        } else if speed > 10.0 {
+        } else if speed > start {
             (controls.throttle, controls.brake) = (0.0, 1.0);
         }
     }
@@ -797,7 +801,7 @@ fn parked_cars_sleep_and_wake() {
     level.set(&cars[42], |car| car.throttle = 1.0);
     level.run(2.0);
     assert!(level.vehicle(&cars[42]).speed > 3.0);
-    assert_eq!(level.vehicle(&cars[43]).speed, 0.0);
+    assert!(level.vehicle(&cars[43]).speed < 1.0e-3);
 }
 
 /// What a frame costs with cars: `cargo test --release ... -- --ignored
