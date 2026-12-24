@@ -29,7 +29,9 @@ impl SettingsScreen {
     ) -> AnyElement {
         if self.rows.is_empty() {
             return empty_note(
-                if self.query.is_empty() {
+                if self.changed_only && self.query.is_empty() {
+                    "Every setting is at its default."
+                } else if self.query.is_empty() {
                     "Choose a page on the left."
                 } else {
                     "No setting matches your search."

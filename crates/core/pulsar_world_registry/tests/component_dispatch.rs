@@ -56,6 +56,12 @@ struct DispatchGizmo {
     charges: i32,
 }
 
+impl pulsar_reflection::PropertyDefaults for DispatchGizmo {
+    fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 impl EngineClass for DispatchGizmo {
     fn class_name() -> &'static str {
         "DispatchGizmo"
