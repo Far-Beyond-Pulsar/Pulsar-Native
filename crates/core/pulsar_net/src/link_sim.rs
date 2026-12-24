@@ -7,10 +7,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use crate::udp::{Datagrams, MAX_DATAGRAM};
-
-/// Bytes of the IP and UDP headers.
-const HEADERS: usize = 28;
+use crate::udp::{Datagrams, HEADERS, MAX_DATAGRAM};
 
 /// How bad the link is, in each direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -123,6 +120,14 @@ impl<D: Datagrams> LinkSim<D> {
 }
 
 impl<D: Datagrams> Datagrams for LinkSim<D> {
+    fn room(&self) -> usize {
+        self.inner.room()
+    }
+
+    fn headers(&self) -> usize {
+        self.inner.headers()
+    }
+
     fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
         let now = Instant::now();
         let through = self.outward.squeeze(buf.len(), &self.quality, now);

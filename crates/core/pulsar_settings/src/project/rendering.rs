@@ -19,6 +19,9 @@ use pulsar_config::{
 
 pub const NS: &str = "project";
 
+/// What to say where one of these settings is set and does nothing.
+pub use super::no_effect_note;
+
 /// A settings group a plugin adds to the project's rendering settings (the
 /// settings of a feature it adds to the renderer), described as Helio
 /// describes its own.
@@ -507,6 +510,17 @@ mod tests {
             .iter()
             .any(|t| t == super::super::TAG_ADVANCED));
         assert!(!sharpness.description.ends_with(TAKES_A_MOMENT));
+        // Under a fixed upscaling preset the scale is stored and does nothing, and says so.
+        let note = || super::super::no_effect_note(cfg, NS, OWNER, "render_scale");
+        let quality = |to: &str| {
+            set(cfg, OWNER, "tsr_quality", ConfigValue::String(to.into())).expect("an option");
+        };
+        quality("native");
+        let said = note().expect("no effect under a preset");
+        assert!(said.starts_with("No effect while "), "{said}");
+        assert!(!said.contains("tsr_quality"), "labels, not keys: {said}");
+        quality("off");
+        assert_eq!(note(), None);
         // A setting that follows nothing is written as it is, and one out of range is refused.
         set(cfg, OWNER, "render_scale", ConfigValue::Float(0.5)).expect("in range");
         assert_eq!(

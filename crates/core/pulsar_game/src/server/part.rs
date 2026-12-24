@@ -144,6 +144,8 @@ impl ServerOptions {
             ("--port", self.port.is_some()),
             ("--max-players", self.max_players.is_some()),
             ("--password-file", self.password_file.is_some()),
+            ("--browsers", self.browsers),
+            ("--certificate", self.certificate.is_some()),
         ];
         match of_players.iter().find(|(_, given)| *given) {
             Some((flag, _)) => Err(format!("{flag} is for the gateway: players join there")),
@@ -194,6 +196,10 @@ pub(super) fn run_gateway(
     let Some(mut gateway) = gateway.map_err(|error| error.to_string())? else {
         return Ok(());
     };
+    if let Some(certificate) = options.certificate()? {
+        let admitted = gateway.admit_browsers(certificate);
+        admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
+    }
     let mut status = Instant::now() + STATUS_EVERY;
     while !stop.load(Ordering::Relaxed) {
         if !gateway.step() {

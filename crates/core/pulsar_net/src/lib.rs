@@ -2,7 +2,7 @@
 //!
 //! * [`secure`]: the pre-shared-key handshake and the AEAD record layer.
 //! * [`game`]: a game's host and clients over one UDP socket, with congestion
-//!   control and channels.
+//!   control and channels. Players in a browser join at the same socket.
 //! * [`link_sim`]: a link that loses, delays and holds back datagrams, for
 //!   tests.
 //! * [`player`]: who a player is, from one session to the next.
@@ -13,7 +13,8 @@
 //!   session's transport).
 //!
 //! Nothing here starts a thread or uses async: every type is polled by its
-//! owner.
+//! owner. Only a page's socket (`game::page`) waits on the browser's own event
+//! loop, which is how a page gets its datagrams.
 
 #![warn(missing_docs)]
 

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "friction": 0.5,
+  "restitution": 0.05,
+  "friction_combine": "average",
+  "restitution_combine": "average",
+  "density": 700.0,
+  "surface": "wood"
+}

@@ -25,6 +25,7 @@ pub struct ReportInput<'a> {
     /// export took the snapshot.
     pub textures: Option<&'a TextureSnapshot>,
     pub cache: pulsar_scenedb::ResidencyStats,
+    pub loads: pulsar_scenedb::LoadBudgetUse,
     pub derived: pulsar_scenedb::DerivedStats,
     pub tracking_was_on: bool,
     /// Free text from the person exporting (what they were doing).
@@ -240,6 +241,18 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(out, "| joined an in-flight rebuild | {} |", cache.joined);
     let _ = writeln!(out);
 
+    // ── Load budget ─────────────────────────────────────────────────────────
+    let loads = &input.loads;
+    let _ = writeln!(out, "## Load budget (large assets while they load)");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "| | |\n|---|---|");
+    let _ = writeln!(out, "| budget | {} |", fmt_bytes(loads.limit));
+    let _ = writeln!(out, "| in flight | {} |", fmt_bytes(loads.in_flight));
+    let _ = writeln!(out, "| peak | {} |", fmt_bytes(loads.peak));
+    let _ = writeln!(out, "| largest load | {} |", fmt_bytes(loads.largest));
+    let _ = writeln!(out, "| waiting | {} |", loads.waiting);
+    let _ = writeln!(out);
+
     // ── Derived-data cache ──────────────────────────────────────────────────
     let derived = &input.derived;
     let _ = writeln!(out, "## Derived-data cache (SceneDB, on disk)");
@@ -338,6 +351,11 @@ mod tests {
                 prefetches: 5,
                 joined: 1,
             },
+            loads: pulsar_scenedb::LoadBudgetUse {
+                limit: 4096 * MB,
+                peak: 3000 * MB,
+                ..Default::default()
+            },
             derived: pulsar_scenedb::DerivedStats {
                 hits: 40,
                 misses: 8,
@@ -360,6 +378,7 @@ mod tests {
             "## GPU allocations",
             "## Heap: live allocations of 16.0 MiB or more",
             "## Rebuildable-data cache",
+            "## Load budget",
             "## Derived-data cache",
             "## Example owner (by its owner)",
         ] {
@@ -385,6 +404,7 @@ mod tests {
             owners: &[],
             textures: Some(&snapshot),
             cache: pulsar_scenedb::ResidencyStats::default(),
+            loads: pulsar_scenedb::LoadBudgetUse::default(),
             derived: pulsar_scenedb::DerivedStats::default(),
             tracking_was_on: false,
             label: "",

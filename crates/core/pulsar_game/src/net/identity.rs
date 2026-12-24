@@ -5,8 +5,8 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
 
-use engine_fs::providers::try_lock_file;
-use engine_fs::virtual_fs;
+#[cfg(not(target_arch = "wasm32"))]
+use engine_fs::{providers::try_lock_file, virtual_fs};
 use pulsar_net::player::PlayerKey;
 use pulsar_net::secure::SecureError;
 
@@ -15,6 +15,7 @@ use crate::tick::TickLoop;
 /// The key of the first game at this machine, of the second one that runs at
 /// the same time, and so on. The ending keeps it out of a synchronised project
 /// (`engine_fs::sync::rules`): whoever has the file is this player.
+#[cfg(not(target_arch = "wasm32"))]
 fn file_name(nth: usize, ending: &str) -> String {
     match nth {
         1 => format!("player.{ending}"),
@@ -23,6 +24,7 @@ fn file_name(nth: usize, ending: &str) -> String {
 }
 
 /// Games of one project at one machine that are players of their own.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_PLAYERS: usize = 64;
 
 /// Who plays in this game, for as long as it runs.
@@ -67,6 +69,56 @@ fn key_in(dir: Option<&Path>) -> Result<HeldKey, SecureError> {
     }
 }
 
+/// The page's storage: a browser has no disk to give. Every page of the site
+/// has the same player, and of two that play the server takes the later one.
+#[cfg(target_arch = "wasm32")]
+mod storage {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(js_namespace = localStorage)]
+    extern "C" {
+        #[wasm_bindgen(js_name = getItem, catch)]
+        fn get_item(key: &str) -> Result<Option<String>, JsValue>;
+        #[wasm_bindgen(js_name = setItem, catch)]
+        fn set_item(key: &str, value: &str) -> Result<(), JsValue>;
+    }
+
+    const KEY: &str = "pulsar.player";
+
+    pub fn read() -> Result<Option<Vec<u8>>, String> {
+        let kept = get_item(KEY).map_err(|error| format!("{error:?}"))?;
+        let Some(kept) = kept else {
+            return Ok(None);
+        };
+        let pairs = kept.as_bytes().chunks(2);
+        let bytes = pairs.map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok());
+        let bytes: Option<Vec<u8>> = bytes.collect();
+        bytes.map(Some).ok_or_else(|| format!("{KEY} is damaged"))
+    }
+
+    pub fn write(bytes: &[u8]) -> Result<(), String> {
+        let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        set_item(KEY, &text).map_err(|error| format!("{error:?}"))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn kept_in(_: &Path) -> Result<HeldKey, String> {
+    let key = match storage::read()? {
+        Some(kept) => PlayerKey::read(&kept).map_err(|error| error.to_string())?,
+        None => {
+            let (key, bytes) = PlayerKey::new().map_err(|error| error.to_string())?;
+            storage::write(&bytes)?;
+            key
+        }
+    };
+    Ok(HeldKey {
+        key: Arc::new(key),
+        _held: None,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn kept_in(dir: &Path) -> Result<HeldKey, String> {
     let failed = |file: &Path, error: String| format!("{}: {error}", file.display());
     virtual_fs::create_dir_all(dir).map_err(|error| failed(dir, format!("{error:#}")))?;
