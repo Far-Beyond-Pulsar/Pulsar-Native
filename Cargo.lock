@@ -15837,7 +15837,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
- "pulsar_script_vm",
+ "pulsar_script_module",
 ]
 
 [[package]]
@@ -15847,6 +15847,7 @@ dependencies = [
  "glam 0.33.5",
  "pulsar_script_codegen",
  "pulsar_script_math",
+ "pulsar_script_module",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -15860,6 +15861,16 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+]
+
+[[package]]
+name = "pulsar_script_module"
+version = "0.1.0"
+dependencies = [
+ "bincode 2.0.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -15918,11 +15929,11 @@ dependencies = [
 name = "pulsar_script_vm"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
  "inventory",
  "libloading 0.9.0",
  "pulsar_hot_code",
  "pulsar_reflection",
+ "pulsar_script_module",
  "pulsar_script_vm_test_library",
  "scenedb_api",
  "serde",
