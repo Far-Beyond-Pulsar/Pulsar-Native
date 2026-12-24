@@ -7,7 +7,7 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 9;
+pub(super) const PROTOCOL: u32 = 10;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
