@@ -15,6 +15,7 @@
 //! changes, or when it has had no open file for its idle period.
 
 mod checks;
+mod shared;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
