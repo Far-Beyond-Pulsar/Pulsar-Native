@@ -8715,6 +8715,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-air-light",
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",
