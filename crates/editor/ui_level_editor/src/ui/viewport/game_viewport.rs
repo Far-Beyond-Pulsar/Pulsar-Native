@@ -51,6 +51,8 @@ pub struct GameViewport {
     /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
     /// as modifier changes, never as keys.
     modifiers_down: [bool; 2],
+    /// Keys the game heard go down and not up.
+    keys_down: Vec<u32>,
     /// Where the panel was last painted, in window coordinates: pointer
     /// positions are fractions of it.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -99,6 +101,7 @@ impl GameViewport {
             last_frame: Instant::now(),
             captured: false,
             modifiers_down: [false; 2],
+            keys_down: Vec::new(),
             bounds: Default::default(),
             was_active: false,
             events_open: false,
@@ -216,6 +219,17 @@ impl GameViewport {
         }
     }
 
+    fn forward_key(&mut self, key: u32, down: bool) {
+        self.forward(InputEvent {
+            kind: input_kind::KEY,
+            x: 0.0,
+            y: 0.0,
+            button_or_key: key,
+            pressed: u32::from(down),
+            delta: 0.0,
+        });
+    }
+
     /// `position` (window coordinates) as a fraction of the panel the game is
     /// shown in; the game scales it to its own render size.
     fn pointer_fraction(&self, position: Point<Pixels>) -> (f32, f32) {
@@ -262,7 +276,11 @@ impl GameViewport {
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key.as_str() == "escape" {
             if self.captured {
+                // It hears no more keys: those held are let go.
                 self.forward_modifiers(Modifiers::default());
+                for key in std::mem::take(&mut self.keys_down) {
+                    self.forward_key(key, false);
+                }
                 self.captured = false;
                 cx.notify();
                 cx.stop_propagation();
@@ -272,14 +290,9 @@ impl GameViewport {
         if self.captured {
             // A held key repeats; the game hears one press, as in its own window.
             if !event.is_held {
-                self.forward(InputEvent {
-                    kind: input_kind::KEY,
-                    x: 0.0,
-                    y: 0.0,
-                    button_or_key: Self::key_code(event.keystroke.key.as_str()),
-                    pressed: 1,
-                    delta: 0.0,
-                });
+                let key = Self::key_code(event.keystroke.key.as_str());
+                self.keys_down.push(key);
+                self.forward_key(key, true);
             }
             cx.stop_propagation();
         }
@@ -294,14 +307,7 @@ impl GameViewport {
         {
             if self.modifiers_down[slot] != down {
                 self.modifiers_down[slot] = down;
-                self.forward(InputEvent {
-                    kind: input_kind::KEY,
-                    x: 0.0,
-                    y: 0.0,
-                    button_or_key: code,
-                    pressed: u32::from(down),
-                    delta: 0.0,
-                });
+                self.forward_key(code, down);
             }
         }
     }
@@ -320,14 +326,9 @@ impl GameViewport {
 
     fn on_key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.captured {
-            self.forward(InputEvent {
-                kind: input_kind::KEY,
-                x: 0.0,
-                y: 0.0,
-                button_or_key: Self::key_code(event.keystroke.key.as_str()),
-                pressed: 0,
-                delta: 0.0,
-            });
+            let key = Self::key_code(event.keystroke.key.as_str());
+            self.keys_down.retain(|down| *down != key);
+            self.forward_key(key, false);
             cx.stop_propagation();
         }
     }
@@ -564,7 +565,7 @@ impl GameViewport {
         let building = self.shared_state.read().play.pie.building;
         if running {
             if self.captured {
-                "Playing — press Esc to release the mouse".into()
+                "Playing · Esc releases the mouse · F8 flies, and puts you down again".into()
             } else {
                 "Click to control · Esc releases".into()
             }

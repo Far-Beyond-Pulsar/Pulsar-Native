@@ -1323,8 +1323,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     }
                 }
 
-                if let Some(gw) = self.windows.get_mut(&handle) {
-                    gw.freecam.on_key(&key_event.physical_key, pressed);
+                if let (Some(gw), winit::keyboard::PhysicalKey::Code(code)) =
+                    (self.windows.get_mut(&handle), key_event.physical_key)
+                {
+                    gw.freecam.on_key(code as i64, pressed);
                 }
             }
 
@@ -1563,19 +1565,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 ));
         for gw in self.windows.values_mut() {
             gw.freecam.set_suspended(suspended);
-            let start = gw.freecam.position();
-            gw.freecam.update(dt);
-            let end = gw.freecam.position();
-            if start != end {
-                if let Some((position, rotation, space)) = gw.renderer.traverse_camera(
-                    start,
-                    end,
-                    gw.freecam.coordinate_space.unwrap_or_default(),
-                ) {
-                    gw.freecam.pose.transport(position, rotation);
-                    gw.freecam.coordinate_space = Some(space);
-                }
-            }
+            gw.freecam.fly(dt, &gw.renderer);
             // A surface that could not be made on the way back to the
             // foreground: a redraw would only spin without it.
             if gw.surface.is_none() && now >= gw.next_redraw {

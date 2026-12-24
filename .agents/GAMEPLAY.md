@@ -422,6 +422,14 @@ start of a session is `Game`, captured on the first click, as before). Esc frees
 mode. Headless ignores the cursor; the input suppression applies. Play-in-Editor: the Game tab never
 grabs the OS cursor; UI mode suppresses gameplay input and the free camera the same way.
 
+**Flying in Play-in-Editor** (`game_control::GameControl::is_ejected`, `embed.rs`): a level with no player
+shows through the free camera, which takes the panel's keys (WASD, Space, Shift; a drag with a mouse button
+looks). With a player, F8 (`freecam::EJECT_KEY`, Unreal's Eject) goes from the character's view to the free
+camera: the character stays where it is and hears no device (`GameplayInputSuppressed`). F8 again puts it down
+where the camera is (`GameControl::land`, applied by the next tick to its `Transform`), so one level's far places
+(another planet) can be walked in one run. The camera flies faster the higher it is over the ground. A loaded
+level ends the flight. Packaged games have no such key.
+
 **Quit Game**: windowed closes the window and ends the session; a headless run stops
 (`HeadlessReport::quit`); Play-in-Editor stops Play (PIE ABI v6 `control::QUIT_REQUESTED`).
 

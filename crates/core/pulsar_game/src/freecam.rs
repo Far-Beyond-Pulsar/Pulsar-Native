@@ -13,6 +13,10 @@
 //! | Left-click | Capture / re-capture cursor |
 //! | Escape | Release cursor |
 //!
+//! Play-in-Editor grabs no cursor: there a drag with a mouse button looks,
+//! and F8 ([`EJECT_KEY`]) goes from the player's character to this camera and
+//! puts the character down where it flew.
+//!
 //! It flies as the editor viewport's camera does ([`FlyCamera`]): an f64 eye,
 //! level with the ground below (over a planet its up is the local vertical,
 //! elsewhere +Y), and faster the higher it is above the ground.
@@ -24,11 +28,17 @@
 //! This is a *placeholder* — it is automatically superseded per-window as soon
 //! as the game pushes its own camera.
 
-use engine_backend::subsystems::render::{altitude_speed_scale, CameraGround, FlyCamera};
+use engine_backend::subsystems::render::{
+    altitude_speed_scale, CameraGround, FlyCamera, SceneRenderer,
+};
 use glam::{DVec3, Vec3};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::KeyCode;
 
 use crate::window::RenderCamera;
+
+/// The key that leaves the player's character to fly, and puts it down where
+/// the free camera is (Play-in-Editor; Unreal's key for the same).
+pub const EJECT_KEY: KeyCode = KeyCode::F8;
 
 /// How far in front of a 2D world's plane its orthographic camera stands.
 const ORTHOGRAPHIC_EYE_Z: f64 = 10.0;
@@ -120,6 +130,14 @@ impl FreeCam {
         self
     }
 
+    /// The free camera where `view` is, looking as it does.
+    pub fn from_view(view: &RenderCamera) -> Self {
+        let mut camera = Self::default();
+        camera.pose.set_pose(view.position, view.forward);
+        camera.coordinate_space = view.coordinate_space;
+        camera
+    }
+
     /// The camera a level starts with: orthographic when the level's kind is
     /// viewed that way (`level_view_for`), else the free camera at the editor's
     /// saved view.
@@ -161,20 +179,33 @@ impl FreeCam {
         self.suspended
     }
 
-    /// Call from `window_event(KeyboardInput { .. })`.
-    pub fn on_key(&mut self, key: &PhysicalKey, pressed: bool) {
+    /// A key went down or up (`key` numbered as the engine's key events number
+    /// it, by winit's [`KeyCode`]).
+    pub fn on_key(&mut self, key: i64, pressed: bool) {
         if self.suspended {
             return;
         }
-        let PhysicalKey::Code(code) = key else { return };
-        match code {
-            KeyCode::KeyW | KeyCode::ArrowUp => self.keys.forward = pressed,
-            KeyCode::KeyS | KeyCode::ArrowDown => self.keys.backward = pressed,
-            KeyCode::KeyA | KeyCode::ArrowLeft => self.keys.left = pressed,
-            KeyCode::KeyD | KeyCode::ArrowRight => self.keys.right = pressed,
-            KeyCode::Space => self.keys.up = pressed,
-            KeyCode::ShiftLeft | KeyCode::ShiftRight => self.keys.down = pressed,
-            _ => {}
+        let held = |keys: &[KeyCode]| keys.iter().any(|&code| code as i64 == key);
+        for (codes, down) in [
+            (
+                &[KeyCode::KeyW, KeyCode::ArrowUp][..],
+                &mut self.keys.forward,
+            ),
+            (
+                &[KeyCode::KeyS, KeyCode::ArrowDown],
+                &mut self.keys.backward,
+            ),
+            (&[KeyCode::KeyA, KeyCode::ArrowLeft], &mut self.keys.left),
+            (&[KeyCode::KeyD, KeyCode::ArrowRight], &mut self.keys.right),
+            (&[KeyCode::Space], &mut self.keys.up),
+            (
+                &[KeyCode::ShiftLeft, KeyCode::ShiftRight],
+                &mut self.keys.down,
+            ),
+        ] {
+            if held(codes) {
+                *down = pressed;
+            }
         }
     }
 
@@ -239,6 +270,22 @@ impl FreeCam {
         self.pose.fly(direction * speed, dt);
     }
 
+    /// [`update`](Self::update), through the portals of the scene `renderer`
+    /// draws.
+    pub fn fly(&mut self, dt: f32, renderer: &SceneRenderer) {
+        let start = self.position();
+        self.update(dt);
+        let end = self.position();
+        if start == end {
+            return;
+        }
+        let space = self.coordinate_space.unwrap_or_default();
+        if let Some((position, rotation, space)) = renderer.traverse_camera(start, end, space) {
+            self.pose.transport(position, rotation);
+            self.coordinate_space = Some(space);
+        }
+    }
+
     // ── Output ────────────────────────────────────────────────────────────────
 
     /// Produce a [`RenderCamera`] for this frame.
@@ -262,7 +309,24 @@ mod tests {
     use engine_backend::subsystems::render::helio_renderer::fly_camera::yaw_pitch;
 
     fn press(camera: &mut FreeCam, code: KeyCode) {
-        camera.on_key(&PhysicalKey::Code(code), true);
+        camera.on_key(code as i64, true);
+    }
+
+    /// Leaving a character shows the same picture, and flies on from there.
+    #[test]
+    fn it_takes_over_a_view_where_it_is() {
+        let start = DVec3::new(3.0, 40.0, -7.0);
+        let camera = FreeCam::default().place(start, 35.0, -20.0);
+        let view = camera.to_render_camera();
+        let mut taken = FreeCam::from_view(&view);
+        assert_eq!(taken.position(), start);
+        let forward = taken.to_render_camera().forward;
+        assert!(forward.abs_diff_eq(view.forward, 1e-4), "{forward}");
+        press(&mut taken, KeyCode::KeyW);
+        taken.update(1.0);
+        let went = (taken.position() - start).normalize().as_vec3();
+        let ahead = view.forward.with_y(0.0).normalize();
+        assert!(went.abs_diff_eq(ahead, 1e-3), "{went}");
     }
 
     /// While a pawn is possessed the camera neither flies nor looks, and keys

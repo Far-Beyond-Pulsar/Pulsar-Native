@@ -446,6 +446,13 @@ pub trait SolidSource: Send + Sync {
         None
     }
 
+    /// The place of the world it may turn out to be solid in, while it is still
+    /// being made and answers for nothing. What moves there waits. None once
+    /// it is there.
+    fn coming(&self) -> Option<Region> {
+        None
+    }
+
     /// [`Self::changes`] of its blocks, in its own frame: moving it changes
     /// none.
     fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {

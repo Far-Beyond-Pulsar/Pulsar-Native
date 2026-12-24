@@ -90,8 +90,22 @@ impl TickLoop {
             }
         }
         let mut store = self.scene_store.write_traced();
-        // The point of view this tick's component systems see.
-        let view = crate::camera_selection::select_world_camera(&store, self.view_targets.local());
+        let player = self.view_targets.local();
+        // The player flew off and is back in the character, here now.
+        if let Some(position) = self.control.take_landing() {
+            use engine_backend::scene::Transform;
+            if let Some(transform) =
+                player.and_then(|player| store.world.get_mut::<Transform>(player))
+            {
+                { transform }.get_mut().position = position.to_array();
+            }
+        }
+        let ejected = self.control.is_ejected();
+        // The point of view this tick's component systems see (none while the
+        // host's free camera shows the game).
+        let view = (!ejected)
+            .then(|| crate::camera_selection::select_world_camera(&store, player))
+            .flatten();
         let scope = self.component_runtime.scope_mut();
         match view {
             Some(camera) => {
@@ -105,14 +119,12 @@ impl TickLoop {
                 scope.remove_resource::<pulsar_component_lifecycle::ViewPose>();
             }
         }
-        // In a menu (`InputMode::Ui`) the input runtime reads no device.
-        match self.control.input_mode() {
-            crate::game_control::InputMode::Ui => {
-                scope.insert_resource(pulsar_world_registry::GameplayInputSuppressed);
-            }
-            crate::game_control::InputMode::Game => {
-                scope.remove_resource::<pulsar_world_registry::GameplayInputSuppressed>();
-            }
+        // In a menu (`InputMode::Ui`), or while the player flies the free
+        // camera, the input runtime reads no device.
+        if ejected || self.control.input_mode() == crate::game_control::InputMode::Ui {
+            scope.insert_resource(pulsar_world_registry::GameplayInputSuppressed);
+        } else {
+            scope.remove_resource::<pulsar_world_registry::GameplayInputSuppressed>();
         }
         pulsar_world_registry::tick_live_components(
             &mut store.world,

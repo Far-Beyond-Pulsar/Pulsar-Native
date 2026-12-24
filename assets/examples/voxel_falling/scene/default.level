@@ -1514,5 +1514,19 @@
       "yaw": 0.0,
       "pitch": -0.05
     }
+  },
+  "world_settings": {
+    "gravity": [
+      0.0,
+      -9.81,
+      0.0
+    ],
+    "physics_enabled": true,
+    "player_character_blueprint": "plugins/Gameplay/classes/PlayerCharacter.class/graph_save.json",
+    "player_start": [
+      0.0,
+      6.0,
+      6.0
+    ]
   }
 }

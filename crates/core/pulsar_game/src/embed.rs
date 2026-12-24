@@ -280,8 +280,13 @@ pub struct EmbeddedGame {
     /// from the host and remains SceneDB-resident
     /// for gameplay and rendering.
     scene_store: engine_backend::scene::SharedScene,
-    /// Fallback free-look camera (used until an ECS camera drives the view).
+    /// Fallback free-look camera (used until an ECS camera drives the view,
+    /// and while the player is ejected from their character).
     freecam: FreeCam,
+    /// When the free camera last moved.
+    flown: crate::clock::Instant,
+    /// Mouse buttons held in the panel: a drag looks around.
+    held_buttons: u32,
     /// Where the pointer last was (normalized), for motion deltas.
     last_pointer: Option<(f32, f32)>,
     /// Buttons whose press the screen claimed (an on-screen button's).
@@ -481,6 +486,8 @@ impl EmbeddedGame {
             out_view,
             scene_store,
             freecam,
+            flown: crate::clock::Instant::now(),
+            held_buttons: 0,
             last_pointer: None,
             claimed_buttons: Default::default(),
             userdata,
@@ -642,16 +649,48 @@ impl EmbeddedGame {
     /// The free camera stands down while a possessed pawn owns the player's
     /// input and its camera is the view (see `possession::PossessionGate`),
     /// and in a menu (`InputMode::Ui`); a pawn with no camera leaves the view
-    /// to the free camera.
+    /// to the free camera, and an ejected player flies it.
     fn sync_freecam(&mut self) {
-        let tick_loop = &self.session.tick_loop;
-        let suspended = tick_loop.control().input_mode() == crate::game_control::InputMode::Ui
-            || (tick_loop.possession_gate().is_possessed()
-                && view_target_drives_camera(
-                    &self.scene_store.read_traced(),
-                    tick_loop.view_targets().local(),
-                ));
+        let control = self.session.tick_loop.control();
+        let suspended = control.input_mode() == crate::game_control::InputMode::Ui
+            || (!control.is_ejected() && self.pawn_shows_the_game());
         self.freecam.set_suspended(suspended);
+    }
+
+    /// Whether the player's character has a camera and that is the view.
+    fn pawn_shows_the_game(&self) -> bool {
+        let tick_loop = &self.session.tick_loop;
+        tick_loop.possession_gate().is_possessed()
+            && view_target_drives_camera(
+                &self.scene_store.read_traced(),
+                tick_loop.view_targets().local(),
+            )
+    }
+
+    /// From the player's character to the free camera where its view is, or
+    /// back, the character put down where the free camera is. `false` with no
+    /// character to leave.
+    fn toggle_eject(&mut self) -> bool {
+        let control = self.session.tick_loop.control().clone();
+        if control.is_ejected() {
+            control.land(self.freecam.position());
+            return true;
+        }
+        if !self.pawn_shows_the_game() {
+            return false;
+        }
+        let target = self.session.tick_loop.view_targets().local();
+        let view = select_world_camera(&self.scene_store.read_traced(), target);
+        let Some(view) = view else {
+            return false;
+        };
+        self.freecam = FreeCam::from_view(&view);
+        control.set_ejected(true);
+        self.log(
+            LOG_INFO,
+            "Flying: WASD, Space and Shift move, a drag looks, F8 puts your character down here",
+        );
+        true
     }
 
     /// Follow the level the game switched to: its render pipeline, and where
@@ -667,6 +706,7 @@ impl EmbeddedGame {
                     level,
                     editor_camera,
                 } => {
+                    self.session.tick_loop.control().set_ejected(false);
                     if let Some(camera) = FreeCam::for_level(&level, editor_camera) {
                         self.freecam = camera;
                     }
@@ -732,8 +772,14 @@ impl EmbeddedGame {
         //    ground's local vertical.
         // The world's read lock is released before the ground is read.
         self.sync_freecam();
+        let now = crate::clock::Instant::now();
+        let flown = now.duration_since(std::mem::replace(&mut self.flown, now));
+        self.freecam
+            .fly(flown.as_secs_f32().min(0.1), &self.renderer);
         let view_target = self.session.tick_loop.view_targets().local();
-        let world_camera = select_world_camera(&self.scene_store.read_traced(), view_target);
+        let world_camera = (!self.session.tick_loop.control().is_ejected())
+            .then(|| select_world_camera(&self.scene_store.read_traced(), view_target))
+            .flatten();
         let cam = world_camera.unwrap_or_else(|| {
             let ground = self.renderer.camera_ground(self.freecam.position());
             self.freecam.follow_ground(ground);
@@ -786,6 +832,9 @@ impl EmbeddedGame {
                 // is.
                 let first = self.last_pointer.is_none();
                 self.last_pointer = Some((ev.x, ev.y));
+                if self.held_buttons != 0 {
+                    self.freecam.on_mouse_delta(dx, dy);
+                }
                 if first || dx != 0.0 || dy != 0.0 {
                     self.session
                         .tick_loop
@@ -810,6 +859,11 @@ impl EmbeddedGame {
                     return;
                 }
                 let key = i64::from(ev.button_or_key);
+                if key == crate::freecam::EJECT_KEY as i64 && ev.pressed != 0 && self.toggle_eject()
+                {
+                    return;
+                }
+                self.freecam.on_key(key, ev.pressed != 0);
                 if ev.pressed != 0 {
                     self.session
                         .tick_loop
@@ -822,6 +876,12 @@ impl EmbeddedGame {
             }
             input_kind::MOUSE_BUTTON => {
                 let button = i64::from(ev.button_or_key);
+                let bit = 1u32.checked_shl(ev.button_or_key).unwrap_or(0);
+                if ev.pressed != 0 {
+                    self.held_buttons |= bit;
+                } else {
+                    self.held_buttons &= !bit;
+                }
                 // Where the pointer last was, in pixels of the render size
                 // (button reports carry no position of their own).
                 let at = self.last_pointer.map(|(x, y)| {
