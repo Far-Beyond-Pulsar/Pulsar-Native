@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>A player in a page</title>
+    <style>
+      :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+      body { margin: 0; background: #14161a; color: #d8dbe0; }
+      canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+      p { position: fixed; margin: 12px; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <p role="status">Joining</p>
+    <script type="module">
+      import init, { Player } from "./page_player.js";
+
+      const status = document.querySelector("p");
+      const canvas = document.querySelector("canvas");
+      const pen = canvas.getContext("2d");
+      const METRES = 80;
+
+      function draw(objects) {
+        const ratio = devicePixelRatio;
+        canvas.width = innerWidth * ratio;
+        canvas.height = innerHeight * ratio;
+        const scale = Math.min(canvas.width, canvas.height) / (2 * METRES);
+        pen.fillStyle = "#7cc4ff";
+        for (const [, [x, , z]] of objects) {
+          pen.beginPath();
+          pen.arc(canvas.width / 2 + x * scale, canvas.height / 2 + z * scale, 3 * ratio, 0, 7);
+          pen.fill();
+        }
+      }
+
+      async function run() {
+        await init();
+        const join = await (await fetch("join")).json();
+        const player = Player.join(join.address, join.password ?? undefined);
+        let told = 0;
+        let slowest = 0;
+        let ended = false;
+        // A timer and not the next frame: a page without a window has none.
+        const timer = setInterval(async () => {
+          if (ended) return;
+          const began = performance.now();
+          player.step();
+          slowest = Math.max(slowest, performance.now() - began);
+          const seen = JSON.parse(player.seen());
+          draw(seen.objects);
+          status.textContent = seen.joined ? `${seen.objects.length} objects` : "Joining";
+          if (performance.now() < told + 100) return;
+          told = performance.now();
+          seen.step_ms = slowest;
+          slowest = 0;
+          const answer = await fetch("seen", { method: "POST", body: JSON.stringify(seen) });
+          if ((await answer.text()) === "leave" && !ended) {
+            ended = true;
+            clearInterval(timer);
+            player.leave();
+            status.textContent = "Left";
+          }
+        }, 16);
+      }
+
+      run().catch((error) => {
+        console.error(error);
+        status.textContent = `${error}`;
+      });
+    </script>
+  </body>
+</html>
