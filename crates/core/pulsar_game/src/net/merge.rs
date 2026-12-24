@@ -23,12 +23,12 @@ mod players;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use pulsar_state_sync::cells::{Arena, Place, Publisher};
+use pulsar_scenedb::cells::{Place, Publisher};
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::grid::widen;
+use super::grid::{self, widen};
 use super::orders::{Heard, Made, News, Order, Placed, Publication, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
@@ -118,7 +118,7 @@ impl Merge {
         Self {
             base: u32::from(number) << PLAYER_BITS,
             schema: schema(settings.position_step),
-            publisher: Publisher::new(layout),
+            publisher: Publisher::new(&layout),
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
@@ -148,10 +148,6 @@ impl Merge {
                 object.lost.get_or_insert(now);
             }
         }
-    }
-
-    pub fn arena(&self) -> Arc<Arena> {
-        self.publisher.arena()
     }
 
     /// What the zones add to the number of a player here.
@@ -424,7 +420,7 @@ impl Merge {
             return;
         };
         let lanes = widen(&self.schema, lanes);
-        if !self.publisher.set(net, &mut object.place, &lanes) {
+        if !grid::put(&mut self.publisher, net, &mut object.place, &lanes) {
             tracing::error!("Too many replicated objects; players do not see all of them");
         }
     }
@@ -484,12 +480,12 @@ impl Merge {
         let views = self.players.iter();
         let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
         news.views = views.collect();
-        orders.push(Order::Publish(Publication {
+        orders.push(Order::Publish(Box::new(Publication {
             tick,
             slot: newest,
-            changes: self.publisher.publish(tick),
+            frame: Some(self.publisher.publish()),
             news,
-        }));
+        })));
         orders
     }
 

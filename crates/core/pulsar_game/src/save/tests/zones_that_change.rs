@@ -60,6 +60,11 @@ impl Changing {
         for player in 1..=PLAYERS {
             world.seated.insert(player);
             world.seat();
+            // They play once it was looked up whether they were here before.
+            world.land.until(|land| {
+                let driver = land.game(0).scripts.as_ref().unwrap().lock().unwrap();
+                driver.character_of(player).is_some()
+            });
             let game = world.land.game(0);
             let [hero, _] = roles_of(game, player);
             super::players::set_coins(game, &hero, 100 + player as i32);

@@ -15996,11 +15996,6 @@ dependencies = [
 [[package]]
 name = "pulsar_state_sync"
 version = "0.1.0"
-dependencies = [
- "rayon",
- "rustc-hash 2.1.3",
- "web-time",
-]
 
 [[package]]
 name = "pulsar_std"

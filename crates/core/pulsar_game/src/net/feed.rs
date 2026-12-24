@@ -221,11 +221,11 @@ mod tests {
             start: true,
         });
         let publish = |slot, news| {
-            Order::Publish(Publication {
+            Order::Publish(Box::new(Publication {
                 slot,
                 news,
                 ..Publication::default()
-            })
+            }))
         };
         let made = |net| Made {
             net,

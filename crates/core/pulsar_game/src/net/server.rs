@@ -16,8 +16,8 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::piloted::{Ask, Piloted};
+use pulsar_scenedb::cells::{Fanout, Place, Range};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
-use pulsar_state_sync::cells::{Fanout, Place, Range};
 
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
@@ -141,17 +141,14 @@ impl Server {
     /// the session's clock was 0.
     pub fn new(host: Host, settings: NetSettings, started: Instant) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
-        let grid = Grid::arena(layout.clone());
-        let Grid::Arena(publisher) = &grid else {
-            unreachable!("it is one");
-        };
+        let grid = Grid::arena(&layout);
         let radius = f64::from(settings.radius);
         let range = Range {
             enter: radius,
             exit: radius + f64::from(settings.margin),
             max_objects: settings.max_entities,
         };
-        let world = Fanout::new(layout, publisher.arena(), range);
+        let world = Fanout::new(&layout, range);
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));
