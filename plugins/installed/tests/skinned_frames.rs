@@ -374,6 +374,7 @@ fn skinned_frames() {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         }),
     };
     let view = target.texture.create_view(&Default::default());

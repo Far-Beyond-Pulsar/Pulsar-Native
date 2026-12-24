@@ -56,6 +56,7 @@ impl Screen {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         Some(Self {
             device,
@@ -166,6 +167,7 @@ impl Screen {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&Default::default());
         let mut taken = BTreeMap::<_, Vec<f32>>::new();

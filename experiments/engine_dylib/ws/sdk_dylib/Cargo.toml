@@ -24,7 +24,7 @@ helio-graph-asset = { path = "../../../../crates/renderer/helio/crates/helio-gra
 helio-presets = { path = "../../../../crates/renderer/helio/crates/helio-presets" }
 helio-settings = { path = "../../../../crates/renderer/helio/crates/helio-settings" }
 helio-components = { path = "../../../../crates/renderer/helio/crates/helio-components" }
-wgpu = { version = "30", features = ["static-dxc"] }
+wgpu = { version = "31", features = ["static-dxc"] }
 engine_state = { path = "../../../../crates/core/engine_state" }
 pulsar_scenedb = { git = "https://github.com/Far-Beyond-Pulsar/SceneDB", rev = "cdad160514f6acc2c3cac178120d1e99b1b8f154", features = ["gpu"] }
 # --- Stage C2: the engine/editor crates a plugin root reaches (fog_plugin: engine_backend, ui_level_editor, ...)

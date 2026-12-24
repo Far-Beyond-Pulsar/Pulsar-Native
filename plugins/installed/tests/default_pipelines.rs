@@ -327,6 +327,7 @@ fn the_editor_renderer_builds_and_draws_on_every_backend() {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&Default::default());
         let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -607,6 +608,7 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let eye = glam::Vec3::new(0.0, 2.0, 5.0);
@@ -753,6 +755,7 @@ fn every_debug_view_id_is_one_view() {
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let eye = glam::Vec3::new(0.0, 2.0, 5.0);
