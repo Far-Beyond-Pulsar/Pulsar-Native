@@ -3,7 +3,8 @@
 //!
 //! The level is not hand-written JSON: `generate_physics_playground` builds it
 //! from the real component types (`ColliderComponent`, `RigidBodyComponent`,
-//! `JointComponent`, `ForceFieldComponent`, `StaticMeshComponent`, ...), so
+//! `JointComponent`, `ForceFieldComponent`, `StaticMeshComponent`,
+//! `ImpactSoundComponent`, ...), so
 //! every reflected property is written with an explicit value, and writes
 //! `scene/default.level` plus the `.physmat` / `.physlayers` assets. Re-run it
 //! after changing the level below:
@@ -22,6 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine_backend::scene::{SceneWorldExt, Transform};
+use installed_plugins::audio_plugin::audio_component::component::ImpactSoundComponent;
 use installed_plugins::physics_plugin::assets::layers::{CollisionLayers, Layer};
 use installed_plugins::physics_plugin::assets::material::{
     CombineRule, PhysicsMaterial, SurfaceType,
@@ -575,6 +577,24 @@ fn build_level() -> Value {
         .replace_body(&thrown),
     );
 
+    // Everything that falls, rolls or swings is heard when it hits something,
+    // from the camera as well.
+    let heard = ImpactSoundComponent {
+        min_distance: 8.0,
+        max_distance: 80.0,
+        ..ImpactSoundComponent::default()
+    };
+    let objects: Vec<Obj> = objects
+        .into_iter()
+        .map(|object| {
+            if object.is_dynamic() {
+                object.typed("ImpactSoundComponent", &heard)
+            } else {
+                object
+            }
+        })
+        .collect();
+
     let children_of = |id: &str| -> Vec<String> {
         objects
             .iter()
@@ -592,6 +612,13 @@ fn build_level() -> Value {
 }
 
 impl Obj {
+    fn is_dynamic(&self) -> bool {
+        self.components.iter().any(|c| {
+            c["class_name"] == "RigidBodyComponent"
+                && c["data"]["body_type"] == json!(BodyType::Dynamic)
+        })
+    }
+
     /// Swap the object's `RigidBodyComponent` record for `value`.
     fn replace_body(mut self, value: &RigidBodyComponent) -> Self {
         for c in &mut self.components {
