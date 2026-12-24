@@ -870,6 +870,7 @@ helio-pass-vg-cull = { path = "plugins/vendor/meshes/feature/vg-cull" }
 helio-pass-vg-raster = { path = "plugins/vendor/meshes/feature/vg-raster" }
 helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
+meshes-examples = { path = "plugins/vendor/meshes/examples" }
 helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }

@@ -96,16 +96,17 @@ pub fn renderer_config(
     format: wgpu::TextureFormat,
     settings: &Resolved,
 ) -> helio::RendererConfig {
-    helio::RendererConfig::new(width, height, format).with_settings(settings)
+    configure(helio::RendererConfig::new(width, height, format), settings)
 }
 
-/// The TSR preset to render with: the project's, or with "Automatic" the
-/// scene's preference (`scene`).
-pub fn tsr_quality(
-    settings: &Resolved,
-    scene: Option<helio::TsrQuality>,
-) -> Option<helio::TsrQuality> {
-    helio::TsrSetting::from_settings(settings).resolve(scene)
+/// `config` with the project's renderer settings, the temporal resolve's preset
+/// included.
+pub fn configure(config: helio::RendererConfig, settings: &Resolved) -> helio::RendererConfig {
+    let config = config.with_settings(settings);
+    match helio::tsr_quality(settings) {
+        Some(quality) => config.with_tsr_quality(quality),
+        None => config.without_tsr(),
+    }
 }
 
 use std::sync::{

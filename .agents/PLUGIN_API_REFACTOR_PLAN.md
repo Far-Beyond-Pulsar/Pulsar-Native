@@ -1330,7 +1330,7 @@ coverage path wrote its coverage mask into its output's alpha, the tone map forw
 frame came out with alpha ~0, which the editor composites by alpha (a game's opaque swapchain and
 the RGB-only parity tests did not see it). It reached the editor on 2026-11-06 (water asks every
 graph for the reactive mask, the spine's TSR node honours it) and only where TSR runs, which with the
-"Automatic" setting is voxel scenes. Fixed at TSR (opaque output; coverage stays in its history), the
+"Automatic" setting was voxel scenes then (every scene since). Fixed at TSR (opaque output; coverage stays in its history), the
 alpha contract written in `helio_frame_api::color`, and covered by `installed_plugins/tests/
 default_pipelines.rs::every_shipped_pipeline_draws_an_opaque_frame` (every shipped file, with and
 without TSR) and `voxel_render_parity` (every editor and game frame opaque).

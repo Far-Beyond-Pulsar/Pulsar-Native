@@ -228,8 +228,6 @@ pub struct SceneRenderer {
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
-    /// The frame's [`FrameView::crop`] is a window of a live view ([`ViewWindow`]), not a capture tile.
-    live_window: bool,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -316,16 +314,8 @@ impl SceneRenderer {
         // host parts open their own owners below.
         let _vram_owner = helio_core::vram::helio();
         // Every renderer setting comes from the project, through Helio's
-        // description of them; under "Automatic" TSR the scene content's
-        // preset.
+        // description of them.
         let settings = super::project_settings::renderer();
-        let scene_quality = {
-            let store = scene.read_traced();
-            temporal_quality(
-                pulsar_world_registry::scene_payloads(&store.world).temporal,
-                [width, height],
-            )
-        };
         let (host_part_owners, mut host_parts): (Vec<_>, Vec<_>) =
             super::host_parts::new_parts().into_iter().unzip();
         for part in &mut host_parts {
@@ -333,10 +323,7 @@ impl SceneRenderer {
                 setup(part.as_mut());
             }
         }
-        let mut config = super::project_settings::renderer_config(width, height, format, &settings);
-        if let Some(quality) = super::project_settings::tsr_quality(&settings, scene_quality) {
-            config = config.with_tsr_quality(quality);
-        }
+        let config = super::project_settings::renderer_config(width, height, format, &settings);
         let config = configure_plugins(config, &mut host_parts);
 
         let clock_device = Arc::clone(&device);
@@ -400,7 +387,6 @@ impl SceneRenderer {
             spaces,
             read: None,
             last_errors: Vec::new(),
-            live_window: false,
             camera: None,
             asset_view: None,
             ground: GroundQueries::default(),
@@ -433,7 +419,7 @@ impl SceneRenderer {
     pub fn apply_graph_settings(&mut self) {
         let _vram_owner = helio_core::vram::helio();
         let settings = super::project_settings::renderer();
-        let config = self.renderer.renderer_config().with_settings(&settings);
+        let config = super::project_settings::configure(self.renderer.renderer_config(), &settings);
         let config = configure_plugins(config, &mut self.host_parts);
         self.renderer.reconfigure(config);
         // Reported again when built, so the host parts hear of the new graph.
@@ -735,27 +721,16 @@ impl SceneRenderer {
             payloads.insert_any(key, payload.clone());
         }
 
-        // The live settings: the TSR preset (the scene content's under
-        // "Automatic"), the render scale while TSR is off (the renderer
-        // decides which applies) and the pass-by-pass diagnostic. Each
-        // setter acts only on a change.
-        // A window of a live view is that view: its preset is the whole's. A crop that is not one is a capture tile.
-        let (preset_size, capture) = match view.crop {
-            Some(crop) if self.live_window => (crop.full_size, false),
-            crop => (size, crop.is_some()),
-        };
+        // The live settings: the TSR preset, the render scale while TSR is off
+        // (the renderer decides which applies) and the pass-by-pass
+        // diagnostic. Each setter acts only on a change.
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
         {
             profiling::profile_scope!("helio_apply_render_settings");
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
-            if let Some(preference) =
-                frame_temporal_quality(published.temporal, preset_size, capture)
-            {
-                self.renderer
-                    .set_tsr_quality(super::project_settings::tsr_quality(settings, preference));
-            }
+            self.renderer.set_tsr_quality(helio::tsr_quality(settings));
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             let draws = self.renderer.pipeline_status().is_ready();
             let step = self.loss_stepping.frame(self.pass_stepping, draws);
@@ -1028,11 +1003,6 @@ impl SceneRenderer {
         self.publish_gpu_frames();
     }
 
-    /// Whether the frames' [`FrameView::crop`] is a window of a live view ([`ViewWindow`]).
-    pub fn set_live_window(&mut self, window: bool) {
-        self.live_window = window;
-    }
-
     /// Name the view this renderer draws (`Viewport 2`, `Left eye`), so its
     /// GPU passes get a lane of their own in profiler recordings.
     pub fn set_profiler_view(&mut self, view: impl Into<String>) {
@@ -1203,33 +1173,6 @@ impl SceneRead {
     }
 }
 
-/// The TSR preset a scene prefers under "Automatic": content that samples
-/// stochastically (a voxel world's sun) wants temporal resolve, at a lower
-/// render scale above 1.5 megapixels.
-fn temporal_quality(content_wants_it: bool, size: [u32; 2]) -> Option<helio::TsrQuality> {
-    let pixels = u64::from(size[0]) * u64::from(size[1]);
-    content_wants_it.then_some(if pixels > 1_500_000 {
-        helio::TsrQuality::Quality
-    } else {
-        helio::TsrQuality::Native
-    })
-}
-
-/// The content's TSR preference for this frame, or `None` to keep the preset
-/// the graph was built with.
-///
-/// A capture tile (`capture`) is a crop of one picture, not a view of another
-/// size. Choosing the preset from its size asked for a graph rebuild, and the
-/// viewport's next frame asked for one back, each abandoning the build before
-/// it: repeated captures could hold a changed setting back for good (#2283).
-fn frame_temporal_quality(
-    content_wants_it: bool,
-    size: [u32; 2],
-    capture: bool,
-) -> Option<Option<helio::TsrQuality>> {
-    (!capture).then(|| temporal_quality(content_wants_it, size))
-}
-
 #[cfg(test)]
 mod view_window_tests {
     use super::*;
@@ -1299,27 +1242,6 @@ mod view_window_tests {
         assert_eq!(
             (crop.full_size, crop.origin, crop.tile_size),
             ([600, 400], [0, 0], [600, 400])
-        );
-    }
-}
-
-#[cfg(test)]
-mod capture_preset_tests {
-    use super::*;
-
-    #[test]
-    fn a_capture_tile_keeps_the_preset_the_viewport_runs() {
-        let (viewport, tile) = ([1280, 720], [2560, 1440]);
-        // The two sizes prefer different presets, so following the tile's
-        // would rebuild the graph and rebuild it back.
-        assert_ne!(
-            temporal_quality(true, viewport),
-            temporal_quality(true, tile)
-        );
-        assert_eq!(frame_temporal_quality(true, tile, true), None);
-        assert_eq!(
-            frame_temporal_quality(true, viewport, false),
-            Some(Some(helio::TsrQuality::Native))
         );
     }
 }

@@ -28,9 +28,6 @@ pub struct ScenePayloadRegistration {
     /// frames, and stepping the scene, meanwhile. Cheap: asked every frame,
     /// idle ones too.
     pub settling: fn(&World) -> bool,
-    /// The feature reading it samples stochastically and needs temporal
-    /// resolve while it has content: hosts prefer TSR then.
-    pub temporal: bool,
 }
 
 impl pulsar_plugins::Contribution for ScenePayloadRegistration {
@@ -54,8 +51,6 @@ pub struct ScenePayloads {
     pub payloads: Vec<(&'static str, Arc<dyn Any + Send + Sync>)>,
     /// Problems the publishers reported.
     pub problems: Vec<String>,
-    /// Whether published content wants temporal resolve.
-    pub temporal: bool,
 }
 
 /// Every registered payload `world` publishes.
@@ -63,7 +58,6 @@ pub fn scene_payloads(world: &World) -> ScenePayloads {
     let mut out = ScenePayloads::default();
     for registration in pulsar_plugins::registered::<ScenePayloadRegistration>() {
         if let Some(payload) = (registration.publish)(world, &mut out.problems) {
-            out.temporal |= registration.temporal;
             out.payloads.push((registration.key, payload));
         }
     }
