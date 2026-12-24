@@ -4,10 +4,10 @@
 //! same callback a driver reset does. Needs a GPU adapter (lavapipe works);
 //! skips without one.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use engine_backend::scene::{SceneWorldExt, SpawnObject, ensure_gpu_mirror, new_scene};
+use engine_backend::scene::{ensure_gpu_mirror, new_scene, SceneWorldExt, SpawnObject};
 use engine_backend::services::device_loss::DeviceLoss;
 
 type Gpu = (Arc<wgpu::Device>, Arc<wgpu::Queue>);
