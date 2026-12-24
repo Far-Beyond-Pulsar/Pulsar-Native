@@ -83,7 +83,7 @@ impl Feed {
     pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
         Some(match order {
             // Not for them.
-            Order::Near(..) => return None,
+            Order::Near(..) | Order::Servers(_) => return None,
             Order::Level { level, start, .. } => {
                 *self = Self {
                     level,

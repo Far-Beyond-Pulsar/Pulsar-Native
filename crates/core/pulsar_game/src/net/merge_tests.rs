@@ -229,10 +229,11 @@ fn a_zone_that_begins_again_has_what_it_had() {
 #[test]
 fn a_zone_that_is_slow_does_not_hold_up_the_others() {
     let mut test = Test::new();
+    let patience = NetSettings::load().send_interval_us / 2;
     test.slot += 1;
     test.hear(A, News::default());
-    assert!(test.merge.publish(test.now + WAIT_US - 1).is_empty());
-    assert_eq!(test.merge.publish(test.now + WAIT_US).len(), 1);
+    assert!(test.merge.publish(test.now + patience - 1).is_empty());
+    assert_eq!(test.merge.publish(test.now + patience).len(), 1);
 }
 
 #[test]

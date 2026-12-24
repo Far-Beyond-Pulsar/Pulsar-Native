@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use pulsar_settings::project::multiplayer as keys;
+
 /// Command-line options of a dedicated server. What is not given is the
 /// project's (`project.multiplayer`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,6 +27,13 @@ pub struct ServerOptions {
     /// Be the gateway with this number: players join it, and it shows them all
     /// zones as one world.
     pub gateway: Option<u8>,
+    /// Take zones of the world when its director says so; the other servers find
+    /// this one at the address.
+    pub host: Option<String>,
+    /// Decide where the zones are and which server has which.
+    pub director: bool,
+    /// Tell the director's numbers here, over HTTP.
+    pub metrics: Option<String>,
     /// Listen here for the other servers instead of at the zone's address in
     /// the file.
     pub zone_listen: Option<String>,
@@ -48,8 +57,10 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
     \n                     [--content DIR] [--log FILE] [--ticks N]\
-    \n                     [--zones FILE (--zone NAME | --gateway N)\
-    \n                      [--zone-secret-file FILE] [--zone-listen ADDRESS]]\n\
+    \n                     [--zones FILE (--zone NAME | --gateway N\
+    \n                                    | --host ADDRESS | --director)\
+    \n                      [--zone-secret-file FILE] [--zone-listen ADDRESS]\
+    \n                      [--metrics ADDRESS]]\n\
     \n  --port N              the UDP port to listen on\
     \n  --level LEVEL         the level to load, as a path in the content\
     \n  --max-players N       most players connected at once\
@@ -73,7 +84,17 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n                        what the servers know and nobody else, 16\
     \n                        characters or more (also PULSAR_ZONE_SECRET)\
     \n  --zone-listen ADDRESS listen here for the other servers, if not at the\
-    \n                        zone's address in FILE";
+    \n                        zone's address in FILE\n\
+    \n  Or with zones that are split when they are crowded: FILE says where the\
+    \n  director is, {\"director\": \"ADDRESS\"}, and --world has {zone} in it, which\
+    \n  stands for the name of each zone:\
+    \n  --host ADDRESS        take a zone when there is one; the other servers\
+    \n                        find this one at ADDRESS. Start one more than there\
+    \n                        are zones, or as many as machines can take\
+    \n  --director            split and join zones and give them to servers; one\
+    \n                        for the world\
+    \n  --metrics ADDRESS     tell how the zones do at http://ADDRESS/, as\
+    \n                        Prometheus reads it; with --director";
 
 fn number<T: std::str::FromStr>(flag: &str, raw: &str) -> Result<T, String> {
     raw.parse()
@@ -122,6 +143,9 @@ impl ServerOptions {
                     let gateway: std::num::NonZeroU8 = number(&flag, &value()?)?;
                     options.gateway = Some(gateway.get());
                 }
+                "--host" => options.host = Some(value()?),
+                "--director" => options.director = true,
+                "--metrics" => options.metrics = Some(value()?),
                 "--zone-listen" => options.zone_listen = Some(value()?),
                 "--zone-secret-file" => options.zone_secret_file = Some(value()?.into()),
                 "--content" => options.content = Some(value()?.into()),
@@ -136,6 +160,13 @@ impl ServerOptions {
     /// Parse this process's arguments.
     pub fn from_env() -> Result<Self, String> {
         Self::from_args(std::env::args().skip(1))
+    }
+
+    /// How long a tick is.
+    pub(super) fn step(&self) -> std::time::Duration {
+        let project = || crate::net::setting(keys::TICK_RATE_HZ) as u32;
+        let rate = self.tick_rate.unwrap_or_else(project);
+        std::time::Duration::from_secs_f64(1.0 / f64::from(rate))
     }
 
     /// Where the world is kept; `None`: it ends with the server.

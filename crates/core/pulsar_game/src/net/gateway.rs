@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,17 +22,23 @@ use super::merge::Merge;
 use super::orders::{Heard, Order};
 use super::{layout, NetSettings, ServerStats};
 use crate::clock::Instant;
+use crate::zones::desk::{Desk, Told};
 use crate::zones::links::{decode, encode, End, Event, Links};
 use crate::zones::{Zone, ZoneMap};
 
 /// How long it waits for players before it looks at the zones.
 const POLL: Duration = Duration::from_millis(1);
 
+/// How long it waits for the director before it looks whether to stop.
+const FIRST_WORD: Duration = Duration::from_millis(100);
+
 /// How a gateway is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GatewayStatus {
     /// Zones whose servers are there.
     pub zones: usize,
+    /// Zones there are.
+    pub of: usize,
     pub players: usize,
     /// Objects of all zones.
     pub objects: usize,
@@ -46,6 +53,29 @@ pub enum OpenGatewayError {
     Host(String),
     #[error("cannot start a network thread: {0}")]
     Thread(std::io::Error),
+}
+
+fn map_of(told: &Told) -> Option<ZoneMap> {
+    let Told::Directory(directory) = told else {
+        return None;
+    };
+    let map = directory.map();
+    map.inspect_err(|error| tracing::error!("Unusable borders: {error}"))
+        .ok()
+}
+
+fn calls(map: &ZoneMap) -> Vec<(End, String)> {
+    let zones = map.zones();
+    zones
+        .map(|zone| (End::Zone(zone.0), map.address(zone).to_owned()))
+        .collect()
+}
+
+fn names(map: &ZoneMap) -> HashMap<Zone, String> {
+    let zones = map.zones();
+    zones
+        .map(|zone| (zone, map.name(zone).to_owned()))
+        .collect()
 }
 
 /// See the module doc.
@@ -63,6 +93,8 @@ pub struct Gateway {
     passed: Duration,
     /// Names, for what is logged.
     zones: HashMap<Zone, String>,
+    /// Of a world whose zones change: who says how.
+    desk: Option<Desk>,
 }
 
 impl Gateway {
@@ -79,9 +111,7 @@ impl Gateway {
     ) -> Result<Self, OpenGatewayError> {
         let mut settings = NetSettings::load();
         settings.max_players = max_players.unwrap_or(settings.max_players);
-        let zones = map.zones();
-        let calls = zones.map(|zone| (End::Zone(zone.0), map.address(zone).to_owned()));
-        let links = Links::new(End::Gateway(number), secret, None, calls.collect())
+        let links = Links::new(End::Gateway(number), secret, None, calls(map))
             .map_err(OpenGatewayError::Thread)?;
         let merge = Merge::new(number, &settings, map.zones());
 
@@ -118,7 +148,6 @@ impl Gateway {
         })
         .map_err(OpenGatewayError::Thread)?;
         tracing::info!(%address, number, "Gateway");
-        let names = map.zones().map(|zone| (zone, map.name(zone).to_owned()));
         Ok(Self {
             links,
             merge,
@@ -130,8 +159,41 @@ impl Gateway {
             started,
             passing: Duration::ZERO,
             passed: Duration::ZERO,
-            zones: names.collect(),
+            zones: names(map),
+            desk: None,
         })
+    }
+
+    /// The same for a world whose zones change, with a director at `director`.
+    /// Waits until that says which there are; `None`: `stop` was set first.
+    pub fn open_directed(
+        number: u8,
+        (director, secret): (&str, &str),
+        address: SocketAddr,
+        password: Option<&str>,
+        max_players: Option<usize>,
+        stop: &AtomicBool,
+    ) -> Result<Option<Self>, OpenGatewayError> {
+        let desk = Desk::open(End::Gateway(number), director, secret, None)
+            .map_err(OpenGatewayError::Thread)?;
+        while !stop.load(Ordering::Relaxed) {
+            let Some(map) = desk.wait(FIRST_WORD).as_ref().and_then(map_of) else {
+                continue;
+            };
+            let gateway = Self::open(number, &map, secret, address, password, max_players);
+            let desk = Some(desk);
+            return Ok(Some(Self { desk, ..gateway? }));
+        }
+        Ok(None)
+    }
+
+    /// The zones and their servers are those of `map` now.
+    fn set_map(&mut self, map: &ZoneMap) {
+        self.links.call(calls(map));
+        self.zones = names(map);
+        let there = map.zones().filter(|zone| !map.rests(*zone));
+        let now = self.started.elapsed().as_micros() as u64;
+        self.merge.set_zones(&there.collect(), now);
     }
 
     /// Where players join.
@@ -142,6 +204,7 @@ impl Gateway {
     pub fn status(&self) -> GatewayStatus {
         GatewayStatus {
             zones: self.merge.speaking(),
+            of: self.merge.zones(),
             players: self.shown.lock().players,
             objects: self.merge.objects(),
         }
@@ -163,6 +226,11 @@ impl Gateway {
             Err(RecvTimeoutError::Disconnected) => return false,
         }
         let begun = Instant::now();
+        while let Some(told) = self.desk.as_ref().and_then(Desk::hear) {
+            if let Some(map) = map_of(&told) {
+                self.set_map(&map);
+            }
+        }
         while let Ok(heard) = self.heard.try_recv() {
             self.merge.hear_player(heard);
         }

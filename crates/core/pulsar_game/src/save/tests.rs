@@ -24,6 +24,7 @@ mod fixtures;
 use fixtures::*;
 
 mod across;
+mod directed;
 mod gateway;
 mod keep;
 mod killed;
@@ -35,6 +36,7 @@ mod served;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_that_change;
 
 const HERO: &str = "hero-guid";
 const SPAWNER: &str = "spawner-guid";

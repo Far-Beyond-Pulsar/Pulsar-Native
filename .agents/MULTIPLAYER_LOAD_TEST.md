@@ -12,6 +12,7 @@ just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
 just net-bots --link-kb 10                       players on slow links, 10 kB/s each
 just net-bots --flood 50000                      50,000 fake joins a second meanwhile
 just net-bots --zones 4                          the world on four servers behind a gateway
+just net-bots --servers 6 --kill-every 20 --day 240   zones that split and join, a server killed every 20 s
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
 just net-bots --out <folder>                     also write report.md and report.json
 ```
@@ -33,6 +34,10 @@ just net-bots --out <folder>                     also write report.md and report
 - With `--zones` the world is on that many servers (`MULTIPLAYER_GAME_PLAN.md`, section 22), each a process with a store
   of its own, and the players join a gateway in another one. Objects walk from zone to zone all the time. At the end
   every object must be in exactly one zone, too.
+- With `--servers` a director splits and joins the zones (section 23 there), on that many servers with the command line of
+  real ones. `--gateways` shares the players out, `--rules` are the director's as JSON, `--kill-every` kills a server that
+  has a zone and starts another (and the director with every fifth), and with `--day` everyone is drawn to one corner of
+  the world and then to the one across. The report says how many zones there were and how long one had no server.
 - At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
   (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
   past the margin are not extra.

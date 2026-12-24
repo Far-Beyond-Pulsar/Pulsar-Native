@@ -274,6 +274,33 @@ impl Measuring {
     }
 }
 
+impl Measured {
+    /// Two servers of the same world as one: what they did together, and the
+    /// slower one's times.
+    pub fn with(self, other: Self) -> Self {
+        Self {
+            seconds: self.seconds.max(other.seconds),
+            ticks: self.ticks.min(other.ticks),
+            sends: self.sends.min(other.sends),
+            tick_p50: self.tick_p50.max(other.tick_p50),
+            tick_p99: self.tick_p99.max(other.tick_p99),
+            tick_max: self.tick_max.max(other.tick_max),
+            send_p50: self.send_p50.max(other.send_p50),
+            send_p99: self.send_p99.max(other.send_p99),
+            parts: self.parts,
+            cores: self.cores + other.cores,
+            sent: self.sent + other.sent,
+            sent_bytes: self.sent_bytes + other.sent_bytes,
+            refused: self.refused + other.refused,
+            received: self.received + other.received,
+            received_bytes: self.received_bytes + other.received_bytes,
+            players: self.players + other.players,
+            memory_empty: self.memory_empty + other.memory_empty,
+            memory: self.memory + other.memory,
+        }
+    }
+}
+
 pub fn stats(game: &TickLoop) -> ServerStats {
     game.server_stats().unwrap_or_default()
 }
