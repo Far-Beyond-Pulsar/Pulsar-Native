@@ -20,6 +20,20 @@ pub(crate) struct PropertyAttrOptions {
     pub(crate) no_events: bool,
     /// `replicated`: a multiplayer server tells its clients of this property.
     pub(crate) replicated: bool,
+    /// What the property goes back to when it is reset.
+    pub(crate) default: FieldDefault,
+}
+
+/// What a property says of its default (`pulsar_reflection::PropertyDefaults`).
+#[derive(Default)]
+pub(crate) enum FieldDefault {
+    /// Nothing: its value in the class's `Default`.
+    #[default]
+    Class,
+    /// `default = expr`.
+    Value(Box<Expr>),
+    /// `no_default`: it has none.
+    None,
 }
 
 #[derive(Clone, Debug)]
@@ -75,7 +89,13 @@ pub(crate) fn parse_property_attr(field: &Field) -> PropertyAttrOptions {
             if arg.path().is_ident("replicated") {
                 out.replicated = true;
             }
+            if arg.path().is_ident("no_default") {
+                out.default = FieldDefault::None;
+            }
             if let Meta::NameValue(name_value) = arg {
+                if name_value.path.is_ident("default") {
+                    out.default = FieldDefault::Value(Box::new(name_value.value.clone()));
+                }
                 if name_value.path.is_ident("category")
                     && let Expr::Lit(expr_lit) = &name_value.value
                     && let Lit::Str(lit_str) = &expr_lit.lit
@@ -300,6 +320,92 @@ pub(crate) fn generate_property_metadata(
             setter: #setter,
         }
     }
+}
+
+/// The `PropertyDefaults` impl: an arm per property, then the `#[sub_props]`
+/// groups, each asked for the names this struct does not have itself.
+pub(crate) fn property_defaults_impl(
+    input: &syn::DeriveInput,
+    property_fields: &[&Field],
+    sub_props_fields: &[&Field],
+) -> proc_macro2::TokenStream {
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let arms = property_fields.iter().map(|field| {
+        let ident = field
+            .ident
+            .as_ref()
+            .expect("property fields come from Fields::Named, so they have identifiers");
+        let property = ident.to_string();
+        let ty = &field.ty;
+        match parse_property_attr(field).default {
+            FieldDefault::Class => quote! {
+                #property => ::core::option::Option::Some(Box::new(self.#ident.clone())),
+            },
+            FieldDefault::Value(value) => quote! {
+                #property => {
+                    let value: #ty = #value;
+                    ::core::option::Option::Some(Box::new(value))
+                }
+            },
+            FieldDefault::None => quote! { #property => ::core::option::Option::None, },
+        }
+    });
+    let groups = sub_props_fields.iter().map(|field| {
+        let ident = &field.ident;
+        quote! {
+            .or_else(|| pulsar_reflection::PropertyDefaults::property_default(&self.#ident, property))
+        }
+    });
+    quote! {
+        impl #impl_generics pulsar_reflection::PropertyDefaults for #name #ty_generics #where_clause {
+            fn property_default(
+                &self,
+                property: &str,
+            ) -> ::core::option::Option<Box<dyn ::std::any::Any>> {
+                match property {
+                    #(#arms)*
+                    _ => ::core::option::Option::<Box<dyn ::std::any::Any>>::None #(#groups)*,
+                }
+            }
+        }
+    }
+}
+
+/// `impl Default` built from the fields' own defaults, `Default::default()` for
+/// the others: with the `default` flag, a class whose properties name defaults
+/// has them in a new value too, so the two cannot disagree. `None` when no
+/// property names one (the plain derive serves).
+pub(crate) fn default_impl(item: &syn::ItemStruct) -> Option<proc_macro2::TokenStream> {
+    let mut named = false;
+    let fields: Vec<_> = item
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let ident = field.ident.as_ref()?;
+            Some(match parse_property_attr(field).default {
+                FieldDefault::Value(value) => {
+                    named = true;
+                    quote! { #ident: #value }
+                }
+                FieldDefault::Class | FieldDefault::None => {
+                    quote! { #ident: ::core::default::Default::default() }
+                }
+            })
+        })
+        .collect();
+    if !named {
+        return None;
+    }
+    let name = &item.ident;
+    let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
+    Some(quote! {
+        impl #impl_generics ::core::default::Default for #name #ty_generics #where_clause {
+            fn default() -> Self {
+                Self { #(#fields),* }
+            }
+        }
+    })
 }
 
 /// Capitalize first letter of a string

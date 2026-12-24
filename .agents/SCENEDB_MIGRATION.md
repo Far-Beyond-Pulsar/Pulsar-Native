@@ -108,8 +108,9 @@ keep only their own flag (`Visibility`); the rule is applied in one place,
   queues an `ObjectUpdate` and wakes the view; the properties panel follows
   the selected object this way. Renderers and other bulk readers never
   subscribe.
-- The world's change tracker (`World::revision`) paces idle frames; it is
-  closed once per frame by `engine_backend::scene::end_change_window`.
+- The world's change tracker only counts (`SharedChangeTracker::counting`):
+  `World::revision` paces idle frames. Nothing keeps what was written, so
+  there is nothing to drain; who needs it reads a change journal.
 
 ## Renderer
 

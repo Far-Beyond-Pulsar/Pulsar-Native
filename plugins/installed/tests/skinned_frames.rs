@@ -17,8 +17,8 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_component::skinning::SharedPose;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
-    show_own_pose, show_shared_pose, MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent,
-    StaticMeshComponent, StaticMeshMaterialSlot, StaticMeshMaterialSlots,
+    show_own_pose, show_shared_pose, MeshAssetPath, MeshGeometryKey, ShownShared,
+    SkeletalMeshComponent, StaticMeshComponent, StaticMeshMaterialSlot, StaticMeshMaterialSlots,
 };
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
@@ -467,11 +467,10 @@ fn skinned_frames() {
     let share = |angle: f32| {
         let (bones, pose) = bent(angle);
         let mut world = scene.state.scene.world_mut();
-        show_shared_pose(
-            &mut world,
-            scene.tube,
-            &Arc::new(SharedPose::new(bones, pose)),
-        )
+        let pose = Arc::new(SharedPose::new(bones, pose));
+        show_shared_pose(&mut world, scene.tube, &pose);
+        let shown = world.get::<ShownShared>(scene.tube);
+        shown.is_some_and(|shown| Arc::ptr_eq(&shown.0, &pose))
     };
     renderer.editor_mailbox().set_viewport_debug_mode(0);
     pose(0.0);

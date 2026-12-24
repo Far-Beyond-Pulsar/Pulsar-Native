@@ -22,6 +22,12 @@ pub(crate) struct TestGizmo {
     pub charges: i32,
 }
 
+impl pulsar_reflection::PropertyDefaults for TestGizmo {
+    fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 impl EngineClass for TestGizmo {
     fn class_name() -> &'static str {
         "TestGizmo"

@@ -11098,6 +11098,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rayon",
+ "rustc-hash 2.1.3",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -11317,6 +11318,7 @@ dependencies = [
 name = "mocap_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_import",
  "bytemuck",
  "editor_task_queue",
  "engine_fs",
@@ -16426,6 +16428,7 @@ dependencies = [
  "helio-pass-history",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -18849,10 +18852,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-dependencies = [
- "serde",
- "serde_core",
-]
 
 [[package]]
 name = "seq-macro"
@@ -19372,6 +19371,7 @@ name = "skeletal_assets"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "engine_fs",
  "glam 0.33.5",
  "graphy-blueprint",
@@ -19379,6 +19379,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "smallvec",
  "tempfile",
  "uuid 1.25.0",
 ]

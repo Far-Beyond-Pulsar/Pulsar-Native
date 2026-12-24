@@ -26,6 +26,8 @@ use crate::WorldSettingsPanel;
 /// A component class's reflected properties, read once.
 pub(super) struct ClassProperties {
     properties: Vec<PropertyMetadata>,
+    /// What each goes back to when it is reset, in the same order.
+    defaults: Vec<Option<Box<dyn Any>>>,
     /// The default instance the metadata was read from, kept alive with it.
     _default_instance: Box<dyn pulsar_reflection::EngineClass>,
 }
@@ -33,8 +35,13 @@ pub(super) struct ClassProperties {
 impl ClassProperties {
     pub(super) fn load(class_name: &str) -> Option<Arc<Self>> {
         let instance = REGISTRY.create_instance(class_name)?;
+        let properties = instance.get_properties();
         Some(Arc::new(Self {
-            properties: instance.get_properties(),
+            defaults: properties
+                .iter()
+                .map(|prop| instance.property_default(prop.name))
+                .collect(),
+            properties,
             _default_instance: instance,
         }))
     }
@@ -54,9 +61,11 @@ pub(super) fn component_property_rows(
     window: &mut Window,
     cx: &mut Context<WorldSettingsPanel>,
 ) -> Option<Vec<AnyElement>> {
-    let values: Vec<Box<dyn Any>> = {
+    let (values, of_class) = {
         let state = state.read();
         let world = state.scene.world();
+        // A class's own defaults are shown with the object, in the properties panel.
+        let of_class = crate::scene_edit::classes::class_root_of(&world, object_id).is_some();
         crate::scene_edit::components::with_world_component(
             &world,
             object_id,
@@ -67,15 +76,21 @@ pub(super) fn component_property_rows(
                     .properties
                     .iter()
                     .map(|prop| (prop.getter)(instance))
-                    .collect()
+                    .collect::<Vec<Box<dyn Any>>>()
             },
         )
+        .map(|values| (values, of_class))
     }?;
 
     // Per instance, so a different one never inherits widget state.
     let editor_key = format!("{class_name}#{object_id}#{component_index}");
     let mut rows = Vec::with_capacity(values.len());
-    for (prop, value) in properties.properties.iter().zip(values.iter()) {
+    for ((prop, value), default) in properties
+        .properties
+        .iter()
+        .zip(values.iter())
+        .zip(&properties.defaults)
+    {
         let write_back = {
             let state = state.clone();
             let object_id = object_id.to_string();
@@ -95,7 +110,7 @@ pub(super) fn component_property_rows(
                 },
             )
         };
-        rows.push(ui_common::render_property_row_runtime(
+        let row = ui_common::render_property_row_runtime(
             property_state,
             "world",
             &editor_key,
@@ -107,7 +122,37 @@ pub(super) fn component_property_rows(
             write_back,
             window,
             cx,
-        ));
+        );
+        rows.push(match default {
+            Some(default) if !of_class => {
+                let state = state.clone();
+                let object_id = object_id.to_string();
+                let prop_name = prop.name.to_string();
+                ui_common::decorate_property_override(
+                    row,
+                    SharedString::from(format!("revert-{editor_key}-{}", prop.name)),
+                    &ui_common::PropertyOverride {
+                        overridden: !crate::scene_edit::classes::property_equals_default(
+                            value.as_ref(),
+                            default.as_ref(),
+                        ),
+                        tooltip: "Reset to default",
+                        on_revert: Some(Arc::new(move |_: &mut Window, _: &mut App| {
+                            execute_command(
+                                &mut state.write(),
+                                SceneCommand::RevertComponentProperty {
+                                    targets: vec![(object_id.clone(), component_index)],
+                                    class_name: class_name.to_string(),
+                                    prop_name: prop_name.clone(),
+                                },
+                            );
+                        })),
+                    },
+                    cx,
+                )
+            }
+            _ => row,
+        });
     }
     Some(rows)
 }
