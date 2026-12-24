@@ -7,8 +7,8 @@
 //! * the plugin's own setting (`compiler_diagnostics`) turns the compiler's
 //!   source off and on, and the open file is checked again when it is back on.
 //!
-//! Nothing is spawned: the server's `path` setting names a file that does not
-//! exist, so locating it fails (a missing status) and no process starts.
+//! By default, the server path names a missing file. The opt-in live test
+//! takes a local CLI from PULSAR_TEST_TS_CLI and never installs packages.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -74,7 +74,7 @@ fn diagnostic(file: &std::path::Path, message: &str) -> ui::diagnostics::Diagnos
 }
 
 struct Setup {
-    _project: tempfile::TempDir,
+    project: tempfile::TempDir,
     class: std::path::PathBuf,
     service: gpui::Entity<LanguageServers>,
     store: gpui::Entity<pulsar_lsp::DiagnosticsStore>,
@@ -110,7 +110,7 @@ fn setup(cx: &mut TestAppContext) -> Setup {
     });
     let store = service.read_with(cx, |service, _| service.diagnostics());
     Setup {
-        _project: project,
+        project,
         class,
         service,
         store,
@@ -124,6 +124,90 @@ fn sources(cx: &mut TestAppContext, setup: &Setup) -> Vec<String> {
         .into_iter()
         .map(|(source, _)| source.label())
         .collect()
+}
+
+fn discover(cx: &mut TestAppContext, s: &Setup) -> gpui::Entity<pulsar_lsp::LanguageServer> {
+    let root = s.project.path();
+    let dirs = pulsar_class::find_class_dirs(root);
+    s.service.update(cx, |service, cx| {
+        let mut scan = service.class_server_scan(cx).unwrap();
+        let problems = pulsar_class::language::visit_class_languages(&dirs, |language, dir| {
+            scan.observe(language, dir);
+        });
+        assert!(problems.is_empty(), "{problems:?}");
+        service.apply_class_scan(scan, cx);
+        let offer = service.existing_server_for(&s.class, cx).unwrap();
+        let server = offer.read(cx);
+        assert_eq!(server.root(), root.join("src/classes"));
+        assert!(matches!(
+            server.status(),
+            pulsar_lsp::ServerStatus::Missing(_)
+        ));
+        assert!(server.installer().is_some());
+        assert!(!server.is_installing());
+        assert!(server.task_id().is_none());
+        assert!(!root.join("src/classes/tsconfig.json").exists());
+        offer
+    })
+}
+
+#[gpui::test]
+fn discovery_offers_install_before_first_open(cx: &mut TestAppContext) {
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let s = setup(cx);
+    let offer = discover(cx, &s);
+    s.service.update(cx, |service, cx| {
+        let opened = service.server_for(&s.class, cx).unwrap();
+        assert_eq!(opened.entity_id(), offer.entity_id());
+        service.stop(&opened.read(cx).id().clone(), cx);
+    });
+    pulsar_plugins::deactivate();
+}
+
+#[gpui::test]
+#[ignore = "requires Node.js and PULSAR_TEST_TS_CLI pointing at a local cli.mjs"]
+fn live_typescript_reports_and_clears_a_type_error(cx: &mut TestAppContext) {
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let s = setup(cx);
+    let cli = std::env::var("PULSAR_TEST_TS_CLI").expect("set the TypeScript server CLI path");
+    let bad = "export const value: number = 'oops';";
+    std::fs::write(&s.class, bad).unwrap();
+    let offer = discover(cx, &s);
+    let server = s.service.update(cx, |service, cx| {
+        // Change the executable between discovery and the very first open.
+        engine_state::global_config()
+            .owner_handle(pulsar_settings::plugin::NS, SERVER_GROUP)
+            .unwrap()
+            .set("path", cli)
+            .unwrap();
+        let server = service.server_for(&s.class, cx).unwrap();
+        assert_eq!(server.entity_id(), offer.entity_id());
+        server
+            .read(cx)
+            .did_open_file(&s.class, bad, "typescript")
+            .unwrap();
+        server
+    });
+    wait_for(cx, "a TypeScript assignability error", |cx| {
+        s.store.read_with(cx, |store, _| {
+            store.for_file(&s.class).iter().any(|(source, diagnostic)| {
+                matches!(source, DiagnosticSource::Server(_))
+                    && diagnostic.message.contains("not assignable")
+            })
+        })
+    });
+    server.read_with(cx, |server, _| {
+        server
+            .did_change_file(&s.class, "export const value: number = 42;", 2)
+            .unwrap()
+    });
+    wait_for(cx, "the corrected document", |cx| {
+        server.read_with(cx, |server, _| server.is_initialized()) && sources(cx, &s).is_empty()
+    });
+    s.service.update(cx, |service, cx| {
+        service.stop(&server.read(cx).id().clone(), cx);
+    });
+    pulsar_plugins::deactivate();
 }
 
 #[gpui::test]

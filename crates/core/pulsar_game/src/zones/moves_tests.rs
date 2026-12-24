@@ -3,22 +3,12 @@
 
 use std::collections::BTreeSet;
 
+use super::super::directory::Directory;
+use super::super::test_random::Random;
 use super::*;
 
 const ZONES: usize = 4;
 const THINGS: u32 = 300;
-
-struct Random(u64);
-
-impl Random {
-    fn below(&mut self, limit: usize) -> usize {
-        // xorshift64*
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as usize % limit
-    }
-}
 
 /// What the store of a zone has, written as one.
 #[derive(Clone, Default)]
@@ -105,7 +95,7 @@ impl World {
         let disk = &self.disks[zone];
         let known = (disk.kept != Kept::default()).then(|| disk.kept.clone());
         let me = Zone(zone as u16);
-        let moves = Moves::new(Arc::clone(&self.map), me, known, self.lives).unwrap();
+        let moves = Moves::new(&self.map, me, known, self.lives).unwrap();
         self.servers[zone] = Some(Server {
             things: disk.things.clone(),
             moves,
@@ -331,7 +321,7 @@ fn a_zone_that_begins_anew_takes_what_comes_and_drops_nothing() {
 #[test]
 fn a_store_is_one_zones() {
     let map = map();
-    let begin = |me: u16, kept| Moves::new(Arc::clone(&map), Zone(me), kept, 1);
+    let begin = |me: u16, kept| Moves::new(&map, Zone(me), kept, 1);
     let own = begin(1, None).unwrap().own.clone();
     let kept = Kept {
         own,
@@ -354,4 +344,41 @@ fn a_store_is_one_zones() {
         kept: 0,
     };
     assert_eq!(moves.hear(Zone(1), hello), Err(ZoneError::OtherGround));
+}
+
+#[test]
+fn what_a_zone_says_before_it_is_in_the_map_is_not_lost() {
+    let mut directory = Directory::new("w".into(), 50.0);
+    let old = directory.map().unwrap();
+    directory.wake().unwrap();
+    let new = directory.map().unwrap();
+    let (a, b) = (Zone(0), Zone(1));
+    let mut one = Moves::new(&old, a, None, 1).unwrap();
+    let mut other = Moves::new(&new, b, None, 2).unwrap();
+    other.send(a, packed(&[7]));
+    other.cut();
+    other.kept();
+
+    let hello = other.met(a).unwrap();
+    assert_eq!(one.met(b), None);
+    assert_eq!(one.hear(b, hello), Ok(None));
+    assert!(one.set_map(&old).is_empty());
+    let mut answers = Vec::new();
+    let mut came = Vec::new();
+    for (zone, heard) in one.set_map(&new) {
+        match heard {
+            Heard::Met => answers.extend(one.met(zone)),
+            Heard::Word(word) => came.extend(one.hear(zone, word).unwrap()),
+            Heard::Lost => {}
+        }
+    }
+    for word in answers {
+        assert_eq!(other.hear(a, word), Ok(None));
+    }
+    let mut said = Vec::new();
+    other.say(|_, word| said.push(word));
+    for word in said {
+        came.extend(one.hear(b, word).unwrap());
+    }
+    assert_eq!(came, [packed(&[7])]);
 }

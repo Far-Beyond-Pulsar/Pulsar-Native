@@ -63,7 +63,11 @@ use pulsar_state_sync::cells::Layout;
 use pulsar_state_sync::{Lane, Schema};
 use std::sync::Arc;
 
+use pulsar_scenedb::{Entity, World};
+
+use crate::scripting::ScriptDriver;
 use crate::tick::TickLoop;
+use crate::zones::ZoneMap;
 
 pub use pulsar_class::replication::Replicated;
 
@@ -124,6 +128,8 @@ pub struct ServerStats {
     pub sends: u32,
     /// The latest send, part by part.
     pub times: StepTimes,
+    /// What the network thread did for all sends.
+    pub busy: Duration,
     /// The socket's totals.
     pub traffic: pulsar_net::game::Traffic,
 }
@@ -247,6 +253,29 @@ enum Side {
 pub struct NetSession {
     side: Side,
     started: Instant,
+}
+
+impl NetSession {
+    /// The objects this server tells players of.
+    pub(crate) fn told_of(&self) -> impl Iterator<Item = Entity> + '_ {
+        let server = match &self.side {
+            Side::Server { server, .. } => Some(server),
+            Side::Client(_) => None,
+        };
+        server.into_iter().flat_map(|it| it.objects.keys().copied())
+    }
+
+    /// The borders between the zones of the world are those of `map` now.
+    pub(crate) fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        if let Side::Server { server, .. } = &mut self.side {
+            server.set_zone_map(map, world, driver);
+        }
+    }
 }
 
 fn resolve(address: &str) -> Result<SocketAddr, String> {

@@ -102,6 +102,20 @@ impl ScriptDriver {
         kept.answered.insert(identity);
     }
 
+    /// Who plays here or is about to, or left since the last cut: what the
+    /// store has of anyone else is what they are.
+    pub(crate) fn known_here(&self, world: &World) -> HashSet<String> {
+        let kept = self.kept.iter();
+        let mut here: HashSet<String> = kept
+            .flat_map(|kept| kept.asked.iter().chain(&kept.answered).cloned())
+            .collect();
+        here.extend(self.records.keys().cloned());
+        let seated = self.players_here().iter();
+        let who = seated.filter_map(|player| replication::identity_of(world, *player));
+        here.extend(who.map(str::to_owned));
+        here
+    }
+
     /// `record` is what `identity` had in the zone they come from.
     pub(super) fn receive_record(&mut self, identity: String, record: Arc<SaveData>) {
         if let Some(kept) = &mut self.kept {
