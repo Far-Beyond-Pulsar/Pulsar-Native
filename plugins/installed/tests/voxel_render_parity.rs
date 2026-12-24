@@ -523,9 +523,7 @@ fn game_tick(
         "voxel errors: {:?}",
         prepared.new_errors
     );
-    renderer
-        .render(&prepared.camera, &target.view)
-        .expect("render");
+    renderer.render(prepared, &target.view).expect("render");
     target.wait();
     view
 }
