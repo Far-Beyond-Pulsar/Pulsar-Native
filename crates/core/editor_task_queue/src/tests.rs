@@ -739,6 +739,26 @@ fn global_rayon_pool_workers_are_registered_with_unknown_state() {
 }
 
 #[test]
+fn background_work_stays_off_the_pool_frames_wait_for() {
+    use rayon::prelude::*;
+    let (send, names) = mpsc::channel();
+    pools::spawn_background(move || {
+        (0..64).into_par_iter().for_each(|_| {
+            let name = std::thread::current().name().map(str::to_owned);
+            send.send(name).unwrap();
+        });
+    });
+    let names: Vec<_> = names.iter().collect();
+    assert_eq!(names.len(), 64);
+    assert!(names
+        .iter()
+        .all(|name| name.as_deref().unwrap().starts_with(pools::BACKGROUND_POOL)));
+    assert!(thread_snapshots().iter().any(|t| {
+        t.pool.as_deref() == Some(pools::BACKGROUND_POOL) && t.role == ThreadRole::Compute
+    }));
+}
+
+#[test]
 fn editor_task_workers_are_registered_and_show_their_task() {
     let queue = TaskQueue::new();
     let (release, gate) = mpsc::channel::<()>();

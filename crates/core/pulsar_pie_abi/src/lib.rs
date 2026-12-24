@@ -304,6 +304,7 @@ pub mod input_kind {
 /// A single input event forwarded from the editor's input abstraction. Kept flat
 /// and `#[repr(C)]` so no platform-specific handling leaks into the game lib.
 #[repr(C)]
+#[derive(Clone, Copy, Debug)]
 pub struct InputEvent {
     /// One of the [`input_kind`] constants.
     pub kind: u32,

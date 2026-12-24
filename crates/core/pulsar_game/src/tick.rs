@@ -536,7 +536,7 @@ impl TickLoop {
         if self.advance_level_flow() {
             self.pump_assets();
             self.run_net(true);
-            self.close_change_window();
+            self.check_static_moves();
             if let Some(pointer) = &self.pointer {
                 pointer.end_tick();
             }
@@ -550,8 +550,8 @@ impl TickLoop {
         crate::latency::tick_systems_done(latency_stamp);
 
         // Actors can remove/disable live components after their component
-        // tick. End their owner-scoped lifecycle now, before SceneDB's
-        // end-of-window cleanup drains the independent removal journal.
+        // tick. End their owner-scoped lifecycle now, before a handler or a
+        // script runs.
         {
             profiling::profile_scope!("TickLoop::removals_after_components");
             self.process_component_removals();
@@ -567,8 +567,8 @@ impl TickLoop {
         self.sync_sublevels();
 
         // Script commands may remove or disable typed components after the
-        // native component and actor phases. Drain those lifecycle endings
-        // before closing the SceneDB change window as well.
+        // native component and actor phases. End those lifecycles this tick
+        // as well.
         {
             profiling::profile_scope!("TickLoop::removals_after_scripts");
             self.process_component_removals();
@@ -581,7 +581,7 @@ impl TickLoop {
         // of it wins over what ran here.
         self.run_net(false);
         self.read_changes();
-        self.close_change_window();
+        self.check_static_moves();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.
