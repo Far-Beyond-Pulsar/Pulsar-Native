@@ -10,7 +10,7 @@ use quinn_proto::crypto;
 use quinn_proto::crypto::rustls::QuicServerConfig;
 use rcgen::{CertificateParams, PublicKeyData, SerialNumber, SignatureAlgorithm, SigningKey};
 use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
+use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1_SIGNING};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use time::{Duration, OffsetDateTime};
@@ -64,12 +64,9 @@ impl Key {
         let failed = |_| rcgen::Error::RingUnspecified;
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random)
             .map_err(failed)?;
-        let pair = EcdsaKeyPair::from_pkcs8(
-            &ECDSA_P256_SHA256_ASN1_SIGNING,
-            pkcs8.as_ref(),
-            &random,
-        )
-        .map_err(|error| rcgen::Error::RingKeyRejected(error.to_string()))?;
+        let pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random)
+                .map_err(|error| rcgen::Error::RingKeyRejected(error.to_string()))?;
         Ok(Self {
             pair,
             pkcs8: pkcs8.as_ref().to_vec(),
@@ -118,9 +115,8 @@ impl Identity {
             CertificateParams::new(["localhost".to_owned()]).map_err(IdentityError::Unmade)?;
         params.not_before = OffsetDateTime::now_utc() - BEFORE;
         params.not_after = params.not_before + HOLDS;
-        let mut serial = ring::digest::digest(&ring::digest::SHA256, key.der_bytes())
-            .as_ref()[..20]
-            .to_vec();
+        let mut serial =
+            ring::digest::digest(&ring::digest::SHA256, key.der_bytes()).as_ref()[..20].to_vec();
         serial[0] &= 0x7f;
         params.serial_number = Some(SerialNumber::from(serial));
         let certificate = params.self_signed(&key).map_err(IdentityError::Unmade)?;
