@@ -96,13 +96,13 @@
         "data": {
           "enabled": true,
           "form": "Cluster",
-          "radius": 350.0,
+          "radius": 230.0,
           "width": 400.0,
           "thickness": 120.0,
           "count": 500,
           "seed": 7,
-          "smallest": 6.0,
-          "largest": 60.0,
+          "smallest": 8.0,
+          "largest": 80.0,
           "voxel_size": 0.5,
           "shapes": 24,
           "roughness": 0.6,
@@ -145,10 +145,10 @@
         "class_name": "AtmosphereComponent",
         "enabled": true,
         "data": {
-          "enabled": false,
+          "enabled": true,
           "placement": "PlanetAtOwner",
-          "planet_radius_km": 1737.4,
-          "thickness_km": 100.0,
+          "planet_radius_km": 0.0001,
+          "thickness_km": 0.0001,
           "ground_albedo": [
             0.3,
             0.3,
@@ -156,30 +156,34 @@
           ],
           "sun_angular_radius_deg": 0.26786,
           "rayleigh_scattering": [
-            0.005802,
-            0.013558,
-            0.0331
+            0.0,
+            0.0,
+            0.0
           ],
           "rayleigh_scale_height_km": 8.0,
           "mie_scattering": [
-            0.003996,
-            0.003996,
-            0.003996
+            0.0,
+            0.0,
+            0.0
           ],
           "mie_absorption": [
-            0.0044,
-            0.0044,
-            0.0044
+            0.0,
+            0.0,
+            0.0
           ],
           "mie_scale_height_km": 1.2,
           "mie_anisotropy": 0.8,
           "ozone_absorption": [
-            0.00065,
-            0.001881,
-            8.5e-05
+            0.0,
+            0.0,
+            0.0
           ],
           "ozone_center_km": 25.0,
-          "ozone_width_km": 30.0
+          "ozone_width_km": 30.0,
+          "night_sky_enabled": true,
+          "star_brightness": 3.0,
+          "star_count": 6000.0,
+          "clouds_enabled": false
         }
       }
     ],
@@ -470,11 +474,11 @@
     "camera": {
       "position": [
         0.0,
-        40.0,
-        520.0
+        20.0,
+        250.0
       ],
       "yaw": 0.0,
-      "pitch": -0.07
+      "pitch": 0.05
     }
   }
 }
