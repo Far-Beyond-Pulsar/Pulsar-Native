@@ -48,6 +48,10 @@ pub struct Library<'a> {
     /// Every other thing that has a name.
     pub data: HashMap<&'a str, Place>,
     pub thread_locals: HashSet<&'a str>,
+    /// The names other crates can use.
+    pub shared: HashSet<&'a str>,
+    /// What crates it uses have, by name, once they were [added](Self::supply).
+    pub supplied: HashMap<&'a str, Place>,
 }
 
 /// The compiler gives a private function another name when it lets other units
@@ -75,22 +79,49 @@ fn is_nameless(name: &str) -> bool {
 
 impl<'a> Library<'a> {
     pub fn read(bytes: &'a [u8]) -> Result<Self> {
-        let archive = object::read::archive::ArchiveFile::parse(bytes)?;
         let mut library = Self {
             objects: Vec::new(),
             functions: HashMap::new(),
             beginnings: HashMap::new(),
             data: HashMap::new(),
             thread_locals: HashSet::new(),
+            shared: HashSet::new(),
+            supplied: HashMap::new(),
         };
-        for member in archive.members() {
-            let member = member?;
-            let name = String::from_utf8_lossy(member.name());
-            if name.ends_with(".o") || name.ends_with(".obj") {
-                library.add(File::parse(member.data(bytes)?)?)?;
-            }
+        for file in files(bytes)? {
+            library.add(file)?;
         }
         Ok(library)
+    }
+
+    /// Add a crate this one uses, for code of it that the program does not have.
+    pub fn supply(&mut self, bytes: &'a [u8]) -> Result<()> {
+        for file in files(bytes)? {
+            let object = self.objects.len();
+            for symbol in file.symbols().filter(|symbol| symbol.is_definition()) {
+                let (Some(index), name) = (symbol.section_index(), symbol_name(&symbol)) else {
+                    continue;
+                };
+                if is_nameless(name) {
+                    continue;
+                }
+                let place = place(object, &file, index, &symbol)?;
+                // One of its own can have the name of another crate's.
+                if symbol.is_global() {
+                    self.supplied.insert(name, place);
+                } else {
+                    self.supplied.entry(name).or_insert(place);
+                }
+                if place.offset == 0 {
+                    self.beginnings.insert(place.section, name);
+                }
+                if symbol.kind() == SymbolKind::Tls {
+                    self.thread_locals.insert(name);
+                }
+            }
+            self.objects.push(file);
+        }
+        Ok(())
     }
 
     fn add(&mut self, file: File<'a>) -> Result<()> {
@@ -105,13 +136,10 @@ impl<'a> Library<'a> {
                 continue;
             }
             let section = file.section_by_index(index)?;
-            let place = Place {
-                section: Section {
-                    object,
-                    index: index.0,
-                },
-                offset: symbol.address() - section.address(),
-            };
+            let place = place(object, &file, index, &symbol)?;
+            if symbol.is_global() {
+                self.shared.insert(name);
+            }
             // The program ran these when it began, and never does again.
             if section.name()?.starts_with(".text.startup") {
                 continue;
@@ -306,6 +334,47 @@ fn is_location(section: &object::Section<'_, '_>) -> bool {
             // A line and a column count from one, and few lines are this long.
             (1..1 << 20).contains(&number(16)) && (1..1 << 10).contains(&number(20))
         })
+}
+
+/// The object files of a compiled crate.
+fn files(bytes: &[u8]) -> Result<Vec<File<'_>>> {
+    let archive = object::read::archive::ArchiveFile::parse(bytes)?;
+    let mut files = Vec::new();
+    for member in archive.members() {
+        let member = member?;
+        let name = String::from_utf8_lossy(member.name());
+        if name.ends_with(".o") || name.ends_with(".obj") {
+            files.push(File::parse(member.data(bytes)?)?);
+        }
+    }
+    Ok(files)
+}
+
+/// Whether a compiled crate has `name` for others to use.
+pub fn has(bytes: &[u8], name: &str) -> bool {
+    let archive = object::read::archive::ArchiveFile::parse(bytes).ok();
+    let symbols = archive.and_then(|archive| archive.symbols().ok().flatten());
+    symbols
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|symbol| plain_name(&String::from_utf8_lossy(symbol.name())) == name)
+}
+
+fn place(
+    object: usize,
+    file: &File<'_>,
+    index: SectionIndex,
+    symbol: &object::Symbol<'_, '_>,
+) -> Result<Place> {
+    let section = file.section_by_index(index)?;
+    Ok(Place {
+        section: Section {
+            object,
+            index: index.0,
+        },
+        offset: symbol.address() - section.address(),
+    })
 }
 
 fn symbol_name<'a>(symbol: &object::Symbol<'a, '_>) -> &'a str {

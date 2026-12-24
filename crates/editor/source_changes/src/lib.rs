@@ -510,9 +510,14 @@ impl Outline {
         for item in statics.0 {
             self.fix(format!("a static of {what}"), item);
         }
-        let inline = attributes
-            .iter()
-            .any(|attribute| attribute.path().is_ident("inline"));
+        let inline = attributes.iter().any(|attribute| {
+            let never = || {
+                attribute
+                    .parse_args::<syn::Ident>()
+                    .is_ok_and(|how| how == "never")
+            };
+            attribute.path().is_ident("inline") && !never()
+        });
         let mut nameless = Nameless(signature.asyncness.is_some());
         nameless.visit_return_type(&signature.output);
         let visible = match (within, visibility) {

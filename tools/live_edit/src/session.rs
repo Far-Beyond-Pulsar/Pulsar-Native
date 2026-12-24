@@ -15,9 +15,9 @@ use crate::compile::{Errors, Workshop};
 use crate::disk;
 use crate::image::Image;
 use crate::library::Library;
-use crate::link::Linker;
+use crate::link::{Linker, Missing, Patch};
 use crate::packages::Packages;
-use crate::plan::{Refusal, Versions};
+use crate::plan::{Plan, Refusal, Versions};
 use crate::process::{Pause, Process};
 use crate::snapshot::{Call, Snapshot};
 
@@ -26,6 +26,9 @@ use crate::snapshot::{Call, Snapshot};
 pub enum Outcome {
     /// Nothing the program does is different.
     Nothing,
+    /// The program has nothing that could be replaced: what was edited is not used
+    /// yet, or is only there as a part of other functions.
+    Absent,
     /// The program does the new thing.
     Live(Live),
     /// The compiler does not accept it.
@@ -132,7 +135,7 @@ impl Session {
         let mut live: Option<Live> = None;
         for call in calls {
             match self.bring(package, &call, &edited, &now)? {
-                Outcome::Nothing => {}
+                Outcome::Absent => {}
                 Outcome::Live(new) => {
                     live = Some(match live {
                         Some(live) => live.and(new),
@@ -143,7 +146,7 @@ impl Session {
             }
         }
         self.sources.insert(package.to_owned(), now);
-        Ok(live.map_or(Outcome::Nothing, Outcome::Live))
+        Ok(live.map_or(Outcome::Absent, Outcome::Live))
     }
 
     /// What the compiler has to say about source that is no Rust.
@@ -171,16 +174,6 @@ impl Session {
     ) -> Result<Outcome> {
         let path = call.library().context("the call makes no library")?;
         let started = Instant::now();
-        if !self.units.contains_key(&path) {
-            let bytes = map(&path)?;
-            let library = Library::read(&bytes)?;
-            let own = own_name(call);
-            let mut names = library.functions.keys().filter(|name| name.contains(&own));
-            if !names.any(|name| self.images.iter().any(|image| image.get(name).is_some())) {
-                // Compiled for a build script or a macro.
-                return Ok(Outcome::Nothing);
-            }
-        }
         let compiled = match self.unit(package, call)? {
             Ok(unit) => unit.workshop.compile(now)?,
             Err(errors) => Err(errors),
@@ -222,8 +215,7 @@ impl Session {
         };
         let changed = versions.changes()?;
         debug!(took = ?started.elapsed(), changed = changed.names.len(), "compared them");
-        let mut patches = Vec::new();
-        let mut homes = Vec::new();
+        let mut plans = Vec::new();
         for (index, image) in self.images.iter().enumerate() {
             let mut names = changed.names.iter().filter(|name| name.contains(&own));
             if !names.any(|name| image.get(name).is_some()) {
@@ -234,19 +226,18 @@ impl Session {
                 Err(Refusal(why)) => return Ok(Outcome::Restart(why)),
             };
             debug!(image = image.name(), ?plan, "planned");
-            let room = self.process.room(image)?;
-            // What cannot be tied to the program needs a new start as well.
-            match Linker::link(&new, &plan, image, &self.images, room) {
-                Ok(patch) => patches.push(patch),
-                Err(error) => return Ok(Outcome::Restart(format!("{error:#}"))),
-            }
-            homes.push(index);
+            plans.push((index, plan, self.process.room(image)?));
         }
-        if patches.is_empty() {
-            return Ok(Outcome::Restart(
-                "the running program does not have the edited code".to_owned(),
-            ));
+        if plans.is_empty() {
+            // What is edited next can use it.
+            self.units.get_mut(&path).context("just used")?.library = new_path;
+            return Ok(Outcome::Absent);
         }
+        // What cannot be tied to the program needs a new start as well.
+        let patches = match self.link(&new_bytes, &plans) {
+            Ok(patches) => patches,
+            Err(error) => return Ok(Outcome::Restart(format!("{error:#}"))),
+        };
         debug!(took = ?started.elapsed(), "linked");
         let pause = self.process.apply(&patches, &self.images)?;
         let live = Live {
@@ -256,14 +247,52 @@ impl Session {
             redirected: patches.iter().map(|patch| patch.redirects.len()).sum(),
             replaced: patches.iter().map(|patch| patch.replaced.len()).sum(),
         };
-        for (home, patch) in homes.into_iter().zip(patches) {
+        for ((home, ..), patch) in plans.into_iter().zip(patches) {
             for (name, thing) in patch.replaced {
                 self.images[home].moved(name, thing);
+            }
+            for (name, thing) in patch.new {
+                self.images[home].add(&name, thing);
             }
         }
         let unit = self.units.get_mut(&path).context("just used")?;
         unit.library = new_path;
         Ok(Outcome::Live(live))
+    }
+
+    /// Make the patches, each for an image and an address. What they use and the
+    /// program lacks is taken from the crates that have it.
+    fn link(&self, new: &[u8], plans: &[(usize, Plan, u64)]) -> Result<Vec<Patch>> {
+        let mut suppliers: BTreeMap<PathBuf, Mmap> = BTreeMap::new();
+        loop {
+            let mut library = Library::read(new)?;
+            for supplier in suppliers.values() {
+                library.supply(supplier)?;
+            }
+            let patches: Result<Vec<Patch>> = plans
+                .iter()
+                .map(|(home, plan, room)| {
+                    Linker::link(&library, plan, &self.images[*home], &self.images, *room)
+                })
+                .collect();
+            let error = match patches {
+                Ok(patches) => return Ok(patches),
+                Err(error) => error,
+            };
+            let Some(Missing(name)) = error.downcast_ref() else {
+                return Err(error);
+            };
+            let supplier = self.snapshot.supplier(name)?;
+            debug!(name, ?supplier, "missing");
+            let path = match supplier {
+                Some(path) if !suppliers.contains_key(&path) => path,
+                _ => return Err(error),
+            };
+            // It can have been edited too.
+            let unit = self.units.get(&path);
+            let bytes = map(unit.map_or(&path, |unit| &unit.library))?;
+            suppliers.insert(path, bytes);
+        }
     }
 
     /// The unit that `call` compiles, made ready the first time. One that was

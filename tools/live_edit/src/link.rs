@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use anyhow::{Context as _, Result, bail};
-use object::{Object as _, ObjectSection as _, ObjectSymbol as _};
+use object::{Object as _, ObjectSection as _, ObjectSymbol as _, SectionKind};
 
 use crate::image::{Image, Thing, What};
 use crate::library::{Library, Place, Section, Target};
@@ -28,6 +28,26 @@ pub struct Patch {
     pub redirects: Vec<(u64, u64)>,
     /// What the patch has in place of the program's.
     pub replaced: Vec<(String, Thing)>,
+    /// What the patch has that the program did not.
+    pub new: Vec<(String, Thing)>,
+}
+
+/// The program lacks something that code of the patch uses: nothing in it did, so
+/// the linker left it out. The crate that has it can be
+/// [added](Library::supply).
+#[derive(Clone, Debug)]
+pub struct Missing(pub String);
+
+impl std::error::Error for Missing {}
+
+impl std::fmt::Display for Missing {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            to,
+            "the running program does not have `{}`",
+            readable(&self.0)
+        )
+    }
 }
 
 /// A jump of five bytes goes over the start of a redirected function.
@@ -113,11 +133,40 @@ impl<'a> Linker<'a> {
         let unwind = elf::unwind(&mut linker)?;
         Ok(Patch {
             address,
-            bytes: linker.bytes,
             unwind,
             redirects,
             replaced,
+            new: linker.brought()?,
+            bytes: linker.bytes,
         })
+    }
+
+    /// Everything with a name in the patch that the program did not have.
+    fn brought(&self) -> Result<Vec<(String, Thing)>> {
+        let own = self
+            .new
+            .functions
+            .iter()
+            .map(|(name, places)| (name, &places[0]));
+        let all = own.chain(&self.new.data).chain(&self.new.supplied);
+        let mut brought = Vec::new();
+        for (name, place) in all {
+            let Some(address) = self.placed.get(&place.section) else {
+                continue;
+            };
+            if self.plan.replaced.contains(*name) || self.home.get(name).is_some() {
+                continue;
+            }
+            let section = self.new.section(place.section)?;
+            let is_code = section.kind() == SectionKind::Text;
+            let thing = Thing {
+                address: address + place.offset,
+                size: section.size() - place.offset,
+                what: if is_code { What::Function } else { What::Data },
+            };
+            brought.push(((*name).to_owned(), thing));
+        }
+        Ok(brought)
     }
 
     pub fn align(&mut self, to: usize) {
@@ -177,9 +226,9 @@ impl<'a> Linker<'a> {
         if self.new.thread_locals.contains(name) {
             bail!("`{}` is a new thread local", readable(name));
         }
-        let Some(place) = self.new.place(name) else {
-            bail!("the running program does not have `{}`", readable(name));
-        };
+        let place = self.new.place(name);
+        let place = place.or_else(|| self.new.supplied.get(name).copied());
+        let place = place.ok_or_else(|| Missing(name.to_owned()))?;
         Ok(Found::At(self.place(place)?))
     }
 

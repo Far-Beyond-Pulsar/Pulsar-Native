@@ -190,15 +190,24 @@ impl Versions<'_> {
         Ok(())
     }
 
+    /// Whether other crates call the crate's own version of a function.
+    fn is_shared(&self, function: &EditedFunction) -> bool {
+        let mut names = self.old.shared.iter();
+        names.any(|name| name.contains(&function.name) && is_function(&readable(name), function))
+    }
+
     /// Whether another crate has its own copy of an edited function.
     fn copies(&self, image: &Image) -> Option<Refusal> {
         for function in &self.edited.functions {
-            if !function.copied {
+            // The compiler lets other crates copy a short function too, and then
+            // keeps none for them to call.
+            let copied = function.copied || (self.optimised && !self.is_shared(function));
+            if !copied {
                 continue;
             }
             if self.optimised && function.public {
                 return Some(Refusal(format!(
-                    "`{}` is generic or inline, and the crates that use it can have a copy",
+                    "the crates that use `{}` can have a copy: it is generic, inline or short",
                     function.name
                 )));
             }

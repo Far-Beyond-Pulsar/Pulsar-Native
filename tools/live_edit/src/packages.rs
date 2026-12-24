@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
@@ -27,15 +27,14 @@ pub struct Packages(BTreeMap<String, Package>);
 impl Packages {
     pub fn read(repository: &Path) -> Result<Self> {
         let output = Command::new("cargo")
-            .args(["metadata", "--format-version", "1", "--offline"])
+            .args(["metadata", "--format-version", "1"])
             .current_dir(repository)
+            // It can have something to fetch first, and says so.
+            .stderr(Stdio::inherit())
             .output()
             .context("cargo metadata")?;
         if !output.status.success() {
-            bail!(
-                "cargo metadata: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            bail!("cargo metadata failed");
         }
         let about: Value = serde_json::from_slice(&output.stdout)?;
         Ok(Self(

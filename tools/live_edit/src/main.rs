@@ -144,6 +144,10 @@ fn follow(session: &mut Session, child: &mut Child, edits: &Receiver<String>) ->
 fn edit(session: &mut Session, id: u32, package: &str) {
     match session.edit(package) {
         Ok(Outcome::Nothing) => info!("{package}: nothing the running editor uses changed"),
+        Ok(Outcome::Absent) => warn!(
+            "{package}: the running editor has no such function to replace. Either nothing uses it \
+             yet, or it is a part of the functions that do, and then needs a new start"
+        ),
         Ok(Outcome::Live(live)) => {
             info!(
                 compiled = ?live.compiled,

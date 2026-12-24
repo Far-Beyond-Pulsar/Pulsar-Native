@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::disk;
+use crate::{disk, library};
 
 /// Tells this program that it stands in the compiler's place, and where to write.
 const RECORD_INTO: &str = "LIVE_EDIT_RECORD_INTO";
@@ -74,6 +74,8 @@ impl Call {
 pub struct Snapshot {
     /// The calls that made libraries, by the name of the package.
     calls: BTreeMap<String, Vec<Call>>,
+    /// The folder with every compiled crate, and the one with Rust's own.
+    folders: [PathBuf; 2],
 }
 
 impl Snapshot {
@@ -81,6 +83,21 @@ impl Snapshot {
     /// failed: Cargo has said why.
     pub fn build(repository: &Path, arguments: &[String]) -> Result<Option<Built>> {
         Built::new(repository, arguments)
+    }
+
+    /// The compiled crate that has `name` for others to use.
+    pub fn supplier(&self, name: &str) -> Result<Option<PathBuf>> {
+        for folder in &self.folders {
+            for file in names(folder)?.iter().filter(|file| file.ends_with(".rlib")) {
+                let path = folder.join(file);
+                // SAFETY: nobody writes the kept build or Rust's own crates.
+                let bytes = unsafe { disk::map(&path) }?;
+                if library::has(&bytes, name) {
+                    return Ok(Some(path));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// How the library of `package` is compiled: more than once when the program
@@ -213,7 +230,14 @@ impl Built {
         let calls = record_calls(repository, arguments, folder, &target)?;
         // Cargo removes a library before it has it compiled.
         self.keep_crates(&profile)?;
-        Ok(Snapshot { calls })
+        let own = Command::new("rustc")
+            .args(["--print", "target-libdir"])
+            .current_dir(repository)
+            .output()
+            .context("rustc")?;
+        let own = PathBuf::from(String::from_utf8(own.stdout)?.trim());
+        let folders = [profile.join("deps"), own];
+        Ok(Snapshot { calls, folders })
     }
 
     /// Bring what Cargo needs to find everything built to `to`.
