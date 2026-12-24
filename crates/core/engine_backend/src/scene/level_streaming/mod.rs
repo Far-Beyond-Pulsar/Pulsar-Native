@@ -13,6 +13,7 @@ use std::any::Any;
 mod plan;
 mod run;
 
+pub(super) use plan::part_of;
 pub use plan::{StreamedCells, StreamingSettings};
 pub use run::LevelStreaming;
 

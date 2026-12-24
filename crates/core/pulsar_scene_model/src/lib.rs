@@ -12,6 +12,7 @@
 pub mod attachments;
 mod child_index;
 pub mod components;
+pub mod drawn_view;
 pub mod frames;
 #[cfg(feature = "gpu")]
 pub mod gpu_rows;

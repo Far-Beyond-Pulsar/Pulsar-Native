@@ -387,7 +387,9 @@ graph's toward zero).
   path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
   phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
-  `bone_world_pose`) → component lifecycle tick → actors → physics-pose writeback
+  `bone_world_pose`) → component lifecycle tick (an animator has none; the system
+  `pulsar.animation.notify_events` registers what the live ones can raise, each asset
+  once per session) → actors → physics-pose writeback
   → `AfterSystems` flush → scripts → **notify delivery**
   (`flush_animation_notifies`, class-variable targets resolved through
   `ScriptDriver::entity_variable`) → `AfterScripts`/`EndOfFrame` flush. Parameters
@@ -409,6 +411,32 @@ graph's toward zero).
   lets shadow-only casters draw their rest pose) (previous positions for motion vectors come from the
   previous palette, never a read of the cache); a stopped pose only marks its row
   settled. Every drawer and the ray-traced scene read that cache.
+- **Crowds** (`component/src/share.rs`): characters under a twentieth of the view's height,
+  and past 400 larger ones the smallest of those, show one pose together. Their clocks run
+  as always (state machines, Montages, notifies, Pose Searches); what is left out is
+  sampling the pose. `AnimInstance::look` says what a pose is made of (which clips, where in
+  them in steps of 1/30 s, how much of each, in quarters), and every character with the same
+  answer shows the same `helio_component::skinning::SharedPose`. The first to need one
+  makes it with its own graph; it is kept while shown and about ten seconds after. Nothing
+  is authored or baked, and any graph works. How large a character is comes from its meshes
+  (`SkinnedMeshAccess::span`, written by the skin cache for every view, the largest of the
+  last tenth of a second counts, a quarter of it for one out of view). Never shared: one that
+  physics holds bones of, one nothing draws, and what a graph adds on top of its clips (IK,
+  turned bones), which is not told apart at that size. A character with root motion samples
+  its own pose for the motion. `AnimationComponent::animated_pose` is the pose shown either
+  way; `bone_world_pose` is only its own. The mesh component is not written while a pose is
+  shared: `ShownShared` beside it says which, the skin cache skins it once for each mesh, and
+  the ray-traced scene has one BLAS for it.
+- **Cost of the animation phase** (`tests/many_characters.rs`, `--ignored`; 60 bones, release,
+  a 4-core machine): 1,000 characters each with a pose of its own 7.7 ms (17.7 ms before the
+  phase was made parallel and the palette lost its string lookups), sharing 0.9 ms; 10,000
+  sharing 8.9 ms.
+- **Levels of detail of a skinned mesh** (`skeletal_mesh_component/geometry.rs`): the mesh
+  shows the level whose `screen_size_threshold` its size on the screen is under, so everything
+  that draws, poses or traces it works on that many vertices. An import whose source has one
+  level makes up to five simpler ones (`meshes_component::import::simpler`), each with 40% of
+  the triangles of the one before, shown where its error is under a pixel of 1080; a mesh
+  imported before that gets them when it is imported again.
 - **Meshes an animator drives** (`component/src/notifies.rs`, `assign_meshes` and
   `driven_meshes`): one animator drives every skinned mesh of its owner that is bound to
   its skeleton, so a modular character (body, head, gear on one skeleton) needs one
@@ -444,7 +472,7 @@ graph's toward zero).
 
 - (Built in Phase 4, see *Production editors*: the animation Graphy profile and the
   purpose-built editors; the interim form editor is gone.)
-- Bone/curve LOD and update-rate controls (Phase 5, with profiling).
+- Bone/curve LOD (a crowd shares poses instead, see "Crowds").
 
 ## Tests
 
@@ -570,6 +598,18 @@ name, rate, section; returns an instance handle; the group policy may refuse),
 `anim_jump_to_section`, `anim_set_next_section`, `anim_set_montage_rate` (negative =
 reverse), `anim_is_montage_playing`. Commands apply in the next animation phase, in call
 order.
+
+### Parameters that follow the character
+
+A float parameter can say what fills it (`GraphParameter::follows`, "Filled by" in the graph editor): how fast the character
+goes over the ground (cm/s) or which way it goes (degrees from the way it faces, positive to its right). The animation phase
+fills it from where the object that shows the character is, whoever moves it: an NPC, physics, a sequence, a moving
+platform. Nothing connects the two. A script that sets such a parameter has it from then on, so a character that sets its own
+`Speed` works as before.
+
+`runtime::trajectory::Pace` measures from place to place and not from frame to frame: what moves in steps some frames
+apart (a far NPC, a physics tick) has one steady speed. Falling is no speed, and being put elsewhere is none either. Another engine's
+templates compute both in an event graph every project copies; here a graph brings them.
 
 ### Reverse playback
 

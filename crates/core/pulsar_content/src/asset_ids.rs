@@ -1,10 +1,16 @@
 //! Asset ids a file carries in itself.
 //!
 //! Levels, classes and assets link each other by id. The editor learns which
-//! file carries which id as it opens and saves them (the project file index);
-//! a cook of a project nothing has been opened in cannot. A plugin whose files
-//! carry their id registers an [`AssetIdReader`] per file extension, from its
-//! root crate, and the cook asks it.
+//! file carries which id as it opens and saves them (the project file index).
+//! Of files nothing has opened (a cloned project's, those a plugin brings) it
+//! knows none, and neither does a cook. A plugin whose files carry their id
+//! registers an [`AssetIdReader`] per file extension, from its root crate: the
+//! editor asks it as it opens a project ([`index_asset_ids`]), the cook as it
+//! packs one.
+
+use std::path::{Path, PathBuf};
+
+use rayon::prelude::*;
 
 /// What one file says about itself.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -50,3 +56,46 @@ impl pulsar_plugins::Contribution for AssetIdReader {
 }
 
 pulsar_plugins::registration!(AssetIdReader);
+
+/// Record in `project`'s file index the id of every file that carries one and
+/// that the index has none for, so what links it finds it. It reads those
+/// files: call it off the UI thread. Returns how many it recorded.
+pub fn index_asset_ids(project: &Path) -> anyhow::Result<usize> {
+    let Some(index) = engine_fs::open_project_file_index(project)? else {
+        return Ok(0);
+    };
+    let mut recorded = 0;
+    for reader in pulsar_plugins::registered::<AssetIdReader>() {
+        let query = engine_fs::FileIndexQuery {
+            extension: Some(reader.extension.to_owned()),
+            ..Default::default()
+        };
+        let mut unknown: Vec<PathBuf> = Vec::new();
+        for file in index.query(&query)? {
+            let path = project.join(file.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if index
+                .asset_ids_for_path_kind(&path, reader.kind)?
+                .is_empty()
+            {
+                unknown.push(path);
+            }
+        }
+        let read = |path: PathBuf| {
+            let bytes = engine_fs::virtual_fs::read_file(&path).map_err(|e| e.to_string());
+            match bytes.and_then(|bytes| (reader.read)(&bytes)) {
+                Ok(file) => Some((path, file.id)),
+                // Its editor says what is wrong with it.
+                Err(error) => {
+                    tracing::debug!(path = %path.display(), %error, "a file whose id cannot be read");
+                    None
+                }
+            }
+        };
+        let ids: Vec<_> = unknown.into_par_iter().filter_map(read).collect();
+        for (path, id) in ids {
+            index.record_typed_asset_id(reader.kind, &id, &path)?;
+            recorded += 1;
+        }
+    }
+    Ok(recorded)
+}

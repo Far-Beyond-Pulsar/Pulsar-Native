@@ -11,6 +11,8 @@
 
 mod checks;
 mod discovery;
+mod shared;
+
 pub use discovery::ClassServerScan;
 
 use std::collections::HashMap;

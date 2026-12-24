@@ -42,6 +42,7 @@ const ENGINE_TASKS: &[(&str, TaskFn)] = &[
     ("Preloading plugin assets", task_preload_plugin_assets),
     // After the plugins are installed, so their settings groups exist.
     ("Opening project settings", task_open_project),
+    ("Reading asset ids", task_index_asset_ids),
     ("Loading engine settings", task_load_settings),
     ("Finalizing workspace", task_finalize),
 ];
@@ -302,6 +303,24 @@ fn task_open_project(project: &Path) -> TaskResult {
     TaskResult {
         elapsed: t.elapsed(),
         detail: Some("loaded".to_string()),
+    }
+}
+
+/// A level links its assets by id: the files nothing has read the id of yet
+/// (a cloned project's, a plugin's) are read before one opens.
+fn task_index_asset_ids(project: &Path) -> TaskResult {
+    let t = Instant::now();
+    let detail = match pulsar_content::index_asset_ids(project) {
+        Ok(0) => "up to date".to_owned(),
+        Ok(read) => format!("{read} files read"),
+        Err(error) => {
+            tracing::warn!(%error, project = %project.display(), "Failed to read asset ids during startup");
+            "not read".to_owned()
+        }
+    };
+    TaskResult {
+        elapsed: t.elapsed(),
+        detail: Some(detail),
     }
 }
 

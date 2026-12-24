@@ -1153,27 +1153,69 @@ dependencies = [
 name = "audio_component"
 version = "0.1.0"
 dependencies = [
+ "audio_mixer",
+ "audio_space",
  "bytemuck",
+ "cpal",
  "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "gpui-ce",
  "helio-scene-join",
+ "inventory",
  "profiling_api",
+ "pulsar_component_lifecycle",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
- "rodio",
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
+ "toml 1.1.4+spec-1.1.0",
  "tracing",
+ "tracing-subscriber",
  "ui_common",
  "view-icons-api",
  "wgpu",
+]
+
+[[package]]
+name = "audio_editor"
+version = "0.1.0"
+dependencies = [
+ "audio_component",
+ "audio_mixer",
+ "editor_task_queue",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_reflection",
+ "rust-i18n",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+]
+
+[[package]]
+name = "audio_mixer"
+version = "0.1.0"
+dependencies = [
+ "ebur128",
+ "quasar-audio",
+ "quasar-core",
+ "quasar-dsp",
+ "symphonia",
 ]
 
 [[package]]
@@ -1181,14 +1223,28 @@ name = "audio_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_component",
+ "audio_editor",
  "engine_backend",
+ "engine_fs",
  "helio-scene-join",
  "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_component_lifecycle",
+ "pulsar_events",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "scenedb_api",
+ "tempfile",
+ "ui",
+ "ui_shell",
  "wgpu",
 ]
+
+[[package]]
+name = "audio_space"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -3431,6 +3487,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dasp_frame"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a3937f5fe2135702897535c8d4a5553f8b116f76c1529088797f2eee7c5cd6"
+dependencies = [
+ "dasp_sample",
+]
+
+[[package]]
 name = "dasp_sample"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4044,6 +4109,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "ebur128"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4cc730f4c2c61221890fbec2ccc3dd645e93a5e83d67c4ccd3552d90f513149"
+dependencies = [
+ "bitflags 1.3.2",
+ "dasp_frame",
+ "dasp_sample",
+ "smallvec",
 ]
 
 [[package]]
@@ -7132,6 +7209,7 @@ dependencies = [
  "helio-gi-api",
  "helio-light-api",
  "helio-mats",
+ "helio-mesh-api",
  "helio-scene-join",
  "helio-settings",
  "naga",
@@ -7231,6 +7309,8 @@ dependencies = [
  "helio-frame-api",
  "helio-lens-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-lens",
  "helio-portal-api",
  "naga",
@@ -7549,6 +7629,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-media-composite"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-mesh-rays"
 version = "0.1.0"
 dependencies = [
@@ -7580,6 +7671,9 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
+ "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -7587,28 +7681,6 @@ dependencies = [
  "nf_core",
  "nf_liquid",
  "nf_solver",
- "png",
- "pollster 0.4.0",
- "pulsar_reflection",
- "scenedb_api",
- "tracing",
- "wgpu",
-]
-
-[[package]]
-name = "helio-pass-neural-fog"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "helio-light-api",
- "helio-scene-join",
- "helio-settings",
- "helio-tasks",
- "naga",
  "png",
  "pollster 0.4.0",
  "pulsar_reflection",
@@ -8026,7 +8098,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
@@ -8074,24 +8145,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-pass-vg-dense"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-mats",
- "helio-pass-vg-cull",
- "helio-pass-vg-raster",
- "helio-vg-format",
- "helio-vg-stream",
- "log",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "helio-pass-vg-raster"
 version = "0.1.0"
 dependencies = [
@@ -8101,6 +8154,7 @@ dependencies = [
  "helio-frame-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-hiz",
  "helio-pass-vg-cull",
  "helio-portal-api",
  "helio-tasks",
@@ -8124,7 +8178,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-dense",
  "helio-pass-vg-raster",
  "helio-tasks",
  "helio-vg-format",
@@ -8218,6 +8271,8 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-hiz",
  "helio-scene-join",
  "helio-settings",
@@ -8262,6 +8317,7 @@ dependencies = [
  "helio-pass-gtao",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -8611,6 +8667,7 @@ dependencies = [
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-reference",
  "pollster 0.4.0",
  "profiling_api",
@@ -9277,18 +9334,20 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
+ "helio-lens-api",
  "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-buffer-view",
+ "helio-pass-corona",
  "helio-pass-deferred-light",
  "helio-pass-editor-markers",
  "helio-pass-flare",
  "helio-pass-foliage-place",
  "helio-pass-mesh-rays",
- "helio-pass-neural-fog",
+ "helio-pass-neural-fluids",
  "helio-pass-portal-cull",
  "helio-pass-ray-fog",
  "helio-pass-shadow",
@@ -9313,7 +9372,6 @@ dependencies = [
  "mocap_plugin",
  "naga",
  "neural_fluids_plugin",
- "neural_fog_plugin",
  "npcs_plugin",
  "openxr",
  "parking_lot 0.12.5",
@@ -11014,6 +11072,7 @@ dependencies = [
  "helio-vg-stream",
  "helio_component",
  "image",
+ "meshopt",
  "naga",
  "parking_lot 0.12.5",
  "plugin_editor_api",
@@ -11746,14 +11805,20 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
+ "npcs_plugin",
+ "pulsar_class",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
  "pulsar_settings",
+ "pulsar_solids",
+ "pulsar_world_registry",
  "scenedb_api",
  "serde",
  "serde_json",
  "sysinfo",
+ "tempfile",
 ]
 
 [[package]]
@@ -11805,64 +11870,9 @@ dependencies = [
  "physics_plugin",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_class",
  "pulsar_plugins",
- "pulsar_settings",
- "pulsar_world_registry",
- "scenedb_api",
- "ui_level_editor",
- "wgpu",
-]
-
-[[package]]
-name = "neural_fog_component"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "engine_class_derive",
- "engine_fs",
- "engine_state",
- "helio-feature-api",
- "helio-pass-neural-fog",
- "helio-scene-join",
- "helio_component",
- "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_scenedb_derive",
- "pulsar_world_registry",
- "scenedb_api",
- "serde",
- "serde_json",
- "tracing",
- "wgpu",
-]
-
-[[package]]
-name = "neural_fog_editor"
-version = "0.1.0"
-dependencies = [
- "neural_fog_component",
- "rust-i18n",
- "ui_level_editor",
-]
-
-[[package]]
-name = "neural_fog_plugin"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "engine_backend",
- "glam 0.33.5",
- "helio",
- "helio-core",
- "helio-frame-api",
- "helio-pass-neural-fog",
- "helio-scene-join",
- "neural_fog_component",
- "neural_fog_editor",
- "physics_plugin",
- "plugin_editor_api",
- "pollster 0.4.0",
- "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
@@ -12138,6 +12148,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "physics_api",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -12198,13 +12209,21 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
+ "helio",
  "npcs_component",
  "npcs_editor",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_class",
+ "pulsar_content",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
@@ -13562,6 +13581,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -13575,7 +13595,7 @@ dependencies = [
  "helio-pass-gi",
  "helio-pass-sky",
  "helio-presets",
- "image",
+ "helio_component",
  "log",
  "particles_component",
  "pollster 0.4.0",
@@ -15817,7 +15837,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
- "pulsar_script_vm",
+ "pulsar_script_module",
 ]
 
 [[package]]
@@ -15827,6 +15847,7 @@ dependencies = [
  "glam 0.33.5",
  "pulsar_script_codegen",
  "pulsar_script_math",
+ "pulsar_script_module",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -15840,6 +15861,16 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+]
+
+[[package]]
+name = "pulsar_script_module"
+version = "0.1.0"
+dependencies = [
+ "bincode 2.0.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -15898,11 +15929,11 @@ dependencies = [
 name = "pulsar_script_vm"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
  "inventory",
  "libloading 0.9.0",
  "pulsar_hot_code",
  "pulsar_reflection",
+ "pulsar_script_module",
  "pulsar_script_vm_test_library",
  "scenedb_api",
  "serde",
@@ -17069,6 +17100,55 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "quasar-audio"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "log",
+ "quasar-backends",
+ "quasar-core",
+ "quasar-dsp",
+ "quasar-materials",
+]
+
+[[package]]
+name = "quasar-backends"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "quasar-core",
+ "quasar-materials",
+ "rayon",
+]
+
+[[package]]
+name = "quasar-core"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "quasar-dsp"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "quasar-core",
+]
+
+[[package]]
+name = "quasar-materials"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a7f59182959ed4cedbb0768bb7568f58f4d9dda9#a7f59182959ed4cedbb0768bb7568f58f4d9dda9"
+dependencies = [
+ "bytemuck",
+ "quasar-core",
 ]
 
 [[package]]
@@ -20403,6 +20483,7 @@ dependencies = [
  "lazy_static",
  "symphonia-bundle-flac",
  "symphonia-bundle-mp3",
+ "symphonia-codec-adpcm",
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
@@ -20433,6 +20514,16 @@ dependencies = [
  "log",
  "symphonia-core",
  "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-codec-adpcm"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2dddc50e2bbea4cfe027441eece77c46b9f319748605ab8f3443350129ddd07f"
+dependencies = [
+ "log",
+ "symphonia-core",
 ]
 
 [[package]]
@@ -22491,6 +22582,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",

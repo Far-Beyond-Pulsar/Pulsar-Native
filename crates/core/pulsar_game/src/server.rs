@@ -18,12 +18,17 @@
 //! database as it is played, and the next server goes on with it
 //! ([`TickLoop::keep_world`]).
 //!
+//! With `--zones` it is one of several that have one world together
+//! ([`crate::zones`]): the server of a zone, or a gateway that players join
+//! ([`crate::net::Gateway`]).
+//!
 //! What it prints goes to standard output; `--log FILE` also writes it to a
 //! file that never takes more disk than the project's limit.
 
 mod log;
 mod options;
 mod pace;
+mod part;
 
 pub use options::{ServerOptions, USAGE};
 
@@ -42,6 +47,7 @@ use crate::net::setting;
 use crate::standalone::{self, HeadlessReport, LaunchOptions, HEADLESS_REPORT_PREFIX};
 use crate::tick::TickLoop;
 use pace::Pace;
+use part::Part;
 
 /// How often the server says how it is doing.
 const STATUS_EVERY: Duration = Duration::from_secs(60);
@@ -83,6 +89,7 @@ pub fn serve(
     options: ServerOptions,
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
 ) -> Result<HeadlessReport, String> {
+    let part = Part::of(&options)?;
     let content = standalone::install_content(&LaunchOptions {
         content: options.content.clone(),
         ..LaunchOptions::default()
@@ -90,6 +97,11 @@ pub fn serve(
     // First: the log's limit and the tick rate are the project's settings.
     standalone::prepare_engine(&content)?;
     log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
+
+    if let Part::Gateway { map, number } = &part {
+        part::run_gateway(&options, map, *number)?;
+        return Ok(HeadlessReport::default());
+    }
 
     let rate = options
         .tick_rate
@@ -116,6 +128,25 @@ pub fn serve(
         None => false,
     };
 
+    match &part {
+        Part::Zone { map, me } => {
+            let (secret, listen) = (options.zone_secret()?, options.zone_listen.as_deref());
+            game.serve_zone(Arc::clone(map), *me, &secret, listen)
+                .map_err(|error| format!("--zone {}: {error}", map.name(*me)))?;
+            tracing::info!(zone = map.name(*me), tick_rate = rate, "Dedicated server");
+        }
+        _ => serve_players(&mut game, &options, rate)?,
+    }
+    run_level(&mut game, &content, &options, step, known)
+}
+
+/// Take players: the world is this server's alone.
+fn serve_players(game: &mut TickLoop, options: &ServerOptions, rate: u32) -> Result<(), String> {
+    if game.has_kept_zone() {
+        return Err("--world: it is a zone's of a world on several servers; \
+                    give --zones and --zone too"
+            .to_owned());
+    }
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
     let address = game.serve(
@@ -129,7 +160,7 @@ pub fn serve(
         password = password.is_some(),
         "Dedicated server"
     );
-    run_level(&mut game, &content, &options, step, known)
+    Ok(())
 }
 
 /// Load the first level, or with `known` the world that was kept, and tick until the server is told to stop.
@@ -162,13 +193,17 @@ fn run_level(
     let control = game.control();
     let mut levels_loaded = Vec::new();
     let mut pace = Pace::new(step, Instant::now());
+    if options.zone.is_some() {
+        pace = pace.in_step();
+    }
     let mut status = Instant::now() + STATUS_EVERY;
     let mut ran = 0;
     while options.ticks.is_none_or(|ticks| ran < ticks) {
         if stop.load(Ordering::Relaxed) || control.quit_requested() {
             break;
         }
-        if let Some(error) = game.world_lost().map(str::to_owned) {
+        let zone_error = || game.zone_error().map(ToString::to_string);
+        if let Some(error) = game.world_lost().map(str::to_owned).or_else(zone_error) {
             // What it goes on with would not be kept.
             game.end_session();
             return Err(error);

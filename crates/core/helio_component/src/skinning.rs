@@ -7,6 +7,9 @@
 //! - [`SkinnedMeshAccess`]: submitted by the meshes. An animator finds the
 //!   skinned mesh it drives, reads which skeleton the mesh is bound to and
 //!   shows a pose on it; the mesh turns the pose into its palette.
+//! - [`SharedPose`]: a pose many meshes show at once. How large each mesh is
+//!   on the screen ([`SkinnedMeshAccess::span`]) tells the animator which of
+//!   its characters may share.
 //! - [`SkeletalPoseAccess`]: a pose a physics rig reads and takes over bones
 //!   of. The animation plugin submits one for its animators; the meshes
 //!   submit one ([`SkeletalPoseAccess::of_mesh`]) for the skinned meshes no
@@ -33,6 +36,35 @@ pub struct SkinBinding {
     pub skeleton: Option<String>,
 }
 
+/// A pose many skinned meshes show at once: characters too small on the screen
+/// for anyone to see that they move alike. It never changes, so what a mesh
+/// derives from it (its skinned vertices) is made once, however many show it
+/// and for however long.
+#[derive(Debug)]
+pub struct SharedPose {
+    id: u64,
+    /// The skeleton's bone ids, in pose order.
+    pub bones: std::sync::Arc<[String]>,
+    /// One model-space matrix per bone.
+    pub pose: Vec<[[f32; 4]; 4]>,
+}
+
+impl SharedPose {
+    pub fn new(bones: std::sync::Arc<[String]>, pose: Vec<[[f32; 4]; 4]>) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            bones,
+            pose,
+        }
+    }
+
+    /// No other shared pose of this process has this number.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+}
+
 /// How an animator reaches skinned meshes (the meshes submit the one).
 pub struct SkinnedMeshAccess {
     /// The package that submitted it: skipped while its plugin is disabled.
@@ -45,6 +77,17 @@ pub struct SkinnedMeshAccess {
     pub instance: fn(world: &World, owner: Entity, ordinal: u32) -> Option<Entity>,
     /// What `instance` is bound to; `None` when it is not a skinned mesh.
     pub binding: fn(world: &World, instance: Entity) -> Option<SkinBinding>,
+    /// A number for what `instance` is bound to: another one when its mesh or
+    /// skeleton is. `None` when it is not a skinned mesh.
+    pub bound: fn(world: &World, instance: Entity) -> Option<u64>,
+    /// How much of the view's height `instance` spans where it is seen
+    /// largest, or would if it were in view. `None` when nothing draws it (no
+    /// renderer, or it has not been drawn yet).
+    pub span: fn(world: &World, instance: Entity) -> Option<f32>,
+    /// Show `pose` on `instance` until [`Self::show_pose`] shows one of its
+    /// own. False when `instance` is not a skinned mesh.
+    pub show_shared:
+        fn(world: &mut World, instance: Entity, pose: &std::sync::Arc<SharedPose>) -> bool,
     /// Show `pose` on `instance`: one model-space matrix per bone, `bones`
     /// naming each (skeleton bone ids, in the same order; shared, so a pose
     /// a frame copies no names). An empty pose returns the mesh to its bind

@@ -1,0 +1,269 @@
+use super::super::protocol::Call;
+use super::*;
+
+const A: Zone = Zone(0);
+const B: Zone = Zone(1);
+const ANN: u32 = 5;
+/// Ann, as the zones know her.
+const HER: u32 = (1 << PLAYER_BITS) + ANN;
+
+fn spawn(net: u32, id: &str, role: &str) -> ServerMessage {
+    ServerMessage::Spawn {
+        net,
+        stable_id: id.to_owned(),
+        name: String::new(),
+        class: String::new(),
+        copy_of: String::new(),
+        role: role.to_owned(),
+        values: 0,
+        schema: 3,
+    }
+}
+
+fn made(net: u32, id: &str) -> Made {
+    Made {
+        net,
+        spawn: spawn(net, id, ""),
+        everywhere: false,
+    }
+}
+
+fn at(net: u32, x: i32) -> Placed {
+    let lanes = [x, 0, 0, 0, 0, 0, 0, 0, 0];
+    Placed { net, lanes }
+}
+
+struct Test {
+    merge: Merge,
+    now: u64,
+    slot: u64,
+}
+
+impl Test {
+    /// Two zones, the first with the start, and ann.
+    fn new() -> Self {
+        let settings = NetSettings::load();
+        let mut merge = Merge::new(1, &settings, [A, B].into_iter());
+        for (zone, start) in [(A, true), (B, false)] {
+            let level = Some("a.level".to_owned());
+            merge.hear_zone(zone, ZoneSays::Begin { level, start }, 0);
+        }
+        let orders = merge.publish(0);
+        let [Order::Level { tick, .. }] = &orders[..] else {
+            panic!("the level begins");
+        };
+        merge.hear_player(Heard::Ready {
+            player: ANN,
+            since: Some(*tick),
+            identity: "ann".into(),
+        });
+        assert_eq!(merge.take_says().len(), 2, "every zone knows her");
+        let (now, slot) = (0, 0);
+        Self { merge, now, slot }
+    }
+
+    fn hear(&mut self, zone: Zone, news: News) {
+        let slot = self.slot;
+        let says = ZoneSays::News { slot, news };
+        self.merge.hear_zone(zone, says, self.now);
+    }
+
+    /// Both zones send at once, and one tick comes of it.
+    fn send(&mut self, a: News, b: News) -> News {
+        self.slot += 1;
+        self.now += 50_000;
+        self.hear(A, a);
+        assert!(self.merge.publish(self.now).is_empty(), "the other is due");
+        self.hear(B, b);
+        self.published()
+    }
+
+    fn published(&mut self) -> News {
+        let mut orders = self.merge.publish(self.now);
+        let Some(Order::Publish(publication)) = orders.pop() else {
+            panic!("a tick");
+        };
+        publication.news
+    }
+}
+
+fn controls(net: u32, turn: u32) -> (u32, ServerMessage) {
+    (HER, ServerMessage::Controls { net, turn })
+}
+
+/// She owns `net`.
+fn hers(net: u32) -> (u32, ServerMessage) {
+    (HER, ServerMessage::Owns { net, yours: true })
+}
+
+#[test]
+fn an_object_keeps_its_number_from_zone_to_zone() {
+    let mut test = Test::new();
+    let a = News {
+        made: vec![made(1, "ann"), made(2, "cart")],
+        placed: vec![at(1, 5), at(2, 6)],
+        mail: vec![hers(1), controls(1, 1)],
+        ..News::default()
+    };
+    let b = News {
+        made: vec![made(1, "tree")],
+        ..News::default()
+    };
+    let news = test.send(a, b);
+    let numbers: Vec<u32> = news.made.iter().map(|made| made.net).collect();
+    assert_eq!(numbers, [1, 2, 3]);
+    let yours = ServerMessage::Owns {
+        net: 1,
+        yours: true,
+    };
+    let first = ServerMessage::Controls { net: 1, turn: 1 };
+    assert_eq!(news.mail, [(ANN, yours), (ANN, first)]);
+
+    // She goes on in the other zone; the players hear nothing of it.
+    let a = News {
+        went: vec![1],
+        ..News::default()
+    };
+    let b = News {
+        made: vec![made(7, "ann")],
+        placed: vec![at(7, 8)],
+        mail: vec![hers(7), controls(7, 1)],
+        views: vec![(HER, [1.0, 2.0, 3.0])],
+        ..News::default()
+    };
+    let views = vec![(ANN, [1.0, 2.0, 3.0])];
+    let expected = News {
+        views,
+        ..News::default()
+    };
+    assert_eq!(test.send(a, b), expected);
+
+    // What she says goes where she is now.
+    let asks = |turn| Heard::Asks {
+        player: ANN,
+        turn,
+        first: 9,
+        asks: Vec::new(),
+    };
+    let call = |net| Call {
+        net,
+        function: 0,
+        args: Vec::new(),
+    };
+    test.merge.hear_player(asks(1));
+    test.merge.hear_player(asks(2));
+    let (player, call_here) = (ANN, call(1));
+    test.merge.hear_player(Heard::Call {
+        player,
+        call: call_here,
+    });
+    let said = test.merge.take_says();
+    let to_b = GatewaySays::Asks {
+        player: HER,
+        turn: 1,
+        first: 9,
+        asks: Vec::new(),
+    };
+    let called = GatewaySays::Call {
+        player: HER,
+        call: call(7),
+    };
+    assert_eq!(
+        said,
+        [(B, to_b), (B, called)],
+        "and nothing of another turn"
+    );
+
+    // The first zone's last word of her is old.
+    let a = News {
+        gone: vec![1, 2],
+        ..News::default()
+    };
+    let news = test.send(a, News::default());
+    assert_eq!(news.gone, [2]);
+    // She gets another character: that is a new turn.
+    let b = News {
+        made: vec![made(8, "other")],
+        mail: vec![controls(8, 2)],
+        ..News::default()
+    };
+    let news = test.send(News::default(), b);
+    let second = ServerMessage::Controls { net: 4, turn: 2 };
+    assert_eq!(news.mail, [(ANN, second)]);
+}
+
+#[test]
+fn a_zone_that_begins_again_has_what_it_had() {
+    let mut test = Test::new();
+    let whole = || News {
+        made: vec![made(1, "tree"), made(2, "bush")],
+        placed: vec![at(1, 5)],
+        mail: vec![controls(1, 1)],
+        ..News::default()
+    };
+    test.send(News::default(), whole());
+    test.merge.lost(B);
+    // The other one goes on without it.
+    test.slot += 1;
+    test.hear(A, News::default());
+    let news = test.published();
+    assert!(news.gone.is_empty());
+    let level = Some("a.level".to_owned());
+    let start = false;
+    let begin = ZoneSays::Begin { level, start };
+    test.merge.hear_zone(B, begin, test.now);
+    let joined = GatewaySays::Joined {
+        player: HER,
+        identity: "ann".into(),
+    };
+    assert_eq!(test.merge.take_says(), [(B, joined)]);
+    let mut after = whole();
+    after.made.pop();
+    let news = test.send(News::default(), after);
+    assert!(news.made.is_empty() && news.gone.is_empty() && news.mail.is_empty());
+    // What it does not have any more goes, once it had the time to say so.
+    test.now += GRACE_US;
+    let news = test.send(News::default(), News::default());
+    assert_eq!(news.gone, [2]);
+}
+
+#[test]
+fn a_zone_that_is_slow_does_not_hold_up_the_others() {
+    let mut test = Test::new();
+    test.slot += 1;
+    test.hear(A, News::default());
+    assert!(test.merge.publish(test.now + WAIT_US - 1).is_empty());
+    assert_eq!(test.merge.publish(test.now + WAIT_US).len(), 1);
+}
+
+#[test]
+fn the_world_has_one_game_state_and_destroyed_things_stay_so() {
+    let mut test = Test::new();
+    let state = |id| News {
+        made: vec![Made {
+            net: 1,
+            spawn: spawn(1, id, GAME_STATE_ROLE),
+            everywhere: true,
+        }],
+        ..News::default()
+    };
+    let news = test.send(state("a"), state("b"));
+    assert_eq!(news.made.len(), 1);
+    let door = made(2, "door");
+    let b = News {
+        made: vec![door],
+        ..News::default()
+    };
+    test.send(News::default(), b);
+    let destroyed = |id: &str| ZoneSays::Destroyed {
+        stable_id: id.to_owned(),
+    };
+    test.merge.hear_zone(A, destroyed("door"), test.now);
+    assert!(
+        test.merge.publish(test.now).is_empty(),
+        "another zone has it"
+    );
+    test.merge.hear_zone(A, destroyed("lamp"), test.now);
+    test.merge.hear_zone(B, destroyed("lamp"), test.now);
+    assert_eq!(test.merge.publish(test.now).len(), 1, "said once");
+}

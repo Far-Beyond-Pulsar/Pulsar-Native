@@ -51,6 +51,16 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "AiControllerComponent",
             ],
         ),
+        (
+            "npc_guard",
+            &[
+                "PatrolRouteComponent",
+                "NavAgentComponent",
+                "SensesComponent",
+                "NoticeableComponent",
+                "AiControllerComponent",
+            ],
+        ),
         ("light_point", &["LightComponent"]),
         ("light_spot", &["LightComponent"]),
         ("light_directional", &["LightComponent"]),
@@ -191,7 +201,6 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "ReflectionCaptureComponent",
             "RayFogVolumeComponent",
             "FluidVolumeComponent",
-            "NeuralFogVolumeComponent",
             "WaterVolumeComponent",
         ]
     );
@@ -208,7 +217,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
 
 #[test]
 fn the_mixer_adds_each_volume_in_one_undo_step() {
-    for class in ["FluidVolumeComponent", "NeuralFogVolumeComponent"] {
+    for class in ["FluidVolumeComponent"] {
         let entry = extend::environment_listings()
             .into_iter()
             .find(|listing| listing.class_name == class)

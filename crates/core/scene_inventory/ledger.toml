@@ -697,6 +697,16 @@ notes = "Bisected on RTX 3060 / Vulkan: Helio's own object_batch_skip test passe
 
 
 [[pass]]
+crate = "helio-pass-media-composite"
+in_default_graph = true
+reads = []
+owner = "helio-pass-media-composite"
+disposition = "keep: engine-internal (no authored scene input of its own); draws the media other passes publish (`helio_frame_api::media`) in order of distance, and is not in the frame while none is"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/tests/composite.rs"
+status = "verified"
+
+[[pass]]
 crate = "helio-pass-perf-overlay"
 in_default_graph = true
 reads = []
@@ -869,7 +879,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"

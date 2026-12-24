@@ -1,0 +1,14 @@
+[package]
+name = "pulsar_script_module"
+version = "0.1.0"
+edition = "2021"
+description = "The script module format: types, instructions, JSON and binary encodings, the verifier and the errors. Links no shared library, so build scripts can use it; pulsar_script_vm re-exports it."
+
+[dependencies]
+serde      = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+bincode    = { workspace = true }
+thiserror  = { workspace = true }
+
+[lints]
+workspace = true

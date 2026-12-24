@@ -115,7 +115,7 @@ pub struct Module {
     pub subscriptions: Vec<Subscription>,
     /// The class's schema version, independent of [`FORMAT_VERSION`]: bumped
     /// by the language frontend when the class's state layout changes in a
-    /// way a `migrate` function should handle. See [`crate::migrate`].
+    /// way a `migrate` function should handle. See `pulsar_script_vm::migrate`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub class_version: u32,
     /// The variables a multiplayer server tells its clients.
@@ -570,7 +570,7 @@ pub struct Variable {
     pub default: Option<Constant>,
     /// Stable identity, kept by the frontend across renames. State carries
     /// over a reload by id when both versions have one, by name otherwise
-    /// (see [`crate::migrate`]).
+    /// (see `pulsar_script_vm::migrate`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
@@ -786,7 +786,7 @@ pub enum UnOp {
 pub enum BinOp {
     /// `int`/`float`; `string` concatenation. Integer `Add`, `Sub`, `Mul`,
     /// `Div` and `Rem` wrap, unless the VM runs with checked arithmetic
-    /// ([`Vm::checked_arithmetic`](crate::Vm::checked_arithmetic)), where
+    /// (`Vm::checked_arithmetic`), where
     /// overflow is a runtime error.
     Add,
     Sub,
@@ -875,7 +875,7 @@ pub enum Instr {
         dst: Reg,
     },
     /// Suspend this call for `seconds` (`float`) of game time. The host
-    /// resumes it later with [`Vm::resume`](crate::Vm::resume); execution
+    /// resumes it later with `Vm::resume`; execution
     /// continues at the next instruction with every frame and register as
     /// it was.
     Wait {

@@ -1,0 +1,133 @@
+//! Fog, smoke, clouds, water and glass in one level, drawn by the pipeline the
+//! engine ships: each of them is another plugin's, and one pass puts the media
+//! at their place among the rest (`helio_frame_api::media`).
+//!
+//! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
+
+use engine_backend::subsystems::render::EditorCameraState;
+use installed_plugins as _;
+use serde_json::json;
+
+#[path = "common/screen.rs"]
+mod screen;
+
+use screen::{changed, level, mean, screen, stage, Object, Screen};
+
+/// Looks at a sea under a sun and a clouded sky, with `objects` in it.
+fn draw(
+    screen: &Screen,
+    name: &str,
+    objects: impl IntoIterator<Item = Object>,
+) -> image::RgbaImage {
+    let sun = json!({
+        "general": { "light_type": "Directional" },
+        "intensity": { "intensity": 20.0 },
+    });
+    let sky = json!({ "clouds_enabled": true, "cloud_coverage": 0.5 });
+    let sea = json!({ "bounded": false, "wave_amplitude": 0.05 });
+    let mut all = vec![
+        Object::new("LightComponent", [0.0, 500.0, 0.0], sun),
+        Object::new("AtmosphereComponent", [0.0; 3], sky),
+        Object::new("WaterVolumeComponent", [0.0; 3], sea),
+    ];
+    all.extend(objects);
+    let level = level(&all);
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 12.0],
+        yaw: 0.0,
+        pitch: -0.12,
+    };
+    screen.frame(&level, &mut stage(&level, camera), name)
+}
+
+/// A pane of milky glass, 6 m wide.
+fn glass(position: [f64; 3]) -> Object {
+    let material = json!({
+        "base_color": [0.1, 0.9, 0.2, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.4,
+        "emissive_color": [0.1, 0.9, 0.2],
+        "emissive_intensity": 2.0,
+        "alpha": 0.7,
+    });
+    Object::block(position, [6.0, 6.0, 0.1], material)
+}
+
+/// Smoke nothing shows through, 8 m wide.
+fn smoke(position: [f64; 3]) -> Object {
+    let properties = json!({
+        "density": 40.0,
+        "emission": [6.0, 2.0, 0.5],
+        "preset": "Blobs",
+        "size": [8.0, 8.0, 8.0],
+    });
+    Object::new("FluidVolumeComponent", position, properties)
+}
+
+/// A low fog, as thick at the water as `extinction` (per metre).
+fn fog(extinction: f32) -> Object {
+    let properties = json!({
+        "mode": "HeightBased",
+        "extinction": extinction,
+        "height_falloff": 0.15,
+    });
+    Object::new("GlobalFogComponent", [0.0; 3], properties)
+}
+
+/// How green a part of the frame is: the pane is, nothing else here.
+fn green(image: &image::RgbaImage, part: [u32; 4]) -> f64 {
+    let [red, green, blue] = mean(image, part);
+    green - 0.5 * (red + blue)
+}
+
+/// The middle of the pane and of the smoke, as the camera sees them.
+const MIDDLE: [u32; 4] = [47, 36, 53, 44];
+
+/// Glass is drawn after the media, at its own depth: smoke in front of it hides
+/// it, and it stands in front of smoke behind it.
+#[test]
+fn smoke_and_glass_hide_each_other_by_distance() {
+    let Some(screen) = screen() else { return };
+    let draw = |name, objects: Vec<Object>| draw(&screen, name, objects);
+    let near = [0.0, 3.0, 0.0];
+    let far = [0.0, 3.0, -12.0];
+    let nothing = draw("nothing", vec![]);
+    let pane = draw("pane", vec![glass(far)]);
+    let smoky = draw("smoke", vec![smoke(near)]);
+    let behind = draw("pane_behind_smoke", vec![glass(far), smoke(near)]);
+    let front = draw("pane_before_smoke", vec![glass(near), smoke(far)]);
+
+    let shown = changed(&nothing, &pane, MIDDLE);
+    assert!(shown > 0.9, "the pane covers {shown} of the middle");
+    let shown = changed(&nothing, &smoky, MIDDLE);
+    assert!(shown > 0.9, "the smoke covers {shown} of the middle");
+    // The smoke before the pane is the froxel grid's, softer than the march.
+    let [seen, hidden] = [&pane, &behind].map(|frame| green(frame, MIDDLE));
+    assert!(
+        hidden < 0.1 * seen,
+        "the pane is {seen} green, {hidden} behind smoke"
+    );
+    let shown = green(&front, MIDDLE);
+    assert!(
+        shown > 0.7 * seen,
+        "the pane is {seen} green, {shown} before smoke"
+    );
+}
+
+/// Water is no part of the scene's depth: fog ends at its surface, not at what
+/// lies under it (here nothing, so the fog would hide the whole sea).
+#[test]
+fn fog_lies_between_the_eye_and_the_water() {
+    let Some(screen) = screen() else { return };
+    let foggy = draw(&screen, "fog", [fog(0.03)]);
+    // Where the sea meets the sky there is only fog to see.
+    let fog = mean(&foggy, [30, 30, 70, 34]);
+    let apart = |part| {
+        let seen = mean(&foggy, part);
+        (0..3).map(|c| (seen[c] - fog[c]).abs()).sum::<f64>()
+    };
+    // The water some 6 m off, and just under the horizon.
+    let (near, far) = (apart([30, 92, 70, 99]), apart([30, 38, 70, 41]));
+    assert!(near > 120.0, "the water at the eye's feet is lost: {near}");
+    assert!(far < 0.2 * near, "the far water is clear: {far} of {near}");
+}

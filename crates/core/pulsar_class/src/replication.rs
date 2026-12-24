@@ -1,7 +1,8 @@
 //! What a multiplayer server tells its clients about an object.
 //!
 //! An object is replicated when its class has a replicated variable, or when
-//! it has a [`ReplicationComponent`]; the component decides where both speak.
+//! it has a [`ReplicationComponent`], or when what it is says so
+//! ([`Replicated`]); the component decides where they speak too.
 //! What is replicated, and how, is `pulsar_game::net`. See
 //! `.agents/MULTIPLAYER_GAME_PLAN.md`.
 
@@ -59,6 +60,19 @@ pub fn rule(world: &World, object: Entity) -> Option<ReplicationComponent> {
         .map(|(_, rule)| rule.clone())
 }
 
+/// Marks an object that players near it have, whatever its class says: what
+/// brings life to an object (an AI, say) puts it there, so that nobody has to
+/// set it up. A [`ReplicationComponent`] on the object has the last word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Replicated;
+
+/// Marks an object made while playing as a copy of the level's object with
+/// this stable id, with all that is in it (their ids:
+/// [`copied_child_id`](crate::copied_child_id)). Players make it from the
+/// level, which they have too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyOf(pub String);
+
 /// The number a session gives a player. The one who plays in a game without a
 /// network, or in the one that hosts, is 0.
 pub type PlayerId = i64;
@@ -88,6 +102,11 @@ pub fn set_owner(world: &mut World, object: Entity, owner: Option<PlayerId>) {
         }
     }
 }
+
+/// On a copy of an object that another server of the same world has, just
+/// across the edge of this one's part. What happens to it is decided there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Copied;
 
 /// Marks the world of a multiplayer client, on an entity of its own: a copy
 /// of the server's, which decides what happens.
@@ -180,6 +199,15 @@ pub fn has_returned(world: &World, player: PlayerId) -> bool {
 pub fn identity_of(world: &World, player: PlayerId) -> Option<&str> {
     let (_, identities) = world.query::<&Identities>().next()?;
     identities.names.get(&player).map(String::as_str)
+}
+
+/// The player on another machine who is `identity`.
+pub fn player_of(world: &World, identity: &str) -> Option<PlayerId> {
+    let (_, identities) = world.query::<&Identities>().next()?;
+    let mut names = identities.names.iter();
+    names
+        .find(|(_, name)| *name == identity)
+        .map(|(player, _)| *player)
 }
 
 #[cfg(test)]

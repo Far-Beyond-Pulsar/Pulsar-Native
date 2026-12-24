@@ -21,6 +21,25 @@ pub const UNINDEXED_DIRS: &[&str] = &[
     ".gradle",
 ];
 
+/// What a project's build generates, as `(folder, folder in it)`: a mirror of
+/// the engine and its plugins, and the crates of the game. An asset copied
+/// there has the id of its original, and an id two files claim finds neither.
+const GENERATED_DIRS: &[(&str, &str)] = &[(".pulsar", "sdk"), (".pulsar", "build")];
+
+/// Whether `dir` is a directory a project manifest leaves out: one of
+/// [`UNINDEXED_DIRS`] by its name, or one the project's build generates.
+pub fn is_unindexed(dir: &Path) -> bool {
+    let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let Some(own) = name(dir) else {
+        return false;
+    };
+    is_unindexed_dir(&own)
+        || dir
+            .parent()
+            .and_then(name)
+            .is_some_and(|parent| GENERATED_DIRS.contains(&(parent.as_str(), own.as_str())))
+}
+
 /// Whether a directory named `name` is one of [`UNINDEXED_DIRS`].
 pub fn is_unindexed_dir(name: &str) -> bool {
     UNINDEXED_DIRS.contains(&name)
@@ -356,10 +375,10 @@ pub trait FsProvider: Send + Sync + 'static {
         for entry in self.list_dir(dir)? {
             // Skip build artifacts, VCS metadata, and other non-asset directories.
             // These can contain tens of thousands of files and have no assets.
-            if entry.is_dir && is_unindexed_dir(&entry.name) {
+            let child_path = dir.join(&entry.name);
+            if entry.is_dir && is_unindexed(&child_path) {
                 continue;
             }
-            let child_path = dir.join(&entry.name);
             let rel = child_path
                 .strip_prefix(root)
                 .unwrap_or(&child_path)

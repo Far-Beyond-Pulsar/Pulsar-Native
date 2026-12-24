@@ -19,6 +19,7 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY};
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use ui::button::ButtonVariants as _;
 use ui::dropdown::{SearchableList, SearchableListEvent};
@@ -129,7 +130,7 @@ pub struct ObjectTypeFieldsSection {
     /// `(class_name, component_index)` -- the index is what keeps N
     /// instances of the same class distinct. Borrowed
     /// during row building, never consumed -- rows only read.
-    pub(super) world_value_cache: HashMap<(String, usize), Vec<Box<dyn Any>>>,
+    pub(super) world_value_cache: HashMap<(String, usize), Rc<Vec<Box<dyn Any>>>>,
     /// Cards whose cached values are stale and must be re-pulled on the
     /// next render pass.
     pub(super) dirty_classes: HashSet<(String, usize)>,
@@ -501,7 +502,7 @@ impl ObjectTypeFieldsSection {
                     .world_value_cache
                     .get(&card)
                     .is_some_and(|shown| displayed_values_equal(shown, &values));
-                self.world_value_cache.insert(card.clone(), values);
+                self.world_value_cache.insert(card.clone(), Rc::new(values));
                 self.dirty_classes.remove(&card);
                 if !unchanged {
                     cx.notify();

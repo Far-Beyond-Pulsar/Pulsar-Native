@@ -18,6 +18,10 @@ path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 name = "denoise_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
 
+[[test]]
+name = "media_composite"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/tests/composite.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
@@ -27,6 +31,7 @@ helio-frame-api = { workspace = true }
 helio-pass-denoise = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }
+helio-pass-media-composite = { workspace = true }
 helio-pass-reference = { workspace = true }
 pollster = "0.4"
 profiling = { workspace = true }

@@ -167,7 +167,11 @@ pub(crate) fn enter(
             headset.step(window, cx);
         } else if headset.reconnect.is_some() {
             headset.poll_reconnect(window, cx);
+        } else {
+            return;
         }
+        // The user's head and hands move whether or not the window has work.
+        ui_common::frame_pump::keep_running(window);
     });
     Ok(())
 }
