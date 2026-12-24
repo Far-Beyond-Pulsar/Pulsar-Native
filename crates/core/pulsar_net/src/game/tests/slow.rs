@@ -1,5 +1,6 @@
 //! A host and a client over a narrow link, in made-up time.
 
+use crate::udp::HEADERS;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;

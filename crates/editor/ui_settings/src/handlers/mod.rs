@@ -1,14 +1,18 @@
 //! What the settings screen does: rebuild its pages, search, navigate the
 //! tree, jump to a section, follow the scroll, reset a setting, save.
 
-use engine_state::{GlobalSettings, ProjectSettings};
+use engine_state::{GlobalSettings, ProjectSettings, SettingInfo};
 use gpui::{px, Context, ListOffset, Window};
-use ui::{notification::Notification, ContextModal as _};
+use rust_i18n::t;
+use ui::{confirm::Confirmation, notification::Notification, ContextModal as _};
 
 use crate::components::SettingsScreen;
 use crate::utils::model::{self, SettingId, Target, WindowKind, PLUGINS_FOLDER};
 use crate::utils::store;
 use crate::utils::{game, multiuser};
+
+/// How many settings the "Reset all" question names before it counts the rest.
+const NAMED_IN_QUESTION: usize = 12;
 
 /// Rebuild every page from the settings database (the plugin set changed, or
 /// the window opened), keeping the selection when its page still exists.
@@ -283,6 +287,91 @@ pub fn reset_setting(
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }
     screen.fields.remove(id);
+}
+
+/// The settings the pages show that differ from their default: what "Reset all"
+/// resets. Beside each, its page's title.
+fn changed_shown(screen: &SettingsScreen) -> Vec<(&str, &SettingInfo)> {
+    screen
+        .pages
+        .iter()
+        .flat_map(|page| {
+            page.sections
+                .iter()
+                .flat_map(|section| &section.settings)
+                .map(|info| (page.title.as_str(), info))
+        })
+        .filter(|(_, info)| is_changed(screen, &SettingId::of(info)))
+        .collect()
+}
+
+/// Whether "Reset all" is offered: in the list of changed settings, while one
+/// of them still differs.
+pub fn can_reset_all(screen: &SettingsScreen) -> bool {
+    screen.changed_only && !changed_shown(screen).is_empty()
+}
+
+/// The question "Reset all" asks, naming the settings it will reset (the first
+/// [`NAMED_IN_QUESTION`] of them).
+fn reset_all_question(changed: &[(&str, &SettingInfo)]) -> Confirmation {
+    let mut lines: Vec<String> = Vec::new();
+    let mut last_page = None;
+    for (page, info) in changed.iter().take(NAMED_IN_QUESTION) {
+        let label = info.label.as_deref().unwrap_or(&info.key);
+        match lines.last_mut() {
+            Some(line) if last_page == Some(*page) => {
+                line.push_str(", ");
+                line.push_str(label);
+            }
+            _ => lines.push(format!("{page}: {label}")),
+        }
+        last_page = Some(*page);
+    }
+    if let Some(more) = changed
+        .len()
+        .checked_sub(NAMED_IN_QUESTION)
+        .filter(|n| *n > 0)
+    {
+        lines.push(t!("Settings.ResetAll.More", count = more).to_string());
+    }
+    let title = match changed.len() {
+        1 => t!("Settings.ResetAll.TitleOne").to_string(),
+        count => t!("Settings.ResetAll.Title", count = count).to_string(),
+    };
+    Confirmation::new(title)
+        .message(format!(
+            "{}\n\n{}",
+            lines.join("\n"),
+            t!("Settings.ResetAll.Unsaved")
+        ))
+        .ok_text(t!("Settings.ResetAll.Reset").to_string())
+        .danger()
+}
+
+/// Ask, then put every changed setting in the list back to its default.
+pub fn reset_all(
+    screen: &mut SettingsScreen,
+    window: &mut Window,
+    cx: &mut Context<SettingsScreen>,
+) {
+    let changed = changed_shown(screen);
+    if changed.is_empty() {
+        return;
+    }
+    let what = reset_all_question(&changed);
+    // The settings the question names, not the ones changed when it is answered.
+    let ids: Vec<_> = changed
+        .iter()
+        .map(|(_, info)| (SettingId::of(info), info.requires_restart()))
+        .collect();
+    let confirm = screen.confirm.clone();
+    confirm.ask(what, window, cx, move |screen, _, cx| {
+        for (id, requires_restart) in &ids {
+            reset_setting(screen, id, *requires_restart, cx);
+        }
+        cx.notify();
+    });
+    cx.notify();
 }
 
 /// Whether the setting differs from its default.

@@ -48,6 +48,7 @@ mod driven;
 mod headset;
 mod in_flight;
 mod memory;
+mod replaced_pools;
 mod offscreen;
 mod pacing;
 mod performance;

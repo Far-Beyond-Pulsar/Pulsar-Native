@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use ui::button::ButtonVariants as _;
+use ui::confirm::ConfirmHost;
 use ui::dropdown::{SearchableList, SearchableListEvent};
 use ui::popover::Popover;
 use ui::{v_flex, ActiveTheme, IconName, Sizable as _};
@@ -97,6 +98,8 @@ pub struct ObjectTypeFieldsSection {
     pub(super) property_state: PropertyStateManager,
     /// Asset picker for the object-level icon prop.
     pub(super) icon_asset_picker: Option<Entity<AssetPicker>>,
+    /// The section's question ("Reset all" on the class card).
+    pub(crate) confirm: ConfirmHost,
     // ── Virtualized list ───────────────────────────────────────────────────
     //
     // The shared inspector owns search, collapse and the `gpui::list`; this
@@ -249,6 +252,7 @@ impl ObjectTypeFieldsSection {
             state_arc,
             property_state,
             icon_asset_picker: None,
+            confirm: ConfirmHost::new(cx),
             inspector,
             card_meta: Vec::new(),
             layout_dirty: true,
@@ -620,7 +624,8 @@ impl Render for ObjectTypeFieldsSection {
             ));
         }
 
-        self.inspector.render(Self::render_row, cx)
+        let rows = self.inspector.render(Self::render_row, cx);
+        self.confirm.wrap(rows)
     }
 }
 

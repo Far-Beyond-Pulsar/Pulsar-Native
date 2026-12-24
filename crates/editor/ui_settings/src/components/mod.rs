@@ -395,6 +395,13 @@ mod close_tests {
     use super::*;
     use crate::utils::model::SettingId;
 
+    /// Held by a test that changes settings: they are the process's, and tests
+    /// run beside each other.
+    fn settings_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
     /// An editor setting that is a switch.
     fn a_switch(screen: &SettingsScreen) -> (SettingId, bool) {
         screen
@@ -424,6 +431,7 @@ mod close_tests {
     /// keeps it in view after its reset, and lists nothing the next time.
     #[gpui::test]
     fn changed_only_lists_what_differs_from_its_default(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
         cx.update(|cx| {
             ui::init(cx);
             ui::themes::init(cx);
@@ -473,8 +481,74 @@ mod close_tests {
         });
     }
 
+    /// "Reset all" changes nothing until its question is answered with yes, and
+    /// then resets every setting in the list.
+    #[gpui::test]
+    fn reset_all_asks_first(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
+        use crate::handlers;
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let changed = |screen: &SettingsScreen, ids: &[SettingId]| {
+            ids.iter()
+                .filter(|id| handlers::is_changed(screen, id))
+                .count()
+        };
+
+        let ids = screen.update_in(cx, |screen, _, cx| {
+            let ids: Vec<SettingId> = screen
+                .all_pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings)
+                .filter(|info| matches!(info.default_value, engine_state::ConfigValue::Bool(_)))
+                .map(SettingId::of)
+                .take(2)
+                .collect();
+            for id in &ids {
+                let Some(engine_state::ConfigValue::Bool(default)) = store::default_of(id) else {
+                    panic!("a switch");
+                };
+                let value = engine_state::ConfigValue::Bool(!default);
+                fields::commit(screen, id, value, false, cx);
+            }
+            assert!(!handlers::can_reset_all(screen), "only in the list");
+            handlers::set_changed_only(screen, true);
+            assert!(handlers::can_reset_all(screen));
+            ids
+        });
+        assert_eq!(ids.len(), 2);
+
+        for (answer, left) in [("escape", 2), ("enter", 0)] {
+            screen.update_in(cx, |screen, window, cx| {
+                handlers::reset_all(screen, window, cx);
+                assert!(screen.confirm.is_open(cx));
+                assert_eq!(changed(screen, &ids), 2, "asking changes nothing");
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear());
+            cx.simulate_keystrokes(answer);
+            screen.update_in(cx, |screen, _, cx| {
+                assert!(!screen.confirm.is_open(cx));
+                assert_eq!(changed(screen, &ids), left, "after {answer}");
+                assert_eq!(handlers::can_reset_all(screen), left > 0);
+            });
+        }
+    }
+
     #[gpui::test]
     fn closing_with_unsaved_settings_asks_and_discarding_puts_them_back(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
         cx.update(|cx| {
             ui::init(cx);
             ui::themes::init(cx);

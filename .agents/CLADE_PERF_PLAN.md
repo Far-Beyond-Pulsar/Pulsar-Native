@@ -52,7 +52,7 @@ Paths are from the repository root. `M:` is `plugins/vendor/meshes/`, `F:` is `p
 | 10 | Instance job | `vg_cull.wgsl:1190-1221` | No frustum, occlusion or size test of the instance. Only the impostor hand-over and the root shortcut (`:1146-1177`) |
 | 11 | Hierarchy and cluster jobs | `vg_cull.wgsl:1223-1264`, `:966-1064`, `:343-374` | Per node: error prune, frustum, one depth-pyramid test. Per cluster: the cut, cone, frustum, depth pyramid, bin. `load_inst` reads the instance and its 240 B row again for every job. 256 workgroups always (`core.rs:1208`); state and marks cleared and copied every frame (`core.rs:1130-1131`) |
 | 12 | Thinning | `M:vg/format/shaders/vg_composed.wgsl:149-161`; `M:feature/vg-raster/shaders/vg_bindings.wgsl:84-93` | Per vertex, in every stage that places one: instance, object row and part row read, the part rule evaluated twice (survival, enlargement), a 4x4 product. A thinned part is still culled, binned and drawn as collapsed triangles (`CLADE_PLAN.md` iteration 2, "Open") |
-| 13 | Raster | `M:feature/vg-raster/src/pass.rs:1138-1148` (hardware), `:1179`, `:1214` (compute) | Hardware: one indirect draw a bin, 96 to 384 vertices a cluster. Leaves are alpha-tested or two-sided, so they take the masked bins: the fragment stage samples alpha and discards (`vg_hw_raster_masked.wgsl:73-92`), so no early depth rejection. Compute: 128 lanes a cluster, pixel loop over each triangle's box (`vg_sw_raster.wgsl:88-89`) |
+| 13 | Raster | `M:feature/vg-raster/src/pass.rs:1138-1148` (hardware), `:1179`, `:1214` (compute) | Hardware: one indirect draw a bin, 96 to 384 vertices a cluster. Alpha-tested leaves take the cut-out bins (four, by triangle class): the fragment stage samples alpha and discards (`vg_hw_raster_masked.wgsl:73-92`), so no early depth rejection. Compute: 128 lanes a cluster, pixel loop over each triangle's box (`vg_sw_raster.wgsl:88-89`) |
 | 14 | Run overhead | `M:feature/vg/src/lib.rs:655-665`; `M:feature/vg-shade/src/lib.rs:1348` | The foliage run builds its own depth pyramid, clears its visibility target, and resolves every screen pixel, whatever it drew |
 | 15 | Material and G-buffer | `M:feature/vg-shade` (resolve, program bins) | Deferred material evaluation from the visibility buffer: per pixel won, not per triangle. Already the right shape |
 | 16 | Classic near drawer | `F:feature/place/src/stored_near.rs` (count, lay out, fill), the meshes' classic G-buffer drawer | 208 B a plant and section; the whole mesh at level 0 through the hardware raster |
@@ -740,7 +740,7 @@ for it).
 | Two-pass occlusion (owner decision) | `occlusion_policy`, binding 27 `hiz_aux_tex`, `VgCullConfig::two_pass_over_current_hiz`, `record_phase_over`, `feature/vg` (`VgHizLateFoliage` added to the foliage run) | Foliage run only. Early phase: drop what this frame's depth before the run hides (exact, as before); keep what was visible last frame and last frame's pyramid (`hiz`, old view-projection) does not hide; defer the rest. Late phase: retest the deferred work against the depth before the run and the pyramid of the run's own early depth, both exact. Nothing this frame's depth leaves visible is missing. Follows the existing `two_phase_occlusion` setting; the portal run keeps one phase |
 | Thinned cluster drop (R6, cull side) | `try_cluster` | A composed cluster of one part (no `VG_CLUSTER_FLAG_PARTS`) whose part does not survive this frame is not emitted (`stats_ext::CLUSTERS_THINNED`). Same function and frame as the raster's collapse, so the pixels are the same |
 | Software bound (R7, cull side) | `choose_bin`, `SW_MAX_EDGE_PX` (128) | A cluster whose longest edge can cover more than 128 px (since 2026-12-22; its sphere's width before) takes the hardware bin whatever asked for the software one (tier lock, edge rule), counted in `stats_ext::SW_TOO_LARGE`. P4's box cap is 256 px, so no software triangle reaches it. `reference::choose_bin` has the same rule |
-| Spin caps (R7) | `SLOT_SPIN_MAX`, `IDLE_SPIN_MAX` in `lib.rs`, generated into the shader | Same values as before (2^20), now shared with a test, and a cut wait is counted (`stats_ext::SPIN_CUT`) |
+| Spin caps (R7) | `SLOT_SPIN_MAX`, `WAVE_MAX` in `lib.rs`, generated into the shader | Budgets for the whole dispatch (2^14 slot reads a thread, 2^15 waves a workgroup; 2^20 a wait did not end before the driver's watchdog), shared with a test, and a cut wait is counted (`stats_ext::SPIN_CUT`) |
 | Counters | `state::STATS_EXT` (word 160, 8 words), `stats_ext`, `VgCullStats` | Instances rejected by frustum, occlusion, size; instances walked; clusters thinned; clusters kept off the software tier; waits cut. `state::WORDS` is 168 |
 | Device limit | `STORAGE_BUFFERS` (23, was 22), `virtual_geometry_supported` | One more storage buffer (the contexts) and one more sampled texture; the seed block is a uniform |
 
@@ -1333,6 +1333,25 @@ A fast pan for placements arriving late, and a slow dolly through the proxy swit
 - **Verified:** by reading only. Not run: every command above, `just arch`, the render regression, any frame.
   Not known: the forest's frame time with every near plant a Clade, which plant types pass the derived gate,
   and how long their derivation takes.
+
+#### As built, derived plants from imported trees (derive revision 2, cook revision 11)
+
+Written 2026-12-23, measured on the CPU harness with `plant/build/examples/derive_plants.rs` (the editor's
+grouping, source, cook and gate on the command line). Nothing was drawn by the renderer yet.
+
+- **A leaf matches by its shape, not by the order its file lists it in** (`helio_vg_build::parts::canonical`): a
+  piece's corners get an order from their uvs and what surrounds them. `PartsOptions::plant_source` also leaves out
+  the second uv set (a Clade's vertices have one; imported trees keep a pivot a leaf there) and lets a part be placed
+  by any affine map, at 2% of the part's size.
+- **Every reader takes a 3x4 placement.** Normals go by the cofactor or inverse transpose, a mirrored matrix flips
+  the winding, the normal cone is not tested where the scale is not uniform, bounds and errors read the longest axis.
+  A shear reaches further than its longest axis says, so a fit where it does by more than 10% (`MAX_SHEAR`) is refused.
+- **Only a part that fills a cluster is placed** (`from_mesh::MIN_PLACED_TRIANGLES`). A smaller one is a piece of the
+  plant's own prototype: its levels are cooked once a kind, and it costs no placement, no rows and no cluster of its
+  own. The placed twig stays the unit the plan asks for; a single leaf never was.
+- **What is left of a plant of leaves only is one piece per connected piece.** It was one piece for the whole plant,
+  which could be neither thinned nor coarsened leaf by leaf.
+- **A strip of bark is no tube** (`cook::MAX_OFFSET_RATIO`): its widening moved it instead, without limit.
 
 ### P7. Shadows (R9), after P3 and P4
 

@@ -7,11 +7,38 @@ impl HelioRenderer {
         let Some(mut input) = self.take_camera_input() else {
             return;
         };
+        let before = self.camera_pose();
         self.apply_pad_input(&mut input, dt);
-        if self.active_view.is_orthographic() && self.apply_ortho_input(&input, dt) {
+        let driven = [
+            input.forward,
+            input.right,
+            input.up,
+            input.mouse_delta_x,
+            input.mouse_delta_y,
+            input.pan_delta_x,
+            input.pan_delta_y,
+            input.zoom_delta,
+            input.pad.look[0],
+            input.pad.look[1],
+        ]
+        .iter()
+        .any(|axis| *axis != 0.0);
+        self.fly_from(&input, dt);
+        // Only the user's own flying counts, not the ground lifting a resting camera.
+        if driven && self.camera_pose() != before {
+            self.camera_moves.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    fn camera_pose(&self) -> (DVec3, Vec3, f32) {
+        (self.cam.position, self.cam.forward(), self.ortho_boom)
+    }
+
+    fn fly_from(&mut self, input: &CameraInput, dt: f32) {
+        if self.active_view.is_orthographic() && self.apply_ortho_input(input, dt) {
             return;
         }
-        let fly = self.fly_camera(&input, dt);
+        let fly = self.fly_camera(input, dt);
         if self.traverse_through_aperture(&fly) {
             return;
         }

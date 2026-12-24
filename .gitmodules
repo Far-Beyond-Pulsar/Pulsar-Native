@@ -189,3 +189,6 @@
 [submodule "plugins/vendor/fluids"]
 	path = plugins/vendor/fluids
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Fluids
+[submodule "plugins/vendor/vehicles"]
+	path = plugins/vendor/vehicles
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles

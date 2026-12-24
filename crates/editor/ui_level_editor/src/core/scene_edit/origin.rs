@@ -101,7 +101,8 @@ fn world_bounds(world: &World, entities: &[Entity]) -> Vec<Option<Bounds>> {
     }
     let mut bounds: Vec<Option<Bounds>> = vec![None; entities.len()];
     let mut matrices: HashMap<Entity, Option<DMat4>> = HashMap::new();
-    content_triangles(world, &mut |object, triangle| {
+    let wanted = |object| owners.contains_key(&object);
+    content_triangles(world, &wanted, &mut |object, triangle| {
         let Some(indices) = owners.get(&object) else {
             return true;
         };

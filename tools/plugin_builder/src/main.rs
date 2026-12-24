@@ -43,6 +43,7 @@
 //! refused before anything is built.
 
 use std::collections::BTreeSet;
+use std::env::consts::DLL_PREFIX;
 use std::error::Error;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -336,17 +337,25 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
     Ok(output)
 }
 
-/// The toolchain's shared `std` (`std-<hash>.dll`): `-C prefer-dynamic` links every binary and
-/// library to it.
+/// Whether `name` is the toolchain's shared `std` on a platform whose dynamic libraries are named
+/// `<prefix>...<extension>`: `std-<hash>.dll`, `libstd-<hash>.so`, `libstd-<hash>.dylib`. The
+/// toolchain's directory also holds `libstd-<hash>.rlib` and, on Windows, `std-<hash>.dll.lib`.
+fn is_std_library(name: &str, prefix: &str, extension: &str) -> bool {
+    name.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix("std-"))
+        .and_then(|rest| rest.strip_suffix(extension))
+        .is_some_and(|hash| hash.ends_with('.'))
+}
+
+/// The toolchain's shared `std`: `-C prefer-dynamic` links every binary and library to it.
 fn std_library() -> Result<PathBuf> {
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into());
     let output = Command::new(rustc)
         .args(["--print", "target-libdir"])
         .output()?;
     let libdir = PathBuf::from(String::from_utf8(output.stdout)?.trim());
-    let suffix = format!(".{}", plugin_library_extension());
     for entry in virtual_fs::list_dir(&libdir)? {
-        if entry.name.starts_with("std-") && entry.name.ends_with(&suffix) {
+        if is_std_library(&entry.name, DLL_PREFIX, plugin_library_extension()) {
             return Ok(libdir.join(entry.name));
         }
     }
@@ -779,5 +788,28 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("plugin_builder: {error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shared_std_is_found_under_each_platforms_name() {
+        for (prefix, extension) in [("", "dll"), ("lib", "so"), ("lib", "dylib")] {
+            let found = |name: &str| is_std_library(name, prefix, extension);
+            assert!(found(&format!("{prefix}std-0123456789abcdef.{extension}")));
+            assert!(!found("libstd-0123456789abcdef.rlib"));
+            assert!(!found("std-0123456789abcdef.dll.lib"));
+            assert!(!found(&format!("{prefix}std_detect-0123456789abcdef.{extension}")));
+            assert!(!found(&format!("{prefix}test-0123456789abcdef.{extension}")));
+        }
+    }
+
+    #[test]
+    fn the_hosts_toolchain_has_a_shared_std() {
+        let std = std_library().unwrap();
+        assert!(virtual_fs::is_file(&std), "{}", std.display());
     }
 }
