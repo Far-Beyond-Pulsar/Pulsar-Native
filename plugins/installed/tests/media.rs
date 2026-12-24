@@ -6,6 +6,7 @@
 
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins::post_plugin::post_component::{PostProcessVolumeComponent, TonemapOperator};
+use installed_plugins::sky_plugin::sky_component::AtmosphereComponent;
 use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
@@ -105,6 +106,9 @@ fn green(image: &image::RgbaImage, part: [u32; 4]) -> f64 {
     let [red, green, blue] = mean(image, part);
     green - 0.5 * (red + blue)
 }
+
+/// Paths a pixel of a reference picture.
+const REFERENCE_PATHS: u32 = 64;
 
 /// The middle of the pane and of the smoke, as the camera sees them.
 const MIDDLE: [u32; 4] = [47, 36, 53, 44];
@@ -256,6 +260,209 @@ fn smoke_shades_what_lies_under_it() {
     assert!(under < 0.7, "the floor keeps {under} of its light");
     assert!((aside - 1.0).abs() < 0.03, "beside the shadow: {aside}");
     assert!(air < 0.95, "the fog keeps {air} of its light");
+}
+
+/// A box of even fog, 8 m wide, that glows green and scatters nothing.
+fn glowing_fog(position: [f64; 3]) -> Object {
+    let properties = json!({
+        "mode": "Uniform",
+        "size": [8.0, 8.0, 8.0],
+        "extinction": 0.2,
+        "albedo": [0.0, 0.0, 0.0],
+        "emission": [0.0, 0.15, 0.0],
+    });
+    Object::new("LocalFogVolumeComponent", position, properties)
+}
+
+/// Smoke, 8 m wide, that glows red and scatters nothing.
+fn glowing_smoke(position: [f64; 3]) -> Object {
+    let properties = json!({
+        "density": 1.0,
+        "albedo": [0.0, 0.0, 0.0],
+        "emission": [0.7, 0.0, 0.0],
+        "preset": "Blobs",
+        "size": [8.0, 8.0, 8.0],
+    });
+    Object::new("FluidVolumeComponent", position, properties)
+}
+
+/// What is drawn and what the reference path tracer finds, of a level of
+/// `objects` seen from `camera`, as values of the scene's light.
+fn drawn_and_reference(
+    screen: &Screen,
+    name: &str,
+    objects: Vec<Object>,
+    camera: EditorCameraState,
+) -> [image::RgbaImage; 2] {
+    let mut objects = objects;
+    objects.push(scene_light());
+    let level = level(&objects);
+    let mut renderer = stage(&level, camera);
+    let drawn = screen.frame(&level, &mut renderer, name);
+    let name = format!("{name}_reference");
+    let reference = screen.reference(&level, &mut renderer, &name, REFERENCE_PATHS);
+    [drawn, reference]
+}
+
+/// How far two pictures of the same thing are apart over blocks of 5% of the
+/// frame, of 255: the mean of the blocks' differences by channel, and the
+/// farthest block's.
+fn apart([a, b]: &[image::RgbaImage; 2]) -> ([f64; 3], f64) {
+    let (mut sum, mut worst, mut blocks) = ([0.0; 3], 0.0_f64, 0.0);
+    for part in (0..400).map(|i| [i % 20 * 5, i / 20 * 5, i % 20 * 5 + 5, i / 20 * 5 + 5]) {
+        let [a, b] = [a, b].map(|image| mean(image, part));
+        for c in 0..3 {
+            sum[c] += a[c] - b[c];
+            worst = worst.max((a[c] - b[c]).abs());
+        }
+        blocks += 1.0;
+    }
+    (sum.map(|sum| sum / blocks), worst)
+}
+
+/// The two pictures of `name` are of the same light. What is allowed is what
+/// the frame's grid of the air costs: a bank of fog stands a cell off its edges
+/// (single blocks), and a layer in it stands at one distance (all of them).
+fn agree(name: &str, pair: &[image::RgbaImage; 2]) {
+    let (bias, worst) = apart(pair);
+    println!("{name}: {bias:.2?}, the farthest block {worst:.1}, of 255");
+    assert!(
+        bias.iter().all(|bias| bias.abs() <= 4.0) && worst <= 15.0,
+        "{name}: drawn and traced are {bias:.2?} apart, {worst:.1} at the farthest"
+    );
+}
+
+/// Every two media, each before the other and both in one place, hide and
+/// show each other as the reference path tracer finds: they glow, and nothing
+/// else lights them, so a picture is only what comes through what.
+#[test]
+fn the_media_show_through_each_other_as_light_does() {
+    let Some(screen) = screen() else { return };
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 14.0],
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let [near, far, half] = [0.0, -9.0, -4.0].map(|z| [0.0, 3.0, z]);
+    for (name, objects) in [
+        (
+            "fog_then_smoke",
+            vec![glowing_fog(near), glowing_smoke(far)],
+        ),
+        (
+            "smoke_then_fog",
+            vec![glowing_smoke(near), glowing_fog(far)],
+        ),
+        ("fog_in_smoke", vec![glowing_smoke(near), glowing_fog(near)]),
+        (
+            "fog_part_in_smoke",
+            vec![glowing_smoke(near), glowing_fog(half)],
+        ),
+    ] {
+        let pair = drawn_and_reference(&screen, name, objects, camera);
+        agree(name, &pair);
+    }
+}
+
+/// The clouds as a bank some 40 m thick, 30 m up, and nothing that lights them.
+fn low_clouds() -> Object {
+    let bank = AtmosphereComponent {
+        clouds_enabled: true,
+        cloud_bottom_km: 0.03,
+        cloud_top_km: 0.07,
+        cloud_coverage: 1.0,
+        cloud_extinction_per_km: 600.0,
+        cloud_weather_km: 0.4,
+        cloud_shape_km: 0.1,
+        cloud_detail_km: 0.02,
+        cloud_wind: [0.0; 3],
+        cloud_circulation: 0.0,
+        cloud_storminess: 0.0,
+        cloud_cirrus: 0.0,
+        night_sky_enabled: false,
+        night_cloud_light: 0.0,
+        shooting_stars_enabled: false,
+        ..Default::default()
+    };
+    let bank = serde_json::to_value(bank).expect("a component's values");
+    Object::new("AtmosphereComponent", [0.0; 3], bank)
+}
+
+/// Clouds take from the smoke and the fog behind them what light crossing them
+/// loses, and nothing from those before them.
+#[test]
+fn the_clouds_hide_what_lies_behind_them_as_light_does() {
+    let Some(screen) = screen() else { return };
+    // Looking up through the bank.
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 40.0],
+        yaw: 0.0,
+        pitch: 1.0,
+    };
+    let above = [0.0, 95.0, -20.0];
+    let below = [0.0, 20.0, 29.0];
+    let large = |object: Object, scale: f32| Object {
+        scale: [scale; 3],
+        ..object
+    };
+    for (name, object) in [
+        ("smoke_over_clouds", large(glowing_smoke(above), 6.0)),
+        ("smoke_under_clouds", glowing_smoke(below)),
+        ("fog_over_clouds", large(glowing_fog(above), 6.0)),
+        ("fog_under_clouds", glowing_fog(below)),
+    ] {
+        let pair = drawn_and_reference(&screen, name, vec![low_clouds(), object], camera);
+        agree(name, &pair);
+    }
+}
+
+/// Fog and smoke in the light of the sun and the sky, alone and each before
+/// the other, are about as bright as the reference path tracer finds.
+#[test]
+fn the_media_are_lit_as_light_does() {
+    let Some(screen) = screen() else { return };
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 14.0],
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let pale = |mut object: Object| {
+        object.properties["albedo"] = json!([0.9, 0.9, 0.9]);
+        object.properties["emission"] = json!([0.0, 0.0, 0.0]);
+        object
+    };
+    let [near, far] = [0.0, -9.0].map(|z| [0.0, 3.0, z]);
+    for (name, media) in [
+        ("lit_fog", vec![glowing_fog(near)]),
+        ("lit_smoke", vec![glowing_smoke(near)]),
+        (
+            "lit_fog_then_smoke",
+            vec![glowing_fog(near), glowing_smoke(far)],
+        ),
+        (
+            "lit_smoke_then_fog",
+            vec![glowing_smoke(near), glowing_fog(far)],
+        ),
+    ] {
+        let sun = json!({
+            "general": { "light_type": "Directional" },
+            "intensity": { "intensity": 1.0 },
+        });
+        let mut objects = vec![
+            Object {
+                rotation: [-40.0, 30.0, 0.0],
+                ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
+            },
+            Object::new(
+                "AtmosphereComponent",
+                [0.0; 3],
+                json!({ "clouds_enabled": false }),
+            ),
+        ];
+        objects.extend(media.into_iter().map(pale));
+        let pair = drawn_and_reference(&screen, name, objects, camera);
+        agree(name, &pair);
+    }
 }
 
 /// What the media cost at 1920x1080, one more of them at a time.

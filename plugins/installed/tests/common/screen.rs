@@ -16,6 +16,10 @@ use ui_level_editor::LevelEditorState;
 
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 360;
+/// The reference path tracer's debug view (`helio_pass_reference::REFERENCE_VIEW`),
+/// and the paths it traces a frame.
+const REFERENCE_VIEW: u32 = 62;
+const REFERENCE_PATHS_A_FRAME: u32 = 1 << 19;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub struct Screen {
@@ -71,6 +75,35 @@ impl Screen {
         self.device.features().contains(rays)
     }
 
+    fn draw(&self, renderer: &mut HelioRenderer, view: &wgpu::TextureView) {
+        renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+        renderer.render_frame(&self.device, &self.queue, view, WIDTH, HEIGHT, FORMAT);
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+    }
+
+    /// The level as the reference path tracer sees it, from `paths` paths a
+    /// pixel.
+    pub fn reference(
+        &self,
+        level: &LevelEditorState,
+        renderer: &mut HelioRenderer,
+        name: &str,
+        paths: u32,
+    ) -> image::RgbaImage {
+        renderer
+            .editor_mailbox()
+            .set_viewport_debug_mode(REFERENCE_VIEW);
+        // Loads and compiles everything first.
+        self.frame(level, renderer, name);
+        let view = self.target.create_view(&Default::default());
+        for _ in 0..(paths * WIDTH * HEIGHT).div_ceil(REFERENCE_PATHS_A_FRAME) {
+            self.draw(renderer, &view);
+        }
+        self.frame(level, renderer, name)
+    }
+
     /// The level as it stands (with `SCREEN_DUMP_DIR`, written there as a PNG).
     /// Its assets load and its pipelines compile off
     /// the frame, so the frames that count towards settling come after both.
@@ -88,11 +121,7 @@ impl Screen {
                 started.elapsed() < Duration::from_secs(600),
                 "{name}: still loading or compiling after ten minutes"
             );
-            renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
-            renderer.render_frame(&self.device, &self.queue, &view, WIDTH, HEIGHT, FORMAT);
-            self.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .unwrap();
+            self.draw(renderer, &view);
             let loading = level.scene.world().asset_work_pending();
             settled = if loading || helio_core::compile::in_flight() > 0 {
                 0
