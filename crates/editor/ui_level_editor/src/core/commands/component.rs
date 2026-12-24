@@ -21,6 +21,7 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::RemoveComponent { .. } => "LevelEditor.Undo.RemoveComponent",
         SceneCommand::SetComponentProperty { .. }
         | SceneCommand::SetComponentPropertyOnMany { .. }
+        | SceneCommand::RevertComponentProperty { .. }
         | SceneCommand::SetComponentEnabled { .. }
         | SceneCommand::ReorderComponent { .. }
         | SceneCommand::SetComponentParent { .. }
@@ -43,7 +44,8 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::SetComponentParent { id, .. }
         | SceneCommand::SetComponentData { id, .. } => vec![id.clone()],
         SceneCommand::SetMovability { ids, .. } => ids.clone(),
-        SceneCommand::SetComponentPropertyOnMany { targets, .. } => {
+        SceneCommand::SetComponentPropertyOnMany { targets, .. }
+        | SceneCommand::RevertComponentProperty { targets, .. } => {
             targets.iter().map(|(id, _)| id.clone()).collect()
         }
         _ => return None,
@@ -69,6 +71,11 @@ pub(super) fn apply(
             prop_name,
             value,
         } => set_component_property_on_many(state, &targets, &class_name, &prop_name, value),
+        SceneCommand::RevertComponentProperty {
+            targets,
+            class_name,
+            prop_name,
+        } => revert_component_property(state, &targets, &class_name, &prop_name),
         SceneCommand::AddComponent {
             id,
             class_name,
@@ -287,6 +294,37 @@ fn set_component_property_on_many(
     }
     if changed.is_empty() {
         CommandResult::noop("No property changed")
+    } else {
+        CommandResult::ok(changed)
+    }
+}
+
+/// Write each target's own default of the property: two objects placed from
+/// different classes go back to different values.
+fn revert_component_property(
+    state: &mut LevelEditorState,
+    targets: &[(String, usize)],
+    class_name: &String,
+    prop_name: &String,
+) -> CommandResult {
+    let mut changed: Vec<String> = Vec::new();
+    for (id, index) in targets {
+        let default = crate::scene_edit::classes::default_of_property(
+            &state.scene.world(),
+            id,
+            *index,
+            class_name,
+            prop_name,
+        );
+        let Some(default) = default else {
+            continue;
+        };
+        changed.extend(
+            set_component_property(state, id, class_name, *index, prop_name, default).affected_ids,
+        );
+    }
+    if changed.is_empty() {
+        CommandResult::noop("No default for this property")
     } else {
         CommandResult::ok(changed)
     }

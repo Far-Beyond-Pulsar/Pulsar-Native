@@ -14662,6 +14662,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -14704,6 +14705,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "ui_level_editor",
@@ -16416,6 +16418,7 @@ dependencies = [
  "helio-pass-history",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -18839,10 +18842,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-dependencies = [
- "serde",
- "serde_core",
-]
 
 [[package]]
 name = "seq-macro"

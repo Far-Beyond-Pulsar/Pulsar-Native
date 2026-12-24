@@ -442,3 +442,7 @@ pub(super) mod perf_tests;
 #[cfg(test)]
 #[path = "inspector_stress_tests.rs"]
 mod inspector_stress;
+
+#[cfg(test)]
+#[path = "property_defaults_tests.rs"]
+mod property_defaults_tests;
