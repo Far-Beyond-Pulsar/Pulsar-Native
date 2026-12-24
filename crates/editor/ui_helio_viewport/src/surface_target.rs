@@ -139,7 +139,7 @@ impl FrameTarget for SurfaceTarget {
         // Silent present: publish for the compositor without a window redraw
         // from this thread; the view's pump repaints just this view when it
         // sees `frames_published` move (Release pairs with its Acquire).
-        self.surface.present_synced_silent(submission);
+        self.surface.present_synced_silent(Some(submission));
         if let Ok(mut at) = self.published_at.lock() {
             *at = Some(Instant::now());
         }

@@ -255,7 +255,7 @@ helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
 helio-pass-editor-markers = { workspace = true }
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's
 # density texture back through the pass.

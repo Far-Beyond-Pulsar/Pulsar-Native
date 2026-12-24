@@ -109,7 +109,7 @@ crates, the shared libraries included).
 
 ## 4. Git dependencies float, and a lockfile refresh can move them
 
-A git dependency on a branch (`wgpu`, `branch = "helio/v30.0.1"`) is only stable while the lockfile pins the commit.
+A git dependency on a branch (`wgpu`, `branch = "helio/v31.0.1"`) is only stable while the lockfile pins the commit.
 `cargo metadata` (without `--locked`), `cargo update --workspace` and even adding one more crate of that source to
 a manifest re-resolved the branch to its newest commit; the new commit broke the Windows build (`windows` 0.54
 against 0.62 in `wgpu-hal`) and the broken lock was pushed.
