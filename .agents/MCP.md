@@ -261,8 +261,11 @@ Blog capture notes: the call is `viewport_screenshot {"path": "D:/shots/a.png", 
 took about 0.8 s and 1920 x 1080 about 0.6 s with the editor window minimised. The grid, axis lines and gizmo
 are off by default (`hide_grid: false` brings them back, which makes a before/after pair); the light
 billboard icons are scene icons, not overlays, and stay. Verified end to end on a private copy of the voxel
-reference project (Ocean.level) with `WGPU_BACKEND=dx12`, `PULSAR_MCP=1`, `PULSAR_MCP_PORT`, and plugin
+reference project (Ocean.level) with `PULSAR_MCP=1`, `PULSAR_MCP_PORT`, and plugin
 libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULSAR_INSTALL_DIR=<dir>`.
+To compare graphics backends, set `backend_preference` in the editor's `renderer.toml`: the editor does not read
+`WGPU_BACKEND` (`DevicePolicy::backends`). What a run really used is in its `engine.log`: "Engine device: ... through
+Dx12" or "... through Vulkan".
 
 ## Camera flights
 
