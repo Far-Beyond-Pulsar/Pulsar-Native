@@ -353,7 +353,6 @@ pub struct Met {
     pub normal: DVec3,
 }
 
-
 /// Something solid that moves, as the box around it that turns with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mover {
