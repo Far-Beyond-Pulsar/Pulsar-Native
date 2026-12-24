@@ -103,17 +103,21 @@ impl TickLoop {
         let ejected = self.control.is_ejected();
         // The point of view this tick's component systems see (none while the
         // host's free camera shows the game).
-        let view = (!ejected)
-            .then(|| crate::camera_selection::select_world_camera(&store, player))
-            .flatten();
-        let scope = self.component_runtime.scope_mut();
-        match view {
-            Some(camera) => {
-                scope.insert_resource(pulsar_component_lifecycle::ViewPose {
+        let seen = || {
+            self.head_view.get().or_else(|| {
+                let camera = crate::camera_selection::select_world_camera(&store, player)?;
+                Some(pulsar_component_lifecycle::ViewPose {
                     position: camera.position.to_array(),
                     forward: camera.forward.to_array(),
                     up: camera.up.to_array(),
-                });
+                })
+            })
+        };
+        let view = (!ejected).then(seen).flatten();
+        let scope = self.component_runtime.scope_mut();
+        match view {
+            Some(view) => {
+                scope.insert_resource(view);
             }
             None => {
                 scope.remove_resource::<pulsar_component_lifecycle::ViewPose>();

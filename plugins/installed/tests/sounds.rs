@@ -36,7 +36,7 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Plays a long loop at once and stops it on tick 40.
+/// Mixes for headphones, plays a long loop at once and stops it on tick 40.
 fn player_graph() -> Value {
     let mut g = Graph::default();
     g.event("begin", "begin_play", &[]);
@@ -46,7 +46,14 @@ fn player_graph() -> Value {
         json!({ "sound": "assets/hum.wav", "looping": true }),
         &[("sound", "String"), ("looping", "bool")],
     );
-    g.then("begin", "Body", "play");
+    g.native(
+        "listen",
+        "audio::set_listening_on",
+        json!({ "with": "Headphones" }),
+        &[("with", "String")],
+    );
+    g.then("begin", "Body", "listen");
+    g.then("listen", "exec_out", "play");
 
     g.event("tick", "on_tick", &[("delta_time", "f64")]);
     g.increment("counted", "ticks");
@@ -140,6 +147,8 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
                 let mut seen = sink.lock().unwrap();
                 seen.push(stats(game));
                 if seen.len() == 30 {
+                    let stage = system::stage(game.session().scope()).unwrap();
+                    assert_eq!(format!("{stage:?}"), "Headphones", "as the script asked");
                     game.set_paused(true);
                     seen.push(stats(game));
                     game.set_paused(false);

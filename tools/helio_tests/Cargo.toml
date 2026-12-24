@@ -22,12 +22,17 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/de
 name = "media_composite"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/tests/composite.rs"
 
+[[test]]
+name = "air_light"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
+helio-pass-air-light = { workspace = true }
 helio-pass-denoise = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }
