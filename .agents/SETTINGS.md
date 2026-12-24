@@ -174,6 +174,10 @@ maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount an
 to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
 a game can never be created with (or default because of) the developer machine's editor settings.
 
+When Hardware Ray Queries differs between the two mounts, the editor and a build do not look alike:
+without it no ray meets a mesh, so sky light passes through walls and interiors come out brighter.
+The Problems panel lists that (`ui_core/src/app/findings/device.rs`).
+
 ## Startup compatibility notice (`editor.compatibility`)
 
 `dismissed_issues` (comma-separated issue ids, page Startup) is what the notice's "Don't show this
