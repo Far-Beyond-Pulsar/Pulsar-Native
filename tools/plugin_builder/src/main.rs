@@ -802,8 +802,12 @@ mod tests {
             assert!(found(&format!("{prefix}std-0123456789abcdef.{extension}")));
             assert!(!found("libstd-0123456789abcdef.rlib"));
             assert!(!found("std-0123456789abcdef.dll.lib"));
-            assert!(!found(&format!("{prefix}std_detect-0123456789abcdef.{extension}")));
-            assert!(!found(&format!("{prefix}test-0123456789abcdef.{extension}")));
+            assert!(!found(&format!(
+                "{prefix}std_detect-0123456789abcdef.{extension}"
+            )));
+            assert!(!found(&format!(
+                "{prefix}test-0123456789abcdef.{extension}"
+            )));
         }
     }
 

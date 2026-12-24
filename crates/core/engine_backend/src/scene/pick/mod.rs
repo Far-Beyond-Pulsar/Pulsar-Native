@@ -107,9 +107,8 @@ pub struct PickRegistration {
     /// A ray in `object`'s local space (the direction's length makes the hit parameter a world
     /// distance) against its content of this kind: `None` when it has no content to test (the
     /// shape is the answer). Absent: the shape alone decides.
-    pub hit: Option<
-        fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<RayTest>,
-    >,
+    pub hit:
+        Option<fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<RayTest>>,
     /// Every enabled triangle of this kind in `world`, in its object's local space, until `visit`
     /// returns `false` (placement and origin code). Absent: none.
     /// Only of the objects `wanted` accepts, asked before anything of them is read.
