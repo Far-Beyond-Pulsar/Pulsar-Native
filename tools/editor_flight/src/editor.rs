@@ -64,6 +64,9 @@ impl Editor {
             // Any free port: another editor may have the default one.
             .env("PULSAR_MCP_PORT", "0")
             .env("PULSAR_BACKGROUND_WINDOWS", "1")
+            // It draws with the shaders it was built with, whatever happens
+            // to the checkout during the flight.
+            .env("HELIO_SHADER_HOT_RELOAD", "0")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()

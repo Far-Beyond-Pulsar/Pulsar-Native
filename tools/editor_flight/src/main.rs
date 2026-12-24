@@ -74,7 +74,6 @@ struct Stored {
 /// the same with each add-on.
 const INTEL_SPONZA: &[&str] = &[
     "intel_sponza",
-    "intel_sponza_day",
     "intel_sponza_candles",
     "intel_sponza_curtains",
     "intel_sponza_flood",
