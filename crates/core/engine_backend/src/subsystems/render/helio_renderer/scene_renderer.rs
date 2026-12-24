@@ -13,7 +13,7 @@
 //! payloads the scene's content publishes (`pulsar_world_registry::
 //! scene_payloads`), [`SceneRenderer::render`] uploads the scene and draws.
 
-use crate::scene::lock::SceneLockExt as _;
+use crate::scene::lock::{SceneLockExt as _, SceneTurn};
 use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
@@ -178,6 +178,10 @@ pub struct PreparedFrame {
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
     pub new_errors: Option<Vec<String>>,
+    /// The frame's turn with the scene, from its first look until it is
+    /// uploaded (`crate::scene::lock`, "Turns"): drop it then, or a game's
+    /// next tick waits for the drawing too.
+    pub turn: SceneTurn,
 }
 
 /// `config` with what the plugins set from the project's settings: their host
@@ -694,6 +698,7 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_follow_pipeline");
             self.follow_pipeline();
         }
+        let turn = self.scene.turn();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
@@ -898,6 +903,7 @@ impl SceneRenderer {
             fov_y,
             field_of_view,
             new_errors,
+            turn,
         }
     }
 
@@ -977,13 +983,18 @@ impl SceneRenderer {
         }
     }
 
-    /// Upload the scene and draw `camera`'s frame into `target`.
-    pub fn render(&mut self, camera: &Camera, target: &wgpu::TextureView) -> helio::Result<()> {
+    /// Upload the scene and draw `frame` into `target`.
+    pub fn render(
+        &mut self,
+        frame: PreparedFrame,
+        target: &wgpu::TextureView,
+    ) -> helio::Result<()> {
         self.upload();
+        drop(frame.turn);
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();
-            let rendered = self.renderer.render(camera, target);
+            let rendered = self.renderer.render(&frame.camera, target);
             self.note_gpu_submit(submitting);
             rendered
         };

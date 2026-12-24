@@ -263,6 +263,7 @@ impl HelioRenderer {
         inner: &mut HelioInner,
         req: &FrameRequest<'_>,
         camera: &helio::Camera,
+        turn: crate::scene::lock::SceneTurn,
         realtime: bool,
         phases: &mut FramePhases,
     ) -> (Option<wgpu::SubmissionIndex>, bool) {
@@ -273,6 +274,7 @@ impl HelioRenderer {
         {
             profiling::profile_scope!("helio_upload");
             inner.scene.upload();
+            drop(turn);
         }
         // Separates a wait on the scene lock (the UI thread editing)
         // from the graph's own work in VOXEL_FRAME_PHASES.

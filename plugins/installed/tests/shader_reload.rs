@@ -254,7 +254,7 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         engine_backend::scene::pump_assets(&scene);
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-        renderer.render(&frame.camera, &view).expect("render");
+        renderer.render(frame, &view).expect("render");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     };
     renderer.renderer.set_blocking_builds(true);

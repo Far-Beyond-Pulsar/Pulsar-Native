@@ -17241,7 +17241,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=8d512ccbe17f5df5cf985dabdf091517a28bee90#8d512ccbe17f5df5cf985dabdf091517a28bee90"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17252,12 +17252,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=8d512ccbe17f5df5cf985dabdf091517a28bee90#8d512ccbe17f5df5cf985dabdf091517a28bee90"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=8d512ccbe17f5df5cf985dabdf091517a28bee90#8d512ccbe17f5df5cf985dabdf091517a28bee90"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
 dependencies = [
  "quasar-core",
 ]
@@ -17265,7 +17265,7 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=8d512ccbe17f5df5cf985dabdf091517a28bee90#8d512ccbe17f5df5cf985dabdf091517a28bee90"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
 
 [[package]]
 name = "quick-error"

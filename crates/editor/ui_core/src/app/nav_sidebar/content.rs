@@ -495,7 +495,7 @@ impl NavSidebar {
                     .menu_handler_with_icon(
                         "Delete",
                         Icon::new(IconName::Trash),
-                        act(|s, p, _, cx| s.delete_path(p, cx), path.clone()),
+                        act(|s, p, w, cx| s.delete_path(p, w, cx), path.clone()),
                     );
             }
             menu
