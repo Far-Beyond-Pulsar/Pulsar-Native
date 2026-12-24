@@ -16,6 +16,7 @@ use engine_backend::scene::{
     attachments, hierarchy_transform, ComponentInstance, PreparedLevelFile, SceneWorldExt,
     StableId, Transform, TransformValue, Visibility,
 };
+use pulsar_class::replication::CopyOf;
 use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
 use pulsar_scene::format::{ObjectType, SceneObject, SceneTransform};
 use pulsar_scenedb::{Entity, World};
@@ -224,9 +225,11 @@ fn restore_object(
             }
         }
     }
-    let role = state
-        .spawned
-        .as_ref()
+    let spawned = state.spawned.as_ref();
+    if let Some(source) = spawned.and_then(|spawned| spawned.copy_of.clone()) {
+        world.insert(object, CopyOf(source));
+    }
+    let role = spawned
         .and_then(|spawned| spawned.role.as_deref())
         .and_then(pulsar_traits::roles::role);
     if let Some(role) = role {

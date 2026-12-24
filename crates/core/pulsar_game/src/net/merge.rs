@@ -494,10 +494,11 @@ fn is_same(one: &ServerMessage, other: &ServerMessage) -> bool {
         ServerMessage::Spawn {
             name,
             class,
+            copy_of,
             role,
             schema,
             ..
-        } => Some(([name, class, role].map(String::clone), *schema)),
+        } => Some(([name, class, copy_of, role].map(String::clone), *schema)),
         _ => None,
     };
     let (Some((one, before)), Some((other, now))) = (key(one), key(other)) else {

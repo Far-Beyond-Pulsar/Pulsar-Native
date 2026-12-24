@@ -2,7 +2,8 @@
 //! what walked out of it, and what came in.
 //!
 //! What is in a zone is what one server alone decides: everything that has a
-//! script, is replicated or was made in play. The rest of a level, its
+//! script, acts by itself (`ClassSpec::one_server`), is replicated or was made
+//! in play. The rest of a level, its
 //! scenery, is on every server as it is on every client.
 //!
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::{PreparedLevelFile, SceneWorldExt, Transform};
+use engine_backend::scene::{is_one_servers, PreparedLevelFile, SceneWorldExt, Transform};
 use pulsar_class::replication::{self, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -370,9 +371,11 @@ impl Look<'_> {
             self.tracker.appeared.contains(&object)
                 || world.get::<crate::net::Replicated>(object).is_some()
                 || pulsar_class::world::is_class_root(world, object)
-                || attachments::instances(world, object)
-                    .iter()
-                    .any(|it| world.get::<ReplicationComponent>(*it).is_some())
+                || attachments::instances(world, object).iter().any(|it| {
+                    world.get::<ReplicationComponent>(*it).is_some()
+                        || attachments::meta(world, *it)
+                            .is_some_and(|meta| is_one_servers(&meta.class_name))
+                })
         };
         decided(top) || world.descendants_of(Some(top)).into_iter().any(decided)
     }
@@ -385,7 +388,9 @@ pub(super) fn take_part(level: &mut PreparedLevelFile, map: &ZoneMap, me: Zone) 
     let decided = |id: &str| {
         let records = records.get(id).into_iter().flatten();
         let mut classes = records.map(|record| record.class_name.as_str());
-        classes.any(|class| class == pulsar_class::CLASS_INSTANCE || class == REPLICATION)
+        classes.any(|class| {
+            class == pulsar_class::CLASS_INSTANCE || class == REPLICATION || is_one_servers(class)
+        })
     };
     let parents: std::collections::HashMap<&str, Option<&str>> = level
         .objects()

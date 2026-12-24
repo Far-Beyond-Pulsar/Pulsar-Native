@@ -3,18 +3,15 @@
 
 use std::path::Path;
 
-/// Whether `path`, below `project_root`, is inside an
-/// [`UNINDEXED_DIRS`](crate::providers::UNINDEXED_DIRS) directory (`target/`,
-/// `.git/`, ...), which the full manifest skips. The project watcher and the
+/// Whether `path`, below `project_root`, is inside a directory the full
+/// manifest skips ([`is_unindexed`](crate::providers::is_unindexed)):
+/// `target/`, `.git/`, `.pulsar/sdk/`, ... The project watcher and the
 /// file manager ignore changes there: a build writes tens of thousands of
 /// files under `target/`. (A file there can still be indexed on request, when
 /// a picker gives it a durable id.)
 pub fn is_unindexed_path(project_root: &Path, path: &Path) -> bool {
-    path.strip_prefix(project_root).is_ok_and(|relative| {
-        relative
-            .components()
-            .any(|part| crate::providers::is_unindexed_dir(&part.as_os_str().to_string_lossy()))
-    })
+    path.strip_prefix(project_root)
+        .is_ok_and(|relative| relative.ancestors().any(crate::providers::is_unindexed))
 }
 
 /// Names a path's registered file type for the index's `file_type` column.

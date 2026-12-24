@@ -5,6 +5,7 @@
 //! net_bots                                      50, 100 and 250 players, 1,000 moving objects, 5% loss
 //! net_bots --bots 100 --objects 10000           another load
 //! net_bots --bots 8 --seconds 5 --check         exit 1 if a player saw something wrong or was lost
+//! net_bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 //! net_bots --link-kb 20                         players on slow links
 //! net_bots --zones 4                            the world on four servers behind a gateway
 //! net_bots --flood 50000                        fake joins each second meanwhile
@@ -26,6 +27,7 @@
 
 mod children;
 mod flood;
+mod npcs;
 mod players;
 mod report;
 mod scenario;
