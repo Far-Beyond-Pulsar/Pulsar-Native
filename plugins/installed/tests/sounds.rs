@@ -1,7 +1,8 @@
 //! Sounds in a packaged game, end to end with every installed plugin: a
 //! Blueprint plays one with the `Play Sound` node and stops it by its
 //! handle, a level's audio sources play with it, one of them a sound graph, all
-//! out of the pak, and a paused game holds them. A wall of the level's colliders is heard, by what
+//! out of the pak, and a paused game holds them. Music tells a Blueprint its
+//! bars, and a sound that the Blueprint plays waits for the beat. A wall of the level's colliders is heard, by what
 //! its physics material says it is made of, and a portal lets it through.
 
 use std::collections::BTreeSet;
@@ -181,6 +182,115 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     assert_eq!(seen[30], (3, true), "held as it is paused: {seen:?}");
     assert_eq!(seen[31].1, false, "the next tick lets them go on: {seen:?}");
     assert_eq!(seen.last(), Some(&(2, false)), "one was stopped: {seen:?}");
+}
+
+/// Plays a sound on the beat, once the music on its own object is in its
+/// second bar.
+fn drummer_graph() -> Value {
+    let mut g = Graph::default();
+    g.node(
+        "bar",
+        "event::on_component::MusicComponent.bar",
+        json!({ "component_type": "MusicComponent" }),
+        &[],
+        &[("Body", "exec"), ("bar", "i64"), ("section", "String")],
+    );
+    g.set("now", "at", "i64", json!({}));
+    g.wire("bar", "bar", "now", "value");
+    g.then("bar", "Body", "now");
+    g.when_equals("second", "at", 2);
+    g.then("now", "exec_out", "second");
+    g.native(
+        "play",
+        "audio::play_sound_in_time",
+        json!({ "sound": "assets/hum.wav", "on": "Beat" }),
+        &[("sound", "String"), ("on", "String")],
+    );
+    g.then("second", "True", "play");
+    g.blueprint(&[("at", "i64", "0")], &[])
+}
+
+#[test]
+fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_beat() {
+    let _project = one_at_a_time();
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Music\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &root.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level", "levels": [] }"#,
+    );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
+    // Named by the piece and by nothing else.
+    std::fs::write(root.join("assets/drums.wav"), hum()).unwrap();
+    let piece = json!({ "tempo": 400, "beats": 2, "sections": [
+        { "name": "Fight", "bars": 40, "layers": [{ "files": ["assets/drums.wav"] }] },
+    ]});
+    write(&root.join("assets/fight.music"), &piece.to_string());
+    write_class(
+        root,
+        "Drummer",
+        "9c000000-0000-4000-8000-000000000002",
+        &drummer_graph(),
+        json!([]),
+    );
+    let on_stage = json!([
+        component(
+            "MusicComponent",
+            json!({ "sound_asset": "assets/fight.music" })
+        ),
+        component(
+            "ClassInstance",
+            json!({ "class": "", "class_name": "Drummer" })
+        ),
+    ]);
+    write(
+        &root.join("scene/a.level"),
+        &level(
+            vec![object("band", 0.0)],
+            json!({ "band": on_stage }),
+            json!({}),
+        ),
+    );
+    let out = tempfile::tempdir().unwrap();
+    package_loose(root, out.path());
+    let content = out.path().join("Content");
+    assert!(
+        content.join("assets/drums.wav").is_file(),
+        "what a piece plays"
+    );
+    let content = ContentRoot::open(content).unwrap();
+    content.install();
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    // How many sounds play after each tick.
+    let seen: Arc<Mutex<Vec<usize>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        100,
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                let stats = system::stats(game.session().scope());
+                sink.lock().unwrap().push(stats.map_or(0, |s| s.playing));
+                // The music runs on the clock, the test's ticks do not.
+                std::thread::sleep(Duration::from_millis(10));
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let mut seen = seen.lock().unwrap().clone();
+    seen.dedup();
+    // Nothing plays while the file is read.
+    assert_eq!(seen, [0, 1, 2], "the music, then the sound with it");
 }
 
 /// Adds a component to an object and sets its `properties`.
