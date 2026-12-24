@@ -1193,6 +1193,7 @@ dependencies = [
  "ui_common",
  "view-icons-api",
  "wgpu",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -8726,6 +8727,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-air-light",
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",

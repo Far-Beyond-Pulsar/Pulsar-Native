@@ -28,6 +28,7 @@ use engine_backend::subsystems::render::{
 };
 use glam::DVec3;
 use helio_xr::SessionEvent;
+use pulsar_component_lifecycle::ViewPose;
 use pulsar_vr::seat::{level_facing, Seat};
 use pulsar_vr::xr;
 
@@ -71,6 +72,7 @@ pub struct HeadsetGame {
     events: pulsar_events::EventHub,
     scene: engine_backend::scene::SharedScene,
     view_targets: crate::view_target::ViewTargets,
+    head_view: crate::head_view::HeadView,
     bridge: Arc<WindowBridge>,
     view: WindowHandle,
     running: Arc<std::sync::atomic::AtomicBool>,
@@ -147,6 +149,7 @@ impl HeadsetGame {
         control.set_in_background(true);
         let events = game.events.clone();
         let view_targets = game.view_targets();
+        let head_view = game.head_view();
         let running = Arc::clone(&game.running_flag);
         let tick = Some(crate::windowed_app::spawn_tick_thread(game));
         Ok(Self {
@@ -157,6 +160,7 @@ impl HeadsetGame {
             events,
             scene,
             view_targets,
+            head_view,
             bridge,
             view,
             running,
@@ -359,6 +363,12 @@ impl HeadsetGame {
             );
             let head = xr::head(views);
             let seat = *self.seat.get_or_insert_with(|| Seat::new(head));
+            let looking = seat.to_world(anchor, head);
+            self.head_view.set(ViewPose {
+                position: looking.position.to_array(),
+                forward: looking.forward().as_vec3().to_array(),
+                up: looking.up().as_vec3().to_array(),
+            });
             let size = [self.gpu.swapchain.width, self.gpu.swapchain.height];
             for (index, (eye, view)) in self.eyes.iter_mut().zip(views).enumerate() {
                 let pose = seat.to_world(anchor, xr::view_pose(view));

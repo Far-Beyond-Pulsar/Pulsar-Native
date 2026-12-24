@@ -51,7 +51,8 @@ impl SessionKind {
 pub struct GameplayInputSuppressed;
 
 /// Where the local player's view is this frame: the pose of the camera the
-/// frame will be drawn from, without what no tick has applied yet. The host
+/// frame will be drawn from, without what no tick has applied yet; in a headset,
+/// the player's head as the last headset frame drew it. The host
 /// publishes it as a session resource before the component phase of each tick;
 /// a plugin that needs a point of view (an audio listener, a distance
 /// priority) reads it with `SessionScope::resource`. Absent when the world has

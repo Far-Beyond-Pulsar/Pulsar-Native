@@ -91,15 +91,19 @@ impl TickLoop {
         }
         let mut store = self.scene_store.write_traced();
         // The point of view this tick's component systems see.
-        let view = crate::camera_selection::select_world_camera(&store, self.view_targets.local());
-        let scope = self.component_runtime.scope_mut();
-        match view {
-            Some(camera) => {
-                scope.insert_resource(pulsar_component_lifecycle::ViewPose {
+        let view = self.head_view.get().or_else(|| {
+            crate::camera_selection::select_world_camera(&store, self.view_targets.local()).map(
+                |camera| pulsar_component_lifecycle::ViewPose {
                     position: camera.position.to_array(),
                     forward: camera.forward.to_array(),
                     up: camera.up.to_array(),
-                });
+                },
+            )
+        });
+        let scope = self.component_runtime.scope_mut();
+        match view {
+            Some(view) => {
+                scope.insert_resource(view);
             }
             None => {
                 scope.remove_resource::<pulsar_component_lifecycle::ViewPose>();
