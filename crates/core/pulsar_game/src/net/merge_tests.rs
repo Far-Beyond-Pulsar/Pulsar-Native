@@ -13,6 +13,7 @@ fn spawn(net: u32, id: &str, role: &str) -> ServerMessage {
         stable_id: id.to_owned(),
         name: String::new(),
         class: String::new(),
+        copy_of: String::new(),
         role: role.to_owned(),
         values: 0,
         schema: 3,

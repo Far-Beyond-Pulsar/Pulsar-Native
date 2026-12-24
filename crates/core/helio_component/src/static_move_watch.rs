@@ -10,16 +10,9 @@
 
 use std::collections::HashSet;
 
-use crate::components::ObjectMovability;
+use crate::components::MovabilityReader;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
-
-/// The movability that forbids moving `object`, if any: an object is fixed
-/// when it, or any of its mesh or light instances, authors a movability that
-/// cannot move.
-fn fixed_movability(world: &World, object: Entity) -> Option<ObjectMovability> {
-    crate::components::object_movability(world, object).filter(|movability| !movability.can_move())
-}
 
 /// Reads `Transform` changes from SceneDB's change journal (its own cursor, so
 /// no other reader is affected) and reports each fixed object that moved, once.
@@ -52,11 +45,15 @@ impl StaticMoveWatch {
             return Vec::new();
         }
         let mut moved = Vec::new();
+        let authored = MovabilityReader::new();
         for change in &self.scratch {
             if change.kind != ComponentChangeKind::Mutated {
                 continue;
             }
-            let Some(movability) = fixed_movability(world, change.entity) else {
+            // An object is fixed when it, or any of its mesh or light instances,
+            // authors a movability that cannot move.
+            let fixed = authored.read(world, change.entity);
+            let Some(movability) = fixed.filter(|movability| !movability.can_move()) else {
                 continue;
             };
             if !self.reported.insert(change.entity) {
