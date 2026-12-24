@@ -276,18 +276,20 @@ impl Harness {
 
     fn picture_of(&self, renderer: &mut HelioRenderer, clusters: bool, name: &str) -> Frame {
         let start = Instant::now();
-        while clusters {
-            self.frames(renderer, 4);
-            if host_part::virtual_geometry_runtime(renderer)
-                .is_some_and(|runtime| runtime.any_ready())
-            {
-                break;
+        if clusters {
+            loop {
+                self.frames(renderer, 4);
+                if host_part::virtual_geometry_runtime(renderer)
+                    .is_some_and(|runtime| runtime.any_ready())
+                {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(240),
+                    "{name}: the clusters never became ready"
+                );
+                std::thread::sleep(Duration::from_millis(50));
             }
-            assert!(
-                start.elapsed() < Duration::from_secs(240),
-                "{name}: the clusters never became ready"
-            );
-            std::thread::sleep(Duration::from_millis(50));
         }
         // The fallback is swapped in, the pipelines compile, the shadow maps settle.
         for _ in 0..30 {
