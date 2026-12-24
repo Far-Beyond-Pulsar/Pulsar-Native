@@ -260,7 +260,13 @@ impl<'a> Linker<'a> {
         }
         let place = self.new.place(name);
         let place = place.or_else(|| self.new.supplied.get(name).copied());
-        let place = place.ok_or_else(|| Missing(name.to_owned()))?;
+        let Some(place) = place else {
+            let has = |name: &str| self.images.iter().any(|image| image.get(name).is_some());
+            if let Some(function) = allocator(name, has) {
+                return self.find(&function);
+            }
+            return Err(Missing(name.to_owned()).into());
+        };
         Ok(Found::At(self.place(place)?))
     }
 
@@ -338,5 +344,47 @@ impl<'a> Linker<'a> {
             object,
             index: symbol.section_index()?.0,
         })
+    }
+}
+
+/// The function behind one of the allocator's that every crate calls. The compiler
+/// writes those when it links a program, so no crate has the ones this program did
+/// not use. `has` says whether the program has a function.
+fn allocator(name: &str, has: impl Fn(&str) -> bool) -> Option<String> {
+    let (before, function) = name.split_once("___rust_")?;
+    // The length of the function's name.
+    let before = before.trim_end_matches(|digit: char| digit.is_ascii_digit());
+    if !before.ends_with("7___rustc") {
+        return None;
+    }
+    let named = |by: &str, function: &str| {
+        let function = format!("__{by}_{function}");
+        format!("{before}{}_{function}", function.len())
+    };
+    // A program with an allocator of its own has this one.
+    let by = if has(&named("rg", "dealloc")) {
+        "rg"
+    } else {
+        "rdl"
+    };
+    Some(named(by, function))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_allocator_a_program_has_is_behind_what_crates_call() {
+        let called = "_RNvCs5fGHjzWXRav_7___rustc19___rust_alloc_zeroed";
+        assert_eq!(
+            allocator(called, |_| false).unwrap(),
+            "_RNvCs5fGHjzWXRav_7___rustc18___rdl_alloc_zeroed"
+        );
+        assert_eq!(
+            allocator(called, |name| name.ends_with("12___rg_dealloc")).unwrap(),
+            "_RNvCs5fGHjzWXRav_7___rustc17___rg_alloc_zeroed"
+        );
+        assert_eq!(allocator("_RNvCsaEFv_4door4open", |_| false), None);
     }
 }
