@@ -14,6 +14,7 @@ use ui::ContextModal as _;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::actions::SetAssetSwitch;
+use crate::utils::history::DrawerEdit;
 
 /// A submenu per switch `clicked` has, applying to every one of `selection`
 /// that has it too, followed by a separator; nothing for other files.
@@ -103,52 +104,18 @@ pub(crate) fn handle_set_asset_switch(
     let paths: Vec<PathBuf> = action.paths.iter().map(PathBuf::from).collect();
     let (edit, failures) = SwitchEdit::apply(switch, &paths, action.choice);
     if let Some(edit) = edit {
-        d.switch_history.push(edit);
-        d.switch_history.seal();
+        d.history.push(DrawerEdit::Switch(edit));
+        d.history.seal();
     }
     report(&failures, window, cx);
     cx.notify();
 }
 
-/// Take back the last switch change; with none, the key goes on to whoever
-/// else handles it.
-pub(crate) fn handle_undo(
-    d: &mut FileManagerDrawer,
+pub(crate) fn report(
+    failures: &SwitchFailures,
     window: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) {
-    if !d.switch_history.can_undo() {
-        cx.propagate();
-        return;
-    }
-    let mut failures = SwitchFailures::new();
-    d.switch_history.undo(|edit| {
-        failures = edit.revert();
-        failures.len() < edit.len()
-    });
-    report(&failures, window, cx);
-    cx.notify();
-}
-
-pub(crate) fn handle_redo(
-    d: &mut FileManagerDrawer,
-    window: &mut Window,
-    cx: &mut Context<FileManagerDrawer>,
-) {
-    if !d.switch_history.can_redo() {
-        cx.propagate();
-        return;
-    }
-    let mut failures = SwitchFailures::new();
-    d.switch_history.redo(|edit| {
-        failures = edit.reapply();
-        failures.len() < edit.len()
-    });
-    report(&failures, window, cx);
-    cx.notify();
-}
-
-fn report(failures: &SwitchFailures, window: &mut Window, cx: &mut Context<FileManagerDrawer>) {
     for (path, error) in failures {
         let name = path
             .file_name()

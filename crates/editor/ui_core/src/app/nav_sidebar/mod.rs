@@ -814,9 +814,14 @@ impl NavSidebar {
         cx.notify();
     }
 
-    pub(crate) fn delete_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn delete_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.drawer.update(cx, |drawer, cx| {
-            drawer.delete_paths(std::slice::from_ref(&path), cx)
+            drawer.delete_paths(std::slice::from_ref(&path), window, cx)
         });
         if self
             .selected

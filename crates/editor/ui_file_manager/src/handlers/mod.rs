@@ -242,9 +242,13 @@ pub fn handle_new_folder(
     }
 }
 
-pub fn handle_delete_item(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
+pub fn handle_delete_item(
+    d: &mut FileManagerDrawer,
+    w: &mut Window,
+    cx: &mut Context<FileManagerDrawer>,
+) {
     let items: Vec<PathBuf> = d.selected_items.iter().cloned().collect();
-    d.delete_paths(&items, cx);
+    d.delete_paths(&items, w, cx);
 }
 
 pub fn handle_rename_item(
