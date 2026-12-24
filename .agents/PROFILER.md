@@ -288,6 +288,15 @@ records the caller's `file:line`.
 | `SceneDB change tracker lock wait`, `SceneDB change journal lock wait` | SceneDB's two internal mutexes, contended only |
 | MCP `show_performance`: `scene_lock`, `scene_lock_sites` | totals over the window and the ten costliest sites with `blocked_by`; counted whether or not a profiler records |
 
+**Turns.** Whoever needs the scene for long takes a turn with it before
+its lock (`SceneLockExt::turn`, `write_in_turn`): a frame from
+`SceneRenderer::prepare_frame` until its upload is done (`PreparedFrame::turn`),
+a game's tick for each phase that runs over a whole kind (animation, physics,
+components, notifies). The frame locks the scene a dozen times in that stretch;
+without the turn the tick, on its own thread, got in between them and the frame
+waited for it several times. A wait for a turn is reported as a wait for the
+lock at the same site. Take a turn before the lock, never while holding it.
+
 Not recording, an uncontended read costs a `try_read` and two relaxed atomic
 writes; a write also reads the clock twice and takes the site table's mutex
 on release. A plain `read()`/`write()` is not traced: plugins (outside this
