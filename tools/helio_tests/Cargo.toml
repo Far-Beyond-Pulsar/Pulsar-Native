@@ -30,6 +30,10 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/
 name = "shader_reload"
 path = "../../crates/renderer/helio/crates/helio/tests/shader_reload.rs"
 
+[[test]]
+name = "air_light"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
@@ -37,6 +41,7 @@ helio = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
+helio-pass-air-light = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
 helio-pass-history = { workspace = true }
