@@ -17,16 +17,21 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
+use object::{ObjectSection as _, SectionKind};
 use source_changes::{Edited, EditedFunction};
 
 use crate::image::Image;
 use crate::library::Library;
+use crate::link::system;
 
 /// What to bring into one image.
 #[derive(Debug, Default)]
 pub struct Plan {
     pub redirected: BTreeSet<String>,
     pub replaced: BTreeSet<String>,
+    /// Statics the image has or not, which it does not say. A second one beside
+    /// the first would hold something else.
+    pub lost: BTreeSet<String>,
 }
 
 /// Why an edit cannot go into the running program, in words.
@@ -128,6 +133,15 @@ impl Versions<'_> {
             }
         }
         self.data(&mut plan)?;
+        if !system::NAMES_ALL {
+            for (name, place) in &self.old.data {
+                let kind = self.old.section(place.section)?.kind();
+                let is_state = matches!(kind, SectionKind::Data | SectionKind::UninitializedData);
+                if is_state && image.get(name).is_none() {
+                    plan.lost.insert((*name).to_owned());
+                }
+            }
+        }
         Ok(Ok(plan))
     }
 

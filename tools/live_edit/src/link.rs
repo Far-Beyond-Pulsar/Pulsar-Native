@@ -14,12 +14,23 @@ use object::{Object as _, ObjectSection as _, ObjectSymbol as _, SectionKind};
 use crate::image::{Image, Thing, What};
 use crate::library::{Library, Place, Section, Target};
 use crate::plan::{Plan, readable};
-use crate::{elf, machine};
+
+#[cfg(windows)]
+pub(crate) use crate::coff as system;
+#[cfg(target_os = "linux")]
+pub(crate) use crate::elf as system;
+use crate::machine;
 
 /// Code to bring into the running program.
 #[derive(Debug)]
 pub struct Patch {
     pub address: u64,
+    /// Where the image it is for begins.
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "Linux goes by addresses alone")
+    )]
+    pub home: u64,
     pub bytes: Vec<u8>,
     /// Where the tables begin that a panic finds its way with, and how many
     /// entries they have, where the system wants to know.
@@ -130,9 +141,10 @@ impl<'a> Linker<'a> {
         while let Some(section) = linker.open.pop_front() {
             linker.fill(section)?;
         }
-        let unwind = elf::unwind(&mut linker)?;
+        let unwind = system::unwind(&mut linker)?;
         Ok(Patch {
             address,
+            home: home.start,
             unwind,
             redirects,
             replaced,
@@ -198,8 +210,25 @@ impl<'a> Linker<'a> {
         Ok(address + place.offset)
     }
 
+    /// Where the patch has `name` of its own, whatever the program calls so: a
+    /// label inside a function that is in the patch, or a function as the unwind
+    /// table in `from` describes it.
+    fn own(&mut self, from: Section, name: &str) -> Result<Option<u64>> {
+        let Some(place) = self.new.place(name) else {
+            return Ok(None);
+        };
+        let is_label = place.offset != 0 && self.placed.contains_key(&place.section);
+        if is_label || system::describes_code(&self.new.section(from)?) {
+            return self.place(place).map(Some);
+        }
+        Ok(None)
+    }
+
     /// What code of the patch has to use for `name`.
     pub fn find(&mut self, name: &str) -> Result<Found> {
+        if let Some(address) = system::made_by_linker(self, name)? {
+            return Ok(Found::At(address));
+        }
         if !self.plan.replaced.contains(name) {
             let elsewhere = || {
                 self.images
@@ -225,6 +254,9 @@ impl<'a> Linker<'a> {
         }
         if self.new.thread_locals.contains(name) {
             bail!("`{}` is a new thread local", readable(name));
+        }
+        if self.plan.lost.contains(name) {
+            bail!("the program's `{}` was not found", readable(name));
         }
         let place = self.new.place(name);
         let place = place.or_else(|| self.new.supplied.get(name).copied());
@@ -267,17 +299,19 @@ impl<'a> Linker<'a> {
     /// Fill in the references of a section that is in the patch.
     fn fill(&mut self, section: Section) -> Result<()> {
         let base = self.placed[&section];
-        elf::before(self, section)?;
+        system::before(self, section)?;
         let relocations: Vec<_> = self.new.section(section)?.relocations().collect();
         for (offset, relocation) in relocations {
             let target = match self.new.target(section, &relocation)? {
                 Some(Target::Nameless(place)) => Found::At(self.place(place)?),
-                Some(Target::Named(name)) if elf::is_made_by_linker(name) => Found::At(0),
-                Some(Target::Named(name)) => self.find(name)?,
+                Some(Target::Named(name)) => match self.own(section, name)? {
+                    Some(address) => Found::At(address),
+                    None => self.find(name)?,
+                },
                 None => continue,
             };
             let field = machine::field(&relocation, offset)?;
-            elf::fill(self, base + offset, field.len(), &relocation, target)
+            system::fill(self, base + offset, field.len(), &relocation, target)
                 .with_context(|| self.describe(section))?;
         }
         Ok(())

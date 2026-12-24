@@ -1,4 +1,5 @@
 //! The whole tool on a small program of three crates, which says what it does.
+#![allow(clippy::disallowed_methods)]
 
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};

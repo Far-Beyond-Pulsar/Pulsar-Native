@@ -5,13 +5,29 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::{Context as _, Result, bail};
 use object::{Object as _, ObjectSection as _, Relocation, elf};
 
-use crate::library::{Place, Section, Target};
+use crate::image::Image;
+use crate::library::{Library, Place, Section, Target};
 use crate::link::{Found, Linker};
 use crate::machine;
 
-/// A name the linker gives a meaning.
-pub fn is_made_by_linker(name: &str) -> bool {
-    name == "_GLOBAL_OFFSET_TABLE_"
+/// Whether an image names everything it has.
+pub const NAMES_ALL: bool = true;
+
+/// What a name stands for that the linker gives a meaning.
+pub fn made_by_linker(_: &mut Linker<'_>, name: &str) -> Result<Option<u64>> {
+    // Only something to measure from.
+    Ok((name == "_GLOBAL_OFFSET_TABLE_").then_some(0))
+}
+
+/// Find out where the things of `library` are that only its own objects know. The
+/// file has a list of everything.
+pub fn learn(_: &mut Image, _: &Library<'_>) -> Result<()> {
+    Ok(())
+}
+
+/// Whether a section is a part of the unwind table, which is not placed as one.
+pub fn describes_code(_: &object::Section<'_, '_>) -> bool {
+    false
 }
 
 /// Fill in one reference, at `at`.

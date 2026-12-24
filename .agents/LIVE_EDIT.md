@@ -1,0 +1,66 @@
+# Live edits of the engine
+
+`just live --project-path <project>` builds the editor, starts it, and keeps watching the Rust source of every crate
+of this checkout: core, editor, plugins, Helio. Save a file, and the running editor does the new thing, with
+its project, camera and selection where they were. Only the edited crate is compiled, and only the functions that
+changed are replaced.
+
+It is a developer's tool (`tools/live_edit`). Nothing of it is in the editor or in a packaged game: it
+changes the editor's memory from outside, as a debugger does. Shader edits need none of this; the editor
+reloads WGSL by itself. A game's own Rust code has its own way (`.agents/HOT_RELOAD.md`).
+
+## What happens to an edit
+
+| Edit | What happens |
+|---|---|
+| The body of a function or method, a closure, a constant, a new function | **Live**: the tool says how long it took and asks the editor to draw |
+| A struct, enum, trait, `impl` of a trait, `static`, macro, a new or removed file | **New start**, with the reason. The editor goes on with the old code |
+| Code that does not compile | The compiler's errors. The editor goes on with the old code |
+| A function that is generic, `#[inline]` or (optimised builds) short, and that other crates use | **New start**: those crates have a copy |
+| Formatting, comments, tests | Nothing |
+
+What stays as it is after a live edit:
+
+- A closure or a future that exists already keeps running the old code. The next one made has the new code. An
+  event handler of a panel is made each time the panel draws, so it changes with the next frame.
+- Statics and thread locals keep their values.
+- What ran at start (registrations, constructors) does not run again.
+
+## How it works
+
+1. `cargo build` with the arguments in `--build`. The compiled crates are kept as links in
+   `target/<profile>/live_edit_build`, so a later build cannot take them away (`snapshot.rs`). The folder is emptied at
+   every start; it costs what the edits compile, and the old crates once another build replaced them.
+2. Cargo runs once more on the kept copy with the tool in the compiler's place, to write down how each crate is
+   compiled. Nothing is compiled by that.
+3. On a save, `source_changes` compares the source with what the editor runs, item by item: nothing, code, or
+   a new start.
+4. The crate is compiled from a copy of its folder, by itself, with the recorded arguments (`compile.rs`).
+5. The old and the new library are compared function by function (`library.rs`), and `plan.rs` decides for each
+   function: **redirect** (a jump at the start of the old one leads to the new one) or **replace** (the old one
+   stays for whoever has it, and its users are brought in again).
+6. `link.rs` puts the new functions together for an address near the program or library they are of. What they use is
+   taken from the running editor. What the linker had left out of the editor is taken from the crate that has it.
+7. `process.rs` writes them into the editor's memory, stops its threads, writes the jumps, and lets it go on.
+
+| | Linux (`elf.rs`, `process/linux.rs`) | Windows (`coff.rs`, `process/windows.rs`) |
+|---|---|---|
+| Names of functions | The program's own list | Its debug file (`.pdb`) for what crates share; what is private to a crate is found by following references in the program's code |
+| A static that is not found | It is not in the program | It may be, so the edit needs a new start |
+| Stopping the threads | `ptrace` | `SuspendThread`, given up after 60 ms and tried again |
+| Unwind tables | `__register_frame` | `RtlAddFunctionTable` |
+
+The tool is a workspace of its own: as a member it would load, and hold, libraries the build replaces.
+`RUST_LOG=live_edit=debug` prints what is compared, planned and linked.
+
+## Tests
+
+`cargo test` in `tools/live_edit` runs the whole tool on a small program of three crates, in dev and release:
+functions, statics, thread locals, closures, panics through new code, constants, compile errors and a changed struct.
+`.github/workflows/live-edit.yml` does so on Linux and Windows.
+
+## Limits
+
+- x86-64 Linux and Windows only.
+- Memory of replaced functions is never given back; a patch is some kilobytes.
+- A full link-time optimised build has no crates to compare with.

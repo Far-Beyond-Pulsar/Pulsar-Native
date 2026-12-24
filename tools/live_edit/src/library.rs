@@ -44,7 +44,7 @@ pub struct Library<'a> {
     /// Every function, by name. Units can have a copy each.
     pub functions: HashMap<&'a str, Vec<Place>>,
     /// What begins at a section's first byte, when it has a name.
-    beginnings: HashMap<Section, &'a str>,
+    pub beginnings: HashMap<Section, &'a str>,
     /// Every other thing that has a name.
     pub data: HashMap<&'a str, Place>,
     pub thread_locals: HashSet<&'a str>,
@@ -115,7 +115,7 @@ impl<'a> Library<'a> {
                 if place.offset == 0 {
                     self.beginnings.insert(place.section, name);
                 }
-                if symbol.kind() == SymbolKind::Tls {
+                if machine::is_thread_local(&file.section_by_index(index)?) {
                     self.thread_locals.insert(name);
                 }
             }
@@ -153,7 +153,7 @@ impl<'a> Library<'a> {
             if place.offset == 0 {
                 self.beginnings.insert(place.section, name);
             }
-            if symbol.kind() == SymbolKind::Tls {
+            if machine::is_thread_local(&section) {
                 self.thread_locals.insert(name);
             }
         }
@@ -220,14 +220,14 @@ impl<'a> Library<'a> {
                     Some(Target::Named(name)) => {
                         found.insert(name);
                     }
-                    Some(Target::Nameless(place)) => {
-                        // Constants that were put together: the whole of it says
-                        // too much, and none of them refers to anything.
-                        if !machine::is_merged(&self.section(place.section)?) {
-                            open.push(place.section);
-                        }
+                    // Constants that were put together: the whole of it says too
+                    // much, and none of them refers to anything.
+                    Some(Target::Nameless(place))
+                        if !machine::is_merged(&self.section(place.section)?) =>
+                    {
+                        open.push(place.section);
                     }
-                    None => {}
+                    Some(Target::Nameless(_)) | None => {}
                 }
             }
         }
@@ -320,7 +320,8 @@ impl<'a> Library<'a> {
 fn is_location(section: &object::Section<'_, '_>) -> bool {
     let named = section
         .name()
-        .is_ok_and(|name| name.contains("alloc_") || name.contains("anon."));
+        // Windows has all of them in sections of one name.
+        .is_ok_and(|name| name.contains("alloc_") || name.contains("anon.") || name == ".rdata");
     section.size() == 24
         && matches!(
             section.kind(),

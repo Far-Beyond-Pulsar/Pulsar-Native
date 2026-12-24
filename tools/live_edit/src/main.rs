@@ -12,9 +12,18 @@
 //! `.agents/LIVE_EDIT.md` has the whole of it. Nothing of this is in the editor:
 //! this program changes its memory from outside, as a debugger does.
 
+#[cfg(not(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+)))]
+compile_error!("live_edit writes x86-64 code into programs on Linux and Windows only");
+
+#[cfg(windows)]
+mod coff;
 mod compile;
 mod disk;
 mod editor;
+#[cfg(target_os = "linux")]
 mod elf;
 mod image;
 mod library;
@@ -102,7 +111,7 @@ fn run(arguments: &Arguments) -> Result<()> {
     let mut child = editor::start(&built.folder.join(name), &repository, &arguments.editor)?;
     let serve = || {
         // The editor loads meanwhile.
-        let folder = built.folder.join("live_edit");
+        let folder = built.folder.join("live_edit_build");
         let snapshot = built.keep(&repository, &build, &folder)?;
         let process = Process::open(child.id())?;
         let folder = folder.join("crates");

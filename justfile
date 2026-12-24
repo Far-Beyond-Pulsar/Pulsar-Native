@@ -90,6 +90,19 @@ run-linked *args: build-linked
 run-linked *args: build-linked
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/pulsar_engine" {{args}}
 
+# Run the editor and change the engine's own code while it runs (.agents/LIVE_EDIT.md): save a Rust file
+# of the engine, a plugin or Helio, and the running editor has it. Arguments go to the editor:
+#   just live --project-path /path/to/project
+# Every plugin is linked in, as an edit of one is brought into the program that has it. Release on
+# Windows, whose linker does not take the shared libraries of a debug build (.agents/CI.md).
+[windows]
+live *args:
+    cargo run --locked --manifest-path tools/live_edit/Cargo.toml -- --build "--release -p {{project}} {{impls}} --features pulsar_engine/link-plugins,{{impl_features}}" -- {{args}}
+
+[unix]
+live *args:
+    cargo run --locked --manifest-path tools/live_edit/Cargo.toml -- --build "-p {{project}} {{impls}} --features pulsar_engine/link-plugins,{{impl_features}}" -- {{args}}
+
 # Build ONE self-contained editor (release): every installed plugin linked in, and the frameworks and
 # Rust's std linked statically, so no *_dylib library and no std-<hash> sits beside the executable
 # (.agents/PLUGIN_SYSTEM.md, "Static bundle"). .cargo/static-bundle.toml turns `prefer-dynamic` off.

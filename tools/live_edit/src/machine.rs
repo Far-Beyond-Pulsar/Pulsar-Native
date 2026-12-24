@@ -57,14 +57,14 @@ pub fn addend(relocation: &Relocation, field: &[u8]) -> i64 {
 /// the addend.
 pub fn behind(relocation: &Relocation) -> i64 {
     match relocation.flags() {
-        RelocationFlags::Elf { r_type } => match r_type {
-            elf::R_X86_64_PC32
-            | elf::R_X86_64_PLT32
-            | elf::R_X86_64_GOTPCREL
-            | elf::R_X86_64_GOTPCRELX
-            | elf::R_X86_64_REX_GOTPCRELX => 4,
-            _ => 0,
-        },
+        RelocationFlags::Elf {
+            r_type:
+                elf::R_X86_64_PC32
+                | elf::R_X86_64_PLT32
+                | elf::R_X86_64_GOTPCREL
+                | elf::R_X86_64_GOTPCRELX
+                | elf::R_X86_64_REX_GOTPCRELX,
+        } => 4,
         _ => 0,
     }
 }
@@ -79,6 +79,16 @@ pub fn is_to_beginning(relocation: &Relocation, from: &Section<'_, '_>) -> bool 
     match r_type {
         elf::R_X86_64_64 => relocation.addend() == 0,
         _ => from.kind() == SectionKind::Text && relocation.addend() + behind(relocation) == 0,
+    }
+}
+
+/// Whether a section has the first values of thread locals.
+pub fn is_thread_local(section: &Section<'_, '_>) -> bool {
+    match section.kind() {
+        SectionKind::Tls | SectionKind::UninitializedTls => true,
+        // Windows knows them by the name alone.
+        SectionKind::Data => section.name().is_ok_and(|name| name.starts_with(".tls")),
+        _ => false,
     }
 }
 

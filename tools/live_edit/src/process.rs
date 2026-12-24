@@ -5,6 +5,10 @@
 #[path = "process/linux.rs"]
 mod system;
 
+#[cfg(windows)]
+#[path = "process/windows.rs"]
+mod system;
+
 pub use system::Process;
 
 use std::time::Duration;

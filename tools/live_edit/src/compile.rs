@@ -64,8 +64,11 @@ impl Workshop {
         self.times += 1;
         let out = self.folder.join(self.times.to_string());
         disk::create(&out)?;
+        // In a file, as Windows limits how long a command is.
+        let arguments = out.join("arguments");
+        disk::write(&arguments, self.arguments(&out)?.join("\n").as_bytes())?;
         let output = Command::new(&self.call.compiler)
-            .args(self.arguments(&out)?)
+            .arg(format!("@{}", arguments.display()))
             .envs(&self.call.variables)
             // The pipes it names were Cargo's.
             .env_remove("CARGO_MAKEFLAGS")

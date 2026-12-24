@@ -77,6 +77,7 @@ plugins/vendor/meshes/snapshot/src/renderer.rs | Helio-layer tool crate (no engi
 plugins/vendor/meshes/vg/stream/src/source.rs | Helio-layer: VgeoBytes::open takes a real path from a tool or example; Pulsar reads through open_reader (1 fn)
 plugins/vendor/sky/feature/src/sky_texture.rs | Helio-layer feature crate: polls the mtime of the real file the sky component registered, for hot reload (1 fn)
 plugins/vendor/voxel/world/src/planet_maps.rs | Helio-layer: the planet-map bake cache lives in the machine cache dir (LOCALAPPDATA/XDG), outside any project (load, store)
+tools/live_edit/src/disk.rs | a developer's tool reading a Cargo build and source folders, and keeping a copy of the build in target (standalone: no engine_fs)
 tools/repo_check/src/disk.rs | a repository tool reading the checkout it checks and rewriting its ratchet lists (standalone: no engine_fs)
 tools/todo_check/src/main.rs | a repository tool reading the files git lists
 crates/core/pulsar_project/src/sdk/fs.rs | the engine SDK: reads the engine's checkout or install and writes its per-machine mirror under a project's .pulsar/sdk, which the local Cargo reads from the real disk

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use crate::compile::{Errors, Workshop};
 use crate::disk;
 use crate::image::Image;
 use crate::library::Library;
-use crate::link::{Linker, Missing, Patch};
+use crate::link::{Linker, Missing, Patch, system};
 use crate::packages::Packages;
 use crate::plan::{Plan, Refusal, Versions};
 use crate::process::{Pause, Process};
@@ -67,6 +67,8 @@ pub struct Session {
     snapshot: Snapshot,
     process: Process,
     images: Vec<Image>,
+    /// The images, each with a unit, in which that unit's own things were looked for.
+    learned: HashSet<(PathBuf, PathBuf)>,
     units: HashMap<PathBuf, Unit>,
     /// For each unit, which package uses a name of it.
     users: HashMap<PathBuf, HashMap<String, Option<String>>>,
@@ -97,6 +99,7 @@ impl Session {
             snapshot,
             process,
             images: Vec::new(),
+            learned: HashSet::new(),
             units: HashMap::new(),
             users: HashMap::new(),
             folder,
@@ -215,6 +218,17 @@ impl Session {
         };
         let changed = versions.changes()?;
         debug!(took = ?started.elapsed(), changed = changed.names.len(), "compared them");
+        for image in &mut self.images {
+            let mut names = old.functions.keys().filter(|name| name.contains(&own));
+            if names.any(|name| image.get(name).is_some())
+                && self.learned.insert((path.clone(), image.path.clone()))
+            {
+                // The very code the program was linked from.
+                let built = map(&path)?;
+                system::learn(image, &Library::read(&built)?)?;
+                debug!(took = ?started.elapsed(), image = image.name(), "found its things");
+            }
+        }
         let mut plans = Vec::new();
         for (index, image) in self.images.iter().enumerate() {
             let mut names = changed.names.iter().filter(|name| name.contains(&own));

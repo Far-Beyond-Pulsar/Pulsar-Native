@@ -113,6 +113,11 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
+}
+
 /// Remove a folder that this tool made, if it is there.
 pub fn remove(folder: &Path) -> Result<()> {
     if folder.exists() {

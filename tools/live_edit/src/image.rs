@@ -27,10 +27,14 @@ pub struct Image {
     pub path: PathBuf,
     pub start: u64,
     pub end: u64,
-    /// The number of its thread locals, as the system loader gave it.
+    /// What tells its thread locals from another image's: on Linux the number the
+    /// system loader gave them.
     pub thread_locals: u64,
     /// Everything with a name. A name can stand for a copy in each unit.
     pub things: HashMap<String, Vec<Thing>>,
+    /// The file, by which more is found out about it.
+    #[cfg(windows)]
+    pub linked: Option<crate::coff::Linked>,
     /// Where what a patch brought in place of something is.
     moved: HashMap<String, Thing>,
     /// How many different names each address has.
@@ -45,6 +49,8 @@ impl Image {
             end,
             thread_locals: 0,
             things: HashMap::new(),
+            #[cfg(windows)]
+            linked: None,
             moved: HashMap::new(),
             names: HashMap::new(),
         }
@@ -56,6 +62,14 @@ impl Image {
         if !things.iter().any(|known| known.address == thing.address) {
             things.push(thing);
             *self.names.entry(thing.address).or_default() += 1;
+        }
+    }
+
+    /// Say how big `name` is, which the file does not.
+    #[cfg(windows)]
+    pub fn has_size(&mut self, name: &str, size: u64) {
+        for thing in self.things.get_mut(name).into_iter().flatten() {
+            thing.size = size;
         }
     }
 

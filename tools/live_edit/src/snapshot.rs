@@ -370,9 +370,20 @@ pub fn record() -> Option<Result<std::process::ExitCode>> {
 fn record_into(into: &Path) -> Result<std::process::ExitCode> {
     let mut words = std::env::args().skip(1);
     let compiler = words.next().context("cargo names the compiler")?;
+    let mut arguments = Vec::new();
+    for word in words {
+        match word.strip_prefix('@') {
+            // Cargo puts them in a file when they are too long for a command.
+            Some(file) => {
+                let text = disk::read_text(Path::new(file))?;
+                arguments.extend(text.lines().map(str::to_owned));
+            }
+            None => arguments.push(word),
+        }
+    }
     let call = Call {
         compiler,
-        arguments: words.collect(),
+        arguments,
         folder: std::env::current_dir()?,
         variables: std::env::vars()
             .filter(|(name, _)| !matches!(name.as_str(), RECORD_INTO | "RUSTC_WRAPPER"))
