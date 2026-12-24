@@ -93,6 +93,9 @@ pub struct TickLoop {
     /// (possession), read by the hosts' camera selection (see
     /// [`view_targets`](Self::view_targets)).
     view_targets: crate::view_target::ViewTargets,
+    /// The player's head while a headset shows the game; set by its host (see
+    /// [`head_view`](Self::head_view)).
+    head_view: crate::head_view::HeadView,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
     #[cfg(feature = "client")]
@@ -271,6 +274,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -336,6 +340,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -491,6 +496,12 @@ impl TickLoop {
     /// thread: the hosts' camera selection reads it each frame.
     pub fn view_targets(&self) -> crate::view_target::ViewTargets {
         self.view_targets.clone()
+    }
+
+    /// Where a player in a headset looks from. Clone it before the loop moves
+    /// to its thread: the headset's host sets it each frame.
+    pub fn head_view(&self) -> crate::head_view::HeadView {
+        self.head_view.clone()
     }
 
     /// What the script phase did so far (instances started, objects
