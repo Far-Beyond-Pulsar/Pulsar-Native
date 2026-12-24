@@ -15,19 +15,25 @@ use engine_fs::{FsEntry, FsMetadata, FsProvider, LocalFsProvider};
 
 use crate::pak::PakSet;
 
-/// A local filesystem with a pak mounted (read-only) at `root`.
+/// A filesystem with a pak mounted (read-only) at `root`: the local disk, or in
+/// a browser the fetched content ([`over`](ContentFsProvider::over)).
 pub struct ContentFsProvider {
     root: PathBuf,
     pak: Arc<PakSet>,
-    local: LocalFsProvider,
+    local: Arc<dyn FsProvider>,
 }
 
 impl ContentFsProvider {
     pub fn new(root: PathBuf, pak: Arc<PakSet>) -> Self {
+        Self::over(root, pak, Arc::new(LocalFsProvider::new()))
+    }
+
+    /// The pak over `files` in place of the local disk.
+    pub fn over(root: PathBuf, pak: Arc<PakSet>, files: Arc<dyn FsProvider>) -> Self {
         Self {
             root,
             pak,
-            local: LocalFsProvider::new(),
+            local: files,
         }
     }
 
@@ -60,18 +66,18 @@ impl FsProvider for ContentFsProvider {
         }
     }
 
-    /// A loose file is streamed from the disk: the trait's fallback reads all of
-    /// it into memory, and the pak's own containers, gigabytes each, are loose
-    /// files under the root.
+    /// Packed and loose files are both read a part at a time: the trait's
+    /// fallback reads all of a file into memory, and the pak's own containers,
+    /// gigabytes each, are loose files under the root.
     fn open_read(&self, path: &Path) -> Result<Box<dyn engine_fs::ReadSeek>> {
         match self.pak_file(path) {
-            Some(rel) => Ok(Box::new(std::io::Cursor::new(self.pak.read(&rel)?))),
+            Some(rel) => Ok(Box::new(self.pak.open_entry(&rel)?)),
             None => self.local.open_read(path),
         }
     }
 
     fn open_read_streams(&self, path: &Path) -> bool {
-        self.pak_file(path).is_none() && self.local.open_read_streams(path)
+        self.pak_file(path).is_some() || self.local.open_read_streams(path)
     }
 
     fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {

@@ -377,7 +377,7 @@ impl std::fmt::Debug for SceneCommand {
                 .field("class_name", class_name)
                 .field("component_index", component_index)
                 .field("prop_name", prop_name)
-                .field("value_type", &value.type_id())
+                .field("value_type", &(**value).type_id())
                 .finish(),
             Self::SetComponentPropertyOnMany {
                 targets,
@@ -389,7 +389,7 @@ impl std::fmt::Debug for SceneCommand {
                 .field("targets", targets)
                 .field("class_name", class_name)
                 .field("prop_name", prop_name)
-                .field("value_type", &value.type_id())
+                .field("value_type", &(**value).type_id())
                 .finish(),
             Self::AddComponent { id, class_name, .. } => f
                 .debug_struct("AddComponent")

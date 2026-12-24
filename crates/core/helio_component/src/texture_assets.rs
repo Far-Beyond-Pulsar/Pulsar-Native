@@ -1558,9 +1558,9 @@ const PRUNE_EVERY: u32 = 1024;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 
 fn clock_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(crate::clock::Instant::now)
         .elapsed()
         .as_millis() as u64
 }
@@ -1867,11 +1867,11 @@ struct DeviceDemand {
 #[derive(Default)]
 struct FeedbackClock {
     ms: u64,
-    last: Option<std::time::Instant>,
+    last: Option<crate::clock::Instant>,
 }
 
 impl FeedbackClock {
-    fn tick(&mut self, now: std::time::Instant, max_step_ms: u64) -> u64 {
+    fn tick(&mut self, now: crate::clock::Instant, max_step_ms: u64) -> u64 {
         if let Some(last) = self.last {
             let step = now.duration_since(last).as_millis() as u64;
             self.ms += step.min(max_step_ms);
@@ -2589,7 +2589,7 @@ pub fn reconcile_detail_within(
     }
 
     profiling::profile_scope!("Texture::reconcile_detail");
-    let started = std::time::Instant::now();
+    let started = crate::clock::Instant::now();
     let backlog_limit = match policy.texture_upload_budget_kb {
         0 => u64::MAX,
         kb => kb * 1024,
@@ -3155,7 +3155,7 @@ pub(crate) fn feedback_delivered(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) 
             .clocks
             .entry(device)
             .or_default()
-            .tick(std::time::Instant::now(), policy.feedback_max_step_ms);
+            .tick(crate::clock::Instant::now(), policy.feedback_max_step_ms);
     }
 }
 
@@ -3271,7 +3271,7 @@ fn submit_entries(
         let now = if predicted {
             clock.ms
         } else {
-            clock.tick(std::time::Instant::now(), policy.feedback_max_step_ms)
+            clock.tick(crate::clock::Instant::now(), policy.feedback_max_step_ms)
         };
         let mut changed_devices: Vec<DeviceKey> = Vec::new();
         let mut changed_entries: Vec<BoundKey> = Vec::new();
@@ -4755,9 +4755,9 @@ mod shared_upload_tests {
         assert_eq!(textures.read().unwrap().texture(slot).unwrap().width(), 512);
 
         // The read finishes on a loader thread; a later frame takes it up.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(30);
         let mut grown = 0;
-        while grown == 0 && std::time::Instant::now() < deadline {
+        while grown == 0 && crate::clock::Instant::now() < deadline {
             grown = reconcile_detail_within(&scene, UNLIMITED).grown;
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -4780,7 +4780,7 @@ mod shared_upload_tests {
         textures: &Arc<RwLock<TextureStore>>,
         budget: DetailBudget,
     ) -> (DetailReport, usize) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(60);
         let mut total = DetailReport::default();
         let mut calls = 0;
         loop {
@@ -4801,7 +4801,7 @@ mod shared_upload_tests {
                 return (total, calls);
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                crate::clock::Instant::now() < deadline,
                 "it does not converge: {report:?}"
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -5187,8 +5187,8 @@ mod shared_upload_tests {
         // The views keep asking; the far texture's held level goes unrequested
         // for the delay and is trimmed to the level its requests ask for (the
         // coarse tier: 128 texels, level 2 of 512), never below.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while width_at(&textures, far) == 512 && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
+        while width_at(&textures, far) == 512 && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &entries(&scene));
             finish_uploads(&ctx, &textures);
@@ -5265,9 +5265,9 @@ mod shared_upload_tests {
         // for three delays: the level held (0, one finer than measured 1) is
         // met every other time, so it is never let go.
         let mut changes = 0;
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(600);
+        let end = crate::clock::Instant::now() + std::time::Duration::from_millis(600);
         let mut needed = 1;
-        while std::time::Instant::now() < end {
+        while crate::clock::Instant::now() < end {
             let report = crate::texture_demand::submit(&scene, &[demand_for(slot, needed)]);
             changes += report.queued_grow + report.queued_trim;
             finish_uploads(&ctx, &textures);
@@ -5280,8 +5280,8 @@ mod shared_upload_tests {
         // Steady at level 2 (wants level 1): after the delay it drops once,
         // to level 1, and stays.
         let mut widths = vec![width_at(&textures, slot)];
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(900);
-        while std::time::Instant::now() < end {
+        let end = crate::clock::Instant::now() + std::time::Duration::from_millis(900);
+        while crate::clock::Instant::now() < end {
             crate::texture_demand::submit(&scene, &[demand_for(slot, 2)]);
             finish_uploads(&ctx, &textures);
             let width = width_at(&textures, slot);
@@ -5703,7 +5703,7 @@ mod shared_upload_tests {
 
     #[test]
     fn the_feedback_clock_stops_with_the_stream() {
-        let start = std::time::Instant::now();
+        let start = crate::clock::Instant::now();
         let mut clock = FeedbackClock::default();
         let step = pulsar_settings::project::streaming::defaults::FEEDBACK_MAX_STEP_MS;
         assert_eq!(step, 500);
@@ -5769,8 +5769,8 @@ mod shared_upload_tests {
 
         // The editor viewport needs level 0, a preview on the same device needs
         // level 6 (the coarse tier). Both keep asking for 400 ms (three delays).
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
-        while std::time::Instant::now() < end {
+        let end = crate::clock::Instant::now() + std::time::Duration::from_millis(400);
+        while crate::clock::Instant::now() < end {
             crate::texture_demand::submit(&scene_a, &[demand_for(slot_a, 0)]);
             crate::texture_demand::submit(&scene_b, &[demand_for(slot_b, 6)]);
             finish_uploads(&ctx, &textures_a);
@@ -5786,8 +5786,8 @@ mod shared_upload_tests {
         // The editor stops asking: after the delay the texture is trimmed once,
         // to what the preview needs, in both scenes' slots.
         let mut widths = vec![width_at(&textures_b, slot_b)];
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(900);
-        while std::time::Instant::now() < end {
+        let end = crate::clock::Instant::now() + std::time::Duration::from_millis(900);
+        while crate::clock::Instant::now() < end {
             crate::texture_demand::submit(&scene_b, &[demand_for(slot_b, 6)]);
             reconcile_detail_within(&scene_a, UNLIMITED);
             finish_uploads(&ctx, &textures_a);
@@ -5842,8 +5842,8 @@ mod shared_upload_tests {
         // One measurement says level 6 is enough; then the stream stops (a
         // hidden viewport): nothing is submitted, though frames keep running.
         crate::texture_demand::submit(&scene, &[demand_for(slot, 6)]);
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(800);
-        while std::time::Instant::now() < end {
+        let end = crate::clock::Instant::now() + std::time::Duration::from_millis(800);
+        while crate::clock::Instant::now() < end {
             reconcile_detail(&scene);
             reconcile_detail_within(&scene, UNLIMITED);
             finish_uploads(&ctx, &textures);
@@ -5857,8 +5857,8 @@ mod shared_upload_tests {
 
         // Feedback resumes (frames delivered, naming nothing): time runs again
         // and the unnamed texture falls to the coarse tier.
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while width_at(&textures, slot) == 512 && std::time::Instant::now() < end {
+        let end = crate::clock::Instant::now() + std::time::Duration::from_secs(5);
+        while width_at(&textures, slot) == 512 && crate::clock::Instant::now() < end {
             crate::texture_demand::delivered(&scene);
             reconcile_detail_within(&scene, UNLIMITED);
             finish_uploads(&ctx, &textures);
@@ -6249,9 +6249,9 @@ mod shared_upload_tests {
         finish_uploads(&ctx, &textures);
         let (held, other) = (slots[0], slots[1]);
         // Both textures settle at their coarse tier (level 3, 128 texels).
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
         while (width_at(&textures, held) != 128 || width_at(&textures, other) != 128)
-            && std::time::Instant::now() < deadline
+            && crate::clock::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &[demand_for(held, 3), demand_for(other, 3)]);
@@ -6303,11 +6303,11 @@ mod shared_upload_tests {
         // Back to off: the prediction is dropped by the next timer check, the
         // measured level stays.
         drop(mode);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
         while bound
             .iter()
             .any(|(id, _)| demanded_of(*id).is_some_and(|seen| seen.predicted))
-            && std::time::Instant::now() < deadline
+            && crate::clock::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(60));
             crate::texture_demand::delivered(&scene);
@@ -6348,8 +6348,8 @@ mod shared_upload_tests {
         // Level 2 is measured: with no margin the texture ends at level 2, which
         // is its 128 texel coarse tier (a margin of 1 would hold level 1: 256).
         let named = |_scene: &GpuMirrorHandle| [demand_for(held, 2), demand_for(other, 0)];
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while width_at(&textures, held) == 512 && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
+        while width_at(&textures, held) == 512 && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &named(&scene));
             finish_uploads(&ctx, &textures);
@@ -6402,8 +6402,8 @@ mod shared_upload_tests {
         // The master switch, live: the demand that held a texture coarse goes and
         // the budget alone decides, with no measurement arriving.
         let _margin = Setting::set("texture_demand_margin_levels", 0_i64);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while width_at(&textures, held) == 512 && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
+        while width_at(&textures, held) == 512 && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &named(&scene));
             finish_uploads(&ctx, &textures);
@@ -6430,8 +6430,8 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, held), 512);
         drop(switch);
         // On again: the demand starts from nothing and trims it again.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while width_at(&textures, held) == 512 && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(10);
+        while width_at(&textures, held) == 512 && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &named(&scene));
             finish_uploads(&ctx, &textures);
@@ -6543,8 +6543,8 @@ mod shared_upload_tests {
                     assert_eq!(shared_textures::release(level_scene, *id), 1);
                 }
             }
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-            while width_at(&kept_textures, slot) != 256 && std::time::Instant::now() < deadline {
+            let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(30);
+            while width_at(&kept_textures, slot) != 256 && crate::clock::Instant::now() < deadline {
                 reconcile_detail(&kept_scene);
                 finish_uploads(&ctx, &kept_textures);
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -6608,8 +6608,8 @@ mod shared_upload_tests {
         all.push(demand_for(data_slot, 0));
         crate::texture_demand::submit(&scene, &all);
         let seen = [demand_for(slots[0], 0), demand_for(data_slot, 0)];
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while resident(slots[1]) && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(30);
+        while resident(slots[1]) && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
             crate::texture_demand::submit(&scene, &seen);
             reconcile_detail_within(&scene, UNLIMITED);
@@ -6660,8 +6660,8 @@ mod shared_upload_tests {
         let last_width = 512 >> gone_level;
         let named = [demand_for(slots[1], u8::MAX)];
         crate::texture_demand::submit(&scene, &named);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !resident(slots[1]) && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(20);
+        while !resident(slots[1]) && crate::clock::Instant::now() < deadline {
             reconcile_detail_within(&scene, UNLIMITED);
             finish_uploads(&ctx, &textures);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -6930,8 +6930,8 @@ mod shared_upload_tests {
 
         // Both are far away (level 6 measured): demand drops each to its floor.
         let entries = [demand_for(slot_a, 6), demand_for(slot_b, 6)];
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while width_at(&textures, slot_b) > 64 && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(20);
+        while width_at(&textures, slot_b) > 64 && crate::clock::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
             crate::texture_demand::submit(&scene, &entries);
             finish_uploads(&ctx, &textures);

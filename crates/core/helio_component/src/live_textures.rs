@@ -16,9 +16,10 @@
 //! not mentioned for [`SEEN_FOR`] is not wanted. Without feedback (turned off,
 //! or a pipeline with no feedback passes) a consumed name is always wanted.
 
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::gpu::{GpuMirrorHandle, TextureStore};
 

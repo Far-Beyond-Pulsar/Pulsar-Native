@@ -170,3 +170,12 @@ Build.Game.LaunchFailed: "无法启动游戏：%{error}"
 Build.Game.NonZeroExit: "游戏以非零状态码退出。"
 Build.Game.Crashed: "游戏崩溃：\n%{output}"
 Build.Game.CrashedWithReport: "游戏崩溃。\n报告已保存到 %{path}\n\n%{output}"
+
+# Installing what a platform needs
+Build.Requirements.Install: "安装"
+Build.Requirements.Installing: "正在下载… %{percent}%"
+Build.Requirements.Offer: "%{name}：下载大小 %{size}，%{licence} 许可证，来源"
+Build.Requirements.InstallTask: "正在安装 %{name}"
+Build.Requirements.Downloading: "正在下载 %{source}"
+Build.Requirements.InstallFailed: "无法安装 %{name}：%{error}"
+Build.Requirements.InstallStopped: "安装已中止，请查看任务窗口"

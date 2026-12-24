@@ -114,10 +114,7 @@ default = ["render", "editor-ui", "pie"]
 # The renderer. What it needs of the crates below it is behind their `gpu`
 # features: a build without `render` (a dedicated server) has no wgpu.
 render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:helio-pass-tsr", "dep:ash", "dep:windows"]
-# The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: it links `shared_memory`, which links the
-# `windows` 0.34 crate, whose bundled import library (`windows.lib`) contains import stubs for the Windows SDK's
-# `winsqlite3` functions. On the link line of the editor and of every plugin library it took SQLite calls away from the
-# bundled SQLite in `profiling_api` (a statement prepared by one SQLite and finalized by the other: an access violation).
+# The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
 pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image", "dep:crossbeam-channel", "dep:wgpu"]
@@ -135,6 +132,8 @@ tokio = { workspace = true, features = ["full"] }
 ash = { version = "0.38", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -23,6 +23,14 @@
 //! starve short editor interactions. Starring a queued job raises its
 //! scheduling priority within its pool.
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::{Instant, SystemTime};
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::{Instant, SystemTime};
+}
+
 mod blocking;
 pub mod helio;
 mod log;

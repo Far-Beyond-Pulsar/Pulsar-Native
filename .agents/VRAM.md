@@ -41,7 +41,8 @@ runs per frame.
   owner also names an unscoped allocation of its label.
   - SceneDB reports its own pools: every var-len pool a `SceneGpuStore` creates
     joins `pulsar_scenedb::gpu::vram_use` (a weak list), with capacity and live
-    elements from the pool's free list.
+    elements from the pool's free list. A device-shared pool (mesh geometry,
+    SceneDB#90) is listed once, however many scenes hold it.
   - A plugin submits a `VramProviderRegistration { origin, owner, claims }` from its
     root (`pulsar_plugins::registration!`; the engine names no kind). `claims` runs
     about once a second while a tool reads, off the UI and frame threads.

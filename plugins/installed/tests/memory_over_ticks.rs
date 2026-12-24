@@ -794,7 +794,8 @@ fn control_leak() -> Outcome {
         &mut game,
         |game| {
             if game.ticks() % 1000 == 0 {
-                Box::leak(Box::new(0u8));
+                // Seen by the optimizer as used, or a release build drops the allocation.
+                std::hint::black_box(Box::leak(Box::new(0u8)));
             }
         },
     )

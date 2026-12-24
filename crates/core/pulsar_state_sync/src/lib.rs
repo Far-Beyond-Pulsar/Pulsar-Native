@@ -37,6 +37,16 @@
 //! it sizes anything: no input makes a decoder panic. Nothing is written to
 //! disk.
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+/// Only tests read it today; new code here must not use `std::time` directly.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
 pub mod cells;
 mod endpoint;
 mod interp;

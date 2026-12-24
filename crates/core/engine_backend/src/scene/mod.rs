@@ -11,6 +11,7 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
@@ -42,18 +43,18 @@ pub mod class_spec;
 pub mod construct_pump;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
-pub use class_spec::{ClassSpec, ComponentsBuilder};
+pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
     EventCache, SourceCx,
 };
 pub use component_events::{
-    CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
 };
 #[cfg(feature = "render")]
 // Shared SceneDb <-> helio::Renderer seam: GPU mirror attach
@@ -95,6 +96,7 @@ pub fn install_scenedb_inspector(world: &mut pulsar_scenedb::World) -> bool {
 pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
     false
 }
+pub use level_part::LevelPart;
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
@@ -214,7 +216,7 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
         } else {
             kb as usize * 1024
         },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
@@ -260,7 +262,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 

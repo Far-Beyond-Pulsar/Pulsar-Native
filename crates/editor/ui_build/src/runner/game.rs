@@ -22,6 +22,7 @@ use pulsar_platforms::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
 };
 
+use super::hot_reload::{Follower, HotRun};
 use super::plan::Invocation;
 
 /// What stops the watched game.
@@ -102,6 +103,9 @@ pub(crate) fn launch_request(
         }
     }));
     request.env.push(("RUST_BACKTRACE".into(), "1".into()));
+    request
+        .env
+        .push((pulsar_content::EDITOR_RUN_ENV.into(), "1".into()));
     if let Some(step) = step {
         request.env.extend(step.envs.iter().cloned());
         // What a configuration's extra arguments give the game itself.
@@ -139,7 +143,8 @@ pub(crate) fn launch_request(
 }
 
 /// Watch `game`, running on `device`, as an editor task: a failure is a finding
-/// of the Problems panel and a notification.
+/// of the Problems panel and a notification. `follower` brings changes of its
+/// code into it; when they need a new start, what to run.
 pub(crate) async fn monitor(
     game: RunningGame,
     device: String,
@@ -147,13 +152,15 @@ pub(crate) async fn monitor(
     project_root: PathBuf,
     window_handle: AnyWindowHandle,
     async_app: &mut AsyncApp,
-) {
+    follower: Option<Follower>,
+) -> Option<HotRun> {
     let description = editor_task_queue::TaskDescription::new(
         t!("Build.Game.TaskTitle").to_string(),
         "Game",
         editor_task_queue::TaskDuration::Long,
     );
-    editor_task_queue::tracked(description, async move {
+    let mut again = None;
+    let watched = async {
         crate::findings::clear_game();
         let (stop, stopped) = smol::channel::bounded::<()>(1);
         *STOP.lock() = Some(stop);
@@ -167,6 +174,13 @@ pub(crate) async fn monitor(
             "{}",
             t!("Build.Game.Running", device = device)
         );
+        let over = Arc::new(AtomicBool::new(false));
+        let following = follower.map(|follower| {
+            let (log, over) = (log.clone(), Arc::clone(&over));
+            async_app.spawn(async move |app: &mut AsyncApp| {
+                follower.run(log, over, window_handle, app.clone()).await
+            })
+        });
         let watching = async_app.background_executor().spawn(game.watch());
         // Dropping the watch is what stops the game.
         let ended = smol::future::or(async { Some(watching.await) }, async {
@@ -175,8 +189,15 @@ pub(crate) async fn monitor(
         })
         .await;
         STOP.lock().take();
+        over.store(true, Ordering::Release);
         measured.running.store(false, Ordering::Relaxed);
         playback.update(|s| s.game_running = false);
+        if let Some(following) = following {
+            again = following.await;
+        }
+        if again.is_some() {
+            return;
+        }
         match ended {
             None => tracing::info!(target: "game", parent: &log, "{}", t!("Build.Game.Stopped")),
             Some(Ok(())) => {
@@ -187,8 +208,9 @@ pub(crate) async fn monitor(
                 report_failure(&failure, &project_root, window_handle, async_app);
             }
         }
-    })
-    .await;
+    };
+    editor_task_queue::tracked(description, watched).await;
+    again
 }
 
 /// Keep a crash report of what a failed game said, and tell the user.
@@ -282,6 +304,16 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_started_here_knows_that_its_author_plays_it() {
+        engine_state::EngineContext::new().set_global();
+        let request = launch_request(None, Path::new("project"), tracing::Span::none());
+        let told = |(name, value): &(String, String)| {
+            name == pulsar_content::EDITOR_RUN_ENV && !value.is_empty()
+        };
+        assert!(request.env.iter().any(told));
+    }
 
     #[test]
     fn dates_come_out_right() {

@@ -47,8 +47,8 @@ pub(super) fn emit_estimated_frame(
 ) -> Option<u64> {
     let profiler = profiling::init_profiler();
     let mut submit = submitter(view);
-    let now_ns = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now_ns = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0);
     let mut root = None;

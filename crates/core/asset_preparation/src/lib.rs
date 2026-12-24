@@ -179,7 +179,6 @@ pub struct DerivedFiles(Vec<&'static str>);
 pub fn derived_files() -> DerivedFiles {
     DerivedFiles(
         pulsar_plugins::registered::<AssetPreparer>()
-            .into_iter()
             .flat_map(|preparer| preparer.derived)
             .copied()
             .collect(),
@@ -198,7 +197,6 @@ impl DerivedFiles {
 /// and make it. [`Ticket::asked`] puts it ahead of what nobody asked for.
 pub fn prepare_asset(project: &Path, asset: &Path) -> Ticket {
     let asks = pulsar_plugins::registered::<AssetPreparer>()
-        .into_iter()
         .map(|preparer| {
             let jobs = preparer.jobs;
             let loads = asset
@@ -222,7 +220,6 @@ pub fn prepare_asset(project: &Path, asset: &Path) -> Ticket {
 pub fn prepare_placed(project: &Path, placed: Placed) -> Ticket {
     let placed = std::sync::Arc::new(placed);
     let asks = pulsar_plugins::registered::<AssetPreparer>()
-        .into_iter()
         .filter_map(|preparer| {
             let jobs = preparer.placed?;
             let (project, placed) = (project.to_path_buf(), placed.clone());

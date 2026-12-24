@@ -11,6 +11,8 @@ pub(crate) mod panel;
 mod properties;
 pub(crate) mod save;
 pub(crate) mod selection;
+#[cfg(test)]
+mod state_lock_tests;
 mod toolbar;
 mod viewport;
 pub(crate) mod vr;

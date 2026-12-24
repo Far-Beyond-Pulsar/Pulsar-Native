@@ -226,7 +226,7 @@ pub fn build_snapshot() -> LargeSnapshot {
             }
         })
         .collect();
-    groups.sort_unstable_by(|a, b| b.live_bytes.cmp(&a.live_bytes));
+    groups.sort_unstable_by_key(|group| std::cmp::Reverse(group.live_bytes));
 
     LargeSnapshot {
         live_count: LIVE.len(),

@@ -1,55 +1,99 @@
 //! The key that makes the player at this machine the same one next time
 //! (`pulsar_net::player`), a file beside the game's saves.
 
+use std::fs::File;
 use std::path::Path;
+use std::sync::Arc;
 
+use engine_fs::providers::try_lock_file;
 use engine_fs::virtual_fs;
 use pulsar_net::player::PlayerKey;
+use pulsar_net::secure::SecureError;
 
 use crate::tick::TickLoop;
 
-/// Its ending keeps it out of a synchronised project
+/// The key of the first game at this machine, of the second one that runs at
+/// the same time, and so on. The ending keeps it out of a synchronised project
 /// (`engine_fs::sync::rules`): whoever has the file is this player.
-const FILE: &str = "player.key";
-
-impl TickLoop {
-    /// Who plays at this machine.
-    pub(super) fn player_key(&self) -> Result<PlayerKey, String> {
-        let store = self.save_store();
-        key_in(store.as_ref().map(|store| store.dir())).map_err(|error| error.to_string())
+fn file_name(nth: usize, ending: &str) -> String {
+    match nth {
+        1 => format!("player.{ending}"),
+        nth => format!("player {nth}.{ending}"),
     }
 }
 
-/// The key kept in `dir`, made when there is none. One that cannot be read or
-/// kept is no reason not to play: the player is a new one then, this once.
-fn key_in(dir: Option<&Path>) -> Result<PlayerKey, pulsar_net::secure::SecureError> {
-    let once = |why: String| {
-        tracing::warn!("The player is a new one to every server, this session only: {why}");
-    };
-    let Some(dir) = dir else {
-        once("the game has no content yet".to_owned());
-        return Ok(PlayerKey::new()?.0);
-    };
-    let file = dir.join(FILE);
-    if virtual_fs::is_file(&file) {
-        let kept = virtual_fs::read_file(&file).map_err(|error| format!("{error:#}"));
-        let key = kept.and_then(|kept| PlayerKey::read(&kept).map_err(|error| error.to_string()));
-        match key {
-            Ok(key) => return Ok(key),
-            // It stays as it is: it may be readable again.
-            Err(error) => {
-                once(format!("{} cannot be read: {error}", file.display()));
-                return Ok(PlayerKey::new()?.0);
+/// Games of one project at one machine that are players of their own.
+const MAX_PLAYERS: usize = 64;
+
+/// Who plays in this game, for as long as it runs.
+pub(crate) struct HeldKey {
+    key: Arc<PlayerKey>,
+    /// No other game at this machine is this player while it is held.
+    _held: Option<File>,
+}
+
+impl TickLoop {
+    /// Who plays in this game.
+    pub(super) fn player_key(&mut self) -> Result<Arc<PlayerKey>, String> {
+        let held = match self.player.take() {
+            Some(held) => held,
+            None => {
+                let store = self.save_store();
+                key_in(store.as_ref().map(|store| store.dir()))
+                    .map_err(|error| error.to_string())?
             }
+        };
+        let key = Arc::clone(&held.key);
+        self.player = Some(held);
+        Ok(key)
+    }
+}
+
+/// The first key in `dir` that no other game holds, made when there is none.
+/// One that cannot be read or kept is no reason not to play: the player is a
+/// new one then, this once.
+fn key_in(dir: Option<&Path>) -> Result<HeldKey, SecureError> {
+    let kept = match dir {
+        Some(dir) => kept_in(dir),
+        None => Err("the game has no content yet".to_owned()),
+    };
+    match kept {
+        Ok(held) => Ok(held),
+        Err(why) => {
+            tracing::warn!("The player is a new one to every server, this session only: {why}");
+            let key = Arc::new(PlayerKey::new()?.0);
+            Ok(HeldKey { key, _held: None })
         }
     }
-    let (key, bytes) = PlayerKey::new()?;
-    let written = virtual_fs::create_dir_all(dir)
-        .and_then(|()| virtual_fs::write_file_atomically(&file, &bytes));
-    if let Err(error) = written {
-        once(format!("{} cannot be written: {error:#}", file.display()));
+}
+
+fn kept_in(dir: &Path) -> Result<HeldKey, String> {
+    let failed = |file: &Path, error: String| format!("{}: {error}", file.display());
+    virtual_fs::create_dir_all(dir).map_err(|error| failed(dir, format!("{error:#}")))?;
+    for nth in 1..=MAX_PLAYERS {
+        let lock = dir.join(file_name(nth, "lock"));
+        let Some(held) = try_lock_file(&lock).map_err(|error| failed(&lock, error.to_string()))?
+        else {
+            continue;
+        };
+        let file = dir.join(file_name(nth, "key"));
+        let key = if virtual_fs::is_file(&file) {
+            // One that cannot be read stays as it is: it may be readable again.
+            let kept = virtual_fs::read_file(&file);
+            let kept = kept.map_err(|error| failed(&file, format!("{error:#}")))?;
+            PlayerKey::read(&kept).map_err(|error| failed(&file, error.to_string()))?
+        } else {
+            let (key, bytes) = PlayerKey::new().map_err(|error| error.to_string())?;
+            virtual_fs::write_file_atomically(&file, &bytes)
+                .map_err(|error| failed(&file, format!("{error:#}")))?;
+            key
+        };
+        return Ok(HeldKey {
+            key: Arc::new(key),
+            _held: Some(held),
+        });
     }
-    Ok(key)
+    Err(format!("{MAX_PLAYERS} games run at this machine already"))
 }
 
 #[cfg(test)]
@@ -60,7 +104,7 @@ mod tests {
     fn a_player_keeps_their_key() {
         let place = tempfile::tempdir().expect("a folder");
         let dir = place.path().join("saves");
-        let identity = |dir: Option<&Path>| key_in(dir).expect("entropy").identity();
+        let identity = |dir: Option<&Path>| key_in(dir).expect("entropy").key.identity();
         let first = identity(Some(&dir));
         assert_eq!(identity(Some(&dir)), first);
         assert_ne!(identity(Some(&place.path().join("another"))), first);
@@ -68,9 +112,22 @@ mod tests {
     }
 
     #[test]
+    fn games_at_one_machine_are_different_players() {
+        let place = tempfile::tempdir().expect("a folder");
+        let open = || key_in(Some(place.path())).expect("entropy");
+        let (first, second) = (open(), open());
+        let known = [first.key.identity(), second.key.identity()];
+        assert_ne!(known[0], known[1]);
+        drop((first, second));
+        // The same ones the next time.
+        let (first, second) = (open(), open());
+        assert_eq!([first.key.identity(), second.key.identity()], known);
+    }
+
+    #[test]
     fn a_broken_key_is_left_alone() {
         let place = tempfile::tempdir().expect("a folder");
-        let file = place.path().join(FILE);
+        let file = place.path().join(file_name(1, "key"));
         virtual_fs::write_file(&file, b"not a key").expect("writes");
         key_in(Some(place.path())).expect("they play anyway");
         assert_eq!(virtual_fs::read_file(&file).expect("reads"), b"not a key");

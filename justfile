@@ -196,12 +196,11 @@ clippy:
     cargo clippy --workspace -- -D warnings
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
-# tool and name no kind beyond architecture/kind-names.txt. Helio's checker, run
-# from the submodule; `--update` records fixed violations. Then the file access
-# gate: who lifts clippy.toml's ban on std::fs is in architecture/std-fs-allowed.txt.
+# tool and name no kind beyond architecture/kind-names.txt; `--update` records
+# fixed violations. Then the file access gate: who lifts clippy.toml's ban on
+# std::fs is in architecture/std-fs-allowed.txt. Both are tools/repo_check.
 arch *args:
-    python crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
-    python crates/renderer/helio/scripts/architecture/check_fs.py --root .
+    cargo repo-check arch {{args}}
 
 # Style ratchet (architecture/STYLE.md, architecture/style-baseline.json): function
 # and file length, process comments, println, unwrap, Result<_, String>. Counts
@@ -211,7 +210,11 @@ style *args:
 
 # Pulsar-Native's own crates; submodules format in their own repos (#1375).
 fmt:
-    scripts/fmt-check.sh --fix
+    cargo repo-check fmt --fix
+
+# Fail on a formatting difference without modifying files.
+fmt-check:
+    cargo repo-check fmt
 
 # Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
 # Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.

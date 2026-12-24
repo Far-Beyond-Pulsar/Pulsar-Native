@@ -334,7 +334,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `EditorToolRegistration`, `TitleBarItemRegistration`, `AccountMenuItemRegistration`, `ProjectOpenedRegistration` | `ui_common::editor_tools` | an optional editor tool's status-bar button and Tools menu entry, title-bar item, account-menu entry and loading-screen step (the engine's tools use them with `engine_origin!()`) |
 | `Language` | `pulsar_language` | a language, once: its id and display name, file extensions, the marker files of its classes (`class_markers`: what makes a directory a class of this language), an optional `ScriptLanguage` compiler and an optional `LanguageServerSpec`. The host routes through `LanguageRegistry` (files, classes, compilers, servers) and names no language; the one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from the registration. A disabled plugin's language, markers and server are absent. Replaces `LinkedScriptLanguage`, `EditorPluginScripting` and a no-editor provider. How to write a language plugin, the `ScriptLanguage` contract and `ModuleBuilder`: `.agents/SCRIPT_LANGUAGES.md`, skill `/add-language` |
 | `AgentProviderRegistration` | `agent_chat_core` | a chat provider |
-| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs, the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
+| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs (a requirement may offer an `Install`, which the build window runs only when the user clicks it), the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `Publisher` | `pulsar_platforms` | a store or host a build can be uploaded to, picked from the button at the right end of the editor's title bar: its id (also the owner of its project settings), the platforms it takes, what is still missing (`requirements`; the entry stays greyed until nothing is), where it would upload (`destination`, shown in the confirmation) and the upload itself (`publish`). Publishing runs the selected build configuration, which must build and pack content, then hands the packages to the publisher on an editor task with its own log. Configuration is in Project Settings > Plugins. The `publisher_*` plugins |
 | `engine_state::NewProjectContent` | the host | what a new project starts with (the editor binary's default level and its assets) |
 
@@ -1042,42 +1042,26 @@ does and the tiling is editable in the graph. A material graph reads UV set 0
 only (`MaterialInput::tex_coords`): an image on another set is read from set 0
 with a warning.
 
-`asset_import::register_companion` is the host-owned registry (a plugin links
-its own copy of the SDK, so a registry there would be private). Built-in
-providers register at startup in `ui_core`; the materials plugin registers
-`materials_graph_editor::material_import_companion()` (from its editor
-provider's startup, `materials_editor`), which writes one
-`.material` graph per surface with images. Accepted companion ids are stored in
+A plugin adds an `asset_import::ImportCompanionRegistration` in its root's
+build, so it reaches the host the same way linked and from a plugin library.
+The materials plugin adds `materials_graph_editor::MATERIAL_IMPORT_COMPANION`,
+which writes one `.material` graph per surface with images. Accepted companion ids are stored in
 `ImportRecord::companions`, so a re-import runs them again. Rules: a companion
 never overwrites a file that exists, and its outputs only fill mesh slots that
-have no default material. Not yet wired for DLL plugins (no FFI entry point).
+have no default material.
 
-### Manifests and plugin dependencies
+### Dependencies between plugins
 
-Every `export_plugin!` library also exports `_plugin_manifest` (a
-`PluginManifest`: id, name, version, `requires`, `optional`). The host reads
-it before any plugin constructor runs. `PluginManager::prepare_plugins_in_dir`
-returns plugins in dependency order (`plugin_manager::dependencies::plan_load_order`):
-a plugin loads after everything it requires, a plugin with a missing,
-out-of-range, cyclic or failed dependency comes back as
-`PluginManagerError::DependencyUnmet` with the reason, and plugins with no
-dependencies keep directory order. `install_prepared_plugin` re-checks that
-each required plugin is installed, so a dependency that was ordered first but
-failed to install still blocks its dependents. A library built before
-manifests (no `_plugin_manifest`) installs first and cannot be depended on.
+A plugin says what it requires in its descriptor (`pulsar-plugin.toml`), as
+contracts, and the host resolves them over every installed plugin, linked or
+from a library, whatever the order the libraries load in. A library has no
+manifest or dependency list of its own.
 
 Every `extern "C"` entry point a plugin exports catches a panic at the boundary
 (`catch_unwind`; unwinding out of `extern "C"` aborts the process): `_plugin_create`
-(`Option<&'static mut dyn EditorPluginFull>`) and `_plugin_manifest` (an `Option`)
-report it as a failed load, `_plugin_attach_event_bus` as `ATTACH_PANICKED`,
+(`Option<&'static mut dyn EditorPluginFull>`) reports it as a failed load, `_plugin_attach_event_bus` as `ATTACH_PANICKED`,
 `_plugin_attach_world_runtime` and `_plugin_attach_profiler` as a refusal, and
 `_plugin_init_globals` logs it. `_plugin_version` builds a constant and needs none.
-
-A plugin declares dependencies by overriding `EditorPlugin::manifest`, or
-writes against the registrar API (`plugin_editor_api::registrar`: `Plugin`,
-`PluginBuilder`, `export_plugin_v2!`), which presents itself to the host through
-the traits above. Roadmap: `PLUGIN_API_REFACTOR_PLAN.md` (phase 4 brings dynamic plugins
-onto the root and the catalog).
 
 ### Plugin icon
 

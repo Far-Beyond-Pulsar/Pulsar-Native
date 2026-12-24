@@ -228,8 +228,8 @@ and its file is listed with the reason in `architecture/std-fs-allowed.txt`, whi
 only shrinks: the local provider, build scripts, and tools that work on the
 real machine (the packager's output, the native-library loader, the engine's own
 install). Clippy cannot see that somebody lifted the ban, so
-`scripts/architecture/check_fs.py` (in Helio, run by both repositories: `just arch`
-and CI's "layer gate" job) reads the sources. It fails on an attribute that lifts
+`tools/repo_check` (`cargo repo-check fs`, run by `just arch`
+and CI's "layer gate" job; Helio runs its `check_fs.py`, with the same rules) reads the sources. It fails on an attribute that lifts
 it in a file not listed (`allow`, `expect` or `warn` of the lint, of `clippy::all`,
 `clippy::style` or `warnings`), on a listed file that no longer does, on a
 `clippy.toml` that shadows the root one outside the trees of `[fs]` in

@@ -11,7 +11,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use engine_backend::scene::{attachments, sublevel_display, StableId, Transform, Visibility};
+use engine_backend::scene::{
+    attachments, sublevel_display, Name, ObjectType, RenderProps, StableId, Transform, Visibility,
+};
 use pulsar_scenedb::{
     ChangeCursor, ChangeRead, Component, ComponentChange, ComponentChangeKind, Entity, World,
 };
@@ -21,6 +23,8 @@ use pulsar_world_registry::pulsar_scene_model::attachments::{
 use pulsar_world_registry::pulsar_scene_model::Parent;
 
 use super::format::SaveData;
+use crate::roles::RoleEntity;
+use crate::scripting::driver::PlayerSpawn;
 
 /// What a cursor watches, and so what a change it reads means.
 enum Watched {
@@ -34,6 +38,43 @@ enum Watched {
     Owner,
     /// A component class, by name.
     Class(&'static str),
+    /// What an object made in play is made from, besides its components.
+    Making,
+}
+
+/// What changed since the last cut of a world that is kept (`save::news`).
+#[derive(Default)]
+pub(crate) struct Recent {
+    pub(crate) appeared: HashSet<Entity>,
+    pub(crate) died: HashSet<Entity>,
+    pub(crate) moved: HashSet<Entity>,
+    pub(crate) shown: HashSet<Entity>,
+    pub(crate) reparented: HashSet<Entity>,
+    pub(crate) restructured: HashSet<Entity>,
+    /// Component instances.
+    pub(crate) written: HashSet<Entity>,
+    /// Objects made from something else now.
+    pub(crate) remade: HashSet<Entity>,
+    /// Something changed and is not in here.
+    pub(crate) incomplete: bool,
+}
+
+impl Recent {
+    fn note(&mut self, watched: &Watched, change: &ComponentChange) {
+        let removed = change.kind == ComponentChangeKind::Removed;
+        let set = match watched {
+            Watched::Identity if removed => &mut self.died,
+            Watched::Identity => &mut self.appeared,
+            Watched::Parent => &mut self.reparented,
+            Watched::Making => &mut self.remade,
+            _ if removed => return,
+            Watched::Transform => &mut self.moved,
+            Watched::Visibility => &mut self.shown,
+            Watched::Attachments => &mut self.restructured,
+            Watched::Owner | Watched::Class(_) => &mut self.written,
+        };
+        set.insert(change.entity);
+    }
 }
 
 /// The changes of one level since it loaded; see the module doc.
@@ -54,6 +95,8 @@ pub(crate) struct ChangeTracker {
     pub(crate) restructured: HashSet<Entity>,
     /// Component instances written, enabled or disabled.
     pub(crate) written: HashSet<Entity>,
+    /// The same since the last cut, when the world is kept.
+    pub(crate) recent: Option<Recent>,
     scratch: Vec<ComponentChange>,
 }
 
@@ -102,14 +145,35 @@ impl ChangeTracker {
             reparented: HashSet::new(),
             restructured: HashSet::new(),
             written: HashSet::new(),
+            recent: None,
             scratch: Vec::new(),
         }
+    }
+
+    /// Also follow what changes from one cut to the next.
+    pub(crate) fn follow_recent(&mut self, world: &World) {
+        let making = [
+            world.open_change_cursor::<Name>(),
+            world.open_change_cursor::<ObjectType>(),
+            world.open_change_cursor::<RenderProps>(),
+            world.open_change_cursor::<RoleEntity>(),
+            world.open_change_cursor::<PlayerSpawn>(),
+        ];
+        let making = making.map(|cursor| (Watched::Making, cursor));
+        self.cursors.extend(making);
+        self.recent = Some(Recent {
+            incomplete: true,
+            ..Recent::default()
+        });
     }
 
     /// The level came from `save`: what it changed counts as changed, so the
     /// next save holds it too.
     pub(crate) fn seed(&mut self, world: &World, save: &SaveData) {
-        self.gone_before = save.destroyed.iter().cloned().collect();
+        // The level's own of an id that came back with a player is gone too.
+        let spawned = (save.objects.iter()).filter(|(_, state)| state.spawned.is_some());
+        let spawned = spawned.map(|(id, _)| id);
+        self.gone_before = save.destroyed.iter().chain(spawned).cloned().collect();
         let by_id: HashMap<&str, Entity> = self
             .level
             .iter()
@@ -138,6 +202,8 @@ impl ChangeTracker {
     /// Read what changed since the last call.
     pub(crate) fn follow(&mut self, world: &World) {
         profiling::profile_scope!("save::follow_changes");
+        // What is new, or all that is there when that is not known.
+        let mut arrived = Vec::new();
         for (watched, cursor) in &mut self.cursors {
             self.scratch.clear();
             let overflowed =
@@ -145,9 +211,24 @@ impl ChangeTracker {
             if self.scratch.is_empty() && !overflowed {
                 continue;
             }
+            if let Some(recent) = &mut self.recent {
+                recent.incomplete |= overflowed;
+                for change in &self.scratch {
+                    recent.note(watched, change);
+                }
+            }
             let changed = |kind| kind != ComponentChangeKind::Removed;
             let (set, removals_count) = match watched {
-                Watched::Identity => (&mut self.appeared, false),
+                Watched::Identity if overflowed => {
+                    arrived.extend(holders::<StableId>(world));
+                    continue;
+                }
+                Watched::Identity => {
+                    let there = self.scratch.iter().filter(|change| changed(change.kind));
+                    arrived.extend(there.map(|change| change.entity));
+                    continue;
+                }
+                Watched::Making => continue,
                 Watched::Transform => (&mut self.moved, false),
                 Watched::Visibility => (&mut self.shown, false),
                 // Losing its parent makes an object a top-level one.
@@ -165,7 +246,7 @@ impl ChangeTracker {
                 continue;
             }
             match watched {
-                Watched::Identity => set.extend(holders::<StableId>(world)),
+                Watched::Identity | Watched::Making => {}
                 Watched::Transform => set.extend(holders::<Transform>(world)),
                 Watched::Visibility => set.extend(holders::<Visibility>(world)),
                 // An object that lost its parent is no longer in the query.
@@ -182,21 +263,20 @@ impl ChangeTracker {
         }
         // `appeared` is what the level did not bring, nor a sublevel that came
         // in on its own (an edit in Play-in-Editor).
-        if !self.appeared.is_empty() {
-            let level = &mut self.level;
-            self.appeared.retain(|entity| {
-                if level.contains_key(entity) {
-                    return false;
+        for entity in arrived {
+            if self.level.contains_key(&entity) {
+                continue;
+            }
+            let id = world.get::<StableId>(entity);
+            match id.filter(|_| sublevel_display::is_from_file(world, entity)) {
+                Some(id) => {
+                    self.level.insert(entity, id.0.clone());
+                    self.appeared.remove(&entity);
                 }
-                let id = world.get::<StableId>(*entity);
-                match id.filter(|_| sublevel_display::is_from_file(world, *entity)) {
-                    Some(id) => {
-                        level.insert(*entity, id.0.clone());
-                        false
-                    }
-                    None => true,
+                None => {
+                    self.appeared.insert(entity);
                 }
-            });
+            }
         }
     }
 
@@ -213,6 +293,9 @@ impl ChangeTracker {
         for (watched, cursor) in &mut self.cursors {
             self.scratch.clear();
             let read = world.read_changes(cursor, &mut self.scratch);
+            if let Some(recent) = &mut self.recent {
+                recent.incomplete |= read == ChangeRead::Overflowed || !self.scratch.is_empty();
+            }
             if !matches!(watched, Watched::Identity) {
                 continue;
             }

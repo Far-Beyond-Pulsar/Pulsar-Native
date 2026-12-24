@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use installed_plugins::foliage_plugin::foliage_component::StoredFoliageComponent;
+use installed_plugins::foliage_plugin::foliage_component::FoliageVolume;
 use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runtime;
 use serde_json::{json, Value};
 use ui_level_editor::LevelEditorState;
@@ -186,7 +186,7 @@ fn set_mode(
     {
         let mut world = state.scene.world_mut();
         let layers: Vec<_> = world
-            .query::<&StoredFoliageComponent>()
+            .query::<&FoliageVolume>()
             .filter(|(_, c)| c.file.contains("clade_gate_trees"))
             .map(|(e, _)| e)
             .collect();
@@ -194,7 +194,7 @@ fn set_mode(
         let e = layers[0];
         if mode != Mode::C {
             let wrote = pulsar_world_registry::values::set_world_component_property(
-                "StoredFoliageComponent",
+                "FoliageVolume",
                 &mut world,
                 e,
                 "virtual_geometry",
@@ -211,7 +211,7 @@ fn set_mode(
             "the layer is an attached instance"
         );
         let flags = world
-            .get::<StoredFoliageComponent>(e)
+            .get::<FoliageVolume>(e)
             .map(|c| (c.virtual_geometry, c.layer_flags.clone()));
         if mode != Mode::C {
             assert_eq!(
@@ -763,7 +763,7 @@ fn render_split(
     {
         let mut world = state.scene.world_mut();
         let layers: Vec<_> = world
-            .query::<&StoredFoliageComponent>()
+            .query::<&FoliageVolume>()
             .filter(|(_, c)| c.file.contains("clade_gate_trees"))
             .map(|(e, _)| e)
             .collect();
@@ -771,7 +771,7 @@ fn render_split(
         let e = layers[0];
         assert!(
             pulsar_world_registry::values::set_world_component_property(
-                "StoredFoliageComponent",
+                "FoliageVolume",
                 &mut world,
                 e,
                 "virtual_geometry",
@@ -1398,7 +1398,7 @@ fn clade_ab() {
     let held_plants: usize = state
         .scene
         .world()
-        .query::<&StoredFoliageComponent>()
+        .query::<&FoliageVolume>()
         .filter(|(_, c)| c.file.contains("clade_gate_trees"))
         .map(|(_, c)| c.instances.len())
         .sum();

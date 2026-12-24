@@ -26,6 +26,34 @@ use toml::{Table, Value};
 
 use crate::{Preparation, TargetContext, TargetPlatform, tool};
 
+/// The feature that builds a program whose code the editor can change while it
+/// runs (`pulsar_hot_reload::FEATURE`). Only a program has it, and only Build &
+/// Run turns it on.
+const HOT_RELOAD: &str = "hot-reload";
+/// How a program built with [`HOT_RELOAD`] is linked. The editor finds the
+/// program's functions by name, so all are there, each has an address of its
+/// own, and `main` tells where the system loaded it. `/OPT:NOREF` with debug
+/// information turns incremental linking on in MSVC's linker unless it is
+/// refused: it puts padding between the parts of a section, which breaks the
+/// lists `linkme` makes of one, and jumps in front of the functions.
+const BUILD_SCRIPT: &str = r#"fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_none() {
+        return;
+    }
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
+    let arguments: &[&str] = if msvc {
+        &["/EXPORT:main", "/OPT:NOREF,NOICF", "/INCREMENTAL:NO", "/DEBUG:FULL"]
+    } else {
+        &["-Wl,--export-dynamic-symbol=main", "-Wl,--no-gc-sections"]
+    };
+    for argument in arguments {
+        println!("cargo:rustc-link-arg-bins={argument}");
+    }
+}
+"#;
+const BUILD_SCRIPT_FILE: &str = "build.rs";
+
 /// The entry file's name.
 pub const ENTRY_FILE: &str = "pmain.rs";
 /// An entry file holding this is made anew by every build.
@@ -225,7 +253,11 @@ pub fn add_implementations(
         serde_json::from_str(&said.stdout).map_err(|error| format!("cargo metadata: {error}"))?;
     let text = virtual_fs::read_to_string(manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
-    let (text, packages) = with_implementations(&text, &metadata)?;
+    // wasm32 loads no libraries: the game links its implementations in.
+    let linked = platform
+        .triple()
+        .is_some_and(|triple| triple.starts_with("wasm32"));
+    let (text, packages) = with_implementations(&text, &metadata, linked)?;
     if !packages.is_empty() {
         write(manifest, &text)?;
     }
@@ -237,6 +269,7 @@ pub fn add_implementations(
 fn with_implementations(
     manifest: &str,
     metadata: &serde_json::Value,
+    linked: bool,
 ) -> Result<(String, Vec<String>), String> {
     let mut made: Table = toml::from_str(manifest).map_err(|error| error.to_string())?;
     let own = made
@@ -266,7 +299,14 @@ fn with_implementations(
             .filter_map(serde_json::Value::as_str)
             .filter(|feature| features.contains(feature))
             .collect();
-        let mut dependency = source_beside(found, implementation)?;
+        let package = LINKED_PACKAGES
+            .iter()
+            .find(|(name, _)| linked && *name == implementation)
+            .map_or(implementation, |(_, package)| *package);
+        let mut dependency = source_beside(found, package)?;
+        if package != implementation {
+            dependency.insert("package".into(), package.into());
+        }
         if !features.is_empty() {
             dependency.insert("default-features".into(), false.into());
             let resolved: Vec<Value> = resolved.into_iter().map(Into::into).collect();
@@ -277,7 +317,7 @@ fn with_implementations(
             .as_table_mut()
             .ok_or("its [dependencies] is not a table")?
             .insert(implementation.into(), dependency.into());
-        packages.push(implementation.to_owned());
+        packages.push(package.to_owned());
     }
     if !packages.is_empty() {
         packages.insert(0, own);
@@ -285,6 +325,10 @@ fn with_implementations(
     let text = toml::to_string(&made).map_err(|error| error.to_string())?;
     Ok((format!("{MADE}{text}"), packages))
 }
+
+/// An implementation that is a `cdylib` alone, which Cargo never links, and the
+/// package that builds its sources as an `rlib` for a game that links them in.
+const LINKED_PACKAGES: [(&str, &str); 1] = [(IMPLEMENTATION_LIBRARIES[1], "profiling_impl_web")];
 
 /// Where the package `name` kept beside the package `api` comes from: the same
 /// repository, or the folder next to its own.
@@ -389,6 +433,9 @@ fn prepare_in(
         write(&path, &source(entry, &key))?;
     }
 
+    if entry.kind == EntryKind::Program {
+        write(&folder.join(BUILD_SCRIPT_FILE), BUILD_SCRIPT)?;
+    }
     let manifest = entry_manifest(&workspace, &game, root, &path, entry.kind)?;
     let made = folder.join(MANIFEST);
     write(&made, &manifest)?;
@@ -500,6 +547,13 @@ fn entry_dependencies(
         {
             spec.insert("features".into(), features.clone());
         }
+        if kind == EntryKind::Server && dependency == "pulsar_game" {
+            // Where a server may keep its world.
+            let features = spec.entry("features").or_insert(Value::Array(Vec::new()));
+            if let Value::Array(features) = features {
+                features.push("postgres".into());
+            }
+        }
         absolute_value(root, spec.get_mut("path"));
         dependencies.insert(dependency.into(), spec.into());
     }
@@ -541,6 +595,14 @@ fn entry_manifest(
     own.insert("version".into(), version.into());
     own.insert("edition".into(), "2021".into());
     own.insert("publish".into(), false.into());
+    if kind == EntryKind::Program {
+        own.insert("build".into(), BUILD_SCRIPT_FILE.into());
+        let turns_on = Value::Array(vec![format!("pulsar_game/{HOT_RELOAD}").into()]);
+        made.insert(
+            "features".into(),
+            Table::from_iter([(HOT_RELOAD.to_owned(), turns_on)]).into(),
+        );
+    }
     made.insert("package".into(), own.into());
 
     let mut target = Table::new();
@@ -700,6 +762,17 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
     }
 
     #[test]
+    fn only_a_program_can_be_built_for_hot_reload() {
+        let program = made(EntryKind::Program);
+        assert_eq!(
+            program["features"][HOT_RELOAD][0].as_str(),
+            Some("pulsar_game/hot-reload")
+        );
+        assert_eq!(program["package"]["build"].as_str(), Some("build.rs"));
+        assert!(made(EntryKind::Library).get("features").is_none());
+    }
+
+    #[test]
     fn a_server_is_a_program_of_the_game_without_its_client() {
         let server = made(EntryKind::Server);
         assert_eq!(server["package"]["name"].as_str(), Some("star_fall_server"));
@@ -711,6 +784,13 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
         };
         assert_eq!(of_the_game(&server), Some(false));
         assert_eq!(of_the_game(&made(EntryKind::Program)), None);
+        let has_postgres = |made: &Table| {
+            let features = made["dependencies"]["pulsar_game"].get("features");
+            let features = features.and_then(Value::as_array);
+            features.is_some_and(|all| all.contains(&"postgres".into()))
+        };
+        assert!(has_postgres(&server));
+        assert!(!has_postgres(&made(EntryKind::Program)));
     }
 
     #[test]
@@ -755,7 +835,7 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             "resolve": {"nodes": [{"id": "s", "features": ["default", "gpu", "reflection"]}]},
         });
         let (text, packages) =
-            with_implementations("[package]\nname = \"game\"\n", &metadata).unwrap();
+            with_implementations("[package]\nname = \"game\"\n", &metadata, false).unwrap();
         assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl"]);
         let made: Table = toml::from_str(&text).unwrap();
         let scenedb = &made["dependencies"]["scenedb_impl"];
@@ -769,6 +849,16 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             profiling["git"].as_str(),
             Some("https://example.invalid/prof")
         );
+        assert_eq!(profiling["rev"].as_str(), Some("abc"));
+        assert!(profiling.get("package").is_none());
+
+        // A game that links them in takes the profiler's rlib under the same name.
+        let (text, packages) =
+            with_implementations("[package]\nname = \"game\"\n", &metadata, true).unwrap();
+        assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl_web"]);
+        let made: Table = toml::from_str(&text).unwrap();
+        let profiling = &made["dependencies"]["profiling_impl"];
+        assert_eq!(profiling["package"].as_str(), Some("profiling_impl_web"));
         assert_eq!(profiling["rev"].as_str(), Some("abc"));
     }
 

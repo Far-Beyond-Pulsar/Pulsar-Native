@@ -12,12 +12,13 @@ use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
 
+use super::copies::Copies;
 use super::fields;
 use super::protocol::{Call, ClientMessage, ServerMessage};
 use super::remote::Remote;
 use super::shown::Shown;
 use super::{lanes_of, transform_of, Lanes};
-use crate::scripting::ArrivedCall;
+use crate::scripting::{ArrivedCall, Caller};
 use crate::tick::TickLoop;
 
 /// Calls that wait for their objects to be here, at most.
@@ -35,6 +36,7 @@ struct Expected {
     stable_id: String,
     name: String,
     class: String,
+    copy_of: String,
     role: String,
     /// How many values it needs.
     values: u16,
@@ -47,6 +49,7 @@ pub(super) struct Client {
     identity: String,
     expected: HashMap<u32, Expected>,
     objects: HashMap<u32, Object>,
+    copies: Copies,
     /// Since this side joined.
     shown: Option<Shown>,
     /// The number of the player here.
@@ -71,12 +74,13 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: Arc<PlayerKey>) -> Self {
         Self {
             identity: key.identity(),
             remote: Remote::new(connection, key),
             expected: HashMap::new(),
             objects: HashMap::new(),
+            copies: Copies::default(),
             shown: None,
             player: 0,
             ready: None,
@@ -116,6 +120,7 @@ impl Client {
     fn spawn(
         game: &mut TickLoop,
         world: &mut World,
+        copies: &Copies,
         object: Expected,
         lanes: &Lanes,
     ) -> Option<Object> {
@@ -123,12 +128,19 @@ impl Client {
             stable_id,
             name,
             class,
+            copy_of,
             ..
         } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Object {
                 entity,
                 created: false,
+            });
+        }
+        if let Some(entity) = copies.make(world, &copy_of, &stable_id) {
+            return Some(Object {
+                entity,
+                created: true,
             });
         }
         let entity = match (&game.scripts, class.is_empty()) {
@@ -188,6 +200,7 @@ impl Client {
                     stable_id,
                     name,
                     class,
+                    copy_of,
                     role,
                     values,
                     schema,
@@ -197,6 +210,7 @@ impl Client {
                         stable_id,
                         name,
                         class,
+                        copy_of,
                         role,
                         values,
                         schema,
@@ -325,7 +339,7 @@ impl Client {
                     entity: object.entity,
                     function: call.function,
                     args: call.args,
-                    from: None,
+                    from: Caller::Server,
                 });
             }
             (None, _) if self.expected.contains_key(&call.net) && self.held.len() < MAX_HELD => {
@@ -350,13 +364,15 @@ impl Client {
         let objects = self.objects.iter();
         let numbers: HashMap<Entity, u32> = objects.map(|(net, o)| (o.entity, *net)).collect();
         let store = game.scene_store.read_traced();
+        let by_name = self.remote.rules().is_some_and(|rules| rules.by_name);
         for (function, call) in calls {
             let number = |entity: Entity| numbers.get(&entity).copied();
             let Some(net) = number(call.entity) else {
                 tracing::warn!(function = %call.function, "Not called: the server does not have the object");
                 continue;
             };
-            if let Some(args) = fields::write_args(&store.world, &call, number) {
+            let name = |entity: Entity| number(entity).filter(|_| !by_name);
+            if let Some(args) = fields::write_args(&store.world, &call, name) {
                 let sent = Call {
                     net,
                     function,
@@ -391,6 +407,7 @@ impl Client {
         self.expected.clear();
         self.owned.clear();
         self.held.clear();
+        self.copies = Copies::default();
         self.pawn = 0;
         self.piloted = None;
         self.shown = None;
@@ -417,14 +434,17 @@ impl Client {
 
     /// Make the expected objects whose state and values have arrived.
     fn spawn_arrived(&mut self, game: &mut TickLoop) {
-        let remote = &self.remote;
-        let arrived: Vec<_> = self
+        let (remote, copies) = (&self.remote, &mut self.copies);
+        let mut arrived: Vec<_> = self
             .expected
             .extract_if(|net, object| {
                 remote.state(*net).is_some()
                     && remote.values(*net).count() >= usize::from(object.values)
+                    && (object.copy_of.is_empty() || copies.ready(game, &object.copy_of))
             })
             .collect();
+        // An object before what the server made in it.
+        arrived.sort_unstable_by_key(|(net, _)| *net);
         if arrived.is_empty() {
             return;
         }
@@ -437,7 +457,7 @@ impl Client {
             };
             let (role, schema) = (object.role.clone(), object.schema);
             let world = &mut store.world;
-            let Some(object) = Self::spawn(game, world, object, lanes) else {
+            let Some(object) = Self::spawn(game, world, &self.copies, object, lanes) else {
                 continue;
             };
             world.insert(object.entity, Mirrored::default());

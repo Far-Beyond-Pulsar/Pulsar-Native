@@ -198,7 +198,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "GBufferPortalOccurrences",
                     "PortalEditorOverlay",
                     "VolumetricFogPass",
-                    "FogComposite",
+                    "MediaComposite",
                     "PostProcessVolumeBlendPass",
                     "WaterSim",
                     "WaterTransmission",

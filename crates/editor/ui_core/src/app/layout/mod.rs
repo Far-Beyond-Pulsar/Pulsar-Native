@@ -555,7 +555,6 @@ impl PulsarApp {
             },
             popouts,
             dormant,
-            ..Default::default()
         };
         // Owned panels (an editor's inner panels) get the rank that lets a restore
         // pick the same one again.

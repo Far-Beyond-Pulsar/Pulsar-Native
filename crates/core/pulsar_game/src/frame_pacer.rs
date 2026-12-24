@@ -18,9 +18,10 @@
 //! stopped coming (hidden, occluded). The tick's schedule never drifts: the
 //! caller advances its due time by the step whatever the pacer says.
 
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Shared between the frame thread and the tick thread; plain atomics.
 pub struct FramePacer {

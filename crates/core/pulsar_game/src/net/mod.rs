@@ -21,25 +21,40 @@
 //! its own ([`delivery`]) holds the connections and decides what each player
 //! is sent. The world itself is not shared between them.
 
+mod across;
 mod bot;
+mod capture;
 mod client;
+mod copies;
 mod delivery;
+mod feed;
 mod fields;
+mod gateway;
+mod grid;
 mod identity;
+mod merge;
+mod orders;
 #[cfg(test)]
 mod player_tests;
+mod post;
 mod protocol;
 mod remote;
 mod server;
 mod shown;
+mod slots;
 #[cfg(test)]
 mod tests;
 
 pub use bot::{Bot, Seen};
+pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
+pub(crate) use identity::HeldKey;
+pub use post::ServeZoneError;
+pub use slots::InStep;
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_net::link_sim::{LinkQuality, LinkSim};
 use pulsar_net::udp::Datagrams;
@@ -50,9 +65,7 @@ use std::sync::Arc;
 
 use crate::tick::TickLoop;
 
-/// Marks an object the server replicates to clients.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Replicated;
+pub use pulsar_class::replication::Replicated;
 
 /// This game's part in a session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

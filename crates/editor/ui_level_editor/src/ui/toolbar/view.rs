@@ -12,7 +12,7 @@
 //!
 //! Invalidation is explicit because the toolbar's inputs live in
 //! `Arc<parking_lot::RwLock<LevelEditorState>>`, which GPUI's automatic
-//! entity-access tracking cannot see. A per-frame [`frame_pump`] compares a
+//! entity-access tracking cannot see. Its [`frame_pump`] compares a
 //! [`ToolbarSignature`] — a `PartialEq` snapshot of exactly the fields the
 //! toolbar renders — and notifies only on a real change.
 //!

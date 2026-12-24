@@ -1,8 +1,9 @@
 //! The connecting end.
 
+use crate::clock::Instant;
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::conn::{Conn, Link, Stage, Udp, UdpCfg};
 use super::{ClientOpts, Lane, HANDSHAKE_TIMEOUT};

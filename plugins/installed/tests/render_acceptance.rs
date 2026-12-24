@@ -1089,7 +1089,7 @@ fn environment_components_reach_the_frame() {
         let mut state = LevelEditorState::new();
         drop_mesh(&mut state);
         let mut renderer = harness.renderer(&state);
-        let before = harness.frames(&mut renderer, || {});
+        let before = harness.still_frames(&mut renderer, 0);
         before.dump(&format!("environment_{}_before", label.replace(' ', "_")));
         let added = execute_command(
             &mut state,
@@ -3150,16 +3150,16 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 }
 
 /// The final image's RGBA at pixel `(x, y)`.
-/// Neural fog's simulation: a `Simulated` volume's density grid advects with
-/// the wind, and a collider with `affects_fluids` (a collision source for fluids,
-/// `helio_frame_api::collision`) acts as a hard wall —
-/// the voxels inside its shape hold no density while the fog piles against it.
+/// Neural fluids' simulation: a gas its emitter blows across the box, and a
+/// collider with `affects_fluids` (a collision source for fluids,
+/// `helio_frame_api::collision`) that acts as a hard wall: the voxels inside
+/// its shape hold no density while the gas piles against it.
 /// Reads the simulation's texture back through the pass (as the water cases
 /// read their sim), so it proves displacement on real frames, not just rows.
 #[test]
-fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
-    use installed_plugins::neural_fog_plugin::neural_fog_component::{
-        DensitySource, NeuralFogVolumeComponent,
+fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
+    use installed_plugins::neural_fluids_plugin::neural_fluids_component::{
+        DensitySource, FluidVolumeComponent,
     };
     use installed_plugins::physics_plugin::ColliderComponent;
     use ui_level_editor::commands::TypedComponent;
@@ -3177,14 +3177,14 @@ fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
     let harness = Harness::new(device, queue, 1.0);
     let mut state = LevelEditorState::new();
 
-    // A 3 m box of simulated fog at the origin; the wind (the settings'
-    // default, +X at 1 m/s) carries it in from its -X face.
+    // A 3 m box of gas as heavy as the air; it enters at the -X face and
+    // drifts along +X.
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
             data: SceneObjectData {
                 id: String::new(),
-                name: "fog".to_string(),
+                name: "gas".to_string(),
                 object_type: ObjectType::Empty,
                 transform: Transform::default(),
                 visible: true,
@@ -3196,11 +3196,16 @@ fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
                 component_instances: None,
             },
             parent_id: None,
-            components: vec![TypedComponent::new(NeuralFogVolumeComponent {
+            components: vec![TypedComponent::new(FluidVolumeComponent {
                 density_source: DensitySource::Simulated,
                 size: [3.0; 3],
                 density: 1.0,
                 edge_fade: 0.02,
+                gas_density: 1.0,
+                emitter_position: [-0.8, 0.0, 0.0],
+                emitter_radius: 1.0,
+                emitter_velocity: [1.0, 0.0, 0.0],
+                open_top: true,
                 ..Default::default()
             })],
         },
@@ -3221,14 +3226,25 @@ fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
 
     let mut renderer = harness.renderer(&state);
     renderer.set_frame_delta_override(Some(1.0 / 60.0));
-    // The simulation steps once per rendered frame at a fixed 1/60 s: enough
-    // frames for the wind to carry fog past the wall (the box is 3 m across).
-    harness.frames_at_least(&mut renderer, || {}, 240);
+    // The solver's kernels compile beside the frames.
+    let live = |renderer: &HelioRenderer| {
+        renderer
+            .debug_pass::<helio_pass_neural_fluids::NeuralFluidsPass>()
+            .is_some_and(|pass| pass.simulations().is_live(0))
+    };
+    let waited = std::time::Instant::now();
+    while !live(&renderer) {
+        assert!(waited.elapsed().as_secs() < 300, "the solver never started");
+        harness.frames_at_least(&mut renderer, || {}, 2);
+    }
+    // One step a frame at a fixed 1/60 s: a second and a half, enough for the
+    // gas to reach the wall in the middle of the box.
+    harness.frames_at_least(&mut renderer, || {}, 90);
 
     let texture = renderer
-        .debug_pass::<helio_pass_neural_fog::NeuralFogPass>()
-        .and_then(helio_pass_neural_fog::NeuralFogPass::sim_density)
-        .expect("the editor graph simulates neural fog");
+        .debug_pass::<helio_pass_neural_fluids::NeuralFluidsPass>()
+        .and_then(helio_pass_neural_fluids::NeuralFluidsPass::sim_density)
+        .expect("the editor graph simulates the gas");
     let side = texture.size().width;
     assert_eq!(side, 64, "the settings' default simulation resolution");
     // Band 0 (the only volume's row), one z-slice at a time.
@@ -3238,7 +3254,7 @@ fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
     let mut density = vec![0f32; (side * side * side as u32) as usize];
     for z in 0..side {
         let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("neural-fog-sim-readback"),
+            label: Some("neural-fluids-sim-readback"),
             size: (padded * side) as u64,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -3300,17 +3316,17 @@ fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
         }
         (sum / n.max(1) as f64) as f32
     };
-    // Inside the wall's shape: no density, ever. Upwind of it: fog arrived.
+    // Inside the wall's shape: no density, ever. Upwind of it: gas arrived.
     let inside = mean_in(-0.2, 0.2);
     let upwind = mean_in(-1.3, -0.5);
-    println!("SIMFOG inside {inside} upwind {upwind}");
+    println!("SIMGAS inside {inside} upwind {upwind}");
     assert!(
         inside < 0.01,
-        "the collider did not carve the fog: {inside}"
+        "the collider did not carve the gas: {inside}"
     );
     assert!(
         upwind > 0.03,
-        "no fog reached the wall's windward side: {upwind}"
+        "no gas reached the wall's windward side: {upwind}"
     );
 }
 
@@ -4947,7 +4963,9 @@ fn a_water_reflection_shows_meshes_and_decals_out_of_view() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames(&mut renderer, || {})
+        // The decal pipeline and its texture arrive on workers: a warm shader
+        // cache draws the usual number of frames before they do.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let empty = render(&scene(false, false));
     let mesh = render(&scene(true, false));
@@ -5358,7 +5376,8 @@ fn portal_content_is_lit_by_the_lights_of_its_own_world() {
             }
         }
         let mut renderer = harness.renderer(&state);
-        harness.frames(&mut renderer, || {})
+        // The meshes beyond the portal arrive over many frames.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let brightness = |frame: &Frame| {
         frame

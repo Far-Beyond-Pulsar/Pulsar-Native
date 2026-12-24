@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
 use helio::{Camera, Renderer};
+use pulsar_scene_model::drawn_view::{self, DrawnView};
 
 use super::camera_ground::{CameraGround, GroundQueries};
 use super::host_parts::RenderHostPart;
@@ -194,6 +195,8 @@ fn configure_plugins(
 
 pub struct SceneRenderer {
     pub renderer: Renderer,
+    /// Draws a game (not an editor's viewport): scripts ask for its view.
+    draws_game: bool,
     project_settings: super::project_settings::ProjectGraphSettingsCache,
     /// Whether a changed setting still waits for this renderer's rebuild.
     rebuilding: pulsar_settings::project::rendering::Rebuilding,
@@ -389,6 +392,7 @@ impl SceneRenderer {
         renderer.set_blocking_builds(options.pipeline_build == PipelineBuildMode::Blocking);
         let mut this = Self {
             renderer,
+            draws_game: !options.editor_mode,
             project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
             rebuilding: Default::default(),
             scene: scene.clone(),
@@ -599,10 +603,12 @@ impl SceneRenderer {
     /// Whether the pipeline built, and why the last shader edit was
     /// rejected (if it was): what the Problems panel reports.
     pub fn health(&self) -> (helio::PipelineStatus, Option<String>) {
-        (
-            self.renderer.pipeline_status().clone(),
-            self.renderer.shader_reload_status().last_error,
-        )
+        // A browser has no shader files to edit: Helio leaves hot reload out.
+        #[cfg(not(target_arch = "wasm32"))]
+        let rejected_edit = self.renderer.shader_reload_status().last_error;
+        #[cfg(target_arch = "wasm32")]
+        let rejected_edit = None;
+        (self.renderer.pipeline_status().clone(), rejected_edit)
     }
 
     /// Whether the newest frame ran with GPU pass stepping on: every pass
@@ -851,6 +857,7 @@ impl SceneRenderer {
             FrameProjection::Orthographic { .. } | FrameProjection::Eye { .. } => None,
         };
         let fov_y = field_of_view.map(|drawn| drawn.radians);
+        self.publish_view(&camera, view, size);
         // A view that maps past the frame (a fisheye or barrel-distorted
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
@@ -915,6 +922,34 @@ impl SceneRenderer {
             fov_y,
             field_of_view,
             new_errors,
+        }
+    }
+
+    /// Tell the host parts, and a game's scripts, where the picture shows the
+    /// points of the world. `camera` is the frame's before its overscan.
+    fn publish_view(&mut self, camera: &Camera, view: &FrameView, size: [u32; 2]) {
+        let drawn = match &view.crop {
+            Some(crop) => drawn_view_of(
+                &camera
+                    .clone()
+                    .with_pixel_crop(crop.full_size, crop.origin, crop.tile_size),
+                size,
+            ),
+            None => drawn_view_of(camera, size),
+        };
+        for part in &mut self.host_parts {
+            part.set_view(&drawn);
+        }
+        // The game's own picture: not an editor's viewport, a part of a
+        // picture, or one eye of a headset.
+        let whole = view.crop.is_none() && !matches!(view.projection, FrameProjection::Eye { .. });
+        if self.draws_game && whole {
+            let placed = drawn_view::publish(&self.scene.read_traced().world, drawn);
+            if !placed {
+                let mut scene = self.scene.write_traced();
+                drawn_view::prepare(&mut scene.world);
+                drawn_view::publish(&scene.world, drawn);
+            }
         }
     }
 
@@ -1099,6 +1134,15 @@ impl SceneRenderer {
                 profiling::record_link(scope, root, "submit");
             }
         }
+    }
+}
+
+/// Where `camera`'s picture of `size` pixels shows the points of the world.
+pub(super) fn drawn_view_of(camera: &Camera, size: [u32; 2]) -> DrawnView {
+    DrawnView {
+        eye: camera.eye,
+        view_proj: camera.view_proj_in(camera.eye),
+        size,
     }
 }
 

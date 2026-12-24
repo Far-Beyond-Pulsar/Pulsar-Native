@@ -6,6 +6,7 @@ use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::SceneWorldExt;
 
+use super::player::PlayerSpawn;
 use super::{DriverReport, ScriptDriver};
 use crate::roles::RoleEntity;
 use crate::scripting::commands::WorldCommand;
@@ -75,7 +76,7 @@ pub(super) const LOCAL_PLAYER: i64 = crate::view_target::LOCAL_PLAYER;
 /// other role at the origin (they are not in the world's space). A level that sets
 /// none spawns the character at the origin. The key is a plain level setting, so a
 /// level file carries it untouched; the editor has no field for it yet.
-fn player_start(roles: &pulsar_traits::WorldRoles, role: &str) -> [f64; 3] {
+pub(super) fn player_start(roles: &pulsar_traits::WorldRoles, role: &str) -> [f64; 3] {
     if role != PLAYER_CHARACTER_ROLE {
         return [0.0; 3];
     }
@@ -399,6 +400,13 @@ impl ScriptDriver {
             .collect();
         // A query goes archetype by archetype: take them as they were spawned.
         leftovers.sort_by_key(|(entity, _)| entity.bits());
+        let me = self.local_player_id();
+        let spawns = world.query::<&PlayerSpawn>().map(|(entity, _)| entity);
+        for spawn in spawns.collect::<Vec<_>>() {
+            if replication::owner_of(world, spawn).is_none() {
+                replication::set_owner(world, spawn, Some(me));
+            }
+        }
         for (entity, role) in leftovers {
             if self
                 .role_entities
@@ -419,6 +427,8 @@ impl ScriptDriver {
             if same_class && mine && self.role_entity(role).is_none() {
                 tracing::info!(?role, "Re-binding a role entity left by a previous session");
                 let player = crate::roles::is_players(role).then(|| self.local_player_id());
+                // One that a saved game brought is nobody's yet.
+                replication::set_owner(world, entity, player);
                 self.role_entities.push(SessionRole {
                     role,
                     player,

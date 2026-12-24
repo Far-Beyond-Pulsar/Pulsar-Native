@@ -2,6 +2,7 @@
 //! loaded by the runtime loader, renders its mesh through the standalone
 //! game's renderer, the embedded (Play-in-Editor) game's renderer and the
 //! editor viewport's, all headless; and a disabled mesh is drawn by none.
+//! A packaged game's virtual geometry is drawn out of its pak.
 //!
 //! The standalone and embedded renderers are the ones the game window and
 //! the PIE viewport build (`SceneRenderer`, the editor viewport's
@@ -20,6 +21,16 @@ use engine_backend::subsystems::render::{
 };
 use installed_plugins::meshes_plugin::meshes_component::components::StaticMeshComponent;
 use serde_json::json;
+
+/// The open project and the installed content are the process's: one test at a
+/// time.
+static PROJECT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    PROJECT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 const SIZE: u32 = 192;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -247,6 +258,7 @@ fn render_frames(
 
 #[test]
 fn every_runtime_renders_the_same_level() {
+    let _project = one_at_a_time();
     let Some((device, queue)) = device() else {
         eprintln!("skipping: no GPU adapter available");
         return;
@@ -341,6 +353,7 @@ fn every_runtime_renders_the_same_level() {
 /// Turning either portal's `enabled` off shows nothing through it.
 #[test]
 fn portals_show_their_destination_in_every_runtime_until_disabled() {
+    let _project = one_at_a_time();
     use installed_plugins::portals_plugin::portals_component::PortalComponent;
 
     let Some((device, queue)) = device() else {
@@ -484,6 +497,7 @@ fn portals_show_their_destination_in_every_runtime_until_disabled() {
 /// tick, and resuming runs it again.
 #[test]
 fn the_game_clock_drives_animation_and_pause_freezes_it() {
+    let _project = one_at_a_time();
     use pulsar_game::tick::TickLoop;
     use pulsar_game::TickMode;
 
@@ -618,4 +632,192 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         changed(&stepped, &resumed) > 100,
         "the resumed game's particles did not move"
     );
+}
+
+/// A closed sphere of `2 * rings * segments` triangles with ridges along it, so
+/// that a cluster out of place shows in its outline.
+fn ridged_sphere(rings: u32, segments: u32) -> helio_mesh_api::MeshUpload {
+    use std::f32::consts::{PI, TAU};
+    let mut vertices = Vec::new();
+    for ring in 0..=rings {
+        let theta = PI * ring as f32 / rings as f32;
+        for segment in 0..=segments {
+            // The seam repeats its column bit for bit and each pole is one point.
+            let phi = TAU * (segment % segments) as f32 / segments as f32;
+            let s = if ring % rings == 0 { 0.0 } else { theta.sin() };
+            let out = glam::Vec3::new(s * phi.cos(), theta.cos(), s * phi.sin());
+            let radius = 1.0 + 0.08 * (theta * 14.0).sin() * s;
+            vertices.push(helio_mesh_api::PackedVertex::from_components(
+                (out * radius).into(),
+                out.into(),
+                [segment as f32 / segments as f32, ring as f32 / rings as f32],
+                [-phi.sin(), 0.0, phi.cos()],
+                1.0,
+            ));
+        }
+    }
+    let row = segments + 1;
+    let indices = (0..rings)
+        .flat_map(|ring| (0..segments).map(move |segment| ring * row + segment))
+        .flat_map(|a| [a, a + row, a + 1, a + 1, a + row, a + row + 1])
+        .collect();
+    helio_mesh_api::MeshUpload { vertices, indices }
+}
+
+/// A dense mesh packaged into a pak draws through virtual geometry, from the
+/// cluster data the packaging put in it: with the mesh unpacked beside the game,
+/// as a desktop game's meshes are, and with every page read out of the pak.
+#[test]
+fn a_packaged_games_virtual_geometry_is_drawn_from_its_pak() {
+    use installed_plugins::meshes_plugin::meshes_component::host_part::MeshesHostPart;
+    use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
+        embedded_vgeo, encode_asset, MeshAssetSettings, MeshAssetUpload, MeshLocalBounds,
+        MeshSection,
+    };
+    use installed_plugins::meshes_plugin::meshes_component::vg_settings::{
+        VirtualGeometryMode, VirtualGeometrySettings,
+    };
+
+    const MESH: &str = "assets/ridged.mesh";
+    let _project = one_at_a_time();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let limits = device.limits();
+    if limits.max_storage_buffers_per_shader_stage < 20
+        || limits.max_storage_textures_per_shader_stage < 8
+    {
+        eprintln!("skipping: the adapter lacks the virtual-geometry device limits");
+        return;
+    }
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let write = |rel: &str, bytes: &[u8]| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    };
+    write(
+        "Pulsar.toml",
+        b"[project]\nname = \"Dense\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        "Pulsar/project.json",
+        br#"{ "startup_level": "scene/a.level", "levels": [] }"#,
+    );
+    let geometry = ridged_sphere(300, 400);
+    let count = geometry.indices.len() as u32;
+    let mesh = MeshAssetUpload {
+        bounds: MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
+        geometry,
+        sections: vec![MeshSection {
+            first_index: 0,
+            index_count: count,
+            material_slot: 0,
+        }],
+        material_slots: vec![Default::default()],
+        settings: MeshAssetSettings {
+            virtual_geometry: true,
+            ..Default::default()
+        },
+    };
+    write(MESH, &encode_asset(&mesh, 0x9ac4_a6ed_0001));
+    let level = json!({
+        "version": "2.1",
+        "objects": [{
+            "id": "dense", "name": "Dense", "object_type": { "Mesh": "Custom" },
+            "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] },
+            "parent": null, "visible": true, "locked": false, "props": {}
+        }],
+        "components": { "dense": [{
+            "index": 0, "class_name": "StaticMeshComponent", "enabled": true,
+            "data": {
+                "mesh_asset": MESH,
+                "virtual_geometry": true,
+                "legacy_material_override": {
+                    "base_color": [1.0, 0.5, 0.1, 1.0], "metallic": 0.0, "roughness": 0.7,
+                    "emissive_color": [1.0, 0.5, 0.1], "emissive_intensity": 4.0, "alpha": 1.0
+                }
+            }
+        }] },
+        "metadata": {}
+    });
+    write("scene/a.level", level.to_string().as_bytes());
+
+    // As the packager's own program opens the project it packages.
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(root.display().to_string());
+    let out = tempfile::tempdir().unwrap();
+    let mut options = pulsar_package::PackageOptions::new(root, out.path());
+    options.skip_build = true;
+    let report = pulsar_package::package(&options).expect("packaged");
+    assert!(report.pak.is_some(), "{report:?}");
+    pulsar_content::install_content_key(pulsar_content::ContentKey::load_or_create(root).unwrap());
+    let content = pulsar_content::ContentRoot::packaged(out.path().join("Content")).unwrap();
+    let packed = content.read(MESH).unwrap();
+    let clusters = embedded_vgeo(&packed).expect("packaging prepared the cluster data");
+    println!("PACKED VG: {} KiB of cluster data", clusters.len() / 1024);
+    content.install();
+    let unpacked = content.asset_root_in(&out.path().join("cache")).unwrap();
+
+    let target = Target::new(device, queue);
+    let view = target.texture.create_view(&Default::default());
+    let camera = look_at(glam::Vec3::new(0.0, 0.6, 3.6), glam::Vec3::ZERO, 40.0);
+    // The frame `mode` settles on, the level's assets under `assets`.
+    let draw = |assets: &Path, mode: VirtualGeometryMode| {
+        engine_state::set_project_path(assets.display().to_string());
+        let scene = RuntimeLevel::load(&content.path("scene/a.level"))
+            .expect("level loads")
+            .scene();
+        let mut renderer = game_renderer(&target, &scene, DeviceOwner::Renderer);
+        renderer
+            .host_part_mut::<MeshesHostPart>()
+            .expect("the meshes' host part")
+            .set_virtual_geometry_settings(Some(VirtualGeometrySettings {
+                mode,
+                ..Default::default()
+            }));
+        let mut frames = |count: usize| {
+            for _ in 0..count {
+                engine_backend::scene::pump_assets(&scene);
+                renderer.step_scene(&mut scene.write());
+                let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+                renderer.render(&frame.camera, &view).expect("render");
+                target.finish_frame();
+            }
+            let part = renderer.host_part::<MeshesHostPart>().unwrap();
+            part.virtual_geometry_runtime().any_ready()
+        };
+        let start = std::time::Instant::now();
+        let clusters = !matches!(mode, VirtualGeometryMode::Off);
+        while frames(4) != clusters
+            || changed(&target.read(), &[0; 4].repeat((SIZE * SIZE) as usize)) == 0
+        {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(240),
+                "{mode:?} was never drawn from {}",
+                assets.display()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        frames(24);
+        target.read()
+    };
+    let classic = draw(&unpacked, VirtualGeometryMode::Off);
+    let covered = classic
+        .chunks_exact(4)
+        .filter(|p| p[0] > p[2].saturating_add(40))
+        .count();
+    assert!(covered > (SIZE * SIZE / 10) as usize, "{covered} pixels");
+    for assets in [unpacked.as_path(), content.root()] {
+        let packed = draw(assets, VirtualGeometryMode::Auto);
+        let differ = changed(&packed, &classic);
+        println!("PACKED VG: {differ} of {covered} pixels differ from the triangles'");
+        assert!(differ * 100 <= covered * 3, "{differ} of {covered} differ");
+    }
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    pulsar_content::root::set_current(None);
 }

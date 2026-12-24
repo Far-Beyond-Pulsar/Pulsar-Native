@@ -572,8 +572,8 @@ jobs:
 
   # Core and editor know no kind, subsystem or tool (Pulsar-Native#1605):
   # no kernel crate depends on a plugin or a tool, and kernel code names no
-  # kind beyond architecture/kind-names.txt (shrink-only). Helio's checker,
-  # run over this repository's architecture/layers.toml. Its own job, so a
+  # kind beyond architecture/kind-names.txt (shrink-only). tools/repo_check,
+  # over this repository's architecture/layers.toml. Its own job, so a
   # clippy or test failure in the linux lane cannot skip it (#1928).
   layers:
     name: layer gate
@@ -586,12 +586,17 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
+          cache: false
+
       - name: Layer gate
-        run: python3 crates/renderer/helio/scripts/architecture/check_layers.py --root .
+        run: cargo repo-check layers
 
       # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
       - name: File access gate
-        run: python3 crates/renderer/helio/scripts/architecture/check_fs.py --root .
+        run: cargo repo-check fs
 
   # No manifest may take Pulsar-Native as a git source (#1662): cargo would
   # fetch the whole engine with its submodules, some private, so a generated

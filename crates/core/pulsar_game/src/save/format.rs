@@ -33,6 +33,15 @@ pub struct SaveData {
     /// The other levels of the game that the player left, each as it was then.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<SaveData>,
+    /// The players on other machines, here or not, by who they are
+    /// (`pulsar_net::player`): the objects of each, all of them spawned, and
+    /// their scripts.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub players: BTreeMap<String, SaveData>,
+    /// How many objects play spawned: an id is not given twice, also when its
+    /// object is a player's who is away.
+    #[serde(skip_serializing_if = "is_none")]
+    pub spawn_serial: u64,
 }
 
 impl SaveData {
@@ -98,6 +107,14 @@ pub struct Spawned {
     /// rest again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<Value>,
+    /// The object of the level it is a copy of
+    /// ([`CopyOf`](pulsar_class::replication::CopyOf)).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
+    /// A player's controller or character spawned it as it began: it goes with
+    /// the player.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub players: bool,
     /// The session role it plays (`pulsar.player_character`, ...).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
@@ -168,6 +185,10 @@ pub struct ComponentKey {
     pub id: Option<String>,
     #[serde(skip_serializing_if = "is_zero")]
     pub nth: usize,
+}
+
+fn is_none(n: &u64) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &usize) -> bool {

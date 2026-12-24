@@ -652,6 +652,10 @@ has no leaf gaps, so it makes no shafts.
 To measure (forest level, one view up under a crown): `RayFog` and shadow pass GPU times and video memory with
 the setting off and on, `ray_fog.taps`, and `StoredShadowSource::last_faces`.
 
+**Decided 2026-12-22 (#2453).** Stored trees make shafts on the ray tier through the sun's shadow maps, not by
+entering the ray-traced scene. That is the path above, so no code follows from the decision. It stays off by
+default: a project that wants the shafts turns on `ray_fog.sun_maps` (Project Settings, "Ray Fog Sun Maps").
+
 ### Volumes, presets and limits (Plugin_Fog#18; written from code, not built or run)
 
 - **More than 64 volumes.** The row join now packs up to 1024 volume rows (`MAX_SCENE_VOLUMES`, 160 KiB;
@@ -689,3 +693,11 @@ the setting off and on, `ray_fog.taps`, and `StoredShadowSource::last_faces`.
 - **Deleted:** nothing yet; P1 deletes the fog shader's own copy of the visibility functions when they move to
   `helio-light-api`.
 - **Verified:** nothing run. Read: the files cited above. Not verified: every item in section 7.
+
+### One media composite (2026-12-23)
+
+Ray fog has no composite of its own any more. Its feature publishes `ray_fog_layer` (the light it added; it takes
+none away) and `ray_fog_layer_info` (mean distance, surface distance) through `helio_frame_api::media`, and Helio's
+media composite puts it at its depth among the fog, smoke and clouds. `ray_fogged_hdr`, `ray_fog_composite.wgsl` and
+the froxel fog's `fog_composite` are gone; what the sections above say about them is the record of the first build.
+The froxel fog's own demand for the sun's maps moved from its composite to `VolumetricFogPass`.

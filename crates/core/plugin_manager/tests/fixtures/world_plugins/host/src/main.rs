@@ -107,6 +107,12 @@ fn main() {
                 pulsar_world_registry::registered_world_component_classes()
                     .any(|class| class == "LibraryWidget")
             );
+            println!(
+                "host_sees_library_companion={}",
+                asset_import::offers_for("any", &[])
+                    .iter()
+                    .any(|offer| offer.companion_id == "test.library_companion")
+            );
         }
         _ => {}
     }

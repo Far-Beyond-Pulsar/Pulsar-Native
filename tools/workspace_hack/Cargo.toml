@@ -375,7 +375,7 @@ num-traits = { version = "=0.2.19", default-features = false, features = ["defau
 num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 num_enum = { version = "=0.7.6", default-features = false, features = ["default", "std"] }
 num_enum_derive = { version = "=0.7.6", default-features = false, features = ["proc-macro-crate", "std"] }
-object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "xcoff"] }
+object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "write", "write_core", "write_std", "xcoff"] }
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.2", default-features = false, features = [] }
 opener = { version = "=0.8.5", default-features = false, features = ["reveal"] }
@@ -1541,7 +1541,7 @@ num-traits = { version = "=0.2.19", default-features = false, features = ["defau
 num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 num_enum = { version = "=0.7.6", default-features = false, features = ["default", "std"] }
 num_enum_derive = { version = "=0.7.6", default-features = false, features = ["proc-macro-crate", "std"] }
-object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "xcoff"] }
+object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "write", "write_core", "write_std", "xcoff"] }
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.2", default-features = false, features = [] }
 opener = { version = "=0.8.5", default-features = false, features = ["reveal"] }

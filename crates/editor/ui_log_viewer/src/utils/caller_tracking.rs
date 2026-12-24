@@ -253,7 +253,7 @@ pub fn refresh_snapshot(filter: &str) {
 
     // 2. Sort by live_bytes descending (worst current leakers first), keep top 100 BEFORE resolving symbols.
     //    Sorting by alloc count misses infrequent-but-large leakers; live_bytes is the accurate signal.
-    raw.sort_unstable_by(|a, b| b.live_bytes.max(0).cmp(&a.live_bytes.max(0)));
+    raw.sort_unstable_by_key(|caller| std::cmp::Reverse(caller.live_bytes.max(0)));
     raw.truncate(100);
 
     // 3. Resolve symbols + build rows for the top 100 only.

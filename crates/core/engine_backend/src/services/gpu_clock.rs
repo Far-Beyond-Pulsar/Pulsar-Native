@@ -14,7 +14,8 @@
 //! the engine did not open) there is no calibration: only a pass's duration is
 //! known, and the viewer draws such passes as of unknown position.
 
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 
