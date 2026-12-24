@@ -155,9 +155,9 @@ impl SceneInteraction {
                     // Otherwise by what it draws: an object without content (an
                     // empty, a folder, a mesh not loaded yet) is picked in the
                     // hierarchy.
-                    None => content_candidate(
-                        world, entity, transform, self.view, origin, direction,
-                    )?,
+                    None => {
+                        content_candidate(world, entity, transform, self.view, origin, direction)?
+                    }
                 };
                 candidate.id = id.0.clone();
                 candidate.yields = Some(entity) != selected;
@@ -264,7 +264,11 @@ fn content_candidate(
     let (min, max) = object_bounds(world, entity, transform, view)?;
     let bounds = ray_aabb(origin, direction, min, max)?;
     let content = test_content(world, entity, transform, view, origin, direction);
-    let hit = if content.any { content.hit } else { Some(bounds) };
+    let hit = if content.any {
+        content.hit
+    } else {
+        Some(bounds)
+    };
     (hit.is_some() || !content.deferred.is_empty()).then_some(Candidate {
         id: String::new(),
         yields: true,
