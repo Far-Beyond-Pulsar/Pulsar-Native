@@ -99,6 +99,24 @@ pub trait EngineClass: Any + Send + Sync {
 - `replicated` (`#[property(replicated)]`): in a multiplayer game the server's value reaches the players who have
   the object ([MULTIPLAYER_GAME_PLAN.md](MULTIPLAYER_GAME_PLAN.md), section 16)
 
+### Property defaults
+
+`PropertyDefaults` (`pulsar_reflection`), the supertrait of `EngineClass`, answers per property what it goes back
+to when a person resets it. `Default` cannot: it answers for the whole value, and a field cannot say that it has no
+default. The derive implements it from the fields:
+
+| Field | Its default |
+|---|---|
+| `#[property]` | its value in the component's `Default` |
+| `#[property(default = expr)]` | `expr` |
+| `#[property(no_default)]` | none: an id or a seed made for each instance. No revert button |
+| a property of a `#[sub_props]` group | what the group names; else its value in the containing component's `Default` |
+
+Ask it of a default instance: `REGISTRY.create_instance(class)?.property_default(name)`. With the `default` flag of
+`#[engine_class]`, `Default` is built from the named defaults; beside an `impl Default` of its own, a component gives
+the same value in both (`property_defaults_tests` in `ui_level_editor` checks every installed component). What the
+panels do with it: `INSPECTOR.md`, "Changed values".
+
 `MethodMetadata` carries:
 - The method name, parameter types, return type
 - A caller closure that invokes the method on any `Box<dyn EngineClass>`

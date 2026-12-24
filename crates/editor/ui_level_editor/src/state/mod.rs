@@ -79,6 +79,9 @@ pub struct LevelEditorState {
     /// Ephemeral placement override consumed by `extend::add_object` during a
     /// context-menu create action. It is never persisted with the level.
     pub(crate) pending_create_position: Option<[f64; 3]>,
+
+    /// Where the user looks, while a create action runs that names no place.
+    pub(crate) pending_view_point: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Default)]
@@ -167,6 +170,14 @@ impl LevelEditorState {
         Self::default()
     }
 
+    /// Where a [`crate::extend::CreateEntry`] puts what it adds: where the user
+    /// asked for it, otherwise where they look, otherwise the origin.
+    pub fn create_point(&self) -> [f64; 3] {
+        self.pending_create_position
+            .or(self.pending_view_point)
+            .unwrap_or_default()
+    }
+
     /// Clone only the state required by read-only tool UI queries. In
     /// particular, do not duplicate a plugin's stroke history just to build a
     /// few toolbar controls.
@@ -180,6 +191,7 @@ impl LevelEditorState {
             play: self.play.clone(),
             editor_loading: self.editor_loading.clone(),
             pending_create_position: None,
+            pending_view_point: None,
         }
     }
 }

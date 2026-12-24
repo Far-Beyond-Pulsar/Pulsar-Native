@@ -595,6 +595,14 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
     }
 
+    /// Where to put something new that nobody gave a place
+    /// (`HelioRenderer::editor_view_point`).
+    pub fn editor_view_point(&self) -> Option<[f64; 3]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.editor_view_point())
+    }
+
     /// Show `markers` in the viewport, inside the scene: a camera model and a
     /// name tag each (`HelioEditorMailbox::set_editor_markers`). The feed for
     /// other participants' cameras in a shared editing session; cheap to call

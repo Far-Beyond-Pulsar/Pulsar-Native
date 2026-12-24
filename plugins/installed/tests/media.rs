@@ -4,21 +4,19 @@
 //!
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
-use engine_backend::subsystems::render::EditorCameraState;
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins as _;
 use serde_json::json;
+use ui_level_editor::LevelEditorState;
 
 #[path = "common/screen.rs"]
 mod screen;
 
 use screen::{changed, level, mean, screen, stage, Object, Screen};
 
-/// Looks at a sea under a sun and a clouded sky, with `objects` in it.
-fn draw(
-    screen: &Screen,
-    name: &str,
-    objects: impl IntoIterator<Item = Object>,
-) -> image::RgbaImage {
+/// A sea under a sun and a clouded sky, with `objects` in it, and a renderer
+/// that looks at it.
+fn scene(objects: impl IntoIterator<Item = Object>) -> (LevelEditorState, HelioRenderer) {
     let sun = json!({
         "general": { "light_type": "Directional" },
         "intensity": { "intensity": 20.0 },
@@ -37,7 +35,17 @@ fn draw(
         yaw: 0.0,
         pitch: -0.12,
     };
-    screen.frame(&level, &mut stage(&level, camera), name)
+    let renderer = stage(&level, camera);
+    (level, renderer)
+}
+
+fn draw(
+    screen: &Screen,
+    name: &str,
+    objects: impl IntoIterator<Item = Object>,
+) -> image::RgbaImage {
+    let (level, mut renderer) = scene(objects);
+    screen.frame(&level, &mut renderer, name)
 }
 
 /// A pane of milky glass, 6 m wide.
@@ -101,7 +109,9 @@ fn smoke_and_glass_hide_each_other_by_distance() {
     assert!(shown > 0.9, "the pane covers {shown} of the middle");
     let shown = changed(&nothing, &smoky, MIDDLE);
     assert!(shown > 0.9, "the smoke covers {shown} of the middle");
-    // The smoke before the pane is the froxel grid's, softer than the march.
+    // Nor does the pane show in the smoke's detail.
+    let blurred = changed(&smoky, &behind, MIDDLE);
+    assert!(blurred < 0.05, "the pane changes {blurred} of the smoke");
     let [seen, hidden] = [&pane, &behind].map(|frame| green(frame, MIDDLE));
     assert!(
         hidden < 0.1 * seen,
@@ -130,4 +140,32 @@ fn fog_lies_between_the_eye_and_the_water() {
     let (near, far) = (apart([30, 92, 70, 99]), apart([30, 38, 70, 41]));
     assert!(near > 120.0, "the water at the eye's feet is lost: {near}");
     assert!(far < 0.2 * near, "the far water is clear: {far} of {near}");
+}
+
+/// What the media cost at 1920x1080, one more of them at a time.
+#[test]
+#[ignore = "diagnostic: prints GPU timings"]
+fn what_the_media_cost() {
+    let Some(screen) = screen() else { return };
+    let near = [0.0, 3.0, 0.0];
+    let far = [0.0, 3.0, -12.0];
+    for (name, objects) in [
+        ("clouds", vec![]),
+        ("and fog", vec![fog(0.03)]),
+        ("and smoke", vec![fog(0.03), smoke(near)]),
+        ("and glass", vec![fog(0.03), smoke(near), glass(far)]),
+    ] {
+        let (level, mut renderer) = scene(objects);
+        let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
+        assert!(!costs.is_empty(), "no GPU timings");
+        eprintln!("{name}: {:.3} ms in all", costs.values().sum::<f32>());
+        for (pass, ms) in costs {
+            if ["Media", "Fog", "Fluid", "Cloud", "Transparen"]
+                .iter()
+                .any(|part| pass.contains(part))
+            {
+                eprintln!("    {pass} {ms:.3} ms");
+            }
+        }
+    }
 }

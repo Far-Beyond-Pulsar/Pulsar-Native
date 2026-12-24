@@ -3,11 +3,13 @@ mod drag_update;
 mod gizmo_draw;
 mod math;
 mod nudge;
+mod pick_query;
 mod picking;
 mod registrations;
 #[cfg(test)]
 mod tests;
 
+pub use pick_query::{PendingPick, PickQuery, PickedObject};
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 
 use super::gizmo_geometry::{shapes, Handle};

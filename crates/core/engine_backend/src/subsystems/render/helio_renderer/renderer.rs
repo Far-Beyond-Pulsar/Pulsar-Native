@@ -214,6 +214,7 @@ struct FrameTimes {
 }
 
 mod camera_move;
+mod deferred_pick;
 mod flight;
 mod frame;
 mod frame_report;
@@ -245,6 +246,8 @@ pub struct EditorCameraState {
 struct QueuedCamera {
     state: EditorCameraState,
     jump: bool,
+    /// Set for a level's saved camera: apply it only while the camera has not been moved since this mark.
+    unmoved_since: Option<u64>,
 }
 
 impl EditorCameraState {
@@ -256,7 +259,7 @@ impl EditorCameraState {
     }
 }
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// How a viewport looks at the scene: the free perspective camera, or an
 /// orthographic one. The axis views are fixed in orientation; the editor
@@ -493,6 +496,7 @@ impl std::fmt::Debug for ToolRay {
 pub struct HelioEditorMailbox {
     pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    camera_moves: Arc<AtomicU64>,
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
@@ -583,7 +587,31 @@ impl HelioEditorMailbox {
     fn queue_pose(&self, state: EditorCameraState, jump: bool) {
         if let Ok(mut pending) = self.pending_camera_state.lock() {
             let jump = jump || pending.is_some_and(|queued| queued.jump);
-            *pending = Some(QueuedCamera { state, jump });
+            self.camera_moves.fetch_add(1, Ordering::AcqRel);
+            *pending = Some(QueuedCamera {
+                state,
+                jump,
+                unmoved_since: None,
+            });
+        }
+    }
+
+    /// Taken when a level load starts, for [`Self::queue_saved_camera`].
+    pub fn camera_mark(&self) -> u64 {
+        self.camera_moves.load(Ordering::Acquire)
+    }
+
+    /// A loaded level's saved camera: a jump, dropped when the camera was moved (input, controller, a tool or a
+    /// host's own pose) since `mark`.
+    pub fn queue_saved_camera(&self, state: EditorCameraState, mark: u64) {
+        if let Ok(mut pending) = self.pending_camera_state.lock() {
+            if self.camera_mark() == mark {
+                *pending = Some(QueuedCamera {
+                    state,
+                    jump: true,
+                    unmoved_since: Some(mark),
+                });
+            }
         }
     }
 
@@ -784,6 +812,8 @@ pub struct HelioRenderer {
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    /// Counts the times anything but a level load moved the camera.
+    camera_moves: Arc<AtomicU64>,
     /// When true, the render thread should clear SceneDB selection next frame.
     pub pending_deselect: Arc<AtomicBool>,
     /// Left-click/left-release events queued by the UI thread, drained in
@@ -936,6 +966,9 @@ pub struct HelioRenderer {
     /// the last rendered frame.  When false the gizmo geometry is not
     /// rebuilt.
     gizmo_dirty: bool,
+    /// A click whose geometry is being read.
+    click_in_flight: deferred_pick::ClickInFlight,
+    placement_rays: deferred_pick::PlacementRays,
     /// Frame counter used to throttle GPU profiler reads to once every
     /// N frames so a fast idle loop doesn't hammer the timing API.
     profiler_frame_counter: u32,
@@ -1086,6 +1119,7 @@ impl HelioRenderer {
             command_receiver,
             pending_gizmo_mode: Arc::new(Mutex::new(None)),
             pending_camera_state: Arc::new(Mutex::new(None)),
+            camera_moves: Arc::new(AtomicU64::new(0)),
             pending_deselect: Arc::new(AtomicBool::new(false)),
             pending_pointer_events: Arc::new(Mutex::new(Vec::new())),
             pointer_events_scratch: Vec::new(),
@@ -1154,6 +1188,8 @@ impl HelioRenderer {
             temporal_settling: TemporalSettling::default(),
             keep_rendering: false,
             gizmo_dirty: true,
+            click_in_flight: None,
+            placement_rays: Default::default(),
             profiler_frame_counter: 0,
             camera_ground: CameraGround::default(),
             activity_log: std::env::var_os("PULSAR_VOXEL_ACTIVITY").is_some(),
@@ -1197,6 +1233,12 @@ impl HelioRenderer {
     }
 
     pub fn set_editor_camera_state(&mut self, state: EditorCameraState) {
+        self.camera_moves.fetch_add(1, Ordering::AcqRel);
+        self.place_camera(state);
+    }
+
+    /// Put the camera at `state`; [`Self::set_editor_camera_state`] also counts it as a move.
+    fn place_camera(&mut self, state: EditorCameraState) {
         self.camera_space = 0;
         // Over a voxel world the frame at the new position is known next frame.
         self.cam.set_pose(
@@ -1435,6 +1477,10 @@ impl HelioRenderer {
             return false;
         };
         self.set_sync_anchor(adopted);
+        // Another viewport was moved.
+        if (adopted - anchor).length() > SYNC_EPSILON {
+            self.camera_moves.fetch_add(1, Ordering::AcqRel);
+        }
         // The temporal filters see a moving camera.
         self.had_camera_input = true;
         true
@@ -1661,6 +1707,7 @@ impl HelioRenderer {
         HelioEditorMailbox {
             pending_gizmo_mode: self.pending_gizmo_mode.clone(),
             pending_camera_state: self.pending_camera_state.clone(),
+            camera_moves: self.camera_moves.clone(),
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
@@ -1856,12 +1903,26 @@ impl HelioRenderer {
     /// `None` over empty space.
     pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
-        let inner = self.inner.as_ref()?;
-        let scene = self.scene_store.read_traced();
-        inner
-            .interaction
-            .placement_point(&scene.world, origin, direction, None)
+        self.surface_along(origin, direction, None)
             .map(|point| point.to_array())
+    }
+
+    /// The surface point along a ray, ignoring the object `ignore_id`; never
+    /// waits for the disk ([`deferred_pick::PlacementRays`]).
+    fn surface_along(
+        &self,
+        origin: DVec3,
+        direction: Vec3,
+        ignore_id: Option<&str>,
+    ) -> Option<DVec3> {
+        let query = self.inner.as_ref()?.interaction.placement_query(
+            &self.scene_store.read_traced().world,
+            origin,
+            direction,
+            ignore_id,
+        );
+        let distance = self.placement_rays.distance(query)?;
+        Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).
@@ -1874,15 +1935,8 @@ impl HelioRenderer {
         ignore_id: Option<&str>,
     ) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
-        if let Some(inner) = &self.inner {
-            let scene = self.scene_store.read_traced();
-            if let Some(point) =
-                inner
-                    .interaction
-                    .placement_point(&scene.world, origin, direction, ignore_id)
-            {
-                return Some(point.to_array());
-            }
+        if let Some(point) = self.surface_along(origin, direction, ignore_id) {
+            return Some(point.to_array());
         }
         let ground_distance = if direction.y.abs() >= 1.0e-6 {
             let distance = -origin.y as f32 / direction.y;
@@ -1897,6 +1951,7 @@ impl HelioRenderer {
     }
 
     pub fn handle_left_click(&mut self, norm_x: f32, norm_y: f32) {
+        self.click_in_flight = None;
         self.finish_pad_move();
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
@@ -1919,30 +1974,17 @@ impl HelioRenderer {
             self.warn_if_selection_is_fixed(&store.world);
             return;
         }
-        let target = inner
+        let query = inner
             .interaction
-            .pick(&store.world, ray_origin, ray_direction);
-        // What the click hit inside the object, when it holds sub-objects (a layer's plants).
-        let handle = target.as_deref().and_then(|id| {
-            inner
-                .interaction
-                .pick_sub_object(&store.world, ray_origin, ray_direction, id)
-        });
+            .pick_query(&store.world, ray_origin, ray_direction);
         drop(store);
-        self.select_object_atomic(target.clone());
-        if let (Some(handle), Some(id)) = (handle, target) {
-            let mut scene = self.scene_store.write_traced();
-            if let Some(entity) = scene.world.entity_for(&id) {
-                scene.world.insert(
-                    entity,
-                    crate::scene::InstanceSelection {
-                        set: crate::scene::HandleSet::single(handle),
-                        truncated: false,
-                    },
-                );
-                super::sync_instance_proxy(&mut scene.world);
-            }
-        }
+        self.act_on_pick(
+            query,
+            deferred_pick::PickAction::SelectInside {
+                origin: ray_origin,
+                direction: ray_direction,
+            },
+        );
     }
 
     pub fn handle_mouse_move(&mut self, norm_x: f32, norm_y: f32) {
@@ -2039,6 +2081,7 @@ impl HelioRenderer {
     /// objects as usual.
     pub fn handle_box_select(&mut self, from: [f32; 2], to: [f32; 2]) {
         const CLICK_PIXELS: f32 = 4.0;
+        self.click_in_flight = None;
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (width, height) = self.viewport_size;
@@ -2052,21 +2095,9 @@ impl HelioRenderer {
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
         if click {
-            let Some(hit) = inner
-                .interaction
-                .pick(world, origin, direction)
-                .and_then(|id| world.entity_for(&id))
-            else {
-                return;
-            };
-            let mut selection = world.selection();
-            if let Some(at) = selection.iter().position(|e| *e == hit) {
-                selection.remove(at);
-            } else {
-                selection.push(hit);
-            }
-            world.select_all(&selection);
-            super::clear_instance_selection(world);
+            let query = inner.interaction.pick_query(world, origin, direction);
+            drop(store);
+            self.act_on_pick(query, deferred_pick::PickAction::Toggle);
             return;
         }
         if let &[only] = world.selection().as_slice() {
@@ -2363,6 +2394,69 @@ mod moved_camera_tests {
         mailbox.queue_camera(pose(5.0));
         renderer.adopt_pending_camera_state();
         assert!(renderer.reset_taa_next_frame);
+    }
+
+    #[test]
+    fn a_saved_camera_is_applied_when_nothing_moved_the_camera_during_the_load() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        let mark = mailbox.camera_mark();
+        // Frames without input, as while a level loads.
+        renderer.apply_camera_input(0.1);
+        mailbox.queue_saved_camera(pose(5.0), mark);
+        renderer.adopt_pending_camera_state();
+        assert!(renderer.reset_taa_next_frame, "a jump");
+        assert_eq!(renderer.editor_camera_state().position[0], 5.0);
+        // Applying it is no move: it may be applied again.
+        assert_eq!(mailbox.camera_mark(), mark);
+    }
+
+    #[test]
+    fn a_saved_camera_does_not_replace_a_camera_moved_during_the_load() {
+        let fly = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().forward = 1.0;
+            r.apply_camera_input(0.1);
+        };
+        let turn = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().mouse_delta_x = 20.0;
+            r.apply_camera_input(0.1);
+        };
+        let controller = |r: &mut HelioRenderer| {
+            r.camera_input.lock().unwrap().pad = PadInput {
+                engaged: true,
+                look: [0.5, 0.0],
+                ..Default::default()
+            };
+            r.apply_camera_input(0.1);
+        };
+        let tool = |r: &mut HelioRenderer| r.set_editor_camera_state(pose(9.0));
+        let host = |r: &mut HelioRenderer| {
+            r.editor_mailbox().queue_camera(pose(9.0));
+            r.adopt_pending_camera_state();
+        };
+        let moves: [&dyn Fn(&mut HelioRenderer); 5] = [&fly, &turn, &controller, &tool, &host];
+        for (index, moved) in moves.into_iter().enumerate() {
+            let mut renderer = renderer();
+            let mailbox = renderer.editor_mailbox();
+            let mark = mailbox.camera_mark();
+            moved(&mut renderer);
+            let pose_after = renderer.editor_camera_state();
+            mailbox.queue_saved_camera(pose(5.0), mark);
+            renderer.adopt_pending_camera_state();
+            let now = renderer.editor_camera_state();
+            assert_eq!(now.position, pose_after.position, "move {index}");
+            assert_eq!(now.yaw, pose_after.yaw, "move {index}");
+        }
+    }
+
+    #[test]
+    fn a_tool_pose_set_before_the_saved_camera_is_drawn_stays() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        mailbox.queue_saved_camera(pose(5.0), mailbox.camera_mark());
+        renderer.set_editor_camera_state(pose(9.0));
+        renderer.adopt_pending_camera_state();
+        assert_eq!(renderer.editor_camera_state().position[0], 9.0);
     }
 }
 

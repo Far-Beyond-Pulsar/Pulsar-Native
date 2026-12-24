@@ -138,8 +138,10 @@ To try on a headset, in order (stop at the first failure and read its log):
 
 ## 7. Web
 
-The engine does not build for `wasm32` yet, and the platform plugin still refuses the build. The goal
-is a standalone game, not the editor.
+The game without its renderer (`pulsar_game` without the feature `client`) builds for `wasm32` and runs in Chromium
+and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME_PLAN.md`, section 25). With the
+renderer it does not build yet, and the platform plugin still refuses the build. The goal is a standalone
+game, not the editor.
 
 Tools a web build needs; the plugin's requirements check and report each:
 
@@ -234,7 +236,7 @@ Left, in order:
    directory for loaders that open by OS path (`pulsar_game`'s Android entry uses it).
 5. Script natives, Blueprint nodes and type constructors register through `inventory` on every
    target. On wasm32 that needs the module's constructors to run: the web entry calls
-   `__wasm_call_ctors` first (not run in a browser yet).
+   `__wasm_call_ctors` first (`page_player` does, in a browser).
 6. Package: the entry, `content.index`, `wasm-bindgen`, a page, a local server; launch in a browser and
    relay the console as the log.
 7. Renderer limits on WebGPU (WebGPU only: no WebGL fallback).

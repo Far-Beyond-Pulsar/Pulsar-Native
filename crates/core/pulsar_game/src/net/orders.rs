@@ -4,9 +4,10 @@
 
 use bincode::{Decode, Encode};
 use pulsar_scene_model::piloted::Ask;
-use pulsar_state_sync::cells::{Audience, Change, Value};
+use pulsar_scenedb::cells::{Audience, Frame, Value};
 
 use super::across::Near;
+use super::id_of;
 use super::protocol::{Call, ServerMessage, Stood};
 use crate::zones::Zone;
 
@@ -17,7 +18,7 @@ pub(super) enum Order {
     /// Where the servers of the other zones are now.
     Servers(Vec<(Zone, String)>),
     /// The world as of a tick.
-    Publish(Publication),
+    Publish(Box<Publication>),
     /// The game is on another level, or on none.
     Level {
         tick: u32,
@@ -27,6 +28,9 @@ pub(super) enum Order {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Players in a browser may join, and are shown this.
+    #[cfg(not(target_arch = "wasm32"))]
+    Browsers(Box<(super::browsers::Shown, pulsar_net::game::Identity)>),
 }
 
 #[derive(Default)]
@@ -34,8 +38,8 @@ pub(super) struct Publication {
     pub tick: u32,
     /// When it was, as every server of a world in zones counts it.
     pub slot: u64,
-    /// What became of the segments in the arena, if the objects are in one.
-    pub changes: Vec<Change>,
+    /// What became of the segments, if the objects are in some.
+    pub frame: Option<Frame>,
     pub news: News,
 }
 
@@ -44,7 +48,7 @@ pub(super) struct Publication {
 pub(super) struct News {
     /// New objects.
     pub made: Vec<Made>,
-    /// Where objects are now, if they are in no arena.
+    /// Where objects are now, if they are in no segments.
     pub placed: Vec<Placed>,
     /// What objects say of themselves that they did not say before.
     pub values: Vec<Said>,
@@ -103,7 +107,7 @@ pub(super) enum To {
 impl From<Said> for Value {
     fn from(said: Said) -> Self {
         Self {
-            object: said.net,
+            object: id_of(said.net),
             field: said.field,
             to: match said.to {
                 To::Near => Audience::Near,

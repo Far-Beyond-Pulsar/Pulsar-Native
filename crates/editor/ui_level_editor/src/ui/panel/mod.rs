@@ -12,6 +12,7 @@ pub(crate) use handlers::step_history;
 mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;
+mod startup_level;
 pub(crate) mod split_viewports;
 mod workspace_sync;
 

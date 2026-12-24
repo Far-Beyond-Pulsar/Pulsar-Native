@@ -15,6 +15,12 @@ pub(crate) struct TestComponent {
     pub(crate) value: i32,
 }
 
+impl pulsar_reflection::PropertyDefaults for TestComponent {
+    fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 // Minimal hand-written `EngineClass` impl -- in real components this
 // comes from `#[derive(EngineClass)]`, but this test struct exists only
 // to exercise `WorldComponentRegistration`'s plumbing, not the

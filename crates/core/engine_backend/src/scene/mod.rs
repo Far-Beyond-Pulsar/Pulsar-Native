@@ -15,6 +15,7 @@ mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
+mod load_budget;
 pub mod runtime_level;
 use lock::SceneLockExt as _;
 
@@ -113,18 +114,15 @@ pub use runtime_level::{
 /// renderer and the play-mode runtime. This alias only names the sharing.
 pub type SharedScene = std::sync::Arc<parking_lot::RwLock<pulsar_scenedb::SceneDb>>;
 
-/// A fresh scene with a change tracker attached, so any subsystem reading
-/// `world.change_tracker()` works from the first mutation.
-///
-/// The tracker records every spawn, insert, change and removal until it is
-/// drained. The renderer and the game tick each close the window once per
-/// frame ([`end_change_window`]), so it only ever holds the current
-/// frame's changes.
+/// A fresh scene whose world counts its writes, so `World::revision` tells any
+/// reader whether it changed since it last looked. Nothing is kept of the
+/// writes themselves: who needs to know what changed reads the change journals
+/// with a cursor of its own.
 pub fn new_scene() -> pulsar_scenedb::SceneDb {
     let mut scene = pulsar_scenedb::SceneDb::new();
     scene
         .world
-        .attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
+        .attach_change_tracker(pulsar_scenedb::SharedChangeTracker::counting());
     scene.world.set_asset_priority(Some(asset_priority));
     scene
 }
@@ -139,6 +137,7 @@ pub const LEVEL_ASSET_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// [`LEVEL_ASSET_WAIT`] finishes through the renderer's per-frame pump.
 pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
     profiling::profile_scope!("scene::resolve_level_assets");
+    load_budget::follow();
     if !world.resolve_assets_blocking(LEVEL_ASSET_WAIT) {
         tracing::warn!(
             "Level assets still loading after {:?}; they appear as they finish",
@@ -158,6 +157,7 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// Components are relinked here first when asset links changed
 /// ([`asset_links`]), so what they now name loads in the same call.
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+    load_budget::follow();
     if asset_links::take_change(shared) {
         game_hooks::relink_assets(&mut shared.write_traced().world);
     }
@@ -193,7 +193,23 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
     #[cfg(feature = "render")]
     scene.world.advance_texture_uploads(frame_upload_budget());
+    if report.pending == 0 {
+        note_load_peak();
+    }
     report
+}
+
+/// Assets settled: logs the most the loads in flight took, once per new height.
+fn note_load_peak() {
+    static TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let used = pulsar_scenedb::load_budget_use();
+    if used.peak > TOLD.fetch_max(used.peak, std::sync::atomic::Ordering::Relaxed) {
+        tracing::info!(
+            peak_mib = used.peak >> 20,
+            budget_mib = used.limit >> 20,
+            "Assets loaded; the loads in flight took at most this much memory"
+        );
+    }
 }
 
 /// What one frame may write of staged textures: project settings
@@ -271,23 +287,26 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// lies outside the cone that holds the view frustum
 /// ([`pulsar_scenedb::World::asset_viewer`], when the host says which way it
 /// looks): what is in view loads and uploads before what is beside or behind
-/// the viewer, and a nearer thing beats a further one in either group. Screen
-/// size follows from the distance (an object of one size covers fewer pixels the
-/// further it is); bounds are not known here, so the ranking does not scale
-/// by them. Parent-relative transforms rank by their local position, which is
+/// the viewer, and a nearer thing beats a further one in either group. The
+/// distance is divided by the object's scale here and by the asset's own extent
+/// in SceneDB ([`pulsar_scenedb::register_asset_extent`], where its kind knows
+/// it), so what is large on screen comes first. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world
+    let pulsar_scene_model::TransformValue {
+        position, scale, ..
+    } = world
         .get::<pulsar_scene_model::Transform>(entity)?
-        .load()
-        .position;
+        .load();
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
     let outside = world
         .asset_viewer()
         .map_or(0.0, |view| outside_view(&view, delta, distance));
-    Some((distance * (1.0 + OUTSIDE_VIEW_STRETCH * f64::from(outside))) as f32)
+    let size = scale.iter().fold(0.0f32, |most, side| most.max(side.abs()));
+    let ranked = distance * (1.0 + OUTSIDE_VIEW_STRETCH * f64::from(outside));
+    Some((ranked / f64::from(size.max(1.0e-3))) as f32)
 }
 
 /// How much further a thing is ranked behind the view: at most this many
@@ -361,25 +380,6 @@ pub fn subscribe_asset_reloads(scene: &SharedScene) -> pulsar_events::AssetSubsc
     })
 }
 
-/// Close this frame's change window: drop everything the world's change
-/// tracker recorded since the last call and start a new frame.
-///
-/// Nothing in the engine consumes the tracker's history (replication will
-/// drain it itself; component lifecycles and other incremental readers use
-/// change-journal cursors), and an undrained tracker grows with every write,
-/// forever: component deltas, spawns, despawns and removals. It also slows
-/// every change record down, since each one searches the frame's list.
-/// Called once per frame by the game tick and the renderer; calling it
-/// more often is harmless.
-pub fn end_change_window(world: &pulsar_scenedb::World) {
-    if let Some(tracker) = world.change_tracker() {
-        profiling::profile_scope!("scene::end_change_window");
-        drop(tracker.drain_with_world(world));
-        drop(tracker.drain_component_removals());
-        tracker.end_frame();
-    }
-}
-
 // ─── Gizmo state ─────────────────────────────────────────────────────────────
 
 /// Gizmo state for the level editor
@@ -416,43 +416,39 @@ impl Default for GizmoState {
 }
 
 #[cfg(test)]
-mod change_window_tests {
-    use pulsar_scene_model::components::{Name, Visibility};
+mod revision_tests {
+    use pulsar_scene_model::components::Visibility;
 
-    /// The tracker only holds one frame of history: after
-    /// `end_change_window`, spawns, changes, despawns and removals recorded
-    /// before it are gone.
+    /// Every kind of write counts, and nothing of it is kept.
     #[test]
-    fn end_change_window_empties_the_change_tracker() {
+    fn a_scene_counts_its_writes_and_keeps_none() {
         let mut scene = super::new_scene();
         let world = &mut scene.world;
-        for i in 0..100 {
-            let entity = world.spawn();
-            world.insert(entity, Name(format!("e{i}")));
-            world.insert(entity, Visibility::default());
-            world.remove::<Visibility>(entity);
-            if i % 2 == 0 {
-                world.despawn(entity);
-            }
-        }
-        let tracker = world.change_tracker().expect("attached").clone();
-        assert!(
-            !tracker.lock().drain_component_removals().is_empty(),
-            "removals were recorded"
-        );
-
+        let mut last = world.revision();
+        let mut counted = |world: &pulsar_scenedb::World, what: &str| {
+            let now = world.revision();
+            assert_ne!(now, last, "{what}");
+            last = now;
+        };
         let entity = world.spawn();
+        counted(world, "spawn");
         world.insert(entity, Visibility::default());
+        counted(world, "insert");
+        *world.get_mut::<Visibility>(entity).unwrap() = Visibility::default();
+        counted(world, "write");
         world.remove::<Visibility>(entity);
-        super::end_change_window(world);
+        counted(world, "remove");
+        world.despawn(entity);
+        counted(world, "despawn");
 
-        let delta = tracker.drain_with_world(world);
+        let tracker = world.change_tracker().expect("attached").clone();
+        let kept = tracker.drain_with_world(world);
         assert!(
-            delta.spawned.is_empty()
-                && delta.despawned.is_empty()
-                && delta.component_deltas.is_empty()
+            kept.spawned.is_empty()
+                && kept.despawned.is_empty()
+                && kept.component_deltas.is_empty()
+                && tracker.drain_component_removals().is_empty()
         );
-        assert!(tracker.drain_component_removals().is_empty());
     }
 }
 

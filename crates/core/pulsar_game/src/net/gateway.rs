@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 use parking_lot::Mutex;
-use pulsar_state_sync::cells::{Fanout, Range};
+use pulsar_scenedb::cells::{Fanout, Range};
 
 use super::delivery::{Delivery, Shown};
 use super::feed::ZoneSays;
@@ -128,7 +128,7 @@ impl Gateway {
             max_objects: settings.max_entities,
         };
         let layout = layout(settings.position_step, settings.cell_size);
-        let world = Fanout::new(layout, merge.arena(), range);
+        let world = Fanout::new(&layout, range);
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));
@@ -196,6 +196,14 @@ impl Gateway {
         self.merge.set_zones(&there.collect(), now);
     }
 
+    /// Tell the network thread.
+    pub(super) fn tell(&self, order: Order) {
+        if let Some(orders) = &self.orders {
+            // The thread ends only with this side, or by a panic it reports.
+            let _ = orders.send(order);
+        }
+    }
+
     /// Where players join.
     pub fn address(&self) -> SocketAddr {
         self.address
@@ -246,10 +254,7 @@ impl Gateway {
         let orders = self.merge.publish(now);
         let sends = orders.iter().any(|it| matches!(it, Order::Publish(_)));
         for order in orders {
-            if let Some(orders) = &self.orders {
-                // The thread ends only with this side, or by a panic it reports.
-                let _ = orders.send(order);
-            }
+            self.tell(order);
         }
         self.passing += begun.elapsed();
         if sends {

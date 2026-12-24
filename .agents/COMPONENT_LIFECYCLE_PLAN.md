@@ -209,7 +209,7 @@ phase 0 plugin `before_systems` (animation, `:430-437`); phase 1 `Schedule`
 (`:472-483`); `process_component_removals` (`:488-495`); flush (after systems);
 phase 3 script driver `run_frame_shared` (`:512-528`); `process_component_removals`
 again (`:533-540`); plugin `after_scripts` (`:545-561`); flushes; `pump_assets`;
-`end_change_window` (`:585`).
+the static-move check.
 
 The script driver (`pulsar_game/src/scripting/driver/`):
 
@@ -707,7 +707,7 @@ own writes read past), `request_rescan`, `set_construct_suspended`,
 `note_changed`, `process_component_removals_mut`; a session of an editing kind
 only pumps. `engine_backend/src/scene/construct_pump.rs` is the editor pump
 (`EditorConstructPump`, called once per viewport frame from
-`SceneRenderer::upload` before `end_change_window`; suspended while a play
+`SceneRenderer::upload`; suspended while a play
 session owns the world, resumed with one rescan on Stop; `pie_host.rs` wires
 it). `pulsar_game`: `TickLoop::end_session` and `PieSession::shutdown` end the
 session (every `end_play`) before the host restores its snapshot; the session

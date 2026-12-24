@@ -147,6 +147,18 @@ net-bots *args:
     cargo build --release --locked -p net_bots {{server_impls}}
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/net_bots" {{args}}
 
+# A player in a browser: serves a world and the page to join it with, at http://127.0.0.1:8788 (tools/page_player).
+# `just page-player --check --loss 0.05` has a browser and a desktop player join instead, and compares what they see.
+# Needs the target wasm32-unknown-unknown, LLVM (clang, llvm-ar) and wasm-bindgen at the version in Cargo.lock.
+[windows]
+page-player *args:
+    cargo build --locked -p page_player {{server_impls}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'debug');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "debug/page_player.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+page-player *args:
+    cargo build --locked -p page_player {{server_impls}}
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/debug" DYLD_LIBRARY_PATH="$lib:$target/debug" "$target/debug/page_player" {{args}}
+
 # ── Test ──────────────────────────────────────────────────────────────────────
 
 # Run all workspace tests
