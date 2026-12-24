@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use engine_backend::scene::{RuntimeLevel, SceneWorldExt, SharedScene, attachments};
+use engine_backend::scene::{attachments, RuntimeLevel, SceneWorldExt, SharedScene};
 use engine_backend::subsystems::render::{
     DeviceOwner, FrameProjection, FrameView, SceneRenderer, SceneRendererOptions,
 };
