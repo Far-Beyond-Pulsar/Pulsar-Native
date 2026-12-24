@@ -2,7 +2,8 @@
 //! what walked out of it, and what came in.
 //!
 //! What is in a zone is what one server alone decides: everything that has a
-//! script, is replicated or was made in play. The rest of a level, its
+//! script, acts by itself (`ClassSpec::one_server`), is replicated or was made
+//! in play. The rest of a level, its
 //! scenery, is on every server as it is on every client.
 //!
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge

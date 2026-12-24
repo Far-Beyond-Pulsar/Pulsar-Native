@@ -191,7 +191,6 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "ReflectionCaptureComponent",
             "RayFogVolumeComponent",
             "FluidVolumeComponent",
-            "NeuralFogVolumeComponent",
             "WaterVolumeComponent",
         ]
     );
@@ -208,7 +207,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
 
 #[test]
 fn the_mixer_adds_each_volume_in_one_undo_step() {
-    for class in ["FluidVolumeComponent", "NeuralFogVolumeComponent"] {
+    for class in ["FluidVolumeComponent"] {
         let entry = extend::environment_listings()
             .into_iter()
             .find(|listing| listing.class_name == class)

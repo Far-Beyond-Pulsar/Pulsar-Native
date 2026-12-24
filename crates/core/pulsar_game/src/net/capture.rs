@@ -4,7 +4,7 @@ use engine_backend::scene::SceneWorldExt;
 use std::collections::HashSet;
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_class::replication::{self, Copied, Owner, PlayerId};
+use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::{attachments, Transform};
@@ -484,6 +484,9 @@ fn introduction(
             .map_or_else(String::new, |name| name.0.clone()),
         class: pulsar_class::world::class_instance_of(world, entity)
             .map_or_else(String::new, |class| class.class_name),
+        copy_of: world
+            .get::<CopyOf>(entity)
+            .map_or_else(String::new, |copy| copy.0.clone()),
         role: world
             .get::<RoleEntity>(entity)
             // Whose character it is, they are told (`read_players`).

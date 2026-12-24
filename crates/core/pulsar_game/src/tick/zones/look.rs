@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use engine_backend::scene::{SceneWorldExt, Transform};
+use engine_backend::scene::{is_one_servers, SceneWorldExt, Transform};
 use pulsar_class::replication::{self, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -89,9 +89,11 @@ impl Look<'_> {
             self.tracker.appeared.contains(&object)
                 || world.get::<crate::net::Replicated>(object).is_some()
                 || pulsar_class::world::is_class_root(world, object)
-                || attachments::instances(world, object)
-                    .iter()
-                    .any(|it| world.get::<ReplicationComponent>(*it).is_some())
+                || attachments::instances(world, object).iter().any(|it| {
+                    world.get::<ReplicationComponent>(*it).is_some()
+                        || attachments::meta(world, *it)
+                            .is_some_and(|meta| is_one_servers(&meta.class_name))
+                })
         };
         decided(top) || world.descendants_of(Some(top)).into_iter().any(decided)
     }

@@ -302,7 +302,7 @@ cargo cannot load the workspace without them.
 |---|---|---|
 | `materials` | [Plugin_Materials](https://github.com/Far-Beyond-Pulsar/Plugin_Materials) | `pulsar.materials`: material assets and instances, the material table, templates, the graph compiler and graph editor |
 | `meshes` | [Plugin_Meshes](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes) | `pulsar.meshes`: static, skeletal and virtual-geometry meshes, their drawers, culling, import and LOD |
-| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing), the sound tab and the speaker icons |
+| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing) with the project's buses, saved mixes and ducking (`.mixer` files), the Audio Mixer window, the sound tab and the speaker icons |
 | `lights` | [Plugin_Lights](https://github.com/Far-Beyond-Pulsar/Plugin_Lights) | `pulsar.lights`: lights and reflection captures, the light list, shadows, the lighting models |
 | `sky` | [Plugin_Sky](https://github.com/Far-Beyond-Pulsar/Plugin_Sky) | `pulsar.sky`: the atmosphere, clouds and the sky's lighting inputs (`.agents/SKY.md`) |
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
@@ -310,7 +310,6 @@ cargo cannot load the workspace without them.
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
 | `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
-| `neural_fog` | [Plugin_NeuralFog](https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFog) | `pulsar.neural_fog`: box volumes of fog whose multiple scattering comes from a small neural network |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |

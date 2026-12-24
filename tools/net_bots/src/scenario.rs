@@ -28,6 +28,9 @@ pub struct Scenario {
     /// Replicated objects in the world.
     #[arg(long, default_value_t = 1000)]
     pub objects: usize,
+    /// The objects are NPCs that think, among houses and the players they see.
+    #[arg(long)]
+    pub npcs: bool,
     /// Servers that share the world, each with a zone of it, behind a gateway
     /// that has the players; 0: one server has it all.
     #[arg(long, default_value_t = 0)]
@@ -137,9 +140,10 @@ impl fmt::Display for Scenario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} players, {} objects ({}% moving, about {} in sight), {}% loss, {} to {} ms each way",
+            "{} players, {} {} ({}% moving, about {} in sight), {}% loss, {} to {} ms each way",
             self.bots,
             self.objects,
+            if self.npcs { "NPCs" } else { "objects" },
             self.moving,
             self.in_sight,
             self.loss,

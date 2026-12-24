@@ -177,7 +177,7 @@ fn with_no_consumer_a_traced_suns_maps_are_not_drawn() {
 #[test]
 fn volumetric_fog_asks_for_the_maps_while_the_level_has_a_medium() {
     let mut rig = Rig::new();
-    let mut fog = helio_pass_volumetric_fog::FogCompositePass::new(&rig.device);
+    let mut fog = helio_pass_volumetric_fog::VolumetricFogPass::new(&rig.device);
     rig.follows_rows(&mut fog, &["global_fog_media", "local_fog_media"]);
 }
 
@@ -187,7 +187,7 @@ fn volumetric_fog_asks_for_the_maps_while_the_level_has_a_medium() {
 fn ray_fog_without_ray_queries_asks_for_the_maps_while_it_has_shafts() {
     use helio_pass_ray_fog::{RayFogPass, RAY_FOG_GLOBAL, RAY_FOG_VOLUMES};
     let mut rig = Rig::new();
-    let mut fog = RayFogPass::new(&rig.device, HDR, Default::default());
+    let mut fog = RayFogPass::new(&rig.device, Default::default());
     rig.follows_rows(&mut fog, &[RAY_FOG_GLOBAL, RAY_FOG_VOLUMES]);
 }
 

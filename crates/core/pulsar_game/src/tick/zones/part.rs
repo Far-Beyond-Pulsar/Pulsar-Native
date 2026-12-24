@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use engine_backend::scene::PreparedLevelFile;
+use engine_backend::scene::{is_one_servers, PreparedLevelFile};
 
 use crate::zones::{Zone, ZoneMap};
 
@@ -20,7 +20,9 @@ pub(in crate::tick) fn take_part(
     let decided = |id: &str| {
         let records = records.get(id).into_iter().flatten();
         let mut classes = records.map(|record| record.class_name.as_str());
-        classes.any(|class| class == pulsar_class::CLASS_INSTANCE || class == REPLICATION)
+        classes.any(|class| {
+            class == pulsar_class::CLASS_INSTANCE || class == REPLICATION || is_one_servers(class)
+        })
     };
     let parents: std::collections::HashMap<&str, Option<&str>> = level
         .objects()

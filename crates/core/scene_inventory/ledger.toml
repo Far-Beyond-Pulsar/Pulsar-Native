@@ -697,6 +697,16 @@ notes = "Bisected on RTX 3060 / Vulkan: Helio's own object_batch_skip test passe
 
 
 [[pass]]
+crate = "helio-pass-media-composite"
+in_default_graph = true
+reads = []
+owner = "helio-pass-media-composite"
+disposition = "keep: engine-internal (no authored scene input of its own); draws the media other passes publish (`helio_frame_api::media`) in order of distance, and is not in the frame while none is"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-media-composite/tests/composite.rs"
+status = "verified"
+
+[[pass]]
 crate = "helio-pass-perf-overlay"
 in_default_graph = true
 reads = []

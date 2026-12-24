@@ -11,6 +11,7 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
@@ -42,7 +43,7 @@ pub mod class_spec;
 pub mod construct_pump;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
-pub use class_spec::{ClassSpec, ComponentsBuilder};
+pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub mod pick;
@@ -95,6 +96,7 @@ pub fn install_scenedb_inspector(world: &mut pulsar_scenedb::World) -> bool {
 pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
     false
 }
+pub use level_part::LevelPart;
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,

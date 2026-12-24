@@ -1,10 +1,10 @@
 //! Effects in the shadow of the scene's meshes where the frame is ray traced
-//! and draws no shadow maps: particles, neural fog, neural fluids and lens
-//! flares. Each plugin's feature builds its own node (so it is the node that
-//! chooses rays over the maps nobody draws), beside a pass that publishes a
-//! sun, a TLAS and its rows as the lights' and the meshes' plugins do. A wall
-//! between the sun and the effect takes the sun's light from it, glass tints
-//! it, and a sun that casts no shadows keeps it.
+//! and draws no shadow maps: particles, neural fluids and lens flares. Each
+//! plugin's feature builds its own node (so it is the node that chooses rays
+//! over the maps nobody draws), beside a pass that publishes a sun, a TLAS and
+//! its rows as the lights' and the meshes' plugins do. A wall between the sun
+//! and the effect takes the sun's light from it, glass tints it, and a sun that
+//! casts no shadows keeps it.
 //!
 //! Software ray queries will do (lavapipe): one effect's pass is small. Without
 //! ray queries every test prints `skipped` and returns.
@@ -210,10 +210,12 @@ impl RenderPass for Sum {
         builder.read(self.image);
     }
     fn execute(&mut self, ctx: &mut PassContext) -> helio_core::Result<()> {
-        let view: &wgpu::TextureView = ctx
-            .registry
-            .get(ResourceKey::new(self.image))
-            .expect("the effect's image");
+        let image: Option<&wgpu::TextureView> = ctx.registry.get(ResourceKey::new(self.image));
+        let Some(view) = image else {
+            // An effect with nothing to show yet publishes nothing.
+            ctx.graphics_cmds().clear_buffer(&self.output, 0, None);
+            return Ok(());
+        };
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.pipeline.get_bind_group_layout(0),
@@ -387,7 +389,7 @@ impl Rig {
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: storage,
             mapped_at_creation: false,
         });
         graph.add_pass(Box::new(Sum {
@@ -674,35 +676,6 @@ fn unit_box() -> [[f32; 4]; 3] {
 }
 
 #[test]
-fn neural_fog() {
-    use helio_pass_neural_fog::shapes::{self, ShapeSource};
-    let shape_key = shapes::register(ShapeSource::Preset {
-        kind: helio_pass_neural_fog::presets::VolumeKind::Smoke,
-        seed: 1,
-    });
-    let volume = helio_pass_neural_fog::NeuralFogVolumeRow {
-        inv: unit_box(),
-        shape_key,
-        density: 2.0,
-        ..Default::default()
-    };
-    is_shadowed_by_meshes(
-        Effect {
-            feature: |set| with(helio_pass_neural_fog::NeuralFogFeature, set),
-            node: "helio.pass.neural_fog",
-            image: helio_pass_neural_fog::NEURAL_FOGGED_HDR,
-            rows: vec![(
-                helio_pass_neural_fog::NEURAL_FOG_VOLUMES,
-                bytes_of(&[volume]),
-            )],
-            toward_sun: Vec3::X,
-            settles: 120,
-        },
-        true,
-    );
-}
-
-#[test]
 fn neural_fluids() {
     use helio_pass_neural_fluids::shapes::{self, ShapeSource};
     let shape_key = shapes::register(ShapeSource::Preset {
@@ -719,7 +692,7 @@ fn neural_fluids() {
         Effect {
             feature: |set| with(helio_pass_neural_fluids::NeuralFluidsFeature, set),
             node: "helio.pass.neural_fluids",
-            image: helio_pass_neural_fluids::NEURAL_FLUIDS_HDR,
+            image: helio_pass_neural_fluids::NEURAL_FLUIDS_LAYER,
             rows: vec![(
                 helio_pass_neural_fluids::NEURAL_FLUIDS_VOLUMES,
                 bytes_of(&[volume]),

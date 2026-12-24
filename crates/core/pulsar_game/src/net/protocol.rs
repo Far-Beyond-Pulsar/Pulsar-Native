@@ -7,7 +7,7 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 7;
+pub(super) const PROTOCOL: u32 = 8;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -164,6 +164,8 @@ pub(super) enum ServerMessage {
         name: String,
         /// Its class, empty for a plain object.
         class: String,
+        /// The object of the level it is a copy of, empty for none.
+        copy_of: String,
         /// The id of the role it plays, empty for none.
         role: String,
         /// The number of values the server says of it at once: it is shown
@@ -314,6 +316,7 @@ mod tests {
                 stable_id: "door".into(),
                 name: "Door".into(),
                 class: String::new(),
+                copy_of: "gate".into(),
                 role: String::new(),
                 values: 2,
                 schema: 9,

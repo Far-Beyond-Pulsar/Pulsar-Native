@@ -14,6 +14,7 @@ just net-bots --flood 50000                      50,000 fake joins a second mean
 just net-bots --zones 4                          the world on four servers behind a gateway
 just net-bots --servers 6 --kill-every 20 --day 240   zones that split and join, a server killed every 20 s
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
+just net-bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 just net-bots --out <folder>                     also write report.md and report.json
 ```
 
@@ -31,10 +32,12 @@ just net-bots --out <folder>                     also write report.md and report
   0.4 s, like a home router.
 - `--flood` is a third process (Linux and Windows: it uses the addresses 127.0.1.1 to 127.0.1.8). A third of its joins
   are first hellos, a third have a cookie nobody gave, and a third bring their cookie back and go no further.
+- With `--npcs` the objects are NPCs of the `pulsar.npcs` plugin with its own behaviors, in a town of houses with a navmesh: one in four
+  is a guard that walks its round, the others wander, and each player has somebody in the world whom guards see and chase.
 - With `--zones` the world is on that many servers (`MULTIPLAYER_GAME_PLAN.md`, section 22), each a process with a store
   of its own, and the players join a gateway in another one. Objects walk from zone to zone all the time. At the end
   every object must be in exactly one zone, too.
-- With `--servers` a director splits and joins the zones (section 23 there), on that many servers with the command line of
+- With `--servers` a director splits and joins the zones (section 24 there), on that many servers with the command line of
   real ones. `--gateways` shares the players out, `--rules` are the director's as JSON, `--kill-every` kills a server that
   has a zone and starts another (and the director with every fifth), and with `--day` everyone is drawn to one corner of
   the world and then to the one across. The report says how many zones there were and how long one had no server.
@@ -104,6 +107,19 @@ objects are sent less often (`MULTIPLAYER_GAME_PLAN.md`, section 14), which is p
 Runs in the lighter cases differ by about 10%, in the heavier ones by more. Compare a change with a run on the same
 machine on the same day.
 
+### NPCs (2026-12-23)
+
+`--npcs --objects 10000 --in-sight 700`, everything else as above, players at the lowest priority on the same 4 cores:
+
+| Players | Tick, ms | 99% of ticks, ms | Of which NPCs, ms | Capture, ms | Send, ms | Sends per second | kB/s per player | Memory, MB | Cores |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 17.2 | 25.7 | 13.8 | 3.5 | 3.4 | 30.0 | 33.5 | 211 | 1.06 |
+| 250 | 22.8 | 32.5 | 18.5 | 4.0 | 8.9 | 29.9 | 50.0 | 227 | 1.45 |
+| 250, before "Many NPCs on a server" (`NPCS_PLAN.md`) | 54.5 | 72.5 | not kept | not kept | not kept | 18 | not kept | not kept | not kept |
+
+A tick has 33.3 ms. With 250 players in this world nearly every NPC is near one of them, so this is a crowded case. All players
+joined, none was lost and each ended with exactly the server's objects.
+
 ## Slow links and fake joins (2026-12-23)
 
 With the transport of `MULTIPLAYER_GAME_PLAN.md`, section 18. The same machine, 5% loss, everything moves.
@@ -160,6 +176,6 @@ differ by more than about 8 ms get that too, and nothing worse.
 ## What it leaves out
 
 - Players send where they look from and nothing else: the server takes no gameplay input yet.
-- No physics, scripts or animation run on the server. This is the cost of the network session alone.
+- No physics, scripts or animation run on the server. Without `--npcs` this is the cost of the network session alone.
 - Loss is independent per datagram, not in bursts, and order is kept.
 - The players share the machine with the server.
