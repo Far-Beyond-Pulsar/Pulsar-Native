@@ -1,7 +1,8 @@
 //! Sounds in a packaged game, end to end with every installed plugin: a
 //! Blueprint plays one with the `Play Sound` node and stops it by its
 //! handle, a level's audio source plays with it, both out of the pak, and a
-//! paused game holds them. A wall of the level's colliders is heard.
+//! paused game holds them. A wall of the level's colliders is heard, by what
+//! its physics material says it is made of.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,6 +10,8 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins as _;
 use installed_plugins::audio_plugin::audio_component::{live, system};
+use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
+use installed_plugins::physics_plugin::assets::Asset;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -235,6 +238,11 @@ impl Listening {
 
     /// The decibels taken from `object`'s sound, once they are in `wanted`.
     fn behind(&mut self, object: &str, wanted: std::ops::Range<f32>) -> f32 {
+        self.behind_as(object, |loss| wanted.contains(&loss))
+    }
+
+    /// The same, once they are as `is_wanted` says.
+    fn behind_as(&mut self, object: &str, is_wanted: impl Fn(f32) -> bool) -> f32 {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut seen = None;
         while Instant::now() < deadline {
@@ -248,12 +256,12 @@ impl Listening {
                     .find(|sound| sound.object.as_deref() == Some(object))
                     .map(|sound| sound.behind)
             });
-            if let Some(loss) = seen.filter(|loss| wanted.contains(loss)) {
+            if let Some(loss) = seen.filter(|loss| is_wanted(*loss)) {
                 return loss;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        panic!("{object}: {seen:?} dB, not in {wanted:?}")
+        panic!("{object}: {seen:?} dB is not what is wanted")
     }
 }
 
@@ -312,4 +320,57 @@ fn a_physics_door_is_heard_to_shut_and_to_open() {
     move_to(&mut game.world, door, open);
     game.behind("radio", 0.0..2.0);
     println!("open {clear} dB, shut {behind} dB");
+}
+
+/// Physics names what a collider is made of and sound knows what each name
+/// lets through; neither knows the other. A radio in a closed room with walls
+/// of 6 cm, made of one after the other.
+#[test]
+fn every_surface_type_of_a_physics_material_is_heard_as_its_own_kind_of_wall() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let file = |surface: SurfaceType| format!("{}.physmat", surface.id());
+    for surface in SurfaceType::ALL {
+        let material = PhysicsMaterial {
+            surface,
+            ..PhysicsMaterial::default()
+        };
+        let path = game.folder.path().join(file(surface));
+        std::fs::write(path, material.to_text()).unwrap();
+    }
+    let walls = [
+        ([-1.5, 1.5, 6.0], [0.03, 1.5, 1.5]),
+        ([1.5, 1.5, 6.0], [0.03, 1.5, 1.5]),
+        ([0.0, 1.5, 4.5], [1.5, 1.5, 0.03]),
+        ([0.0, 1.5, 7.5], [1.5, 1.5, 0.03]),
+        ([0.0, 3.1, 6.0], [1.6, 0.1, 1.6]),
+    ];
+    let walls = walls.map(|(at, half)| {
+        let id = format!("wall {at:?}");
+        put(&mut game.world, &id, at, WALL, solid(half))
+    });
+    game.radio("radio", [0.0, 1.5, 6.0], false);
+    let made_of = |game: &mut Listening, surface: SurfaceType| {
+        let path = game.folder.path().join(file(surface));
+        for wall in walls {
+            let (name, value) = ("physics_material", json!(path));
+            pulsar_world_registry::set_component_property(
+                &mut game.world,
+                wall,
+                WALL,
+                0,
+                name,
+                value,
+            )
+            .unwrap();
+        }
+    };
+    let unnamed = game.behind("radio", 34.0..38.0);
+    for surface in SurfaceType::ALL.into_iter().skip(1) {
+        made_of(&mut game, surface);
+        let named = game.behind_as("radio", |loss| (loss - unnamed).abs() > 1.0);
+        println!("{}: {named} dB, unnamed {unnamed}", surface.id());
+        made_of(&mut game, SurfaceType::Default);
+        game.behind_as("radio", |loss| (loss - unnamed).abs() < 0.1);
+    }
 }
