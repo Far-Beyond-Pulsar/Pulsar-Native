@@ -28,10 +28,14 @@ use engine_backend::scene::ComponentInstance;
 use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY, RUNTIME_TYPE_REGISTRY};
 use pulsar_scenedb::World;
+use rust_i18n::t;
 use std::any::Any;
 use std::rc::Rc;
 use std::sync::Arc;
-use ui::{button::ButtonVariants as _, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
+use ui::{
+    button::ButtonVariants as _, confirm::Confirmation, h_flex, v_flex, ActiveTheme, Icon,
+    IconName, Sizable,
+};
 
 use super::{
     CardDefaults, CardMember, CardMeta, ObjectTypeFieldsSection, PropertyMetadataCacheEntry,
@@ -817,26 +821,47 @@ impl ObjectTypeFieldsSection {
                                 .child(format!("Class: {}", view.class_name)),
                         )
                         .when(any_override, |el| {
-                            let state_arc = self.state_arc.clone();
                             let oid = object_id.clone();
+                            let class = view.class_name.clone();
                             el.child(
                                 ui::button::Button::new("reset-class-overrides")
                                     .label("Reset all")
                                     .xsmall()
                                     .ghost()
                                     .tooltip("Put every variable and component back to the class (one undo step)")
-                                    .on_click(move |_, _, _| {
-                                        execute_command(
-                                            &mut state_arc.write(),
-                                            SceneCommand::ResetClassOverrides { id: oid.clone() },
-                                        );
-                                    }),
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.ask_reset_class_overrides(&oid, &class, window, cx);
+                                    })),
                             )
                         }),
                 )
                 .children(rows)
                 .into_any_element(),
         )
+    }
+
+    /// Ask, then put everything the object overrides back to its class.
+    pub(crate) fn ask_reset_class_overrides(
+        &mut self,
+        object_id: &str,
+        class: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let what = Confirmation::new(t!("LevelEditor.ResetClass.Title").to_string())
+            .message(t!("LevelEditor.ResetClass.Message", class = class).to_string())
+            .ok_text(t!("LevelEditor.ResetClass.Reset").to_string())
+            .danger();
+        let id = object_id.to_string();
+        let confirm = self.confirm.clone();
+        confirm.ask(what, window, cx, move |this, _, cx| {
+            execute_command(
+                &mut this.state_arc.write(),
+                SceneCommand::ResetClassOverrides { id },
+            );
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// One class slot on the instance root's card: its component class,
