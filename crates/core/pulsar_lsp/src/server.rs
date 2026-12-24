@@ -15,8 +15,10 @@
 //! shared [`DiagnosticsStore`].
 
 mod client;
+mod config;
 mod handler;
 mod install;
+mod messages;
 mod process;
 
 #[cfg(test)]
@@ -36,9 +38,10 @@ use futures::{select_biased, FutureExt as _};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
 use serde_json::{json, Value};
 
-use crate::diagnostics::{DiagnosticSource, DiagnosticsStore, ServerId};
+use engine_fs::watchers::{watch_file_boxed, WatchFile};
+
+use crate::diagnostics::{DiagnosticsStore, ServerId};
 use crate::documents::Documents;
-use crate::edit::{apply_workspace_edit_in_app, WorkspaceEdit};
 use crate::protocol::Connection;
 use crate::session::{ServerEvent, ServerStatus, Session, StopReason};
 use pulsar_language::settings::{ServerSettings, TraceLevel};
@@ -74,6 +77,7 @@ enum Transport {
 
 /// What the server's thread tells the entity.
 enum Msg {
+    ConfigChanged,
     /// Something the footer can show while starting ("Installing ...").
     Detail(String),
     Spawned(Arc<Connection>),
@@ -121,6 +125,11 @@ pub struct LanguageServer {
     triggers: Vec<char>,
     /// Identifies the current process: messages of an older one are dropped.
     generation: u64,
+    config_changed: bool,
+    /// The configuration files of the current process.
+    baseline: config::Baseline,
+    /// What watches them (see [`LanguageServer::watch_with`]).
+    watch: WatchFile,
     started_at: Option<Instant>,
     /// What starting is doing now ("Installing the server...").
     detail: String,
@@ -164,6 +173,9 @@ impl LanguageServer {
             capabilities: Value::Null,
             triggers: Vec::new(),
             generation: 0,
+            config_changed: false,
+            baseline: Default::default(),
+            watch: watch_file_boxed,
             started_at: None,
             detail: String::new(),
             last_activity: Instant::now(),
@@ -199,6 +211,10 @@ impl LanguageServer {
 
     pub fn settings(&self) -> &ServerSettings {
         &self.settings
+    }
+
+    pub(super) fn config_changed(&self) -> bool {
+        self.config_changed
     }
 
     pub fn status(&self) -> &ServerStatus {
@@ -291,6 +307,34 @@ impl LanguageServer {
 
     // ---- lifecycle --------------------------------------------------------
 
+    /// A discovery probe can report a missing executable before the first
+    /// open. That first file still gets a real launch attempt, including the
+    /// plugin's full diagnostics. A stopped or failed process is not retried.
+    pub(crate) fn awaiting_first_start(&self) -> bool {
+        self.generation == 0
+    }
+
+    /// Drop a pending offer when its probe no longer applies. The next scan
+    /// will check the new path if the server is still enabled.
+    pub(crate) fn stale_discovery(&self, settings: &ServerSettings) -> bool {
+        self.awaiting_first_start() && (!settings.enabled || settings.path != self.settings.path)
+    }
+
+    /// Set the initial status for the footer's Added event. A probe is not
+    /// a failed start, so it should not emit an error toast.
+    pub(crate) fn mark_unavailable(&mut self) {
+        self.session.missing(format!(
+            "{} or its runtime was not found.",
+            self.spec.display_name
+        ));
+    }
+
+    /// Watch configuration files through the host's watcher. A server started
+    /// by a plugin's code would otherwise subscribe to a table nothing serves.
+    pub(crate) fn watch_with(&mut self, watch: WatchFile) {
+        self.watch = watch;
+    }
+
     /// Start the process (a no-op while one is running).
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.start_with(Transport::Process, cx);
@@ -314,7 +358,14 @@ impl LanguageServer {
             return;
         }
         self.kill_process();
+        // An old reader can still be handling EOF after a restart. Its
+        // cleanup must never take the replacement process from this slot.
+        self.child = Arc::new(Mutex::new(None));
         self.generation += 1;
+        self.config_changed = false;
+        self.baseline = config::Baseline::new(self.watch);
+        let baseline = self.baseline.clone();
+        let files = self.language.config_files;
         let generation = self.generation;
         self.started_at = Some(Instant::now());
         self.prepared.clear();
@@ -339,7 +390,9 @@ impl LanguageServer {
         .heartbeat(Duration::from_secs(30));
         let thread_tx = tx.clone();
         let spawned = editor_task_queue::spawn_service(description, move |task| {
-            run_server(spec, context, child_slot, thread_tx, task, transport);
+            run_server(
+                spec, files, baseline, context, child_slot, thread_tx, task, transport,
+            );
         });
         match spawned {
             Ok(handle) => self.service = Some(handle),
@@ -375,165 +428,6 @@ impl LanguageServer {
         cx.notify();
     }
 
-    fn on_tick(&mut self, generation: u64, cx: &mut Context<Self>) {
-        if generation != self.generation {
-            return;
-        }
-        let mut events = self.session.tick(Instant::now());
-        if matches!(self.session.status(), ServerStatus::Starting) {
-            if let Some(started) = self.started_at {
-                if started.elapsed() > START_CAP {
-                    self.kill_process();
-                    events.extend(self.session.failed(format!(
-                        "{} did not start within {} seconds",
-                        self.spec.display_name,
-                        START_CAP.as_secs()
-                    )));
-                }
-            }
-        }
-        if !events.is_empty() {
-            self.emit_all(events, cx);
-        }
-    }
-
-    fn on_message(&mut self, generation: u64, message: Msg, cx: &mut Context<Self>) {
-        if generation != self.generation {
-            return;
-        }
-        let now = Instant::now();
-        match message {
-            Msg::Detail(text) => {
-                self.detail = text.clone();
-                let events = self.session.starting_detail(&text);
-                self.emit_all(events, cx);
-            }
-            Msg::Spawned(connection) => {
-                connection.set_trace(self.settings.trace);
-                self.connection = Some(connection);
-            }
-            Msg::Initialized { capabilities } => {
-                self.triggers = capabilities
-                    .pointer("/completionProvider/triggerCharacters")
-                    .and_then(Value::as_array)
-                    .map(|chars| {
-                        chars
-                            .iter()
-                            .filter_map(|c| c.as_str()?.chars().next())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                self.capabilities = capabilities;
-                let events = self.session.initialized(now);
-                // The session is initialized now: announce what editors
-                // opened while it started.
-                let flushed = self
-                    .documents
-                    .lock()
-                    .map(|mut docs| docs.flush())
-                    .unwrap_or_default();
-                self.send_all(flushed);
-                if self.settings.trace != TraceLevel::Off {
-                    let _ = self.notify(
-                        "$/setTrace",
-                        json!({ "value": self.settings.trace.as_str() }),
-                    );
-                }
-                self.emit_all(events, cx);
-            }
-            Msg::Failed(error) => {
-                self.kill_process();
-                let events = self.session.failed(error);
-                self.emit_all(events, cx);
-            }
-            Msg::Missing(message) => {
-                self.kill_process();
-                let events = self.session.missing(message);
-                self.emit_all(events, cx);
-            }
-            Msg::Progress {
-                token,
-                kind,
-                title,
-                message,
-                percentage,
-            } => {
-                let events = self.session.progress(
-                    &token,
-                    kind,
-                    title.as_deref(),
-                    message.as_deref(),
-                    percentage,
-                    now,
-                );
-                self.emit_all(events, cx);
-            }
-            Msg::Signal(signal) => {
-                let events = self.session.signal(signal);
-                self.emit_all(events, cx);
-            }
-            Msg::Diagnostics { path, diagnostics } => {
-                let source = DiagnosticSource::Server(self.id.clone());
-                self.diagnostics
-                    .update(cx, |store, cx| store.set(source, &path, diagnostics, cx));
-            }
-            Msg::ApplyEdit { id, params } => {
-                let outcome = match params
-                    .get("edit")
-                    .ok_or_else(|| "workspace/applyEdit without an edit".to_string())
-                    .and_then(WorkspaceEdit::from_value)
-                    .and_then(|edit| apply_workspace_edit_in_app(&edit, cx))
-                {
-                    Ok(_) => json!({ "applied": true }),
-                    Err(reason) => {
-                        tracing::warn!(
-                            "[{}] workspace/applyEdit refused: {reason}",
-                            self.id.server
-                        );
-                        json!({ "applied": false, "failureReason": reason })
-                    }
-                };
-                if let Some(connection) = &self.connection {
-                    let _ = connection.respond(&id, Ok(outcome));
-                }
-            }
-            Msg::Exited(how) => {
-                self.child.lock().ok().and_then(|mut slot| slot.take());
-                self.connection = None;
-                if self.session.status().is_running() {
-                    let was_serving = self.is_initialized();
-                    let events = self.session.exited(&how);
-                    self.emit_all(events, cx);
-                    // One that never got through its handshake would only
-                    // fail the same way again.
-                    if was_serving {
-                        self.restart_after_crash(now, cx);
-                    }
-                }
-            }
-        }
-    }
-
-    fn restart_after_crash(&mut self, now: Instant, cx: &mut Context<Self>) {
-        self.crashes
-            .retain(|crash| now.duration_since(*crash) < CRASH_WINDOW);
-        self.crashes.push(now);
-        if self.crashes.len() > MAX_RESTARTS {
-            return;
-        }
-        let generation = self.generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(RESTART_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                // Unless someone stopped or started it meanwhile.
-                if this.generation == generation {
-                    this.start(cx);
-                }
-            });
-        })
-        .detach();
-    }
-
     /// Prepares the workspace again for a file the running server has not
     /// seen: one added since it started may need the workspace to say so.
     pub fn prepare_for(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -544,10 +438,13 @@ impl LanguageServer {
             return;
         }
         let context = self.context();
+        let baseline = self.baseline.clone();
         cx.background_spawn(async move {
-            if let Err(error) = prepare(&context) {
-                tracing::warn!("could not prepare the workspace: {error}");
-            }
+            baseline.absorb(|| {
+                if let Err(error) = prepare(&context) {
+                    tracing::warn!("could not prepare the workspace: {error}");
+                }
+            });
         })
         .detach();
     }
@@ -568,8 +465,13 @@ impl LanguageServer {
     /// Stop the process. Its documents and diagnostics go with it.
     pub fn stop(&mut self, reason: StopReason, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.config_changed = false;
         self.kill_process();
         self._pump = None;
+        // The installer can still finish on its worker. Its result must not
+        // relaunch a server that has been stopped or disabled.
+        self._install_pump = None;
+        self.installing = false;
         let events = self.session.stopped(reason);
         self.emit_all(events, cx);
     }
@@ -584,7 +486,8 @@ impl LanguageServer {
     /// Adopt new settings. Returns whether the process needs a restart for
     /// them to take effect (the caller decides when).
     pub fn apply_settings(&mut self, settings: ServerSettings) -> bool {
-        let restart = self.settings.needs_restart(&settings);
+        let restart =
+            std::mem::take(&mut self.config_changed) || self.settings.needs_restart(&settings);
         if let Some(connection) = &self.connection {
             connection.set_trace(settings.trace);
             if settings.trace != self.settings.trace {

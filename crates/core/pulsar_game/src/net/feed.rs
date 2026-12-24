@@ -83,7 +83,7 @@ impl Feed {
     pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
         Some(match order {
             // Not for them.
-            Order::Near(..) => return None,
+            Order::Near(..) | Order::Servers(_) => return None,
             Order::Level { level, start, .. } => {
                 *self = Self {
                     level,
@@ -221,11 +221,11 @@ mod tests {
             start: true,
         });
         let publish = |slot, news| {
-            Order::Publish(Publication {
+            Order::Publish(Box::new(Publication {
                 slot,
                 news,
                 ..Publication::default()
-            })
+            }))
         };
         let made = |net| Made {
             net,

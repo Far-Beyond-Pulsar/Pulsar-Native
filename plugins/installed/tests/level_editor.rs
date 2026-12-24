@@ -8,7 +8,7 @@
 //! shell: linking them into the shell's own unit tests would link a second
 //! copy of it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
 use installed_plugins::foliage_plugin::foliage_editor::level_editor::{
@@ -22,6 +22,9 @@ use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::extend;
 use ui_level_editor::scene_edit::{components, level_io, objects, LevelEditorCameraState};
 use ui_level_editor::LevelEditorState;
+
+/// The process has one open project: held by the test that opens one.
+static PROJECT: Mutex<()> = Mutex::new(());
 
 /// The Create menu: each kind adds one selected object with the
 /// components its name promises, as one undo step.
@@ -45,6 +48,16 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         (
             "npc",
             &[
+                "NavAgentComponent",
+                "SensesComponent",
+                "NoticeableComponent",
+                "AiControllerComponent",
+            ],
+        ),
+        (
+            "npc_guard",
+            &[
+                "PatrolRouteComponent",
                 "NavAgentComponent",
                 "SensesComponent",
                 "NoticeableComponent",
@@ -107,6 +120,26 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
     }
 }
 
+/// An NPC with no place asked for stands where the user looks, and where
+/// they asked for one when they did.
+#[test]
+fn an_npc_is_added_where_the_user_looks() {
+    use ui_level_editor::scene_edit::create;
+    let seen = [3.0, 0.5, -4.0];
+    let asked = [1.0, 0.0, 2.0];
+    let mut state = LevelEditorState::new();
+    let results = [
+        (create::create(&mut state, "npc", Some(seen)), seen),
+        (create::create_at(&mut state, "npc", asked), asked),
+        (create::create(&mut state, "npc", None), [0.0; 3]),
+    ];
+    for (result, place) in results {
+        let id = &result.affected_ids[0];
+        let npc = objects::get_object(&state.scene.world(), id).expect("it was added");
+        assert_eq!(npc.transform.position, place);
+    }
+}
+
 /// Content packs are their own seam, not Create entries: the sky's
 /// panoramas register as `StarterContent`, which the plugin catalog lists, and
 /// the Create menu holds only entries that add an object.
@@ -116,11 +149,15 @@ fn starter_content_is_registered_through_its_own_seam() {
         .into_iter()
         .map(|pack| pack.id)
         .collect();
-    assert_eq!(packs, ["sky.deep_space_panoramas"]);
-    let pack = extend::starter_contents()[0];
-    assert_eq!(pack.sha256.len(), 64);
-    assert_eq!(pack.license, "CC0 1.0");
-    assert!(pack.archive_url.starts_with("https://"));
+    assert_eq!(packs, ["sky.deep_space_panoramas", "voxel.ground_textures"]);
+    for pack in extend::starter_contents() {
+        assert_eq!(pack.license, "CC0 1.0", "{}", pack.id);
+        assert!(!pack.files.is_empty(), "{}", pack.id);
+        for file in pack.files {
+            assert_eq!(file.sha256.len(), 64, "{}", file.url);
+            assert!(file.url.starts_with("https://"), "{}", file.url);
+        }
+    }
     assert!(extend::create_entry("sky_panoramas").is_none());
     assert!(
         pulsar_plugins::contributions()
@@ -422,6 +459,7 @@ fn old_levels_default_to_an_empty_foliage_palette() {
 /// back from it.
 #[test]
 fn a_level_save_files_the_voxel_edits_beside_it() {
+    let _open = PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     use engine_backend::scene::SceneWorldExt as _;
     use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
     use installed_plugins::voxel_plugin::voxel_component::data::{
@@ -616,6 +654,64 @@ fn the_assistants_spline_tools_edit_an_open_level() {
     assert_eq!(edited["point_count"], 4);
     assert_eq!(call("level_editor_list_splines", json!({}))["count"], 1);
     assert!(state.write().scene.undo(), "the edit is undoable");
+    ui_level_editor::ai_sessions::unregister_editor(&state);
+}
+
+/// An assistant writes a behavior, is told why one cannot run, and asks about
+/// the level's NPCs and the ways they could go.
+#[test]
+fn the_assistants_npc_tools_write_behaviors_and_ask_npcs() {
+    let _open = PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+    use serde_json::json;
+    let project = tempfile::tempdir().unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().to_string_lossy().into_owned());
+    let level = project.path().join("npcs.level");
+    std::fs::write(&level, "{}").unwrap();
+    let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+    state.write().scene.current_scene = Some(level.clone());
+    ui_level_editor::ai_sessions::register_editor(&state);
+    let call = |tool: &str, args: serde_json::Value| {
+        ui_level_editor::ai_tools::execute_ai_tool(&level, tool, args)
+    };
+
+    let format = call("behavior_format", json!({})).unwrap();
+    let cards = format["cards"].as_array().unwrap();
+    assert!(cards.iter().any(|card| card["kind"] == "wait"), "{cards:?}");
+    let version = &format["file"]["version"];
+    let behavior = |kind: &str| {
+        json!({
+            "version": version, "root": "a", "memory": [],
+            "nodes": { "a": { "kind": kind, "settings": {} } },
+        })
+    };
+    let path = "ai/pause.behavior";
+    let write = |kind: &str| {
+        let args = json!({ "path": path, "behavior": behavior(kind) });
+        call("behavior_write", args)
+    };
+    let refused = write("no_such_card");
+    assert!(
+        refused.is_err() || refused.as_ref().unwrap()["written"] == false,
+        "{refused:?}"
+    );
+    assert!(!project.path().join(path).exists(), "nothing was written");
+    let outside = json!({ "path": "../out.behavior", "behavior": behavior("wait") });
+    assert!(call("behavior_write", outside).is_err());
+    assert_eq!(write("wait").unwrap()["written"], true);
+    let read = call("behavior_read", json!({ "path": path })).unwrap();
+    assert_eq!(read["runs"], true, "{read}");
+    assert_eq!(read["outline"].as_array().unwrap().len(), 1);
+
+    let npc = extend::create(&mut state.write(), "npc").affected_ids[0].clone();
+    let listed = call("npc_list", json!({})).unwrap();
+    assert_eq!(listed["count"], 1);
+    assert_eq!(listed["npcs"][0]["id"], json!(npc));
+    let idle = call("npc_why", json!({ "id": npc })).unwrap_err();
+    assert!(idle.to_string().contains("played"), "{idle}");
+    let way = json!({ "from": [0.0, 0.0, 0.0], "to": [5.0, 0.0, 0.0] });
+    let nowhere = call("nav_test_path", way).unwrap_err();
+    assert!(nowhere.to_string().contains("navmesh"), "{nowhere}");
     ui_level_editor::ai_sessions::unregister_editor(&state);
 }
 

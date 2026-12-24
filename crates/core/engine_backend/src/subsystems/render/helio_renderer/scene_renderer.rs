@@ -986,7 +986,6 @@ impl SceneRenderer {
                 record_counter("GPU mirror flush ranges", f64::from(flushed.ranges), "");
                 record_counter("GPU mirror flush", flushed.bytes as f64 / 1024.0, "KiB");
             }
-            crate::scene::end_change_window(&store.world);
         }
         crate::scene::lock::publish_counters();
         // What the plugins publish from the uploaded scene (the meshes'

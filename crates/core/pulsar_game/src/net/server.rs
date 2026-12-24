@@ -16,8 +16,8 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::piloted::{Ask, Piloted};
+use pulsar_scenedb::cells::{Fanout, Place, Range};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
-use pulsar_state_sync::cells::{Fanout, Place, Range};
 
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
@@ -27,7 +27,7 @@ use super::orders::{Heard, Order, To};
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
-use crate::zones::Zone;
+use crate::zones::{Zone, ZoneMap};
 
 /// Which players have an object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,17 +141,14 @@ impl Server {
     /// the session's clock was 0.
     pub fn new(host: Host, settings: NetSettings, started: Instant) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
-        let grid = Grid::arena(layout.clone());
-        let Grid::Arena(publisher) = &grid else {
-            unreachable!("it is one");
-        };
+        let grid = Grid::arena(&layout);
         let radius = f64::from(settings.radius);
         let range = Range {
             enter: radius,
             exit: radius + f64::from(settings.margin),
             max_objects: settings.max_entities,
         };
-        let world = Fanout::new(layout, publisher.arena(), range);
+        let world = Fanout::new(&layout, range);
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));
@@ -336,6 +333,23 @@ impl Server {
         Some(driver.take_stood(identity)?.go_on())
     }
 
+    /// The borders between the zones of the world are those of `map` now.
+    pub fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
+        self.order(Order::Servers(servers.collect()));
+        let Some(across) = &mut self.across else {
+            return;
+        };
+        for (zone, says) in across.set_map(Arc::clone(map), world, driver) {
+            self.order(Order::Near(zone, says));
+        }
+    }
+
     /// Take what the zones next to this one said.
     fn hear_neighbours(
         &mut self,
@@ -450,6 +464,9 @@ impl Server {
         }
         self.follow_level(game);
         self.hear(game);
+        for stable_id in game.take_told_of_ended() {
+            self.order(Order::Destroyed { stable_id });
+        }
         if self.zone {
             let slot = super::slots::slot_now(self.settings.send_interval_us);
             if slot == self.slot {

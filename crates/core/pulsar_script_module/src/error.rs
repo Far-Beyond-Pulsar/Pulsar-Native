@@ -90,13 +90,13 @@ pub enum ScriptErrorKind {
     /// Call depth limit reached.
     StackOverflow,
     /// Integer overflow in `op` with checked arithmetic on
-    /// ([`Vm::checked_arithmetic`](crate::Vm::checked_arithmetic)).
+    /// (`Vm::checked_arithmetic`).
     Overflow {
         op: String,
     },
     /// A call from the host passed the wrong arguments.
     BadEntryCall(String),
-    /// The function waited (`Wait`) under [`Vm::call`](crate::Vm::call),
+    /// The function waited (`Wait`) under `Vm::call`,
     /// which cannot suspend; use `Vm::start`.
     Suspended,
     /// A list index outside `0..len` (`len` itself is allowed only to insert).

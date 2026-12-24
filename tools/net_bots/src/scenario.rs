@@ -13,6 +13,11 @@ pub const MARGIN: f64 = 20.0;
 pub const CELL: f64 = 50.0;
 /// Fastest walk of a player or an object, in metres a second and axis.
 pub const SPEED: f64 = 5.0;
+/// How much closer everyone is where the crowd is: with 1, a tenth of the
+/// people are in the hundredth part of the world by its corner.
+const CROWDED: f64 = 1.0;
+/// A game's, at 60 Hz.
+const FRAME: Duration = Duration::from_micros(16_667);
 /// How long a narrow link lets a datagram wait: a home router's.
 const LINK_QUEUE: Duration = Duration::from_millis(400);
 
@@ -30,6 +35,29 @@ pub struct Scenario {
     /// that has the players; 0: one server has it all.
     #[arg(long, default_value_t = 0)]
     pub zones: usize,
+    /// A director splits and joins the zones as the load is, on this many
+    /// servers; 0: none does.
+    #[arg(long, default_value_t = 0, conflicts_with = "zones")]
+    pub servers: usize,
+    /// The gateways of a world with a director.
+    #[arg(long, default_value_t = 1)]
+    pub gateways: usize,
+    /// The director's rules, as in the file of the world (JSON).
+    #[arg(long, default_value = "{}")]
+    pub rules: String,
+    /// A server is killed and started again this often while it is measured,
+    /// in seconds, and the director every fifth time; 0: none is.
+    #[arg(long, default_value_t = 0.0)]
+    pub kill_every: f64,
+    /// What each object takes of a server's tick besides, in microseconds, as
+    /// its scripts would. It is waited for and not worked: the players need the
+    /// cores. With `servers`.
+    #[arg(long, default_value_t = 0)]
+    pub work: u64,
+    /// Everyone goes to one corner of the world and to the one across once in
+    /// this many seconds; 0: they stay spread. With `servers` or `zones`.
+    #[arg(long, default_value_t = 0.0)]
+    pub day: f64,
     /// How many of the objects move, in percent.
     #[arg(long, default_value_t = 100)]
     pub moving: usize,
@@ -90,8 +118,41 @@ impl Scenario {
         }
     }
 
+    /// How often a player's connection is polled: once a frame, or with few
+    /// sends a few times for each, so that more players fit on the machine.
+    pub fn frame(&self) -> Duration {
+        FRAME.max(Duration::from_secs_f64(0.25 / f64::from(self.rate.max(1))))
+    }
+
+    pub fn crowd(&self) -> Crowd {
+        Crowd {
+            day: self.day,
+            side: self.side(),
+        }
+    }
+
+    /// Replicated objects at any time. Among NPCs somebody walks for each
+    /// player, for them to see.
+    pub fn everything(&self) -> usize {
+        self.objects + if self.npcs { self.bots } else { 0 }
+    }
+
+    /// How many of [`Self::everything`] this tool moves, the first ones.
     pub fn movers(&self) -> usize {
-        self.objects * self.moving.min(100) / 100
+        match self.npcs {
+            true => self.bots,
+            false => self.objects * self.moving.min(100) / 100,
+        }
+    }
+
+    /// The id of an object that this tool moves, or does not.
+    pub fn id(&self, number: usize, moves: bool) -> String {
+        let kind = match (moves, self.npcs) {
+            (true, _) => "mover",
+            (_, true) => "npc",
+            _ => "still",
+        };
+        format!("{kind}{number}")
     }
 }
 
@@ -111,6 +172,15 @@ impl fmt::Display for Scenario {
         )?;
         if self.zones > 0 {
             write!(f, ", {} zones", self.zones)?;
+        }
+        if self.servers > 0 {
+            write!(f, ", {} servers and a director", self.servers)?;
+        }
+        if self.work > 0 {
+            write!(f, ", {} us of a tick for each object", self.work)?;
+        }
+        if self.kill_every > 0.0 {
+            write!(f, ", one killed every {} s", self.kill_every)?;
         }
         if self.link_kb > 0 {
             write!(f, ", {} kB/s a player", self.link_kb)?;
@@ -165,6 +235,34 @@ impl Walker {
             }
             self.position[axis] = next.clamp(0.0, side);
         }
+    }
+}
+
+/// Where everyone is drawn to in the course of a day.
+#[derive(Clone, Copy, Debug)]
+pub struct Crowd {
+    day: f64,
+    side: f64,
+}
+
+impl Crowd {
+    /// Where someone is who would be at `place` if there were no crowd.
+    pub fn moves(self, place: [f64; 3], time: f64) -> [f64; 3] {
+        if self.day <= 0.0 {
+            return place;
+        }
+        let tide = (time / self.day * std::f64::consts::TAU).sin();
+        let draw = |at: f64| {
+            let share = (at / self.side).clamp(0.0, 1.0);
+            let far = |share: f64| share.powf(1.0 + tide.abs() * CROWDED);
+            let share = if tide > 0.0 {
+                far(share)
+            } else {
+                1.0 - far(1.0 - share)
+            };
+            share * self.side
+        };
+        [draw(place[0]), place[1], draw(place[2])]
     }
 }
 

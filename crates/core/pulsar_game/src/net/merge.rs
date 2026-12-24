@@ -14,7 +14,7 @@
 //!
 //! The zones send at the same time ([`super::slots`]), and what they
 //! send at once becomes one tick here, when all have said theirs or
-//! [`WAIT_US`] after the first.
+//! half the time between two sends after the first.
 //!
 //! Nothing here knows a network: [`Merge`] says what to tell whom.
 
@@ -23,12 +23,12 @@ mod players;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use pulsar_state_sync::cells::{Arena, Place, Publisher};
+use pulsar_scenedb::cells::{Place, Publisher};
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::grid::widen;
+use super::grid::{self, widen};
 use super::orders::{Heard, Made, News, Order, Placed, Publication, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
@@ -36,9 +36,6 @@ use crate::zones::Zone;
 
 /// How long an object stays that no zone has any more, but none destroyed.
 const GRACE_US: u64 = 10_000_000;
-
-/// How long what one zone sent waits for the others.
-const WAIT_US: u64 = 15_000;
 
 /// The number of a player, as the servers have it: which gateway, and which of
 /// its connections.
@@ -108,6 +105,8 @@ pub(super) struct Merge {
     orders: Vec<Order>,
     /// When the oldest news in `next` came.
     waits: Option<u64>,
+    /// How long what one zone sent waits for the others.
+    patience: u64,
     /// To be said to the zones.
     say: Vec<(Zone, GatewaySays)>,
 }
@@ -119,7 +118,7 @@ impl Merge {
         Self {
             base: u32::from(number) << PLAYER_BITS,
             schema: schema(settings.position_step),
-            publisher: Publisher::new(layout),
+            publisher: Publisher::new(&layout),
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
@@ -132,17 +131,32 @@ impl Merge {
             next: News::default(),
             orders: Vec::new(),
             waits: None,
+            patience: settings.send_interval_us / 2,
             say: Vec::new(),
         }
     }
 
-    pub fn arena(&self) -> Arc<Arena> {
-        self.publisher.arena()
+    /// The zones of the world are these now. What one had that rests is
+    /// another's, or was nothing to keep.
+    pub fn set_zones(&mut self, zones: &HashSet<Zone>, now: u64) {
+        for zone in zones {
+            self.zones.entry(*zone).or_default();
+        }
+        self.zones.retain(|zone, _| zones.contains(zone));
+        for object in self.objects.values_mut() {
+            if !zones.contains(&object.zone) {
+                object.lost.get_or_insert(now);
+            }
+        }
     }
 
     /// What the zones add to the number of a player here.
     pub fn base(&self) -> u32 {
         self.base
+    }
+
+    pub fn zones(&self) -> usize {
+        self.zones.len()
     }
 
     /// The zones that say something now.
@@ -406,7 +420,7 @@ impl Merge {
             return;
         };
         let lanes = widen(&self.schema, lanes);
-        if !self.publisher.set(net, &mut object.place, &lanes) {
+        if !grid::put(&mut self.publisher, net, &mut object.place, &lanes) {
             tracing::error!("Too many replicated objects; players do not see all of them");
         }
     }
@@ -455,7 +469,7 @@ impl Merge {
         let speaking = || self.zones.values().filter(|zone| zone.speaks);
         let newest = speaking().map(|zone| zone.slot).max().unwrap_or(0);
         let all = speaking().all(|zone| zone.slot == newest);
-        if !all && now < waits + WAIT_US {
+        if !all && now < waits + self.patience {
             return orders;
         }
         self.waits = None;
@@ -466,19 +480,20 @@ impl Merge {
         let views = self.players.iter();
         let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
         news.views = views.collect();
-        orders.push(Order::Publish(Publication {
+        orders.push(Order::Publish(Box::new(Publication {
             tick,
             slot: newest,
-            changes: self.publisher.publish(tick),
+            frame: Some(self.publisher.publish()),
             news,
-        }));
+        })));
         orders
     }
 
     /// End what no zone has for too long.
     fn forget_lost(&mut self, now: u64) {
         let waited = |object: &Object| {
-            let speaks = self.zones.get(&object.zone).is_some_and(|zone| zone.speaks);
+            let zone = self.zones.get(&object.zone);
+            let speaks = zone.is_none_or(|zone| zone.speaks);
             speaks && object.lost.is_some_and(|since| now > since + GRACE_US)
         };
         let over = self.objects.iter().filter(|(_, object)| waited(object));

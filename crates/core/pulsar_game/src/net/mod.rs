@@ -16,8 +16,8 @@
 //! machine at once and on the server by the same asks
 //! (`pulsar_scene_model::piloted`); where the two differ, the server is right.
 //!
-//! The server's game thread only publishes what changed, into the segments of
-//! `pulsar_state_sync::cells`, and never waits for the network: a thread of
+//! The server's game thread only publishes what changed, as frames of
+//! `pulsar_scenedb::cells`, and never waits for the network: a thread of
 //! its own ([`delivery`]) holds the connections and decides what each player
 //! is sent. The world itself is not shared between them.
 
@@ -59,11 +59,15 @@ use std::time::Duration;
 use pulsar_net::link_sim::{LinkQuality, LinkSim};
 use pulsar_net::udp::Datagrams;
 use pulsar_settings::project::multiplayer as keys;
-use pulsar_state_sync::cells::Layout;
 use pulsar_state_sync::{Lane, Schema};
 use std::sync::Arc;
 
+use pulsar_scenedb::cells::{Layout, NetId, Number};
+use pulsar_scenedb::{Entity, World};
+
+use crate::scripting::ScriptDriver;
 use crate::tick::TickLoop;
+use crate::zones::ZoneMap;
 
 pub use pulsar_class::replication::Replicated;
 
@@ -124,6 +128,8 @@ pub struct ServerStats {
     pub sends: u32,
     /// The latest send, part by part.
     pub times: StepTimes,
+    /// What the network thread did for all sends.
+    pub busy: Duration,
     /// The socket's totals.
     pub traffic: pulsar_net::game::Traffic,
 }
@@ -221,18 +227,35 @@ pub(crate) fn transform_of(l: &Lanes) -> pulsar_scene_model::TransformValue {
     }
 }
 
+/// How a transform is rounded: position, rotation, scale.
+fn steps(position_step: f64) -> [Number; 9] {
+    let mut steps = [Number::steps(position_step); 9];
+    steps[3..6].fill(Number::degrees(360.0 / 65536.0));
+    steps[6..].fill(Number::steps(1.0 / 4096.0));
+    steps
+}
+
 /// How a transform is rounded, given the server's position step.
 pub(crate) fn schema(position_step: f64) -> Arc<Schema> {
-    let mut lanes = vec![Lane::linear(position_step); 3];
-    lanes.extend([Lane::angle_degrees(360.0 / 65536.0); 3]);
-    lanes.extend([Lane::linear(1.0 / 4096.0); 3]);
-    Schema::new(lanes)
+    let lanes = steps(position_step).map(|Number { step, wrap }| Lane { step, wrap });
+    Schema::new(lanes.to_vec())
 }
 
 /// What both ends build from the server's settings.
-pub(crate) fn layout(position_step: f64, cell_size: f64) -> Arc<Layout> {
+pub(crate) fn layout(position_step: f64, cell_size: f64) -> Layout {
     let rest = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-    Arc::new(Layout::new(schema(position_step), cell_size, &rest))
+    Layout::new(cell_size, &steps(position_step), 0, &rest)
+}
+
+/// What the grid calls the object with this number. One server counts them:
+/// that of the world, or the gateway the player is at.
+pub(crate) fn id_of(net: u32) -> NetId {
+    NetId::new(0, net.into())
+}
+
+/// The number of the object that the grid calls `id`.
+pub(crate) fn number_of(id: NetId) -> u32 {
+    id.object() as u32
 }
 
 enum Side {
@@ -247,6 +270,29 @@ enum Side {
 pub struct NetSession {
     side: Side,
     started: Instant,
+}
+
+impl NetSession {
+    /// The objects this server tells players of.
+    pub(crate) fn told_of(&self) -> impl Iterator<Item = Entity> + '_ {
+        let server = match &self.side {
+            Side::Server { server, .. } => Some(server),
+            Side::Client(_) => None,
+        };
+        server.into_iter().flat_map(|it| it.objects.keys().copied())
+    }
+
+    /// The borders between the zones of the world are those of `map` now.
+    pub(crate) fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        if let Side::Server { server, .. } = &mut self.side {
+            server.set_zone_map(map, world, driver);
+        }
+    }
 }
 
 fn resolve(address: &str) -> Result<SocketAddr, String> {

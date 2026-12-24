@@ -55,11 +55,20 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Asked before the state is locked: it reads the scene.
+        let view_point = match action.world_position {
+            Some(_) => None,
+            None => self
+                .gpu_engine
+                .lock()
+                .ok()
+                .and_then(|gpu| gpu.editor_view_point()),
+        };
         let mut state = self.shared_state.write();
         if let Some(position) = action.world_position {
             crate::scene_edit::create::create_at(&mut state, &action.object_type, position);
         } else {
-            crate::scene_edit::create::create(&mut state, &action.object_type);
+            crate::scene_edit::create::create(&mut state, &action.object_type, view_point);
         }
         drop(state);
         cx.notify();

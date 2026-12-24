@@ -3,14 +3,11 @@
 //!
 //! # Where it runs, and why there
 //!
-//! The pump runs once per viewport frame in `SceneRenderer::upload`, right
-//! before [`super::end_change_window`] closes the frame's change window
-//! (`.agents/SCENEDB_MIGRATION.md`, "Observers"). That is the one place every
-//! frame's writes (a gizmo drag, an inspector slider, undo) have landed and
-//! that runs once per frame whatever the number of writes. The pump reads its
-//! own change-journal cursors, which the window close does not touch, so its
-//! position relative to the close only decides *when*, not *whether*, a write
-//! is seen.
+//! The pump runs once per viewport frame in `SceneRenderer::upload`. That is
+//! the one place every frame's writes (a gizmo drag, an inspector slider,
+//! undo) have landed and that runs once per frame whatever the number of
+//! writes. The pump reads its own change-journal cursors
+//! (`.agents/SCENEDB_MIGRATION.md`, "Observers").
 //!
 //! # World ownership (doc 2.4)
 //!

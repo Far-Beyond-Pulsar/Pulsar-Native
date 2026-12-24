@@ -18,6 +18,12 @@ pub(crate) struct VmProbe {
     pub(crate) charges: i32,
 }
 
+impl pulsar_reflection::PropertyDefaults for VmProbe {
+    fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 impl EngineClass for VmProbe {
     fn class_name() -> &'static str {
         "VmProbe"
