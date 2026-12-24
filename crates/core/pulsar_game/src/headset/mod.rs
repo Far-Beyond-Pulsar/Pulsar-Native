@@ -394,7 +394,7 @@ impl HeadsetGame {
                     .swapchain
                     .layer_view(image, index as u32)
                     .context("the headset's image has no layer for an eye")?;
-                if let Err(error) = eye.render(&prepared.camera, layer) {
+                if let Err(error) = eye.render(prepared, layer) {
                     tracing::error!(eye = index, "Render error: {error:?}");
                 }
             }
