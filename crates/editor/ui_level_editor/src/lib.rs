@@ -22,7 +22,7 @@ pub mod tool_modes;
 mod ui;
 pub mod workspace;
 
-pub use core::{commands, scene_edit, world_settings_data};
+pub use core::{commands, hand_over, scene_edit, world_settings_data};
 
 pub use ai::sessions as ai_sessions;
 pub use ai::tools as ai_tools;

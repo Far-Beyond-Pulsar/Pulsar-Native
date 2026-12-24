@@ -20,9 +20,9 @@ use ui::dock::{DockArea, TabPanel};
 /// Where an opened file's editor goes: the main window's center tab area, and
 /// the dock searched for a tab that already has the file. Set once the app is
 /// built.
-struct OpenTarget {
+pub(super) struct OpenTarget {
     tabs: Entity<TabPanel>,
-    dock: Entity<DockArea>,
+    pub(super) dock: Entity<DockArea>,
     window: AnyWindowHandle,
 }
 

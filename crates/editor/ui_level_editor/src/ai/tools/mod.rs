@@ -37,6 +37,7 @@ mod classes;
 mod collab;
 mod components;
 mod inspect;
+pub(crate) use inspect::camera_of;
 mod objects;
 mod scene;
 mod view;

@@ -50,6 +50,20 @@ pub fn level_editor_get_camera(ctx: &ToolContext) -> Result<Value> {
     )
 }
 
+/// Where the viewport's camera is, as a level keeps it; `None` when it does not
+/// answer within `timeout`.
+pub(crate) fn camera_of(
+    state: &StateArc,
+    timeout: std::time::Duration,
+) -> Option<crate::scene_edit::LevelEditorCameraState> {
+    let camera = query_camera(state, timeout).ok()?;
+    Some(crate::scene_edit::LevelEditorCameraState {
+        position: camera.position,
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+    })
+}
+
 /// Leave a query for the viewport and wait for its answer. Holds the state lock
 /// only to leave the query, never while waiting.
 pub(crate) fn query_camera(

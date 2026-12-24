@@ -12,6 +12,7 @@ mod layout;
 pub(crate) use layout::saved_window_bounds;
 mod class_problems;
 mod findings;
+mod hand_over;
 mod manual_tool_panel;
 mod mcp_tools;
 mod menu_actions;

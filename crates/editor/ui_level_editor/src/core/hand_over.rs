@@ -1,0 +1,218 @@
+//! The open levels as they are, handed to the editor that starts next.
+//!
+//! An editor that has to start again (`tools/live_edit`, after an edit the running
+//! one cannot take) should come back with the same work open. The layout brings the
+//! tabs back; this is what the level files do not have: unsaved changes, where the
+//! viewport's camera is and what is selected. Undo histories are not kept.
+//!
+//! [`write`] leaves it in a folder the caller names. The next editor finds that
+//! folder in [`CONTINUE_FROM`], and each level takes its part when it is opened.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use engine_fs::virtual_fs;
+use parking_lot::{Mutex, RwLock};
+use serde::{Deserialize, Serialize};
+
+use crate::scene_edit::{level_io, LevelEditorCameraState, ObjectId};
+use crate::ui::save::{snapshot, SaveKind};
+use crate::LevelEditorState;
+
+/// Names the folder an editor before this one wrote.
+pub const CONTINUE_FROM: &str = "PULSAR_CONTINUE_FROM";
+const LIST: &str = "levels.json";
+/// A viewport nobody sees does not say where its camera is.
+const CAMERA_WAIT: Duration = Duration::from_secs(2);
+
+/// An open level.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Level {
+    /// Its file; none for a level that was never saved.
+    path: Option<PathBuf>,
+    /// The file with its contents, when they are not what `path` has.
+    contents: Option<PathBuf>,
+    pub camera: Option<LevelEditorCameraState>,
+    pub selection: Vec<ObjectId>,
+}
+
+impl Level {
+    pub fn is_unsaved(&self) -> bool {
+        self.contents.is_some()
+    }
+
+    /// The contents that are not in its file.
+    pub fn unsaved(&self) -> Result<Option<Vec<u8>>, String> {
+        let read = |file| virtual_fs::read_file(file).map_err(|error| error.to_string());
+        self.contents.as_deref().map(read).transpose()
+    }
+}
+
+/// Write every open level's work into `folder`. Not on the UI thread: it waits for
+/// the viewports.
+pub fn write(folder: &Path) -> Result<(), String> {
+    let mut levels = Vec::new();
+    for (index, state) in crate::ai_sessions::open_editors().iter().enumerate() {
+        let camera = crate::ai_tools::camera_of(state, CAMERA_WAIT);
+        levels.extend(write_level(
+            state,
+            camera,
+            &folder.join(format!("{index}.level")),
+        )?);
+    }
+    let list = serde_json::to_vec_pretty(&levels).map_err(|error| error.to_string())?;
+    virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    virtual_fs::write_file(&folder.join(LIST), &list).map_err(|error| error.to_string())
+}
+
+/// `None` for an empty level nobody touched. `file` is for its unsaved changes.
+fn write_level(
+    state: &Arc<RwLock<LevelEditorState>>,
+    camera: Option<LevelEditorCameraState>,
+    file: &Path,
+) -> Result<Option<Level>, String> {
+    let (path, unsaved, selection) = {
+        let state = state.read();
+        (
+            state.scene.tab_file().map(Path::to_owned),
+            state.scene.has_unsaved_changes,
+            state.scene.selected_objects(),
+        )
+    };
+    if path.is_none() && !unsaved {
+        return Ok(None);
+    }
+    if unsaved {
+        // A save keeps what it does not know of the file it replaces.
+        let saved = path
+            .as_deref()
+            .and_then(|path| virtual_fs::read_file(path).ok());
+        if let Some(saved) = saved {
+            if let Some(folder) = file.parent() {
+                virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            }
+            virtual_fs::write_file(file, &saved).map_err(|error| error.to_string())?;
+        }
+        let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
+        level_io::write_level(snapshot, file)?;
+    }
+    Ok(Some(Level {
+        path,
+        contents: unsaved.then(|| file.to_owned()),
+        camera,
+        selection,
+    }))
+}
+
+/// The levels of the editor before this one that are not open again yet.
+static LEFT: LazyLock<Mutex<Vec<Level>>> = LazyLock::new(|| {
+    let folder = std::env::var_os(CONTINUE_FROM).map(PathBuf::from);
+    Mutex::new(folder.map(|folder| read(&folder)).unwrap_or_default())
+});
+
+fn read(folder: &Path) -> Vec<Level> {
+    let list = virtual_fs::read_file(&folder.join(LIST)).map_err(|error| error.to_string());
+    let levels = list.and_then(|list| serde_json::from_slice(&list).map_err(|e| e.to_string()));
+    levels.unwrap_or_else(|error| {
+        tracing::error!(folder = %folder.display(), "The last editor's work was not read: {error}");
+        Vec::new()
+    })
+}
+
+/// Whether the editor before this one had a level open that was never saved.
+pub(crate) fn has_new_level() -> bool {
+    LEFT.lock().iter().any(|level| level.path.is_none())
+}
+
+/// What the editor before this one had of the level at `path`, once.
+pub(crate) fn take(path: Option<&Path>) -> Option<Level> {
+    take_from(&mut LEFT.lock(), path)
+}
+
+fn take_from(levels: &mut Vec<Level>, path: Option<&Path>) -> Option<Level> {
+    let index = levels
+        .iter()
+        .position(|level| level.path.as_deref() == path)?;
+    Some(levels.remove(index))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{execute_command, SceneCommand};
+    use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
+
+    fn add(state: &Arc<RwLock<LevelEditorState>>, name: &str) {
+        let data = SceneObjectData {
+            id: String::new(),
+            name: name.into(),
+            object_type: ObjectType::Empty,
+            transform: Transform::default(),
+            visible: true,
+            locked: false,
+            parent: None,
+            children: vec![],
+            scene_path: String::new(),
+            props: Default::default(),
+            component_instances: None,
+        };
+        let parent_id = None;
+        execute_command(
+            &mut state.write(),
+            SceneCommand::AddObject { data, parent_id },
+        );
+    }
+
+    #[test]
+    fn unsaved_changes_the_camera_and_the_selection_go_over_and_the_file_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("town.level");
+        let state = Arc::new(RwLock::new(LevelEditorState::new()));
+        add(&state, "House");
+        crate::ui::save::save_now(&state, &path, None).unwrap();
+        state
+            .write()
+            .scene
+            .set_current_scene(Some(path.clone()), true);
+        let saved = std::fs::read(&path).unwrap();
+        let camera = Some(LevelEditorCameraState {
+            position: [1.0, 2.0, 3.0],
+            yaw: 0.5,
+            pitch: -0.25,
+        });
+
+        let file = folder.path().join("next/0.level");
+        let clean = write_level(&state, camera.clone(), &file).unwrap().unwrap();
+        assert!(!clean.is_unsaved(), "the file has all of it");
+        assert_eq!(clean.unsaved(), Ok(None));
+
+        add(&state, "Tower");
+        let selected = state.read().scene.selected_objects();
+        let level = write_level(&state, camera, &file).unwrap().unwrap();
+        assert_eq!(level.selection, selected);
+        assert!(state.read().scene.has_unsaved_changes, "nothing was saved");
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+
+        let mut left: Vec<Level> =
+            serde_json::from_slice(&serde_json::to_vec(&[&level]).unwrap()).unwrap();
+        assert_eq!(take_from(&mut left, None), None);
+        let taken = take_from(&mut left, Some(&path)).unwrap();
+        assert_eq!(taken, level);
+        assert_eq!(take_from(&mut left, Some(&path)), None, "only once");
+
+        let contents = taken.unsaved().unwrap().unwrap();
+        let level = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
+        let mut names: Vec<_> = level.objects.iter().map(|object| &object.name).collect();
+        names.sort();
+        assert_eq!(names, ["House", "Tower"]);
+    }
+
+    #[test]
+    fn an_empty_level_nobody_touched_is_not_handed_over() {
+        let state = Arc::new(RwLock::new(LevelEditorState::new()));
+        state.write().scene.has_unsaved_changes = false;
+        let written = write_level(&state, None, Path::new("unused.level"));
+        assert_eq!(written, Ok(None));
+    }
+}

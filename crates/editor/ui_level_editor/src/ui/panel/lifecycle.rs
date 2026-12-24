@@ -1,6 +1,7 @@
 use super::handlers::step_history;
 use super::startup_level;
 use super::*;
+use crate::hand_over;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
 
@@ -70,6 +71,10 @@ impl LevelEditorPanel {
         let Some(default_path) = Self::default_level_path() else {
             return;
         };
+        if hand_over::has_new_level() {
+            self.begin_scene_load_from(None, None, cx);
+            return;
+        }
         let default_map = engine_state::global_config()
             .get(engine_state::NS_PROJECT, "project", "default_map")
             .ok()
@@ -202,6 +207,7 @@ impl LevelEditorPanel {
                 (
                     crate::scene_edit::LevelEditorFileState,
                     crate::world_settings_data::WorldSettingsData,
+                    Option<hand_over::Level>,
                 ),
                 String,
             > = cx
@@ -211,9 +217,22 @@ impl LevelEditorPanel {
 
                     // Parse and migrate outside SceneDB's lock, then apply in
                     // short writes so readers can proceed between them.
-                    let mut prepared = match load_path {
-                        Some(path) => level_io::prepare_level_for_hydration(path)?,
-                        None => level_io::prepare_new_level_for_hydration(embedded)?,
+                    let continued = match &embedded {
+                        Some(_) => None,
+                        None => hand_over::take(load_path.as_deref()),
+                    };
+                    let unsaved = match &continued {
+                        Some(level) => level.unsaved()?,
+                        None => None,
+                    };
+                    let mut prepared = match (load_path, unsaved) {
+                        (Some(path), Some(contents)) => {
+                            level_io::prepare_level_contents_for_hydration(contents, &path)?
+                        }
+                        (Some(path), None) => level_io::prepare_level_for_hydration(path)?,
+                        (None, unsaved) => {
+                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved))?
+                        }
                     };
                     let total = prepared.total_work() as f32;
                     let mut completed = 0usize;
@@ -300,7 +319,7 @@ impl LevelEditorPanel {
                         prepared.path.display(),
                         prepared.version
                     );
-                    Ok((prepared.editor, prepared.world_settings))
+                    Ok((prepared.editor, prepared.world_settings, continued))
                 })
                 .await;
 
@@ -308,8 +327,12 @@ impl LevelEditorPanel {
                 let _ = this.update(cx, |panel, cx| {
                     let requested = path.clone();
                     match result {
-                        Ok((editor_state, world_settings)) => {
-                            panel.apply_saved_camera_state(editor_state.camera.as_ref(), camera_mark);
+                        Ok((editor_state, world_settings, continued)) => {
+                            let camera = continued.as_ref().and_then(|level| level.camera.as_ref());
+                            panel.apply_saved_camera_state(
+                                camera.or(editor_state.camera.as_ref()),
+                                camera_mark,
+                            );
                             let mut state = state_arc.write();
                             // A plugin's kind of level opens in its own view
                             // (a 2D world: looking straight along -Z).
@@ -322,8 +345,11 @@ impl LevelEditorPanel {
                             state.scene.set_current_scene(path, false);
                             state.scene.world_settings = world_settings;
                             crate::extend::load_editor_data(&mut state, Some(&editor_state));
-                            state.scene.has_unsaved_changes = false;
-                            state.scene.select_object(None);
+                            state.scene.has_unsaved_changes =
+                                continued.as_ref().is_some_and(|level| level.is_unsaved());
+                            state
+                                .scene
+                                .select_objects(&continued.map(|level| level.selection).unwrap_or_default());
                             state.scene.bump_revision(false);
                         }
                         Err(error) => tracing::error!("Open scene failed: {}", error),
