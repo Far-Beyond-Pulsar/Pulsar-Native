@@ -12,9 +12,14 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled,
 };
+use rust_i18n::t;
 use ui::{
-    checkbox::Checkbox, h_flex, input::TextInput, scroll::Scrollbar, v_flex, ActiveTheme as _,
-    Icon, IconName, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
+    h_flex,
+    input::TextInput,
+    scroll::Scrollbar,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
 
 use super::{empty_note, SettingsScreen};
@@ -49,14 +54,32 @@ impl SettingsScreen {
                             .cleanable(),
                     )
                     .child(
-                        Checkbox::new("changed-only")
-                            .small()
-                            .label("Changed from default")
-                            .checked(self.changed_only)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                crate::handlers::set_changed_only(this, *on);
-                                cx.notify();
-                            })),
+                        h_flex()
+                            .w_full()
+                            .h_6()
+                            .justify_between()
+                            .child(
+                                Checkbox::new("changed-only")
+                                    .small()
+                                    .label("Changed from default")
+                                    .checked(self.changed_only)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        crate::handlers::set_changed_only(this, *on);
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(crate::handlers::can_reset_all(self), |this| {
+                                this.child(
+                                    Button::new("reset-all-changed")
+                                        .label(t!("Settings.ResetAll.Button").to_string())
+                                        .xsmall()
+                                        .ghost()
+                                        .tooltip(t!("Settings.ResetAll.Tooltip").to_string())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            crate::handlers::reset_all(this, window, cx);
+                                        })),
+                                )
+                            }),
                     ),
             )
             .child(if count == 0 {
