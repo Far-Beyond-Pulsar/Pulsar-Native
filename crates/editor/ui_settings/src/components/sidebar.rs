@@ -50,6 +50,7 @@ impl SettingsScreen {
                     )
                     .child(
                         Checkbox::new("changed-only")
+                            .small()
                             .label("Changed from default")
                             .checked(self.changed_only)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
