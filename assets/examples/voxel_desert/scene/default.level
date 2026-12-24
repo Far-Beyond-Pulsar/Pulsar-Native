@@ -221,33 +221,45 @@
             {
               "material": "sand",
               "texture": "assets/ground/Sand.material",
-              "tile_m": 1.8
+              "tile_m": 1.8,
+              "scatter": true,
+              "colour_from_texture": false
             },
             {
               "material": "sandstone",
               "texture": "assets/ground/Sandstone.material",
               "side_texture": "assets/ground/SandstoneCliff.material",
-              "tile_m": 2.8
+              "tile_m": 2.8,
+              "scatter": true,
+              "colour_from_texture": false
             },
             {
               "material": "gravel",
               "texture": "assets/ground/Gravel.material",
-              "tile_m": 1.5
+              "tile_m": 1.5,
+              "scatter": true,
+              "colour_from_texture": false
             },
             {
               "material": "clay",
               "texture": "assets/ground/Clay.material",
-              "tile_m": 2.0
+              "tile_m": 2.0,
+              "scatter": true,
+              "colour_from_texture": false
             },
             {
               "material": "stone",
               "texture": "assets/ground/Stone.material",
-              "tile_m": 3.6
+              "tile_m": 3.6,
+              "scatter": true,
+              "colour_from_texture": false
             },
             {
               "material": "dark_stone",
               "texture": "assets/ground/DarkStone.material",
-              "tile_m": 4.0
+              "tile_m": 4.0,
+              "scatter": true,
+              "colour_from_texture": false
             }
           ]
         }
