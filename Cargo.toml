@@ -286,7 +286,6 @@ members = [
     "plugins/vendor/meshes/feature/vg",
     "plugins/vendor/meshes/feature/vg-bvh",
     "plugins/vendor/meshes/feature/vg-cull",
-    "plugins/vendor/meshes/feature/vg-dense",
     "plugins/vendor/meshes/feature/vg-raster",
     "plugins/vendor/meshes/feature/vg-shade",
     "plugins/vendor/meshes/impostor/bake",
@@ -868,7 +867,6 @@ helio-pass-shadow-dirty = { path = "plugins/vendor/meshes/feature/shadow-dirty" 
 helio-pass-vg = { path = "plugins/vendor/meshes/feature/vg" }
 helio-pass-vg-bvh = { path = "plugins/vendor/meshes/feature/vg-bvh" }
 helio-pass-vg-cull = { path = "plugins/vendor/meshes/feature/vg-cull" }
-helio-pass-vg-dense = { path = "plugins/vendor/meshes/feature/vg-dense" }
 helio-pass-vg-raster = { path = "plugins/vendor/meshes/feature/vg-raster" }
 helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
