@@ -15,6 +15,21 @@ pub struct ServerOptions {
     pub tick_rate: Option<u32>,
     /// The file that holds what players must know to join.
     pub password_file: Option<PathBuf>,
+    /// Where the world is kept, so it goes on when the server starts again: a
+    /// file, or the address of a Postgres database.
+    pub world: Option<String>,
+    /// The file that says which zones the world is in ([`crate::zones`]).
+    pub zones: Option<PathBuf>,
+    /// Be the server of this zone.
+    pub zone: Option<String>,
+    /// Be the gateway with this number: players join it, and it shows them all
+    /// zones as one world.
+    pub gateway: Option<u8>,
+    /// Listen here for the other servers instead of at the zone's address in
+    /// the file.
+    pub zone_listen: Option<String>,
+    /// The file with what the servers of the world know, and nobody else.
+    pub zone_secret_file: Option<PathBuf>,
     /// Use this directory as the content instead of discovering it.
     pub content: Option<PathBuf>,
     /// Also write the log to this file.
@@ -26,18 +41,39 @@ pub struct ServerOptions {
 /// Where a server without `--password-file` takes its password.
 const PASSWORD_VARIABLE: &str = "PULSAR_NET_PASSWORD";
 
+/// Where a server without `--world` takes it from: an address may have a
+/// password in it, which a command line would show to everyone on the machine.
+const WORLD_VARIABLE: &str = "PULSAR_WORLD";
+
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
-    \n                     [--tick-rate HZ] [--password-file FILE] [--content DIR]\
-    \n                     [--log FILE] [--ticks N]\n\
+    \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
+    \n                     [--content DIR] [--log FILE] [--ticks N]\
+    \n                     [--zones FILE (--zone NAME | --gateway N)\
+    \n                      [--zone-secret-file FILE] [--zone-listen ADDRESS]]\n\
     \n  --port N              the UDP port to listen on\
     \n  --level LEVEL         the level to load, as a path in the content\
     \n  --max-players N       most players connected at once\
     \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
     \n  --password-file FILE  who may join: players must give the text in FILE\
     \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --world WHERE         keep the world in this file, or in a database\
+    \n                        (postgres://user@host/database#name), and go on\
+    \n                        with it when the server starts again\
+    \n                        (also PULSAR_WORLD); --level is for a new world\
     \n  --content DIR         read content from DIR instead of <exe dir>/Content or the project\
     \n  --log FILE            also write the log to FILE, up to the project's limit\
-    \n  --ticks N             run N ticks, print a report, then exit";
+    \n  --ticks N             run N ticks, print a report, then exit\n\
+    \n  One world on several servers, each with a part of the ground:\
+    \n  --zones FILE          the zones, their servers and their ground; the same\
+    \n                        for every server of the world\
+    \n  --zone NAME           be the server of this zone; needs --world, its own\
+    \n  --gateway N           be a gateway, which players join: N is 1 to 255,\
+    \n                        another one for each\
+    \n  --zone-secret-file FILE\
+    \n                        what the servers know and nobody else, 16\
+    \n                        characters or more (also PULSAR_ZONE_SECRET)\
+    \n  --zone-listen ADDRESS listen here for the other servers, if not at the\
+    \n                        zone's address in FILE";
 
 fn number<T: std::str::FromStr>(flag: &str, raw: &str) -> Result<T, String> {
     raw.parse()
@@ -79,6 +115,15 @@ impl ServerOptions {
                     options.tick_rate = Some(rate);
                 }
                 "--password-file" => options.password_file = Some(value()?.into()),
+                "--world" => options.world = Some(value()?),
+                "--zones" => options.zones = Some(value()?.into()),
+                "--zone" => options.zone = Some(value()?),
+                "--gateway" => {
+                    let gateway: std::num::NonZeroU8 = number(&flag, &value()?)?;
+                    options.gateway = Some(gateway.get());
+                }
+                "--zone-listen" => options.zone_listen = Some(value()?),
+                "--zone-secret-file" => options.zone_secret_file = Some(value()?.into()),
                 "--content" => options.content = Some(value()?.into()),
                 "--log" => options.log = Some(value()?.into()),
                 "--ticks" => options.ticks = Some(number(&flag, &value()?)?),
@@ -91,6 +136,13 @@ impl ServerOptions {
     /// Parse this process's arguments.
     pub fn from_env() -> Result<Self, String> {
         Self::from_args(std::env::args().skip(1))
+    }
+
+    /// Where the world is kept; `None`: it ends with the server.
+    pub fn world(&self) -> Option<String> {
+        let world = self.world.clone();
+        let world = world.or_else(|| std::env::var(WORLD_VARIABLE).ok());
+        world.filter(|world| !world.is_empty())
     }
 
     /// What players must know to join; `None` lets everyone in. A password
@@ -126,6 +178,7 @@ mod tests {
             "--max-players",
             "64",
             "--tick-rate=30",
+            "--world=postgres://server@db/game#eu-1",
             "--ticks",
             "1000",
         ])
@@ -134,6 +187,8 @@ mod tests {
         assert_eq!(options.level.as_deref(), Some("levels/arena.level"));
         assert_eq!(options.max_players, Some(64));
         assert_eq!(options.tick_rate, Some(30));
+        let world = options.world();
+        assert_eq!(world.as_deref(), Some("postgres://server@db/game#eu-1"));
         assert_eq!(options.ticks, Some(1000));
     }
 
@@ -145,6 +200,8 @@ mod tests {
             &["--tick-rate", "0"],
             &["--tick-rate", "1000"],
             &["--headless"],
+            &["--gateway", "0"],
+            &["--gateway", "256"],
             &["--help"],
         ] {
             assert!(ServerOptions::from_args(args.iter().copied()).is_err());

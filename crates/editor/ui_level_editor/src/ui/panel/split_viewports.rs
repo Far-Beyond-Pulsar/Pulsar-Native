@@ -240,7 +240,7 @@ impl LevelEditorPanel {
         let distance = position
             .iter()
             .zip(eye)
-            .map(|(object, eye)| (f64::from(*object) - eye).powi(2))
+            .map(|(object, eye)| (object - eye).powi(2))
             .sum::<f64>()
             .sqrt();
         (distance.is_finite() && distance >= 1.0).then_some(distance)

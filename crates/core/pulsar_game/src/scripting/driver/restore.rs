@@ -99,6 +99,7 @@ impl ScriptDriver {
             self.restore_scripts(world, &save);
         }
         self.restore_returning(world);
+        self.restore_copied(world);
     }
 
     pub(super) fn restore_scripts(&mut self, world: &World, save: &SaveData) {

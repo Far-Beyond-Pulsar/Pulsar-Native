@@ -251,13 +251,17 @@ fn place(
 }
 
 fn sun(world: &mut pulsar_scenedb::World, rotation: [f64; 3]) {
+    sun_of(world, rotation, 6.0);
+}
+
+fn sun_of(world: &mut pulsar_scenedb::World, rotation: [f64; 3], intensity: f32) {
     let object = world
         .spawn_object(engine_backend::scene::SpawnObject::new("sun"))
         .expect("spawn");
     let mut light = installed_plugins::lights_plugin::lights_component::LightComponent::default();
     light.general.light_type =
         installed_plugins::lights_plugin::lights_component::LightType::Directional;
-    light.intensity.intensity = 6.0;
+    light.intensity.intensity = intensity;
     pulsar_world_registry::attach_value(world, object, light).unwrap();
     world
         .get_mut::<engine_backend::scene::Transform>(object)
@@ -273,15 +277,20 @@ struct Frames {
     queue: wgpu::Queue,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    size: [u32; 2],
 }
 
 impl Frames {
     fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        Self::sized(device, queue, [WIDTH, HEIGHT])
+    }
+
+    fn sized(device: wgpu::Device, queue: wgpu::Queue, size: [u32; 2]) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ray tier"),
             size: wgpu::Extent3d {
-                width: WIDTH,
-                height: HEIGHT,
+                width: size[0],
+                height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -297,16 +306,18 @@ impl Frames {
             queue,
             texture,
             view,
+            size,
         }
     }
 
     /// `frames` frames of `renderer` (waiting, after each, for the
     /// pipelines it compiles off the frame), then the last one's pixels.
     fn render(&self, renderer: &mut HelioRenderer, frames: usize) -> Vec<u8> {
+        let [width, height] = self.size;
         for _ in 0..frames {
             renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
             let _ =
-                renderer.render_frame(&self.device, &self.queue, &self.view, WIDTH, HEIGHT, FORMAT);
+                renderer.render_frame(&self.device, &self.queue, &self.view, width, height, FORMAT);
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
@@ -318,11 +329,12 @@ impl Frames {
     }
 
     fn read(&self) -> Vec<u8> {
-        let row = WIDTH * 4;
+        let [width, height] = self.size;
+        let row = width * 4;
         let padded = row.div_ceil(256) * 256;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: u64::from(padded * HEIGHT),
+            size: u64::from(padded * height),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -334,7 +346,7 @@ impl Frames {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded),
-                    rows_per_image: Some(HEIGHT),
+                    rows_per_image: Some(height),
                 },
             },
             self.texture.size(),
@@ -909,4 +921,201 @@ fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
         slab_shadowed.length() < slab_sunlit.length() * 0.75,
         "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
     );
+}
+
+/// Puts an effect on an object.
+type PlaceEffect = fn(&mut pulsar_scenedb::World, pulsar_scenedb::Entity);
+
+fn puff(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
+    use installed_plugins::particles_plugin::particles_component::{
+        ParticleEmitterComponent, ParticleEmitterShape,
+    };
+    let puff = ParticleEmitterComponent {
+        max_particles: 2000,
+        emit_rate: 20_000.0,
+        lifetime: 600.0,
+        lifetime_variation: 0.0,
+        shape: ParticleEmitterShape::Sphere,
+        spawn_radius: 0.4,
+        velocity: [0.0; 3],
+        velocity_variation: [0.0; 3],
+        gravity: 0.0,
+        turbulence: 0.0,
+        start_size: 0.12,
+        end_size: 0.12,
+        start_color: [0.9, 0.9, 0.9, 1.0],
+        end_color: [0.9, 0.9, 0.9, 1.0],
+        lighting: 1.0,
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(world, object, puff).unwrap();
+}
+
+fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
+    use installed_plugins::neural_fluids_plugin::neural_fluids_component::FluidVolumeComponent;
+    let smoke = FluidVolumeComponent {
+        density: 6.0,
+        size: [1.2; 3],
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(world, object, smoke).unwrap();
+}
+
+/// Each effect twice, before a tall wall that hides the sun from the left copy
+/// only. The wall glows dimly: the copy before it is darker than it, the copy
+/// in the open lighter than the black sky.
+fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
+    let effects: [(&str, PlaceEffect); 2] = [("particles", puff), ("neural_fluids", neural_fluid)];
+    let frames = Frames::new(device, queue);
+    let (hidden, open) = (Vec3::new(-1.6, 1.5, 0.6), Vec3::new(1.6, 1.5, 0.6));
+    for (name, attach) in effects {
+        let state = LevelEditorState::new();
+        {
+            let mut world = state.scene.world_mut();
+            let mut wall = mesh_box(
+                0x510a_0010,
+                Vec3::new(-2.0, 3.0, -1.0),
+                Vec3::new(2.0, 3.0, 0.1),
+                "",
+                [0.0; 3],
+            );
+            if let Some(surface) = wall.material_slots.slots[0].surface_override.as_mut() {
+                surface.emissive = [1.0; 3];
+                surface.emissive_intensity = 0.8;
+            }
+            place(&mut world, "wall", [0.0; 3], wall);
+            // Bright: an effect scatters little of it toward the eye.
+            sun_of(&mut world, [-50.0, 0.0, 0.0], 40.0);
+        }
+        let mut renderer = renderer_for(&state);
+        let without = frames.render(&mut renderer, 8);
+        {
+            let mut world = state.scene.world_mut();
+            for at in [hidden, open] {
+                let object = world
+                    .spawn_object(engine_backend::scene::SpawnObject::new(name))
+                    .expect("spawn");
+                world
+                    .get_mut::<engine_backend::scene::Transform>(object)
+                    .unwrap()
+                    .get_mut()
+                    .position = at.to_array().map(f64::from);
+                attach(&mut world, object);
+            }
+        }
+        // Each half of the frame without its middle, where the axes are drawn:
+        // an effect covers part of it, in a shape of its own.
+        let added = |with: &[u8], x| {
+            let light = |rgba| mean_in(rgba, x, (20, 106)).element_sum() / 3.0;
+            (light(with) - light(&without)) * 100.0
+        };
+        let (left, right) = ((8, 150), (170, 312));
+        // The media make their density on a worker first, however fast the frames.
+        let started = std::time::Instant::now();
+        while added(&frames.render(&mut renderer, 1), right).abs() < 0.1
+            && started.elapsed().as_secs() < 60
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let with = frames.render(&mut renderer, 24);
+        dump(&format!("{tier}_{name}_shadow"), &with);
+        let (shadowed, sunlit) = (added(&with, left), added(&with, right));
+        eprintln!("[{tier}] {name} adds {shadowed:.2} behind the wall, {sunlit:.2} in the open");
+        assert!(sunlit > 0.3, "[{tier}] {name} is dark in the sun: {sunlit}");
+        assert!(
+            shadowed < -0.2,
+            "[{tier}] {name} is missing or lit through the wall: {shadowed} behind it, {sunlit} in the open"
+        );
+    }
+}
+
+/// With ray tracing there are no shadow maps: the effects ask the meshes'
+/// rays.
+#[test]
+fn a_wall_shadows_the_effects_by_rays() {
+    if let Some((device, queue)) = device() {
+        a_wall_shadows_the_effects("rays", device, queue);
+    }
+}
+
+/// Without it, the effects read the shadow maps.
+#[test]
+fn a_wall_shadows_the_effects_by_maps() {
+    if let Some((device, queue)) = device_without_ray_queries() {
+        a_wall_shadows_the_effects("maps", device, queue);
+    }
+}
+
+/// What each effect costs under a canopy of boxes at 1920x1080, with the
+/// shadows as rays and as maps.
+#[test]
+#[ignore = "diagnostic: prints GPU timings"]
+fn what_the_effects_shadows_cost() {
+    use installed_plugins::neural_fluids_plugin::neural_fluids_component::FluidVolumeComponent;
+    let fluid: PlaceEffect = |world, object| {
+        let smoke = FluidVolumeComponent::default();
+        pulsar_world_registry::attach_value(world, object, smoke).unwrap();
+    };
+    let effects: [(&str, PlaceEffect); 2] = [("Corona", puff), ("NeuralFluids", fluid)];
+    for (tier, device) in [
+        (
+            "rays",
+            device as fn() -> Option<(wgpu::Device, wgpu::Queue)>,
+        ),
+        ("maps", device_without_ray_queries),
+    ] {
+        let Some((device, queue)) = device() else {
+            continue;
+        };
+        let frames = Frames::sized(device, queue, [1920, 1080]);
+        for (name, attach) in effects {
+            let state = LevelEditorState::new();
+            {
+                let mut world = state.scene.world_mut();
+                for i in 0..400u32 {
+                    let (x, z) = ((i % 20) as f32 - 9.5, (i / 20) as f32 - 9.5);
+                    let leaf = mesh_box(
+                        0x510a_0020,
+                        Vec3::ZERO,
+                        Vec3::new(0.25, 0.05, 0.25),
+                        "",
+                        [0.3; 3],
+                    );
+                    let y = 7.0 + (i % 7) as f32 * 0.4;
+                    place(&mut world, "leaf", [x, y, z].map(f64::from), leaf);
+                }
+                sun(&mut world, [-50.0, 0.0, 0.0]);
+                let object = world
+                    .spawn_object(engine_backend::scene::SpawnObject::new(name))
+                    .expect("spawn");
+                world
+                    .get_mut::<engine_backend::scene::Transform>(object)
+                    .unwrap()
+                    .get_mut()
+                    .position = [0.0, 2.5, 0.0];
+                attach(&mut world, object);
+            }
+            let mut renderer = renderer_for(&state);
+            frames.render(&mut renderer, 8);
+            // The media's density is made on a worker.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            frames.render(&mut renderer, 60);
+            let mut taken: std::collections::BTreeMap<&str, Vec<f32>> = Default::default();
+            for _ in 0..60 {
+                frames.render(&mut renderer, 1);
+                for (pass, ms) in renderer.gpu_timings().map(|t| t.1).unwrap_or_default() {
+                    if [name, "Particles:", "Shadow"]
+                        .iter()
+                        .any(|n| pass.contains(n))
+                    {
+                        taken.entry(pass).or_default().push(ms);
+                    }
+                }
+            }
+            for (pass, mut ms) in taken {
+                ms.sort_by(f32::total_cmp);
+                eprintln!("[{tier}] {name}: {pass} {:.3} ms", ms[ms.len() / 2]);
+            }
+        }
+    }
 }

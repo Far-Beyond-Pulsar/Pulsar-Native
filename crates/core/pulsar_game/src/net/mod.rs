@@ -21,22 +21,34 @@
 //! its own ([`delivery`]) holds the connections and decides what each player
 //! is sent. The world itself is not shared between them.
 
+mod across;
 mod bot;
+mod capture;
 mod client;
 mod delivery;
+mod feed;
 mod fields;
+mod gateway;
+mod grid;
 mod identity;
+mod merge;
+mod orders;
 #[cfg(test)]
 mod player_tests;
+mod post;
 mod protocol;
 mod remote;
 mod server;
 mod shown;
+mod slots;
 #[cfg(test)]
 mod tests;
 
 pub use bot::{Bot, Seen};
+pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
+pub use post::ServeZoneError;
+pub use slots::InStep;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;

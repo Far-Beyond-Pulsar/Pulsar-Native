@@ -85,7 +85,7 @@ impl SceneLocks {
             })
             .filter(|site| site.waits > 0 || site.holds > 0)
             .collect();
-        sites.sort_by(|a, b| (b.wait + b.hold).cmp(&(a.wait + a.hold)));
+        sites.sort_by_key(|site| std::cmp::Reverse(site.wait + site.hold));
         sites.truncate(LOCK_SITES);
         Self {
             totals: lock::totals().since(totals),

@@ -72,10 +72,13 @@
 mod calls;
 mod classes;
 mod config;
+mod copies;
 mod event_hub;
 mod frame;
 mod game_instance;
+mod kept;
 mod mirrored;
+mod moving;
 mod native_libs;
 mod player;
 mod plugin_scripts;
@@ -88,13 +91,15 @@ mod returning;
 mod roles;
 mod world_commands;
 
-pub(crate) use calls::ArrivedCall;
+pub(crate) use calls::{ArrivedCall, Caller};
 pub use config::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, ScriptingConfig,
     MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE,
 };
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
+pub(crate) use kept::Found;
 pub(crate) use mirrored::replicated_schema;
+pub(crate) use moving::{Bundle, Going};
 pub(crate) use player::PlayerSpawn;
 pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
@@ -175,6 +180,10 @@ pub struct ScriptDriver {
     saved_level: Option<restore::SavedLevel>,
     /// The players who left this level, by who they are, each as they left.
     records: BTreeMap<String, Arc<SaveData>>,
+    /// The records are in a store, and only some of them here (`kept`).
+    kept: Option<kept::KeptRecords>,
+    /// A server of one zone of its world: which (`moving`).
+    zone: Option<moving::InZone>,
     /// Those of them who came back and whose scripts have not begun.
     returning: Vec<returning::Returning>,
     /// The game instance's object (`game_instance`), kept across levels.
@@ -215,6 +224,8 @@ pub struct ScriptDriver {
     local_player: bool,
     /// What the server says of this client's objects.
     mirror: mirrored::Mirror,
+    /// What copies of other zones' objects hold, until their scripts are there.
+    copied: Vec<Arc<crate::save::format::SaveData>>,
     /// The objects whose script started, once a server asked for them.
     starts: Option<Vec<Entity>>,
     /// What plugins run themselves (`plugin_scripts`).
@@ -270,6 +281,8 @@ impl ScriptDriver {
             level_loaded_pending: false,
             saved_level: None,
             records: BTreeMap::new(),
+            kept: None,
+            zone: None,
             returning: Vec::new(),
             game_instance: None,
             host_requests: Vec::new(),
@@ -289,6 +302,7 @@ impl ScriptDriver {
             authority: true,
             local_player: true,
             mirror: Default::default(),
+            copied: Vec::new(),
             starts: None,
             plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),

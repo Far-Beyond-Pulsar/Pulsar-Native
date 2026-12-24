@@ -42,6 +42,8 @@ pulsar_world_registry = { workspace = true }
 # Multiplayer (src/net).
 pulsar_net = { path = "../pulsar_net" }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
+# Where a dedicated server keeps its world (src/save/keep.rs).
+pulsar_world_store = { path = "../pulsar_world_store" }
 bincode = { workspace = true }
 rayon = "1"
 pulsar_scene_model = { workspace = true }
@@ -161,6 +163,8 @@ client = [
     "dep:winit",
     "engine_backend/render",
 ]
+# A dedicated server can keep its world in Postgres.
+postgres = ["pulsar_world_store/postgres"]
 # Sampling heap profiler used as the global allocator, for leak hunting.
 # Off by default; see `alloc_profile`.
 alloc-profile = []
