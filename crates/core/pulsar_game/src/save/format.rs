@@ -107,6 +107,10 @@ pub struct Spawned {
     /// rest again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<Value>,
+    /// The object of the level it is a copy of
+    /// ([`CopyOf`](pulsar_class::replication::CopyOf)).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
     /// A player's controller or character spawned it as it began: it goes with
     /// the player.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

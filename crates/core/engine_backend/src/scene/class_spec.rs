@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, presentation })`.
+//! streams, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -19,6 +19,9 @@
 //! - **streams**: how far it matters around its object, when an object that
 //!   carries it may be taken out of the world while it is far away
 //!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
+//! - **one_server**: its objects act by themselves, so in a world that several
+//!   servers share one of them alone has each ([`is_one_servers`]). Absent,
+//!   they are scenery, which is on every server.
 //! - **presentation**: its own card, or a facade: one card and one script
 //!   component over itself and what it requires
 //!   (`pulsar_world_registry::Presentation`).
@@ -61,6 +64,8 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
+    /// Of several servers that share a world, one alone has its objects.
+    pub one_server: bool,
     pub presentation: Presentation,
 }
 
@@ -82,6 +87,33 @@ pub struct ClassRows {
 
 #[cfg(feature = "render")]
 use super::SceneRowsRegistration;
+
+/// A class whose objects one server alone has ([`ClassSpec::one_server`]).
+pub struct OneServerClassRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+}
+
+impl pulsar_plugins::Contribution for OneServerClassRegistration {
+    const CATEGORY: &'static str = "level.one_server_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(OneServerClassRegistration);
+
+/// Whether objects with a component of `class_name` act by themselves, so that
+/// of several servers that share a world one alone has each.
+pub fn is_one_servers(class_name: &str) -> bool {
+    pulsar_plugins::registered::<OneServerClassRegistration>()
+        .any(|registration| registration.class_name == class_name)
+}
 
 /// The component section of a plugin's builder.
 pub struct Components<'b> {
@@ -120,6 +152,10 @@ impl Components<'_> {
                 class_name,
                 reach,
             });
+        }
+        if spec.one_server {
+            self.builder
+                .add(OneServerClassRegistration { origin, class_name });
         }
         #[cfg(feature = "render")]
         if let Some(rows) = spec.gpu {

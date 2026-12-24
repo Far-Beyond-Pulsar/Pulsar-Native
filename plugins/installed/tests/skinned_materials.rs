@@ -89,15 +89,21 @@ fn person(root: &Path, upper: &str, lower: &str) -> String {
     asset.id.as_str().to_owned()
 }
 
-/// A project folder with a red and a blue material, made the engine's.
+/// A project folder with a red and a blue material, each solid and see-through,
+/// made the engine's.
 fn project() -> tempfile::TempDir {
     let project = tempfile::tempdir().expect("a project folder");
     let root = project.path().canonicalize().expect("its path");
-    for (name, color) in [
-        ("red", [0.8, 0.02, 0.02, 1.0]),
-        ("blue", [0.02, 0.02, 0.8, 1.0]),
+    let (red, blue) = ([0.8, 0.02, 0.02, 1.0], [0.02, 0.02, 0.8, 1.0]);
+    for (name, color, alpha) in [
+        ("red", red, 1.0),
+        ("blue", blue, 1.0),
+        ("red_glass", red, 0.9),
+        ("blue_glass", blue, 0.9),
     ] {
-        let material = serde_json::json!({"version": 1, "base_color": color, "metallic": 0.0, "roughness": 0.9});
+        let material = serde_json::json!({
+            "version": 1, "base_color": color, "alpha": alpha, "metallic": 0.0, "roughness": 0.9
+        });
         std::fs::write(root.join(format!("{name}.mat")), material.to_string()).expect("a material");
     }
     engine_state::EngineContext::new().set_global();
@@ -187,6 +193,21 @@ fn each_part_of_a_skinned_mesh_is_seen_in_its_own_material() {
 
     // The eye is level with the waist, which is then the middle of the
     // picture; the rows beside it, where triangles cross it, are left out.
+    let picture = picture(&gpu, &state, [SIDEWAYS, f64::from(WAIST), 3.0]);
+    assert_halves(&picture);
+}
+
+/// The transparent drawer draws the whole posed body as well.
+#[test]
+fn each_part_of_a_see_through_skinned_mesh_is_seen_in_its_own_material() {
+    let _one = ONE_PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(gpu) = device() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let project = project();
+    let person = person(&root(&project), "red_glass.mat", "blue_glass.mat");
+    let state = level(&person, 1.0);
     let picture = picture(&gpu, &state, [SIDEWAYS, f64::from(WAIST), 3.0]);
     assert_halves(&picture);
 }

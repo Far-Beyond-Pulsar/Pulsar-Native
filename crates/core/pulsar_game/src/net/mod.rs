@@ -25,6 +25,7 @@ mod across;
 mod bot;
 mod capture;
 mod client;
+mod copies;
 mod delivery;
 mod feed;
 mod fields;
@@ -64,9 +65,7 @@ use std::sync::Arc;
 
 use crate::tick::TickLoop;
 
-/// Marks an object the server replicates to clients.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Replicated;
+pub use pulsar_class::replication::Replicated;
 
 /// This game's part in a session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

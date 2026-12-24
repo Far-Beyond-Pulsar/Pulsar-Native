@@ -682,8 +682,8 @@ All three also need the same secret, 16 characters or more: `--zone-secret-file 
 file says who has which ground, and is the same for all; `zones/map.rs` describes it. A zone needs `--world`, a store
 of its own (section 21). `--zone-listen` is for a machine whose own address is not the one the others call.
 
-- **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, or
-  made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
+- **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, with a
+  component whose class acts by itself (`ClassSpec::one_server`: NPCs and their groups), or made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
   whole everywhere, so splitting the world saves simulation and not the memory of its scenery.
 - **A move loses nothing and doubles nothing**, whichever server ends at whatever moment. What moves leaves the world in
   the same cut that puts it into a numbered parcel; the parcel is sent once the store has that cut, and dropped once
@@ -727,3 +727,20 @@ of its own (section 21). `--zone-listen` is for a machine whose own address is n
 
 **Not built**: zones that split and merge with the load, a trade across an edge as one step, one game state for all
 zones, players or controllers as copies across the edge of what everyone sees.
+
+## 23. Kinds that replicate by themselves, and copies, as built (2026-12-23)
+
+- **By kind.** What brings an object to life may say that players near it have it, so that nobody sets it up: it puts
+  `pulsar_class::replication::Replicated` on the object. NPCs do. An object's `ReplicationComponent` has the last word.
+- **Copies.** An object the server makes while playing has a class, which a client has too, or it is a bare object.
+  One that is a copy of an object of the level carries `CopyOf` with that object's id, and `Spawn` says it. The client
+  makes it from the level file, not from the object in its world: play has changed that one, or it is gone
+  (`net::copies`, `LevelPart`). The file is read once more, on a worker, when the first copy comes; a level shown
+  inside the level is read the same way. What is in a copy has the id `copied_child_id(copy, child)` on every machine.
+- A saved game keeps `CopyOf`.
+- **In a world on several servers** an NPC thinks where it is. The copy a neighbour has of it walks as told, and other NPCs
+  see it and step around it. Where its patrol began goes with it, so its round does not move. What it was doing and what
+  it remembered begins again on the next server (`plugins/installed/tests/npcs_zones.rs`).
+
+**Not built**: changes the server made to the level's object before it was copied are not in the copy a client makes,
+except what is replicated.

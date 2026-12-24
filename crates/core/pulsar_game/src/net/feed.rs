@@ -204,6 +204,7 @@ mod tests {
             stable_id: format!("it{net}"),
             name: String::new(),
             class: String::new(),
+            copy_of: String::new(),
             role: String::new(),
             values: 0,
             schema: 0,
