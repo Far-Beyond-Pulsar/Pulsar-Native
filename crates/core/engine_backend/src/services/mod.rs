@@ -5,6 +5,8 @@
 //!   draw every one of them
 
 #[cfg(feature = "render")]
+pub mod card_memory;
+#[cfg(feature = "render")]
 pub mod device_loss;
 #[cfg(feature = "render")]
 pub mod gpu_clock;

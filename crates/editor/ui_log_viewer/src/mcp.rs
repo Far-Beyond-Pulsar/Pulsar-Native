@@ -415,6 +415,15 @@ fn heap(arguments: &str) -> ToolResult {
                         group.name
                     ));
                 }
+                text.push_str("reserved in blocks from the driver, by block size:\n");
+                for of in device.blocks_by_size().iter().take(top) {
+                    text.push_str(&format!(
+                        "blocks of {:.1} MiB: {}, {:.0} MiB unused\n",
+                        mib(of.block),
+                        of.count,
+                        mib(of.unused()),
+                    ));
+                }
             }
             ToolResult::text(text)
         }

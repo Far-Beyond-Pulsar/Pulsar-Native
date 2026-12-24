@@ -41,6 +41,8 @@ use super::secure::UdpKeys;
 
 /// Largest datagram, header and tag included.
 pub const MAX_DATAGRAM: usize = 1200;
+/// Bytes of the IP and UDP headers.
+pub(crate) const HEADERS: usize = 28;
 const HEADER: usize = 16;
 const TAG: usize = 16;
 /// Largest payload one datagram carries; bigger frames take the TCP lane.
@@ -70,6 +72,16 @@ pub trait Datagrams: Send {
     /// use at the same time. `None` when there can only be this one.
     fn another(&self) -> Option<Box<dyn Datagrams>> {
         None
+    }
+    /// Bytes a datagram may have to go in one piece. One of [`MAX_DATAGRAM`]
+    /// always goes.
+    fn room(&self) -> usize {
+        MAX_DATAGRAM
+    }
+    /// Bytes that come around each datagram on the way, those of IP and UDP
+    /// among them.
+    fn headers(&self) -> usize {
+        HEADERS
     }
 }
 

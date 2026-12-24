@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use pulsar_settings::project::multiplayer as keys;
 
+use crate::net::Certificate;
+
 /// Command-line options of a dedicated server. What is not given is the
 /// project's (`project.multiplayer`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -17,6 +19,11 @@ pub struct ServerOptions {
     pub tick_rate: Option<u32>,
     /// The file that holds what players must know to join.
     pub password_file: Option<PathBuf>,
+    /// Players in a browser may join, and are shown a certificate made here.
+    pub browsers: bool,
+    /// The same with this certificate and its key.
+    pub certificate: Option<PathBuf>,
+    pub certificate_key: Option<PathBuf>,
     /// Where the world is kept, so it goes on when the server starts again: a
     /// file, or the address of a Postgres database.
     pub world: Option<String>,
@@ -56,6 +63,7 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
+    \n                     [--browsers | --certificate FILE --certificate-key FILE]\
     \n                     [--content DIR] [--log FILE] [--ticks N]\
     \n                     [--zones FILE (--zone NAME | --gateway N\
     \n                                    | --host ADDRESS | --director)\
@@ -67,6 +75,15 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
     \n  --password-file FILE  who may join: players must give the text in FILE\
     \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --certificate FILE    players in a browser may join, and see this\
+    \n                        certificate: PEM, signed for the server's name\
+    \n                        and followed by those that vouch for it. The\
+    \n                        file is read again every hour\
+    \n  --certificate-key FILE\
+    \n                        its key, also PEM\
+    \n  --browsers            the same with one made here. The log has its hash,\
+    \n                        which the page needs; another is made at each\
+    \n                        start and every ten days\
     \n  --world WHERE         keep the world in this file, or in a database\
     \n                        (postgres://user@host/database#name), and go on\
     \n                        with it when the server starts again\
@@ -136,6 +153,9 @@ impl ServerOptions {
                     options.tick_rate = Some(rate);
                 }
                 "--password-file" => options.password_file = Some(value()?.into()),
+                "--browsers" => options.browsers = true,
+                "--certificate" => options.certificate = Some(value()?.into()),
+                "--certificate-key" => options.certificate_key = Some(value()?.into()),
                 "--world" => options.world = Some(value()?),
                 "--zones" => options.zones = Some(value()?.into()),
                 "--zone" => options.zone = Some(value()?),
@@ -167,6 +187,20 @@ impl ServerOptions {
         let project = || crate::net::setting(keys::TICK_RATE_HZ) as u32;
         let rate = self.tick_rate.unwrap_or_else(project);
         std::time::Duration::from_secs_f64(1.0 / f64::from(rate))
+    }
+
+    /// What players in a browser are shown; `None`: they cannot join.
+    pub fn certificate(&self) -> Result<Option<Certificate>, String> {
+        match (&self.certificate, &self.certificate_key) {
+            (Some(certificate), Some(key)) if !self.browsers => Ok(Some(Certificate::Files {
+                certificate: certificate.clone(),
+                key: key.clone(),
+            })),
+            (None, None) => Ok(self.browsers.then_some(Certificate::MadeHere)),
+            _ => Err(format!(
+                "browsers need --browsers, or --certificate and --certificate-key\n{USAGE}"
+            )),
+        }
     }
 
     /// Where the world is kept; `None`: it ends with the server.
@@ -237,6 +271,28 @@ mod tests {
         ] {
             assert!(ServerOptions::from_args(args.iter().copied()).is_err());
         }
+    }
+
+    #[test]
+    fn a_certificate_comes_with_its_key() {
+        let certificate = |args: &[&str]| {
+            let options = ServerOptions::from_args(args.iter().copied()).unwrap();
+            options.certificate()
+        };
+        assert_eq!(certificate(&[]), Ok(None));
+        assert_eq!(
+            certificate(&["--browsers"]),
+            Ok(Some(Certificate::MadeHere))
+        );
+        let files = ["--certificate=c", "--certificate-key=k"];
+        let given = Certificate::Files {
+            certificate: "c".into(),
+            key: "k".into(),
+        };
+        assert_eq!(certificate(&files), Ok(Some(given)));
+        assert!(certificate(&files[..1]).is_err());
+        assert!(certificate(&files[1..]).is_err());
+        assert!(certificate(&[files[0], files[1], "--browsers"]).is_err());
     }
 
     #[test]
