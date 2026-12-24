@@ -21,7 +21,7 @@ socket2 = { workspace = true }
 quinn-proto = { version = "0.11", default-features = false, features = ["rustls-ring"] }
 wtransport-proto = "0.7"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false }
 time = { version = "0.3", default-features = false, features = ["std"] }
 bytes = "1"
 
