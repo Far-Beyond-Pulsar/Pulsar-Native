@@ -13,7 +13,7 @@ use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, SessionKind, ViewPose};
 use serde_json::{json, Value};
@@ -152,16 +152,8 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     assert_eq!(seen.last(), Some(&(1, false)), "one was stopped: {seen:?}");
 }
 
-/// An object with one component, its `properties` set.
-fn put(world: &mut World, id: &str, position: [f64; 3], class: &str, properties: Value) {
-    let object = world
-        .spawn_object(SpawnObject::new(id).with_id(id))
-        .unwrap();
-    world
-        .get_mut::<Transform>(object)
-        .unwrap()
-        .get_mut()
-        .position = position;
+/// Adds a component to an object and sets its `properties`.
+fn give(world: &mut World, object: Entity, class: &str, properties: Value) {
     let new = NewInstance::new(class);
     pulsar_world_registry::place_component(world, object, new, ComponentPayload::Default).unwrap();
     for (name, value) in properties.as_object().unwrap() {
@@ -170,64 +162,154 @@ fn put(world: &mut World, id: &str, position: [f64; 3], class: &str, properties:
     }
 }
 
-/// A session with a view, since a headless game's sounds are for nobody.
+/// An object with one component.
+fn put(world: &mut World, id: &str, at: [f64; 3], class: &str, properties: Value) -> Entity {
+    let object = world
+        .spawn_object(SpawnObject::new(id).with_id(id))
+        .unwrap();
+    move_to(world, object, at);
+    give(world, object, class, properties);
+    object
+}
+
+fn move_to(world: &mut World, object: Entity, at: [f64; 3]) {
+    world
+        .get_mut::<Transform>(object)
+        .unwrap()
+        .get_mut()
+        .position = at;
+}
+
+const WALL: &str = "ColliderComponent";
+const SOUND: &str = "AudioSourceComponent";
+
+fn solid(half: [f64; 3]) -> Value {
+    json!({ "half_extents": half })
+}
+
+/// A session with a view at the origin that looks along +z, since a headless
+/// game's sounds are for nobody. Its sounds play from `folder`.
+struct Listening {
+    world: World,
+    hub: pulsar_events::EventHub,
+    state: ComponentRuntimeState,
+    folder: tempfile::TempDir,
+}
+
+impl Listening {
+    fn new() -> Self {
+        pulsar_plugins::deactivate();
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("hum.wav"), hum()).unwrap();
+        let mut world = World::new();
+        put(
+            &mut world,
+            "ground",
+            [0.0, -0.5, 0.0],
+            WALL,
+            solid([50.0, 0.5, 50.0]),
+        );
+        let mut state = ComponentRuntimeState::new(SessionKind::Standalone);
+        state.scope_mut().insert_resource(ViewPose {
+            position: [0.0, 1.6, 0.0],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+        });
+        let hub = pulsar_events::EventHub::new();
+        Self {
+            world,
+            hub,
+            state,
+            folder,
+        }
+    }
+
+    fn radio(&mut self, id: &str, at: [f64; 3], ignores_walls: bool) {
+        let asset = self.folder.path().join("hum.wav");
+        let properties = json!({
+            "sound_asset": asset.to_str().unwrap(), "looping": true, "max_distance": 40.0,
+            "ignores_walls": ignores_walls,
+        });
+        put(&mut self.world, id, at, SOUND, properties);
+    }
+
+    /// The decibels taken from `object`'s sound, once they are in `wanted`.
+    fn behind(&mut self, object: &str, wanted: std::ops::Range<f32>) -> f32 {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut seen = None;
+        while Instant::now() < deadline {
+            let (world, state) = (&mut self.world, &mut self.state);
+            pulsar_world_registry::tick_live_components(world, &self.hub, 1.0 / 60.0, 1, state);
+            self.hub.flush(pulsar_events::FlushPoint::AfterSystems);
+            seen = live::sessions().last().and_then(|session| {
+                let shown = session.watch();
+                let mut sounds = shown.sounds.iter();
+                sounds
+                    .find(|sound| sound.object.as_deref() == Some(object))
+                    .map(|sound| sound.behind)
+            });
+            if let Some(loss) = seen.filter(|loss| wanted.contains(loss)) {
+                return loss;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("{object}: {seen:?} dB, not in {wanted:?}")
+    }
+}
+
 #[test]
 fn a_wall_of_the_levels_colliders_is_heard_between_a_sound_and_the_view() {
     let _project = one_at_a_time();
-    pulsar_plugins::deactivate();
-    let folder = tempfile::tempdir().unwrap();
-    let asset = folder.path().join("hum.wav");
-    std::fs::write(&asset, hum()).unwrap();
-
-    let mut world = World::new();
-    let solid = |half: [f64; 3]| json!({ "half_extents": half });
-    let radio = |ignores_walls: bool| {
-        json!({
-            "sound_asset": asset.to_str().unwrap(), "looping": true, "max_distance": 40.0,
-            "ignores_walls": ignores_walls,
-        })
-    };
+    let mut game = Listening::new();
     // A wall 12 m long and 4 m high, 3 m in front of the view.
-    let (wall, sound) = ("ColliderComponent", "AudioSourceComponent");
-    for (id, position, class, properties) in [
-        ("ground", [0.0, -0.5, 0.0], wall, solid([50.0, 0.5, 50.0])),
-        ("wall", [0.0, 2.0, 3.0], wall, solid([6.0, 2.0, 0.2])),
-        ("behind", [0.0, 1.5, 6.0], sound, radio(false)),
-        ("through", [0.0, 1.5, 6.0], sound, radio(true)),
-        ("beside", [6.0, 1.5, 0.0], sound, radio(false)),
-    ] {
-        put(&mut world, id, position, class, properties);
-    }
+    put(
+        &mut game.world,
+        "wall",
+        [0.0, 2.0, 3.0],
+        WALL,
+        solid([6.0, 2.0, 0.2]),
+    );
+    game.radio("behind", [0.0, 1.5, 6.0], false);
+    game.radio("through", [0.0, 1.5, 6.0], true);
+    game.radio("beside", [6.0, 1.5, 0.0], false);
+    // Around the wall, not only what comes through it.
+    game.behind("behind", 3.0..25.0);
+    game.behind("through", 0.0..0.01);
+    game.behind("beside", 0.0..0.5);
+}
 
-    let hub = pulsar_events::EventHub::new();
-    let mut state = ComponentRuntimeState::new(SessionKind::Standalone);
-    state.scope_mut().insert_resource(ViewPose {
-        position: [0.0, 1.6, 0.0],
-        forward: [0.0, 0.0, 1.0],
-        up: [0.0, 1.0, 0.0],
-    });
-    let mut seen = Vec::new();
-    let behind = |seen: &[live::PlayingSound], object: &str| {
-        seen.iter()
-            .find(|sound| sound.object.as_deref() == Some(object))
-            .map(|sound| sound.behind)
-    };
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < deadline {
-        pulsar_world_registry::tick_live_components(&mut world, &hub, 1.0 / 60.0, 1, &mut state);
-        hub.flush(pulsar_events::FlushPoint::AfterSystems);
-        if let Some(session) = live::sessions().last() {
-            seen.clone_from(&session.watch().sounds);
-        }
-        // Around the wall, not only what comes through it.
-        if behind(&seen, "behind").is_some_and(|loss| (3.0..25.0).contains(&loss)) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
+/// A door on a kinematic body, as a script moves one.
+#[test]
+fn a_physics_door_is_heard_to_shut_and_to_open() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    // A wall as high as a house, with a doorway in front of the view.
+    let half = [15.0, 5.0, 0.15];
+    for (id, x) in [("left", -15.6), ("right", 15.6)] {
+        put(&mut game.world, id, [x, 5.0, 3.0], WALL, solid(half));
     }
-    let wall = behind(&seen, "behind").expect("it plays");
-    assert!((3.0..25.0).contains(&wall), "around the wall: {seen:?}");
-    assert_eq!(behind(&seen, "through"), Some(0.0), "{seen:?}");
-    let beside = behind(&seen, "beside").expect("it plays");
-    assert!(beside < 0.5, "nothing in between: {seen:?}");
+    put(
+        &mut game.world,
+        "lintel",
+        [0.0, 6.1, 3.0],
+        WALL,
+        solid([0.6, 3.9, 0.15]),
+    );
+    let (open, shut) = ([1.4, 1.1, 2.7], [0.0, 1.1, 2.8]);
+    let door = put(&mut game.world, "door", open, WALL, solid([0.6, 1.1, 0.03]));
+    give(
+        &mut game.world,
+        door,
+        "RigidBodyComponent",
+        json!({ "body_type": "Kinematic" }),
+    );
+    game.radio("radio", [0.0, 1.5, 6.0], false);
+
+    let clear = game.behind("radio", 0.0..2.0);
+    // It slides in front of the doorway, and away again.
+    move_to(&mut game.world, door, shut);
+    let behind = game.behind("radio", 12.0..40.0);
+    move_to(&mut game.world, door, open);
+    game.behind("radio", 0.0..2.0);
+    println!("open {clear} dB, shut {behind} dB");
 }
