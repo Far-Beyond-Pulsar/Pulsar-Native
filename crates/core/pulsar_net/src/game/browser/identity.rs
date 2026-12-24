@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use quinn_proto::crypto;
 use quinn_proto::crypto::rustls::QuicServerConfig;
-use rcgen::{CertificateParams, KeyPair};
+use rcgen::{CertificateParams, PublicKeyData, SerialNumber, SignatureAlgorithm, SigningKey};
+use ring::rand::SystemRandom;
+use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_ASN1_SIGNING};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use time::{Duration, OffsetDateTime};
@@ -46,6 +48,50 @@ impl std::fmt::Display for IdentityError {
 
 impl std::error::Error for IdentityError {}
 
+/// The key of a certificate made here, signing with ring.
+///
+/// rcgen is built without its own crypto: its tables of ring's algorithms are
+/// statics that point at statics, which does not link on Windows when ring is
+/// inside a shared library, as it is beside every plugin library.
+struct Key {
+    pair: EcdsaKeyPair,
+    pkcs8: Vec<u8>,
+}
+
+impl Key {
+    fn generate() -> Result<Self, rcgen::Error> {
+        let random = SystemRandom::new();
+        let failed = |_| rcgen::Error::RingUnspecified;
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random)
+            .map_err(failed)?;
+        let pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random)
+                .map_err(|error| rcgen::Error::RingKeyRejected(error.to_string()))?;
+        Ok(Self {
+            pair,
+            pkcs8: pkcs8.as_ref().to_vec(),
+        })
+    }
+}
+
+impl PublicKeyData for Key {
+    fn der_bytes(&self) -> &[u8] {
+        self.pair.public_key().as_ref()
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        &rcgen::PKCS_ECDSA_P256_SHA256
+    }
+}
+
+impl SigningKey for Key {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        let signature = self.pair.sign(&SystemRandom::new(), message);
+        let signature = signature.map_err(|_| rcgen::Error::RingUnspecified)?;
+        Ok(signature.as_ref().to_vec())
+    }
+}
+
 /// A certificate and its key.
 pub struct Identity {
     crypto: Arc<QuicServerConfig>,
@@ -64,13 +110,17 @@ impl Identity {
     /// One nobody vouches for, that holds for twelve days. A page has to be
     /// told its [`hash`](Self::hash).
     pub fn made_here() -> Result<Self, IdentityError> {
-        let key = KeyPair::generate().map_err(IdentityError::Unmade)?;
+        let key = Key::generate().map_err(IdentityError::Unmade)?;
         let mut params =
             CertificateParams::new(["localhost".to_owned()]).map_err(IdentityError::Unmade)?;
         params.not_before = OffsetDateTime::now_utc() - BEFORE;
         params.not_after = params.not_before + HOLDS;
+        let mut serial =
+            ring::digest::digest(&ring::digest::SHA256, key.der_bytes()).as_ref()[..20].to_vec();
+        serial[0] &= 0x7f;
+        params.serial_number = Some(SerialNumber::from(serial));
         let certificate = params.self_signed(&key).map_err(IdentityError::Unmade)?;
-        let key = PrivatePkcs8KeyDer::from(key.serialize_der());
+        let key = PrivatePkcs8KeyDer::from(key.pkcs8);
         Self::new(vec![certificate.der().clone()], key.into())
     }
 

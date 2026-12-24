@@ -99,7 +99,8 @@ fn load(project: &Path, name: &str, objects: &[(String, Value)]) -> SharedScene 
             })
         })
         .collect();
-    let level = json!({ "version": "2.1", "objects": listed, "components": components, "metadata": {} });
+    let level =
+        json!({ "version": "2.1", "objects": listed, "components": components, "metadata": {} });
     let path = project.join(name);
     std::fs::write(&path, level.to_string()).unwrap();
     RuntimeLevel::load(&path).expect("the level loads").scene()
@@ -138,13 +139,18 @@ fn refused(
 ) -> Vec<String> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("pipelines on device target"),
-        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
     let eye = glam::Vec3::new(0.0, 2.0, 6.0);
@@ -188,7 +194,12 @@ fn refused(
             break;
         }
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        if let PipelineStatus::Invalid { id, reason, details } = renderer.renderer.pipeline_status() {
+        if let PipelineStatus::Invalid {
+            id,
+            reason,
+            details,
+        } = renderer.renderer.pipeline_status()
+        {
             found.push(format!("`{id}`: {reason}\n{}", details.join("\n")));
             break;
         }
@@ -244,10 +255,17 @@ fn every_pipeline_of_the_shipped_graph_is_accepted_by_the_device() {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: the shipped pipelines on the device");
         return;
     };
-    for (name, objects) in [("empty.level", Vec::new()), ("every_class.level", every_class())] {
+    for (name, objects) in [
+        ("empty.level", Vec::new()),
+        ("every_class.level", every_class()),
+    ] {
         let scene = load(project.path(), name, &objects);
         println!("{name}: {} objects", objects.len());
         let found = refused(&scene, &device, &queue, &errors);
-        assert!(found.is_empty(), "{name}: the device refused\n{}", found.join("\n\n"));
+        assert!(
+            found.is_empty(),
+            "{name}: the device refused\n{}",
+            found.join("\n\n")
+        );
     }
 }

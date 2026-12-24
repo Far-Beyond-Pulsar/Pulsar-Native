@@ -143,6 +143,7 @@ pub fn engine_device_descriptor<'a>(
         experimental_features,
         memory_hints: memory_hints(&host.memory_hints, policy),
         trace: host.trace.clone(),
+        default_queue: wgpu::QueueDescriptor::default(),
     }
 }
 
