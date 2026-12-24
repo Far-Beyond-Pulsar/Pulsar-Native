@@ -108,7 +108,7 @@ fn plugin_events_reach_host_subscribers_through_the_engine_hub() {
     let _mine = hub.bus().subscribe_with(
         SubscribeOptions::channel(Channel::Entity(7)),
         move |e: &Hit| {
-            h.lock().unwrap().push(*e);
+            h.lock().unwrap().push(e.clone());
         },
     );
     let others = Arc::new(AtomicU64::new(0));
