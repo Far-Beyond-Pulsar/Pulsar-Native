@@ -122,7 +122,7 @@
       "transform": {
         "position": [
           0.0,
-          1000.4,
+          999.67,
           24.0
         ],
         "rotation": [
@@ -1771,7 +1771,7 @@
         "enabled": true,
         "data": {
           "body_type": "Dynamic",
-          "mass": 2200.0
+          "mass": 6500.0
         }
       },
       {

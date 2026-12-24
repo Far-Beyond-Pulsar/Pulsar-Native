@@ -1,10 +1,12 @@
 // A raft that sails to where you stand on it: walk to its bow to go on, to a
-// side to turn that way, to the middle to stop.
+// side to turn that way, to the middle to stop. Who swims by does not steer it.
 export default class Raft extends ScriptClass {
     // How hard it pulls with you at its edge, in newtons.
-    pull: number = 9000.0;
+    pull: number = 18000.0;
     // It listens to whoever is this near to its middle, in metres.
     deck: number = 3.2;
+    // Whoever stands on it has their middle this far over its own, in metres.
+    aboard: number = 0.6;
     @ownComponent body!: RigidBodyComponent;
 
     tick(delta: number): void {
@@ -19,7 +21,11 @@ export default class Raft extends ScriptClass {
         }
         // The planet's middle is the level's: up is away from it.
         let up: Vec3 = here.normalize;
-        let along: Vec3 = to.sub(up.scale(to.dot(up)));
+        let over: number = to.dot(up);
+        if (over < this.aboard) {
+            return;
+        }
+        let along: Vec3 = to.sub(up.scale(over));
         this.body.add_force(along.scale(this.pull / this.deck));
     }
 }
