@@ -521,7 +521,7 @@ Known, not fixed. Ordered roughly by how much they matter.
   aperture, stage and hole tests. The overlay preserves direct billboards in
   front of the aperture and clips their fragments behind it.
 - **Participating media**: the aperture carries its plane depth alongside
-  its opening ID. The fog composite samples the primary camera's integrated
+  its opening ID. The media composite samples the primary camera's integrated
   medium up to that plane. The primary froxel and analytic lens paths use
   lights from slot zero. The analytic lens visibility test treats the aperture
   as the end of that world. Integrating destination-space fog and scattering

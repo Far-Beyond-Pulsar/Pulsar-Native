@@ -37,6 +37,9 @@ pub const CONTENT_DIR_NAME: &str = "Content";
 pub const CONTENT_DIR_ENV: &str = "PULSAR_CONTENT_DIR";
 /// Environment override: use this project root (loose dev files).
 pub const PROJECT_ROOT_ENV: &str = "PULSAR_PROJECT_ROOT";
+/// Set in a game that Build & Run started: its author plays it, though its
+/// content is packaged as a player's is (see [`is_shipped`]).
+pub const EDITOR_RUN_ENV: &str = "PULSAR_EDITOR_RUN";
 /// Environment override: where a pak's assets are unpacked for loaders
 /// that only read files (see [`ContentRoot::asset_root`]).
 pub const ASSET_CACHE_ENV: &str = "PULSAR_ASSET_CACHE";
@@ -409,6 +412,13 @@ static CURRENT: RwLock<Option<ContentRoot>> = RwLock::new(None);
 /// The process's content, once [`ContentRoot::install`]ed.
 pub fn current() -> Option<ContentRoot> {
     CURRENT.read().clone()
+}
+
+/// Whether this is the game as its players get it: packaged, and not started by
+/// the editor. What only its author wants to see is not for them.
+pub fn is_shipped() -> bool {
+    let from_editor = std::env::var_os(EDITOR_RUN_ENV).is_some_and(|value| !value.is_empty());
+    !from_editor && current().is_some_and(|content| content.is_packaged())
 }
 
 /// Replace (or clear) the process's content without touching the virtual

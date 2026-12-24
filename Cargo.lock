@@ -7629,6 +7629,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-media-composite"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-mesh-rays"
 version = "0.1.0"
 dependencies = [
@@ -7662,6 +7673,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -8278,6 +8290,8 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-hiz",
  "helio-scene-join",
  "helio-settings",
@@ -8322,6 +8336,7 @@ dependencies = [
  "helio-pass-gtao",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -8671,6 +8686,7 @@ dependencies = [
  "helio-pass-denoise",
  "helio-pass-history",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-reference",
  "pollster 0.4.0",
  "profiling_api",
@@ -11075,6 +11091,7 @@ dependencies = [
  "helio-vg-stream",
  "helio_component",
  "image",
+ "meshopt",
  "naga",
  "parking_lot 0.12.5",
  "plugin_editor_api",
@@ -11807,11 +11824,14 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
+ "npcs_plugin",
  "pulsar_class",
  "pulsar_core",
  "pulsar_game",
  "pulsar_net",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -12147,6 +12167,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "physics_api",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -12207,13 +12228,21 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
+ "helio",
  "npcs_component",
  "npcs_editor",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_class",
+ "pulsar_content",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
@@ -22561,6 +22590,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
