@@ -12,8 +12,10 @@ just net-bots --bots 1000 --objects 10000 --player-threads 3   a full server
 just net-bots --link-kb 10                       players on slow links, 10 kB/s each
 just net-bots --flood 50000                      50,000 fake joins a second meanwhile
 just net-bots --zones 4                          the world on four servers behind a gateway
+just net-bots --servers 6 --kill-every 20 --day 240   zones that split and join, a server killed every 20 s
 just net-bots --bots 8 --seconds 5 --check       exit 1 if a player was lost or ended with a wrong object
 just net-bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
+just net-bots --npcs --objects 10000 --in-sight 700 --zones 4    the same NPCs on four servers
 just net-bots --out <folder>                     also write report.md and report.json
 ```
 
@@ -36,6 +38,10 @@ just net-bots --out <folder>                     also write report.md and report
 - With `--zones` the world is on that many servers (`MULTIPLAYER_GAME_PLAN.md`, section 22), each a process with a store
   of its own, and the players join a gateway in another one. Objects walk from zone to zone all the time. At the end
   every object must be in exactly one zone, too.
+- With `--servers` a director splits and joins the zones (section 24 there), on that many servers with the command line of
+  real ones. `--gateways` shares the players out, `--rules` are the director's as JSON, `--kill-every` kills a server that
+  has a zone and starts another (and the director with every fifth), and with `--day` everyone is drawn to one corner of
+  the world and then to the one across. The report says how many zones there were and how long one had no server.
 - At the end everything stands still and each player's objects are compared with the server's: missing, misplaced
   (more than the position step off) and extra ones are counted. A player gets whole cells, so up to two cell sizes
   past the margin are not extra.
@@ -84,7 +90,22 @@ ran slower in that cloud session than for the table above, so only the memory ca
 
 About 16 to 19 MB less than with the renderer linked.
 
-Before `pulsar_state_sync::cells` every changed object was copied into every player's session. The same cases then, on
+With SceneDB's cells (2026-12-24, `MULTIPLAYER_GAME_PLAN.md`, section 14), which send the bytes that changed and not
+packed bits. Before and after ran one after the other on the same machine, 10 to 12 s each:
+
+| Players | Objects | Capture, ms: before | after | Send, ms: before | after | 99% of sends, ms: before | after | kB/s per player: before | after |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 1,000 | 0.49 | 0.41 | 1.9 | 1.9 | 2.5 | 3.3 | 12.4 | 15.2 |
+| 500 | 10,000 | 4.42 | 3.60 | 9.4 | 8.5 | 19.0 | 16.4 | 13.8 | 16.9 |
+| 1,000 | 10,000 | 5.78 | 4.96 | 20.5 | 19.5 | 43.2 | 40.9 | 13.7 | 16.6 |
+| 500, 760 in sight | 1,000 | 0.46 | 0.37 | 11.0 | 9.2 | 19.8 | 20.3 | 39.0 | 45.6 |
+| 50, links of 10 kB/s | 1,000 | 0.58 | 0.45 | 1.6 | 1.6 | 3.8 | 2.2 | 7.2 | 7.4 |
+
+Capture takes about a sixth less, a send up to a sixth less, and there is about a fifth more traffic where the link has
+room for it. It was one run each, with the players on the same cores, so small differences say nothing. Every player
+ended with exactly the server's objects in all of them.
+
+Before there were segments every changed object was copied into every player's session. The same cases then, on
 the same machine and day (main 4dd7ef40):
 
 | Players | Objects | Tick, ms | Sends per second | kB/s per player | Memory, MB |
@@ -114,6 +135,40 @@ machine on the same day.
 
 A tick has 33.3 ms. With 250 players in this world nearly every NPC is near one of them, so this is a crowded case. All players
 joined, none was lost and each ended with exactly the server's objects.
+
+On several servers (2026-12-24), 100 players and 10,000 NPCs, one server and four zones one after the other on the same machine:
+
+| Servers | NPCs on each | Tick, ms | 99% of ticks, ms | Send, ms | 99% of sends, ms | Sends per second | kB/s per player | Memory of each, MB | Cores for each |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| one | 10,000 | 23.4 | 36.3 | 4.5 | 15.8 | 30 | 35.4 | 225 | 1.49 |
+| 4 zones | 2,491 to 2,569 | 16.0 to 16.5 | 33 to 35 | | | 30 | | 350 | 0.50 to 0.53 |
+| and their gateway | | | | 5.1 | 24.5 | 31 | 46.1 | 90 | 0.36 |
+
+59 NPCs walked from zone to zone, what they know and are doing with them, and every player ended with exactly the right
+ones. The four zones, the gateway and the players share four cores, so this says that zones are right and not that they are faster.
+
+Zones that split, on servers that are killed (2026-12-24): 100 players, 5,000 NPCs, a crowd that wanders, a server killed every 15 s:
+
+```
+just net-bots --npcs --bots 100 --objects 5000 --in-sight 300 --servers 4 --day 50 --kill-every 15 --seconds 60
+  --rules '{"split_above":0.4,"merge_below":0.3,"split_after_s":3,"merge_after_s":5}'
+```
+
+| | Navmesh built on the threads of the tick | Read from its file |
+|---|---:|---:|
+| Splits, servers killed | 2, 3 | 2, 3 |
+| Longest without a server, ms | 819 | 1,207 |
+| Sent to each player, kB/s | 3.0 | 20.4 |
+| 99% of the objects are at most this old, ms | 14,600 | 915 |
+| Longest tick of a server, ms | 1,230 | 330 |
+| NPCs lost or doubled, of 5,000 | 0 | 0 |
+| Wrong at the end | 0 of 44,168 | 0 of 28,298 |
+
+Each server that takes a zone begins with the whole level. On the left it built the level's navmesh first, 30 s of work for a core, on the
+threads that each of its ticks waits for. Now a game builds on threads of its own that let others go first
+(`editor_task_queue::pools::spawn_background`): one server with 5,000 NPCs and no navmesh yet sends 30 times a second meanwhile, before
+3.5 times. And the tool writes the navmesh into the level first, as the editor does before a game is packaged, so servers only read it.
+What the one tick of 330 ms does was not looked into; the times a zone has no server at all are longer.
 
 ## Slow links and fake joins (2026-12-23)
 
@@ -167,6 +222,40 @@ what the gateway's own thread takes to make one send of what the zones say.
 The zones' servers tick at the same moments by the clock on the wall (`net/slots.rs`). Before that the gateway got their
 news spread over a tick and sent 58 times a second instead of 30, with half as many bytes again. Machines whose clocks
 differ by more than about 8 ms get that too, and nothing worse.
+
+## One world with a director, 10,000 players (2026-12-24)
+
+Zones that split and join (`MULTIPLAYER_GAME_PLAN.md`, section 24), for 15 minutes. A crowd wanders through the world
+four times, a server is killed every 15 s and the director with every fifth:
+
+```
+just net-bots --bots 10000 --objects 10000 --in-sight 10 --rate 2 --servers 7 --gateways 3 --player-threads 2
+  --work 50 --respawns 2 --rejoins 5 --seconds 900 --day 220 --kill-every 15 --check
+  --rules '{"split_above":0.4,"merge_below":0.3,"split_after_s":3,"merge_after_s":5}'
+```
+
+| | |
+|---|---:|
+| Splits, joins | 18, 16 |
+| Most zones at once | 6 |
+| Servers killed, directors killed | 59, 11 |
+| Half of the times a zone was without a server were at most | 1.0 s |
+| The longest, when the director was killed too | 8.1 s |
+| Lost connections, joins nobody answered | 0, 0 |
+| Objects lost or doubled, of 10,000 | 0 |
+| Wrong at the end, of the 224,141 objects the players had together | 0 |
+| Sent to each player | 0.9 kB/s |
+
+Rougher and smaller: 50 players and 2,000 objects of which 200 a second are replaced, 9 servers, one killed every 4 to
+8 s. In four runs of 7 minutes 308 servers and 59 directors were killed: nothing lost or doubled, every player right.
+An earlier run of this kind found an object that was there twice (`save/tests/across.rs`,
+`a_zone_knows_what_stands_across_its_edge`, has what caused it).
+
+**What it does not show.** All of it ran on 4 cores: the director, 7 servers, 3 gateways and 10,000 players. So the
+world is sent twice a second and not 30 times, a player has about 10 objects in sight, and half of what they see is up
+to 0.45 s old. The players look and have no character. `--work` makes a zone's tick longer by waiting, so that it is
+busy for the director and not for the machine. Whether 10,000 players get 30 sends a second is a question for several
+machines, and was not tried.
 
 ## What it leaves out
 

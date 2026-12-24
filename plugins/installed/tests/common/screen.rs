@@ -3,6 +3,7 @@
 // Every test binary compiles this module and uses its own part of it.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -138,6 +139,55 @@ impl Screen {
             image.save(path).expect("the frame is written");
         }
         image
+    }
+}
+
+impl Screen {
+    /// What each pass costs in a settled frame of `size` pixels: the median of
+    /// 60 frames, milliseconds.
+    pub fn costs(
+        &self,
+        level: &LevelEditorState,
+        renderer: &mut HelioRenderer,
+        size: [u32; 2],
+    ) -> BTreeMap<&'static str, f32> {
+        // Loads and compiles everything first.
+        self.frame(level, renderer, "costs");
+        let [width, height] = size;
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("screen-costs"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = target.create_view(&Default::default());
+        let mut taken = BTreeMap::<_, Vec<f32>>::new();
+        for frame in 0..120 {
+            renderer.render_frame(&self.device, &self.queue, &view, width, height, FORMAT);
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            if frame < 60 {
+                continue;
+            }
+            for (pass, ms) in renderer.gpu_timings().map(|t| t.1).unwrap_or_default() {
+                taken.entry(pass).or_default().push(ms);
+            }
+        }
+        let median = |mut ms: Vec<f32>| {
+            ms.sort_by(f32::total_cmp);
+            ms[ms.len() / 2]
+        };
+        taken.into_iter().map(|(k, ms)| (k, median(ms))).collect()
     }
 }
 

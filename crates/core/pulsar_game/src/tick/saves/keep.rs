@@ -15,7 +15,7 @@
 //! What a player who is not here owns stays in the store, however many they
 //! are, and is read when they come (`scripting::driver::kept`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +25,7 @@ use pulsar_events::builtin::GameSaved;
 use pulsar_events::gamma::Channel;
 use pulsar_world_store::{Store, StoreError};
 
+use super::super::zones::Zoned;
 use super::left::left_states;
 use crate::clock::Instant;
 use crate::save::capture::Capture;
@@ -211,8 +212,12 @@ impl TickLoop {
                 };
         let due = keep.failed || since >= keep.every || !keep.asked.is_empty();
         if may && self.can_cut() {
+            if let Some(here) = self.asks_who_is_away(due) {
+                self.ask_who_is_away(here);
+            }
             let leaving = self.leaving(due);
-            if due || !leaving.is_empty() {
+            let more = self.zoned.as_ref().is_some_and(Zoned::has_more_to_give);
+            if due || more || !leaving.is_empty() {
                 self.make_cut(leaving);
             }
         }
@@ -253,6 +258,13 @@ impl TickLoop {
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .take_record(era, identity, found);
                 }
+            }
+            Answer::Away(away) => {
+                let away = away.map_err(|error| {
+                    // The zone keeps them until they can be read.
+                    tracing::error!("What players left cannot be read: {error}");
+                });
+                self.hear_who_is_away(away.ok());
             }
             Answer::Cut(Ok(written)) => {
                 keep.failed = false;
@@ -301,6 +313,14 @@ impl TickLoop {
                 level: level.to_owned(),
                 identity,
             });
+        }
+    }
+
+    /// Ask who left something here, but for those of `here`.
+    fn ask_who_is_away(&self, here: HashSet<String>) {
+        let level = self.levels.current_level().map(str::to_owned);
+        if let (Some(keep), Some(level)) = (&self.saves.keep, level) {
+            let _ = keep.orders.send(Order::Away { level, here });
         }
     }
 

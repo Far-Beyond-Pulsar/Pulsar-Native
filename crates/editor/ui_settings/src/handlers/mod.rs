@@ -21,9 +21,17 @@ pub fn rebuild(screen: &mut SettingsScreen) {
     refilter(screen);
 }
 
-/// Apply the search to the pages and refresh the tree and the content.
+/// Apply the search and "changed only" to the pages and refresh the tree and
+/// the content.
 fn refilter(screen: &mut SettingsScreen) {
-    screen.pages = model::filter_pages(&screen.all_pages, &screen.query);
+    screen.pages = if screen.changed_only {
+        let changed = model::keep_settings(&screen.all_pages, |info| {
+            is_changed(screen, &SettingId::of(info))
+        });
+        model::filter_pages(&changed, &screen.query)
+    } else {
+        model::filter_pages(&screen.all_pages, &screen.query)
+    };
     let selected_shown = screen
         .selected_page
         .as_deref()
@@ -38,7 +46,7 @@ fn refilter(screen: &mut SettingsScreen) {
 
 /// The tree rows for the current pages and open rows.
 pub fn refresh_tree(screen: &mut SettingsScreen) {
-    screen.tree = model::tree_rows(&screen.pages, &screen.expanded, !screen.query.is_empty());
+    screen.tree = model::tree_rows(&screen.pages, &screen.expanded, screen.is_narrowed());
 }
 
 /// The content rows of the selected page, scrolled to its top.
@@ -48,11 +56,11 @@ fn refresh_content(screen: &mut SettingsScreen) {
 }
 
 /// The rows of the selected page; its advanced sections while they were opened,
-/// or a search is on.
+/// or the pages are narrowed.
 fn layout_rows(screen: &mut SettingsScreen) {
     let (rows, headings) = match screen.current_page() {
         Some((_, page)) => {
-            let advanced = screen.advanced_open.contains(&page.id) || !screen.query.is_empty();
+            let advanced = screen.advanced_open.contains(&page.id) || screen.is_narrowed();
             model::content_rows(page, advanced)
         }
         None => (Vec::new(), Vec::new()),
@@ -66,7 +74,7 @@ pub fn open_advanced(screen: &mut SettingsScreen) {
     let Some(id) = screen.current_page().map(|(_, page)| page.id.clone()) else {
         return;
     };
-    if screen.advanced_open.insert(id) && screen.query.is_empty() {
+    if screen.advanced_open.insert(id) && !screen.is_narrowed() {
         let shown = screen.rows.len();
         layout_rows(screen);
         // The rows before the one that stood for them are the same.
@@ -83,6 +91,17 @@ pub fn set_query(screen: &mut SettingsScreen, query: String) {
         return;
     }
     screen.query = query;
+    refilter(screen);
+}
+
+/// Show only the settings that differ from their default, or all of them. The
+/// list is made now: a setting reset while it is shown stays, so the reset can
+/// be seen.
+pub fn set_changed_only(screen: &mut SettingsScreen, changed_only: bool) {
+    if screen.changed_only == changed_only {
+        return;
+    }
+    screen.changed_only = changed_only;
     refilter(screen);
 }
 

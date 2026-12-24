@@ -59,7 +59,8 @@ to load against libraries built by the other.
   `--check`) that depends on every crate inside the shared libraries with the union of the features anyone asks for,
   as a dependency **and** as a build dependency (resolver 2 unifies the copy a build script or proc-macro uses
   apart from the copy target code uses), per platform (`[target.<triple>.*]`). Every build includes it.
-- It must be regenerated whenever a dependency anywhere in the workspace changes.
+- It must be regenerated whenever a dependency anywhere in the workspace changes. CI does not run `--check`. After
+  regenerating, run any cargo command and commit `Cargo.lock` with it.
 - The union covers the whole workspace, dev dependencies included. It once covered only the editor and the
   plugins: a test build then asked the target copy of a shared library for more than the pins gave the copy a
   build script uses, cargo built the library twice under one file name, and the second overwrote the first

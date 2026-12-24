@@ -75,6 +75,13 @@ opens a project must load them: unloaded, it runs on schema defaults. When savin
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
 
+For a local project, the file index watcher reloads each registered `plugin` group's TOML
+after an external save, including replacement by rename. The project override wins over the
+default. Removing a key or deleting the file restores defaults for the removed values. An
+unsaved edit in the editor takes precedence for that group. The previous values survive
+malformed TOML or a validation error such as invalid JSON in a language server's
+`initialization_options`. Only changes to effective values notify the group's listeners.
+
 A setting a plugin's runtime reads (physics, audio, input, screen UI, motion capture) is a
 `project` one: `ProjectSettingsRegistration`, with the plugin's own module holding the schema,
 the typed config and its `from_config`. Each such module tests that the schema's defaults are
@@ -111,6 +118,10 @@ another page, after that page's first layout). Scrolling highlights the section 
 
 Search filters both: a page or section whose title matches keeps all of it, otherwise only the
 matching settings (label, key, description) stay, and every folder opens.
+
+**Changed from default**, the checkbox under the search box, keeps only the settings that differ from their default,
+over every page and with the advanced ones: what an old project still stores. The list is made when it is checked (or
+the search changes), so a setting reset from it stays in view until then.
 
 Controls by `FieldType`: switch, dropdown (over string or integer values), slider (a range of 200
 steps at most, written when the mouse button is released; a longer range is a number input), number input

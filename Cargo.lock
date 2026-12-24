@@ -7135,6 +7135,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-air-light"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-billboard"
 version = "0.1.0"
 dependencies = [
@@ -8298,6 +8309,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
+ "helio-pass-air-light",
  "helio-pass-buffer-view",
  "helio-pass-debug-overlay",
  "helio-pass-denoise",
@@ -11093,6 +11105,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rayon",
+ "rustc-hash 2.1.3",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -11312,6 +11325,7 @@ dependencies = [
 name = "mocap_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_import",
  "bytemuck",
  "editor_task_queue",
  "engine_fs",
@@ -12112,10 +12126,15 @@ name = "npcs-examples"
 version = "0.1.0"
 dependencies = [
  "blueprint_editor_plugin",
+ "engine_backend",
+ "engine_state",
  "gpui-ce",
  "npcs_editor",
  "npcs_plugin",
+ "parking_lot 0.12.5",
  "plugin_editor_api",
+ "pulsar_game",
+ "pulsar_world_registry",
  "serde_json",
  "ui",
 ]
@@ -12171,6 +12190,7 @@ dependencies = [
 name = "npcs_editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "blueprint_api",
  "engine_backend",
  "engine_fs",
@@ -12192,6 +12212,8 @@ dependencies = [
  "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
  "tracing",
  "ui",
  "ui_common",
@@ -14662,6 +14684,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -14704,6 +14727,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "ui_level_editor",
@@ -15847,7 +15871,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
- "pulsar_script_vm",
+ "pulsar_script_module",
 ]
 
 [[package]]
@@ -15857,6 +15881,7 @@ dependencies = [
  "glam 0.33.5",
  "pulsar_script_codegen",
  "pulsar_script_math",
+ "pulsar_script_module",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -15870,6 +15895,16 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+]
+
+[[package]]
+name = "pulsar_script_module"
+version = "0.1.0"
+dependencies = [
+ "bincode 2.0.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -15928,11 +15963,11 @@ dependencies = [
 name = "pulsar_script_vm"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
  "inventory",
  "libloading 0.9.0",
  "pulsar_hot_code",
  "pulsar_reflection",
+ "pulsar_script_module",
  "pulsar_script_vm_test_library",
  "scenedb_api",
  "serde",
@@ -15993,11 +16028,6 @@ dependencies = [
 [[package]]
 name = "pulsar_state_sync"
 version = "0.1.0"
-dependencies = [
- "rayon",
- "rustc-hash 2.1.3",
- "web-time",
-]
 
 [[package]]
 name = "pulsar_std"
@@ -16410,6 +16440,7 @@ dependencies = [
  "helio-pass-history",
  "helio-pass-hiz",
  "helio-pass-light-tree",
+ "helio-pass-media-composite",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -18838,10 +18869,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-dependencies = [
- "serde",
- "serde_core",
-]
 
 [[package]]
 name = "seq-macro"
@@ -19361,6 +19388,7 @@ name = "skeletal_assets"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "engine_fs",
  "glam 0.33.5",
  "graphy-blueprint",
@@ -19368,6 +19396,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "smallvec",
  "tempfile",
  "uuid 1.25.0",
 ]
@@ -23319,6 +23348,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-feature-api",
+ "helio-mats",
  "helio-pass-voxel-planet",
  "helio-settings",
  "helio-tasks",
@@ -23343,10 +23373,13 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "helio-mats",
  "helio-pass-voxel-planet",
  "helio_component",
+ "image",
  "parking_lot 0.12.5",
  "profiling_api",
  "pulsar_reflection",
@@ -23381,6 +23414,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-graph-asset",
+ "helio-mats",
  "helio-pass-foliage-place",
  "helio-pass-sky",
  "helio-pass-volumetric-fog",
@@ -23392,11 +23426,13 @@ dependencies = [
  "image",
  "lights_component",
  "lights_plugin",
+ "materials_plugin",
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "pollster 0.4.0",
  "post_component",
  "post_plugin",
+ "pulsar_class",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -23407,6 +23443,7 @@ dependencies = [
  "serde_json",
  "sky_component",
  "sky_plugin",
+ "tempfile",
  "tracing-subscriber",
  "ui",
  "ui_common",

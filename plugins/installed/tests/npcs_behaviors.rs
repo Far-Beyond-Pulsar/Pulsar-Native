@@ -9,6 +9,7 @@ use installed_plugins as _;
 use npcs_plugin::npcs_component::build::NavmeshBuilder;
 use npcs_plugin::npcs_component::controller::{file_changed, Brain, MemoryValues};
 use npcs_plugin::npcs_component::navigation::{self, follow};
+use npcs_plugin::npcs_component::npcs_behavior::tree::Value;
 use npcs_plugin::npcs_component::route::RoutePoint;
 use npcs_plugin::npcs_component::{
     AiControllerComponent, NavAgentComponent, NavmeshComponent, PatrolRouteComponent,
@@ -189,7 +190,7 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     game.until("the first point again", 12.0, near(-4.0));
 
     // Told of the player, from outside: it drops the patrol at once.
-    let mut tell = |world: &mut World, method: &str, mut args: Vec<Box<dyn std::any::Any>>| {
+    let tell = |world: &mut World, method: &str, mut args: Vec<Box<dyn std::any::Any>>| {
         let class = component_id_for_class("AiControllerComponent").unwrap();
         world
             .call_component_method(mind, class, method, &mut args)
@@ -241,6 +242,21 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
             .map(|seen| *seen),
         Some(7.0)
     );
+
+    // As a save or another server has it: one made from that knows it too.
+    let kept = serde_json::to_value(&*game.world.get::<AiControllerComponent>(mind).unwrap());
+    let kept = kept.unwrap();
+    assert_eq!(kept["remembers"], json!({ "values": { "Seen": 7 } }));
+    let guard_2 = object(&mut game.world, "guard_2", [-6.0, 0.0, 8.0]);
+    attach_value(&mut game.world, guard_2, NavAgentComponent::default()).unwrap();
+    let class = NewInstance::new("AiControllerComponent");
+    let kept = ComponentPayload::Json(kept);
+    let mind_2 = place_component(&mut game.world, guard_2, class, kept).unwrap();
+    game.until("a second one that has counted", 5.0, |world| {
+        let brain = world.get::<Brain>(mind_2);
+        let runner = brain.as_ref().and_then(|brain| brain.runner.as_ref());
+        runner.is_some_and(|runner| runner.memory()[2] == Value::Integer(7))
+    });
 
     // A file that no longer reads: what runs goes on.
     std::fs::write(&file, "{ not a behavior").unwrap();

@@ -414,6 +414,54 @@ mod undo_redo_tests {
         }
     }
 
+    // The revert button: every target goes back to what the component declares
+    // for the property, as one undo step, and a second revert changes nothing
+    // to undo.
+    #[test]
+    fn revert_component_property_puts_the_declared_default_back() {
+        let mut state = LevelEditorState::new();
+        let ids: Vec<String> = (0..2)
+            .map(|i| add_light_object(&mut state, &format!("Lamp {i}"), true))
+            .collect();
+        let default = crate::scene_edit::classes::default_of_property(
+            &state.scene.world(),
+            &ids[0],
+            0,
+            "LightComponent",
+            "intensity",
+        )
+        .and_then(|value| value.downcast_ref::<f32>().copied())
+        .expect("intensity has a default");
+        execute_command(
+            &mut state,
+            SceneCommand::SetComponentPropertyOnMany {
+                targets: ids.iter().map(|id| (id.clone(), 0)).collect(),
+                class_name: "LightComponent".to_string(),
+                prop_name: "intensity".to_string(),
+                value: Box::new(default + 77.0),
+            },
+        );
+
+        let revert = |prop_name: &str| SceneCommand::RevertComponentProperty {
+            targets: ids.iter().map(|id| (id.clone(), 0)).collect(),
+            class_name: "LightComponent".to_string(),
+            prop_name: prop_name.to_string(),
+        };
+        assert!(execute_command(&mut state, revert("intensity")).changed);
+        for id in &ids {
+            assert_eq!(intensity(&state, id), default, "{id}");
+        }
+        assert!(state.scene.undo());
+        for id in &ids {
+            assert_eq!(
+                intensity(&state, id),
+                default + 77.0,
+                "{id} back by one undo"
+            );
+        }
+        assert!(!execute_command(&mut state, revert("no_such_property")).changed);
+    }
+
     // The properties panel mass-edits only a selection that shares one
     // archetype (object type and component classes).
     #[test]

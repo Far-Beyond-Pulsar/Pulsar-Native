@@ -25,6 +25,7 @@ mod fixtures;
 use fixtures::*;
 
 mod across;
+mod directed;
 mod gateway;
 mod keep;
 mod killed;
@@ -36,6 +37,7 @@ mod served;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_that_change;
 
 const HERO: &str = "hero-guid";
 const SPAWNER: &str = "spawner-guid";
@@ -882,7 +884,6 @@ fn what_following_the_changes_costs() {
                 tracker.follow(&world);
             }
             follows.push(start.elapsed());
-            engine_backend::scene::end_change_window(&world);
         }
         writes.sort();
         follows.sort();

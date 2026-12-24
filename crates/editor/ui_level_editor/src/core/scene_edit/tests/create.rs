@@ -16,7 +16,7 @@ fn every_shell_create_kind_adds_one_selected_object() {
     assert_eq!(ids, ["empty", "folder", "camera"]);
     for kind in ids {
         let mut state = LevelEditorState::new();
-        let result = create::create(&mut state, kind);
+        let result = create::create(&mut state, kind, None);
         assert!(result.changed, "{kind}: {}", result.no_op_reason);
         let id = result.affected_ids[0].clone();
         assert_eq!(state.scene.selected_object(), Some(id.clone()), "{kind}");
@@ -36,6 +36,6 @@ fn every_shell_create_kind_adds_one_selected_object() {
 #[test]
 fn an_unknown_kind_adds_nothing() {
     let mut state = LevelEditorState::new();
-    assert!(!create::create(&mut state, "dragon").changed);
+    assert!(!create::create(&mut state, "dragon", None).changed);
     assert!(!state.scene.can_undo());
 }
