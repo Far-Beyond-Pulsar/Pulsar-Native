@@ -4,17 +4,25 @@
 //! before anything knows it, or a pipeline kept outside the graph is caught
 //! here by the name of the file whose edit goes nowhere.
 //!
+//! An object stays on the screen while the shader it is drawn with is edited:
+//! no frame between the old picture and the new one is without it.
+//!
 //! A process of its own: it edits every shader. Needs a GPU device; without
 //! one it skips.
 
+use std::path::Path;
 use std::sync::Arc;
 
+use engine_backend::scene::{RuntimeLevel, SceneWorldExt, SharedScene, attachments};
 use engine_backend::subsystems::render::{
     DeviceOwner, FrameProjection, FrameView, SceneRenderer, SceneRendererOptions,
 };
+use helio::ReloadMode;
 use helio_core::shader::hot;
 // Every installed plugin is linked, as the editor links them.
 use installed_plugins as _;
+use installed_plugins::meshes_plugin::meshes_component::components::StaticMeshComponent;
+use serde_json::json;
 
 const DEFERRED: &str = "plugins/Default Pipelines/default/Deferred.rendergraph";
 
@@ -65,6 +73,86 @@ const NOT_WITH_THE_PIPELINE: &[(&str, &str)] = &[
         "helio-pass-status-screen/shaders/status_screen.wgsl",
     ),
 ];
+
+/// A level with one glowing orange cube at the origin, and the cube's radius.
+fn level(project: &Path) -> (SharedScene, f32) {
+    let cube =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/meshes/primitives/SM_Cube.fbx");
+    let cube = engine_fs::virtual_fs::read_file(&cube).unwrap();
+    let write = |name: &str, content: &[u8]| {
+        let path = project.join(name);
+        engine_fs::virtual_fs::create_dir_all(path.parent().unwrap()).unwrap();
+        engine_fs::virtual_fs::write_file(&path, content).unwrap();
+        path
+    };
+    write("meshes/cube.fbx", &cube);
+    let level = json!({
+        "version": "2.1",
+        "objects": [{
+            "id": "cube", "name": "Cube", "object_type": "Empty",
+            "transform": {
+                "position": [0.0, 0.0, 0.0], "rotation": [0.0, 25.0, 0.0], "scale": [1.0, 1.0, 1.0]
+            },
+            "parent": null, "visible": true, "locked": false, "props": {}
+        }],
+        "components": { "cube": [{
+            "index": 0, "class_name": "StaticMeshComponent", "enabled": true, "data": {
+                "mesh_asset": "meshes/cube.fbx",
+                "legacy_material_override": {
+                    "base_color": [1.0, 0.4, 0.05, 1.0], "metallic": 0.0, "roughness": 0.7,
+                    "emissive_color": [1.0, 0.4, 0.05], "emissive_intensity": 4.0, "alpha": 1.0
+                }
+            }
+        }] },
+        "metadata": {}
+    });
+    let path = write("mesh.level", level.to_string().as_bytes());
+    let scene = RuntimeLevel::load(&path).expect("the level loads").scene();
+    let radius = {
+        let scene = scene.read();
+        let cube = scene.world.entity_for("cube").unwrap();
+        let instance = attachments::instances(&scene.world, cube)[0];
+        let mesh = scene.world.get::<StaticMeshComponent>(instance).unwrap();
+        mesh.bounds_local[3]
+    };
+    (scene, radius)
+}
+
+/// The pixel in the middle of `texture`.
+fn middle(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> [u8; 4] {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("shader reload pixel"),
+        size: 256,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut from = texture.as_image_copy();
+    from.origin = wgpu::Origin3d {
+        x: texture.width() / 2,
+        y: texture.height() / 2,
+        z: 0,
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        from,
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout::default(),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    [data[0], data[1], data[2], data[3]]
+}
 
 /// Joins the scene's rows before the graph runs, with the renderer's life.
 const SCENE: &str = "a scene derivation";
@@ -130,11 +218,12 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    let eye = glam::Vec3::new(0.0, 2.0, 5.0);
+    let (scene, radius) = level(dir.path());
+    let eye = glam::Vec3::new(0.0, radius, radius * 4.0);
     let camera = FrameView {
         coordinate_space: None,
         eye: eye.as_dvec3(),
@@ -144,11 +233,10 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         projection: FrameProjection::Perspective {
             fov_y: std::f32::consts::FRAC_PI_4,
             near: 0.1,
-            far: 100.0,
+            far: radius * 40.0,
         },
         crop: None,
     };
-    let scene = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
     let mut renderer = SceneRenderer::new(
         Arc::clone(&device),
         Arc::clone(&queue),
@@ -162,14 +250,29 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         },
     );
     let draw = |renderer: &mut SceneRenderer| {
+        engine_backend::scene::pump_assets(&scene);
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
         renderer.render(&frame.camera, &view).expect("render");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     };
     renderer.renderer.set_blocking_builds(true);
-    for _ in 0..3 {
+    // The cube is drawn, and nothing is dark as a pipeline is missing.
+    let glows = || {
+        let [r, g, b, _] = middle(&device, &queue, &texture);
+        r > g && r > b.saturating_add(40)
+    };
+    for frame in 0.. {
         draw(&mut renderer);
+        if glows() && helio_core::compile::in_flight() == 0 {
+            break;
+        }
+        assert!(
+            frame < 200,
+            "no cube: {:?}",
+            middle(&device, &queue, &texture)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(renderer.renderer.pipeline_status().is_ready());
 
@@ -242,6 +345,11 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
     );
     assert_eq!(status.last_error, None);
     assert!(
+        matches!(status.last_mode, Some(ReloadMode::Selective { .. })),
+        "the other passes keep their state: {:?}",
+        status.last_mode
+    );
+    assert!(
         status.pipelines.compiled * 10 < status.pipelines.reused,
         "{:?}",
         status.pipelines
@@ -250,4 +358,38 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         draw(&mut renderer);
     }
     assert!(status.not_reached.is_empty());
+
+    // The shader the cube is drawn with, while frames go on as in the editor:
+    // the first frame with the edit has the cube, its pipelines compiled.
+    assert!(glows());
+    renderer.renderer.set_blocking_builds(false);
+    let one = files
+        .iter()
+        .find(|path| path.ends_with("shaders/gbuffer.wgsl"))
+        .expect("the G-buffer's shader");
+    let text = engine_fs::virtual_fs::read_to_string(one).unwrap();
+    hot::set_override(one, format!("// edited again\n{text}"));
+    let edit = hot::generation();
+    let started = std::time::Instant::now();
+    let mut with_the_edit = 0;
+    let mut frames = 0;
+    while with_the_edit < 4 {
+        draw(&mut renderer);
+        frames += 1;
+        assert!(
+            glows(),
+            "frame {frames}, {with_the_edit} with the edit, has no cube: {:?}",
+            middle(&device, &queue, &texture)
+        );
+        let status = renderer.renderer.shader_reload_status();
+        assert_eq!(status.last_error, None);
+        with_the_edit += usize::from(status.generation >= edit);
+        assert!(started.elapsed().as_secs() < 900, "the edit never arrives");
+    }
+    eprintln!(
+        "{} edited, {frames} frames in {:.1} s: {:?}",
+        one.display(),
+        started.elapsed().as_secs_f32(),
+        renderer.renderer.shader_reload_status().last_mode
+    );
 }

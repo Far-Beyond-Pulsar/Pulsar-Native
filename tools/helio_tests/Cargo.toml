@@ -15,6 +15,10 @@ name = "pass_scopes"
 path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 
 [[test]]
+name = "scene_membership"
+path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
+
+[[test]]
 name = "denoise_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
 
