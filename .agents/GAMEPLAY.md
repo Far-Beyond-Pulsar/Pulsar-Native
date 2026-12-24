@@ -293,7 +293,9 @@ them, whichever of its colliders touched.
   simulation goes away; `other` may then be a destroyed object. A collider rebuilt in place (a
   resized trigger) does not end and begin again.
 - **Hit** (two solid shapes start touching): both get `impulse`, `point_x/y/z` and
-  `normal_x/y/z` (pointing from `other` into the object). It arrives one physics step after the
+  `normal_x/y/z` (pointing from `other` into the object), `speed` (metres per second at which they
+  met) and `surface` and `other_surface` (the surface types of the two physics materials; empty
+  in 2D, which has none). It arrives one physics step after the
   touch, with the impulse of both steps. 2D has z = 0. There is no generic "stopped touching"
   event (`collision_exit` on the collider is that).
 - **Not reported** (as for the collider events): two shapes that never move (no body on either);

@@ -4,6 +4,7 @@
 //! paused game holds them. A wall of the level's colliders is heard, by what
 //! its physics material says it is made of, and a portal lets it through.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -253,6 +254,38 @@ impl Listening {
         self.hub.flush(pulsar_events::FlushPoint::AfterSystems);
     }
 
+    /// A box whose physics material names `surface`, `half` to each side.
+    fn made_of(&mut self, id: &str, surface: SurfaceType, at: [f64; 3], half: [f64; 3]) -> Entity {
+        let material = PhysicsMaterial {
+            surface,
+            ..PhysicsMaterial::default()
+        };
+        let path = self.folder.path().join(format!("{}.physmat", surface.id()));
+        std::fs::write(&path, material.to_text()).unwrap();
+        let properties = json!({ "half_extents": half, "physics_material": path });
+        put(&mut self.world, id, at, WALL, properties)
+    }
+
+    /// Everything that plays, by its file without the number of the take,
+    /// until all of `wanted` did.
+    fn until_heard(&mut self, wanted: &[&str]) -> BTreeSet<String> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut heard = BTreeSet::new();
+        while !wanted.iter().all(|name| heard.contains(*name)) {
+            assert!(Instant::now() < deadline, "{heard:?} and not {wanted:?}");
+            self.step();
+            if let Some(session) = live::sessions().last() {
+                let shown = session.watch();
+                heard.extend(shown.sounds.iter().map(|sound| {
+                    let take = sound.asset.rsplit_once('_');
+                    take.map_or(&*sound.asset, |(bank, _)| bank).to_owned()
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        heard
+    }
+
     /// The decibels taken from `object`'s sound, once they are in `wanted`.
     fn behind(&mut self, object: &str, wanted: std::ops::Range<f32>) -> f32 {
         self.behind_as(object, |loss| wanted.contains(&loss))
@@ -299,6 +332,37 @@ fn a_wall_of_the_levels_colliders_is_heard_between_a_sound_and_the_view() {
     game.behind("behind", 3.0..25.0);
     game.behind("through", 0.0..0.01);
     game.behind("beside", 0.0..0.5);
+}
+
+/// A crate that falls, and a character that walks: what is heard is chosen by
+/// the physics materials of what they fall and walk on.
+#[test]
+fn a_falling_crate_and_a_walking_character_sound_of_what_they_meet() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    game.made_of(
+        "plate",
+        SurfaceType::Metal,
+        [4.0, 0.05, 0.0],
+        [1.0, 0.05, 1.0],
+    );
+    let falling = game.made_of("crate", SurfaceType::Wood, [4.0, 2.5, 0.0], [0.25; 3]);
+    give(&mut game.world, falling, "RigidBodyComponent", json!({}));
+    give(&mut game.world, falling, "ImpactSoundComponent", json!({}));
+    let heard = game.until_heard(&["hit_wood", "hit_metal"]);
+    assert_eq!(heard.len(), 2, "{heard:?}");
+
+    let walk = "CharacterControllerComponent";
+    for (surface, x) in [(SurfaceType::Grass, -3.0), (SurfaceType::Gravel, 0.0)] {
+        game.made_of(surface.id(), surface, [x, 0.05, 6.0], [1.5, 0.05, 1.0]);
+    }
+    let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+    let walker = put(&mut game.world, "walker", [-4.4, 1.05, 6.0], walk, speed);
+    give(&mut game.world, walker, "FootstepComponent", json!({}));
+    let steps = ["step_grass", "step_gravel"];
+    let mut heard = game.until_heard(&steps);
+    heard.retain(|bank| bank.starts_with("step_"));
+    assert_eq!(heard.len(), 2, "{heard:?}");
 }
 
 /// A wall as high as a house, with a doorway in front of the view. Its door,

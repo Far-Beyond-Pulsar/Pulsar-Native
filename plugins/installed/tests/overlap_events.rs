@@ -36,6 +36,16 @@ fn counter_graph() -> Value {
     g.blueprint(&[("begins", "i64", "0"), ("ends", "i64", "0")], &[])
 }
 
+/// What the class of the falling box keeps of a hit.
+const FIELDS: [(&str, &str); 6] = [
+    ("impulse", "f64"),
+    ("point_y", "f64"),
+    ("normal_y", "f64"),
+    ("speed", "f64"),
+    ("surface", "String"),
+    ("other_surface", "String"),
+];
+
 /// The falling box: overlaps, and what its hits carry.
 fn ball_graph() -> Value {
     let mut g = Graph::default();
@@ -45,17 +55,13 @@ fn ball_graph() -> Value {
     g.event("end", "event::on::EndOverlap", &[]);
     g.increment("counted_end", "ends");
     g.then("end", "Body", "counted_end");
-    g.event(
-        "hit",
-        "event::on::Hit",
-        &[("impulse", "f64"), ("point_y", "f64"), ("normal_y", "f64")],
-    );
+    g.event("hit", "event::on::Hit", &FIELDS);
     g.increment("counted_hit", "hits");
     g.then("hit", "Body", "counted_hit");
     let mut from = "counted_hit".to_owned();
-    for field in ["impulse", "point_y", "normal_y"] {
+    for (field, kind) in FIELDS {
         let note = format!("note_{field}");
-        g.set(&note, field, "f64", json!({}));
+        g.set(&note, field, kind, json!({}));
         g.wire("hit", field, &note, "value");
         g.then(&from, "exec_out", &note);
         from = note;
@@ -68,6 +74,9 @@ fn ball_graph() -> Value {
             ("impulse", "f64", "0.0"),
             ("point_y", "f64", "0.0"),
             ("normal_y", "f64", "0.0"),
+            ("speed", "f64", "0.0"),
+            ("surface", "String", "\"\""),
+            ("other_surface", "String", "\"\""),
         ],
         &[],
     )
@@ -129,6 +138,17 @@ fn project(plugins: &str) -> tempfile::TempDir {
     let body = || component("RigidBodyComponent", json!({}));
     let floating = || component("RigidBodyComponent", json!({ "gravity_scale": 0.0 }));
     let solid = |half: [f32; 3]| component("ColliderComponent", json!({ "half_extents": half }));
+    let made_of = |surface: &str, half: [f32; 3]| {
+        let material = format!("{surface}.physmat");
+        write(
+            &root.join(&material),
+            &format!(r#"{{ "surface": "{surface}" }}"#),
+        );
+        component(
+            "ColliderComponent",
+            json!({ "half_extents": half, "physics_material": material }),
+        )
+    };
     let trigger = || {
         component(
             "ColliderComponent",
@@ -158,9 +178,9 @@ fn project(plugins: &str) -> tempfile::TempDir {
                 at("ball2d", 60.0, 6.0),
             ],
             json!({
-                "floor": [solid([8.0, 0.5, 8.0]), class("Ball")],
+                "floor": [made_of("metal", [8.0, 0.5, 8.0]), class("Ball")],
                 "gate": [trigger(), class("Counter")],
-                "ball": [body(), solid([0.5, 0.5, 0.5]), class("Ball")],
+                "ball": [body(), made_of("wood", [0.5, 0.5, 0.5]), class("Ball")],
                 "pit": [trigger(), class("Reaper")],
                 "victim": [floating(), solid([0.5, 0.5, 0.5])],
                 "shed": [trigger(), class("Counter")],
@@ -197,12 +217,29 @@ fn float(game: &TickLoop, object: &str, name: &str) -> f64 {
     }
 }
 
+fn text(game: &TickLoop, object: &str, name: &str) -> String {
+    match variable(game, object, name) {
+        Some(Script::Str(value)) => value.to_string(),
+        other => panic!("{object}.{name}: {other:?}"),
+    }
+}
+
+/// An object at its first hit.
+struct Struck {
+    object: &'static str,
+    impulse: f64,
+    point_y: f64,
+    normal_y: f64,
+    speed: f64,
+    /// Its own, and the other one's.
+    surfaces: [String; 2],
+}
+
 /// What the run left, as `(object, variable) -> value`.
 #[derive(Default)]
 struct Seen {
     counts: Vec<(&'static str, i64, i64)>,
-    /// `(object, hits, impulse, point y, normal y)` at its first hit.
-    hits: Vec<(&'static str, i64, f64, f64, f64)>,
+    hits: Vec<Struck>,
     victim_gone: bool,
 }
 
@@ -232,14 +269,17 @@ fn a_packaged_game_hears_overlaps_and_hits_from_both_simulations() {
                 tick += 1;
                 let mut seen = sink.lock().unwrap();
                 for object in ["floor", "ball", "ball2d"] {
-                    if seen.hits.iter().all(|h| h.0 != object) && int(game, object, "hits") > 0 {
-                        seen.hits.push((
+                    let is_new = seen.hits.iter().all(|h| h.object != object);
+                    if is_new && int(game, object, "hits") > 0 {
+                        seen.hits.push(Struck {
                             object,
-                            int(game, object, "hits"),
-                            float(game, object, "impulse"),
-                            float(game, object, "point_y"),
-                            float(game, object, "normal_y"),
-                        ));
+                            impulse: float(game, object, "impulse"),
+                            point_y: float(game, object, "point_y"),
+                            normal_y: float(game, object, "normal_y"),
+                            speed: float(game, object, "speed"),
+                            surfaces: ["surface", "other_surface"]
+                                .map(|name| text(game, object, name)),
+                        });
                     }
                 }
                 // The tenant's collider is turned off while it is in the shed.
@@ -289,15 +329,31 @@ fn a_packaged_game_hears_overlaps_and_hits_from_both_simulations() {
     let hit = |object: &str| {
         seen.hits
             .iter()
-            .find(|h| h.0 == object)
-            .unwrap_or_else(|| panic!("{object} was never hit: {:?}", seen.hits))
+            .find(|h| h.object == object)
+            .unwrap_or_else(|| panic!("{object} was never hit"))
     };
-    for (object, up) in [("ball", 1.0), ("floor", -1.0), ("ball2d", 1.0)] {
-        let &(_, _, impulse, point_y, normal_y) = hit(object);
-        // A one metre box of at least 1 kg, after falling 4.5 m.
-        assert!(impulse > 0.5, "{object}: impulse {impulse}");
-        assert!((point_y - 0.5).abs() < 0.25, "{object}: at {point_y}");
-        assert!(normal_y * up > 0.9, "{object}: normal {normal_y}");
+    let surfaces = [
+        ("ball", 1.0, ["wood", "metal"]),
+        ("floor", -1.0, ["metal", "wood"]),
+        ("ball2d", 1.0, ["", ""]),
+    ];
+    for (object, up, surfaces) in surfaces {
+        let hit = hit(object);
+        // A one metre box of at least 1 kg, after falling 5 m.
+        assert!(hit.impulse > 0.5, "{object}: impulse {}", hit.impulse);
+        let speed = (2.0f64 * 9.81 * 5.0).sqrt();
+        assert!(
+            (hit.speed / speed - 1.0).abs() < 0.1,
+            "{object}: {} m/s",
+            hit.speed
+        );
+        assert!(
+            (hit.point_y - 0.5).abs() < 0.25,
+            "{object}: at {}",
+            hit.point_y
+        );
+        assert!(hit.normal_y * up > 0.9, "{object}: normal {}", hit.normal_y);
+        assert_eq!(hit.surfaces, surfaces, "{object}");
     }
 }
 
