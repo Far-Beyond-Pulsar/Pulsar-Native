@@ -45,6 +45,34 @@ fn name(number: usize, moves: bool) -> String {
     format!("{kind}{number}")
 }
 
+/// The number of the level's object that `id` is, or came to replace.
+fn first_of(id: &str) -> Option<usize> {
+    let number = id
+        .strip_prefix("mover")
+        .or_else(|| id.strip_prefix("still"))?;
+    number.split('.').next()?.parse().ok()
+}
+
+/// What is wrong with `ids`, all there are: each of the level's `objects` is
+/// there, or one that replaced it, and only once. Whatever ends at whatever
+/// moment, both are written together.
+pub fn lost_or_doubled<'a>(objects: usize, ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut found: Vec<Vec<&str>> = vec![Vec::new(); objects];
+    let mut wrong = Vec::new();
+    for id in ids {
+        match first_of(id).and_then(|first| found.get_mut(first)) {
+            Some(found) => found.push(id),
+            None => wrong.push(format!("{id} is nobody's")),
+        }
+    }
+    for (first, found) in found.iter().enumerate() {
+        if found.len() != 1 {
+            wrong.push(format!("{first} is there {} times: {found:?}", found.len()));
+        }
+    }
+    wrong
+}
+
 /// Seconds, the same for every process here.
 pub fn now() -> f64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -173,12 +201,12 @@ impl Things {
             let Some(old) = self.objects.remove(&id) else {
                 break;
             };
-            self.replace(game, &old)?;
+            self.replace(game, &id, &old)?;
         }
         Ok(())
     }
 
-    fn replace(&mut self, game: &mut TickLoop, old: &Object) -> Result<()> {
+    fn replace(&mut self, game: &mut TickLoop, before: &str, old: &Object) -> Result<()> {
         let mut store = game.scene_store.write_traced();
         let world = &mut store.world;
         // It may be on its way to the next zone.
@@ -194,7 +222,8 @@ impl Things {
         world.despawn_tree(old.entity);
         // It stands where the other was: a route of its own is far from here.
         self.made += 1;
-        let id = format!("still{}-{}", self.mine, self.made);
+        let first = first_of(before).ok_or("an object with another name")?;
+        let id = format!("still{first}.{}-{}", self.mine, self.made);
         let object = SpawnObject::new("Object")
             .with_id(&id)
             .with_transform(TransformValue {

@@ -9,7 +9,6 @@ use pulsar_game::tick::TickLoop;
 use pulsar_game::zones::{Zone, ZoneMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::TryRecvError;
@@ -19,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::children::{commands, say, Child};
 use crate::scenario::Scenario;
 use crate::server::{configure, stats, usage, wait, Measuring};
-use crate::things::{level, Things};
+use crate::things::{level, lost_or_doubled, Things};
 use crate::{directed, server, Result};
 
 pub const SECRET: &str = "only for this load test";
@@ -112,18 +111,20 @@ impl World {
     /// more than one.
     pub fn settle(&mut self) -> Result<(Vec<(String, [f64; 3])>, usize)> {
         self.tell(&Command::Settle)?;
-        let mut everywhere = HashMap::new();
-        let mut doubled = 0;
+        let mut everywhere = Vec::new();
         for zone in &mut self.zones {
             let Said::Settled { objects } = zone.hear()? else {
                 return Err("a zone did not say where its objects are".into());
             };
-            for (id, at) in objects {
-                doubled += usize::from(everywhere.insert(id, at).is_some());
-            }
+            everywhere.extend(objects);
         }
-        let lost = self.objects.abs_diff(everywhere.len());
-        Ok((everywhere.into_iter().collect(), doubled + lost))
+        let ids = everywhere.iter().map(|(id, _)| id.as_str());
+        let wrong = lost_or_doubled(self.objects, ids);
+        wrong
+            .iter()
+            .take(8)
+            .for_each(|wrong| eprintln!("  {wrong}"));
+        Ok((everywhere, wrong.len()))
     }
 }
 

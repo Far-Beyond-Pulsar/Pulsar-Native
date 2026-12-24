@@ -172,6 +172,13 @@ impl<'w> Savable<'w> {
     }
 }
 
+/// The object `id`, unless what is there of that name is only a copy of what
+/// another server keeps: here it is as gone as before.
+pub(super) fn kept_here(world: &World, id: &str) -> Option<Entity> {
+    let object = world.entity_for(id)?;
+    world.get::<Copied>(object).is_none().then_some(object)
+}
+
 /// The class instance that generated the object `id` for one of its slots, if
 /// it still exists.
 pub(super) fn generated_by(world: &World, id: &str) -> Option<Entity> {
@@ -210,7 +217,7 @@ pub(crate) fn capture_objects(
             .gone_before
             .iter()
             .filter(|id| {
-                let now = world.entity_for(id);
+                let now = kept_here(world, id);
                 now.is_none_or(|object| savable.is_taken_along(object))
             })
             .cloned(),

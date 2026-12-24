@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::children::{commands, say, Child};
 use crate::scenario::{Random, Scenario};
 use crate::server::configure;
-use crate::things::{level, Things};
+use crate::things::{level, lost_or_doubled, Things};
 use crate::zones::{LEVEL, SECRET, SETTLE};
 use crate::Result;
 
@@ -129,6 +129,10 @@ impl World {
             let end = programs.run(&asks).map_err(|error| error.to_string());
             // The tool may be gone.
             let _ = answer.send(end);
+            // The servers stay: what the players have is compared after this,
+            // and a gateway without a zone tells them nothing more.
+            while asks.recv().is_ok() {}
+            drop(programs);
         });
         Ok(Self {
             gateways,
@@ -331,14 +335,13 @@ impl Programs {
             server.tell(&Command::Stand)?;
         }
         let begun = Instant::now();
-        let mut before: Option<HashMap<String, [f64; 3]>> = None;
+        let mut before: Option<Places> = None;
         let mut round = 0;
         loop {
             round += 1;
             std::thread::sleep(SETTLE);
             let numbers = self.look();
-            let mut places = HashMap::new();
-            let mut doubled = 0;
+            let mut places = Places::new();
             for address in with_zones(&numbers) {
                 let Some(server) = self.servers.get_mut(&address) else {
                     continue;
@@ -350,15 +353,19 @@ impl Programs {
                     if of < round {
                         continue;
                     }
-                    for (id, at) in there {
-                        doubled += usize::from(places.insert(id, at).is_some());
-                    }
+                    places.extend(there);
                     break;
                 }
             }
-            let lost = self.scenario.objects.abs_diff(places.len());
+            places.sort_by(|(one, _), (other, _)| one.cmp(other));
+            let ids = places.iter().map(|(id, _)| id.as_str());
+            let wrong = lost_or_doubled(self.scenario.objects, ids);
             let rests = before.as_ref() == Some(&places);
-            if (lost + doubled == 0 && rests) || begun.elapsed() > REST {
+            if (wrong.is_empty() && rests) || begun.elapsed() > REST {
+                wrong
+                    .iter()
+                    .take(8)
+                    .for_each(|wrong| eprintln!("  {wrong}"));
                 self.found.splits = self.counted.0 + self.last.0;
                 self.found.merges = self.counted.1 + self.last.1;
                 self.without.extend(
@@ -369,8 +376,8 @@ impl Programs {
                 self.found.without_p50 = crate::scenario::percentile(&mut self.without, 0.5);
                 self.found.without_max = crate::scenario::percentile(&mut self.without, 1.0);
                 return Ok(End {
-                    places: places.into_iter().collect(),
-                    lost_or_doubled: lost + doubled,
+                    places,
+                    lost_or_doubled: wrong.len(),
                     directed: self.found.clone(),
                 });
             }
