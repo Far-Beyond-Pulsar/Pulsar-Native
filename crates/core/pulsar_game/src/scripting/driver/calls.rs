@@ -21,8 +21,17 @@ pub(crate) struct ArrivedCall {
     /// The function's place in [`Module::remote`].
     pub function: u16,
     pub args: Vec<u8>,
-    /// Which player made it; `None`: the server.
-    pub from: Option<PlayerId>,
+    pub from: Caller,
+}
+
+/// Who made a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Caller {
+    /// The server, of a player's machine.
+    Server,
+    Player(PlayerId),
+    /// A script in another zone: as if it were called by one here.
+    Zone,
 }
 
 #[derive(Default)]
@@ -56,6 +65,11 @@ impl ScriptDriver {
     /// Keep the calls that run elsewhere for the network from now on.
     pub(crate) fn set_networked(&mut self) {
         self.calls.networked = true;
+    }
+
+    /// Whether other machines hear of what happens here.
+    pub(super) fn is_networked(&self) -> bool {
+        self.calls.networked
     }
 
     pub(super) fn pass_on(&mut self, call: RemoteCall) {
@@ -140,7 +154,7 @@ impl ScriptDriver {
         if self.mirror.refuses(call.entity) {
             return Err("the server has another version of the class".to_owned());
         }
-        if let Some(player) = call.from {
+        if let Caller::Player(player) = call.from {
             if remote.runs_on != RunsOn::Server {
                 return Err("players do not call this event on the server".to_owned());
             }
@@ -156,8 +170,11 @@ impl ScriptDriver {
         };
         let args = read_args(&module, remote, &call.args, &mut find)?;
         let function = FuncId(remote.function);
-        let result =
-            remote::arrived(|| self.runtime.call_function(instance, function, &args, world));
+        let mut run = || self.runtime.call_function(instance, function, &args, world);
+        let result = match call.from {
+            Caller::Zone => run(),
+            Caller::Server | Caller::Player(_) => remote::arrived(run),
+        };
         report.script_errors.extend(result.err());
         Ok(())
     }

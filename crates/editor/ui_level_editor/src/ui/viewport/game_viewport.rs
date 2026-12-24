@@ -270,14 +270,17 @@ impl GameViewport {
             return;
         }
         if self.captured {
-            self.forward(InputEvent {
-                kind: input_kind::KEY,
-                x: 0.0,
-                y: 0.0,
-                button_or_key: Self::key_code(event.keystroke.key.as_str()),
-                pressed: 1,
-                delta: 0.0,
-            });
+            // A held key repeats; the game hears one press, as in its own window.
+            if !event.is_held {
+                self.forward(InputEvent {
+                    kind: input_kind::KEY,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: Self::key_code(event.keystroke.key.as_str()),
+                    pressed: 1,
+                    delta: 0.0,
+                });
+            }
             cx.stop_propagation();
         }
     }

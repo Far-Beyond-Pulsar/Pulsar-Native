@@ -20,6 +20,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use helio_core::SceneDerivation;
+use pulsar_scene_model::drawn_view::DrawnView;
 use pulsar_scenedb::gpu::GpuMirrorHandle;
 
 use crate::scene::SharedScene;
@@ -48,6 +49,12 @@ pub trait RenderHostPart: Any + Send {
 
     /// Once a frame, before the frame reads the scene.
     fn prepare_frame(&mut self, _scene: &SharedScene) {}
+
+    /// Once a frame, before [`Self::publish_frame`]: where the frame's picture
+    /// shows the points of the world. For what a part places on the picture
+    /// itself (a widget over an object); `publish_frame`'s camera may see
+    /// wider than the picture (a lens's overscan).
+    fn set_view(&mut self, _view: &DrawnView) {}
 
     /// Once a frame, after the scene is flushed to the GPU and before the
     /// frame renders: what the part publishes from the uploaded scene for

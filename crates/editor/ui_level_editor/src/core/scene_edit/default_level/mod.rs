@@ -23,7 +23,9 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const MESH_DIR: &str = "meshes/cathedral";
+/// Relative to the project, as a level names its meshes: a new project gets the
+/// files there (`NewProjectContent::install_assets`).
+const MESH_DIR: &str = "assets/meshes/cathedral";
 const GLASS_ALPHA: f32 = 0.65;
 const MATERIAL_NAMES: [&str; 8] = [
     "Limestone",
@@ -265,7 +267,7 @@ fn generate() {
     let root = repo_root();
     let batches = build_batches();
     for batch in &batches {
-        let path = root.join("assets").join(&batch.file);
+        let path = root.join(&batch.file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let id =
             installed_plugins::meshes_plugin::meshes_component::mesh_cache::content_id_for_bytes(
@@ -336,7 +338,7 @@ fn vertex_matches(a: &PackedVertex, b: &PackedVertex) -> bool {
 fn committed_meshes_match_generator() {
     let root = repo_root();
     for batch in build_batches() {
-        let bytes = std::fs::read(root.join("assets").join(&batch.file))
+        let bytes = std::fs::read(root.join(&batch.file))
             .unwrap_or_else(|e| panic!("{} missing: {e}", batch.file));
         let (decoded, _) =
             installed_plugins::meshes_plugin::meshes_component::mesh_cache::decode(&bytes)
@@ -384,6 +386,14 @@ fn default_level_loads_the_cathedral() {
     };
     let (meshes, lights) = (holding("StaticMeshComponent"), holding("LightComponent"));
     assert_eq!((meshes, lights), (14, 17));
+    // A project made from the level has its meshes where the level names them:
+    // an installed editor has no asset folder of its own to fall back on.
+    let text = std::fs::read_to_string(&path).unwrap();
+    for batch in build_batches() {
+        let named = format!("\"{}\"", batch.file);
+        assert!(text.contains(&named), "the level does not name {named}");
+        assert!(repo_root().join(&batch.file).is_file(), "no file {named}");
+    }
     // The editor rewrites the camera whenever the level is saved, so
     // compare with what the file holds rather than a fixed position.
     let file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

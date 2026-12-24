@@ -21,7 +21,7 @@ test-group = "gpu-device"
 # - the meshes plugin's GPU mirror and content-dedup suites need an adapter and
 #   panic without one (Pulsar-Native#1036);
 # - the voxel planet's chunk, cloud, volume, foliage and pass-graph suites, GI's
-#   probe and cost suites, and the installed set's render acceptance, dense VG
+#   probe and cost suites, and the installed set's render acceptance
 #   and render-parity suites render full frames: on lavapipe they take
 #   1-7 minutes each and most die with SIGSEGV inside the driver (the p16 run
 #   lost ~90 tests that way and hit the step's 60-minute limit); the chunk
@@ -49,7 +49,6 @@ not (
     | (package(helio-pass-gi) & (binary(probes) | binary(cost)))
     | (package(installed_plugins) & (
         binary(render_acceptance)
-        | binary(virtual_geometry_dense_acceptance)
         | binary(voxel_render_parity)
         | (binary(runtime_render_parity) & test(=every_runtime_renders_the_same_level))
     ))

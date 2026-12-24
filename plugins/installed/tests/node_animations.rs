@@ -29,7 +29,7 @@ fn shown(world: &World, mesh: Entity) -> Vec<glam::Vec3> {
     let mesh = world.get::<SkeletalMeshComponent>(mesh).unwrap();
     mesh.vertices
         .iter()
-        .zip(&mesh.skin_vertices)
+        .zip(mesh.skin_vertices.iter())
         .map(|(vertex, skin)| {
             let joint = skin.joints[0] as usize;
             glam::Mat4::from_cols_array_2d(&mesh.bone_palette[joint])

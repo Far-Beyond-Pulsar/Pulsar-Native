@@ -164,6 +164,29 @@ the player's record. When they come back and put it down, it is an object of pla
 for the level's own one from then on. Object ids are never given twice (`SaveData::spawn_serial`), so an absent
 player's objects cannot meet another's.
 
+### A server that keeps its world
+
+`TickLoop::keep_world` (`tick/saves/keep.rs`), what `--world` of a dedicated server calls. It is a saved game that is
+always up to date: the same capture, comparison and restore, but kept in a store of keys and values
+(`crates/core/pulsar_world_store`), one per object, player and script, so a save writes what changed.
+
+1. **The tick** makes a cut every few seconds, when a script saves, and at the end. It clones only what was written
+   since the last cut (`save/news.rs`, fed by the same journals). A cut is whole when it cannot know what changed: the
+   first one of a level, after a journal ran over, and when a sublevel came or went.
+2. **The store's thread** (`save/keep.rs`) has a copy of everything captured so far, brings it up to date, compares
+   the objects that changed with the level file, and writes the difference in one transaction. A value that is the
+   same as before is not written. One cut is on its way at a time, so a slow store gets fewer and larger ones.
+3. **A cut that could not be written** stays, and goes with the next one.
+
+An incremental cut must say what a whole one would. `save/tests/news.rs` does random things to a world and compares
+the two after each; `PULSAR_NEWS_ROUNDS=500` is about 12,500 comparisons. Run it after any change to `capture.rs`,
+`news.rs`, `encode.rs` or `track.rs`: every mistake it found took several rare events in a row.
+
+Keys: `session`, `level/<n>/about`, `level/<n>/object/<id>`, `.../gone/<id>`, `.../script/<id>`, `.../sublevel/<id>`,
+and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME_PLAN.md`, section 22) also has `zone/...`: what is on
+its way to the other zones, how far it is with each, and who and what is gone (`save/keep.rs`). A level that starts over gets a new number. A world of a newer format is refused and left
+alone.
+
 ### The file
 
 `<slot>.save`, and the save before it as `<slot>.save.old`: a header with a checksum, a small JSON head for
@@ -249,12 +272,20 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 - `pulsar_game/src/save/tests/players.rs`: players who leave and come back, in the same run, from a save made with
   them there or not, and in a level left meanwhile; a save in every tick of their return; that nothing is lost, there
   twice, or somebody else's.
+- `pulsar_game/src/save/tests/keep.rs`: a server that keeps its world: goes on, writes only what is new, players who
+  are away, levels left, failures of the store, a damaged or newer world.
+- `pulsar_game/src/save/tests/news.rs`: that a cut of what changed says the same as a whole one, after random events.
+- `pulsar_game/src/save/tests/killed.rs`: a server killed at random moments while its players trade.
+  `PULSAR_KILLS=1000`, and `PULSAR_TEST_POSTGRES` with the feature `postgres` for a database too.
+- `pulsar_game/src/save/tests/served.rs`: the server program with `--world`, started twice.
+- `cargo test -p pulsar_world_store --features postgres` with `PULSAR_TEST_POSTGRES`: the stores themselves.
 - `pulsar_game/src/save/tests/sublevels.rs`: nested sublevels, two displays of one level, sublevels that arrive
   while playing, hidden and shown again, an old file, a missing one.
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
   and a falling physics body; and one that leaves a level and comes back to its sublevel, from a save too.
-- `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost.
+- `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost, and
+  `what_a_cut_costs` that of a kept world.
 
 ## Not done
 

@@ -8,7 +8,7 @@ the cases belong to the plugins.
 ## Where things are
 
 - **The cases:** each plugin's `regression/cases.toml`, beside its `pulsar-plugin.toml`
-  (today `plugins/vendor/fog`, `gi`, `lights`, `meshes` and `voxel`). A case names an executable the
+  (today `plugins/vendor/fog`, `gi`, `lights`, `meshes`, `particles` and `voxel`). A case names an executable the
   workspace builds (a bin or an example of a package), its arguments and environment
   (`{out}` the run's folder, `{cache}` a persistent working folder, `{repo}`, `{plugin}`),
   folders copied fresh before it runs, the frames it writes and the metrics taken from

@@ -12,6 +12,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use crate::children::{commands, say};
+use crate::npcs;
 use crate::scenario::{percentile, Every, Random, Scenario, Walker};
 use crate::Result;
 
@@ -77,15 +78,22 @@ struct Object {
     id: String,
     entity: Entity,
     walker: Walker,
+    /// It decides itself where it goes.
+    thinks: bool,
 }
 
 /// The game and what moves in it.
 struct World {
+    /// The project whose content the NPCs read.
+    _project: tempfile::TempDir,
     game: TickLoop,
     objects: Vec<Object>,
     random: Random,
     side: f64,
+    /// The first of the objects, which this tool moves. The rest stand still,
+    /// or are NPCs.
     movers: usize,
+    npcs: bool,
     made: usize,
     respawns: Every,
     next_respawn: usize,
@@ -98,7 +106,7 @@ fn transform(position: [f64; 3]) -> TransformValue {
     }
 }
 
-fn configure(scenario: &Scenario) -> Result<()> {
+pub fn configure(scenario: &Scenario) -> Result<()> {
     let config = engine_state::settings::global_config();
     pulsar_settings::register_all_settings(config);
     let project = config
@@ -112,23 +120,42 @@ fn configure(scenario: &Scenario) -> Result<()> {
 
 impl World {
     fn new(scenario: &Scenario) -> Result<Self> {
-        let game = TickLoop::new(
+        let project = tempfile::tempdir()?;
+        engine_state::EngineContext::new().set_global();
+        engine_state::set_project_path(project.path().to_string_lossy().into_owned());
+        engine_fs::virtual_fs::mount_project(project.path());
+        let mut game = TickLoop::new(
             TickMode::Fixed {
                 dt: Duration::from_secs_f64(1.0 / f64::from(scenario.rate)),
             },
             1,
         );
+        if scenario.npcs {
+            game.enable_scripting(project.path());
+            let home = SpawnObject::new("Navmesh").with_id("navmesh");
+            let home = (game.scene_store.write_traced().world)
+                .spawn_object(home)
+                .map_err(|error| error.to_string())?;
+            npcs::settle(&mut game, home, scenario.side())?;
+        }
+        // Among NPCs somebody walks for each player, for them to see.
+        let (objects, movers) = match scenario.npcs {
+            true => (scenario.objects + scenario.bots, scenario.bots),
+            false => (scenario.objects, scenario.movers()),
+        };
         let mut world = Self {
+            _project: project,
             game,
-            objects: Vec::with_capacity(scenario.objects),
+            objects: Vec::with_capacity(objects),
             random: Random::new(7),
             side: scenario.side(),
-            movers: scenario.movers(),
+            movers,
+            npcs: scenario.npcs,
             made: 0,
             respawns: Every::new(scenario.respawns),
             next_respawn: 0,
         };
-        for index in 0..scenario.objects {
+        for index in 0..objects {
             let object = world.make(index < world.movers)?;
             world.objects.push(object);
         }
@@ -136,22 +163,53 @@ impl World {
     }
 
     fn make(&mut self, moves: bool) -> Result<Object> {
-        let walker = Walker::new(&mut self.random, self.side, moves);
-        let kind = if moves { "mover" } else { "still" };
+        let mut walker = Walker::new(&mut self.random, self.side, moves);
+        let thinks = self.npcs && !moves;
+        if thinks {
+            walker.position = npcs::outside(walker.position);
+        }
+        let kind = match (moves, thinks) {
+            (true, _) => "mover",
+            (_, true) => "npc",
+            _ => "still",
+        };
         let id = format!("{kind}{}", self.made);
         self.made += 1;
         let object = SpawnObject::new("Object")
             .with_id(&id)
             .with_transform(transform(walker.position));
-        let spawned = self
-            .game
-            .scene_store
-            .write_traced()
-            .world
-            .spawn_object(object);
+        let mut store = self.game.scene_store.write_traced();
+        let spawned = store.world.spawn_object(object);
         let entity = spawned.map_err(|error| error.to_string())?;
+        if thinks {
+            npcs::animate(&mut store.world, entity, self.made)?;
+        } else if self.npcs {
+            npcs::stand_in(&mut store.world, entity)?;
+        }
+        drop(store);
         self.game.replicate(entity);
-        Ok(Object { id, entity, walker })
+        Ok(Object {
+            id,
+            entity,
+            walker,
+            thinks,
+        })
+    }
+
+    /// Where everything is, now that nothing moves.
+    fn stand_still(&mut self) -> Vec<(String, [f64; 3])> {
+        let mut store = self.game.scene_store.write_traced();
+        if self.npcs {
+            npcs::stop(&mut store.world);
+        }
+        let objects = self.objects.iter().map(|object| {
+            let own = object
+                .thinks
+                .then(|| npcs::place(&store.world, object.entity));
+            let place = own.flatten().unwrap_or(object.walker.position);
+            (object.id.clone(), place)
+        });
+        objects.collect()
     }
 
     /// Move the movers, and replace the objects whose turn it is.
@@ -184,7 +242,7 @@ impl World {
 }
 
 /// This process's memory in megabytes and processor time.
-fn usage() -> (f64, Duration) {
+pub fn usage() -> (f64, Duration) {
     let mut system = sysinfo::System::new();
     let Ok(id) = sysinfo::get_current_pid() else {
         return (0.0, Duration::ZERO);
@@ -199,8 +257,8 @@ fn usage() -> (f64, Duration) {
 }
 
 /// What is measured, from when it was asked for.
-struct Measuring {
-    started: Instant,
+pub struct Measuring {
+    pub started: Instant,
     cpu: Duration,
     before: ServerStats,
     ticks: Vec<f64>,
@@ -209,20 +267,20 @@ struct Measuring {
 }
 
 impl Measuring {
-    fn start(game: &TickLoop) -> Self {
+    pub fn start(now: ServerStats) -> Self {
         Self {
             started: Instant::now(),
             cpu: usage().1,
-            before: game.server_stats().unwrap_or_default(),
+            before: now,
             ticks: Vec::new(),
             sends: Vec::new(),
             parts: Parts::default(),
         }
     }
 
-    fn add(&mut self, objects: Duration, tick: Duration, game: &TickLoop) {
+    pub fn add(&mut self, objects: Duration, tick: Duration, now: ServerStats) {
         let ms = |time: Duration| time.as_secs_f64() * 1e3;
-        let times = game.server_stats().unwrap_or_default().times;
+        let times = now.times;
         self.ticks.push(ms(objects + tick));
         self.sends.push(ms(times.network()));
         self.parts.objects += ms(objects);
@@ -235,9 +293,8 @@ impl Measuring {
         self.parts.reliable += ms(times.reliable);
     }
 
-    fn finish(mut self, game: &TickLoop, memory_empty: f64) -> Measured {
+    pub fn finish(mut self, after: ServerStats, players: usize, memory_empty: f64) -> Measured {
         let seconds = self.started.elapsed().as_secs_f64();
-        let after = game.server_stats().unwrap_or_default();
         let (memory, cpu) = usage();
         let ticks = self.ticks.len();
         for part in [
@@ -268,11 +325,42 @@ impl Measuring {
             refused: after.traffic.refused - self.before.traffic.refused,
             received: after.traffic.received - self.before.traffic.received,
             received_bytes: after.traffic.received_bytes - self.before.traffic.received_bytes,
-            players: game.net_status().peers,
+            players,
             memory_empty,
             memory,
         }
     }
+}
+
+impl Measured {
+    /// Two servers of the same world as one: what they did together, and the
+    /// slower one's times.
+    pub fn with(self, other: Self) -> Self {
+        Self {
+            seconds: self.seconds.max(other.seconds),
+            ticks: self.ticks.min(other.ticks),
+            sends: self.sends.min(other.sends),
+            tick_p50: self.tick_p50.max(other.tick_p50),
+            tick_p99: self.tick_p99.max(other.tick_p99),
+            tick_max: self.tick_max.max(other.tick_max),
+            send_p50: self.send_p50.max(other.send_p50),
+            send_p99: self.send_p99.max(other.send_p99),
+            parts: self.parts,
+            cores: self.cores + other.cores,
+            sent: self.sent + other.sent,
+            sent_bytes: self.sent_bytes + other.sent_bytes,
+            refused: self.refused + other.refused,
+            received: self.received + other.received,
+            received_bytes: self.received_bytes + other.received_bytes,
+            players: self.players + other.players,
+            memory_empty: self.memory_empty + other.memory_empty,
+            memory: self.memory + other.memory,
+        }
+    }
+}
+
+pub fn stats(game: &TickLoop) -> ServerStats {
+    game.server_stats().unwrap_or_default()
 }
 
 pub fn run(scenario: &str) -> Result<()> {
@@ -293,15 +381,11 @@ pub fn run(scenario: &str) -> Result<()> {
     let mut due = Instant::now();
     loop {
         match commands.try_recv() {
-            Ok(Command::Measure) => measuring = Some(Measuring::start(&world.game)),
+            Ok(Command::Measure) => measuring = Some(Measuring::start(stats(&world.game))),
             Ok(Command::Settle) => {
                 settled = true;
                 say(&Said::Settled {
-                    objects: world
-                        .objects
-                        .iter()
-                        .map(|object| (object.id.clone(), object.walker.position))
-                        .collect(),
+                    objects: world.stand_still(),
                 })?;
             }
             Err(TryRecvError::Empty) => {}
@@ -316,22 +400,28 @@ pub fn run(scenario: &str) -> Result<()> {
         world.game.tick_once();
         let ticked = start.elapsed().saturating_sub(moved);
         if let Some(mut current) = measuring.take() {
-            current.add(moved, ticked, &world.game);
+            current.add(moved, ticked, stats(&world.game));
             if current.started.elapsed().as_secs_f64() < scenario.seconds {
                 measuring = Some(current);
             } else {
-                say(&Said::Measured(current.finish(&world.game, memory_empty)))?;
+                let players = world.game.net_status().peers;
+                let measured = current.finish(stats(&world.game), players, memory_empty);
+                say(&Said::Measured(measured))?;
             }
         }
 
-        // As `TickLoop::run_blocking` keeps time: late ticks are caught up
-        // with, but not a server that fell far behind.
-        due += step;
-        let now = Instant::now();
-        match due.checked_duration_since(now) {
-            Some(wait) => std::thread::sleep(wait),
-            None if due + step * 4 < now => due = now,
-            None => {}
-        }
+        wait(&mut due, step);
+    }
+}
+
+/// Wait for the next tick, as `TickLoop::run_blocking` keeps time: late ticks
+/// are caught up with, but not a server that fell far behind.
+pub fn wait(due: &mut Instant, step: Duration) {
+    *due += step;
+    let now = Instant::now();
+    match due.checked_duration_since(now) {
+        Some(wait) => std::thread::sleep(wait),
+        None if *due + step * 4 < now => *due = now,
+        None => {}
     }
 }

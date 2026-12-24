@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::net::InStep;
+
 /// How far the simulation may fall behind the clock and still catch up. Past
 /// it the time is lost: the world runs late rather than ever faster.
 const MOST_BEHIND: Duration = Duration::from_millis(250);
@@ -26,7 +28,11 @@ pub(super) struct Pace {
     step: Duration,
     /// When the next tick is due.
     due: Instant,
+    /// Of a zone's server.
+    in_step: Option<InStep>,
     load: Load,
+    /// What ticks cost since the last [`Pace::take_share`].
+    recent: Load,
 }
 
 impl Pace {
@@ -34,17 +40,27 @@ impl Pace {
         Self {
             step,
             due: now + step,
+            in_step: None,
             load: Load::default(),
+            recent: Load::default(),
         }
+    }
+
+    /// Tick when the servers of the other zones do.
+    pub fn in_step(mut self) -> Self {
+        self.in_step = InStep::new(self.step);
+        self
     }
 
     /// A tick ran from `started` to `now`. How long to wait for the next one;
     /// `None` when it is due already.
     pub fn ticked(&mut self, started: Instant, now: Instant) -> Option<Duration> {
         let cost = now.saturating_duration_since(started);
-        self.load.ticks += 1;
-        self.load.total += cost;
-        self.load.worst = self.load.worst.max(cost);
+        for load in [&mut self.load, &mut self.recent] {
+            load.ticks += 1;
+            load.total += cost;
+            load.worst = load.worst.max(cost);
+        }
         let behind = now.saturating_duration_since(self.due);
         let wait = self.due.checked_duration_since(now);
         if behind > MOST_BEHIND {
@@ -53,7 +69,17 @@ impl Pace {
             self.due = now;
         }
         self.due += self.step;
+        if let Some(in_step) = &self.in_step {
+            self.due = in_step.steer(self.due);
+        }
         wait.filter(|wait| !wait.is_zero())
+    }
+
+    /// How much of its time the server needed since the last call; more than 1:
+    /// it does not keep up.
+    pub fn take_share(&mut self) -> f32 {
+        let load = std::mem::take(&mut self.recent);
+        load.average().as_secs_f32() / self.step.as_secs_f32()
     }
 
     pub fn take_load(&mut self) -> Load {

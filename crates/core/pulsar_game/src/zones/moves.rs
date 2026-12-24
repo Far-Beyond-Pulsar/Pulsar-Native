@@ -1,0 +1,441 @@
+//! What goes from this zone to the others, so that a server that ends at any
+//! moment loses nothing and nothing is there twice.
+//!
+//! What moves is put into a **parcel**, which has a number, one after the
+//! other for each zone it goes to. From then on:
+//!
+//! 1. The things leave this world, and the cut of the same tick (`save::keep`)
+//!    has the world without them and the parcel. The store writes both or
+//!    neither.
+//! 2. When the store has that cut, the parcel is sent. Not before: a server
+//!    that ends goes back to its last cut, and what others had heard of it
+//!    after that would be there twice.
+//! 3. The other zone puts the things into its world, and its next cut has them
+//!    and the number of the parcel, both or neither.
+//! 4. When its store has that, it says so, and the parcel is dropped here with
+//!    the next cut. Until then it is sent again whenever the two servers meet
+//!    anew. One with a number the other zone had already is not taken twice.
+//!
+//! So whatever happens, a thing is in one zone's store, or in one parcel, or
+//! in a parcel and in the store that has its number.
+//!
+//! Who has which ground may change ([`Moves::set_map`]); that says where a thing
+//! goes next, and nothing above depends on it.
+//!
+//! Nothing here knows of a network or a world: [`Moves`] says what to send and
+//! is told what came.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
+
+use bincode::{Decode, Encode};
+use serde::{Deserialize, Serialize};
+
+use super::map::{Zone, ZoneMap};
+use super::Heard;
+
+/// What the servers of two zones say to each other about what moves.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub(crate) enum Word {
+    /// The first thing each says.
+    Hello {
+        /// Who has which ground, as this side has it.
+        ground: String,
+        /// Which store this side has: another one knows nothing of what was
+        /// sent before.
+        life: u64,
+        /// Which store it takes the other side to have, and the number of the
+        /// last parcel from there this side's store has.
+        yours: u64,
+        kept: u64,
+    },
+    Parcel {
+        number: u64,
+        bytes: Arc<[u8]>,
+    },
+    /// The store has everything up to this parcel.
+    Kept {
+        number: u64,
+    },
+}
+
+/// What the store knows of the zone it keeps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Own {
+    pub zone: String,
+    pub ground: String,
+    pub life: u64,
+}
+
+/// What the store knows of another zone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Known {
+    pub life: u64,
+    /// The number of the last parcel for it.
+    pub last: u64,
+    /// The number of the last parcel from it that is in this world.
+    pub came: u64,
+}
+
+/// What a store has of its zone and the others.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub own: Own,
+    pub known: BTreeMap<String, Known>,
+    /// Those that are not known to have arrived, by zone and number.
+    pub parcels: BTreeMap<(String, u64), Arc<[u8]>>,
+    /// Objects of the level that ended in this zone.
+    pub ended: BTreeSet<String>,
+}
+
+/// The part of a cut that is about other zones.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MovesCut {
+    pub own: Own,
+    pub known: BTreeMap<String, Known>,
+    pub parcels: Vec<((String, u64), Arc<[u8]>)>,
+    /// These arrived.
+    pub done: Vec<(String, u64)>,
+    /// The players who went with this cut, by who they are.
+    pub went: Vec<String>,
+    /// Objects of the level that ended here since the last cut.
+    pub ended: Vec<String>,
+    /// Those that another zone knows of now, and this one need not.
+    pub ended_went: Vec<String>,
+}
+
+/// Why the server of a zone must not go on.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ZoneError {
+    #[error(
+        "this store keeps the zone `{kept}`, not `{wanted}`: every zone needs a store of its own"
+    )]
+    OtherZone { kept: String, wanted: String },
+    #[error(
+        "the zones are not those this world was begun with: what each has cannot be shared out anew"
+    )]
+    OtherGround,
+    #[error("this store keeps a world that is not divided into zones")]
+    Undivided,
+    #[error("a zone needs a store: without one, what moves is lost when a server ends")]
+    NoStore,
+}
+
+struct Parcel {
+    number: u64,
+    /// The store has it: it may be sent.
+    kept: bool,
+    bytes: Arc<[u8]>,
+}
+
+/// How far a conversation with another server is.
+#[derive(Default)]
+struct Talk {
+    /// It said who it is, and wants what comes after this parcel.
+    sent: Option<u64>,
+    /// The last [`Word::Kept`], or what the greeting said.
+    told: u64,
+}
+
+#[derive(Default)]
+struct Other {
+    name: String,
+    known: Known,
+    /// In order; the oldest first.
+    parcels: VecDeque<Parcel>,
+    /// [`Known::came`], as the store has it.
+    kept: u64,
+    talk: Option<Talk>,
+}
+
+/// See the module doc.
+pub(crate) struct Moves {
+    own: Own,
+    others: BTreeMap<Zone, Other>,
+    /// What came from zones that are not in the map yet: they heard of a newer
+    /// one first.
+    early: BTreeMap<Zone, Vec<Word>>,
+    /// Arrived since the last cut.
+    done: Vec<(String, u64)>,
+    /// [`Known::came`] of each, in the cut that is on its way.
+    cut: Vec<(Zone, u64)>,
+}
+
+impl Moves {
+    /// The moves of the zone `me`, going on from what its store has. `life` is
+    /// a number no other store has, for a new one.
+    pub fn new(map: &ZoneMap, me: Zone, kept: Option<Kept>, life: u64) -> Result<Self, ZoneError> {
+        let own = Own {
+            zone: map.name(me).to_owned(),
+            ground: map.identity(),
+            life,
+        };
+        let mut kept = kept.unwrap_or_else(|| Kept {
+            own: own.clone(),
+            ..Kept::default()
+        });
+        if kept.own.zone != own.zone {
+            return Err(ZoneError::OtherZone {
+                kept: kept.own.zone,
+                wanted: own.zone,
+            });
+        }
+        if kept.own.ground != own.ground {
+            return Err(ZoneError::OtherGround);
+        }
+        let others = map.zones().filter(|zone| *zone != me).map(|zone| {
+            let known = kept.known.remove(map.name(zone)).unwrap_or_default();
+            let other = Other {
+                name: map.name(zone).to_owned(),
+                kept: known.came,
+                known,
+                ..Other::default()
+            };
+            (zone, other)
+        });
+        let mut others: BTreeMap<Zone, Other> = others.collect();
+        for ((name, number), bytes) in kept.parcels {
+            let other = map.named(&name).and_then(|zone| others.get_mut(&zone));
+            if let Some(other) = other {
+                other.parcels.push_back(Parcel {
+                    number,
+                    kept: true,
+                    bytes,
+                });
+            }
+        }
+        Ok(Self {
+            own: kept.own,
+            others,
+            early: BTreeMap::new(),
+            done: Vec::new(),
+            cut: Vec::new(),
+        })
+    }
+
+    /// Another map of the same world. Returns what was heard before of zones
+    /// that are new in it, to be taken now.
+    pub fn set_map(&mut self, map: &ZoneMap) -> Vec<(Zone, Heard)> {
+        for zone in map.zones().filter(|zone| map.name(*zone) != self.own.zone) {
+            self.others.entry(zone).or_insert_with(|| Other {
+                name: map.name(zone).to_owned(),
+                ..Other::default()
+            });
+        }
+        let mut heard = Vec::new();
+        for (zone, words) in std::mem::take(&mut self.early) {
+            if self.others.contains_key(&zone) {
+                heard.push((zone, Heard::Met));
+                heard.extend(words.into_iter().map(|word| (zone, Heard::Word(word))));
+            } else {
+                self.early.insert(zone, words);
+            }
+        }
+        heard
+    }
+
+    /// `bytes` go to the zone `to`: what is in them has left this world, and
+    /// the next cut is of the world without it.
+    pub fn send(&mut self, to: Zone, bytes: Arc<[u8]>) {
+        let Some(other) = self.others.get_mut(&to) else {
+            return;
+        };
+        other.known.last += 1;
+        other.parcels.push_back(Parcel {
+            number: other.known.last,
+            kept: false,
+            bytes,
+        });
+    }
+
+    /// What the cut that is made now has to have.
+    pub fn cut(&mut self) -> MovesCut {
+        let mut cut = MovesCut {
+            own: self.own.clone(),
+            done: std::mem::take(&mut self.done),
+            ..MovesCut::default()
+        };
+        self.cut.clear();
+        for (zone, other) in &self.others {
+            let name = &other.name;
+            self.cut.push((*zone, other.known.came));
+            cut.known.insert(name.to_owned(), other.known.clone());
+            // One that was in a cut that failed is written once more.
+            let new = other.parcels.iter().filter(|parcel| !parcel.kept);
+            let new = new.map(|p| ((name.to_owned(), p.number), Arc::clone(&p.bytes)));
+            cut.parcels.extend(new);
+        }
+        cut
+    }
+
+    /// The store has the last [`cut`](Self::cut). Call it before anything more
+    /// is sent.
+    pub fn kept(&mut self) {
+        for (zone, came) in self.cut.drain(..) {
+            if let Some(other) = self.others.get_mut(&zone) {
+                other.kept = came;
+                other
+                    .parcels
+                    .iter_mut()
+                    .for_each(|parcel| parcel.kept = true);
+            }
+        }
+    }
+
+    /// Whether anything waits for a cut: to be sent, or to be said to have
+    /// arrived.
+    #[cfg(test)]
+    pub fn wants_cut(&self) -> bool {
+        let waits = |other: &Other| {
+            other.known.came > other.kept || other.parcels.iter().any(|parcel| !parcel.kept)
+        };
+        self.others.values().any(waits)
+    }
+
+    /// The server of `zone` is there: say who this one is.
+    pub fn met(&mut self, zone: Zone) -> Option<Word> {
+        let Some(other) = self.others.get_mut(&zone) else {
+            self.early.insert(zone, Vec::new());
+            return None;
+        };
+        let (sent, told) = (None, other.kept);
+        other.talk = Some(Talk { sent, told });
+        Some(Word::Hello {
+            ground: self.own.ground.clone(),
+            life: self.own.life,
+            yours: other.known.life,
+            kept: other.kept,
+        })
+    }
+
+    pub fn lost(&mut self, zone: Zone) {
+        self.early.remove(&zone);
+        if let Some(other) = self.others.get_mut(&zone) {
+            other.talk = None;
+        }
+    }
+
+    /// Take what the server of `zone` said. Returns the parcel to put into the
+    /// world now, if it is one and was not here before.
+    pub fn hear(&mut self, zone: Zone, word: Word) -> Result<Option<Arc<[u8]>>, ZoneError> {
+        let Some(other) = self.others.get_mut(&zone) else {
+            if let Some(early) = self.early.get_mut(&zone) {
+                early.push(word);
+            }
+            return Ok(None);
+        };
+        match word {
+            Word::Hello {
+                ground,
+                life,
+                yours,
+                kept,
+            } => {
+                if ground != self.own.ground {
+                    return Err(ZoneError::OtherGround);
+                }
+                if other.known.life != life {
+                    if other.known.life != 0 {
+                        tracing::warn!(
+                            zone = other.name,
+                            "This zone began anew, with another store"
+                        );
+                    }
+                    other.known.life = life;
+                    // Its numbers begin again, also for the cut on its way.
+                    (other.known.came, other.kept) = (0, 0);
+                    self.cut.retain(|(of, _)| *of != zone);
+                }
+                // What it had from another store than this one is not from here.
+                let kept = if yours == self.own.life { kept } else { 0 };
+                if let Some(talk) = &mut other.talk {
+                    talk.sent = Some(kept);
+                    talk.told = talk.told.min(other.kept);
+                }
+                self.arrived(zone, kept);
+                Ok(None)
+            }
+            Word::Kept { number } => {
+                self.arrived(zone, number);
+                Ok(None)
+            }
+            Word::Parcel { number, bytes } => {
+                if number <= other.known.came {
+                    return Ok(None);
+                }
+                if number > other.known.came + 1 && other.known.came > 0 {
+                    tracing::error!(
+                        zone = other.name,
+                        missing = number - other.known.came - 1,
+                        "Something from this zone never came: is this an older copy of the store?"
+                    );
+                }
+                other.known.came = number;
+                Ok(Some(bytes))
+            }
+        }
+    }
+
+    fn arrived(&mut self, zone: Zone, number: u64) {
+        let Some(other) = self.others.get_mut(&zone) else {
+            return;
+        };
+        while let Some(parcel) = other.parcels.pop_front() {
+            if parcel.number > number || !parcel.kept {
+                other.parcels.push_front(parcel);
+                break;
+            }
+            self.done.push((other.name.clone(), parcel.number));
+        }
+    }
+
+    /// What there is to say to the other servers now.
+    pub fn say(&mut self, mut to: impl FnMut(Zone, Word)) {
+        for (zone, other) in &mut self.others {
+            let Some(talk) = &mut other.talk else {
+                continue;
+            };
+            let Some(sent) = &mut talk.sent else {
+                continue;
+            };
+            for parcel in &other.parcels {
+                if !parcel.kept {
+                    break;
+                }
+                if parcel.number > *sent {
+                    *sent = parcel.number;
+                    let word = Word::Parcel {
+                        number: parcel.number,
+                        bytes: Arc::clone(&parcel.bytes),
+                    };
+                    to(*zone, word);
+                }
+            }
+            if other.kept > talk.told {
+                talk.told = other.kept;
+                to(*zone, Word::Kept { number: other.kept });
+            }
+        }
+    }
+
+    /// The zones that have not said they have all that goes there.
+    pub fn waits_for(&self) -> Vec<Zone> {
+        let waits = self
+            .others
+            .iter()
+            .filter(|(_, other)| !other.parcels.is_empty());
+        waits.map(|(zone, _)| *zone).collect()
+    }
+
+    /// How many parcels are on their way, or wait for a server that is not
+    /// there.
+    pub fn waiting(&self) -> usize {
+        self.others.values().map(|other| other.parcels.len()).sum()
+    }
+}
+
+#[cfg(test)]
+#[path = "moves_tests.rs"]
+mod tests;

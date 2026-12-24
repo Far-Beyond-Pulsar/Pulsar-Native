@@ -4,9 +4,9 @@
 //! code is the instruction dispatch of the interpreter, compiled: one
 //! `step_<n>` function per module function, with the module's jumps and
 //! branches as Rust control flow and every operation calling the shared
-//! [`pulsar_script_vm::exec`] functions. It implements
-//! [`CompiledCode`](pulsar_script_vm::compiled::CompiledCode) and links
-//! through [`Program::link_compiled`](pulsar_script_vm::Program::link_compiled),
+//! `pulsar_script_vm::exec` functions. It implements
+//! `pulsar_script_vm::compiled::CompiledCode` and links
+//! through `pulsar_script_vm::Program::link_compiled`,
 //! so it runs on the same VM as an interpreted module: the same instances
 //! and per-instance variables, the same natives and capability checks, the
 //! same call stack, call-depth limit, instruction budget, waiting and error
@@ -22,12 +22,14 @@
 //! - `pub fn link(registry, events, policy) -> Result<Program, LinkError>`.
 //!
 //! Generation verifies the module first, so generated code never has to.
+//!
+//! This crate links no shared library, so a build script may use it.
 
 pub mod actor;
 
 use std::fmt::Write as _;
 
-use pulsar_script_vm::{verify, BinOp, Instr, Module, Reg, Type, UnOp, VerifyError};
+use pulsar_script_module::{verify, BinOp, Instr, Module, Reg, Type, UnOp, VerifyError};
 
 /// Why a module could not be turned into Rust.
 #[derive(Debug)]

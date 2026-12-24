@@ -102,7 +102,7 @@ impl PulsarApp {
 
                     if let Some(selected) = selected {
                         let project_path = std::path::PathBuf::from(&selected.path);
-                        let originating_window_handle = window_handle.clone();
+                        let originating_window_handle = window_handle;
                         let on_complete: std::sync::Arc<
                             dyn Fn(std::path::PathBuf, &mut gpui::App) + Send + Sync,
                         > = std::sync::Arc::new(move |path, cx| {

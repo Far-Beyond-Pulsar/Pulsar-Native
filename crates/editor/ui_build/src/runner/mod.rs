@@ -19,6 +19,7 @@ pub mod cargo;
 mod deploy;
 pub mod failure;
 pub mod game;
+mod hot_reload;
 mod output;
 mod pack;
 mod package;
@@ -47,6 +48,7 @@ use ui::notification::Notification;
 use ui::{Icon, IconName, Sizable as _, h_flex};
 
 use cargo::{Progress, StepError};
+use hot_reload::{Followed, Follower, HotRun};
 use package::Built;
 use plan::{Plan, Step, progress_ranges};
 
@@ -174,15 +176,23 @@ type BuildLog = Arc<std::sync::OnceLock<tracing::Span>>;
 
 /// Run `config` against the current project.
 pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &mut App) {
+    run_from(config, None, window, cx);
+}
+
+/// Run `config`: anew, or `again` for a game with hot reload that goes on.
+fn run_from(config: &BuildConfiguration, again: Option<HotRun>, window: &mut Window, cx: &mut App) {
     let name = config.name.clone();
 
     let Some(project_root) = project_root(&name, window, cx) else {
         return;
     };
 
-    let Some((plan, shipment)) = target_plan(config, &name, window, cx) else {
+    let Some((plan, mut shipment)) = target_plan(config, &name, window, cx) else {
         return;
     };
+    if let Some(shipment) = shipment.as_mut().filter(|_| config.hot_reloads()) {
+        shipment.hot_run = Some(again.unwrap_or_else(|| HotRun::first(config)));
+    }
 
     start(name, project_root, plan, shipment, None, window, cx);
 }
@@ -272,7 +282,14 @@ fn start(
         result_tx,
     );
     session.set_task(task_id);
-    crate::dashboard::open(cx);
+    // A new start of a game that runs: the person is in it, or in its code.
+    let goes_on = shipment
+        .as_ref()
+        .and_then(|shipment| shipment.hot_run.as_ref())
+        .is_some_and(|run| run.goes_on);
+    if !goes_on {
+        crate::dashboard::open(cx);
+    }
     show_starting_notification(&name, window, cx);
 
     let watch = ProgressWatch {
@@ -325,6 +342,7 @@ fn start(
                             message: Some(message),
                             device: publisher.label.to_owned(),
                             game: None,
+                            follower: None,
                         }),
                     ),
                     Err(error) => (Some(Err(error)), None),
@@ -400,6 +418,7 @@ fn target_plan(
             profile: config.profile,
             launch: steps.run,
             game: None,
+            hot_run: None,
         })
     } else {
         plan.steps.iter().find_map(|step| match step {
@@ -412,6 +431,7 @@ fn target_plan(
                 profile: config.profile,
                 launch: true,
                 game: Some(invocation.clone()),
+                hot_run: None,
             }),
             _ => None,
         })
@@ -520,6 +540,9 @@ struct Shipment {
     launch: bool,
     /// The run step, for a game started here: its arguments and variables.
     game: Option<plan::Invocation>,
+    /// Whether the game started here takes changed code, and what is run again
+    /// when it cannot.
+    hot_run: Option<HotRun>,
 }
 
 /// Hand a finished build to the target's platform plugin, as an editor task.
@@ -552,9 +575,10 @@ async fn ship_after_build(
                     profile,
                     launch,
                     game,
+                    hot_run,
                 } = shipment;
                 let name = device.name.clone();
-                let launch = launch
+                let mut launch = launch
                     .then(|| game::launch_request(game.as_ref(), &project_root, build_log.clone()));
                 tracing::info!(
                     target: "build",
@@ -562,6 +586,17 @@ async fn ship_after_build(
                     "{}",
                     t!("Build.Deploy.Task", device = name)
                 );
+                let follower = launch.as_mut().zip(hot_run).and_then(|(launch, run)| {
+                    let built = built.iter().find(|built| built.platform == platform)?;
+                    let follower =
+                        Follower::new(run, built.followed.clone()?, built, &project_root, launch);
+                    follower
+                        .inspect_err(|reason| {
+                            let message = t!("Build.HotReload.Off", reason = reason);
+                            tracing::warn!(target: "build", parent: &build_log, "{message}");
+                        })
+                        .ok()
+                });
                 let shipping =
                     deploy::ship(device, platform, profile, &project_root, &built, launch);
                 let stopped = async {
@@ -573,6 +608,7 @@ async fn ship_after_build(
                     message: deployed.message,
                     device: name,
                     game: deployed.game,
+                    follower,
                 })
             })
             .await
@@ -600,6 +636,8 @@ struct Ran {
     device: String,
     /// The game its platform started, to watch.
     game: Option<pulsar_platforms::RunningGame>,
+    /// What brings changed code into it.
+    follower: Option<Follower>,
 }
 
 /// Tells the user how the build ended and, when running it started a game,
@@ -625,7 +663,8 @@ async fn report_build_result(
             audio::play_build_success();
             let (message, started) = ran.map_or((None, None), |ran| {
                 let device = ran.device;
-                (ran.message, ran.game.map(|game| (game, device)))
+                let follower = ran.follower;
+                (ran.message, ran.game.map(|game| (game, device, follower)))
             });
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
@@ -645,9 +684,24 @@ async fn report_build_result(
                     );
                 }
             });
-            if let Some((started, device)) = started {
+            if let Some((started, device, follower)) = started {
                 let log = log.get().cloned().unwrap_or_else(tracing::Span::none);
-                game::monitor(started, device, log, project_root, window_handle, async_app).await;
+                let again = game::monitor(
+                    started,
+                    device,
+                    log,
+                    project_root,
+                    window_handle,
+                    async_app,
+                    follower,
+                )
+                .await;
+                if let Some(again) = again {
+                    let _ = async_app.update_window(window_handle, |_, window, cx| {
+                        let config = again.config.clone();
+                        run_from(&config, Some(again), window, cx);
+                    });
+                }
             }
         }
         Some(Err(StepError::Failed(message))) => {
@@ -735,6 +789,8 @@ fn execute(
                 invocation,
             } => {
                 let invocation = for_platform(invocation, *platform, &platforms);
+                // Before the build: what changes while it runs is then seen.
+                let source = hot_reload::source(&invocation, project_root);
                 let (invocation, manifest, known) = build_step(
                     plan,
                     reuse,
@@ -771,6 +827,7 @@ fn execute(
                     platform: target,
                     manifest,
                     artifact,
+                    followed: source.map(|source| Followed::new(source, &invocation, project_root)),
                     layout: known,
                 });
             }

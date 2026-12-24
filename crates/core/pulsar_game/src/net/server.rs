@@ -1,40 +1,37 @@
-//! The server's side in the game: what is replicated, read from the world and
-//! published for the network thread ([`super::delivery`]).
+//! The server's side in the game: who plays, what they said, and when the
+//! world is published ([`super::capture`]) for the side that talks to the
+//! players: the network thread ([`super::delivery`]), or, in a world in zones,
+//! the gateways ([`crate::zones::post`]).
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
-use engine_backend::scene::{SceneWorldExt, StableId};
+use engine_backend::scene::StableId;
 use parking_lot::Mutex;
-use pulsar_class::replication::{self, Owner, PlayerId};
-use pulsar_class::{ReplicationComponent, SeenBy};
+use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::piloted::{Ask, Piloted};
-use pulsar_scene_model::{attachments, Transform};
-use pulsar_scenedb::{ChangeCursor, ChangeRead, Entity, World};
-use pulsar_script_runtime::WireEntity;
-use pulsar_script_vm::ReplicateTo;
-use pulsar_state_sync::cells::{Audience, Fanout, Place, Publisher, Range, Value as CellValue};
-use pulsar_traits::builtin::{
-    GAME_MODE_ROLE, GAME_STATE_ROLE, PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE,
-};
+use pulsar_scenedb::{ChangeCursor, Entity, World};
+use pulsar_state_sync::cells::{Fanout, Place, Range};
 
-use super::delivery::{Delivery, Heard, Made, Order, Passed, Publication, Shown};
-use super::fields::{self, Fields, PropertyWatch};
-use super::protocol::{encode, Call, ServerMessage, Stood};
-use super::{lanes_of, layout, NetSettings, Replicated, ServerStats};
-use crate::roles::RoleEntity;
-use crate::scripting::remote::CallTo;
-use crate::scripting::{ArrivedCall, ScriptDriver};
+use super::across::{Across, Near};
+use super::delivery::{Delivery, Shown};
+use super::fields::{Fields, PropertyWatch};
+use super::grid::Grid;
+use super::orders::{Heard, Order, To};
+use super::{layout, schema, NetSettings, ServerStats};
+use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
+use crate::zones::{Zone, ZoneMap};
 
 /// Which players have an object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Seen {
+pub(super) enum Seen {
     /// Those near it.
     Near,
     Everyone,
@@ -43,104 +40,100 @@ enum Seen {
 }
 
 impl Seen {
-    fn audience(self) -> Audience {
+    pub fn audience(self) -> To {
         match self {
-            Seen::Near => Audience::Near,
-            Seen::Everyone => Audience::Everyone,
-            Seen::By(player) => Audience::Player(player),
+            Seen::Near => To::Near,
+            Seen::Everyone => To::Everyone,
+            Seen::By(player) => To::Player(player),
         }
     }
 }
 
-struct Object {
-    net: u32,
+pub(super) struct Object {
+    pub net: u32,
     /// Where it is in the grid, if only players near it have it.
-    place: Option<Place>,
+    pub place: Option<Place>,
     /// Its transform as last said, if it is not in the grid.
-    said_place: Vec<u8>,
-    stable_id: String,
-    seen: Seen,
+    pub said_place: Vec<u8>,
+    pub stable_id: String,
+    pub seen: Seen,
     /// The player on another machine it belongs to.
-    owner: Option<u32>,
-    fields: Fields,
+    pub owner: Option<u32>,
+    pub fields: Fields,
     /// How many values it said at first.
-    values: u16,
+    pub values: u16,
 }
 
 /// A player who is in the level.
 #[derive(Default)]
-struct Seat {
+pub(super) struct Seat {
     /// The number of what they were last told they control, 0 for nothing.
-    told: u32,
+    pub told: u32,
     /// The object with that number, and how many they had with it.
-    pawn: Option<Entity>,
-    turn: u32,
+    pub pawn: Option<Entity>,
+    pub turn: u32,
     /// The last step of it they were told of.
-    answered: u32,
+    pub answered: u32,
+    /// Who they are.
+    pub identity: String,
 }
 
 /// What a player asks of the character they got in a turn: the turn, the
 /// number of the first ask, and the asks.
 type Asks = (u32, u32, u32, Vec<Ask>);
 
-/// What one capture found.
-#[derive(Default)]
-struct News {
-    made: Vec<Made>,
-    values: Vec<CellValue>,
-    gone: Vec<u32>,
-    /// Messages for one player.
-    mail: Vec<(u32, Vec<u8>)>,
-}
-
-impl News {
-    fn tell(&mut self, player: u32, message: &ServerMessage) {
-        self.mail.push((player, encode(message)));
-    }
-}
-
 /// The number of a player on another machine, on the network.
-fn away(player: PlayerId) -> Option<u32> {
+pub(super) fn away(player: PlayerId) -> Option<u32> {
     u32::try_from(player).ok().filter(|player| *player != 0)
 }
 
 pub(super) struct Server {
-    settings: NetSettings,
-    publisher: Publisher,
-    objects: HashMap<Entity, Object>,
+    pub(super) settings: NetSettings,
+    pub(super) grid: Grid,
+    pub(super) objects: HashMap<Entity, Object>,
     /// [`Object::net`] of each.
-    numbers: HashMap<Entity, u32>,
+    pub(super) numbers: HashMap<Entity, u32>,
     /// Taken in since the last send.
-    new: Vec<Entity>,
+    pub(super) new: Vec<Entity>,
     /// Follows the [`ReplicationComponent`]s, once it was opened.
-    rules: Option<ChangeCursor>,
+    pub(super) rules: Option<ChangeCursor>,
     /// The object each of them is on: one that is removed cannot tell.
-    ruled: HashMap<Entity, Entity>,
-    watch: PropertyWatch,
+    pub(super) ruled: HashMap<Entity, Entity>,
+    pub(super) watch: PropertyWatch,
     /// Follows who owns what, once it was opened.
-    owners: Option<ChangeCursor>,
+    pub(super) owners: Option<ChangeCursor>,
     /// Who is in the level.
-    players: BTreeMap<u32, Seat>,
+    pub(super) players: BTreeMap<u32, Seat>,
+    /// Who came again through another gateway, by the number they had.
+    pub(super) turned_away: Vec<u32>,
     /// The objects that do as players ask ([`Piloted`]).
-    piloted: HashSet<Entity>,
+    pub(super) piloted: HashSet<Entity>,
     /// Every object is looked at again.
-    start_over: bool,
-    level: Option<String>,
+    pub(super) start_over: bool,
+    pub(super) level: Option<String>,
     /// The tick at which it began.
-    since: u32,
+    pub(super) since: u32,
     /// The objects the level came with, which clients have too: what they must
     /// be told about when one is destroyed. `None` before the first tick.
-    placed: Option<HashSet<String>>,
-    next_id: u32,
-    tick: u32,
-    next_send_us: u64,
-    full: bool,
-    orders: Option<Sender<Order>>,
+    pub(super) placed: Option<HashSet<String>>,
+    pub(super) next_id: u32,
+    pub(super) tick: u32,
+    pub(super) next_send_us: u64,
+    pub(super) full: bool,
+    pub(super) orders: Option<Sender<Order>>,
     /// What the players said.
-    heard: Receiver<Heard>,
-    thread: Option<ServiceHandle<()>>,
-    shown: Arc<Mutex<Shown>>,
-    capture: std::time::Duration,
+    pub(super) heard: Receiver<Heard>,
+    pub(super) thread: Option<ServiceHandle<()>>,
+    pub(super) shown: Arc<Mutex<Shown>>,
+    pub(super) capture: Duration,
+    /// This server has one zone of its world: gateways talk to the players,
+    /// with numbers of their own for the objects.
+    pub(super) zone: bool,
+    /// What it and the zones next to it tell each other.
+    pub(super) across: Option<Across>,
+    /// The span of time of the last send, which servers of one world count
+    /// alike.
+    pub(super) slot: u64,
 }
 
 impl Server {
@@ -148,7 +141,10 @@ impl Server {
     /// the session's clock was 0.
     pub fn new(host: Host, settings: NetSettings, started: Instant) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
-        let publisher = Publisher::new(layout.clone());
+        let grid = Grid::arena(layout.clone());
+        let Grid::Arena(publisher) = &grid else {
+            unreachable!("it is one");
+        };
         let radius = f64::from(settings.radius);
         let range = Range {
             enter: radius,
@@ -177,9 +173,36 @@ impl Server {
         let thread = editor_task_queue::spawn_service(description, move |ctx| {
             delivery.run(|| ctx.heartbeat());
         })?;
-        Ok(Self {
+        let mut server = Self::of(settings, grid, (orders, heard), shown);
+        server.thread = Some(thread);
+        Ok(server)
+    }
+
+    /// The server of a zone: what it tells goes to `orders`, and what players
+    /// say comes from `heard`.
+    pub fn of_zone(
+        settings: NetSettings,
+        across: Across,
+        ends: (Sender<Order>, Receiver<Heard>),
+        thread: ServiceHandle<()>,
+    ) -> Self {
+        let grid = Grid::told(schema(settings.position_step));
+        let mut server = Self::of(settings, grid, ends, Arc::default());
+        server.zone = true;
+        server.across = Some(across);
+        server.thread = Some(thread);
+        server
+    }
+
+    fn of(
+        settings: NetSettings,
+        grid: Grid,
+        (orders, heard): (Sender<Order>, Receiver<Heard>),
+        shown: Arc<Mutex<Shown>>,
+    ) -> Self {
+        Self {
             settings,
-            publisher,
+            grid,
             objects: HashMap::new(),
             numbers: HashMap::new(),
             new: Vec::new(),
@@ -188,6 +211,7 @@ impl Server {
             watch: PropertyWatch::new(),
             owners: None,
             players: BTreeMap::new(),
+            turned_away: Vec::new(),
             piloted: HashSet::new(),
             start_over: true,
             level: None,
@@ -199,10 +223,13 @@ impl Server {
             full: false,
             orders: Some(orders),
             heard,
-            thread: Some(thread),
+            thread: None,
             shown,
-            capture: std::time::Duration::ZERO,
-        })
+            capture: Duration::ZERO,
+            zone: false,
+            across: None,
+            slot: 0,
+        }
     }
 
     pub fn stats(&self) -> ServerStats {
@@ -212,245 +239,70 @@ impl Server {
     }
 
     pub fn counts(&self) -> (usize, usize) {
-        (self.shown.lock().players, self.objects.len())
+        let players = if self.zone {
+            let seats = self.players.values();
+            seats.filter(|seat| seat.pawn.is_some()).count()
+        } else {
+            self.shown.lock().players
+        };
+        (players, self.objects.len())
     }
 
-    fn order(&self, order: Order) {
+    pub(super) fn order(&self, order: Order) {
         // The thread ends only with this side, or by a panic it reports.
         if let Some(orders) = &self.orders {
             let _ = orders.send(order);
         }
     }
 
-    /// Read what moved, changed, appeared and went since the last send, and
-    /// publish it.
-    fn capture(&mut self, game: &TickLoop) {
-        let mut driver = game
-            .scripts
-            .as_ref()
-            .map(|driver| driver.lock().unwrap_or_else(|p| p.into_inner()));
-        let mut driver = driver.as_deref_mut();
+    /// Start over when the game changed level.
+    fn follow_level(&mut self, game: &TickLoop) {
+        let same = game.current_level() == self.level.as_deref();
+        if same && self.placed.is_some() {
+            return;
+        }
         let store = game.scene_store.read_traced();
-        let world = &store.world;
-        let mut news = News::default();
-        for entity in self.candidates(world, driver.as_deref_mut()) {
-            self.judge(world, driver.as_deref(), entity, &mut news);
-        }
-        self.drop_lost(world, game, &mut news);
-        self.read_owners(world, &mut news);
-        self.read_places(world, &mut news);
-        self.read_fields(world, driver.as_deref(), &mut news);
-        if let Some(driver) = driver.as_deref_mut() {
-            let new = self.new.iter();
-            let new = new.filter_map(|entity| Some((*self.numbers.get(entity)?, *entity)));
-            driver.number(new, &news.gone);
-        }
-        for entity in std::mem::take(&mut self.new) {
-            let Some(object) = self.objects.get(&entity) else {
-                continue;
-            };
-            let spawn = introduction(world, driver.as_deref(), entity, object);
-            match object.seen {
-                // Before what is said of it there.
-                Seen::By(player) => news.mail.insert(0, (player, spawn)),
-                seen => news.made.push(Made {
-                    net: object.net,
-                    spawn,
-                    everywhere: seen == Seen::Everyone,
-                }),
-            }
-        }
-        let views = self.read_players(world, driver.as_deref(), &mut news);
-        let stood = self.read_stands(world);
-        let calls = driver.map_or_else(Vec::new, |driver| self.read_calls(world, driver));
-        let changes = self.publisher.publish(self.tick);
-        self.order(Order::Publish(Publication {
-            tick: self.tick,
-            changes,
-            made: news.made,
-            values: news.values,
-            gone: news.gone,
-            mail: news.mail,
-            calls,
-            stood,
-            views,
-        }));
-    }
-
-    /// The objects that may have to be replicated, or not any more, since the
-    /// last call.
-    fn candidates(&mut self, world: &World, driver: Option<&mut ScriptDriver>) -> Vec<Entity> {
-        let marked = world.query::<&Replicated>().map(|(entity, _)| entity);
-        let roles = world.query::<&RoleEntity>().map(|(entity, _)| entity);
-        let mut all: Vec<Entity> = marked
-            .chain(roles)
-            .filter(|entity| !self.objects.contains_key(entity))
-            .collect();
-        if let Some(driver) = driver {
-            all.extend(driver.take_starts(std::mem::take(&mut self.start_over)));
-        }
-        let mut changes = Vec::new();
-        let complete = self.rules.as_mut().is_some_and(|cursor| {
-            matches!(
-                world.read_changes(cursor, &mut changes),
-                ChangeRead::Complete
-            )
-        });
-        if complete {
-            let owners = changes.iter().filter_map(|change| {
-                let owner = attachments::owner_of(world, change.entity);
-                owner.or_else(|| self.ruled.remove(&change.entity))
-            });
-            all.extend(owners);
-        } else {
-            self.rules = Some(world.open_change_cursor::<ReplicationComponent>());
-            self.ruled.clear();
-            let rules = world.query::<&ReplicationComponent>();
-            all.extend(rules.filter_map(|(rule, _)| attachments::owner_of(world, rule)));
-        }
-        all.sort_unstable_by_key(|entity| entity.bits());
-        all.dedup();
-        all
-    }
-
-    /// Take `entity` in, or let it go, by what it says now.
-    fn judge(
-        &mut self,
-        world: &World,
-        driver: Option<&ScriptDriver>,
-        entity: Entity,
-        news: &mut News,
-    ) {
-        let rule = world.is_alive(entity).then(|| {
-            for instance in attachments::instances(world, entity) {
-                if world.get::<ReplicationComponent>(instance).is_some() {
-                    self.ruled.insert(instance, entity);
-                }
-            }
-            seen(world, driver, entity)
-        });
-        let rule = rule.flatten();
-        if self.objects.get(&entity).map(|object| object.seen) == rule {
-            return;
-        }
-        if let Some(object) = self.objects.remove(&entity) {
-            self.let_go(entity, object, news);
-        }
-        let (Some(seen), Some(stable_id)) = (rule, world.stable_id_of(entity)) else {
-            return;
-        };
-        let object = Object {
-            net: self.next_id,
-            place: None,
-            said_place: Vec::new(),
-            stable_id: stable_id.to_owned(),
-            seen,
-            owner: replication::owner_of(world, entity).and_then(away),
-            fields: Fields::new(world, driver, entity, &mut self.watch),
-            values: 0,
-        };
-        self.next_id += 1;
-        if let Some(owner) = object.owner {
-            let net = object.net;
-            news.tell(owner, &ServerMessage::Owns { net, yours: true });
-        }
-        self.numbers.insert(entity, object.net);
-        self.objects.insert(entity, object);
-        self.new.push(entity);
-    }
-
-    fn let_go(&mut self, entity: Entity, object: Object, news: &mut News) {
-        self.numbers.remove(&entity);
-        news.gone.push(object.net);
-        object.fields.unwatch(&mut self.watch);
-        if let Some(place) = object.place {
-            self.publisher.remove(place);
-        }
-        if let Seen::By(player) = object.seen {
-            let gone = ServerMessage::Gone {
-                tick: self.tick,
-                objects: vec![object.net],
-            };
-            news.tell(player, &gone);
-        }
-    }
-
-    /// Tell the players what became theirs, and what is not any more.
-    fn read_owners(&mut self, world: &World, news: &mut News) {
-        let mut changes = Vec::new();
-        let same = self.owners.as_mut().is_some_and(|cursor| {
-            let read = world.read_changes(cursor, &mut changes);
-            matches!(read, ChangeRead::Complete) && changes.is_empty()
+        let ids = store.world.query::<&StableId>();
+        self.placed = Some(match game.objects_of_zones() {
+            Some(objects) => objects.clone(),
+            None => ids.map(|(_, id)| id.0.clone()).collect(),
         });
         if same {
             return;
         }
-        if self.owners.is_none() {
-            self.owners = Some(world.open_change_cursor::<Owner>());
+        for (_, object) in self.objects.drain() {
+            object.fields.unwatch(&mut self.watch);
+            self.grid.remove(object.net, object.place);
         }
-        for (entity, object) in &mut self.objects {
-            let owner = replication::owner_of(world, *entity).and_then(away);
-            if owner == object.owner {
-                continue;
-            }
-            object.fields.change_owner();
-            let net = object.net;
-            if let Some(before) = std::mem::replace(&mut object.owner, owner) {
-                news.tell(before, &ServerMessage::Owns { net, yours: false });
-            }
-            if let Some(owner) = owner {
-                news.tell(owner, &ServerMessage::Owns { net, yours: true });
-            }
+        self.numbers.clear();
+        self.rules = None;
+        self.start_over = true;
+        if let Some(across) = &mut self.across {
+            across.start_over();
         }
-    }
-
-    /// Tell the players what they control; where each of them is.
-    fn read_players(
-        &mut self,
-        world: &World,
-        driver: Option<&ScriptDriver>,
-        news: &mut News,
-    ) -> Vec<(u32, [f64; 3])> {
-        let mut views = Vec::new();
-        for (player, seat) in &mut self.players {
-            let pawn = driver.and_then(|driver| driver.character_of(PlayerId::from(*player)));
-            let transform = pawn.and_then(|pawn| world.get::<Transform>(pawn));
-            if let Some(transform) = transform {
-                views.push((
-                    *player,
-                    pulsar_scenedb::SharedCell::load(transform).position,
-                ));
-            }
-            let net = pawn.and_then(|pawn| self.numbers.get(&pawn).copied());
-            let net = net.unwrap_or(0);
-            if net != seat.told {
-                *seat = Seat {
-                    told: net,
-                    pawn: pawn.filter(|_| net != 0),
-                    turn: seat.turn + 1,
-                    answered: 0,
-                };
-                let turn = seat.turn;
-                news.tell(*player, &ServerMessage::Controls { net, turn });
-            }
-        }
-        views
-    }
-
-    /// How the players' characters stand after what they asked.
-    fn read_stands(&mut self, world: &World) -> Vec<(u32, Stood)> {
-        let seats = self.players.iter_mut();
-        let stood = seats.filter_map(|(player, seat)| {
-            let (number, stand) = world.get::<Piloted>(seat.pawn?)?.stand()?;
-            let new = number > std::mem::replace(&mut seat.answered, number);
-            new.then(|| (*player, Stood::new(seat.turn, number, stand)))
+        // They join again when they have loaded it.
+        self.players.clear();
+        self.piloted.clear();
+        self.level = game.current_level().map(str::to_owned);
+        // The next one published.
+        self.since = self.tick + 1;
+        let start = game.scripts.as_ref().is_some_and(|driver| {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.has_start()
         });
-        stood.collect()
+        self.order(Order::Level {
+            tick: self.since,
+            level: self.level.clone(),
+            start,
+        });
+        for stable_id in game.ended_before() {
+            self.order(Order::Destroyed { stable_id });
+        }
     }
 
     /// Have the players' characters do as they ask, and nobody else's: a
     /// player does not say whose character they mean.
-    fn pilot(&mut self, world: &mut World, asks: Vec<Asks>) {
+    fn pilot(&mut self, game: &TickLoop, world: &mut World, asks: Vec<Asks>) {
         let pawns: HashSet<Entity> = self.players.values().filter_map(|seat| seat.pawn).collect();
         for before in self.piloted.difference(&pawns) {
             if world.is_alive(*before) {
@@ -459,7 +311,9 @@ impl Server {
         }
         for pawn in pawns.difference(&self.piloted) {
             if world.is_alive(*pawn) {
-                world.insert(*pawn, Piloted::followed());
+                let stood = self.zone.then(|| Self::stood_before(game, world, *pawn));
+                let stood = stood.flatten();
+                world.insert(*pawn, stood.unwrap_or_else(Piloted::followed));
             }
         }
         self.piloted = pawns;
@@ -472,173 +326,56 @@ impl Server {
         }
     }
 
-    /// What scripts called that runs on the players' machines.
-    fn read_calls(&self, world: &World, driver: &mut ScriptDriver) -> Vec<Passed> {
-        let mut calls = Vec::new();
-        for (function, call) in driver.take_calls() {
-            let to = match call.to {
-                CallTo::Everyone => None,
-                CallTo::Player(player) => away(player),
-                CallTo::Server => continue,
-            };
-            let Some(net) = self.numbers.get(&call.entity).copied() else {
-                tracing::debug!(function = %call.function, "Not called elsewhere: no player has the object");
-                continue;
-            };
-            let name = |entity: Entity| self.numbers.get(&entity).copied();
-            let Some(args) = fields::write_args(world, &call, name) else {
-                continue;
-            };
-            calls.push(Passed {
-                net,
-                to,
-                reliable: call.reliable,
-                call: Call {
-                    net,
-                    function,
-                    args,
-                },
-            });
-        }
-        calls
+    /// The character `pawn` of a player who came from another zone, as it was
+    /// there.
+    fn stood_before(game: &TickLoop, world: &World, pawn: Entity) -> Option<Piloted> {
+        let player = replication::owner_of(world, pawn)?;
+        let identity = replication::identity_of(world, player)?;
+        let driver = game.scripts.as_ref()?;
+        let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+        Some(driver.take_stood(identity)?.go_on())
     }
 
-    /// Let go of the objects that are not there any more.
-    fn drop_lost(&mut self, world: &World, game: &TickLoop, news: &mut News) {
-        let lost: Vec<(Entity, Object)> = self
-            .objects
-            .extract_if(|entity, _| world.get::<Transform>(*entity).is_none())
-            .collect();
-        for (entity, object) in lost {
-            let placed = self.placed.as_ref();
-            let destroyed = !world.is_alive(entity)
-                && placed.is_some_and(|placed| placed.contains(&object.stable_id))
-                // Absent, but only because the server's own view is elsewhere.
-                && !game
-                    .level_streaming()
-                    .is_some_and(|level| level.is_streamed_out(&object.stable_id));
-            if destroyed {
-                self.order(Order::Destroyed {
-                    stable_id: object.stable_id.clone(),
-                });
-            }
-            self.let_go(entity, object, news);
-        }
-    }
-
-    /// Where every object is.
-    fn read_places(&mut self, world: &World, news: &mut News) {
-        for (entity, object) in &mut self.objects {
-            let Some(transform) = world.get::<Transform>(*entity) else {
-                continue;
-            };
-            let lanes = lanes_of(&pulsar_scenedb::SharedCell::load(transform));
-            if object.seen != Seen::Near {
-                let place = fields::write_place(&lanes);
-                if place != object.said_place {
-                    news.values.push(CellValue {
-                        object: object.net,
-                        field: fields::PLACE,
-                        to: object.seen.audience(),
-                        bytes: place.as_slice().into(),
-                    });
-                    object.said_place = place;
-                }
-            } else if !self.publisher.set(object.net, &mut object.place, &lanes) && !self.full {
-                self.full = true;
-                tracing::error!("Too many replicated objects; players do not see all of them");
-            }
-        }
-    }
-
-    /// What the objects say of themselves that they did not say before.
-    fn read_fields(&mut self, world: &World, driver: Option<&ScriptDriver>, news: &mut News) {
-        let changed: Vec<Entity> = self.watch.poll(world);
-        let numbers = &self.numbers;
-        let name = |entity: Entity, put: &mut dyn FnMut(WireEntity<'_>)| {
-            fields::name_of(world, numbers.get(&entity).copied(), entity, put);
+    /// The borders between the zones of the world are those of `map` now.
+    pub fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
+        self.order(Order::Servers(servers.collect()));
+        let Some(across) = &mut self.across else {
+            return;
         };
-        let new: HashSet<Entity> = self.new.iter().copied().collect();
-        for (entity, object) in &mut self.objects {
-            let (net, seen, owner) = (object.net, object.seen, object.owner);
-            let values = &mut news.values;
-            let mut count = 0;
-            let mut say = |said: fields::Said| {
-                let to = match said.to {
-                    ReplicateTo::Everyone => {
-                        count += 1;
-                        seen.audience()
-                    }
-                    // No player is number 0. It comes apart from the others,
-                    // so the object does not wait for it.
-                    ReplicateTo::Owner => Audience::Player(owner.unwrap_or(0)),
-                };
-                values.push(CellValue {
-                    object: net,
-                    field: said.field,
-                    to,
-                    bytes: said.bytes.into(),
-                });
-            };
-            if let Some(driver) = driver {
-                object
-                    .fields
-                    .changed_variables(driver, *entity, &name, &mut say);
-            }
-            if new.contains(entity) {
-                object.fields.properties_of(world, None, &mut say);
-                object.values = count;
-            }
-        }
-        for instance in changed {
-            let owner = attachments::owner_of(world, instance);
-            let object = owner.filter(|owner| !new.contains(owner));
-            let Some(object) = object.and_then(|owner| self.objects.get(&owner)) else {
-                continue;
-            };
-            let to = object.seen.audience();
-            object.fields.properties_of(world, Some(instance), |said| {
-                news.values.push(CellValue {
-                    object: object.net,
-                    field: said.field,
-                    to,
-                    bytes: said.bytes.into(),
-                });
-            });
+        for (zone, says) in across.set_map(Arc::clone(map), world, driver) {
+            self.order(Order::Near(zone, says));
         }
     }
 
-    /// Start over when the game changed level.
-    fn follow_level(&mut self, game: &TickLoop) {
-        let same = game.current_level() == self.level.as_deref();
-        if same && self.placed.is_some() {
+    /// Take what the zones next to this one said.
+    fn hear_neighbours(
+        &mut self,
+        game: &TickLoop,
+        driver: &mut ScriptDriver,
+        near: Vec<(Zone, Near)>,
+    ) {
+        let Some(across) = &mut self.across else {
+            return;
+        };
+        if self.level.is_none() || (near.is_empty() && across.is_settled()) {
             return;
         }
-        let store = game.scene_store.read_traced();
-        let ids = store.world.query::<&StableId>();
-        self.placed = Some(ids.map(|(_, id)| id.0.clone()).collect());
-        if same {
-            return;
+        let seconds = self.settings.send_interval_us as f32 / 1e6;
+        let mut store = game.scene_store.write_traced();
+        for (zone, says) in near {
+            across.hear(zone, says, (&mut store.world, driver), seconds);
         }
-        for (_, object) in self.objects.drain() {
-            object.fields.unwatch(&mut self.watch);
-            if let Some(place) = object.place {
-                self.publisher.remove(place);
-            }
+        let says = across.settle(&mut store.world, driver);
+        drop(store);
+        for (zone, says) in says {
+            self.order(Order::Near(zone, says));
         }
-        self.numbers.clear();
-        self.rules = None;
-        self.start_over = true;
-        // They join again when they have loaded it.
-        self.players.clear();
-        self.piloted.clear();
-        self.level = game.current_level().map(str::to_owned);
-        // The next one published.
-        self.since = self.tick + 1;
-        self.order(Order::Level {
-            tick: self.since,
-            level: self.level.clone(),
-        });
     }
 
     /// Take what the players said since the last tick to the scripts.
@@ -648,14 +385,37 @@ impl Server {
         };
         let (mut asked, mut known) = (Vec::new(), Vec::new());
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+        let mut near = Vec::new();
         for heard in self.heard.try_iter() {
             match heard {
+                Heard::Near(zone, says) => near.push((zone, says)),
+                Heard::Met(zone) => {
+                    if let Some(across) = &mut self.across {
+                        across.met(zone);
+                    }
+                }
+                Heard::Lost(zone) => {
+                    if let Some(across) = &mut self.across {
+                        across.lost(zone);
+                    }
+                }
                 Heard::Ready {
                     player,
                     since,
                     identity,
-                } if since == self.since => {
-                    self.players.entry(player).or_default();
+                } if since.is_none_or(|since| since == self.since) => {
+                    // Whoever plays has what is theirs once; within one
+                    // server or gateway, the network thread sees to that.
+                    let mut seats = self.players.iter();
+                    let before = seats
+                        .find(|(other, seat)| **other != player && seat.identity == identity)
+                        .map(|(other, _)| *other);
+                    if let Some(before) = before {
+                        self.players.remove(&before);
+                        self.turned_away.push(before);
+                        driver.part_with(PlayerId::from(before));
+                    }
+                    self.players.entry(player).or_default().identity = identity.clone();
                     known.push((player, identity));
                 }
                 // It has not heard yet that the level is another one.
@@ -676,7 +436,7 @@ impl Server {
                             entity,
                             function: call.function,
                             args: call.args,
-                            from: Some(PlayerId::from(player)),
+                            from: Caller::Player(PlayerId::from(player)),
                         });
                     }
                 }
@@ -688,13 +448,14 @@ impl Server {
             .map(|player| PlayerId::from(*player))
             .collect();
         driver.seat_players(&players);
+        self.hear_neighbours(game, &mut driver, near);
         drop(driver);
         if !players.is_empty() || !self.piloted.is_empty() || !known.is_empty() {
             let mut store = game.scene_store.write_traced();
             for (player, identity) in known {
                 replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
             }
-            self.pilot(&mut store.world, asked);
+            self.pilot(game, &mut store.world, asked);
         }
     }
 
@@ -706,14 +467,25 @@ impl Server {
         }
         self.follow_level(game);
         self.hear(game);
-        if now < self.next_send_us {
+        for stable_id in game.take_told_of_ended() {
+            self.order(Order::Destroyed { stable_id });
+        }
+        if self.zone {
+            let slot = super::slots::slot_now(self.settings.send_interval_us);
+            if slot == self.slot {
+                return;
+            }
+            self.slot = slot;
+        } else if now < self.next_send_us {
             return;
+        } else {
+            self.next_send_us = now.max(self.next_send_us + self.settings.send_interval_us);
         }
         let start = Instant::now();
-        self.next_send_us = now.max(self.next_send_us + self.settings.send_interval_us);
         self.tick += 1;
-        self.capture(game);
+        let destroyed = self.capture(game);
         self.capture = start.elapsed();
+        game.note_ended(destroyed);
     }
 
     /// Tell the players, and wait until that is sent.
@@ -723,58 +495,4 @@ impl Server {
             let _ = thread.join();
         }
     }
-}
-
-/// The message that introduces an object to a player.
-fn introduction(
-    world: &World,
-    driver: Option<&ScriptDriver>,
-    entity: Entity,
-    object: &Object,
-) -> Vec<u8> {
-    encode(&ServerMessage::Spawn {
-        net: object.net,
-        stable_id: object.stable_id.clone(),
-        name: world
-            .get::<pulsar_scene_model::Name>(entity)
-            .map_or_else(String::new, |name| name.0.clone()),
-        class: pulsar_class::world::class_instance_of(world, entity)
-            .map_or_else(String::new, |class| class.class_name),
-        role: world
-            .get::<RoleEntity>(entity)
-            // Whose character it is, they are told (`read_players`).
-            .filter(|marker| marker.role != PLAYER_CHARACTER_ROLE)
-            .map_or_else(String::new, |marker| marker.role.to_owned()),
-        values: object.values,
-        schema: fields::schema_of(driver, entity),
-    })
-}
-
-/// Which players have `entity`; `None`: the server keeps it to itself.
-fn seen(world: &World, driver: Option<&ScriptDriver>, entity: Entity) -> Option<Seen> {
-    let rule = replication::rule(world, entity);
-    let role = world.get::<RoleEntity>(entity).map(|marker| marker.role);
-    if role == Some(GAME_MODE_ROLE) || rule.as_ref().is_some_and(|rule| !rule.replicated) {
-        return None;
-    }
-    if role == Some(PLAYER_CONTROLLER_ROLE) {
-        return replication::owner_of(world, entity)
-            .and_then(away)
-            .map(Seen::By);
-    }
-    if let Some(rule) = rule {
-        return Some(match rule.seen_by {
-            SeenBy::Nearby => Seen::Near,
-            SeenBy::Everyone => Seen::Everyone,
-        });
-    }
-    if role == Some(GAME_STATE_ROLE) {
-        return Some(Seen::Everyone);
-    }
-    let says = || {
-        let module = fields::module_of(driver?, entity)?;
-        (!module.replicated.is_empty() || !module.remote.is_empty()).then_some(())
-    };
-    let marked = role == Some(PLAYER_CHARACTER_ROLE) || world.get::<Replicated>(entity).is_some();
-    (marked || says().is_some()).then_some(Seen::Near)
 }

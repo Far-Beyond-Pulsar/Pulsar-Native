@@ -2,6 +2,10 @@ Status: proposed (as of 2026-11-20) - read-only diagnosis; the VG rework (BACKLO
 
 # VG diagnosis: #1599 / #1598 / #1417
 
+> 2026-12-22: option D3 was taken. The dense tier (Tier 3), its settings, its debug views and
+> `virtual_geometry_dense_acceptance` no longer exist, so the commands and paths below that name
+> them describe the code as it was. See "Tight bounds" at the end of `plans/virtual-geometry.md`.
+
 Read-only investigation (worker C2, 2026-11-08). No source was changed. All paths are
 under `plugins/vendor/meshes/` unless stated. The owner decides the final VG design; this
 file lists causes, evidence and options only.

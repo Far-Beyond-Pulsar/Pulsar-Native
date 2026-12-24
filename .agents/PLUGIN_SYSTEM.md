@@ -1042,42 +1042,26 @@ does and the tiling is editable in the graph. A material graph reads UV set 0
 only (`MaterialInput::tex_coords`): an image on another set is read from set 0
 with a warning.
 
-`asset_import::register_companion` is the host-owned registry (a plugin links
-its own copy of the SDK, so a registry there would be private). Built-in
-providers register at startup in `ui_core`; the materials plugin registers
-`materials_graph_editor::material_import_companion()` (from its editor
-provider's startup, `materials_editor`), which writes one
-`.material` graph per surface with images. Accepted companion ids are stored in
+A plugin adds an `asset_import::ImportCompanionRegistration` in its root's
+build, so it reaches the host the same way linked and from a plugin library.
+The materials plugin adds `materials_graph_editor::MATERIAL_IMPORT_COMPANION`,
+which writes one `.material` graph per surface with images. Accepted companion ids are stored in
 `ImportRecord::companions`, so a re-import runs them again. Rules: a companion
 never overwrites a file that exists, and its outputs only fill mesh slots that
-have no default material. Not yet wired for DLL plugins (no FFI entry point).
+have no default material.
 
-### Manifests and plugin dependencies
+### Dependencies between plugins
 
-Every `export_plugin!` library also exports `_plugin_manifest` (a
-`PluginManifest`: id, name, version, `requires`, `optional`). The host reads
-it before any plugin constructor runs. `PluginManager::prepare_plugins_in_dir`
-returns plugins in dependency order (`plugin_manager::dependencies::plan_load_order`):
-a plugin loads after everything it requires, a plugin with a missing,
-out-of-range, cyclic or failed dependency comes back as
-`PluginManagerError::DependencyUnmet` with the reason, and plugins with no
-dependencies keep directory order. `install_prepared_plugin` re-checks that
-each required plugin is installed, so a dependency that was ordered first but
-failed to install still blocks its dependents. A library built before
-manifests (no `_plugin_manifest`) installs first and cannot be depended on.
+A plugin says what it requires in its descriptor (`pulsar-plugin.toml`), as
+contracts, and the host resolves them over every installed plugin, linked or
+from a library, whatever the order the libraries load in. A library has no
+manifest or dependency list of its own.
 
 Every `extern "C"` entry point a plugin exports catches a panic at the boundary
 (`catch_unwind`; unwinding out of `extern "C"` aborts the process): `_plugin_create`
-(`Option<&'static mut dyn EditorPluginFull>`) and `_plugin_manifest` (an `Option`)
-report it as a failed load, `_plugin_attach_event_bus` as `ATTACH_PANICKED`,
+(`Option<&'static mut dyn EditorPluginFull>`) reports it as a failed load, `_plugin_attach_event_bus` as `ATTACH_PANICKED`,
 `_plugin_attach_world_runtime` and `_plugin_attach_profiler` as a refusal, and
 `_plugin_init_globals` logs it. `_plugin_version` builds a constant and needs none.
-
-A plugin declares dependencies by overriding `EditorPlugin::manifest`, or
-writes against the registrar API (`plugin_editor_api::registrar`: `Plugin`,
-`PluginBuilder`, `export_plugin_v2!`), which presents itself to the host through
-the traits above. Roadmap: `PLUGIN_API_REFACTOR_PLAN.md` (phase 4 brings dynamic plugins
-onto the root and the catalog).
 
 ### Plugin icon
 

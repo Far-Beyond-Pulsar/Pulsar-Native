@@ -55,6 +55,7 @@ const STUBS: &[&str] = &[
     "serde",
     "serde_json",
     "unused_editor",
+    "hot_link",
 ];
 
 pub struct Engine {
@@ -128,10 +129,12 @@ not_in_the_game = {{ opt-level = 3 }}
             r,
             "crates/pulsar_game",
             "pulsar_game",
-            "[features]\ndefault = [\"client\"]\nclient = [\"dep:render\"]\n\n\
+            "[features]\ndefault = [\"client\"]\nclient = [\"dep:render\"]\n\
+             hot-reload = [\"dep:hot_link\"]\n\n\
              [dependencies]\ntracing.workspace = true\nserde = { workspace = true }\n\
              serde_json.workspace = true\ninventory.workspace = true\n\
-             render = { workspace = true, optional = true }\n\n\
+             render = { workspace = true, optional = true }\n\
+             hot_link = { workspace = true, optional = true }\n\n\
              [dev-dependencies]\nunused_editor.workspace = true\n",
         );
         write(

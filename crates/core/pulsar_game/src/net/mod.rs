@@ -21,22 +21,35 @@
 //! its own ([`delivery`]) holds the connections and decides what each player
 //! is sent. The world itself is not shared between them.
 
+mod across;
 mod bot;
+mod capture;
 mod client;
+mod copies;
 mod delivery;
+mod feed;
 mod fields;
+mod gateway;
+mod grid;
 mod identity;
+mod merge;
+mod orders;
 #[cfg(test)]
 mod player_tests;
+mod post;
 mod protocol;
 mod remote;
 mod server;
 mod shown;
+mod slots;
 #[cfg(test)]
 mod tests;
 
 pub use bot::{Bot, Seen};
+pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
+pub use post::ServeZoneError;
+pub use slots::InStep;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -50,11 +63,13 @@ use pulsar_state_sync::cells::Layout;
 use pulsar_state_sync::{Lane, Schema};
 use std::sync::Arc;
 
-use crate::tick::TickLoop;
+use pulsar_scenedb::{Entity, World};
 
-/// Marks an object the server replicates to clients.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Replicated;
+use crate::scripting::ScriptDriver;
+use crate::tick::TickLoop;
+use crate::zones::ZoneMap;
+
+pub use pulsar_class::replication::Replicated;
 
 /// This game's part in a session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +128,8 @@ pub struct ServerStats {
     pub sends: u32,
     /// The latest send, part by part.
     pub times: StepTimes,
+    /// What the network thread did for all sends.
+    pub busy: Duration,
     /// The socket's totals.
     pub traffic: pulsar_net::game::Traffic,
 }
@@ -236,6 +253,29 @@ enum Side {
 pub struct NetSession {
     side: Side,
     started: Instant,
+}
+
+impl NetSession {
+    /// The objects this server tells players of.
+    pub(crate) fn told_of(&self) -> impl Iterator<Item = Entity> + '_ {
+        let server = match &self.side {
+            Side::Server { server, .. } => Some(server),
+            Side::Client(_) => None,
+        };
+        server.into_iter().flat_map(|it| it.objects.keys().copied())
+    }
+
+    /// The borders between the zones of the world are those of `map` now.
+    pub(crate) fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        if let Side::Server { server, .. } = &mut self.side {
+            server.set_zone_map(map, world, driver);
+        }
+    }
 }
 
 fn resolve(address: &str) -> Result<SocketAddr, String> {

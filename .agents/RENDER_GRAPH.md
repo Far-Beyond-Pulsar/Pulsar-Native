@@ -114,8 +114,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | sky | `cloud_trace` | Sky: Cloud Trace | `LightingInputs` 10 |
 | sky | `atmosphere_composite` | Sky: Composite | `Lighting` 0 |
 | fog | `volumetric_fog` | Fog: Volumetric | `Media` 0 |
-| fog | `fog_composite` | Fog: Composite | `Media` 10 |
 | fog | `ray_fog` | Fog: Ray Fog | `Media` 20 (built only when enabled; demands `ShadowAtlasDemand`) |
+| Helio | `media_composite` | Media: Composite | `Media` 100 (every medium over the scene, in depth order: `helio_frame_api::media`) |
 | water | `water_transmission` | Water: Caustics | `LightingInputs` 20 (nothing when lighting runs first) |
 | water | `water_sim` | Water: Simulate + Draw | `Overlay` drawer 30 |
 | water | `water_reactivity` | Water: TSR Reactivity | `Transparent` drawer 50 (nothing without a reactive mask) |
@@ -156,7 +156,7 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | materials | `host.material_textures` | Host::material_textures | host inputs (data only: it supplies the texture table, no pass) |
 
 The virtual geometry node builds the whole chain (stream begin, BVH, inputs, early and
-late cull and raster, stream end, dense tier, shade) as one unit, because the passes hand
+late cull and raster, stream end, shade) as one unit, because the passes hand
 each other runtime state and buffers; it builds only for a `VgSettings` runtime and where the
 device supports it. The probe's config has no host part, so the meshes' `configure_renderer`
 gives a config without `VgSettings` an idle placeholder runtime (a renderer's config has the

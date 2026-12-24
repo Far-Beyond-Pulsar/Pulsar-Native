@@ -13,7 +13,7 @@ and its snippet `src/shaders/collision.wgsl`); no plugin owns a per-consumer col
 | The placement (source row at its owner into a `PlacedCollider`) | `helio-frame-api/src/shaders/collision_place.wgsl` |
 | Mask gate in the row join (`RowTable::gated_on_bits`) | `helio-scene-join` |
 | Producer: `ColliderSourceRow` derived from `ColliderComponent` on every write; velocities written back from the simulation | `physics_plugin::components::collision_source`, `collider.rs` (`collect_velocities`, `write_back`) |
-| Consumers: neural fog (its simulation's hard walls, GPU) and neural fluids (the solvers' colliders, gathered per volume on the GPU) | `plugins/vendor/neural_fog/feature/src/scene_rows.rs`, `plugins/vendor/neural_fluids/feature/src/scene_rows.rs`, `.../neural_fluids/feature/shaders/neural_fluids_colliders.wgsl` |
+| Consumer: neural fluids (the solvers' colliders, gathered per volume on the GPU) | `plugins/vendor/neural_fluids/feature/src/scene_rows.rs`, `.../neural_fluids/feature/shaders/neural_fluids_colliders.wgsl` |
 | Consumer: particles (each step's way of a particle against the shapes, on the GPU) | `plugins/vendor/particles/feature/src/scene_rows.rs`, `.../feature/shaders/particle_sim.wgsl` |
 
 ## The source row (20 words, 80 bytes)
@@ -84,7 +84,7 @@ the plugin's README, "Collision sources".
 
 ## Systems found that touch colliders or physics per consumer (2026-12-21 audit)
 
-- Neural fog, neural fluids: consumed `neural_fog_obstacle_sources` (fog's api); migrated to this contract.
+- Neural fluids (and neural fog, since removed): consumed `neural_fog_obstacle_sources` (fog's api); migrated to this contract.
 - Water: legacy `PhysicsComponent` on the `WaterSim` channel derives `WaterHitboxSourceRow` (`water_hitbox_sources`,
   water's api) with no shape (the join bounds by the owner's meshes). It reads no collider data; it goes with the legacy
   component (`level_migrate`). Its successor is a water consumer of this contract under `LIQUID_SURFACES`.

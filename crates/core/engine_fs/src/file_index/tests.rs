@@ -56,6 +56,35 @@ fn a_durable_id_on_an_unlisted_file_does_not_fail_the_reopen() {
     assert_eq!(restored, vec![(listed_id, "Assets/wood.png".to_owned())]);
 }
 
+/// A build puts a copy of the engine and its plugins in the project. Listed,
+/// each asset in it would claim its original's id, and neither would be found.
+#[test]
+fn what_a_build_generates_in_the_project_is_not_listed() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let kept = [
+        "Assets/sdk/a.mesh",
+        "build/b.mesh",
+        ".pulsar/import_db.json",
+    ];
+    let left = [".pulsar/sdk/plugins/a.mesh", ".pulsar/build/game/b.rs"];
+    for path in kept.iter().chain(&left) {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+    let listed = crate::virtual_fs::manifest(&root).unwrap();
+    let lists = |path: &str| listed.iter().any(|entry| entry.path == path);
+    for path in kept {
+        assert!(lists(path), "{path}");
+        assert!(!is_unindexed_path(&root, &root.join(path)), "{path}");
+    }
+    for path in left {
+        assert!(!lists(path), "{path}");
+        assert!(is_unindexed_path(&root, &root.join(path)), "{path}");
+    }
+}
+
 #[test]
 fn persists_manifest_and_queries_filters_after_reopen() {
     let temp = tempfile::tempdir().unwrap();

@@ -1,0 +1,494 @@
+//! The tick's side of a zone (`crate::zones`): what of the level it takes,
+//! what walked out of it, and what came in.
+//!
+//! What is in a zone is what one server alone decides: everything that has a
+//! script, acts by itself (`ClassSpec::one_server`), is replicated or was made
+//! in play. The rest of a level, its
+//! scenery, is on every server as it is on every client.
+//!
+//! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
+//! does not go back and forth, and with all that is under it. A player goes
+//! with what is theirs; one who rides goes when what they ride does.
+//!
+//! It goes with a cut of the world (`tick::saves::keep`), and what came is put
+//! in after one, so no cut has a thing in part.
+
+mod look;
+mod part;
+mod report;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt;
+
+use look::Look;
+pub(super) use part::take_part;
+
+use super::TickLoop;
+use crate::clock::Instant;
+use crate::save::format::SaveData;
+use crate::save::keep::{pack, unpack};
+use crate::scripting::driver::{Bundle, DriverReport, Going};
+use crate::zones::map::FIRST;
+use crate::zones::moves::{Moves, MovesCut};
+use crate::zones::{Heard, Wire, Zone, ZoneError, ZoneMap};
+
+/// How far outside its zone a thing is when it goes to the next, in metres.
+const EDGE: f64 = 4.0;
+
+/// How often the server looks for what is outside.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// What goes with one cut: so many things under nothing, and a player counts as
+/// [`OF_A_PLAYER`]. When half a zone goes, nobody is to wait for it.
+const AT_ONCE: usize = 300;
+const OF_A_PLAYER: usize = 6;
+
+/// A server that has one zone of its world; see the module doc.
+pub(super) struct Zoned {
+    map: Arc<ZoneMap>,
+    me: Zone,
+    moves: Moves,
+    wire: Box<dyn Wire>,
+    looked: Instant,
+    /// Everything was looked at since the level began, not only what moves.
+    looked_at_all: bool,
+    /// Those of the level's objects that one zone has and not all.
+    level: HashSet<String>,
+    /// Those of them that ended here, wherever they began: who joins later has
+    /// to be told.
+    ended: BTreeSet<String>,
+    /// Since the last cut.
+    just_ended: Vec<String>,
+    ended_went: Vec<String>,
+    /// Heard before the map had who said it.
+    early: Vec<(Zone, Heard)>,
+    /// Of a zone without ground: who is not here and left something.
+    away: Away,
+    /// Whether something was found the last time that has to go, and whether
+    /// anyone is away; `None`: it was not looked since something came.
+    found: Option<bool>,
+    left_something: Option<bool>,
+    /// Those of `ended` that another zone told of, for the players.
+    told_of_ended: Vec<String>,
+    /// Why this server must stop.
+    error: Option<ZoneError>,
+}
+
+/// What a zone that gives up all it has knows of those who are away.
+enum Away {
+    /// To be asked for.
+    Unknown,
+    Asked,
+    /// To go with the next cut.
+    These(Vec<(String, SaveData)>),
+    Nobody,
+}
+
+impl Zoned {
+    /// The store has the last cut.
+    pub(super) fn moves_are_kept(&mut self) {
+        self.moves.kept();
+    }
+
+    /// Whether it is to give up all it has.
+    fn is_bare(&self) -> bool {
+        self.map.is_bare(self.me)
+    }
+
+    /// What was found out about whether it has anything does not hold.
+    fn look_again(&mut self) {
+        (self.found, self.left_something) = (None, None);
+        if !matches!(self.away, Away::These(_)) {
+            self.away = Away::Unknown;
+        }
+    }
+
+    /// Add to `bundle`, for the first zone, what is not in the world: who is
+    /// away, unless they are among `here` by now, and what ended.
+    fn give_rest(&mut self, here: &HashSet<String>, bundle: &mut Bundle) {
+        bundle.ended = std::mem::take(&mut self.ended);
+        self.ended_went.extend(bundle.ended.iter().cloned());
+        if let Away::These(away) = &mut self.away {
+            let away = std::mem::take(away).into_iter();
+            for (who, record) in away.filter(|(who, _)| !here.contains(who)) {
+                bundle.players.entry(who).or_insert(record);
+            }
+            self.away = Away::Unknown;
+        }
+    }
+
+    /// Whether there is more to go than what is outside.
+    pub(super) fn has_more_to_give(&self) -> bool {
+        self.is_bare() && (matches!(self.away, Away::These(_)) || !self.ended.is_empty())
+    }
+}
+
+impl TickLoop {
+    /// Be the server of the zone `me` of `map`, and exchange what moves over
+    /// `wire`. The server keeps its world already
+    /// ([`keep_world`](Self::keep_world)), and has no level yet.
+    pub(crate) fn join_zones(
+        &mut self,
+        map: Arc<ZoneMap>,
+        me: Zone,
+        wire: Box<dyn Wire>,
+    ) -> Result<(), ZoneError> {
+        let (known, kept) = self.saves.take_kept_zone().ok_or(ZoneError::NoStore)?;
+        if known && kept.is_none() {
+            return Err(ZoneError::Undivided);
+        }
+        let ended = kept.as_ref().map(|kept| kept.ended.clone());
+        let life = uuid::Uuid::new_v4().as_u64_pair().0.max(1);
+        let moves = Moves::new(&map, me, kept, life)?;
+        if let Some(driver) = &self.scripts {
+            driver
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .set_zone(Arc::clone(&map), me);
+        }
+        tracing::info!(
+            zone = map.name(me),
+            of = map.zones().count(),
+            waiting = moves.waiting(),
+            "This server has a zone"
+        );
+        self.zoned = Some(Zoned {
+            map,
+            me,
+            moves,
+            wire,
+            looked: Instant::now(),
+            looked_at_all: false,
+            level: HashSet::new(),
+            ended: ended.unwrap_or_default(),
+            just_ended: Vec::new(),
+            ended_went: Vec::new(),
+            early: Vec::new(),
+            away: Away::Unknown,
+            found: None,
+            left_something: None,
+            told_of_ended: Vec::new(),
+            error: None,
+        });
+        Ok(())
+    }
+
+    /// The borders are those of `map` now, which is of the same world. What is
+    /// outside goes on with the next cuts.
+    pub(crate) fn set_zone_map(&mut self, map: &Arc<ZoneMap>) {
+        let Some(zoned) = &mut self.zoned else {
+            return;
+        };
+        zoned.early.extend(zoned.moves.set_map(map));
+        zoned.map = Arc::clone(map);
+        zoned.looked_at_all = false;
+        zoned.look_again();
+        let Some(driver) = &self.scripts else {
+            return;
+        };
+        let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+        driver.set_zone_map(Arc::clone(map));
+        if let Some(net) = &mut self.net {
+            let mut store = self.scene_store.write_traced();
+            net.set_zone_map(map, &mut store.world, &mut driver);
+        }
+    }
+
+    /// Whether the world is divided, and this server has a part.
+    pub(super) fn zone_of_level(&self) -> Option<(Arc<ZoneMap>, Zone)> {
+        let zoned = self.zoned.as_ref()?;
+        Some((Arc::clone(&zoned.map), zoned.me))
+    }
+
+    /// A level is on its way whose objects `shared_out` one zone has each.
+    pub(super) fn take_zone_of_level(&mut self, shared_out: HashSet<String>) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.level = shared_out;
+        }
+    }
+
+    /// Objects of the level that players may have to be told are gone, or
+    /// `None` when the world is not in zones.
+    pub(crate) fn objects_of_zones(&self) -> Option<&HashSet<String>> {
+        Some(&self.zoned.as_ref()?.level)
+    }
+
+    /// These of the level's objects were destroyed.
+    pub(crate) fn note_ended(&mut self, objects: Vec<String>) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.just_ended.extend(objects.iter().cloned());
+            zoned.ended.extend(objects);
+        }
+    }
+
+    /// Those of the level's objects that a server before this one destroyed.
+    pub(crate) fn ended_before(&self) -> Vec<String> {
+        let store = self.scene_store.read_traced();
+        let is_gone = |id: &&String| store.world.entity_for(id).is_none();
+        match (&self.zoned, self.saves.tracker()) {
+            (Some(zoned), _) => zoned.ended.iter().filter(is_gone).cloned().collect(),
+            (None, Some(tracker)) => tracker
+                .gone_before
+                .iter()
+                .filter(is_gone)
+                .cloned()
+                .collect(),
+            (None, None) => Vec::new(),
+        }
+    }
+
+    /// Why this server must stop, if its zone is not one of the others' world.
+    pub fn zone_error(&self) -> Option<&ZoneError> {
+        self.zoned.as_ref()?.error.as_ref()
+    }
+
+    /// Another level begins, or this one again.
+    pub(super) fn zone_begins(&mut self) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.looked_at_all = false;
+        }
+    }
+
+    /// What is outside this zone, by the one it is in; empty when it is not
+    /// time to look. `now`: it is, for a cut comes, and what moved before one is
+    /// not known after it.
+    pub(super) fn leaving(&mut self, now: bool) -> BTreeMap<Zone, Going> {
+        let Some(zoned) = &mut self.zoned else {
+            return BTreeMap::new();
+        };
+        if !now && zoned.looked.elapsed() < LOOK_EVERY && zoned.looked_at_all {
+            return BTreeMap::new();
+        }
+        profiling::profile_scope!("TickLoop::leaving");
+        zoned.looked = Instant::now();
+        let store = self.scene_store.read_traced();
+        let world = &store.world;
+        // Also what moved since the tick read the changes: the cut takes them.
+        self.saves.follow(world);
+        let Some(tracker) = self.saves.tracker() else {
+            return BTreeMap::new();
+        };
+        let bare = zoned.is_bare();
+        let mut look = Look {
+            zoned,
+            world,
+            tracker,
+            going: BTreeMap::new(),
+            seen: HashSet::new(),
+            room: AT_ONCE,
+        };
+        if let Some(driver) = &self.scripts {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            for (player, character) in driver.characters() {
+                look.at_player(player, character);
+            }
+            for player in driver.without_character().filter(|_| bare) {
+                let first = look.going.entry(FIRST).or_default();
+                first.players.push(player);
+            }
+        }
+        if look.zoned.looked_at_all {
+            let recent = tracker.recent.iter();
+            let recent = recent.flat_map(|r| [&r.moved, &r.appeared, &r.reparented]);
+            recent.flatten().for_each(|object| look.at_thing(*object));
+        } else {
+            let all = world.children_of(None);
+            all.into_iter().for_each(|object| look.at_thing(object));
+        }
+        let (going, more) = (look.going, look.room == 0);
+        // One that gives up all it has finds out when that is done.
+        zoned.looked_at_all = !more && !bare;
+        zoned.found = Some(!going.is_empty());
+        going
+    }
+
+    /// Of a zone that gives up all it has: whether to ask the store who is away.
+    /// `due`: a cut comes that has whoever left since.
+    pub(super) fn asks_who_is_away(&mut self, due: bool) -> Option<HashSet<String>> {
+        let zoned = self.zoned.as_mut().filter(|zoned| zoned.is_bare())?;
+        if due && matches!(zoned.away, Away::Nobody) {
+            zoned.away = Away::Unknown;
+        }
+        if !matches!(zoned.away, Away::Unknown) {
+            return None;
+        }
+        zoned.away = Away::Asked;
+        let driver = self.scripts.as_ref();
+        let driver = driver.map(|it| it.lock().unwrap_or_else(|p| p.into_inner()));
+        let store = self.scene_store.read_traced();
+        Some(driver.map_or_else(HashSet::new, |driver| driver.known_here(&store.world)))
+    }
+
+    /// These are away; `None`: it is not known.
+    pub(super) fn hear_who_is_away(&mut self, away: Option<Vec<(String, SaveData)>>) {
+        let Some(zoned) = self.zoned.as_mut().filter(|zoned| zoned.is_bare()) else {
+            return;
+        };
+        zoned.left_something = away.as_ref().map(|away| !away.is_empty());
+        zoned.away = match away {
+            Some(away) if away.is_empty() => Away::Nobody,
+            Some(away) => Away::These(away),
+            None => Away::Nobody,
+        };
+    }
+
+    /// Whether this zone, which is to give up all it has, has nothing any more.
+    /// `None`: that is to be found out.
+    pub(crate) fn zone_is_empty(&self) -> Option<bool> {
+        let zoned = self.zoned.as_ref()?;
+        let nothing_else = zoned.ended.is_empty()
+            && zoned.ended_went.is_empty()
+            && zoned.moves.waiting() == 0
+            && zoned.is_bare();
+        let known_here = || {
+            let driver = self.scripts.as_ref();
+            let driver = driver.map(|it| it.lock().unwrap_or_else(|p| p.into_inner()));
+            let store = self.scene_store.read_traced();
+            driver.map_or(0, |driver| driver.known_here(&store.world).len())
+        };
+        match (zoned.found, zoned.left_something) {
+            (Some(true), _) | (_, Some(true)) => Some(false),
+            (None, _) | (_, None) => None,
+            _ => Some(nothing_else && known_here() == 0),
+        }
+    }
+
+    /// Find out again whether the zone [is empty](Self::zone_is_empty).
+    pub(crate) fn look_whether_zone_is_empty(&mut self) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.look_again();
+        }
+    }
+
+    /// The objects of the level that ended in other zones, for the players.
+    pub(crate) fn take_told_of_ended(&mut self) -> Vec<String> {
+        let zoned = self.zoned.as_mut();
+        zoned.map_or_else(Vec::new, |zoned| std::mem::take(&mut zoned.told_of_ended))
+    }
+
+    /// Take what is `leaving` out of the world: the cut that is made now is of
+    /// the world without it. Returns the players among them, by who they are.
+    pub(super) fn depart(&mut self, leaving: BTreeMap<Zone, Going>) -> Vec<String> {
+        let (Some(zoned), Some(driver)) = (&mut self.zoned, &self.scripts) else {
+            return Vec::new();
+        };
+        let mut players = Vec::new();
+        let mut report = DriverReport::default();
+        let mut leaving = leaving;
+        if zoned.has_more_to_give() {
+            leaving.entry(FIRST).or_default();
+        }
+        for (to, going) in leaving {
+            let mut bundle = {
+                let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+                let mut store = self.scene_store.write_traced();
+                driver.send_away(&mut store.world, &going, &mut report)
+            };
+            if to == FIRST && zoned.is_bare() {
+                let store = self.scene_store.read_traced();
+                let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+                zoned.give_rest(&driver.known_here(&store.world), &mut bundle);
+            }
+            if bundle.is_empty() {
+                continue;
+            }
+            tracing::debug!(
+                to = zoned.map.name(to),
+                players = bundle.players.len(),
+                objects = bundle.things.objects.len(),
+                "Goes to another zone"
+            );
+            players.extend(bundle.players.keys().cloned());
+            match serde_json::to_vec(&bundle) {
+                Ok(json) => zoned.moves.send(to, pack(json).into()),
+                // A capture is read from values that JSON has.
+                Err(error) => tracing::error!("What went to another zone is lost: {error}"),
+            }
+        }
+        self.script_stats.absorb(&report);
+        players
+    }
+
+    /// What the cut that is made now has to have of other zones.
+    /// `went` are the players who go with it.
+    pub(super) fn cut_moves(&mut self, went: &[String]) -> Option<MovesCut> {
+        let zoned = self.zoned.as_mut()?;
+        Some(MovesCut {
+            went: went.to_vec(),
+            ended: std::mem::take(&mut zoned.just_ended),
+            ended_went: std::mem::take(&mut zoned.ended_went),
+            ..zoned.moves.cut()
+        })
+    }
+
+    /// Take in what came, and send what may go.
+    pub(super) fn advance_zone(&mut self) {
+        let Some(zoned) = &mut self.zoned else {
+            return;
+        };
+        profiling::profile_scope!("TickLoop::advance_zone");
+        // What comes needs a level to come to.
+        if self.levels.current_level().is_none() || zoned.error.is_some() {
+            return;
+        }
+        let mut parcels = Vec::new();
+        let early = std::mem::take(&mut zoned.early);
+        for (zone, heard) in early.into_iter().chain(zoned.wire.listen()) {
+            match heard {
+                Heard::Met => {
+                    if let Some(hello) = zoned.moves.met(zone) {
+                        zoned.wire.say(zone, hello);
+                    }
+                }
+                Heard::Lost => zoned.moves.lost(zone),
+                Heard::Word(word) => match zoned.moves.hear(zone, word) {
+                    Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
+                    Err(error) => zoned.error = Some(error),
+                },
+            }
+        }
+        let Zoned { moves, wire, .. } = zoned;
+        moves.say(|zone, word| wire.say(zone, word));
+        let Some(driver) = &self.scripts else {
+            return;
+        };
+        let mut report = DriverReport::default();
+        if !parcels.is_empty() {
+            zoned.look_again();
+        }
+        for (zone, parcel) in parcels {
+            let from = zoned.map.name(zone);
+            let bundle: Bundle = match unpack(from, &parcel) {
+                Ok(bundle) => bundle,
+                Err(error) => {
+                    tracing::error!(from, "What came from another zone is lost: {error}");
+                    continue;
+                }
+            };
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            let mut store = self.scene_store.write_traced();
+            zoned.just_ended.extend(bundle.ended.iter().cloned());
+            zoned.told_of_ended.extend(bundle.ended.iter().cloned());
+            zoned.ended.extend(bundle.ended.iter().cloned());
+            driver.take_in(&mut store.world, bundle, &mut report);
+        }
+        self.script_stats.absorb(&report);
+    }
+
+    /// The zones that have not said they have all that goes there.
+    #[cfg(test)]
+    pub(crate) fn zones_waited_for(&self) -> Vec<Zone> {
+        let zoned = self.zoned.as_ref();
+        zoned.map_or_else(Vec::new, |zoned| zoned.moves.waits_for())
+    }
+
+    /// How many parcels are on their way from here.
+    #[cfg(test)]
+    pub(crate) fn parcels_waiting(&self) -> usize {
+        self.zoned.as_ref().map_or(0, |zoned| zoned.moves.waiting())
+    }
+}

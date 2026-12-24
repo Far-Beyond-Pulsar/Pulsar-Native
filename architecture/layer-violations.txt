@@ -1,4 +1,3 @@
-# Layer violations that exist today (scripts/architecture/check_layers.py).
+# Layer violations that exist today (tools/repo_check).
 # This list may only shrink. Do not add to it: fix the dependency.
 ui_level_editor -> installed_plugins  (kernel -> dev host)
-ui_core -> ui_log_viewer  (kernel -> tool)

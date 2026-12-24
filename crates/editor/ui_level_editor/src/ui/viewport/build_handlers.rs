@@ -478,8 +478,8 @@ pub(super) fn finish_box_select(
         return true;
     };
     let normalize = |p: Point<Pixels>| -> [f32; 2] {
-        let x: f32 = ((p.x - bounds.origin.x) / bounds.size.width.max(px(1.0))).into();
-        let y: f32 = ((p.y - bounds.origin.y) / bounds.size.height.max(px(1.0))).into();
+        let x: f32 = (p.x - bounds.origin.x) / bounds.size.width.max(px(1.0));
+        let y: f32 = (p.y - bounds.origin.y) / bounds.size.height.max(px(1.0));
         [x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)]
     };
     if let Some(events) = pointer_events {

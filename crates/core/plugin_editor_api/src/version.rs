@@ -42,12 +42,13 @@ impl VersionInfo {
     }
 }
 
-/// Bumped whenever the plugin trait objects change layout (a method added to
-/// `EditorPlugin` or an extension trait shifts every vtable slot after it).
+/// Bumped whenever the plugin trait objects change layout (a method added
+/// to or removed from `EditorPlugin` or an extension trait shifts every vtable
+/// slot after it).
 /// It is mixed into [`rustc_version_hash`], so a plugin library built before
 /// the change fails the version check and is refused instead of being called
 /// through a stale vtable.
-const PLUGIN_ABI_REVISION: u64 = 2;
+const PLUGIN_ABI_REVISION: u64 = 3;
 
 /// Compile-time hash of the rustc version
 /// This is set at compile time to ensure ABI compatibility

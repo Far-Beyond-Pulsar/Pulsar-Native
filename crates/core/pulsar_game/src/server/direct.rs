@@ -1,0 +1,208 @@
+//! The program that decides where the borders of a world are and which server
+//! has which zone (`--director`, `crate::zones::director`).
+
+use std::fmt::Write as _;
+use std::io::{Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use editor_task_queue::{ThreadRole, ThreadSpec};
+use parking_lot::Mutex;
+
+use super::host::ZONE_IN_WORLD;
+use super::{stop_signal, ServerOptions, STATUS_EVERY};
+use crate::zones::director::Director;
+use crate::zones::links::{End, Links};
+use crate::zones::office::Office;
+use crate::zones::world::WorldFile;
+
+/// How long it sleeps before it listens again.
+const POLL: Duration = Duration::from_millis(5);
+/// How often its numbers are taken.
+const COUNT_EVERY: Duration = Duration::from_secs(1);
+/// How long someone who asks for the numbers may take to do so.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// Direct the world of `file` until told to stop. The zones go on without it.
+pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<(), String> {
+    let stop = stop_signal();
+    let secret = options.zone_secret()?;
+    let listen = options.zone_listen.as_deref().unwrap_or(&file.director);
+    let links = Links::new(End::Director, &secret, Some(listen), Vec::new())
+        .map_err(|error| format!("cannot listen on {listen} for the servers: {error}"))?;
+    let place = options.world().unwrap_or_default();
+    let place = place.replace(ZONE_IN_WORLD, "director");
+    let store = pulsar_world_store::open(&place).map_err(|error| format!("--world: {error}"))?;
+    let mut office = Office::open(links, store, file.border, file.rules)
+        .map_err(|error| format!("--world: {error}"))?;
+    let numbers = Arc::new(Mutex::new(numbers_of(office.director())));
+    if let Some(address) = &options.metrics {
+        tell_numbers(address, Arc::clone(&numbers))
+            .map_err(|error| format!("--metrics {address}: {error}"))?;
+    }
+    let now = Instant::now();
+    let (mut count, mut status) = (now, now + STATUS_EVERY);
+    while !stop.load(Ordering::Relaxed) {
+        office.step().map_err(|error| error.to_string())?;
+        let now = Instant::now();
+        if now >= count {
+            *numbers.lock() = numbers_of(office.director());
+            count = now + COUNT_EVERY;
+        }
+        if now >= status {
+            log_status(office.director());
+            status = now + STATUS_EVERY;
+        }
+        std::thread::sleep(POLL);
+    }
+    tracing::info!("The director stops");
+    Ok(())
+}
+
+fn log_status(director: &Director) {
+    let (spares, zones) = director.status();
+    let most = zones.iter().max_by(|a, b| a.load.total_cmp(&b.load));
+    tracing::info!(
+        zones = zones.len(),
+        without_a_server = zones.iter().filter(|zone| zone.server.is_none()).count(),
+        spares,
+        players = zones.iter().map(|zone| zone.players).sum::<u32>(),
+        objects = zones.iter().map(|zone| zone.objects).sum::<u32>(),
+        most_load = most.map_or(0.0, |zone| zone.load),
+        "Status"
+    );
+}
+
+/// How the zones do, as Prometheus reads it.
+fn numbers_of(director: &Director) -> String {
+    let (spares, zones) = director.status();
+    let mut text = String::new();
+    let mut family = |name: &str, kind: &str, help: &str, values: &[(String, f64)]| {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(text, "# HELP pulsar_{name} {help}");
+        let _ = writeln!(text, "# TYPE pulsar_{name} {kind}");
+        for (labels, value) in values {
+            let _ = writeln!(text, "pulsar_{name}{labels} {value}");
+        }
+    };
+    let one = |value: f64| [(String::new(), value)];
+    let zones_of = zones.len() as f64;
+    family("zones", "gauge", "Zones the world is in.", &one(zones_of));
+    let help = "Servers that wait for a zone.";
+    family("spare_servers", "gauge", help, &one(spares as f64));
+    let help = "Zones that were split.";
+    let splits = one(director.splits as f64);
+    family("zone_splits_total", "counter", help, &splits);
+    let help = "Zones that gave their ground to others.";
+    let merges = one(director.merges as f64);
+    family("zone_merges_total", "counter", help, &merges);
+    let each = |value: &dyn Fn(&crate::zones::director::ZoneStatus) -> f64| {
+        let values = zones.iter();
+        let values = values.map(|it| (format!("{{zone=\"{}\"}}", it.zone), value(it)));
+        values.collect::<Vec<_>>()
+    };
+    let up = zones.iter().map(|it| {
+        let server = it.server.as_deref().unwrap_or_default();
+        let labels = format!("{{zone=\"{}\",server=\"{server}\"}}", it.zone);
+        (labels, f64::from(u8::from(!server.is_empty())))
+    });
+    let help = "Whether it has a server, and where that is.";
+    family("zone_up", "gauge", help, &up.collect::<Vec<_>>());
+    let help = "How much of its time the server needs; from 1 on it is too slow.";
+    let load = each(&|zone| f64::from(zone.load));
+    family("zone_load", "gauge", help, &load);
+    let players = each(&|zone| f64::from(zone.players));
+    family("zone_players", "gauge", "Players in it.", &players);
+    let objects = each(&|zone| f64::from(zone.objects));
+    let help = "Objects in it that players see.";
+    family("zone_objects", "gauge", help, &objects);
+    text
+}
+
+/// Answer whoever asks for `numbers` at `address`, over HTTP.
+fn tell_numbers(address: &str, numbers: Arc<Mutex<String>>) -> std::io::Result<()> {
+    let listener = TcpListener::bind(address)?;
+    tracing::info!(address = %listener.local_addr()?, "Numbers");
+    editor_task_queue::spawn_thread(
+        ThreadSpec::new("metrics", ThreadRole::Io).owner("pulsar_game"),
+        move || {
+            // It ends with the process.
+            for guest in listener.incoming().flatten() {
+                let text = numbers.lock().clone();
+                if let Err(error) = answer(guest, &text) {
+                    tracing::debug!("Someone who asked for numbers went away: {error}");
+                }
+            }
+        },
+    )?;
+    Ok(())
+}
+
+fn answer(mut guest: TcpStream, text: &str) -> std::io::Result<()> {
+    guest.set_read_timeout(Some(PATIENCE))?;
+    guest.set_write_timeout(Some(PATIENCE))?;
+    // Whatever it asks for, there is one answer; it is heard out first, or its
+    // side may drop the answer.
+    let mut asked = [0; 4096];
+    let mut length = 0;
+    while length < asked.len() && !asked[..length].windows(4).any(|end| end == b"\r\n\r\n") {
+        match guest.read(&mut asked[length..])? {
+            0 => break,
+            more => length += more,
+        }
+    }
+    write!(
+        guest,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zones::directory::Directory;
+    use crate::zones::says::{Report, ServerSays};
+    use crate::zones::world::Rules;
+
+    #[test]
+    fn who_asks_gets_the_numbers() {
+        let mut director = Director::new(Directory::new("w".into(), 50.0), Rules::default(), 0);
+        let hello = ServerSays::Hello {
+            address: "a:1".into(),
+            zone: Some(0),
+            has: true,
+        };
+        director.hear(1, hello, 0);
+        let report = Report {
+            load: 0.25,
+            players: 7,
+            ..Report::default()
+        };
+        director.hear(1, ServerSays::Report(report), 0);
+        let text = numbers_of(&director);
+        for line in [
+            "pulsar_zones 1",
+            "pulsar_zone_up{zone=\"0\",server=\"a:1\"} 1",
+            "pulsar_zone_load{zone=\"0\"} 0.25",
+            "pulsar_zone_players{zone=\"0\"} 7",
+            "# TYPE pulsar_zone_splits_total counter",
+        ] {
+            assert!(text.lines().any(|it| it == line), "{line}\n{text}");
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut asks = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        asks.write_all(b"GET /metrics HTTP/1.1\r\nHost: it\r\n\r\n")
+            .unwrap();
+        answer(listener.accept().unwrap().0, &text).unwrap();
+        let mut heard = String::new();
+        asks.read_to_string(&mut heard).unwrap();
+        let (head, body) = heard.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+        assert_eq!(body, text);
+    }
+}

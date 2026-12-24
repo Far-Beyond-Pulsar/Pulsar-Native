@@ -13,6 +13,10 @@
 //! What walks needs more than a simulation does: the trees and rocks standing
 //! on the ground as well ([`SolidSource::footing`]).
 //!
+//! What is solid and moves (a door on its hinge, a lift) is in none of that,
+//! or everything around it would change all the time. Who has a use for it
+//! asks for it as boxes ([`SolidSource::movers`]).
+//!
 //! What collides with solid things needs their surface instead, close up and
 //! at any angle: a source cuts it into blocks ([`SolidSource::blocks`]) and
 //! gives each as triangles ([`SolidSource::block`]). Blocks are in the
@@ -291,6 +295,25 @@ pub struct Met {
     pub normal: DVec3,
 }
 
+
+/// Something solid that moves, as the box around it that turns with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mover {
+    /// In the world's frame.
+    pub centre: DVec3,
+    /// From the centre to the middle of a face, one for each of its three
+    /// directions.
+    pub half: [Vec3; 3],
+}
+
+impl Mover {
+    /// The box around it that does not turn.
+    pub fn bounds(&self) -> Region {
+        let half = self.half.iter().fold(Vec3::ZERO, |sum, v| sum + v.abs());
+        Region::around(self.centre, half.as_dvec3())
+    }
+}
+
 /// Some solid things: one terrain, or everything one kind placed.
 pub trait SolidSource: Send + Sync {
     /// Adds what is solid in each column of `area`. False when the source
@@ -324,6 +347,11 @@ pub trait SolidSource: Send + Sync {
     fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {
         1
     }
+
+    /// Adds what this source holds in `region` that is solid and moves, where
+    /// it was a moment ago. A source may start to keep them as it is first
+    /// asked, and stop when nobody asks for a while: ask again and again.
+    fn movers(&self, _region: &Region, _out: &mut Vec<Mover>) {}
 
     /// Adds the blocks of its surface that may reach into `region`, each with
     /// a box that holds it, all in its own frame.
@@ -581,6 +609,18 @@ mod tests {
             assert!(seen.holds(&corner), "{seen:?} {corner:?}");
         }
         assert_eq!(at.around(&Region::EVERYWHERE), Region::EVERYWHERE);
+    }
+
+    #[test]
+    fn a_turned_mover_is_within_its_bounds() {
+        let turn = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+        let door = Mover {
+            centre: DVec3::new(100.0, 1.0, 0.0),
+            half: [Vec3::X * 0.5, Vec3::Y, Vec3::Z * 0.02].map(|v| turn * v),
+        };
+        let bounds = door.bounds();
+        assert!((bounds.max.x - 100.0 - 0.52 / 2f64.sqrt()).abs() < 1e-5);
+        assert_eq!((bounds.min.y, bounds.max.y), (0.0, 2.0));
     }
 
     #[test]

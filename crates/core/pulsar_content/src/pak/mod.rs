@@ -69,7 +69,7 @@ pub use input::PakInput;
 pub use key::{
     install_content_key, installed_content_key, ContentKey, ContentKeyError, CONTENT_KEY_FILE,
 };
-pub use reader::PakSet;
+pub use reader::{PakFile, PakSet};
 pub use writer::{write_pak_set, write_pak_set_from, PackEvent, PackReport, PackSettings};
 
 use std::io;

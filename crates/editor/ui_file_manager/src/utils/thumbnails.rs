@@ -29,7 +29,7 @@ impl FileManagerDrawer {
             };
             let img = maybe.map(|rgba| {
                 std::sync::Arc::new(gpui::RenderImage::new(smallvec::smallvec![
-                    image::Frame::new((*rgba).clone().into())
+                    image::Frame::new((*rgba).clone())
                 ]))
             });
             let _ = cx.update(|cx| {

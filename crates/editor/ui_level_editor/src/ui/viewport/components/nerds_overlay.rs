@@ -16,7 +16,7 @@ use ui::{
 use ui_common::ui_tick::{self, UiTick};
 
 use crate::{
-    state::LevelEditorState,
+    state::{CameraMode, LevelEditorState},
     ui::viewport::{
         components::camera_selector::CameraSpeedControl,
         input_state::InputState,
@@ -43,8 +43,11 @@ pub struct NerdsOverlay {
 }
 
 impl NerdsOverlay {
+    /// `camera_mode` is the view's current one: the viewport creates this
+    /// while it holds `state`'s read lock.
     fn new(
         state: Arc<parking_lot::RwLock<LevelEditorState>>,
+        camera_mode: CameraMode,
         gpu_engine: GpuEngine,
         ui_frames: std::rc::Rc<std::cell::OnceCell<gpui::PresentedFrames>>,
         input: Arc<InputState>,
@@ -61,7 +64,7 @@ impl NerdsOverlay {
             _tick: None,
         };
         this.frames.sample(&mut this.stats);
-        this.sample();
+        this.sample(camera_mode);
         this._sampler = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(SAMPLE_REFRESH).await;
             if this
@@ -72,14 +75,15 @@ impl NerdsOverlay {
             }
         });
         this._tick = Some(ui_tick::every(REFRESH, cx, |this: &mut Self, cx| {
-            if this.sample() {
+            let camera_mode = this.state.read().editor.camera_mode;
+            if this.sample(camera_mode) {
                 cx.notify();
             }
         }));
         this
     }
 
-    fn sample(&mut self) -> bool {
+    fn sample(&mut self, camera_mode: CameraMode) -> bool {
         let speed = self.input.get_move_speed();
         let forward = self
             .input
@@ -118,13 +122,12 @@ impl NerdsOverlay {
         };
         let boost = self.input.boost.load(std::sync::atomic::Ordering::Relaxed);
         let latency_ms = self.input.get_input_latency_us() as f64 / 1000.0;
-        let camera_mode = format!("{:?}", self.state.read().editor.camera_mode);
 
         let mut next = self.shown.clone();
         next[0] = format!("{speed:.1} units/s{}", if boost { " (boost)" } else { "" });
         next[1] = format!("{movement}{}", if boost { " + boost" } else { "" });
         next[2] = format!("{latency_ms:.2} ms");
-        next[3] = camera_mode;
+        next[3] = format!("{camera_mode:?}");
 
         let (stats, cursor) = (&self.stats, &mut self.cursor);
         let mut value = |metric: Metric, format: fn(f64) -> String| {
@@ -225,6 +228,7 @@ impl Render for NerdsOverlay {
 /// Create the live diagnostics view only while the overlay is visible.
 pub fn render_nerds_overlay<V>(
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
+    camera_mode: CameraMode,
     gpu_engine: &GpuEngine,
     ui_frames: std::rc::Rc<std::cell::OnceCell<gpui::PresentedFrames>>,
     input: Arc<InputState>,
@@ -238,7 +242,7 @@ where
         .borrow_mut()
         .get_or_insert_with(|| {
             let gpu_engine = gpu_engine.clone();
-            cx.new(|cx| NerdsOverlay::new(state, gpu_engine, ui_frames, input, cx))
+            cx.new(|cx| NerdsOverlay::new(state, camera_mode, gpu_engine, ui_frames, input, cx))
         })
         .clone();
     AnyView::from(overlay)

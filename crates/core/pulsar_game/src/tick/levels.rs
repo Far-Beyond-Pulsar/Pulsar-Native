@@ -60,6 +60,7 @@ use crate::save::format::SaveData;
 use crate::save::restore::{patch_level, Restore};
 use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
+use crate::zones::{Zone, ZoneMap};
 
 mod stages;
 mod streaming;
@@ -74,12 +75,17 @@ pub const HYDRATION_BUDGET: Duration = Duration::from_millis(4);
 /// the game runs.
 pub const STREAMING_BUDGET: Duration = Duration::from_millis(2);
 
+/// A saved game, read.
+type SavedWorld = (SlotInfo, SaveData);
+
 /// What was asked for.
 #[derive(Clone, Debug)]
 enum Request {
     Level(String),
-    /// The game saved in this slot.
-    SavedGame(String),
+    /// The game saved in this slot of the game's own store, or of this one.
+    SavedGame(String, Option<SaveStore>),
+    /// The world this server kept, as the one before it left it.
+    KeptWorld(Arc<SavedWorld>),
 }
 
 /// How a level was when it was last played, ready to be put onto it.
@@ -109,6 +115,9 @@ struct Prepared {
     /// The other levels of the saved game.
     left: Vec<SaveData>,
     prepared: PreparedLevelFile,
+    /// Of a world in zones: those of the level's objects that one zone has
+    /// and not all, by their ids.
+    shared_out: HashSet<String>,
     cells: Option<StreamedCells>,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
@@ -190,7 +199,7 @@ impl LevelFlow {
 }
 
 /// Whether two content-relative level paths name the same level.
-pub(super) fn same_level(a: &str, b: &str) -> bool {
+pub(crate) fn same_level(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.eq_ignore_ascii_case(b)
     } else {
@@ -220,7 +229,7 @@ pub(crate) fn level_name(root: &Path, level: &str) -> Result<String, String> {
 
 /// Read the level `name` as a load does, from `source` when it is given.
 /// Returns the file it came from too.
-pub(super) fn read_level(
+pub(crate) fn read_level(
     content: &ContentRoot,
     name: &str,
     source: Option<PathBuf>,
@@ -246,6 +255,14 @@ pub(super) fn read_level(
     Ok((path, prepared))
 }
 
+/// How much of a level is taken.
+#[derive(Clone)]
+struct Shape {
+    streams: bool,
+    /// Only what this zone has.
+    zone: Option<(Arc<ZoneMap>, Zone)>,
+}
+
 /// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
 /// player left the requested level.
 fn prepare(
@@ -254,19 +271,30 @@ fn prepare(
     left: Option<Arc<SaveData>>,
     sources: &[(String, PathBuf)],
     saves: Option<SaveStore>,
-    streams: bool,
+    shape: Shape,
 ) -> Result<Prepared, String> {
     profiling::profile_scope!("level-prepare");
     let root = content.root().to_path_buf();
     let mut others = Vec::new();
     let (level, mut saved) = match request {
         Request::Level(level) => (level.clone(), left.map(|save| SavedLevel::new(None, save))),
-        Request::SavedGame(slot) => {
-            let store = saves.ok_or("the game has no place for saves")?;
+        Request::SavedGame(slot, store) => {
+            let store = store
+                .clone()
+                .or(saves)
+                .ok_or("the game has no place for saves")?;
             let (info, mut save) = store.read(slot).map_err(|e| e.to_string())?;
             others = std::mem::take(&mut save.left);
             let saved = SavedLevel::new(Some(info), Arc::new(save));
             (saved.save.level.clone(), Some(saved))
+        }
+        Request::KeptWorld(kept) => {
+            let (info, mut save) = SavedWorld::clone(kept);
+            others = std::mem::take(&mut save.left);
+            (
+                info.level.clone(),
+                Some(SavedLevel::new(Some(info), Arc::new(save))),
+            )
         }
     };
     let level = level_name(content.root(), &level)?;
@@ -275,6 +303,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     let (path, mut prepared) = read_level(content, &level, source)?;
+    let part = shape.zone.as_ref();
+    let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
         patch_level(&mut prepared, &saved.save);
@@ -283,7 +313,8 @@ fn prepare(
     let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    let cells = streams
+    let cells = shape
+        .streams
         .then(|| {
             // What the save knows about is there from the start and stays.
             let kept = saved.as_ref().map(|saved| saved.save.strings());
@@ -295,6 +326,7 @@ fn prepare(
         saved,
         left: others,
         prepared,
+        shared_out: shared_out.unwrap_or_default(),
         cells,
         roles,
         pipeline,
@@ -333,9 +365,19 @@ impl TickLoop {
 
     /// Ask for the game saved in `slot`, like a level. See
     /// [`load_game`](Self::load_game), which checks it first.
-    pub(super) fn request_saved_game(&mut self, slot: String) {
+    pub(super) fn request_saved_game(&mut self, slot: String, store: Option<SaveStore>) {
         tracing::info!(%slot, "Saved game requested");
-        self.levels.requested = Some(Request::SavedGame(slot));
+        self.levels.requested = Some(Request::SavedGame(slot, store));
+    }
+
+    /// Ask for the world this server keeps, as the server before it left it.
+    /// `false`: there is none ([`keep_world`](Self::keep_world)).
+    pub fn request_kept_world(&mut self) -> bool {
+        let kept = self.take_kept_world();
+        let request = kept.map(Request::KeptWorld);
+        let known = request.is_some();
+        self.levels.requested = request.or(self.levels.requested.take());
+        known
     }
 
     /// The level asked for and not started yet (a saved game's level too),
@@ -343,7 +385,9 @@ impl TickLoop {
     pub fn requested_level(&self) -> Option<String> {
         let requested = match self.levels.requested.as_ref()? {
             Request::Level(level) => level.clone(),
-            Request::SavedGame(slot) => self.save_store()?.info(slot).ok()?.level,
+            Request::SavedGame(slot, Some(store)) => store.info(slot).ok()?.level,
+            Request::SavedGame(slot, None) => self.save_store()?.info(slot).ok()?.level,
+            Request::KeptWorld(kept) => kept.0.level.clone(),
         };
         let requested = requested.as_str();
         let name = self
@@ -411,6 +455,45 @@ impl TickLoop {
         }
     }
 
+    /// Read the level in the world from its file again, or `sublevel`, one it
+    /// shows: as a load does, on a worker.
+    pub(crate) fn read_level_again(
+        &self,
+        sublevel: Option<String>,
+    ) -> Receiver<Result<PreparedLevelFile, String>> {
+        let content = self.content_for_levels();
+        let level = self.levels.current_level().map(str::to_owned);
+        let source = level.as_ref().and_then(|name| self.levels.source_of(name));
+        let read = move || {
+            let content = content.ok_or("no game content is installed")?;
+            match sublevel {
+                Some(level) => {
+                    sublevels::read(&level, &pulsar_class::ClassRegistry::scan(content.root()))
+                }
+                None => {
+                    let level = level.ok_or("no level is loaded")?;
+                    read_level(&content, &level, source).map(|(_, level)| level)
+                }
+            }
+        };
+        let (send, result) = std::sync::mpsc::channel();
+        if self.levels.blocking {
+            let _ = send.send(read());
+            return result;
+        }
+        let spec = editor_task_queue::ThreadSpec::new(
+            "level-read-again",
+            editor_task_queue::ThreadRole::Io,
+        );
+        let worker = move || {
+            let _ = send.send(read());
+        };
+        if let Err(error) = editor_task_queue::spawn_thread(spec.owner("pulsar_game"), worker) {
+            tracing::error!("No thread to read the level: {error}");
+        }
+        result
+    }
+
     pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;
@@ -427,11 +510,12 @@ impl TickLoop {
     fn request_failed(&mut self, request: Request, error: String) {
         match request {
             Request::Level(level) => self.level_failed(level, error),
-            Request::SavedGame(slot) => {
+            Request::SavedGame(slot, _) => {
                 let level = format!("saved game {slot}");
                 self.game_not_loaded(slot, error.clone());
                 self.no_new_level(level, error);
             }
+            Request::KeptWorld(kept) => self.level_failed(kept.0.level.clone(), error),
         }
     }
 

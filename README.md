@@ -53,49 +53,100 @@ Check the [Releases page](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/rel
 
 ### Build from Source
 
-**Prerequisite:** Install the [Rust toolchain](https://rustup.rs/) and the appropriate native development tools for your operating system.
+Building uses [`just`](https://github.com/casey/just); run `just --list` to see every recipe. The first build is long and the `target` directory takes tens of gigabytes.
 
-1. **Clone the repository and initialize submodules:**
+#### 1. Install the tools
 
-   ```bash
-   git clone https://github.com/Far-Beyond-Pulsar/Pulsar-Native.git
-   cd Pulsar-Native
-   git submodule update --init --recursive
-   ```
+- [Git](https://git-scm.com/) and [rustup](https://rustup.rs/). The Rust version is pinned in `rust-toolchain.toml`, and rustup installs it on first use.
+- **Windows:** the C++ build tools from Visual Studio, plus `just` and PowerShell 7 (`pwsh`), which every recipe runs in:
 
-2. **Install Linux dependencies (Ubuntu/Debian):**
+  ```powershell
+  winget install Casey.Just Microsoft.PowerShell
+  ```
 
-   ```bash
-   sudo apt update && sudo apt install -y \
-     gcc g++ clang libfontconfig-dev libwayland-dev \
-     libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-     libssl-dev libzstd-dev vulkan-validationlayers libvulkan1
-   ```
+- **Linux (written for Ubuntu 24.04):** install [`just`](https://github.com/casey/just#installation). After cloning (step 2), install the system packages:
 
-   Skip this step on Windows and macOS. The packages above are specific to Ubuntu/Debian-based distributions.
+  ```bash
+  bash scripts/install-linux-deps
+  sudo apt install -y pkg-config libasound2-dev libudev-dev libclang-dev cmake
+  ```
 
-3. **Build the engine:**
+- **macOS:** the Xcode command line tools, then:
 
-   ```bash
-   cargo build --release
-   ```
+  ```bash
+  brew install just cmake pkg-config
+  ```
 
-### Run an Example
+#### 2. Clone with submodules
 
-Launch the voxel planet example from the repository root:
+Plugins, the Helio renderer and several dependencies are git submodules, and Cargo cannot load the workspace without them.
 
 ```bash
-cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_planet
+git clone --recursive https://github.com/Far-Beyond-Pulsar/Pulsar-Native.git
+cd Pulsar-Native
 ```
 
-Alternatively, with [`just`](https://github.com/casey/just) installed:
+In a clone made without `--recursive`, or after pulling changes that move a submodule:
 
 ```bash
-just example voxel_planet
+just submodule-init
 ```
 
-Other included voxel examples:
+#### 3. Build and run the editor
 
+There are two ways to build the editor. Run all commands from the repository root.
+
+| | Path A: linked plugins | Path B: plugin DLLs |
+|---|---|---|
+| Plugins | Every plugin is built into the editor executable | Each plugin is its own library in `plugins/editor/` (`render_bps` stays in the executable) |
+| Use it when | You want to run the editor | You want the editor to load plugins as separate libraries, as the default build does |
+| Platforms | Windows, Linux, macOS | Windows |
+
+##### Path A: every plugin built into the editor (linked mode)
+
+Build and run in one step:
+
+```bash
+just run-linked
+```
+
+To open a project directly, pass the editor's arguments after the recipe:
+
+```bash
+just run-linked --project-path assets/examples/voxel_planet
+```
+
+To build without running:
+
+```bash
+just build-linked
+```
+
+##### Path B: plugins as separate DLLs
+
+Build the editor and every plugin together, and install the plugin libraries into `plugins/editor/`:
+
+```bash
+just plugins
+```
+
+Then start the built editor from the repository root:
+
+```powershell
+.\target\release\pulsar_engine.exe --project-path assets/examples/voxel_planet
+```
+
+Leave out `--project-path` to start without a project. If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
+
+Start the executable itself. `just run`, `just example` and `cargo run` rebuild the editor with a different package selection, which the installed plugin libraries may not match. After changing code, run `just plugins` again.
+
+This path does not currently work on Linux or macOS: the plugin builder looks for Rust's standard library under its Windows file name. Use path A there.
+
+### Example Projects
+
+The voxel examples are in `assets/examples`:
+
+- `voxel_planet`
 - `voxel_moon`
 - `voxel_desert`
 - `voxel_blocks`
@@ -103,6 +154,8 @@ Other included voxel examples:
 - `voxel_asteroids`: five hundred rocks that turn and can be dug
 - `voxel_falling`: posts, a bridge, a tree and balanced rocks that come down when they are dug while the game plays
 - `voxel_sea`: a small planet with a round sea, a beach and a raft that sails to where you stand on it
+
+Open one by passing its folder as `--project-path`, using either path above.
 
 To create terrain within the editor, open a level, select **Terrain** from the tool menu, then choose a **Create Voxel Terrain** preset. **Add a Planet** puts another one in its sky, with its own gravity and air.
 

@@ -1240,10 +1240,9 @@ copies.
   (shader and pipeline caches, the scene derivation registry): Helio has no runtime attach like
   the world crates' (`pulsar_world_registry::runtime`). Bundling the object kinds needs that
   attach first, a Helio design of its own, so they stay linked.
-- **The DLL editor plugins' own manifests** (`plugin_editor_api::PluginManifest`, semver plugin
-  dependencies) remain for libraries that export no builds; a library that exports builds is
-  resolved by contracts. Retiring the manifest belongs with moving the editor-tool libraries onto
-  `export_library!`.
+- ~~The DLL editor plugins' own manifests~~: retired (#1735). Every editor library exports its
+  root's builds and is resolved by contracts, so `PluginManifest`, its load ordering and the
+  `export_plugin_v2!` builder are gone.
 
 **Fixed on the way.** `pulsar_content::is_project_root`: a project is a folder with `Pulsar.toml`
 (what opening a project already requires), so `%LOCALAPPDATA%\Pulsar` is no project; the test now

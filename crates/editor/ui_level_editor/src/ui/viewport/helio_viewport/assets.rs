@@ -204,7 +204,7 @@ impl HelioViewport {
         drop(engine);
         // The shared session saw the object where the placement started; the
         // drop is one more edit of it.
-        let shared_before = state.scene.collab_capture(&[id.clone()]);
+        let shared_before = state.scene.collab_capture(std::slice::from_ref(&id));
         if let Some(position) = release_position {
             crate::scene_edit::objects::set_transform(
                 &state.scene.world(),
@@ -214,8 +214,10 @@ impl HelioViewport {
                 None,
             );
         }
-        let after =
-            crate::scene_edit::history::capture_history_subset(&state.scene.world(), &[id.clone()]);
+        let after = crate::scene_edit::history::capture_history_subset(
+            &state.scene.world(),
+            std::slice::from_ref(&id),
+        );
         state.scene.commit_labeled_checkpoint(
             before,
             after,
@@ -223,7 +225,9 @@ impl HelioViewport {
                 "LevelEditor.Undo.Add",
             )),
         );
-        state.scene.collab_record(shared_before, &[id.clone()]);
+        state
+            .scene
+            .collab_record(shared_before, std::slice::from_ref(&id));
         state.scene.bump_revision(true);
         let _ = execute_command(&mut state, SceneCommand::SelectObject { id: Some(id) });
         true

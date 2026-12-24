@@ -1,0 +1,532 @@
+//! What a gateway makes of what the zones of its world say: one world, for
+//! the players whose connections it has.
+//!
+//! An object has a number here whichever zone it is in, and keeps it when it
+//! goes from one to the next or its zone's server starts again: it is known by
+//! its stable id. So the players do not notice either. An object that no zone
+//! has for a moment stays where it was, for [`GRACE_US`]; one whose zone is not
+//! there stays until the zone is back.
+//!
+//! Every zone knows every player, and one of them has their character. What
+//! they ask of it goes there. The turns that zones count
+//! (`ServerMessage::Controls`) are counted anew here, and one that goes on with
+//! the same character is none.
+//!
+//! The zones send at the same time ([`super::slots`]), and what they
+//! send at once becomes one tick here, when all have said theirs or
+//! half the time between two sends after the first.
+//!
+//! Nothing here knows a network: [`Merge`] says what to tell whom.
+
+mod players;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use pulsar_state_sync::cells::{Arena, Place, Publisher};
+use pulsar_state_sync::Schema;
+use pulsar_traits::builtin::GAME_STATE_ROLE;
+
+use super::feed::{GatewaySays, ZoneSays};
+use super::grid::widen;
+use super::orders::{Heard, Made, News, Order, Placed, Publication, To};
+use super::protocol::{write_ask_bytes, ServerMessage};
+use super::{layout, schema, NetSettings};
+use crate::zones::Zone;
+
+/// How long an object stays that no zone has any more, but none destroyed.
+const GRACE_US: u64 = 10_000_000;
+
+/// The number of a player, as the servers have it: which gateway, and which of
+/// its connections.
+const PLAYER_BITS: u32 = 24;
+
+struct Object {
+    stable_id: String,
+    /// How players are introduced to it, but for the number.
+    spawn: ServerMessage,
+    seen: Seen,
+    zone: Zone,
+    /// What that zone calls it.
+    there: u32,
+    /// Where it is in the grid, if only players near it have it.
+    place: Option<Place>,
+    owner: Option<u32>,
+    /// No zone has it since then.
+    lost: Option<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Near,
+    Everyone,
+    By(u32),
+}
+
+#[derive(Default)]
+struct ZoneState {
+    /// It says something: it is there, and its level is this one.
+    speaks: bool,
+    start: bool,
+    /// The number here of what it numbers.
+    numbers: HashMap<u32, u32>,
+    /// The last send that is in [`Merge::next`], or was published.
+    slot: u64,
+}
+
+struct Player {
+    identity: String,
+    /// What they control, 0 for nothing, and how many they had with it.
+    pawn: u32,
+    turn: u32,
+    /// The zone that has it, and which turn it is there.
+    at: Option<(Zone, u32)>,
+    view: Option<[f64; 3]>,
+}
+
+/// See the module doc.
+pub(super) struct Merge {
+    base: u32,
+    schema: Arc<Schema>,
+    publisher: Publisher,
+    zones: BTreeMap<Zone, ZoneState>,
+    objects: HashMap<u32, Object>,
+    ids: HashMap<String, u32>,
+    last_number: u32,
+    players: BTreeMap<u32, Player>,
+    destroyed: HashSet<String>,
+    level: Option<String>,
+    /// The tick at which it began.
+    since: u32,
+    tick: u32,
+    /// What is new since the last tick.
+    next: News,
+    /// Told in order, before the next tick.
+    orders: Vec<Order>,
+    /// When the oldest news in `next` came.
+    waits: Option<u64>,
+    /// How long what one zone sent waits for the others.
+    patience: u64,
+    /// To be said to the zones.
+    say: Vec<(Zone, GatewaySays)>,
+}
+
+impl Merge {
+    /// The world of `zones`, for the gateway `number` (from 1).
+    pub fn new(number: u8, settings: &NetSettings, zones: impl Iterator<Item = Zone>) -> Self {
+        let layout = layout(settings.position_step, settings.cell_size);
+        Self {
+            base: u32::from(number) << PLAYER_BITS,
+            schema: schema(settings.position_step),
+            publisher: Publisher::new(layout),
+            zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
+            objects: HashMap::new(),
+            ids: HashMap::new(),
+            last_number: 0,
+            players: BTreeMap::new(),
+            destroyed: HashSet::new(),
+            level: None,
+            since: 0,
+            tick: 0,
+            next: News::default(),
+            orders: Vec::new(),
+            waits: None,
+            patience: settings.send_interval_us / 2,
+            say: Vec::new(),
+        }
+    }
+
+    /// The zones of the world are these now. What one had that rests is
+    /// another's, or was nothing to keep.
+    pub fn set_zones(&mut self, zones: &HashSet<Zone>, now: u64) {
+        for zone in zones {
+            self.zones.entry(*zone).or_default();
+        }
+        self.zones.retain(|zone, _| zones.contains(zone));
+        for object in self.objects.values_mut() {
+            if !zones.contains(&object.zone) {
+                object.lost.get_or_insert(now);
+            }
+        }
+    }
+
+    pub fn arena(&self) -> Arc<Arena> {
+        self.publisher.arena()
+    }
+
+    /// What the zones add to the number of a player here.
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    pub fn zones(&self) -> usize {
+        self.zones.len()
+    }
+
+    /// The zones that say something now.
+    pub fn speaking(&self) -> usize {
+        self.zones.values().filter(|zone| zone.speaks).count()
+    }
+
+    pub fn objects(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// What there is to say to the zones.
+    pub fn take_says(&mut self) -> Vec<(Zone, GatewaySays)> {
+        std::mem::take(&mut self.say)
+    }
+
+    fn say_all(&mut self, says: &GatewaySays) {
+        let zones = self.zones.iter().filter(|(_, zone)| zone.speaks);
+        self.say
+            .extend(zones.map(|(zone, _)| (*zone, says.clone())));
+    }
+
+    /// The server of `zone` is not there any more.
+    pub fn lost(&mut self, zone: Zone) {
+        if let Some(zone) = self.zones.get_mut(&zone) {
+            zone.speaks = false;
+        }
+    }
+
+    // ---- the players ----
+
+    // ---- the zones ----
+
+    /// Take what the server of `zone` said.
+    pub fn hear_zone(&mut self, zone: Zone, says: ZoneSays, now: u64) {
+        match says {
+            ZoneSays::Begin { level, start } => self.begin(zone, level, start, now),
+            _ if !self.zones.get(&zone).is_some_and(|zone| zone.speaks) => {}
+            ZoneSays::News { slot, news } => {
+                self.waits.get_or_insert(now);
+                if let Some(zone) = self.zones.get_mut(&zone) {
+                    zone.slot = slot;
+                }
+                self.take(zone, news, now);
+            }
+            ZoneSays::Destroyed { stable_id } => {
+                let known = self.ids.get(&stable_id).copied();
+                let object = known.and_then(|net| self.objects.get(&net));
+                // Another zone that has it knows better.
+                let elsewhere = object.is_some_and(|o| o.zone != zone && o.lost.is_none());
+                if !elsewhere && self.destroyed.insert(stable_id.clone()) {
+                    if let Some(net) = known {
+                        self.end(net);
+                    }
+                    self.orders.push(Order::Destroyed { stable_id });
+                }
+            }
+        }
+    }
+
+    fn begin(&mut self, id: Zone, level: Option<String>, start: bool, now: u64) {
+        let Some(zone) = self.zones.get_mut(&id) else {
+            return;
+        };
+        zone.numbers.clear();
+        zone.speaks = false;
+        for object in self.objects.values_mut().filter(|object| object.zone == id) {
+            object.lost.get_or_insert(now);
+        }
+        let Some(level) = level else {
+            return;
+        };
+        if self.level.as_ref().is_some_and(|here| *here != level) {
+            tracing::error!(
+                zone = id.0,
+                level,
+                "A zone plays another level; it is left out"
+            );
+            return;
+        }
+        (zone.speaks, zone.start) = (true, start);
+        if self.level.is_none() {
+            self.since = self.tick + 1;
+            self.level = Some(level.clone());
+            self.orders.push(Order::Level {
+                tick: self.since,
+                level: Some(level),
+                start,
+            });
+        }
+        let base = self.base;
+        let players = self.players.iter();
+        let joined = players.map(|(player, known)| GatewaySays::Joined {
+            player: base + player,
+            identity: known.identity.clone(),
+        });
+        self.say.extend(joined.map(|says| (id, says)));
+    }
+
+    fn take(&mut self, zone: Zone, news: News, now: u64) {
+        // Those that are here already, from another zone or from before.
+        let mut known = Vec::new();
+        for Made {
+            net,
+            spawn,
+            everywhere,
+        } in news.made
+        {
+            let seen = if everywhere {
+                Seen::Everyone
+            } else {
+                Seen::Near
+            };
+            known.extend(self.meet(zone, net, spawn, seen));
+        }
+        let mut mail = Vec::new();
+        for (player, message) in news.mail {
+            match message {
+                ServerMessage::Spawn { net, .. } => {
+                    known.extend(self.meet(zone, net, message, Seen::By(player)));
+                }
+                message => mail.push((player, message)),
+            }
+        }
+        for net in known {
+            self.check_owner(zone, net, &mail);
+        }
+        for Placed { net, lanes } in news.placed {
+            self.put(zone, net, &lanes);
+        }
+        for mut said in news.values {
+            let Some(net) = self.number(zone, said.net) else {
+                continue;
+            };
+            if let To::Player(player) = said.to {
+                // Number 0 is nobody, and so is who plays through another one.
+                said.to = To::Player(self.here(player).unwrap_or(0));
+            }
+            said.net = net;
+            self.next.values.push(said);
+        }
+        for net in news.gone {
+            if let Some(net) = self.leaves(zone, net) {
+                self.end(net);
+            }
+        }
+        for net in news.went {
+            let left = self.leaves(zone, net);
+            if let Some(object) = left.and_then(|net| self.objects.get_mut(&net)) {
+                object.lost = Some(now);
+            }
+        }
+        for (player, message) in mail {
+            if let Some(player) = self.here(player) {
+                self.tell(zone, player, message);
+            }
+        }
+        self.take_players(zone, news.views, news.stood);
+        for mut call in news.calls {
+            let to = call.to.map(|player| self.here(player));
+            let (Some(net), Some(to)) = (
+                self.number(zone, call.net),
+                to.map_or(Some(None), |to| to.map(Some)),
+            ) else {
+                continue;
+            };
+            (call.net, call.call.net, call.to) = (net, net, to);
+            self.next.calls.push(call);
+        }
+    }
+
+    fn number(&self, zone: Zone, there: u32) -> Option<u32> {
+        self.zones.get(&zone)?.numbers.get(&there).copied()
+    }
+
+    /// `zone` has the object it calls `there`. Returns the number of one that
+    /// is not new.
+    fn meet(&mut self, zone: Zone, there: u32, spawn: ServerMessage, seen: Seen) -> Option<u32> {
+        let ServerMessage::Spawn {
+            stable_id, role, ..
+        } = &spawn
+        else {
+            return None;
+        };
+        // The world has one: that of the zone with the start.
+        let start = self.zones.get(&zone).is_some_and(|zone| zone.start);
+        if role == GAME_STATE_ROLE && !start {
+            return None;
+        }
+        let stable_id = stable_id.clone();
+        self.destroyed.remove(&stable_id);
+        if let Some(net) = self.ids.get(&stable_id).copied() {
+            let object = self.objects.get_mut(&net)?;
+            if object.seen == seen && is_same(&object.spawn, &spawn) {
+                (object.zone, object.there, object.lost) = (zone, there, None);
+                self.zones.get_mut(&zone)?.numbers.insert(there, net);
+                return Some(net);
+            }
+            self.end(net);
+        }
+        self.last_number += 1;
+        let net = self.last_number;
+        self.zones.get_mut(&zone)?.numbers.insert(there, net);
+        let mut told = spawn.clone();
+        if let ServerMessage::Spawn { net: number, .. } = &mut told {
+            *number = net;
+        }
+        match seen {
+            Seen::By(player) => {
+                if let Some(player) = self.here(player) {
+                    self.next.tell(player, told);
+                }
+            }
+            _ => self.next.made.push(Made {
+                net,
+                spawn: told,
+                everywhere: seen == Seen::Everyone,
+            }),
+        }
+        self.ids.insert(stable_id.clone(), net);
+        let object = Object {
+            stable_id,
+            spawn,
+            seen,
+            zone,
+            there,
+            place: None,
+            owner: None,
+            lost: None,
+        };
+        self.objects.insert(net, object);
+        None
+    }
+
+    /// Object `net` came to `zone`, which says in `mail` who owns it. It may
+    /// be nobody any more.
+    fn check_owner(&mut self, zone: Zone, net: u32, mail: &[(u32, ServerMessage)]) {
+        let Some(object) = self.objects.get(&net) else {
+            return;
+        };
+        let (Some(owner), there) = (object.owner, object.there) else {
+            return;
+        };
+        let owned = ServerMessage::Owns {
+            net: there,
+            yours: true,
+        };
+        let still = mail
+            .iter()
+            .any(|(player, message)| self.here(*player) == Some(owner) && *message == owned);
+        if !still {
+            let yours = false;
+            self.tell(zone, owner, ServerMessage::Owns { net: there, yours });
+        }
+    }
+
+    fn put(&mut self, zone: Zone, there: u32, lanes: &[i32; 9]) {
+        let net = self.number(zone, there);
+        let Some((net, object)) = net.and_then(|net| Some((net, self.objects.get_mut(&net)?)))
+        else {
+            return;
+        };
+        let lanes = widen(&self.schema, lanes);
+        if !self.publisher.set(net, &mut object.place, &lanes) {
+            tracing::error!("Too many replicated objects; players do not see all of them");
+        }
+    }
+
+    /// `zone` does not have the object it calls `there` any more. Returns its
+    /// number, unless another zone has it by now.
+    fn leaves(&mut self, zone: Zone, there: u32) -> Option<u32> {
+        let net = self.zones.get_mut(&zone)?.numbers.remove(&there)?;
+        let object = self.objects.get(&net)?;
+        (object.zone == zone && object.there == there).then_some(net)
+    }
+
+    /// Object `net` is no more.
+    fn end(&mut self, net: u32) {
+        let Some(object) = self.objects.remove(&net) else {
+            return;
+        };
+        self.ids.remove(&object.stable_id);
+        if let Some(place) = object.place {
+            self.publisher.remove(place);
+        }
+        if let Seen::By(player) = object.seen {
+            if let Some(player) = self.here(player) {
+                let (tick, objects) = (self.tick + 1, vec![net]);
+                self.next
+                    .tell(player, ServerMessage::Gone { tick, objects });
+            }
+        }
+        let made = self.next.made.len();
+        self.next.made.retain(|made| made.net != net);
+        if self.next.made.len() == made {
+            self.next.gone.push(net);
+        } else {
+            self.next.values.retain(|said| said.net != net);
+        }
+    }
+
+    // ---- the ticks ----
+
+    /// What to tell the players' side now, in order.
+    pub fn publish(&mut self, now: u64) -> Vec<Order> {
+        let mut orders = std::mem::take(&mut self.orders);
+        let Some(waits) = self.waits else {
+            return orders;
+        };
+        let speaking = || self.zones.values().filter(|zone| zone.speaks);
+        let newest = speaking().map(|zone| zone.slot).max().unwrap_or(0);
+        let all = speaking().all(|zone| zone.slot == newest);
+        if !all && now < waits + self.patience {
+            return orders;
+        }
+        self.waits = None;
+        self.forget_lost(now);
+        self.tick += 1;
+        let tick = self.tick;
+        let mut news = std::mem::take(&mut self.next);
+        let views = self.players.iter();
+        let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
+        news.views = views.collect();
+        orders.push(Order::Publish(Publication {
+            tick,
+            slot: newest,
+            changes: self.publisher.publish(tick),
+            news,
+        }));
+        orders
+    }
+
+    /// End what no zone has for too long.
+    fn forget_lost(&mut self, now: u64) {
+        let waited = |object: &Object| {
+            let zone = self.zones.get(&object.zone);
+            let speaks = zone.is_none_or(|zone| zone.speaks);
+            speaks && object.lost.is_some_and(|since| now > since + GRACE_US)
+        };
+        let over = self.objects.iter().filter(|(_, object)| waited(object));
+        for net in over.map(|(net, _)| *net).collect::<Vec<_>>() {
+            self.end(net);
+        }
+    }
+}
+
+/// Whether players who have one need not be told of the other.
+fn is_same(one: &ServerMessage, other: &ServerMessage) -> bool {
+    let key = |spawn: &ServerMessage| match spawn {
+        ServerMessage::Spawn {
+            name,
+            class,
+            copy_of,
+            role,
+            schema,
+            ..
+        } => Some(([name, class, copy_of, role].map(String::clone), *schema)),
+        _ => None,
+    };
+    let (Some((one, before)), Some((other, now))) = (key(one), key(other)) else {
+        return false;
+    };
+    // 0: its script does not run yet.
+    one == other && (before == now || before == 0 || now == 0)
+}
+
+#[cfg(test)]
+#[path = "merge_tests.rs"]
+mod tests;

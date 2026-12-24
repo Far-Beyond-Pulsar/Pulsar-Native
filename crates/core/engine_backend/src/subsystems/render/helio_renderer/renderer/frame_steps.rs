@@ -1,7 +1,6 @@
 //! The steps of drawing one frame: scene step, frame preparation, submission.
 
 use super::*;
-use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Resize the Helio renderer in place to the new surface size.

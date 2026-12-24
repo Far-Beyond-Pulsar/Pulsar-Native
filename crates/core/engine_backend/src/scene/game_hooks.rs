@@ -425,6 +425,46 @@ pub fn level_end_hooks() -> Vec<&'static LevelEndRegistration> {
     hooks
 }
 
+/// What a plugin does when the game is paused (Play-in-Editor's pause button,
+/// a suspended app): nothing ticks until it goes on, so what runs on a clock
+/// of its own (sounds) is stopped here. There is no hook for going on: the
+/// next tick says so.
+///
+/// How others do it: another engine's `UGameplayStatics::SetGamePaused` pauses
+/// the audio device with the world; Unity's `OnApplicationPause`.
+pub struct PauseRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog (`<kind>.<what>`); hooks run in
+    /// name order.
+    pub name: &'static str,
+    pub paused: fn(scope: &mut pulsar_world_registry::SessionScope),
+}
+
+impl pulsar_plugins::Contribution for PauseRegistration {
+    const CATEGORY: &'static str = "game.pause";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(PauseRegistration);
+
+/// Run every enabled pause hook, in name order.
+pub fn pause(scope: &mut pulsar_world_registry::SessionScope) {
+    let mut hooks: Vec<_> = pulsar_plugins::registered::<PauseRegistration>().collect();
+    hooks.sort_by_key(|hook| hook.name);
+    for hook in hooks {
+        (hook.paused)(scope);
+    }
+}
+
 // ── The look the frame applies late ─────────────────────────────────────────
 
 /// How far one look input turns a pawn's view: degrees of yaw (positive turns

@@ -1,0 +1,158 @@
+//! What the game and the side that talks to its players tell each other: the
+//! network thread of a server ([`super::delivery`]), or the gateways of a
+//! world in zones ([`super::feed`]).
+
+use bincode::{Decode, Encode};
+use pulsar_scene_model::piloted::Ask;
+use pulsar_state_sync::cells::{Audience, Change, Value};
+
+use super::across::Near;
+use super::protocol::{Call, ServerMessage, Stood};
+use crate::zones::Zone;
+
+/// What the game tells, in order.
+pub(super) enum Order {
+    /// For the server of a zone next to this one.
+    Near(Zone, Near),
+    /// Where the servers of the other zones are now.
+    Servers(Vec<(Zone, String)>),
+    /// The world as of a tick.
+    Publish(Publication),
+    /// The game is on another level, or on none.
+    Level {
+        tick: u32,
+        level: Option<String>,
+        /// Of a server of one zone: who is new in the world begins in it.
+        start: bool,
+    },
+    /// An object of the level was destroyed.
+    Destroyed { stable_id: String },
+}
+
+#[derive(Default)]
+pub(super) struct Publication {
+    pub tick: u32,
+    /// When it was, as every server of a world in zones counts it.
+    pub slot: u64,
+    /// What became of the segments in the arena, if the objects are in one.
+    pub changes: Vec<Change>,
+    pub news: News,
+}
+
+/// What is new since the last publication.
+#[derive(Clone, Debug, Default, PartialEq, Encode, Decode)]
+pub(super) struct News {
+    /// New objects.
+    pub made: Vec<Made>,
+    /// Where objects are now, if they are in no arena.
+    pub placed: Vec<Placed>,
+    /// What objects say of themselves that they did not say before.
+    pub values: Vec<Said>,
+    pub gone: Vec<u32>,
+    /// The same, but they go on in another zone.
+    pub went: Vec<u32>,
+    /// For one player each, after what is new for them.
+    pub mail: Vec<(u32, ServerMessage)>,
+    pub calls: Vec<Passed>,
+    /// How players' characters stand, each for its player.
+    pub stood: Vec<(u32, Stood)>,
+    /// Where players are who have a character. The others say themselves
+    /// where they look from.
+    pub views: Vec<(u32, [f64; 3])>,
+}
+
+impl News {
+    pub fn tell(&mut self, player: u32, message: ServerMessage) {
+        self.mail.push((player, message));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Made {
+    pub net: u32,
+    /// Its [`ServerMessage::Spawn`].
+    pub spawn: ServerMessage,
+    /// Every player has it, wherever they are.
+    pub everywhere: bool,
+}
+
+/// Where an object is, rounded as it is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Placed {
+    pub net: u32,
+    pub lanes: [i32; 9],
+}
+
+/// [`Value`], as it goes from one process to another.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Said {
+    pub net: u32,
+    pub field: u16,
+    pub to: To,
+    pub bytes: Vec<u8>,
+}
+
+/// [`Audience`], the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub(super) enum To {
+    Near,
+    Everyone,
+    Player(u32),
+}
+
+impl From<Said> for Value {
+    fn from(said: Said) -> Self {
+        Self {
+            object: said.net,
+            field: said.field,
+            to: match said.to {
+                To::Near => Audience::Near,
+                To::Everyone => Audience::Everyone,
+                To::Player(player) => Audience::Player(player),
+            },
+            bytes: said.bytes.into(),
+        }
+    }
+}
+
+/// A call that runs on players' machines.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Passed {
+    pub net: u32,
+    /// `None`: everyone who has the object.
+    pub to: Option<u32>,
+    pub reliable: bool,
+    pub call: Call,
+}
+
+/// What the game hears.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Heard {
+    /// The player has loaded the level that began at tick `since`; `None`: the
+    /// one that is played.
+    Ready {
+        player: u32,
+        since: Option<u32>,
+        /// Who it is, from one session to the next.
+        identity: String,
+    },
+    Left {
+        player: u32,
+    },
+    /// The server of another zone is there; what was said to it before was to
+    /// another.
+    Met(Zone),
+    Lost(Zone),
+    Near(Zone, Near),
+    Call {
+        player: u32,
+        call: Call,
+    },
+    /// What the player asks of the character they got in turn `turn`.
+    Asks {
+        player: u32,
+        turn: u32,
+        first: u32,
+        asks: Vec<Ask>,
+    },
+}

@@ -3,6 +3,7 @@ mod phases;
 mod saves;
 #[cfg(feature = "client")]
 mod windowed;
+mod zones;
 
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
@@ -132,6 +133,11 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The part of the world this server has, when it is divided.
+    zoned: Option<zones::Zoned>,
+    /// The editor that sends this game its changed code.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) hot_reload: Option<crate::hot_reload::HotReload>,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -288,6 +294,9 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            zoned: None,
+            #[cfg(feature = "hot-reload")]
+            hot_reload: None,
             net: None,
             net_launch: None,
             player: None,
@@ -350,6 +359,9 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            zoned: None,
+            #[cfg(feature = "hot-reload")]
+            hot_reload: None,
             net: None,
             net_launch: None,
             player: None,
@@ -367,6 +379,8 @@ impl TickLoop {
     /// zero delta, unless a [`step`](Self::step) is pending: then one tick
     /// runs with a fixed delta (the fixed timestep, or 1/60 s).
     pub fn tick_once(&mut self) -> GameTime {
+        #[cfg(feature = "hot-reload")]
+        self.follow_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
@@ -413,7 +427,9 @@ impl TickLoop {
             // While nothing ticks, the renderer shows what the editor changes.
             self.pace_sublevels(!paused);
         }
-        if !paused {
+        if paused {
+            engine_backend::scene::game_hooks::pause(self.component_runtime.scope_mut());
+        } else {
             self.pending_steps = 0;
             // The paused wall time is not game time.
             self.clock.skip_to_now();
@@ -879,6 +895,7 @@ impl TickLoop {
     /// ends the rest.
     pub fn end_session(&mut self) {
         profiling::profile_scope!("TickLoop::end_session");
+        self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
         self.pace_sublevels(false);

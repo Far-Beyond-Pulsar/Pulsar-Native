@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::directed::Directed;
 use crate::scenario::Scenario;
-use crate::{players, server, Result};
+use crate::{players, server, zones, Result};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CaseReport {
@@ -13,7 +14,14 @@ pub struct CaseReport {
     /// Players who got in at the start, and how long until the last one was.
     pub joined: usize,
     pub join_ms: f64,
+    /// The server the players are connected to.
     pub served: server::Measured,
+    /// The servers behind it, if the world is in zones.
+    pub zones: Vec<zones::Measured>,
+    /// Objects that no zone had at the end, or more than one.
+    pub lost_or_doubled: usize,
+    /// What became of the zones, with a director.
+    pub directed: Option<Directed>,
     pub played: players::Measured,
     pub compared: players::Compared,
 }
@@ -24,6 +32,7 @@ impl CaseReport {
         let end = &self.compared;
         self.joined == self.scenario.bots
             && end.compared > 0
+            && self.lost_or_doubled == 0
             && end.missing + end.misplaced + end.extra + end.lost + end.unanswered + end.absent == 0
     }
 
@@ -117,6 +126,7 @@ const PLAYERS: &[Column] = &[
     ("99% behind, ms", |c| {
         format!("{:.0}", c.behind_ms(c.played.behind_p99))
     }),
+    ("Players late, ms", |c| format!("{:.0}", c.played.late_max)),
     ("Dropped by the system", |c| {
         let sent = c.served.sent.max(1) as f64;
         let dropped = c.served.sent.saturating_sub(c.played.arrived) as f64;
@@ -134,6 +144,64 @@ const PLAYERS: &[Column] = &[
     }),
 ];
 
+/// The servers behind a gateway.
+fn zones(out: &mut String, cases: &[CaseReport]) {
+    out.push_str(
+        "The zones' servers, on the machine of the gateway and the players. The gateway is above: \
+         there `Tick` is what putting the zones together for a send took.\n\n\
+         | Players | Zone | Objects | Came from others | Tick, ms | 99% of ticks, ms | Memory, MB | Cores |\n\
+         |---:|---:|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for case in cases {
+        for (index, zone) in case.zones.iter().enumerate() {
+            let served = &zone.served;
+            let _ = writeln!(
+                out,
+                "| {} | {index} | {} | {} | {:.1} | {:.1} | {:.0} | {:.2} |",
+                case.scenario.bots,
+                zone.objects,
+                zone.came,
+                served.tick_p50,
+                served.tick_p99,
+                served.memory,
+                served.cores
+            );
+        }
+    }
+    out.push('\n');
+}
+
+/// What the director did.
+fn directed(out: &mut String, cases: &[CaseReport]) {
+    out.push_str(
+        "The zones, with a director. The server above is all gateways together, and its times \
+         are the slowest one's:\n\n\
+         | Players | Most zones | Zones at the end | Splits | Joins | Servers killed | \
+         Directors killed | Zone without a server, ms | At most, ms | Highest load | \
+         Objects lost or doubled |\n\
+         |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for case in cases {
+        let Some(it) = &case.directed else { continue };
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} | {} | {} | {:.0} | {:.0} | {:.2} | {} |",
+            case.scenario.bots,
+            it.most_zones,
+            it.zones_at_end,
+            it.splits,
+            it.merges,
+            it.killed,
+            it.directors_killed,
+            it.without_p50,
+            it.without_max,
+            it.load_max,
+            case.lost_or_doubled
+        );
+    }
+    out.push('\n');
+}
+
 /// The report of every case.
 pub fn markdown(cases: &[CaseReport]) -> String {
     let mut out = String::from("The server:\n\n");
@@ -143,6 +211,12 @@ pub fn markdown(cases: &[CaseReport]) -> String {
          the network thread's for one send:\n\n",
     );
     table(&mut out, cases, PARTS);
+    if cases.iter().any(|case| !case.zones.is_empty()) {
+        zones(&mut out, cases);
+    }
+    if cases.iter().any(|case| case.directed.is_some()) {
+        directed(&mut out, cases);
+    }
     out.push_str("What the players see:\n\n");
     table(&mut out, cases, PLAYERS);
     out

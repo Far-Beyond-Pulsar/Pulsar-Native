@@ -1,7 +1,7 @@
 # Multiplayer in a game: plan
 
 Status: design; M1 (transport for games), M2 (the server build), M3 and the replication for many players are
-built, and so are M4, M5 and the transport for many players: see "As built" (sections 13 to 18). Everything else
+built, and so are M4, M5 and the transport for many players: see "As built" (sections 13 to 22). Everything else
 is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
@@ -170,7 +170,7 @@ M2 can run beside M1. It is the largest and riskiest piece, because it touches e
 
 | M9 | Host migration: successor choice, authority handover, state the clients must keep | kill the host of 4 headless players; the others carry on with the same scores and objects |
 
-Out of scope until asked: rollback netcode, replays, server meshing.
+Out of scope until asked: rollback netcode and replays. One world on several servers is sections 22 and 24.
 
 ## 10. Project settings
 
@@ -373,7 +373,7 @@ send orders (channel)                                          per player: copy 
   level objects remembered for those who join later.
 
 **Not built**: velocity in the blocks (a steadily moving object still changes every send), many datagrams per system
-call, and more than one server for one world. Variables and properties are section 16, the transport section 18.
+call. Variables and properties are section 16, the transport section 18, several servers for one world section 22.
 
 ## 15. The dedicated server, as built (2026-12-23)
 
@@ -381,7 +381,9 @@ call, and more than one server for one world. Variables and properties are secti
 
 ```text
 <project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
-                 [--password-file FILE] [--content DIR] [--log FILE] [--ticks N]
+                 [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
+                 [--zones FILE (--zone NAME | --gateway N | --host ADDRESS | --director)
+                  [--zone-secret-file FILE] [--zone-listen ADDRESS] [--metrics ADDRESS]]
 ```
 
 - **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
@@ -611,4 +613,195 @@ variables. The server keeps a record of each by identity: in memory while it run
 works and what a game's scripts have to know is in [SAVE_GAMES.md](SAVE_GAMES.md) ("Players on other machines",
 "Players who left").
 
-**Not built yet**: a dedicated server that keeps its world and its players on disk by itself.
+A dedicated server that also keeps them when it stops, or crashes, is section 21.
+
+## 21. A server that keeps its world, as built (2026-12-23)
+
+`--world FILE`, or `--world postgres://user@host/database#name` (also `PULSAR_WORLD`, because an address may hold a
+password). The world is written there as it is played, and the next server goes on where the last one was: the level,
+every object, the scripts, and every player with what they own. `--level` is for a new world. How it works inside is
+in [SAVE_GAMES.md](SAVE_GAMES.md), "A server that keeps its world".
+
+- **How much a crash loses**: at most the seconds since the last save, `project.multiplayer` `keep_world_every_s`
+  (5). A clean stop loses nothing.
+- **What belongs together stays together.** A save is the world at the end of one tick, written in one transaction. A
+  trade that ran in one tick is there for both players after a crash, or for neither.
+- **To confirm a trade**, a script calls **Save Game** and tells the players when **On Game Saved** comes: it is on the
+  disk then. Trades of the same moment share one write. The name given is only handed back; such a server has no slots,
+  and **Load Game** says so.
+- **Players who are away cost no memory.** What is theirs is in the store, however many they are, and is read when
+  they come, a tick or two later. If it cannot be read they wait: starting them over would write over what they own.
+- **One server has a world.** A second one is refused. With Postgres, a server that lost its connection and was
+  replaced can write nothing any more, and stops with an error.
+- **When the store fails** (a full disk, a database that is away) the game goes on, nothing is called saved, and it is
+  tried again every 2 seconds with everything that is missing.
+- **Where it is stored**: `crates/core/pulsar_world_store`, a table of keys and values with batches written whole. A
+  file (SQLite) or Postgres; another database is one more implementation of its trait `Store`. A game that packages a
+  server gets both.
+
+**The gate**, `pulsar_game/src/save/tests/killed.rs`: a server whose players trade is killed at random moments, started
+again and compared. `PULSAR_KILLS=1000`, 2026-12-23:
+
+| Store | Kills | Trades confirmed | Lost, doubled or in part |
+|---|---|---|---|
+| File | 1,000 | 70,918 | 0 |
+| Postgres 16 on the same machine | 1,000 | 73,389 | 0 |
+
+A kill ends the process. The machine losing power was not tried: both stores wait for the disk to say it has the data
+(`synchronous = FULL`, Postgres' default), and that is as good as the disk's word.
+
+**What it costs**: 1,000 players and 20,000 objects made in play, release build, a 4-core cloud machine. "Tick" is a
+tick without a save, and the save happens in one tick.
+
+| Moved since the last save | Tick | The tick that saves | On the disk after |
+|---|---|---|---|
+| Nothing | 1.1 ms | 7.5 ms | 50 to 60 ms |
+| 100 objects, 100 players | 1.3 ms | 8.1 ms | 59 ms |
+| 2,000 objects, 1,000 players | 3.8 ms | 17.9 ms | 120 ms |
+| All, the first save | 10 ms | 121 ms | 287 ms |
+
+The first save of a level is whole, and so is one after a sublevel came or went; each other one has what changed.
+
+**Not built**: a transaction with something outside the world (a shop's
+payment), going back to an earlier state of the world (copy the file, or the database's own backups), and a server that
+the editor plays with a kept world.
+
+## 22. One world on several servers, as built (2026-12-23)
+
+The world's ground is cut into **zones**, and each zone has a server of its own. Players connect to a **gateway**, which
+shows them all zones as one world. A player who walks from one zone to the next keeps their connection, their
+character and everything they see. The code is `pulsar_game::zones` (the map, the moves, the connections),
+`tick/zones.rs` (what leaves and what comes) and `net/{gateway,merge,feed,post,across}.rs`.
+
+```text
+<project>-server --zones zones.json --gateway 1 --port 7777
+<project>-server --zones zones.json --zone west --world west.world
+<project>-server --zones zones.json --zone east --world east.world
+```
+
+All three also need the same secret, 16 characters or more: `--zone-secret-file FILE` or `PULSAR_ZONE_SECRET`. The
+file says who has which ground, and is the same for all; `zones/map.rs` describes it. A zone needs `--world`, a store
+of its own (section 21). `--zone-listen` is for a machine whose own address is not the one the others call.
+
+- **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, with a
+  component whose class acts by itself (`ClassSpec::one_server`: NPCs and their groups), or made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
+  whole everywhere, so splitting the world saves simulation and not the memory of its scenery.
+- **A move loses nothing and doubles nothing**, whichever server ends at whatever moment. What moves leaves the world in
+  the same cut that puts it into a numbered parcel; the parcel is sent once the store has that cut, and dropped once
+  the other side's store has it (`zones/moves.rs`). It goes when it is 4 m outside, with everything under it; a player
+  goes with all that is theirs.
+- **When a server ends**, its players stay connected and see its objects stand still. The next one with the same store
+  goes on where the last save was (at most `keep_world_every_s` before, 5 s), and the players with it.
+- **What stands just across the edge** is there as a copy, up to `border` metres of the file (50): bodies meet it, and
+  scripts find it and read its variables. Its scripts do not run. An event marked to run on the server, the owner or
+  everyone runs where the object is, wherever it is called. Destroying a copy is refused with a warning.
+  A copy is in no store: an object that went stays gone in this one's while its copy is here (`capture::kept_here`).
+- **Several gateways** may share the players. Each has a number. Who joins again through another one replaces their
+  older connection there.
+- **The connections between the servers** are encrypted, and only who has the secret can be one of them. They find each
+  other again by themselves.
+- **What the level had and play destroyed** is told to who joins later, also after the server was started again. A
+  server without zones did not do that either, and does now.
+
+**The gates.**
+
+| Test | What it does | Result |
+|---|---|---|
+| `zones/moves.rs`, the rules alone | 1,000,000 moves with random crashes and lost messages | 0 lost, 0 doubled |
+| `save/tests/zones.rs`, `PULSAR_ZONE_MOVES` | three game worlds with players, trades, objects and crashes | 1,000,041 moves, 4,639 crashes: 0 lost, 0 doubled |
+| `save/tests/killed_zones.rs`, `PULSAR_ZONE_KILLS` | three server processes killed at random moments | 1,000 kills, 151,963 moves: 0 lost, 0 doubled |
+| `net_bots --zones 4 --check` | many players through a gateway, objects walking across | [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md) |
+
+**What a game has to know:**
+
+- An object of the level that players may carry off needs a ReplicationComponent (or a script). Without one it is
+  scenery: each server has its own.
+- An object that a save rule leaves out of saves does not go to another zone and has no copies.
+- A plain function called on a copy acts on the copy alone, and is overwritten by the next news of it. Use an event that
+  runs on the server.
+- A trade between players in two zones is not one step: move one of them first, or make it two trades that can each
+  be undone.
+- The game mode and game state are those of the zone with the level's start, where new players begin too. The other
+  servers run their own, which players do not see.
+- Such a world stays in its level: **Open Level** is refused. A sublevel that is shown must not have objects that a
+  zone decides.
+- The zones of such a file are fixed. A store knows the ground it was made for and refuses another map. For zones that
+  change with the load, see section 24.
+
+**Not built**: a trade across an edge as one step, one game state for all zones, players or controllers as copies across
+the edge of what everyone sees.
+
+## 23. Kinds that replicate by themselves, and copies, as built (2026-12-23)
+
+- **By kind.** What brings an object to life may say that players near it have it, so that nobody sets it up: it puts
+  `pulsar_class::replication::Replicated` on the object. NPCs do. An object's `ReplicationComponent` has the last word.
+- **Copies.** An object the server makes while playing has a class, which a client has too, or it is a bare object.
+  One that is a copy of an object of the level carries `CopyOf` with that object's id, and `Spawn` says it. The client
+  makes it from the level file, not from the object in its world: play has changed that one, or it is gone
+  (`net::copies`, `LevelPart`). The file is read once more, on a worker, when the first copy comes; a level shown
+  inside the level is read the same way. What is in a copy has the id `copied_child_id(copy, child)` on every machine.
+- A saved game keeps `CopyOf`.
+- **In a world on several servers** an NPC thinks where it is. The copy a neighbour has of it walks as told, and other NPCs
+  see it and step around it. Where its patrol began goes with it, so its round does not move. What it was doing and what
+  it remembered begins again on the next server (`plugins/installed/tests/npcs_zones.rs`).
+
+**Not built**: changes the server made to the level's object before it was copied are not in the copy a client makes,
+except what is replicated.
+
+## 24. Zones that split and join with the load, as built (2026-12-24)
+
+One more program, the **director**, decides where the borders are. It cuts a zone in two when its server has too much
+to do, lets one with little to do give its ground to those beside it, and gives the zone of a server that ended to
+another. The servers are all alike: each waits until it is given a zone. The rest is as in section 22.
+
+```text
+<project>-server --zones world.json --director --metrics 0.0.0.0:9100 --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --host 10.0.0.11:7101             --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --host 10.0.0.12:7101             --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --gateway 1 --port 7777
+```
+
+```json
+{ "director": "10.0.0.10:7100", "border": 50,
+  "rules": { "split_above": 0.7, "merge_below": 0.45, "split_after_s": 5, "merge_after_s": 60, "spares": 1 } }
+```
+
+`--host` is the address the other servers find this one at. `{zone}` in `--world` stands for the name of each zone
+(`zone-0`, `zone-1`, ...; the director's own is `director`): any server must be able to open any zone, so on several
+machines that is a database. The rules are the defaults and may be left out. Loads are shares of the time a server has:
+what its ticks take, or what its network thread takes if that is more.
+
+- **What keeps the world safe is not the director.** A split or a join only changes who has which ground. What stands
+  there then moves as it does when it walks: in parcels that no crash loses or doubles (section 22). Servers may go by
+  different borders for a while, and no zone is ever written by two: its store has one writer.
+- **A split** takes a server that waits, gives it an empty zone, and only then half of the ground, cut where both halves
+  have about as much to do. A zone is not cut narrower than twice `border`. `spares` servers are always left waiting,
+  for zones whose server ends. With none left there is no split, so start as many servers as the busiest hour needs, and
+  one more.
+- **A join** gives a zone's ground to the zones on the other side of its edge. Its server goes on until everything is
+  gone and nothing is on the way to it, then closes the store and waits again.
+- **A border rests** for 15 s after it changed, so the zones do not swing to and fro.
+- **A server that ends** is replaced as soon as its connection breaks. One that is told to stop (Ctrl+C, a terminate
+  signal) asks for that first, and ends when another has its zone: that is how to take a machine out of use.
+- **When the director ends**, the world is played on with the borders and servers it has. Only a server that ends
+  meanwhile is not replaced, until the director is started again. It keeps what it decided, waits 7 s for the servers
+  there are, and goes on.
+- **The first zone** (`zone-0`) begins with the level, takes in who joins, and never gives its ground away.
+- **Numbers for people**: `--metrics` answers with the count of zones, waiting servers, splits and joins, and each
+  zone's server, load, players and objects, as Prometheus reads them.
+
+The code is `zones/directory.rs` (the borders, and how they may change), `zones/director.rs` (the decisions; it knows no
+clock, network or disk), `zones/{office,desk}.rs` (the director's and the servers' ends of their connections) and
+`server/{host,direct}.rs` (the two programs).
+
+**The gates.**
+
+| Test | What it does | Result |
+|---|---|---|
+| `zones/director_tests.rs`, `PULSAR_DIRECTOR_HOURS` | the decisions alone, through a simulated day of crowds and crashes | 24 h: up to 39 zones, none longer than 0.5 s without a server while the director was there, one zone again at the end |
+| `save/tests/zones_that_change.rs`, `PULSAR_ZONE_STEPS` | game worlds with players and objects; borders change at random, servers end at random | 24,000 steps, 380 splits, 382 joins: 0 lost, 0 doubled |
+| `save/tests/directed.rs`, `PULSAR_DIRECTED_KILLS` | the real programs: director, servers, gateway, a player | 12 kills, some of the director too: the player kept connection and character; a zone was at most 6.0 s without a server |
+| `net_bots --servers N --kill-every S --check` | many players, a crowd that wanders, servers killed meanwhile | [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md) |
+
+**Not built**: starting and ending machines by itself (the numbers are there for whatever does), moving a zone to a
+better machine, more than one level.

@@ -58,12 +58,18 @@ impl LeftLevels {
     }
 }
 
+/// `levels` as they were left.
+pub(super) fn left_states(levels: &[LeftLevel]) -> Vec<Arc<SaveData>> {
+    let states = levels.iter();
+    states
+        .filter_map(|left| left.state.get().cloned())
+        .collect()
+}
+
 /// `levels` as a save holds them.
 pub(super) fn saved_levels(levels: &[LeftLevel]) -> Vec<SaveData> {
-    levels
-        .iter()
-        .filter_map(|left| Some(SaveData::clone(left.state.get()?)))
-        .collect()
+    let states = left_states(levels).into_iter();
+    states.map(|state| SaveData::clone(&state)).collect()
 }
 
 impl TickLoop {
@@ -148,6 +154,7 @@ impl TickLoop {
         let Some(capture) = self.capture_level(true) else {
             return;
         };
+        self.keep_leaves(&level, &capture);
         let state = Arc::new(OnceLock::new());
         self.saves.left.levels.push(LeftLevel {
             level: level.clone(),

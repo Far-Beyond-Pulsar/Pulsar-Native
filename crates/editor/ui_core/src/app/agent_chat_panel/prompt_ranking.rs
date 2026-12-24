@@ -256,7 +256,7 @@ pub(crate) fn compact_messages(
         }
     }
 
-    selected_blocks.sort_by(|a, b| a.start_index.cmp(&b.start_index));
+    selected_blocks.sort_by_key(|block| block.start_index);
 
     let mut compacted = system_messages;
     for block in selected_blocks {

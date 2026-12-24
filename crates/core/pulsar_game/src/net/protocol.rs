@@ -7,7 +7,7 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 7;
+pub(super) const PROTOCOL: u32 = 9;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -99,16 +99,21 @@ pub(super) fn write_asks(
     let skipped = asks.len().saturating_sub(MAX_ASKS);
     let mut asks = asks.skip(skipped).peekable();
     let (first, _) = *asks.peek()?;
+    let asks = write_ask_bytes(asks.map(|(_, ask)| ask));
+    Some(Loose::Asks { turn, first, asks })
+}
+
+/// What [`read_asks`] reads: each ask after how often it is there in a row.
+pub(super) fn write_ask_bytes(asks: impl Iterator<Item = Ask>) -> Vec<u8> {
     let mut runs: Vec<(u8, Ask)> = Vec::new();
-    for (_, ask) in asks {
+    for ask in asks {
         match runs.last_mut() {
-            Some((count, last)) if *last == ask => *count += 1,
+            Some((count, last)) if *last == ask && *count < u8::MAX => *count += 1,
             _ => runs.push((1, ask)),
         }
     }
     let bytes = |(count, ask): (u8, Ask)| std::iter::once(count).chain(ask.to_bytes());
-    let asks = runs.into_iter().flat_map(bytes).collect();
-    Some(Loose::Asks { turn, first, asks })
+    runs.into_iter().flat_map(bytes).collect()
 }
 
 /// The asks in `bytes`; `None` when it is none of [`write_asks`]'s.
@@ -130,7 +135,7 @@ pub(super) fn read_asks(bytes: &[u8]) -> Option<Vec<Ask>> {
 }
 
 /// A reliable message of the server. Several may travel as one.
-#[derive(Debug, PartialEq, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub(super) enum ServerMessage {
     Welcome {
         protocol: u32,
@@ -143,6 +148,9 @@ pub(super) enum ServerMessage {
         cell_size: f64,
         /// Sends a second.
         send_hz: f64,
+        /// Values name objects by their stable ids: the numbers are not those
+        /// of the server that reads them.
+        by_name: bool,
     },
     Refused {
         reason: String,
@@ -160,6 +168,8 @@ pub(super) enum ServerMessage {
         name: String,
         /// Its class, empty for a plain object.
         class: String,
+        /// The object of the level it is a copy of, empty for none.
+        copy_of: String,
         /// The id of the role it plays, empty for none.
         role: String,
         /// The number of values the server says of it at once: it is shown
@@ -310,6 +320,7 @@ mod tests {
                 stable_id: "door".into(),
                 name: "Door".into(),
                 class: String::new(),
+                copy_of: "gate".into(),
                 role: String::new(),
                 values: 2,
                 schema: 9,

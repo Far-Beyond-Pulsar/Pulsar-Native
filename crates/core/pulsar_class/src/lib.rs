@@ -115,6 +115,13 @@ pub fn child_stable_id(root_id: &str, slot_id: &str) -> String {
     format!("{root_id}#{slot_id}")
 }
 
+/// Stable id of what stands for the object `child`, somewhere under an
+/// object, in the copy `copy_id` of that object. The same on every machine
+/// that makes the copy.
+pub fn copied_child_id(copy_id: &str, child: &str) -> String {
+    format!("{copy_id}:{child}")
+}
+
 /// Test languages: a class of the tests below has the marker of the language
 /// the test names (a kernel crate's tests never link a plugin).
 #[cfg(test)]
