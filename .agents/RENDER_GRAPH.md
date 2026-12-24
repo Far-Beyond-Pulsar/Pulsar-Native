@@ -359,7 +359,7 @@ project settings and host-part state while nothing changed; `frames_in_flight` (
 **Upscaling** (`rendering`, "Upscaling" page): `upscale_texture_sharpening` (1) adds that much of
 `log2(render scale)` to the level material and impostor textures are read at (`UpscaleOptions`,
 `camera.view_info.x`; a material entry point sets `scene_texture_footprint` from it, a compute one scales its
-own UV gradients); `upscale_history_frames` (64), `upscale_moving_history_frames` (4) and
+own UV gradients); `upscale_history_frames` (64), `upscale_moving_history_frames` (2) and
 `upscale_filter_width` (0.4) are TSR's history lengths and reconstruction sigma.
 
 **Async compute**: not used. The wgpu fork creates one D3D12 queue (direct), so there is no second queue to
