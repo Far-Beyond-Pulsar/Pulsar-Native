@@ -210,7 +210,7 @@ impl Land {
 
     /// Tick until `done`.
     #[track_caller]
-    fn until(&mut self, done: impl Fn(&mut Self) -> bool) {
+    pub fn until(&mut self, done: impl Fn(&mut Self) -> bool) {
         let give_up = std::time::Instant::now() + Duration::from_secs(20);
         while !done(self) {
             assert!(std::time::Instant::now() < give_up, "it never happened");
