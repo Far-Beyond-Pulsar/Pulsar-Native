@@ -14,7 +14,7 @@
 //!
 //! The zones send at the same time ([`super::slots`]), and what they
 //! send at once becomes one tick here, when all have said theirs or
-//! [`WAIT_US`] after the first.
+//! half the time between two sends after the first.
 //!
 //! Nothing here knows a network: [`Merge`] says what to tell whom.
 
@@ -36,9 +36,6 @@ use crate::zones::Zone;
 
 /// How long an object stays that no zone has any more, but none destroyed.
 const GRACE_US: u64 = 10_000_000;
-
-/// How long what one zone sent waits for the others.
-const WAIT_US: u64 = 15_000;
 
 /// The number of a player, as the servers have it: which gateway, and which of
 /// its connections.
@@ -108,6 +105,8 @@ pub(super) struct Merge {
     orders: Vec<Order>,
     /// When the oldest news in `next` came.
     waits: Option<u64>,
+    /// How long what one zone sent waits for the others.
+    patience: u64,
     /// To be said to the zones.
     say: Vec<(Zone, GatewaySays)>,
 }
@@ -132,7 +131,22 @@ impl Merge {
             next: News::default(),
             orders: Vec::new(),
             waits: None,
+            patience: settings.send_interval_us / 2,
             say: Vec::new(),
+        }
+    }
+
+    /// The zones of the world are these now. What one had that rests is
+    /// another's, or was nothing to keep.
+    pub fn set_zones(&mut self, zones: &HashSet<Zone>, now: u64) {
+        for zone in zones {
+            self.zones.entry(*zone).or_default();
+        }
+        self.zones.retain(|zone, _| zones.contains(zone));
+        for object in self.objects.values_mut() {
+            if !zones.contains(&object.zone) {
+                object.lost.get_or_insert(now);
+            }
         }
     }
 
@@ -143,6 +157,10 @@ impl Merge {
     /// What the zones add to the number of a player here.
     pub fn base(&self) -> u32 {
         self.base
+    }
+
+    pub fn zones(&self) -> usize {
+        self.zones.len()
     }
 
     /// The zones that say something now.
@@ -455,7 +473,7 @@ impl Merge {
         let speaking = || self.zones.values().filter(|zone| zone.speaks);
         let newest = speaking().map(|zone| zone.slot).max().unwrap_or(0);
         let all = speaking().all(|zone| zone.slot == newest);
-        if !all && now < waits + WAIT_US {
+        if !all && now < waits + self.patience {
             return orders;
         }
         self.waits = None;
@@ -478,7 +496,8 @@ impl Merge {
     /// End what no zone has for too long.
     fn forget_lost(&mut self, now: u64) {
         let waited = |object: &Object| {
-            let speaks = self.zones.get(&object.zone).is_some_and(|zone| zone.speaks);
+            let zone = self.zones.get(&object.zone);
+            let speaks = zone.is_none_or(|zone| zone.speaks);
             speaks && object.lost.is_some_and(|since| now > since + GRACE_US)
         };
         let over = self.objects.iter().filter(|(_, object)| waited(object));
