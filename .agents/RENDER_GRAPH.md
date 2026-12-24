@@ -156,7 +156,7 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | materials | `host.material_textures` | Host::material_textures | host inputs (data only: it supplies the texture table, no pass) |
 
 The virtual geometry node builds the whole chain (stream begin, BVH, inputs, early and
-late cull and raster, stream end, dense tier, shade) as one unit, because the passes hand
+late cull and raster, stream end, shade) as one unit, because the passes hand
 each other runtime state and buffers; it builds only for a `VgSettings` runtime and where the
 device supports it. The probe's config has no host part, so the meshes' `configure_renderer`
 gives a config without `VgSettings` an idle placeholder runtime (a renderer's config has the

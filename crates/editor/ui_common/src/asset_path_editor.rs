@@ -41,7 +41,7 @@ impl<P: AssetPathValue> AssetPathEditor<P> {
     fn new(
         args: &PropertyEditorArgs<'_>,
         empty_text: &'static str,
-        extensions: &'static [&'static str],
+        queries: Vec<AssetQuery>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -50,10 +50,6 @@ impl<P: AssetPathValue> AssetPathEditor<P> {
             .downcast_ref::<P>()
             .map(|value| value.path().to_owned())
             .unwrap_or_default();
-        let queries = extensions
-            .iter()
-            .map(|extension| AssetQuery::extension(*extension))
-            .collect();
         let picker = cx.new(|cx| {
             AssetPicker::new(
                 path.clone(),
@@ -162,7 +158,23 @@ pub fn asset_path_editor<P: AssetPathValue>(
     window: &mut Window,
     cx: &mut App,
 ) -> BoundPropertyEditor {
-    let entity = cx.new(|cx| AssetPathEditor::<P>::new(args, empty_text, extensions, window, cx));
+    let queries = extensions
+        .iter()
+        .map(|extension| AssetQuery::extension(*extension))
+        .collect();
+    asset_query_path_editor::<P>(args, empty_text, queries, window, cx)
+}
+
+/// [`asset_path_editor`] for assets the picker finds by `queries` (a folder
+/// known by the file in it, as a shader-graph material is).
+pub fn asset_query_path_editor<P: AssetPathValue>(
+    args: &PropertyEditorArgs<'_>,
+    empty_text: &'static str,
+    queries: Vec<AssetQuery>,
+    window: &mut Window,
+    cx: &mut App,
+) -> BoundPropertyEditor {
+    let entity = cx.new(|cx| AssetPathEditor::<P>::new(args, empty_text, queries, window, cx));
     BoundPropertyEditor::new(
         entity,
         |editor: &mut AssetPathEditor<P>, value: &P, _window, cx| editor.set_value(value, cx),

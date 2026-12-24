@@ -27,7 +27,7 @@ use super::orders::{Heard, Order, To};
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
-use crate::zones::Zone;
+use crate::zones::{Zone, ZoneMap};
 
 /// Which players have an object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,6 +336,23 @@ impl Server {
         Some(driver.take_stood(identity)?.go_on())
     }
 
+    /// The borders between the zones of the world are those of `map` now.
+    pub fn set_zone_map(
+        &mut self,
+        map: &Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) {
+        let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
+        self.order(Order::Servers(servers.collect()));
+        let Some(across) = &mut self.across else {
+            return;
+        };
+        for (zone, says) in across.set_map(Arc::clone(map), world, driver) {
+            self.order(Order::Near(zone, says));
+        }
+    }
+
     /// Take what the zones next to this one said.
     fn hear_neighbours(
         &mut self,
@@ -450,6 +467,9 @@ impl Server {
         }
         self.follow_level(game);
         self.hear(game);
+        for stable_id in game.take_told_of_ended() {
+            self.order(Order::Destroyed { stable_id });
+        }
         if self.zone {
             let slot = super::slots::slot_now(self.settings.send_interval_us);
             if slot == self.slot {

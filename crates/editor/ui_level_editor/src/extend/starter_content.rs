@@ -1,10 +1,11 @@
 //! Starter content: downloadable content packs a plugin offers a project.
 //!
 //! A pack is not an object of a level, so it is not a Create entry. It is a
-//! [`StarterContent`] registration: a pinned archive (URL, SHA-256, size
-//! cap), the licence the author is shown before installing, where in the
-//! project the files go, and the plugin's `install` that turns the verified
-//! archive into project files (through `engine_fs::virtual_fs`). The shell
+//! [`StarterContent`] registration: its pinned files (URL and SHA-256 each:
+//! one archive, or the images themselves), a size cap, the licence the author
+//! is shown before installing, where in the project the files go, and the
+//! plugin's `install` that turns the verified files into project files
+//! (through `engine_fs::virtual_fs`). The shell
 //! owns everything generic about getting it there: the download on a worker
 //! thread with progress and cancel, the checksum, the state the menu and the
 //! status notification read, and failure reporting. It knows no kind of
@@ -18,7 +19,8 @@
 //!         id: "sky.deep_space",
 //!         title: "Sky Panoramas (CC0 Deep-Space)",
 //!         license: "CC0 1.0",
-//!         archive_url: "https://...", sha256: "...", max_bytes: 256 << 20,
+//!         files: &[PinnedFile { url: "https://...", sha256: "..." }],
+//!         max_bytes: 256 << 20,
 //!         destination: "assets/sky/deep-space",
 //!         order: 0,
 //!         install: sky_editor::panoramas::install,
@@ -36,6 +38,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use plugin_editor_api::EditorMenu;
 use sha2::{Digest, Sha256};
 
+/// A file a pack downloads: where it is, and the SHA-256 (lowercase hex) of
+/// the one version that is installed.
+#[derive(Debug, Clone, Copy)]
+pub struct PinnedFile {
+    pub url: &'static str,
+    pub sha256: &'static str,
+}
+
 /// A content pack a plugin offers (see the module docs). The catalog lists it
 /// as `editor.starter_content`.
 pub struct StarterContent {
@@ -50,15 +60,13 @@ pub struct StarterContent {
     /// its text is.
     pub license: &'static str,
     pub license_url: &'static str,
-    /// The pinned archive, its SHA-256 (lowercase hex; shown in the menu) and
-    /// the most the download may be.
-    pub archive_url: &'static str,
-    pub sha256: &'static str,
+    /// What is downloaded, in order, and the most all of it may be.
+    pub files: &'static [PinnedFile],
     pub max_bytes: u64,
     /// Where `install` puts the files, relative to the project folder.
     pub destination: &'static str,
     pub order: i32,
-    /// Turns the verified archive into files under `destination`. Report
+    /// Turns the verified downloads into files under `destination`. Report
     /// failures as text; poll [`InstallJob::cancelled`] in long work.
     pub install: fn(&InstallRequest) -> Result<Vec<PathBuf>, String>,
 }
@@ -69,8 +77,9 @@ super::extension_point!(
 
 /// What `install` is handed.
 pub struct InstallRequest<'a> {
-    /// The downloaded archive, already checked against the pack's SHA-256.
-    pub archive: Vec<u8>,
+    /// The contents of the pack's files, in their order, each already checked
+    /// against its SHA-256.
+    pub files: Vec<Vec<u8>>,
     /// The folder to write into: the project folder joined with the pack's
     /// `destination`.
     pub destination: PathBuf,
@@ -80,10 +89,21 @@ pub struct InstallRequest<'a> {
 /// Where an install is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
-    Downloading { done: u64, total: Option<u64> },
+    Downloading {
+        done: u64,
+        total: Option<u64>,
+    },
+    /// A pack of several files: how many are here, and the bytes so far.
+    DownloadingFiles {
+        done: usize,
+        total: usize,
+        bytes: u64,
+    },
     Verifying,
     Installing,
-    Done { files: Vec<PathBuf> },
+    Done {
+        files: Vec<PathBuf>,
+    },
     Failed(String),
     Cancelled,
 }
@@ -92,7 +112,10 @@ impl Phase {
     pub fn running(&self) -> bool {
         matches!(
             self,
-            Phase::Downloading { .. } | Phase::Verifying | Phase::Installing
+            Phase::Downloading { .. }
+                | Phase::DownloadingFiles { .. }
+                | Phase::Verifying
+                | Phase::Installing
         )
     }
 
@@ -104,6 +127,9 @@ impl Phase {
                 total: Some(total),
             } if *total > 0 => format!("Downloading {}%", done * 100 / total),
             Phase::Downloading { done, .. } => format!("Downloading {} MB", done >> 20),
+            Phase::DownloadingFiles { done, total, bytes } => {
+                format!("Downloading {} of {total} ({} MB)", done + 1, bytes >> 20)
+            }
             Phase::Verifying => "Verifying checksum".into(),
             Phase::Installing => "Installing".into(),
             Phase::Done { files } => format!("Installed {} files", files.len()),
@@ -187,14 +213,19 @@ pub fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "the archive's checksum does not match (expected {expected}, got {got})"
+            "the download's checksum does not match (expected {expected}, got {got})"
         ))
     }
 }
 
-/// Downloads `url` (at most `max_bytes`), reporting progress and stopping
-/// when `job` is cancelled. Blocking.
-fn download(url: &str, max_bytes: u64, job: &InstallJob) -> Result<Vec<u8>, InstallError> {
+/// Downloads `url` (at most `max_bytes`), calling `progress` with the bytes
+/// so far and the file's size, and stopping when `job` is cancelled. Blocking.
+fn download(
+    url: &str,
+    max_bytes: u64,
+    job: &InstallJob,
+    progress: impl Fn(u64, Option<u64>),
+) -> Result<Vec<u8>, InstallError> {
     let failed = |e: String| InstallError::Failed(format!("download {url}: {e}"));
     let response = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(30))
@@ -224,11 +255,38 @@ fn download(url: &str, max_bytes: u64, job: &InstallJob) -> Result<Vec<u8>, Inst
         if bytes.len() as u64 > max_bytes {
             return Err(failed(format!("larger than the {max_bytes} byte limit")));
         }
-        job.set(Phase::Downloading {
-            done: bytes.len() as u64,
-            total,
-        });
+        progress(bytes.len() as u64, total);
     }
+}
+
+/// Downloads and checks every file of `pack`.
+fn fetch(pack: &StarterContent, job: &InstallJob) -> Result<Vec<Vec<u8>>, InstallError> {
+    let mut files = Vec::with_capacity(pack.files.len());
+    let mut before = 0u64;
+    for (index, file) in pack.files.iter().enumerate() {
+        let bytes = download(file.url, pack.max_bytes - before, job, |done, total| {
+            // Only the server says how large a file is, as it is asked for:
+            // the share of a pack of several is the files' own.
+            let several = pack.files.len() > 1;
+            job.set(if several {
+                Phase::DownloadingFiles {
+                    done: index,
+                    total: pack.files.len(),
+                    bytes: before + done,
+                }
+            } else {
+                Phase::Downloading { done, total }
+            });
+        })?;
+        if pack.files.len() == 1 {
+            job.set(Phase::Verifying);
+        }
+        verify_sha256(&bytes, file.sha256)
+            .map_err(|e| InstallError::Failed(format!("{}: {e}", file.url)))?;
+        before += bytes.len() as u64;
+        files.push(bytes);
+    }
+    Ok(files)
 }
 
 /// Runs `pack` for the project at `project_root`: download, verify, install.
@@ -240,15 +298,13 @@ pub fn run(
     job: &InstallJob,
 ) -> Result<Vec<PathBuf>, InstallError> {
     let outcome = (|| {
-        let archive = download(pack.archive_url, pack.max_bytes, job)?;
-        job.set(Phase::Verifying);
-        verify_sha256(&archive, pack.sha256).map_err(InstallError::Failed)?;
+        let files = fetch(pack, job)?;
         if job.cancelled() {
             return Err(InstallError::Cancelled);
         }
         job.set(Phase::Installing);
         (pack.install)(&InstallRequest {
-            archive,
+            files,
             destination: project_root.join(pack.destination),
             job,
         })
@@ -462,7 +518,10 @@ pub fn extend_tools_menu(menu: EditorMenu) -> EditorMenu {
                 pack.license, pack.license_url
             )),
             info(format!("   Into: {}", pack.destination)),
-            info(format!("   SHA-256: {}", pack.sha256)),
+            info(match pack.files {
+                [file] => format!("   SHA-256: {}", file.sha256),
+                files => format!("   {} files, each checked by its SHA-256", files.len()),
+            }),
         ] {
             content = content.action_if(text, action, false);
         }
@@ -522,6 +581,10 @@ mod tests {
     }
 
     fn pack(url: &'static str, sha256: &'static str, max_bytes: u64) -> StarterContent {
+        pack_of(vec![PinnedFile { url, sha256 }], max_bytes)
+    }
+
+    fn pack_of(files: Vec<PinnedFile>, max_bytes: u64) -> StarterContent {
         StarterContent {
             origin: "test",
             id: "test.pack",
@@ -529,15 +592,14 @@ mod tests {
             description: "",
             license: "CC0 1.0",
             license_url: "",
-            archive_url: url,
-            sha256,
+            files: files.leak(),
             max_bytes,
             destination: "assets/test",
             order: 0,
             install: |request| {
                 std::fs::create_dir_all(&request.destination).map_err(|e| e.to_string())?;
                 let file = request.destination.join("pack.bin");
-                std::fs::write(&file, &request.archive).map_err(|e| e.to_string())?;
+                std::fs::write(&file, request.files.concat()).map_err(|e| e.to_string())?;
                 Ok(vec![file])
             },
         }
@@ -558,6 +620,42 @@ mod tests {
         assert_eq!(files, vec![root.path().join("assets/test/pack.bin")]);
         assert_eq!(std::fs::read(&files[0]).unwrap(), body);
         assert_eq!(job.phase(), Phase::Done { files });
+    }
+
+    #[test]
+    fn a_pack_of_several_files_is_handed_over_in_order() {
+        let bodies = [vec![1u8; 100_000], vec![2u8; 50_000]];
+        let files: Vec<PinnedFile> = bodies
+            .iter()
+            .map(|body| PinnedFile {
+                url: leak(serve(body.clone(), false)),
+                sha256: leak(sha256_hex(body)),
+            })
+            .collect();
+        let root = tempfile::tempdir().unwrap();
+        let installed = run(
+            &pack_of(files.clone(), 1 << 20),
+            root.path(),
+            &InstallJob::new(),
+        );
+        assert_eq!(
+            std::fs::read(&installed.unwrap()[0]).unwrap(),
+            bodies.concat()
+        );
+
+        // The limit is the pack's, not a file's; one wrong file is all wrong.
+        let root = tempfile::tempdir().unwrap();
+        let error = run(
+            &pack_of(files.clone(), 120_000),
+            root.path(),
+            &InstallJob::new(),
+        );
+        assert!(error.unwrap_err().to_string().contains("limit"));
+        let mut wrong = files;
+        wrong[1].sha256 = "00";
+        let error = run(&pack_of(wrong, 1 << 20), root.path(), &InstallJob::new());
+        assert!(error.unwrap_err().to_string().contains("checksum"));
+        assert!(!root.path().join("assets").exists());
     }
 
     #[test]

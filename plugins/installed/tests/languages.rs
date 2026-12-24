@@ -455,6 +455,8 @@ fn choosing_another_rust_server_replaces_the_running_one(cx: &mut gpui::TestAppC
     service.update(cx, |service, cx| {
         service.set_project(project.path().to_path_buf(), cx)
     });
+    // The eager server is looked for on a worker.
+    cx.run_until_parked();
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let seen = events.clone();
     let _subscription = cx.update(|cx| {
@@ -535,6 +537,8 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
     service.update(cx, |service, cx| {
         service.set_project(project.path().to_path_buf(), cx)
     });
+    // The eager server is looked for on a worker.
+    cx.run_until_parked();
     let server = service.read_with(cx, |service, cx| {
         assert_eq!(
             service.servers().len(),

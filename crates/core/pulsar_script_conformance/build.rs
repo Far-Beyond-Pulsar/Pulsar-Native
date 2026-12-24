@@ -39,7 +39,7 @@ fn main() {
     {
         let text = std::fs::read_to_string(&path).expect("fixture is readable");
         modules.push(
-            pulsar_script_vm::Module::from_json(&text)
+            pulsar_script_module::Module::from_json(&text)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display())),
         );
     }
