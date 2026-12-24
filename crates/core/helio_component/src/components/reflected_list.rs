@@ -18,6 +18,12 @@ pub trait ReflectedListItem:
     /// The item's card title; `index` is its position.
     fn title(&self, index: usize) -> String;
 
+    /// The item the add button appends to `items`: one that must differ from
+    /// those listed (a stable number, a unique name) says how.
+    fn added(_items: &[Self]) -> Self {
+        Self::default()
+    }
+
     /// Whether the item's card shows `prop`. An item whose fields mean
     /// different things by kind shows only those its kind reads; its rows
     /// rebuild when the answer changes.

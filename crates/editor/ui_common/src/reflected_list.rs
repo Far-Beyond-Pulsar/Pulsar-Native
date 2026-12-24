@@ -536,7 +536,8 @@ impl<T: ReflectedListItem> ReflectedListEditor<T> {
             return;
         }
         let before = items.len();
-        apply_list_edit(&mut items, edit, T::default);
+        let added = (edit == ListEdit::Add).then(|| T::added(&items));
+        apply_list_edit(&mut items, edit, || added.unwrap_or_default());
         self.expanded = remap_expanded(&self.expanded, edit, before);
         if edit == ListEdit::Add && items.len() > before {
             self.expanded.insert(items.len() - 1);

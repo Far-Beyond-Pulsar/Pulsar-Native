@@ -126,11 +126,15 @@ fn starter_content_is_registered_through_its_own_seam() {
         .into_iter()
         .map(|pack| pack.id)
         .collect();
-    assert_eq!(packs, ["sky.deep_space_panoramas"]);
-    let pack = extend::starter_contents()[0];
-    assert_eq!(pack.sha256.len(), 64);
-    assert_eq!(pack.license, "CC0 1.0");
-    assert!(pack.archive_url.starts_with("https://"));
+    assert_eq!(packs, ["sky.deep_space_panoramas", "voxel.ground_textures"]);
+    for pack in extend::starter_contents() {
+        assert_eq!(pack.license, "CC0 1.0", "{}", pack.id);
+        assert!(!pack.files.is_empty(), "{}", pack.id);
+        for file in pack.files {
+            assert_eq!(file.sha256.len(), 64, "{}", file.url);
+            assert!(file.url.starts_with("https://"), "{}", file.url);
+        }
+    }
     assert!(extend::create_entry("sky_panoramas").is_none());
     assert!(
         pulsar_plugins::contributions()
