@@ -8258,6 +8258,7 @@ dependencies = [
  "helio-pass-volumetric-fog",
  "helio-pass-water-sim",
  "helio-presets",
+ "helio-scene-join",
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
