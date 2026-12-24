@@ -71,7 +71,7 @@ impl WorldFile {
             ..
         } = file.rules;
         // A zone that was split would become one again at once.
-        if !(merge_below < split_above) {
+        if merge_below >= split_above {
             let why = "rules: merge_below must be less than split_above";
             return Err(MapError::Unreadable(why.into()));
         }
