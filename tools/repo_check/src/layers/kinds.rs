@@ -192,10 +192,24 @@ fn checked_files(patterns: &Patterns, files: BTreeMap<PathBuf, String>) -> Vec<(
         .collect()
 }
 
+/// Whether `term` is in `words`, and not only as a part of one of `idioms`.
+fn has(words: &[String], term: &[&str], idioms: &[Vec<&str>]) -> bool {
+    let is = |at: usize, term: &[&str]| {
+        let there = words.get(at..at + term.len());
+        !term.is_empty() && there.is_some_and(|there| there.iter().eq(term))
+    };
+    let part_of = |at: usize, idiom: &[&str]| {
+        let last = (at + term.len()).saturating_sub(idiom.len());
+        (last..=at).any(|from| at + term.len() <= from + idiom.len() && is(from, idiom))
+    };
+    (0..words.len()).any(|at| is(at, term) && !idioms.iter().any(|idiom| part_of(at, idiom)))
+}
+
 /// The identifiers and key strings of `text` naming each kind of `terms`.
 fn named<'a>(
     patterns: &Patterns,
     terms: &[(&'a str, Vec<&str>)],
+    idioms: &[Vec<&str>],
     text: &str,
 ) -> BTreeMap<&'a str, BTreeSet<String>> {
     let code = strip_comments(text);
@@ -216,7 +230,7 @@ fn named<'a>(
     for token in tokens {
         let words = words(token);
         for (kind, term) in terms {
-            if !term.is_empty() && words.windows(term.len()).any(|w| w.iter().eq(term.iter())) {
+            if has(&words, term, idioms) {
                 found.entry(kind).or_default().insert(token.to_owned());
             }
         }
@@ -275,10 +289,13 @@ fn scan(
                 .map(move |t| (kind.as_str(), t.split_whitespace().collect()))
         })
         .collect();
+    let idioms: Vec<Vec<&str>> = (config.scan.idioms.iter())
+        .map(|idiom| idiom.split_whitespace().collect())
+        .collect();
     let mut found = BTreeMap::new();
     for (path, text) in checked_files(&patterns, source_files(root, config, members)?) {
         let relative = disk::relative(&path, root).unwrap_or_default();
-        for (kind, tokens) in named(&patterns, &terms, &text) {
+        for (kind, tokens) in named(&patterns, &terms, &idioms, &text) {
             found.insert((relative.clone(), kind.to_owned()), tokens);
         }
     }

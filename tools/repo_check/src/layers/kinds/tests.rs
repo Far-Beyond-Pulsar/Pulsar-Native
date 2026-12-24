@@ -45,3 +45,18 @@ fn test_modules_are_not_read() {
     assert_eq!(checked.len(), 1);
     assert_eq!(checked[0].1, "#[cfg(test)]\nmod tests;\nfn a() {}\n");
 }
+
+#[test]
+fn an_idiom_names_no_kind() {
+    let idioms = [vec!["high", "water", "mark"]];
+    for (identifier, names) in [
+        ("water", true),
+        ("HighWater", true),
+        ("waterMark", true),
+        ("incomingHighWaterMark", false),
+        ("HighWaterMarkOfWater", true),
+    ] {
+        let found = has(&words(identifier), &["water"], &idioms);
+        assert_eq!(found, names, "{identifier}");
+    }
+}

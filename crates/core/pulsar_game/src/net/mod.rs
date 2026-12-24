@@ -22,7 +22,10 @@
 //! is sent. The world itself is not shared between them.
 
 mod across;
+mod allowance;
 mod bot;
+#[cfg(not(target_arch = "wasm32"))]
+mod browsers;
 mod capture;
 mod client;
 mod copies;
@@ -46,6 +49,8 @@ mod slots;
 mod tests;
 
 pub use bot::{Bot, Seen};
+#[cfg(not(target_arch = "wasm32"))]
+pub use browsers::{AdmitBrowsersError, Certificate};
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub use post::ServeZoneError;
@@ -295,13 +300,30 @@ impl NetSession {
     }
 }
 
-fn resolve(address: &str) -> Result<SocketAddr, String> {
+/// A socket to reach the server at `address` with, and where that is.
+#[cfg(not(target_arch = "wasm32"))]
+fn way_to(address: &str) -> Result<(std::net::UdpSocket, SocketAddr), String> {
     use std::net::ToSocketAddrs;
-    address
+    let server = address
         .to_socket_addrs()
         .map_err(|e| format!("`{address}`: {e}"))?
         .next()
-        .ok_or_else(|| format!("`{address}` has no address"))
+        .ok_or_else(|| format!("`{address}` has no address"))?;
+    let local: SocketAddr = if server.is_ipv4() {
+        ([0, 0, 0, 0], 0).into()
+    } else {
+        ([0u16; 8], 0).into()
+    };
+    let socket = pulsar_net::game::bind(local).map_err(|e| format!("Cannot open a socket: {e}"))?;
+    Ok((socket, server))
+}
+
+/// The same in a browser, which finds the server itself.
+#[cfg(target_arch = "wasm32")]
+fn way_to(address: &str) -> Result<(pulsar_net::game::page::Socket, SocketAddr), String> {
+    use pulsar_net::game::page;
+    let socket = page::Socket::open(address).map_err(|error| error.to_string())?;
+    Ok((socket, page::SERVER))
 }
 
 impl TickLoop {
@@ -372,7 +394,8 @@ impl TickLoop {
         Ok(bound)
     }
 
-    /// Join the server at `address` (`host:port`). Call after scripting is
+    /// Join the server at `address` (`host:port`; in a browser also
+    /// `host:port#hash`, `pulsar_net::game::page`). Call after scripting is
     /// enabled and before the first level: a client spawns no game mode and
     /// loads the server's level.
     pub fn connect(&mut self, address: &str, password: Option<&str>) -> Result<(), String> {
@@ -396,20 +419,13 @@ impl TickLoop {
         password: Option<&str>,
         link: Option<LinkQuality>,
     ) -> Result<(), String> {
-        let server = resolve(address)?;
         let settings = NetSettings::load();
-        let local: SocketAddr = if server.is_ipv4() {
-            ([0, 0, 0, 0], 0).into()
-        } else {
-            ([0u16; 8], 0).into()
-        };
-        let socket =
-            pulsar_net::game::bind(local).map_err(|e| format!("Cannot open a socket: {e}"))?;
+        let (socket, server) = way_to(address)?;
         let socket: Box<dyn Datagrams> = match link {
             None => Box::new(socket),
             Some(link) => {
-                let seed = socket.local_addr().map_or(0, |bound| bound.port());
-                Box::new(LinkSim::new(socket, link, seed.into()))
+                let seed = uuid::Uuid::new_v4().as_u64_pair().0;
+                Box::new(LinkSim::new(socket, link, seed))
             }
         };
         let connection =
@@ -426,7 +442,7 @@ impl TickLoop {
             side: Side::Client(Box::new(client::Client::new(connection, key))),
             started: Instant::now(),
         }));
-        tracing::info!(%server, "Joining");
+        tracing::info!(server = address, "Joining");
         Ok(())
     }
 

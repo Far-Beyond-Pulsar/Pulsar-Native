@@ -8800,6 +8800,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "httlib-huffman"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a9fcbcc408c5526c3ab80d534e5c86e7967c1fb7aa0a8c76abd1edc27deb877"
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12922,6 +12928,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "octets"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d59d30d3ad7f7e1c9a66e51c9cb71ae1c794b28ffe7053fd785defb0d180069"
+
+[[package]]
 name = "oid-registry"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13417,6 +13429,28 @@ dependencies = [
  "elliptic-curve",
  "primeorder",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "page_player"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "profiling_impl_web",
+ "pulsar_core",
+ "pulsar_game",
+ "pulsar_net",
+ "pulsar_settings",
+ "scenedb_api",
+ "scenedb_impl",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -14986,6 +15020,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "profiling_impl_web"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-queue",
+ "memmap2",
+ "once_cell",
+ "profiling_api",
+ "pulsar_boundary",
+]
+
+[[package]]
 name = "profiling_store"
 version = "0.1.0"
 dependencies = [
@@ -15542,6 +15587,7 @@ dependencies = [
  "pulsar_world_registry",
  "pulsar_world_store",
  "rayon",
+ "rcgen",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -15552,6 +15598,7 @@ dependencies = [
  "tracing-subscriber",
  "twox-hash",
  "uuid 1.25.0",
+ "wasm-bindgen",
  "web-time",
  "wgpu",
  "winit",
@@ -15677,10 +15724,19 @@ dependencies = [
 name = "pulsar_net"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "js-sys",
  "parking_lot 0.12.5",
+ "quinn-proto",
+ "rcgen",
  "ring",
+ "rustls",
  "socket2 0.5.10",
+ "time",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
+ "wtransport-proto",
 ]
 
 [[package]]
@@ -24984,6 +25040,18 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wtransport-proto"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aad9059572c7dbd6901ccef37f3b7321678cd708dcf58a64b1921dbeab7bfede"
+dependencies = [
+ "httlib-huffman",
+ "octets",
+ "thiserror 2.0.20",
+ "url",
+]
 
 [[package]]
 name = "wyz"

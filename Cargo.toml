@@ -123,6 +123,7 @@ members = [
     "tools/render_regress",
     # Load-tests a game's multiplayer server with headless players (`just net-bots`).
     "tools/net_bots",
+    "tools/page_player",
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
