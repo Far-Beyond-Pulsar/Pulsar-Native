@@ -2,7 +2,7 @@
 //! Blueprint plays one with the `Play Sound` node and stops it by its
 //! handle, a level's audio source plays with it, both out of the pak, and a
 //! paused game holds them. A wall of the level's colliders is heard, by what
-//! its physics material says it is made of.
+//! its physics material says it is made of, and a portal lets it through.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -236,6 +236,12 @@ impl Listening {
         put(&mut self.world, id, at, SOUND, properties);
     }
 
+    fn step(&mut self) {
+        let (world, state) = (&mut self.world, &mut self.state);
+        pulsar_world_registry::tick_live_components(world, &self.hub, 1.0 / 60.0, 1, state);
+        self.hub.flush(pulsar_events::FlushPoint::AfterSystems);
+    }
+
     /// The decibels taken from `object`'s sound, once they are in `wanted`.
     fn behind(&mut self, object: &str, wanted: std::ops::Range<f32>) -> f32 {
         self.behind_as(object, |loss| wanted.contains(&loss))
@@ -246,9 +252,7 @@ impl Listening {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut seen = None;
         while Instant::now() < deadline {
-            let (world, state) = (&mut self.world, &mut self.state);
-            pulsar_world_registry::tick_live_components(world, &self.hub, 1.0 / 60.0, 1, state);
-            self.hub.flush(pulsar_events::FlushPoint::AfterSystems);
+            self.step();
             seen = live::sessions().last().and_then(|session| {
                 let shown = session.watch();
                 let mut sounds = shown.sounds.iter();
@@ -373,4 +377,96 @@ fn every_surface_type_of_a_physics_material_is_heard_as_its_own_kind_of_wall() {
         made_of(&mut game, SurfaceType::Default);
         game.behind_as("radio", |loss| (loss - unnamed).abs() < 0.1);
     }
+}
+
+/// Two closed rooms 200 m apart, further than the sound reaches, and a portal
+/// from the one the view is in to the one the radio is in.
+#[test]
+fn a_sound_is_heard_through_a_portal() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let far = 200.0;
+    put(
+        &mut game.world,
+        "far ground",
+        [far, -0.5, 0.0],
+        WALL,
+        solid([50.0, 0.5, 50.0]),
+    );
+    for (room, x) in [("near", 0.0), ("far", far)] {
+        let walls = [
+            ([x - 5.2, 2.0, 0.0], [0.2, 2.0, 5.4]),
+            ([x + 5.2, 2.0, 0.0], [0.2, 2.0, 5.4]),
+            ([x, 2.0, -5.2], [5.4, 2.0, 0.2]),
+            ([x, 2.0, 5.2], [5.4, 2.0, 0.2]),
+            ([x, 4.2, 0.0], [5.4, 0.2, 5.4]),
+        ];
+        for (wall, (at, half)) in walls.into_iter().enumerate() {
+            put(
+                &mut game.world,
+                &format!("{room} {wall}"),
+                at,
+                WALL,
+                solid(half),
+            );
+        }
+    }
+    let portal = |link: i32| json!({ "link_id": link, "width": 2.0, "height": 2.6 });
+    // Both on the wall at +z, looked at from their -z.
+    let at = |x: f64| [x, 1.4, 4.95];
+    put(
+        &mut game.world,
+        "here",
+        at(0.0),
+        "PortalComponent",
+        portal(7),
+    );
+    let there = put(
+        &mut game.world,
+        "there",
+        at(far),
+        "PortalComponent",
+        portal(0),
+    );
+    game.radio("radio", [far, 1.5, 2.0], false);
+    let level = || {
+        let shown = live::sessions().last().unwrap().watch();
+        let radio = shown
+            .sounds
+            .iter()
+            .find(|s| s.object.as_deref() == Some("radio"));
+        radio.map(|sound| sound.level)
+    };
+    let until = |game: &mut Listening, what: &str, done: &dyn Fn(f32) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            game.step();
+            let now = level();
+            if now.is_some_and(done) {
+                return now;
+            }
+            assert!(Instant::now() < deadline, "{what}: {now:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    until(&mut game, "nothing yet", &|level| level <= -80.0);
+    let link = |game: &mut Listening, link: i32| {
+        let (class, value) = ("PortalComponent", json!(link));
+        pulsar_world_registry::set_component_property(
+            &mut game.world,
+            there,
+            class,
+            0,
+            "link_id",
+            value,
+        )
+        .unwrap();
+    };
+    link(&mut game, 7);
+    // 5 m to it and 3 m on from it.
+    let loud = until(&mut game, "through the portal", &|level| level > -30.0);
+    println!("{loud:?} through the portal");
+    game.behind("radio", 0.0..0.5);
+    link(&mut game, 0);
+    until(&mut game, "silent again", &|level| level <= -80.0);
 }

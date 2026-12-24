@@ -8,6 +8,7 @@ use syn::{Expr, ItemStruct, Lit, Meta, parse_macro_input, punctuated::Punctuated
 
 use crate::derive_engine_class::struct_has_gpu_vec_field;
 use crate::field_attrs::has_derive;
+use crate::properties::default_impl;
 
 /// The flags an `#[engine_class(...)]` invocation turned on.
 #[derive(Default)]
@@ -32,7 +33,21 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(error) => return error.to_compile_error().into(),
     };
 
-    let derive_additions = derive_additions(&flags, &item_struct);
+    // `default` with properties that name their default: the impl that uses
+    // them, in place of the derive that would not.
+    let field_defaults = default_impl(&item_struct);
+    if field_defaults.is_some() && has_derive(&item_struct.attrs, "Default") {
+        return syn::Error::new_spanned(
+            &item_struct.ident,
+            "`#[derive(Default)]` ignores `#[property(default = ...)]`; use \
+             `#[engine_class(default, ...)]`, which builds `Default` from it",
+        )
+        .to_compile_error()
+        .into();
+    }
+    let field_defaults = field_defaults.filter(|_| flags.add_default);
+
+    let derive_additions = derive_additions(&flags, &item_struct, field_defaults.is_some());
     let derive_attr = if derive_additions.is_empty() {
         quote! {}
     } else {
@@ -51,6 +66,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         #derive_attr
         #marker_attrs
         #item_struct
+        #field_defaults
         #sub_props_marker_impl
     }
     .into()
@@ -93,8 +109,13 @@ fn parse_flags(args: Punctuated<Meta, syn::Token![,]>) -> syn::Result<ClassFlags
 }
 
 /// The derives to add: `EngineClass` plus each one a flag asked for that the
-/// struct does not already derive.
-fn derive_additions(flags: &ClassFlags, item_struct: &ItemStruct) -> Vec<TokenStream2> {
+/// struct does not already derive. `default_written`: `Default` is generated
+/// from the properties' own defaults instead.
+fn derive_additions(
+    flags: &ClassFlags,
+    item_struct: &ItemStruct,
+    default_written: bool,
+) -> Vec<TokenStream2> {
     let derives = |name: &str| has_derive(&item_struct.attrs, name);
     let mut derive_additions = Vec::new();
     if !derives("EngineClass") {
@@ -106,7 +127,7 @@ fn derive_additions(flags: &ClassFlags, item_struct: &ItemStruct) -> Vec<TokenSt
     if flags.add_deserialize && !derives("Deserialize") {
         derive_additions.push(quote!(::serde::Deserialize));
     }
-    if flags.add_default && !derives("Default") {
+    if flags.add_default && !default_written && !derives("Default") {
         derive_additions.push(quote!(::core::default::Default));
     }
     if flags.add_clone && !derives("Clone") {

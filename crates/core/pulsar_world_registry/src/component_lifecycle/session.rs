@@ -326,7 +326,7 @@ impl Session {
         profiling::profile_scope!("Session::end_owned");
         self.run_deferred_ends(world, events);
         let mut count = 0;
-        for lifecycle in lifecycles() {
+        for &lifecycle in lifecycles().iter() {
             let key = lifecycle.key();
             let Some(active) = self.active.get_mut(&key) else {
                 continue;
@@ -359,7 +359,7 @@ impl Session {
     }
 
     fn end_instances(&mut self, mut world: Option<&mut World>, events: &EventHub) {
-        for lifecycle in lifecycles() {
+        for &lifecycle in lifecycles().iter() {
             let key = lifecycle.key();
             if let Some(live) = self.active.remove(&key) {
                 for (instance, owner) in live.iter() {

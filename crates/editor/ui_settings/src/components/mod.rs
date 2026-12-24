@@ -50,10 +50,12 @@ pub struct SettingsScreen {
     /// The search text, lowercased.
     pub(crate) query: String,
     clear_search_on_render: bool,
+    /// Only the settings that differ from their default are shown.
+    pub(crate) changed_only: bool,
 
     /// Every page, as registered.
     pub(crate) all_pages: Vec<Page>,
-    /// The pages the search keeps (all of them when not searching).
+    /// The pages the search and `changed_only` keep (all of them with neither).
     pub(crate) pages: Vec<Page>,
     /// The plugin set the pages were built for (`pulsar_plugins::generation`).
     pub(crate) plugin_generation: u64,
@@ -179,6 +181,7 @@ impl SettingsScreen {
             search,
             query: String::new(),
             clear_search_on_render: false,
+            changed_only: false,
             all_pages: Vec::new(),
             pages: Vec::new(),
             plugin_generation: pulsar_plugins::generation(),
@@ -270,13 +273,19 @@ impl SettingsScreen {
             .pages
             .iter()
             .any(|page| page.title.eq_ignore_ascii_case(title))
-            && !self.query.is_empty()
+            && self.is_narrowed()
         {
             self.clear_search_on_render = true;
             crate::handlers::set_query(self, String::new());
+            crate::handlers::set_changed_only(self, false);
         }
         crate::handlers::select_page_titled(self, title);
         cx.notify();
+    }
+
+    /// Whether the pages show only some of their settings.
+    pub(crate) fn is_narrowed(&self) -> bool {
+        self.changed_only || !self.query.is_empty()
     }
 
     /// The selected page among the shown pages.
@@ -409,6 +418,59 @@ mod close_tests {
                 })
             })
             .expect("an editor switch")
+    }
+
+    /// "Changed from default" finds the one setting that is not at its default,
+    /// keeps it in view after its reset, and lists nothing the next time.
+    #[gpui::test]
+    fn changed_only_lists_what_differs_from_its_default(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let shows = |screen: &SettingsScreen, id: &SettingId| {
+            screen
+                .pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings)
+                .any(|info| SettingId::of(info) == *id)
+        };
+        screen.update_in(cx, |screen, _, cx| {
+            let (id, _) = a_switch(screen);
+            crate::handlers::reset_setting(screen, &id, false, cx);
+            crate::handlers::set_changed_only(screen, true);
+            assert!(!shows(screen, &id));
+            crate::handlers::set_changed_only(screen, false);
+
+            let Some(engine_state::ConfigValue::Bool(default)) = store::default_of(&id) else {
+                panic!("a switch");
+            };
+            fields::commit(
+                screen,
+                &id,
+                engine_state::ConfigValue::Bool(!default),
+                false,
+                cx,
+            );
+            crate::handlers::set_changed_only(screen, true);
+            assert!(shows(screen, &id));
+
+            crate::handlers::reset_setting(screen, &id, false, cx);
+            assert!(shows(screen, &id), "the reset is seen");
+            assert!(!crate::handlers::is_changed(screen, &id));
+            crate::handlers::set_changed_only(screen, false);
+            crate::handlers::set_changed_only(screen, true);
+            assert!(!shows(screen, &id));
+        });
     }
 
     #[gpui::test]

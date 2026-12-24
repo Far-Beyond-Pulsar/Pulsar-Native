@@ -2,6 +2,7 @@
 //! gateway that the players join, as they run in earnest. Objects walk from
 //! zone to zone all the time.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_fs::virtual_fs;
 use pulsar_core::TickMode;
 use pulsar_game::net::{Gateway, InStep};
@@ -17,9 +18,9 @@ use std::time::{Duration, Instant};
 
 use crate::children::{commands, say, Child};
 use crate::scenario::Scenario;
-use crate::server::{configure, stats, usage, wait, Measuring};
-use crate::things::{level, lost_or_doubled, Things};
-use crate::{directed, server, Result};
+use crate::server::{configure, open_project, stats, usage, wait, Measuring};
+use crate::things::{lost_or_doubled, write_level, Things};
+use crate::{directed, npcs, server, Result};
 
 pub const SECRET: &str = "only for this load test";
 pub const LEVEL: &str = "world.level";
@@ -66,7 +67,7 @@ impl World {
         let folder = tempfile::tempdir()?;
         let file = |name: &str| folder.path().join(name);
         virtual_fs::write_file(&file(MAP), map(scenario)?.to_string().as_bytes())?;
-        virtual_fs::write_file(&file(LEVEL), level(scenario).to_string().as_bytes())?;
+        write_level(scenario, folder.path())?;
         let description = serde_json::to_string(scenario)?;
         let path = folder
             .path()
@@ -83,7 +84,7 @@ impl World {
             zones,
             description,
             folder,
-            objects: scenario.objects,
+            objects: scenario.everything(),
         })
     }
 
@@ -170,6 +171,7 @@ struct Land {
 
 impl Land {
     fn new(scenario: Scenario, folder: &Path, number: usize) -> Result<Self> {
+        open_project(folder);
         let map = Arc::new(read_map(folder)?);
         let me = zone(&map, number)?;
         let dt = Duration::from_secs_f64(1.0 / f64::from(scenario.rate));
@@ -178,8 +180,14 @@ impl Land {
         let store = folder.join(format!("store{number}"));
         game.keep_world(store.to_str().ok_or("an unusual folder")?, KEEP_EVERY)?;
         game.serve_zone(map, me, SECRET, None)?;
+        if scenario.npcs {
+            npcs::build(&mut game.scene_store.write_traced().world);
+        }
         game.request_level(LEVEL);
         game.process_level_requests()?;
+        if scenario.npcs {
+            npcs::settle(&mut game)?;
+        }
         let mut things = Things::new(scenario);
         things.look(&game);
         things.came = 0;
@@ -203,7 +211,7 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
     let scenario: Scenario = serde_json::from_str(scenario)?;
     configure(&scenario)?;
     let step = Duration::from_secs_f64(1.0 / f64::from(scenario.rate));
-    let seconds = scenario.seconds;
+    let (seconds, npcs) = (scenario.seconds, scenario.npcs);
     let memory_empty = usage().0;
     let mut land = Land::new(scenario, folder, number)?;
     say(&Said::Ready)?;
@@ -228,6 +236,9 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
         let start = Instant::now();
         if settling.is_none() {
             land.things.step(&mut land.game, step.as_secs_f64())?;
+        } else if npcs {
+            // Those too that were on their way from another zone.
+            npcs::stop(&mut land.game.scene_store.write_traced().world);
         }
         let moved = start.elapsed();
         land.game.tick_once();
@@ -273,7 +284,7 @@ pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
             .ok_or("nobody told it to stop")?
     };
     let give_up = Instant::now() + Duration::from_secs(20);
-    while gateway.status().objects < scenario.objects {
+    while gateway.status().objects < scenario.everything() {
         if !gateway.step() || Instant::now() > give_up {
             let status = gateway.status();
             return Err(format!("the gateway does not find the world: {status:?}").into());

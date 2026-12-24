@@ -29,13 +29,16 @@
 //! at any angle: a source cuts it into blocks ([`SolidSource::blocks`]) and
 //! gives each as triangles ([`SolidSource::block`]).
 //!
+//! Where one place leads to another that is not beside it (a portal), what
+//! spreads through open space goes on there ([`passages`]).
+//!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use glam::{DVec3, Vec3};
+use glam::{DQuat, DVec2, DVec3, Vec3};
 use pulsar_scenedb::World;
 
 /// The surface of what does not say what it is made of.
@@ -455,6 +458,60 @@ pub fn sources(world: &World) -> Vec<(&'static str, PlacedSource)> {
     for registration in pulsar_plugins::registered::<SolidsRegistration>() {
         (registration.sources)(world, &mut placed);
         all.extend(placed.drain(..).map(|source| (registration.name, source)));
+    }
+    all
+}
+
+/// One side of a passage: a rectangle to go in at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opening {
+    pub centre: DVec3,
+    /// How it is turned: +X is to the right of who looks at it, +Y up, and +Z
+    /// comes out of it towards them.
+    pub turn: DQuat,
+    /// Metres from the centre to its right and upper side.
+    pub half: DVec2,
+}
+
+/// An opening that leads to another place: what goes in at `entry` comes out
+/// of `exit`. One that leads both ways is two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passage {
+    pub entry: Opening,
+    pub exit: Opening,
+}
+
+/// A plugin's passages.
+pub struct PassagesRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id within the plugin.
+    pub name: &'static str,
+    /// Adds the scene's passages as they are now, in the same order each
+    /// time. Asked every frame.
+    pub passages: fn(&World, &mut Vec<Passage>),
+}
+
+impl pulsar_plugins::Contribution for PassagesRegistration {
+    const CATEGORY: &'static str = "scene.passages";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(PassagesRegistration);
+
+/// Every passage in the scene.
+pub fn passages(world: &World) -> Vec<Passage> {
+    let mut all = Vec::new();
+    for registration in pulsar_plugins::registered::<PassagesRegistration>() {
+        (registration.passages)(world, &mut all);
     }
     all
 }
