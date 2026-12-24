@@ -5,9 +5,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use engine_state::settings::{global_config, NS_PROJECT};
 use glam::DVec3;
 use installed_plugins as _;
 use npcs_plugin::npcs_component::agent::{self, Goal, Status};
+use npcs_plugin::npcs_component::budget::{self, FRAME_MS, OWNER};
 use npcs_plugin::npcs_component::build::{needs_steps, save, NavmeshBuilder};
 use npcs_plugin::npcs_component::navigation::{self, follow};
 use npcs_plugin::npcs_component::npcs_behavior::{document::ValueType, tree::Value};
@@ -414,6 +416,87 @@ fn a_crowd_shares_one_goal_and_one_doorway() {
             .map(|&one| agent::status(&world, one))
             .collect::<Vec<_>>()
     );
+}
+
+/// A crowd that takes longer than the project allows: those who are far decide
+/// less often, and nobody is seen to jump.
+#[test]
+fn a_crowd_without_time_walks_in_steps_nobody_sees() {
+    let mut world = world();
+    let mut builder = NavmeshBuilder::default();
+    collider(&mut world, "floor", [0.0, -0.5, 0.0], [100.0, 0.5, 100.0]);
+    let home = object(&mut world, "navmesh", [0.0, 0.0, 0.0]);
+    let level = NavmeshComponent {
+        size: [200.0, 10.0, 200.0],
+        ..NavmeshComponent::default()
+    };
+    attach_value(&mut world, home, level).unwrap();
+    let player = object(&mut world, "player", [-90.0, 0.0, 0.0]);
+    let team = NoticeableComponent {
+        team: "Player".into(),
+        ..NoticeableComponent::default()
+    };
+    attach_value(&mut world, player, team).unwrap();
+    let mut agents = Vec::new();
+    for i in 0..600 {
+        let at = [
+            f64::from(i / 30) * 3.0 - 60.0,
+            0.0,
+            f64::from(i % 30) * 3.0 - 45.0,
+        ];
+        let owner = object(&mut world, &format!("one_{i}"), at);
+        let one = attach_value(&mut world, owner, NavAgentComponent::default()).unwrap();
+        agents.push((owner, one, at));
+    }
+    // One of them has senses, which know where the players are.
+    attach_value(&mut world, agents[0].0, SensesComponent::default()).unwrap();
+    settle(&mut builder, &mut world);
+    for &(_, one, at) in &agents {
+        let to = DVec3::new(at[0] + 30.0, 0.0, at[2]);
+        agent::move_to(&mut world, one, Goal::Point(to)).unwrap();
+    }
+    const FRAME: f64 = 1.0 / 30.0;
+    while (agents.iter()).any(|one| agent::ahead(&world, one.1).is_empty()) {
+        follow(&mut world);
+        agent::drive(&mut world, FRAME as f32);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Far less than a frame of them takes here.
+    budget::register(global_config());
+    let time = global_config().owner_handle(NS_PROJECT, OWNER).unwrap();
+    time.set(FRAME_MS, 0.5).unwrap();
+    let places = |world: &World| -> Vec<DVec3> {
+        let places = agents.iter().map(|one| position(world, one.0));
+        places.collect()
+    };
+    let started = places(&world);
+    let mut before = started.clone();
+    let speed = f64::from(NavAgentComponent::default().walk_speed);
+    let mut furthest = 0.0_f64;
+    for frame in 0..300 {
+        follow(&mut world);
+        senses::look(&mut world, FRAME as f32);
+        agent::drive(&mut world, FRAME as f32);
+        let now = places(&world);
+        for (now, before) in now.iter().zip(&before).filter(|_| frame > 90) {
+            // Two thousandths of the way to it, or what it walks in a frame.
+            let away = now.distance(DVec3::new(-90.0, 0.0, 0.0));
+            let unseen = (away * 0.004).max(speed * FRAME) + speed * FRAME;
+            furthest = furthest.max(now.distance(*before) / unseen);
+        }
+        before = now;
+    }
+    assert!(
+        furthest < 1.05,
+        "a step {furthest} times as long as is seen"
+    );
+    // And they get on as fast as the others.
+    let on = before
+        .iter()
+        .zip(&agents)
+        .map(|(now, one)| now.x - one.2[0]);
+    let slowest = on.fold(f64::INFINITY, f64::min);
+    assert!(slowest > speed * 10.0 * 0.85, "only {slowest} m in 10 s");
 }
 
 /// A wall at x = 0, from the ground to 3 m, for z > -5.

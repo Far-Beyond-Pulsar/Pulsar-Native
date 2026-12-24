@@ -11,6 +11,7 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+mod level_part;
 pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
@@ -43,7 +44,7 @@ pub mod class_spec;
 pub mod construct_pump;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
-pub use class_spec::{ClassSpec, ComponentsBuilder};
+pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub mod pick;
@@ -96,6 +97,7 @@ pub fn install_scenedb_inspector(world: &mut pulsar_scenedb::World) -> bool {
 pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
     false
 }
+pub use level_part::LevelPart;
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
@@ -112,18 +114,15 @@ pub use runtime_level::{
 /// renderer and the play-mode runtime. This alias only names the sharing.
 pub type SharedScene = std::sync::Arc<parking_lot::RwLock<pulsar_scenedb::SceneDb>>;
 
-/// A fresh scene with a change tracker attached, so any subsystem reading
-/// `world.change_tracker()` works from the first mutation.
-///
-/// The tracker records every spawn, insert, change and removal until it is
-/// drained. The renderer and the game tick each close the window once per
-/// frame ([`end_change_window`]), so it only ever holds the current
-/// frame's changes.
+/// A fresh scene whose world counts its writes, so `World::revision` tells any
+/// reader whether it changed since it last looked. Nothing is kept of the
+/// writes themselves: who needs to know what changed reads the change journals
+/// with a cursor of its own.
 pub fn new_scene() -> pulsar_scenedb::SceneDb {
     let mut scene = pulsar_scenedb::SceneDb::new();
     scene
         .world
-        .attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
+        .attach_change_tracker(pulsar_scenedb::SharedChangeTracker::counting());
     scene.world.set_asset_priority(Some(asset_priority));
     scene
 }
@@ -381,25 +380,6 @@ pub fn subscribe_asset_reloads(scene: &SharedScene) -> pulsar_events::AssetSubsc
     })
 }
 
-/// Close this frame's change window: drop everything the world's change
-/// tracker recorded since the last call and start a new frame.
-///
-/// Nothing in the engine consumes the tracker's history (replication will
-/// drain it itself; component lifecycles and other incremental readers use
-/// change-journal cursors), and an undrained tracker grows with every write,
-/// forever: component deltas, spawns, despawns and removals. It also slows
-/// every change record down, since each one searches the frame's list.
-/// Called once per frame by the game tick and the renderer; calling it
-/// more often is harmless.
-pub fn end_change_window(world: &pulsar_scenedb::World) {
-    if let Some(tracker) = world.change_tracker() {
-        profiling::profile_scope!("scene::end_change_window");
-        drop(tracker.drain_with_world(world));
-        drop(tracker.drain_component_removals());
-        tracker.end_frame();
-    }
-}
-
 // ─── Gizmo state ─────────────────────────────────────────────────────────────
 
 /// Gizmo state for the level editor
@@ -436,43 +416,39 @@ impl Default for GizmoState {
 }
 
 #[cfg(test)]
-mod change_window_tests {
-    use pulsar_scene_model::components::{Name, Visibility};
+mod revision_tests {
+    use pulsar_scene_model::components::Visibility;
 
-    /// The tracker only holds one frame of history: after
-    /// `end_change_window`, spawns, changes, despawns and removals recorded
-    /// before it are gone.
+    /// Every kind of write counts, and nothing of it is kept.
     #[test]
-    fn end_change_window_empties_the_change_tracker() {
+    fn a_scene_counts_its_writes_and_keeps_none() {
         let mut scene = super::new_scene();
         let world = &mut scene.world;
-        for i in 0..100 {
-            let entity = world.spawn();
-            world.insert(entity, Name(format!("e{i}")));
-            world.insert(entity, Visibility::default());
-            world.remove::<Visibility>(entity);
-            if i % 2 == 0 {
-                world.despawn(entity);
-            }
-        }
-        let tracker = world.change_tracker().expect("attached").clone();
-        assert!(
-            !tracker.lock().drain_component_removals().is_empty(),
-            "removals were recorded"
-        );
-
+        let mut last = world.revision();
+        let mut counted = |world: &pulsar_scenedb::World, what: &str| {
+            let now = world.revision();
+            assert_ne!(now, last, "{what}");
+            last = now;
+        };
         let entity = world.spawn();
+        counted(world, "spawn");
         world.insert(entity, Visibility::default());
+        counted(world, "insert");
+        *world.get_mut::<Visibility>(entity).unwrap() = Visibility::default();
+        counted(world, "write");
         world.remove::<Visibility>(entity);
-        super::end_change_window(world);
+        counted(world, "remove");
+        world.despawn(entity);
+        counted(world, "despawn");
 
-        let delta = tracker.drain_with_world(world);
+        let tracker = world.change_tracker().expect("attached").clone();
+        let kept = tracker.drain_with_world(world);
         assert!(
-            delta.spawned.is_empty()
-                && delta.despawned.is_empty()
-                && delta.component_deltas.is_empty()
+            kept.spawned.is_empty()
+                && kept.despawned.is_empty()
+                && kept.component_deltas.is_empty()
+                && tracker.drain_component_removals().is_empty()
         );
-        assert!(tracker.drain_component_removals().is_empty());
     }
 }
 

@@ -17,7 +17,7 @@ every rule is written once.
 
 | Piece | Where | State |
 |---|---|---|
-| Replication to many players: segments per grid cell, encoded once, acked baselines, interest, byte budgets | `pulsar_state_sync::cells` | built, used by the game (section 14) |
+| Replication to many players: segments per grid cell, byte diffs made once, acked baselines, interest, byte budgets | `pulsar_scenedb::cells` | built, used by the game (section 14) |
 | Interpolation by tick | `pulsar_state_sync::TickInterp` | built, used by the game's client |
 | Prediction and reconciliation | `pulsar_state_sync::Predictor` | built, **not wired into anything** |
 | Fixed-step tick loop, headless run of a game | `pulsar_game` (`tick.rs`, `standalone.rs --headless --frames N`) | built |
@@ -63,7 +63,7 @@ aim_yaw: f32,
 
 - The attribute is read by the class derive and registered through reflection, the same registry the editor's
   per-field collaboration policy uses. The vocabulary for conditions follows SceneDB's replication types.
-- It maps onto `pulsar_state_sync::cells`: numeric fields become lanes of a segment kind (schema, quantisation);
+- It maps onto `pulsar_scenedb::cells`: numeric fields become numbers of a layout (quantised);
   everything else goes as reliable messages, encoded once per object.
 - `Transform` replicates for an entity marked replicated, with its own quantisation.
 - **Remote calls**: `#[remote(server)]`, `#[remote(owner)]`, `#[remote(all)]` on a method, reliable or not. A
@@ -170,7 +170,7 @@ M2 can run beside M1. It is the largest and riskiest piece, because it touches e
 
 | M9 | Host migration: successor choice, authority handover, state the clients must keep | kill the host of 4 headless players; the others carry on with the same scores and objects |
 
-Out of scope until asked: rollback netcode and replays. One world on several servers is section 22.
+Out of scope until asked: rollback netcode and replays. One world on several servers is sections 22 and 24.
 
 ## 10. Project settings
 
@@ -303,7 +303,7 @@ All confirmed.
 
 ## 12. Unverified
 
-- `pulsar_state_sync::cells` has only met simulated and loopback links with independent loss, not a real network.
+- `pulsar_scenedb::cells` has only met simulated and loopback links with independent loss, not a real network.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
 
@@ -340,35 +340,42 @@ reliable and a state channel). The editor session still uses `stream`; it was no
   right.
 - The play panel does not use `--listen` or the dedicated server (M6).
 
-## 14. Replication for many players, as built (2026-12-22)
+## 14. Replication for many players, as built (2026-12-24)
 
-Built for servers with hundreds of players: no shared copy of the world, lock-free segments per grid cell, and a cost
-per player that depends on what is near it. The core is `pulsar_state_sync::cells`, which knows no world, socket or
-clock; `pulsar_game::net` connects it.
+Built for servers with hundreds of players: no shared copy of the world, segments per grid cell that no two threads
+share, and a cost per player that depends on what is near it. The core is SceneDB's: `pulsar_scenedb::cells`, which
+knows no socket or clock; `pulsar_game::net` connects it. (`pulsar_scenedb::cells::world` does the same for the
+`#[replicate]` fields of any `World`; the game has its own rules about who replicates what, and uses the core.)
 
 ```
-game thread                         arena                      network thread, and its helpers
-read what changed        ->   segments of 8 objects,     ->    per player: what is in range and due
-publish the segments          32 versions each                 per segment: one block for each baseline in use
-send orders (channel)                                          per player: copy its blocks, seal, send
+game thread                         frame                      network thread, and its helpers
+read what changed        ->   the blocks of bytes         ->   keeps 32 versions of each segment
+write it into blocks          that changed, moved              per player: what is in range and due
+send orders (channel)                                          per segment: one diff for each baseline in use
+                                                               per player: copy its diffs, seal, send
 ```
 
-- **Segments.** The objects of a cell (50 m) are in segments of 8 slots. An object that crosses into another cell
+- **Segments.** The objects of a cell (50 m) are in segments of a few slots, each a block of bytes: a record of fixed
+  size per object. An object that crosses into another cell
   changes segment, a little past the edge so that one standing on it does not go back and forth. Positions are whole
   steps from the cell's corner, so they are as exact 100 km away as at the origin.
-- **Publishing takes no lock.** Every segment has a ring of its last 32 versions, each tagged with the tick it is
-  from. A reader that is overtaken while it copies notices and does not use what it read. A segment in which nothing
-  changed gets no new version and costs nothing further.
+- **Publishing takes no lock.** The game hands over a `Frame`: the blocks that changed, and it is the network
+  thread's from then on. Four may wait; after that the changes stay with the publisher until there is room, so a slow
+  network thread costs a bounded amount and gets the newest state. A segment in which nothing changed is not in it.
 - **The game never waits for the network.** `net::server` runs in the tick: it reads the transforms and publishes.
   `net::delivery` is a thread of its own. When it is slower than the game, it leaves out the ticks it was overtaken by.
-- **Encoded once.** A block says how a segment differs from a version the client has. Players who have the same
-  version get the same bytes, so in a crowd the cost of encoding does not grow with the number of players.
+- **Diffed once.** What is sent is which bytes of a segment's block differ from a version the client has, as offsets
+  and the new bytes. Players who have the same version get the same diff, so in a crowd the cost of encoding does not
+  grow with the number of players.
 - **Rates by distance.** A segment in the nearest third of the radius is due in every send, then in every second, then
   in every fourth. Within a player's byte budget the most overdue go first, so nothing starves.
 - **Lost datagrams are not repeated.** A client acknowledges which datagrams came; the next block builds on what it
   has. Something that has come to rest is sent again once its datagram must be lost.
 - **Reliable messages** say which objects exist (`Spawn`, encoded once per object), which left and which objects of
   the level were destroyed. An object is made on the client when both its introduction and its state are there.
+- **What a client reads cannot reach outside a block.** Every diff in a datagram is checked against the block's size
+  before a byte of it is written, in safe code, into the client's own copy and never into a `World`. Both sides
+  compare the fingerprint of the layout when a client joins (`Welcome`). The server reads no diffs from players.
 - **Bounds.** 2^17 segments, 32 versions of each, 64 datagrams in flight per player, 4,096 players, 4,096 destroyed
   level objects remembered for those who join later.
 
@@ -382,7 +389,8 @@ call. Variables and properties are section 16, the transport section 18, several
 ```text
 <project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
                  [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
-                 [--zones FILE (--zone NAME | --gateway N) [--zone-secret-file FILE] [--zone-listen ADDRESS]]
+                 [--zones FILE (--zone NAME | --gateway N | --host ADDRESS | --director)
+                  [--zone-secret-file FILE] [--zone-listen ADDRESS] [--metrics ADDRESS]]
 ```
 
 - **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
@@ -408,7 +416,7 @@ the one that builds it, meshes reduced to what collision needs, and a slower tic
 
 ## 16. Replicated variables and properties, as built (2026-12-23)
 
-What an object says of itself besides where it is. The core is `pulsar_state_sync::cells::values`; the game's part is
+What an object says of itself besides where it is. The core is `pulsar_scenedb::cells` too (`Value`); the game's part is
 `pulsar_game::net::fields` (what is said) and `scripting/driver/mirrored.rs` (what a client does with it).
 
 **What is replicated**
@@ -682,8 +690,8 @@ All three also need the same secret, 16 characters or more: `--zone-secret-file 
 file says who has which ground, and is the same for all; `zones/map.rs` describes it. A zone needs `--world`, a store
 of its own (section 21). `--zone-listen` is for a machine whose own address is not the one the others call.
 
-- **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, or
-  made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
+- **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, with a
+  component whose class acts by itself (`ClassSpec::one_server`: NPCs and their groups), or made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
   whole everywhere, so splitting the world saves simulation and not the memory of its scenery.
 - **A move loses nothing and doubles nothing**, whichever server ends at whatever moment. What moves leaves the world in
   the same cut that puts it into a numbered parcel; the parcel is sent once the store has that cut, and dropped once
@@ -694,6 +702,7 @@ of its own (section 21). `--zone-listen` is for a machine whose own address is n
 - **What stands just across the edge** is there as a copy, up to `border` metres of the file (50): bodies meet it, and
   scripts find it and read its variables. Its scripts do not run. An event marked to run on the server, the owner or
   everyone runs where the object is, wherever it is called. Destroying a copy is refused with a warning.
+  A copy is in no store: an object that went stays gone in this one's while its copy is here (`capture::kept_here`).
 - **Several gateways** may share the players. Each has a number. Who joins again through another one replaces their
   older connection there.
 - **The connections between the servers** are encrypted, and only who has the secret can be one of them. They find each
@@ -723,7 +732,83 @@ of its own (section 21). `--zone-listen` is for a machine whose own address is n
   servers run their own, which players do not see.
 - Such a world stays in its level: **Open Level** is refused. A sublevel that is shown must not have objects that a
   zone decides.
-- The zones are fixed. A store knows the ground it was made for and refuses another map.
+- The zones of such a file are fixed. A store knows the ground it was made for and refuses another map. For zones that
+  change with the load, see section 24.
 
-**Not built**: zones that split and merge with the load, a trade across an edge as one step, one game state for all
-zones, players or controllers as copies across the edge of what everyone sees.
+**Not built**: a trade across an edge as one step, one game state for all zones, players or controllers as copies across
+the edge of what everyone sees.
+
+## 23. Kinds that replicate by themselves, and copies, as built (2026-12-23)
+
+- **By kind.** What brings an object to life may say that players near it have it, so that nobody sets it up: it puts
+  `pulsar_class::replication::Replicated` on the object. NPCs do. An object's `ReplicationComponent` has the last word.
+- **Copies.** An object the server makes while playing has a class, which a client has too, or it is a bare object.
+  One that is a copy of an object of the level carries `CopyOf` with that object's id, and `Spawn` says it. The client
+  makes it from the level file, not from the object in its world: play has changed that one, or it is gone
+  (`net::copies`, `LevelPart`). The file is read once more, on a worker, when the first copy comes; a level shown
+  inside the level is read the same way. What is in a copy has the id `copied_child_id(copy, child)` on every machine.
+- A saved game keeps `CopyOf`.
+- **In a world on several servers** an NPC thinks where it is. The copy a neighbour has of it walks as told, and other NPCs
+  see it and step around it. Where its patrol began goes with it, so its round does not move. What it was doing and what
+  it remembered begins again on the next server (`plugins/installed/tests/npcs_zones.rs`).
+
+**Not built**: changes the server made to the level's object before it was copied are not in the copy a client makes,
+except what is replicated.
+
+## 24. Zones that split and join with the load, as built (2026-12-24)
+
+One more program, the **director**, decides where the borders are. It cuts a zone in two when its server has too much
+to do, lets one with little to do give its ground to those beside it, and gives the zone of a server that ended to
+another. The servers are all alike: each waits until it is given a zone. The rest is as in section 22.
+
+```text
+<project>-server --zones world.json --director --metrics 0.0.0.0:9100 --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --host 10.0.0.11:7101             --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --host 10.0.0.12:7101             --world 'postgres://server@db/game#{zone}'
+<project>-server --zones world.json --gateway 1 --port 7777
+```
+
+```json
+{ "director": "10.0.0.10:7100", "border": 50,
+  "rules": { "split_above": 0.7, "merge_below": 0.45, "split_after_s": 5, "merge_after_s": 60, "spares": 1 } }
+```
+
+`--host` is the address the other servers find this one at. `{zone}` in `--world` stands for the name of each zone
+(`zone-0`, `zone-1`, ...; the director's own is `director`): any server must be able to open any zone, so on several
+machines that is a database. The rules are the defaults and may be left out. Loads are shares of the time a server has:
+what its ticks take, or what its network thread takes if that is more.
+
+- **What keeps the world safe is not the director.** A split or a join only changes who has which ground. What stands
+  there then moves as it does when it walks: in parcels that no crash loses or doubles (section 22). Servers may go by
+  different borders for a while, and no zone is ever written by two: its store has one writer.
+- **A split** takes a server that waits, gives it an empty zone, and only then half of the ground, cut where both halves
+  have about as much to do. A zone is not cut narrower than twice `border`. `spares` servers are always left waiting,
+  for zones whose server ends. With none left there is no split, so start as many servers as the busiest hour needs, and
+  one more.
+- **A join** gives a zone's ground to the zones on the other side of its edge. Its server goes on until everything is
+  gone and nothing is on the way to it, then closes the store and waits again.
+- **A border rests** for 15 s after it changed, so the zones do not swing to and fro.
+- **A server that ends** is replaced as soon as its connection breaks. One that is told to stop (Ctrl+C, a terminate
+  signal) asks for that first, and ends when another has its zone: that is how to take a machine out of use.
+- **When the director ends**, the world is played on with the borders and servers it has. Only a server that ends
+  meanwhile is not replaced, until the director is started again. It keeps what it decided, waits 7 s for the servers
+  there are, and goes on.
+- **The first zone** (`zone-0`) begins with the level, takes in who joins, and never gives its ground away.
+- **Numbers for people**: `--metrics` answers with the count of zones, waiting servers, splits and joins, and each
+  zone's server, load, players and objects, as Prometheus reads them.
+
+The code is `zones/directory.rs` (the borders, and how they may change), `zones/director.rs` (the decisions; it knows no
+clock, network or disk), `zones/{office,desk}.rs` (the director's and the servers' ends of their connections) and
+`server/{host,direct}.rs` (the two programs).
+
+**The gates.**
+
+| Test | What it does | Result |
+|---|---|---|
+| `zones/director_tests.rs`, `PULSAR_DIRECTOR_HOURS` | the decisions alone, through a simulated day of crowds and crashes | 24 h: up to 39 zones, none longer than 0.5 s without a server while the director was there, one zone again at the end |
+| `save/tests/zones_that_change.rs`, `PULSAR_ZONE_STEPS` | game worlds with players and objects; borders change at random, servers end at random | 24,000 steps, 380 splits, 382 joins: 0 lost, 0 doubled |
+| `save/tests/directed.rs`, `PULSAR_DIRECTED_KILLS` | the real programs: director, servers, gateway, a player | 12 kills, some of the director too: the player kept connection and character; a zone was at most 6.0 s without a server |
+| `net_bots --servers N --kill-every S --check` | many players, a crowd that wanders, servers killed meanwhile | [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md) |
+
+**Not built**: starting and ending machines by itself (the numbers are there for whatever does), moving a zone to a
+better machine, more than one level.

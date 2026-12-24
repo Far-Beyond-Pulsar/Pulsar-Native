@@ -44,7 +44,7 @@ the v1 migrations assign one once and report it.
 |---|---|---|---|---|---|
 | `.skeleton` | `skeleton` | `assets::SkeletonAsset` | 1 | bones, bind pose, sockets | `preview_mesh` (hint) |
 | `.skmesh` | `skmesh` | `skmesh::SkeletalMeshAsset` | 1 | skin, LODs, material slots | **Skeleton** (authority) |
-| `.animseq` | `animseq` | `assets::AnimSeqAsset` | 1–5 (written lazily) | tracks, curves, root motion, notifies, **notify states**, **payload schemas** | Skeleton; `preview_mesh` (hint) |
+| `.animseq` | `animseq` | `assets::AnimSeqAsset` | 1–6 (written lazily) | tracks, curves, root motion, notifies, **notify states**, **payload schemas** | Skeleton; `preview_mesh` (hint) |
 | `.blendspace` | `blendspace` | `blend_space::BlendSpaceAsset` | 2 | 1D/2D axes, samples, sync | Skeleton, Sequence per sample |
 | `.montage` | `anim_montage` | `montage::AnimationMontageAsset` | 2 | slot tracks, segments, sections, blends, interrupt policy, notifies | Skeleton, Sequence per segment |
 | `.animgraph` | `anim_graph` | `anim_graph::AnimationGraphAsset` | 2 | Graphy `GraphDescription`, parameters, sub-graphs | Skeleton; Sequence, Blend Space, Montage, IK Rig, Retarget, Pose DB, linked Graph per node property |
@@ -80,7 +80,8 @@ parse failure.
     kept under `migrated_dropped_connections`.
 - `.animseq` keeps older versions unless its features require v4 (notify
   states, payload schemas, or a notify with a `schema`) or v5 (transform
-  interpolation data, below), so unchanged legacy features keep their version.
+  interpolation data, below) or v6 (a recording's packed keys, below), so
+  unchanged legacy features keep their version.
 - The editor/index call `parse_migrating` and only rewrites a file when an id
   had to be assigned; format upgrades happen on the user's next save.
 - `.animgraph` is written with all object keys sorted (`codec::to_stable_pretty`)
@@ -96,6 +97,24 @@ linear keys retain their version and sampling behavior. v1–v4 remain readable,
 including files from the earlier unversioned spline implementation. Old readers
 reject v5 instead of silently discarding its curves. No binary layout changes:
 `.animseq` is JSON; `.skmesh` is unaffected.
+
+### Packed keys (`.animseq` v6)
+
+A bone with 32 keys or more whose rotations are quaternions and that has no
+tangents (what importers and recorders make) is written as one base64 string
+(`packed`) in place of its `keyframes`: little-endian `f32`s, nothing rounded, and a
+place, scale or interpolation that never changes once. `skeletal_assets::packed` is
+the one reader and writer; in memory every track is `Keyframe`s. Shorter tracks stay
+readable JSON. A minute of a recorded person takes about a tenth of the size it took.
+
+### Motion from `.bvh`
+
+A `.bvh` imports as a skeleton and an `.animseq` (`helio_asset_compat`'s `bvh.rs`).
+The files carry no unit and no root bone: the unit follows from the person's height,
+the way over the ground moves to a root bone made under the hips and smoothed (what
+root motion and pose search read), and keys a straight line already gives are left
+out. The motion capture editor writes its takes as such files
+(`mocap_capture::take_to_bvh`), so both go through one importer.
 
 Previously flattened or projected imports need reimporting from the source to
 recover authored tangents. Loading an old linear asset never guesses missing
@@ -333,6 +352,9 @@ Semantics worth knowing:
   objects look along -z: a mesh that faces +z goes on a child object turned by 180 degrees. Mirrored sources use the
   left/right table derived from bone **names** (`Left/Right`, `_L/_R`, `.L/.R`,
   `L_/R_`); unpaired sided bones are reported by `MirrorTable::unpaired`.
+- Pose Search keeps step: nobody recorded walks at exactly the character's speed, and the feet would slide by the
+  difference, so the found motion plays up to 1.3 times faster or 0.75 times slower (set at each search,
+  `rate_in_step`). With *Root Motion From Everything* the clip moves the character and plays as recorded.
 
 ### State machines
 
@@ -387,7 +409,9 @@ graph's toward zero).
   path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
   phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
-  `bone_world_pose`) → component lifecycle tick → actors → physics-pose writeback
+  `bone_world_pose`) → component lifecycle tick (an animator has none; the system
+  `pulsar.animation.notify_events` registers what the live ones can raise, each asset
+  once per session) → actors → physics-pose writeback
   → `AfterSystems` flush → scripts → **notify delivery**
   (`flush_animation_notifies`, class-variable targets resolved through
   `ScriptDriver::entity_variable`) → `AfterScripts`/`EndOfFrame` flush. Parameters
@@ -409,6 +433,32 @@ graph's toward zero).
   lets shadow-only casters draw their rest pose) (previous positions for motion vectors come from the
   previous palette, never a read of the cache); a stopped pose only marks its row
   settled. Every drawer and the ray-traced scene read that cache.
+- **Crowds** (`component/src/share.rs`): characters under a twentieth of the view's height,
+  and past 400 larger ones the smallest of those, show one pose together. Their clocks run
+  as always (state machines, Montages, notifies, Pose Searches); what is left out is
+  sampling the pose. `AnimInstance::look` says what a pose is made of (which clips, where in
+  them in steps of 1/30 s, how much of each, in quarters), and every character with the same
+  answer shows the same `helio_component::skinning::SharedPose`. The first to need one
+  makes it with its own graph; it is kept while shown and about ten seconds after. Nothing
+  is authored or baked, and any graph works. How large a character is comes from its meshes
+  (`SkinnedMeshAccess::span`, written by the skin cache for every view, the largest of the
+  last tenth of a second counts, a quarter of it for one out of view). Never shared: one that
+  physics holds bones of, one nothing draws, and what a graph adds on top of its clips (IK,
+  turned bones), which is not told apart at that size. A character with root motion samples
+  its own pose for the motion. `AnimationComponent::animated_pose` is the pose shown either
+  way; `bone_world_pose` is only its own. The mesh component is not written while a pose is
+  shared: `ShownShared` beside it says which, the skin cache skins it once for each mesh, and
+  the ray-traced scene has one BLAS for it.
+- **Cost of the animation phase** (`tests/many_characters.rs`, `--ignored`; 60 bones, release,
+  a 4-core machine): 1,000 characters each with a pose of its own 7.7 ms (17.7 ms before the
+  phase was made parallel and the palette lost its string lookups), sharing 0.9 ms; 10,000
+  sharing 8.9 ms.
+- **Levels of detail of a skinned mesh** (`skeletal_mesh_component/geometry.rs`): the mesh
+  shows the level whose `screen_size_threshold` its size on the screen is under, so everything
+  that draws, poses or traces it works on that many vertices. An import whose source has one
+  level makes up to five simpler ones (`meshes_component::import::simpler`), each with 40% of
+  the triangles of the one before, shown where its error is under a pixel of 1080; a mesh
+  imported before that gets them when it is imported again.
 - **Meshes an animator drives** (`component/src/notifies.rs`, `assign_meshes` and
   `driven_meshes`): one animator drives every skinned mesh of its owner that is bound to
   its skeleton, so a modular character (body, head, gear on one skeleton) needs one
@@ -444,7 +494,7 @@ graph's toward zero).
 
 - (Built in Phase 4, see *Production editors*: the animation Graphy profile and the
   purpose-built editors; the interim form editor is gone.)
-- Bone/curve LOD and update-rate controls (Phase 5, with profiling).
+- Bone/curve LOD (a crowd shares poses instead, see "Crowds").
 
 ## Tests
 
@@ -571,6 +621,18 @@ name, rate, section; returns an instance handle; the group policy may refuse),
 reverse), `anim_is_montage_playing`. Commands apply in the next animation phase, in call
 order.
 
+### Parameters that follow the character
+
+A float parameter can say what fills it (`GraphParameter::follows`, "Filled by" in the graph editor): how fast the character
+goes over the ground (cm/s) or which way it goes (degrees from the way it faces, positive to its right). The animation phase
+fills it from where the object that shows the character is, whoever moves it: an NPC, physics, a sequence, a moving
+platform. Nothing connects the two. A script that sets such a parameter has it from then on, so a character that sets its own
+`Speed` works as before.
+
+`runtime::trajectory::Pace` measures from place to place and not from frame to frame: what moves in steps some frames
+apart (a far NPC, a physics tick) has one steady speed. Falling is no speed, and being put elsewhere is none either. Another engine's
+templates compute both in an event graph every project copies; here a graph brings them.
+
 ### Reverse playback
 
 - **Sequence Player / Blend Space nodes**: a negative `play_rate` plays backwards. A
@@ -675,9 +737,9 @@ the file index starts, `engine_fs::watchers`, on any create or modify of an exis
 only publisher and a save reloads once. `engine_backend::scene::reload_updated_asset` reloads the graph/sequence a
 component holds directly through SceneDB and calls
 `helio_component::reload_animation_dependencies`: every component whose compiled
-graph's `dependencies` (resolved to canonical paths when the graph binds) include the
-file recompiles its graph from disk and swaps it in place (`set_graph` adoption keeps
-clocks, state machine states and parameter values of surviving nodes); active notify
+graph's `dependencies` (resolved to canonical paths when the graph loads) include the
+file gets its graph anew from disk, compiled once for all of them, and swaps it in place
+(`set_graph` adoption keeps clocks, state machine states and parameter values of surviving nodes); active notify
 states end with `reload`. A graph that no longer compiles keeps running as it was and
 reports diagnostics. Montage compiles are cached per component and dropped on any
 animation change; an instance already playing finishes with the version it started

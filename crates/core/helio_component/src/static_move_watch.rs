@@ -10,22 +10,24 @@
 
 use std::collections::HashSet;
 
-use crate::components::ObjectMovability;
+use crate::components::MovabilityReader;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
 
-/// The movability that forbids moving `object`, if any: an object is fixed
-/// when it, or any of its mesh or light instances, authors a movability that
-/// cannot move.
-fn fixed_movability(world: &World, object: Entity) -> Option<ObjectMovability> {
-    crate::components::object_movability(world, object).filter(|movability| !movability.can_move())
-}
+/// Polls after which an object free to move is asked again: one made fixed while
+/// it moves is still found.
+const ASK_AGAIN: u32 = 64;
 
 /// Reads `Transform` changes from SceneDB's change journal (its own cursor, so
 /// no other reader is affected) and reports each fixed object that moved, once.
 pub struct StaticMoveWatch {
     cursor: pulsar_scenedb::ChangeCursor,
     reported: HashSet<Entity>,
+    /// By entity index, the object last seen free to move. In a crowd the same
+    /// thousands move every tick, and each answer is read off every instance
+    /// the object has.
+    free: Vec<Option<Entity>>,
+    polls: u32,
     scratch: Vec<pulsar_scenedb::ComponentChange>,
 }
 
@@ -37,6 +39,8 @@ impl StaticMoveWatch {
             // drag cannot overflow the journal.
             cursor: world.open_change_cursor_coalesced::<Transform>(),
             reported: HashSet::new(),
+            free: Vec::new(),
+            polls: 0,
             scratch: Vec::new(),
         }
     }
@@ -51,12 +55,28 @@ impl StaticMoveWatch {
             // the newest entry rather than guess.
             return Vec::new();
         }
+        self.polls += 1;
+        if self.polls.is_multiple_of(ASK_AGAIN) {
+            self.free.clear();
+        }
         let mut moved = Vec::new();
+        let authored = MovabilityReader::new();
         for change in &self.scratch {
             if change.kind != ComponentChangeKind::Mutated {
                 continue;
             }
-            let Some(movability) = fixed_movability(world, change.entity) else {
+            let at = change.entity.index() as usize;
+            if self.free.get(at) == Some(&Some(change.entity)) {
+                continue;
+            }
+            // An object is fixed when it, or any of its mesh or light instances,
+            // authors a movability that cannot move.
+            let fixed = authored.read(world, change.entity);
+            let Some(movability) = fixed.filter(|movability| !movability.can_move()) else {
+                if self.free.len() <= at {
+                    self.free.resize(at + 1, None);
+                }
+                self.free[at] = Some(change.entity);
                 continue;
             };
             if !self.reported.insert(change.entity) {
@@ -147,6 +167,21 @@ mod tests {
 
         nudge(&mut world, fixed);
         assert_eq!(watch.poll(&world), vec![fixed]);
+    }
+
+    #[test]
+    fn an_object_made_fixed_while_it_moves_is_found() {
+        let mut world = World::new();
+        let object = object(&mut world, Movability::Movable);
+        let mut watch = StaticMoveWatch::new(&world);
+        nudge(&mut world, object);
+        assert!(watch.poll(&world).is_empty());
+        world.insert(object, Movability::Static);
+        let found = (0..ASK_AGAIN).any(|_| {
+            nudge(&mut world, object);
+            watch.poll(&world) == vec![object]
+        });
+        assert!(found);
     }
 
     /// A watch handed a replacement world (a level load) follows the new

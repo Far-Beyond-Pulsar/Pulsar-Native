@@ -56,3 +56,19 @@ Texture streaming (2026-12-02, `.agents/TEXTURE_STREAMING_PLAN.md`, issues V-1 t
   function) and is compiled with the scene materials' publish pipeline, so it
   adds no bundle and no task. Measure the load-in again as above; the numbers
   taken with this change are in the plan's issue V-4.
+
+Ground materials (2026-12-23):
+
+- A terrain's look is its **material list** (`VoxelTerrainComponent::materials`, the "Materials" category):
+  an entry restyles a built-in material (grass, stone, ...) or adds one of the terrain's own (numbers 27 to
+  127), with a colour or a scene material (`.material`) for its top, sides and bottom. The sculpt tool, the
+  layer stack, features and Blueprints name materials from the same list. The 128 numbers are what a voxel
+  can hold; the built-in names are `helio_pass_voxel_planet::terrain::material`.
+- The scene materials are the scene's shared instances (`helio_mats::instance`), so a terrain and a mesh
+  showing the same `.material` hold it once, and an edited material shows at once
+  (`voxel_component::ground_look`).
+- The ready-made worlds name the pack **Ground Textures** (Tools > Starter Content, or the Terrain panel's
+  button while the project lacks them): 12 CC0 Poly Haven textures, 138 MB, pinned by SHA-256, made into
+  `assets/ground/<Name>.material`. Until it is added those worlds draw in plain colours, as before.
+- Old levels' `appearance_parameters` (one JSON text) become list entries for what differs from the built-in
+  looks, when the level loads (`voxel.appearance_to_materials`).

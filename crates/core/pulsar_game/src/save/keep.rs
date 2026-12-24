@@ -31,6 +31,7 @@
 //! [`Keeper`] is the side of the store: it runs on a thread of its own
 //! ([`run`]). The tick loop's side is `tick::saves::keep`.
 
+mod away;
 mod packed;
 mod zone;
 
@@ -124,6 +125,11 @@ pub(crate) enum Order {
         level: String,
         identity: String,
     },
+    /// Some of those who left something in `level`, but for `here`.
+    Away {
+        level: String,
+        here: HashSet<String>,
+    },
 }
 
 pub(crate) enum Answer {
@@ -133,6 +139,8 @@ pub(crate) enum Answer {
         identity: String,
         found: Result<Found, KeepError>,
     },
+    /// Nobody: there is none.
+    Away(Result<Vec<(String, SaveData)>, KeepError>),
 }
 
 /// What a cut wrote.
@@ -161,6 +169,7 @@ pub(crate) fn run(mut keeper: Keeper, orders: &Receiver<Order>, answers: &Sender
                 era,
                 identity,
             },
+            Order::Away { level, here } => Answer::Away(keeper.away(&level, &here)),
         };
         if answers.send(answer).is_err() {
             return;
@@ -188,6 +197,8 @@ pub(crate) struct Keeper {
     file: Option<(String, PreparedLevelFile)>,
     /// The zone the store has, until the tick loop takes it.
     zone: Option<Kept>,
+    /// Who left something, as far as [`Keeper::away`] did not tell of them.
+    away: Vec<String>,
 }
 
 #[derive(Default)]
@@ -213,6 +224,7 @@ impl Keeper {
             unwritten: Unwritten::default(),
             file: None,
             zone: None,
+            away: Vec::new(),
         };
         let Some(session) = keeper.store.get(SESSION)? else {
             return Ok((keeper, None));

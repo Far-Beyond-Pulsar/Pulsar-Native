@@ -430,11 +430,41 @@ pub fn filter_pages(pages: &[Page], query: &str) -> Vec<Page> {
         .collect()
 }
 
+/// `pages` with only the settings `keep` takes; a section or page left with
+/// none is gone.
+pub fn keep_settings(pages: &[Page], keep: impl Fn(&SettingInfo) -> bool) -> Vec<Page> {
+    pages
+        .iter()
+        .filter_map(|page| {
+            let sections: Vec<Section> = page
+                .sections
+                .iter()
+                .filter_map(|section| {
+                    let settings: Vec<SettingInfo> = section
+                        .settings
+                        .iter()
+                        .filter(|info| keep(info))
+                        .cloned()
+                        .collect();
+                    (!settings.is_empty()).then(|| Section {
+                        settings,
+                        ..section.clone()
+                    })
+                })
+                .collect();
+            (!sections.is_empty()).then(|| Page {
+                sections,
+                ..page.clone()
+            })
+        })
+        .collect()
+}
+
 /// The visible tree rows over `pages`: engine pages at the top level, then
 /// the Plugins folder holding the plugin pages; a page with two or more
 /// sections lists them under it, and a group with two or more of them nests
 /// those under a row of its own. `expanded` holds the ids of open rows;
-/// `force_open` opens every row (while searching).
+/// `force_open` opens every row (while the pages are narrowed).
 pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let is_open = |id: &str| force_open || expanded.contains(id);
@@ -724,6 +754,16 @@ mod tests {
         assert_eq!(by_section[0].sections[0].settings.len(), 1);
         let by_page = filter_pages(&pages(), "beta");
         assert_eq!(by_page[0].setting_count(), 1);
+    }
+
+    #[test]
+    fn keeping_some_settings_drops_what_is_left_empty() {
+        let kept = keep_settings(&pages(), |info| info.key == "count");
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "alpha");
+        assert_eq!(kept[0].sections.len(), 1);
+        assert_eq!(kept[0].sections[0].title, "Rays");
+        assert!(keep_settings(&pages(), |_| false).is_empty());
     }
 
     #[test]

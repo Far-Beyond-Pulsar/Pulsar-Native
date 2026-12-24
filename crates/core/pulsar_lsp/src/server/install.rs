@@ -29,7 +29,7 @@ impl LanguageServer {
         let Some(installer) = self.spec.installer else {
             return;
         };
-        if self.installing || self.is_running() {
+        if !self.settings.enabled || self.installing || self.is_running() {
             return;
         }
         self.installing = true;

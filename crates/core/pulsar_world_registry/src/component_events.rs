@@ -198,6 +198,21 @@ impl<'a> ComponentEventWriter<'a> {
         }
     }
 
+    /// Whether anyone would be told of the event `name`: worth asking before a
+    /// payload is made. A name the hub does not know counts as heard, so
+    /// emitting it reports the mistake.
+    pub fn hears(&self, name: &str) -> bool {
+        self.hub.descriptor_by_name(name).is_none_or(|event| {
+            [Some(self.entity), self.instance]
+                .into_iter()
+                .flatten()
+                .any(|entity| {
+                    let channel = pulsar_events::gamma::Channel::Entity(entity.bits());
+                    self.hub.hears(event.id, channel)
+                })
+        })
+    }
+
     /// queue a named event for the owner and, during a live callback, its
     /// component instance. Gamma never invokes handlers inside this borrow.
     pub fn emit_named(
@@ -233,6 +248,9 @@ impl<'a> ComponentEventWriter<'a> {
         payload_type: &'static str,
         payload: &T,
     ) -> Result<(), String> {
+        if !self.hears(name) {
+            return Ok(());
+        }
         let object = pulsar_script_vm::Object::new(payload_type, payload.clone());
         let bytes = pulsar_script_vm::TypeRegistry::global().encode_event_value(&object)?;
         self.emit_named(name, vec![pulsar_events::gamma::DynValue::Bytes(bytes)])

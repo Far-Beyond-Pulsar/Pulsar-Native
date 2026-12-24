@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use bincode::{Decode, Encode};
 use editor_task_queue::{ThreadRole, ThreadSpec};
+use parking_lot::Mutex;
 use pulsar_net::stream::{
     connect_secure, listen_secure, ClientOpts, ConnId, Lane, Roster, TcpClient, TcpHost,
 };
@@ -25,7 +26,7 @@ use crate::clock::Instant;
 
 /// Changed whenever servers say something else to each other: those of one
 /// world are of one version of the game.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 
 /// Each side says at least this often that it is there.
 const BEAT: Duration = Duration::from_secs(1);
@@ -35,6 +36,9 @@ const SILENCE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(250);
 /// How long a call may take.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// So many calls at once: the machine of one server may be gone, and calls to
+/// the others are not to wait for that.
+const CALLERS: usize = 4;
 
 /// What is said goes in parts of this size.
 const PART: usize = 1 << 20;
@@ -58,6 +62,9 @@ const GREETING: u8 = 3;
 pub(crate) enum End {
     Zone(u16),
     Gateway(u8),
+    Director,
+    /// A server that takes a zone when the director says so.
+    Host(u32),
 }
 
 pub(crate) enum Event {
@@ -243,8 +250,10 @@ pub(crate) struct Links {
     host: Option<TcpHost>,
     guests: BTreeMap<ConnId, Line>,
     called: Vec<Called>,
-    calls: Sender<(usize, String)>,
-    answered: Receiver<(usize, std::io::Result<TcpClient>)>,
+    /// Those that are not called any more and were there.
+    left: Vec<End>,
+    calls: Sender<(End, String)>,
+    answered: Receiver<(End, String, std::io::Result<TcpClient>)>,
 }
 
 impl Links {
@@ -259,38 +268,65 @@ impl Links {
         let host = listen
             .map(|address| listen_secure(address, MAX_GUESTS, Roster::new(Some(secret)), false));
         let host = host.transpose()?;
-        let (calls, orders) = channel::<(usize, String)>();
+        let (calls, orders) = channel::<(End, String)>();
+        let orders = Arc::new(Mutex::new(orders));
         let (answer, answered) = channel();
-        let secret = secret.to_owned();
-        editor_task_queue::spawn_thread(
-            ThreadSpec::new("zone-links", ThreadRole::Io).owner("pulsar_game"),
-            move || {
-                for (place, address) in orders {
+        for _ in 0..CALLERS {
+            let (orders, answer) = (Arc::clone(&orders), answer.clone());
+            let secret = secret.to_owned();
+            editor_task_queue::spawn_thread(
+                ThreadSpec::new("zone-links", ThreadRole::Io).owner("pulsar_game"),
+                move || loop {
+                    let next = orders.lock().recv();
+                    let Ok((end, address)) = next else {
+                        return;
+                    };
                     let options = ClientOpts {
                         udp: false,
                         ..ClientOpts::default()
                     };
                     let called = connect_secure(&address, PATIENCE, &secret, options);
-                    if answer.send((place, called)).is_err() {
+                    if answer.send((end, address, called)).is_err() {
                         return;
                     }
-                }
-            },
-        )?;
-        let called = call.into_iter().map(|(end, address)| Called {
-            end,
-            address,
-            call: Call::Later(Instant::now()),
-            trouble: String::new(),
-        });
-        Ok(Self {
+                },
+            )?;
+        }
+        let mut links = Self {
             me,
             host,
             guests: BTreeMap::new(),
-            called: called.collect(),
+            called: Vec::new(),
+            left: Vec::new(),
             calls,
             answered,
-        })
+        };
+        links.call(call);
+        Ok(links)
+    }
+
+    /// Call these and no others from now on. One without an address is not
+    /// there.
+    pub fn call(&mut self, call: Vec<(End, String)>) {
+        let mut before = std::mem::take(&mut self.called);
+        for (end, address) in call.into_iter().filter(|(_, address)| !address.is_empty()) {
+            let same = |called: &Called| called.end == end && called.address == address;
+            self.called.push(match before.iter().position(same) {
+                Some(at) => before.swap_remove(at),
+                None => Called {
+                    end,
+                    address,
+                    call: Call::Later(Instant::now()),
+                    trouble: String::new(),
+                },
+            });
+        }
+        let was_there = |called: &Called| match &called.call {
+            Call::Up(_, line) => line.who.is_some(),
+            _ => false,
+        };
+        let left = before.iter().filter(|called| was_there(called));
+        self.left.extend(left.map(|called| called.end));
     }
 
     /// The address this side listens on.
@@ -316,9 +352,17 @@ impl Links {
 
     /// Send what waits; what happened goes to `events`.
     pub fn poll(&mut self, events: &mut Vec<Event>) {
+        events.extend(self.left.drain(..).map(Event::Lost));
         self.poll_guests(events);
-        while let Ok((place, answer)) = self.answered.try_recv() {
-            let called = &mut self.called[place];
+        while let Ok((end, address, answer)) = self.answered.try_recv() {
+            let mut called = self.called.iter_mut();
+            let called = called.find(|called| {
+                let calling = matches!(called.call, Call::Calling);
+                calling && called.end == end && called.address == address
+            });
+            let Some(called) = called else {
+                continue;
+            };
             called.call = match answer {
                 Ok(mut client) => {
                     let line = Line::open(self.me, &mut client);
@@ -330,12 +374,12 @@ impl Links {
                 }
             };
         }
-        for (place, called) in self.called.iter_mut().enumerate() {
+        for called in &mut self.called {
             match &called.call {
                 Call::Later(when) if Instant::now() >= *when => {
                     called.call = Call::Calling;
                     // The thread ends with this side.
-                    let _ = self.calls.send((place, called.address.clone()));
+                    let _ = self.calls.send((called.end, called.address.clone()));
                 }
                 Call::Later(_) | Call::Calling => {}
                 Call::Up(..) => called.poll(events),

@@ -19,6 +19,9 @@
 //! So whatever happens, a thing is in one zone's store, or in one parcel, or
 //! in a parcel and in the store that has its number.
 //!
+//! Who has which ground may change ([`Moves::set_map`]); that says where a thing
+//! goes next, and nothing above depends on it.
+//!
 //! Nothing here knows of a network or a world: [`Moves`] says what to send and
 //! is told what came.
 
@@ -29,6 +32,7 @@ use bincode::{Decode, Encode};
 use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
+use super::Heard;
 
 /// What the servers of two zones say to each other about what moves.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -98,6 +102,8 @@ pub(crate) struct MovesCut {
     pub went: Vec<String>,
     /// Objects of the level that ended here since the last cut.
     pub ended: Vec<String>,
+    /// Those that another zone knows of now, and this one need not.
+    pub ended_went: Vec<String>,
 }
 
 /// Why the server of a zone must not go on.
@@ -135,6 +141,7 @@ struct Talk {
 
 #[derive(Default)]
 struct Other {
+    name: String,
     known: Known,
     /// In order; the oldest first.
     parcels: VecDeque<Parcel>,
@@ -145,9 +152,11 @@ struct Other {
 
 /// See the module doc.
 pub(crate) struct Moves {
-    map: Arc<ZoneMap>,
     own: Own,
     others: BTreeMap<Zone, Other>,
+    /// What came from zones that are not in the map yet: they heard of a newer
+    /// one first.
+    early: BTreeMap<Zone, Vec<Word>>,
     /// Arrived since the last cut.
     done: Vec<(String, u64)>,
     /// [`Known::came`] of each, in the cut that is on its way.
@@ -157,12 +166,7 @@ pub(crate) struct Moves {
 impl Moves {
     /// The moves of the zone `me`, going on from what its store has. `life` is
     /// a number no other store has, for a new one.
-    pub fn new(
-        map: Arc<ZoneMap>,
-        me: Zone,
-        kept: Option<Kept>,
-        life: u64,
-    ) -> Result<Self, ZoneError> {
+    pub fn new(map: &ZoneMap, me: Zone, kept: Option<Kept>, life: u64) -> Result<Self, ZoneError> {
         let own = Own {
             zone: map.name(me).to_owned(),
             ground: map.identity(),
@@ -184,6 +188,7 @@ impl Moves {
         let others = map.zones().filter(|zone| *zone != me).map(|zone| {
             let known = kept.known.remove(map.name(zone)).unwrap_or_default();
             let other = Other {
+                name: map.name(zone).to_owned(),
                 kept: known.came,
                 known,
                 ..Other::default()
@@ -202,12 +207,33 @@ impl Moves {
             }
         }
         Ok(Self {
-            map,
             own: kept.own,
             others,
+            early: BTreeMap::new(),
             done: Vec::new(),
             cut: Vec::new(),
         })
+    }
+
+    /// Another map of the same world. Returns what was heard before of zones
+    /// that are new in it, to be taken now.
+    pub fn set_map(&mut self, map: &ZoneMap) -> Vec<(Zone, Heard)> {
+        for zone in map.zones().filter(|zone| map.name(*zone) != self.own.zone) {
+            self.others.entry(zone).or_insert_with(|| Other {
+                name: map.name(zone).to_owned(),
+                ..Other::default()
+            });
+        }
+        let mut heard = Vec::new();
+        for (zone, words) in std::mem::take(&mut self.early) {
+            if self.others.contains_key(&zone) {
+                heard.push((zone, Heard::Met));
+                heard.extend(words.into_iter().map(|word| (zone, Heard::Word(word))));
+            } else {
+                self.early.insert(zone, words);
+            }
+        }
+        heard
     }
 
     /// `bytes` go to the zone `to`: what is in them has left this world, and
@@ -233,7 +259,7 @@ impl Moves {
         };
         self.cut.clear();
         for (zone, other) in &self.others {
-            let name = self.map.name(*zone);
+            let name = &other.name;
             self.cut.push((*zone, other.known.came));
             cut.known.insert(name.to_owned(), other.known.clone());
             // One that was in a cut that failed is written once more.
@@ -270,7 +296,10 @@ impl Moves {
 
     /// The server of `zone` is there: say who this one is.
     pub fn met(&mut self, zone: Zone) -> Option<Word> {
-        let other = self.others.get_mut(&zone)?;
+        let Some(other) = self.others.get_mut(&zone) else {
+            self.early.insert(zone, Vec::new());
+            return None;
+        };
         let (sent, told) = (None, other.kept);
         other.talk = Some(Talk { sent, told });
         Some(Word::Hello {
@@ -282,6 +311,7 @@ impl Moves {
     }
 
     pub fn lost(&mut self, zone: Zone) {
+        self.early.remove(&zone);
         if let Some(other) = self.others.get_mut(&zone) {
             other.talk = None;
         }
@@ -291,6 +321,9 @@ impl Moves {
     /// world now, if it is one and was not here before.
     pub fn hear(&mut self, zone: Zone, word: Word) -> Result<Option<Arc<[u8]>>, ZoneError> {
         let Some(other) = self.others.get_mut(&zone) else {
+            if let Some(early) = self.early.get_mut(&zone) {
+                early.push(word);
+            }
             return Ok(None);
         };
         match word {
@@ -306,7 +339,7 @@ impl Moves {
                 if other.known.life != life {
                     if other.known.life != 0 {
                         tracing::warn!(
-                            zone = self.map.name(zone),
+                            zone = other.name,
                             "This zone began anew, with another store"
                         );
                     }
@@ -334,7 +367,7 @@ impl Moves {
                 }
                 if number > other.known.came + 1 && other.known.came > 0 {
                     tracing::error!(
-                        zone = self.map.name(zone),
+                        zone = other.name,
                         missing = number - other.known.came - 1,
                         "Something from this zone never came: is this an older copy of the store?"
                     );
@@ -354,8 +387,7 @@ impl Moves {
                 other.parcels.push_front(parcel);
                 break;
             }
-            self.done
-                .push((self.map.name(zone).to_owned(), parcel.number));
+            self.done.push((other.name.clone(), parcel.number));
         }
     }
 
@@ -386,6 +418,15 @@ impl Moves {
                 to(*zone, Word::Kept { number: other.kept });
             }
         }
+    }
+
+    /// The zones that have not said they have all that goes there.
+    pub fn waits_for(&self) -> Vec<Zone> {
+        let waits = self
+            .others
+            .iter()
+            .filter(|(_, other)| !other.parcels.is_empty());
+        waits.map(|(zone, _)| *zone).collect()
     }
 
     /// How many parcels are on their way, or wait for a server that is not

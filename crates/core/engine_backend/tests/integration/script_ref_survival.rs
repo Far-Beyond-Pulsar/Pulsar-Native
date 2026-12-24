@@ -22,6 +22,12 @@ struct BridgeGizmo {
     charge: i32,
 }
 
+impl pulsar_reflection::PropertyDefaults for BridgeGizmo {
+    fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 impl EngineClass for BridgeGizmo {
     fn class_name() -> &'static str {
         "BridgeGizmo"

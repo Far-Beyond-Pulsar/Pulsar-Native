@@ -12,18 +12,14 @@
 //! with `wrap` is cyclic (angles). Two sides holding the same lanes hold
 //! bit-identical values.
 //!
-//! There are two ways to carry them, for two shapes of session:
-//!
-//! * [`cells`]: a game server and many players. The world is split into
-//!   segments of a grid, each published lock-free and encoded once for
-//!   everyone; a player costs what is near it.
-//! * [`Endpoint`] ([`StateSender`] and [`StateReceiver`]): a few peers that
-//!   each send what they change (shared editing). Any key, no positions.
-//!   Every frame carries what still differs from what the peer acknowledged,
-//!   so a lost frame is repaired by the next with no retransmit queue, and a
-//!   receiver never applies an older state of an entity over a newer one.
-//!   A frame costs O(entities that differ) and keeps to a byte limit; what
-//!   does not fit goes first the next time.
+//! [`Endpoint`] ([`StateSender`] and [`StateReceiver`]) carries them between a
+//! few peers that each send what they change (shared editing). Any key, no
+//! positions. Every frame carries what still differs from what the peer
+//! acknowledged, so a lost frame is repaired by the next with no retransmit
+//! queue, and a receiver never applies an older state of an entity over a
+//! newer one. A frame costs O(entities that differ) and keeps to a byte limit;
+//! what does not fit goes first the next time. A game server with many players
+//! uses `pulsar_scenedb::cells` instead.
 //!
 //! For the side that shows the states:
 //!
@@ -37,17 +33,6 @@
 //! it sizes anything: no input makes a decoder panic. Nothing is written to
 //! disk.
 
-/// The clock: `std::time`, except in a browser, where reading it panics.
-/// Only tests read it today; new code here must not use `std::time` directly.
-#[cfg_attr(not(test), allow(unused_imports))]
-pub(crate) mod clock {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub use std::time::Instant;
-    #[cfg(target_arch = "wasm32")]
-    pub use web_time::Instant;
-}
-
-pub mod cells;
 mod endpoint;
 mod interp;
 mod predict;

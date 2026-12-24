@@ -10,7 +10,7 @@ use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
     Transform, Visibility,
 };
-use pulsar_class::replication::Copied;
+use pulsar_class::replication::{Copied, CopyOf};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::CapturedState;
@@ -172,6 +172,13 @@ impl<'w> Savable<'w> {
     }
 }
 
+/// The object `id`, unless what is there of that name is only a copy of what
+/// another server keeps: here it is as gone as before.
+pub(super) fn kept_here(world: &World, id: &str) -> Option<Entity> {
+    let object = world.entity_for(id)?;
+    world.get::<Copied>(object).is_none().then_some(object)
+}
+
 /// The class instance that generated the object `id` for one of its slots, if
 /// it still exists.
 pub(super) fn generated_by(world: &World, id: &str) -> Option<Entity> {
@@ -210,7 +217,7 @@ pub(crate) fn capture_objects(
             .gone_before
             .iter()
             .filter(|id| {
-                let now = world.entity_for(id);
+                let now = kept_here(world, id);
                 now.is_none_or(|object| savable.is_taken_along(object))
             })
             .cloned(),
@@ -394,6 +401,7 @@ fn capture_spawned(world: &World, object: Entity, class: Option<&ClassInstance>)
             Some(ObjectType::Empty | ObjectType::Blueprint) | None => SpawnedKind::Empty,
         },
         class: class.map(ClassInstance::to_value),
+        copy_of: world.get::<CopyOf>(object).map(|copy| copy.0.clone()),
         players: world.get::<PlayerSpawn>(object).is_some(),
         role: world
             .get::<RoleEntity>(object)

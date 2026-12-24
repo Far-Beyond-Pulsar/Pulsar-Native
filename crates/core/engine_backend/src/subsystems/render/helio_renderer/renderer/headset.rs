@@ -64,6 +64,32 @@ impl HelioRenderer {
         self.surface_along(origin, direction, None)
     }
 
+    /// Where to put something new that nobody gave a place: on what the middle
+    /// of the view shows, or on what is under a point some metres ahead when
+    /// that is far off or the sky. `None` when the view shows no ground.
+    pub fn editor_view_point(&self) -> Option<[f64; 3]> {
+        /// Metres to what is worth walking to, and ahead when nothing is.
+        const NEAR: f64 = 50.0;
+        const AHEAD: f64 = 8.0;
+        let (eye, direction) = self.build_pick_ray(0.5, 0.5);
+        let forward = direction.as_dvec3();
+        let hit = self.editor_ray_hit(eye, direction);
+        let point = match hit {
+            Some(hit) if self.active_view.is_orthographic() || hit.distance(eye) < NEAR => hit,
+            _ if self.active_view.is_orthographic() => {
+                // A view from the side says nothing of how far away.
+                let down = -forward.y;
+                return (down > 0.5)
+                    .then(|| (eye + forward * (eye.y / down)).with_y(0.0).to_array());
+            }
+            _ => eye + forward.with_y(0.0).normalize_or_zero() * AHEAD,
+        };
+        // On the floor before a wall, not in the wall.
+        let before = point - forward * 0.5;
+        let floor = self.editor_ray_hit(before, Vec3::NEG_Y);
+        Some(floor.unwrap_or(before.with_y(0.0)).to_array())
+    }
+
     /// Whether this renderer is built, on `device`.
     pub fn draws_on(&self, device: &wgpu::Device) -> bool {
         self.inner

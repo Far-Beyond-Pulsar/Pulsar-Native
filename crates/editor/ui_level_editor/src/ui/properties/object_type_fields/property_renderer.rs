@@ -29,11 +29,15 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY, RUNTIME_TYPE_REGISTRY};
 use pulsar_scenedb::World;
 use std::any::Any;
+use std::rc::Rc;
 use std::sync::Arc;
 use ui::{button::ButtonVariants as _, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
 
-use super::{CardMember, CardMeta, ObjectTypeFieldsSection, PropertyMetadataCacheEntry};
+use super::{
+    CardDefaults, CardMember, CardMeta, ObjectTypeFieldsSection, PropertyMetadataCacheEntry,
+};
 use crate::core::commands::{execute_command, SceneCommand};
+use ui_common::card_values::CardValues;
 use ui_common::inspector_model::{CardDesc, PropDesc};
 
 /// A card's values for an unresolved instance (data this build could not
@@ -142,6 +146,9 @@ fn value_warning(
     )
     .flatten()
 }
+
+/// What the revert button of a value that a class gives says.
+const CLASS_DEFAULT: &str = "Revert to class default";
 
 impl ObjectTypeFieldsSection {
     /// Ensure the metadata cache is populated for `class_name`.
@@ -373,7 +380,8 @@ impl ObjectTypeFieldsSection {
         // was just pulled fresh, so they must look again.
         self.property_state
             .mark_stale(&format!("{class_name}#{idx}"));
-        self.world_value_cache.insert(card_key, values);
+        self.changed_values.remove(&card_key);
+        self.world_value_cache.insert(card_key, Rc::new(values));
         Some(())
     }
 
@@ -413,9 +421,8 @@ impl ObjectTypeFieldsSection {
             return empty();
         }
         let card_key = (class_name.clone(), idx);
-        // Components built from a class slot: each property's class default,
-        // for the override markers and revert.
-        let slot_default_values = self.slot_default_values_for(idx, &properties);
+        // What each property goes back to, for the markers and the revert.
+        let defaults = self.card_defaults_for(&class_name, idx, &properties);
         let object_id = self.object_id.clone();
         let editor_key = format!("{class_name}#{idx}");
 
@@ -454,99 +461,133 @@ impl ObjectTypeFieldsSection {
             )
         };
 
-        let Some(value) = self
-            .world_value_cache
-            .get(&card_key)
-            .and_then(|values| values.get(prop_ix))
-        else {
+        let Some(values) = self.world_value_cache.get(&card_key).map(Rc::clone) else {
             return empty();
         };
-        let row = ui_common::render_property_row_runtime(
-            &mut self.property_state,
-            "level",
-            // Per-INSTANCE editor identity: two cards of
-            // one class must never share widget state.
-            &editor_key,
-            &class_name,
-            &prop.display_name,
-            prop.name,
-            prop.type_info,
-            value.as_ref(),
-            write_back,
-            window,
-            cx,
-        );
-
-        let row = match slot_default_values
-            .as_ref()
-            .and_then(|defaults| defaults.get(prop_ix))
-            .and_then(|d| d.as_ref())
-        {
-            Some(default) => {
-                let overridden = !crate::scene_edit::classes::property_equals_default(
-                    value.as_ref(),
-                    default.as_ref(),
-                );
-                let revert = {
-                    let state_arc = self.state_arc.clone();
-                    let oid = object_id.clone();
-                    let cls = class_name.clone();
-                    let pn = prop.name.to_string();
-                    Arc::new(move |_window: &mut Window, _cx: &mut App| {
-                        execute_command(
-                            &mut state_arc.write(),
-                            SceneCommand::RevertComponentProperty {
-                                id: oid.clone(),
-                                class_name: cls.clone(),
-                                component_index: idx,
-                                prop_name: pn.clone(),
-                            },
-                        );
-                    })
-                };
-                ui_common::decorate_property_override(
-                    row,
-                    SharedString::from(format!("revert-{editor_key}-{}", prop.name)),
-                    &ui_common::PropertyOverride {
-                        overridden,
-                        on_revert: Some(revert),
-                    },
-                    cx,
-                )
-            }
-            None => row,
+        let Some(value) = values.get(prop_ix) else {
+            return empty();
         };
+        let card = CardValues {
+            properties: Arc::clone(&properties),
+            values: Rc::clone(&values),
+        };
+        let row = card.show(|| {
+            ui_common::render_property_row_runtime(
+                &mut self.property_state,
+                "level",
+                // Per-INSTANCE editor identity: two cards of
+                // one class must never share widget state.
+                &editor_key,
+                &class_name,
+                &prop.display_name,
+                prop.name,
+                prop.type_info,
+                value.as_ref(),
+                write_back,
+                window,
+                cx,
+            )
+        });
 
-        row
+        let Some(default) = defaults.values.get(prop_ix).and_then(Option::as_ref) else {
+            return row;
+        };
+        let overridden = self
+            .changed_values
+            .entry(card_key)
+            .or_insert_with(|| vec![None; values.len()])
+            .get_mut(prop_ix)
+            .is_some_and(|known| {
+                *known.get_or_insert_with(|| {
+                    !crate::scene_edit::classes::property_equals_default(
+                        value.as_ref(),
+                        default.as_ref(),
+                    )
+                })
+            });
+        let revert = {
+            let state_arc = self.state_arc.clone();
+            let prop_name = prop.name.to_string();
+            Arc::new(move |_window: &mut Window, _cx: &mut App| {
+                let mut state = state_arc.write();
+                // As an edit does: on every object of a selection that shares
+                // one archetype, each to its own default.
+                let targets = match crate::ui::selection::mass_edit(&state, &object_id) {
+                    crate::ui::selection::MassEdit::All(peers) => {
+                        std::iter::once(object_id.clone())
+                            .chain(peers)
+                            .map(|id| (id, idx))
+                            .collect()
+                    }
+                    _ => vec![(object_id.clone(), idx)],
+                };
+                execute_command(
+                    &mut state,
+                    SceneCommand::RevertComponentProperty {
+                        targets,
+                        class_name: class_name.clone(),
+                        prop_name: prop_name.clone(),
+                    },
+                );
+            })
+        };
+        ui_common::decorate_property_override(
+            row,
+            SharedString::from(format!("revert-{editor_key}-{}", prop.name)),
+            &ui_common::PropertyOverride {
+                overridden,
+                tooltip: defaults.tooltip,
+                on_revert: Some(revert),
+            },
+            cx,
+        )
     }
 }
 
 impl ObjectTypeFieldsSection {
-    /// Each property's class default for card `idx`, when that component was
-    /// built from a class slot. Read once per class-cache refresh.
-    fn slot_default_values_for(
+    /// What each property of card `idx` goes back to: the class slot's value for
+    /// a component built from one, else what the component class declares
+    /// (`pulsar_reflection::PropertyDefaults`). Read once per class-cache refresh.
+    fn card_defaults_for(
         &mut self,
+        class_name: &str,
         idx: usize,
         properties: &[PropertyMetadata],
-    ) -> Option<Arc<Vec<Option<Box<dyn Any>>>>> {
-        if let Some(values) = self.slot_default_values.get(&idx) {
-            return Some(Arc::clone(values));
+    ) -> Arc<CardDefaults> {
+        let key = (class_name.to_string(), idx);
+        if let Some(defaults) = self.card_defaults.get(&key) {
+            return Arc::clone(defaults);
         }
-        let default = self.slot_defaults.get(&idx)?;
-        let instance = default.instance()?;
-        let getters = instance.get_properties();
-        let values: Vec<Option<Box<dyn Any>>> = properties
-            .iter()
-            .map(|prop| {
-                getters
-                    .iter()
-                    .find(|g| g.name == prop.name)
-                    .map(|g| (g.getter)(instance))
-            })
-            .collect();
-        let values = Arc::new(values);
-        self.slot_default_values.insert(idx, Arc::clone(&values));
-        Some(values)
+        let defaults = Arc::new(match self.slot_defaults.get(&idx) {
+            Some(slot) => CardDefaults {
+                // A slot whose data does not decode has nothing to go back to.
+                values: slot.instance().map_or_else(Vec::new, |instance| {
+                    let getters = instance.get_properties();
+                    properties
+                        .iter()
+                        .map(|prop| {
+                            getters
+                                .iter()
+                                .find(|g| g.name == prop.name)
+                                .map(|g| (g.getter)(instance))
+                        })
+                        .collect()
+                }),
+                tooltip: CLASS_DEFAULT,
+            },
+            None => CardDefaults {
+                values: match self.property_metadata_cache.get(class_name) {
+                    Some(entry) => properties
+                        .iter()
+                        .map(|prop| entry._default_instance.property_default(prop.name))
+                        .collect(),
+                    None => Vec::new(),
+                },
+                tooltip: "Reset to default",
+            },
+        });
+        self.card_defaults.insert(key, Arc::clone(&defaults));
+        defaults
     }
 
     /// The card of a placed class instance's `ClassInstance`: the class it
@@ -699,6 +740,7 @@ impl ObjectTypeFieldsSection {
                 SharedString::from(format!("revert-class-var-{name}")),
                 &ui_common::PropertyOverride {
                     overridden: *overridden,
+                    tooltip: CLASS_DEFAULT,
                     on_revert: Some(revert),
                 },
                 cx,
@@ -857,6 +899,7 @@ impl ObjectTypeFieldsSection {
                 SharedString::from(format!("restore-slot-{}", slot.slot_id)),
                 &ui_common::PropertyOverride {
                     overridden: true,
+                    tooltip: CLASS_DEFAULT,
                     on_revert: Some(revert(None)),
                 },
                 cx,
@@ -892,6 +935,7 @@ impl ObjectTypeFieldsSection {
                     SharedString::from(format!("revert-slot-{}-{}", slot.slot_id, prop.path)),
                     &ui_common::PropertyOverride {
                         overridden: true,
+                        tooltip: CLASS_DEFAULT,
                         on_revert: Some(revert(Some(prop.path.clone()))),
                     },
                     cx,

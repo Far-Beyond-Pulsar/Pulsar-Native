@@ -148,10 +148,16 @@ surface (`vg/build/src/deviation.rs`). What it does not work out, without changi
   rule cooks have used since revision 13.
 - A group's error is the largest of its children's error, a floor, the position bound and the shading term. A term that is
   shown to stay under another one is not computed further.
-- The fans around vertices, which bound a triangle between two sample points, are worked out once per group.
+- A loose bound is tightened by cutting the triangle along every triangle of the other surface it lies over, at once
+  (cook revision 18, `cover`). Where that shows nothing (a hole, a fold) the triangle is halved, as before.
 
-The bytes are the same as before for every mesh compared (below, and one tile cooked by the editor), with 1, 7 and 20
-threads. One mesh at a time, 20 threads, other builds running beside, so the seconds are rough:
+**Which imports ask for it.** A first import turns the asset's virtual geometry on when the mesh has at least one full
+simplification group of triangles (4,096) and no blended slot (`MeshAssetSettings::for_import`). A reimport keeps the
+asset's own setting.
+
+Measured before revision 18, which `plugins/vendor/meshes/examples/VG_STRESS.md` compares with 17. The bytes are the
+same as before for every mesh compared (below, and one tile cooked by the editor), with 1, 7 and 20 threads. One mesh at
+a time, 20 threads, other builds running beside, so the seconds are rough:
 
 | Mesh | Triangles | Before | Now | Processor time before, now | Peak memory before, now |
 |---|---|---|---|---|---|

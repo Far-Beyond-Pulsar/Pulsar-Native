@@ -177,6 +177,7 @@ members = [
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
     "plugins/vendor/audio/mixer",
+    "plugins/vendor/audio/space",
     "plugins/vendor/audio/editor",
     "plugins/vendor/platform_android",
     "plugins/vendor/platform_android/api",
@@ -408,10 +409,9 @@ keywords = ["game-engine", "editor"]
 # lto = "thin"
 # codegen-units = 1
 
-# Build scripts and proc macros are compiled like everything else. `pulsar_game`'s and
-# `pulsar_script_conformance`'s build scripts link SceneDB, which is a shared dylib on top of the other
-# shared libraries: with another profile Cargo would build each of those a second time for the build
-# script, under the same stable file name (they overwrite each other, LNK1104).
+# Build scripts and proc macros are compiled like everything else. None of them should link a shared
+# library: Cargo resolves a build script's features on its own, so it can build a second copy under the
+# same stable file name (they overwrite each other, LNK1104), and with another profile it always would.
 [profile.release.build-override]
 opt-level = 3
 
@@ -558,6 +558,7 @@ npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_mixer = { path = "plugins/vendor/audio/mixer" }
+audio_space = { path = "plugins/vendor/audio/space" }
 audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
@@ -698,8 +699,6 @@ agent_provider_opencode = { path = "plugins/vendor/ai/providers/opencode" }
 agent_provider_vertex_ai = { path = "plugins/vendor/ai/providers/vertex_ai" }
 agent_chat_core                    = { path = "crates/agent-providers/agent_chat_core" }
 agent_chat_tools                   = { path = "crates/agent-providers/agent_chat_tools" }
-agent_provider_azure_openai        = { path = "crates/agent-providers/agent_provider_azure_openai" }
-agent_provider_cohere              = { path = "crates/agent-providers/agent_provider_cohere" }
 
 # ---------- Subsystem Crates ----------
 helio_component       = { path = "crates/core/helio_component" }
@@ -980,6 +979,7 @@ lazy_static = "1.4"
 toml = "1.0"
 proc-macro2 = { version = "1.0", features = ["span-locations"] }
 regex = "1"
+pulsar_script_module = { path = "crates/core/pulsar_script_module" }
 pulsar_script_vm = { path = "crates/core/pulsar_script_vm" }
 pulsar_script_math = { path = "crates/core/pulsar_script_math" }
 pulsar_script_codegen = { path = "crates/core/pulsar_script_codegen" }
@@ -998,7 +998,7 @@ similar = "3"
 quinn = "0.11"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
-# the VM uses its native derive (not serde), see pulsar_script_vm::module.
+# the VM uses its native derive (not serde), see pulsar_script_module::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
 
 

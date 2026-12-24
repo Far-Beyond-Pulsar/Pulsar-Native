@@ -72,6 +72,7 @@ impl Wire for ZoneWire {
 }
 
 struct Worker {
+    me: Zone,
     links: Links,
     feed: Feed,
     orders: Receiver<Order>,
@@ -85,12 +86,13 @@ struct Worker {
 
 impl Post {
     /// Talk to the others over `links`.
-    pub fn open(links: Links) -> std::io::Result<Self> {
+    pub fn open(me: Zone, links: Links) -> std::io::Result<Self> {
         let (orders, their_orders) = channel();
         let (hear, heard) = channel();
         let (tell, said) = channel();
         let (say, words) = channel();
         let worker = Worker {
+            me,
             links,
             feed: Feed::default(),
             orders: their_orders,
@@ -130,17 +132,16 @@ impl TickLoop {
         listen: Option<&str>,
     ) -> Result<(), ServeZoneError> {
         let listen = listen.unwrap_or(map.address(me));
-        // Of two zones, one calls the other.
-        let others = map.zones().filter(|zone| *zone < me);
-        let others = others.map(|zone| (End::Zone(zone.0), map.address(zone).to_owned()));
-        let links = Links::new(End::Zone(me.0), secret, Some(listen), others.collect());
+        let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
+        let others = called_by(me, servers.collect());
+        let links = Links::new(End::Zone(me.0), secret, Some(listen), others);
         let links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
         let Post {
             orders,
             heard,
             wire,
             thread,
-        } = Post::open(links).map_err(ServeZoneError::Thread)?;
+        } = Post::open(me, links).map_err(ServeZoneError::Thread)?;
         let across = Across::new(Arc::clone(&map), me);
         self.join_zones(map, me, wire)?;
         if let Some(driver) = &self.scripts {
@@ -158,6 +159,14 @@ impl TickLoop {
         }));
         Ok(())
     }
+}
+
+/// Which of `servers` the one of `me` calls: of two zones, one calls the other.
+fn called_by(me: Zone, servers: Vec<(Zone, String)>) -> Vec<(End, String)> {
+    let others = servers.into_iter().filter(|(zone, _)| *zone < me);
+    others
+        .map(|(zone, address)| (End::Zone(zone.0), address))
+        .collect()
 }
 
 /// Why a server cannot have a zone.
@@ -202,6 +211,9 @@ impl Worker {
         if let Order::Near(zone, near) = order {
             let bytes = encode(&Between::Near(near)).into();
             return self.links.say(End::Zone(zone.0), bytes);
+        }
+        if let Order::Servers(servers) = order {
+            return self.links.call(called_by(self.me, servers));
         }
         let Some(says) = self.feed.take(order) else {
             return;
@@ -254,6 +266,10 @@ impl Worker {
                 Some(says) => self.hear_gateway(gateway, says),
                 None => tracing::error!(gateway, "Unreadable word from a gateway"),
             },
+            // These talk to the program (`server::host`), not to its zone.
+            Event::Met(End::Director | End::Host(_))
+            | Event::Lost(End::Director | End::Host(_))
+            | Event::Said(End::Director | End::Host(_), _) => {}
         }
     }
 

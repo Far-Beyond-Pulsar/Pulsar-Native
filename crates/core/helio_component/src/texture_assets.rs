@@ -36,6 +36,34 @@ pub const TEXTURE_ASSET_KIND: &str = "texture";
 /// The derived-data kind of [`LoadedTexture::is_opaque`]'s answer (one byte).
 const OPACITY_KIND: &str = "texture_opacity";
 const OPACITY_VERSION: u32 = 1;
+/// The derived-data kind of [`mean_colour`]'s answer (three little-endian `f32`).
+const MEAN_COLOUR_KIND: &str = "texture_mean_colour";
+const MEAN_COLOUR_VERSION: u32 = 1;
+
+/// The mean colour of the image file at `source` in linear light
+/// ([`crate::image_files::mean_colour`]), for what shows an image without
+/// sampling it (bounced light, a distant surface). Kept in SceneDB's
+/// derived-data cache, so an unchanged file is decoded for it once. Reads
+/// files: for a loader thread or a job.
+pub fn mean_colour(source: &std::path::Path) -> Result<[f32; 3], String> {
+    let request = pulsar_scenedb::DerivedRequest {
+        kind: MEAN_COLOUR_KIND,
+        source,
+        settings: "",
+        version: MEAN_COLOUR_VERSION,
+    };
+    let bytes = pulsar_scenedb::derive_cached(&request, || {
+        crate::image_files::mean_colour(source)
+            .map(|mean| mean.iter().flat_map(|c| c.to_le_bytes()).collect())
+    })?;
+    let bytes: [u8; 12] = bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| "an image's kept mean colour is not three numbers".to_owned())?;
+    Ok(std::array::from_fn(|c| {
+        f32::from_le_bytes(std::array::from_fn(|b| bytes[c * 4 + b]))
+    }))
+}
 
 /// A decoded and cooked image: what every component showing the file is bound
 /// to.
