@@ -7,7 +7,7 @@
 //! for that, spawning, is dropped on both sides, because nothing was
 //! destroyed and nothing is new.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use engine_backend::scene::SceneWorldExt;
@@ -43,6 +43,9 @@ pub(crate) struct Bundle {
     /// them, and how they stood then.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub stood: BTreeMap<String, Stood>,
+    /// Objects of the level that ended in a zone that gives up all it has.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub ended: BTreeSet<String>,
 }
 
 /// How a character stood after a step (`pulsar_scene_model::piloted`).
@@ -104,13 +107,14 @@ pub(super) struct InZone {
 
 impl InZone {
     fn has_start(&self, roles: &pulsar_traits::WorldRoles) -> bool {
-        self.map.at(player_start(roles, PLAYER_CHARACTER_ROLE)) == self.me
+        let start = player_start(roles, PLAYER_CHARACTER_ROLE);
+        self.map.begins_with(start) == self.me
     }
 }
 
 impl Bundle {
     pub fn is_empty(&self) -> bool {
-        self.players.is_empty() && self.things.objects.is_empty()
+        self.players.is_empty() && self.things.objects.is_empty() && self.ended.is_empty()
     }
 }
 
@@ -133,6 +137,13 @@ impl ScriptDriver {
             came: Vec::new(),
             stood: HashMap::new(),
         });
+    }
+
+    /// The borders are those of `map` now.
+    pub(crate) fn set_zone_map(&mut self, map: Arc<ZoneMap>) {
+        if let Some(zone) = &mut self.zone {
+            zone.map = map;
+        }
     }
 
     /// The ids of what went on in other zones since the last call.
@@ -189,6 +200,12 @@ impl ScriptDriver {
         here.filter_map(|player| Some((*player, self.character_of(*player)?)))
     }
 
+    /// The players who play here and have no character.
+    pub(crate) fn without_character(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        let here = self.players_here().iter().copied();
+        here.filter(|player| self.character_of(*player).is_none())
+    }
+
     /// Take what is `going` out of the world.
     pub(crate) fn send_away(
         &mut self,
@@ -210,9 +227,9 @@ impl ScriptDriver {
             }
             self.see_off(world, *player, true, report);
             self.players.plays_elsewhere(*player);
-            if let Some(record) = self.records.remove(&who) {
-                bundle.players.insert(who, SaveData::clone(&record));
-            }
+            // Who has nothing goes too: they are to play there.
+            let record = self.records.remove(&who).unwrap_or_default();
+            bundle.players.insert(who, SaveData::clone(&record));
         }
         self.send_things(world, &going.things, &mut bundle, report);
         // What ending them spawned is not: they go on.

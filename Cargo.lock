@@ -15839,7 +15839,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
- "pulsar_script_vm",
+ "pulsar_script_module",
 ]
 
 [[package]]
@@ -15849,6 +15849,7 @@ dependencies = [
  "glam 0.33.5",
  "pulsar_script_codegen",
  "pulsar_script_math",
+ "pulsar_script_module",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -15862,6 +15863,16 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+]
+
+[[package]]
+name = "pulsar_script_module"
+version = "0.1.0"
+dependencies = [
+ "bincode 2.0.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -15920,11 +15931,11 @@ dependencies = [
 name = "pulsar_script_vm"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
  "inventory",
  "libloading 0.9.0",
  "pulsar_hot_code",
  "pulsar_reflection",
+ "pulsar_script_module",
  "pulsar_script_vm_test_library",
  "scenedb_api",
  "serde",
@@ -23315,6 +23326,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-feature-api",
+ "helio-mats",
  "helio-pass-voxel-planet",
  "helio-settings",
  "helio-tasks",
@@ -23339,10 +23351,13 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "helio-mats",
  "helio-pass-voxel-planet",
  "helio_component",
+ "image",
  "parking_lot 0.12.5",
  "profiling_api",
  "pulsar_reflection",
@@ -23377,6 +23392,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-graph-asset",
+ "helio-mats",
  "helio-pass-foliage-place",
  "helio-pass-sky",
  "helio-pass-volumetric-fog",
@@ -23388,11 +23404,13 @@ dependencies = [
  "image",
  "lights_component",
  "lights_plugin",
+ "materials_plugin",
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "pollster 0.4.0",
  "post_component",
  "post_plugin",
+ "pulsar_class",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -23403,6 +23421,7 @@ dependencies = [
  "serde_json",
  "sky_component",
  "sky_plugin",
+ "tempfile",
  "tracing-subscriber",
  "ui",
  "ui_common",

@@ -353,10 +353,10 @@ and a disabled plugin's nodes are absent (a graph naming one reports `missing no
 
 A plugin that offers downloadable content (a pack of assets) registers a
 `ui_level_editor::extend::StarterContent` from its root's `editor.rs`, not a
-Create entry (Create adds one object to the level). It declares the pinned
-archive (`archive_url`, `sha256`, `max_bytes`), the licence shown to the author
+Create entry (Create adds one object to the level). It declares its pinned
+files (`files`: a URL and SHA-256 each, one archive or the images themselves; `max_bytes` for all), the licence shown to the author
 (`license`, `license_url`), the project-relative `destination`, and `install`:
-a function from the verified archive to files written under the destination
+a function from the verified downloads to files written under the destination
 (through `engine_fs::virtual_fs`). The shell owns the rest: download on a
 worker thread with progress and cancel, the checksum, the phase
 (`Downloading`/`Verifying`/`Installing`/`Done`/`Failed`/`Cancelled`) the Tools >

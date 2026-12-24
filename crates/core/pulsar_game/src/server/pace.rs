@@ -31,6 +31,8 @@ pub(super) struct Pace {
     /// Of a zone's server.
     in_step: Option<InStep>,
     load: Load,
+    /// What ticks cost since the last [`Pace::take_share`].
+    recent: Load,
 }
 
 impl Pace {
@@ -40,6 +42,7 @@ impl Pace {
             due: now + step,
             in_step: None,
             load: Load::default(),
+            recent: Load::default(),
         }
     }
 
@@ -53,9 +56,11 @@ impl Pace {
     /// `None` when it is due already.
     pub fn ticked(&mut self, started: Instant, now: Instant) -> Option<Duration> {
         let cost = now.saturating_duration_since(started);
-        self.load.ticks += 1;
-        self.load.total += cost;
-        self.load.worst = self.load.worst.max(cost);
+        for load in [&mut self.load, &mut self.recent] {
+            load.ticks += 1;
+            load.total += cost;
+            load.worst = load.worst.max(cost);
+        }
         let behind = now.saturating_duration_since(self.due);
         let wait = self.due.checked_duration_since(now);
         if behind > MOST_BEHIND {
@@ -68,6 +73,13 @@ impl Pace {
             self.due = in_step.steer(self.due);
         }
         wait.filter(|wait| !wait.is_zero())
+    }
+
+    /// How much of its time the server needed since the last call; more than 1:
+    /// it does not keep up.
+    pub fn take_share(&mut self) -> f32 {
+        let load = std::mem::take(&mut self.recent);
+        load.average().as_secs_f32() / self.step.as_secs_f32()
     }
 
     pub fn take_load(&mut self) -> Load {

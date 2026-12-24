@@ -6,7 +6,7 @@
 //! to that zone whole, with all that is under it; then where it goes, and what
 //! it says to players near it. Only objects that players see have copies.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,6 +42,8 @@ const MOST_HOPS: u8 = 4;
 pub(super) enum Near {
     /// Nothing that was said before holds.
     Begin,
+    /// This side knows nothing: begin again.
+    Again,
     News(NearNews),
     Call(CallAcross),
 }
@@ -109,6 +111,9 @@ struct Neighbour {
 /// A zone's side of all its edges; see the module doc.
 pub(super) struct Across {
     map: Arc<ZoneMap>,
+    me: Zone,
+    /// The zones whose servers are there, wherever their ground is.
+    present: BTreeSet<Zone>,
     /// The zones whose ground is within the border.
     neighbours: BTreeMap<Zone, Neighbour>,
     /// Calls whose object is nowhere now.
@@ -127,19 +132,55 @@ pub(super) struct Shown<'s> {
 
 impl Across {
     pub fn new(map: Arc<ZoneMap>, me: Zone) -> Self {
-        let near = map.zones().filter(|zone| {
-            *zone != me && map.area(me).gap(&map.area(*zone)) <= map.border() + SLACK
-        });
+        let near = near(&map, me);
         let neighbours = near.map(|zone| (zone, Neighbour::default())).collect();
         Self {
             map,
+            me,
+            present: BTreeSet::new(),
             neighbours,
             late: Vec::new(),
         }
     }
 
+    /// The borders are those of `map` now. Returns what to say.
+    pub fn set_map(
+        &mut self,
+        map: Arc<ZoneMap>,
+        world: &mut World,
+        driver: &mut ScriptDriver,
+    ) -> Vec<(Zone, Near)> {
+        let near: BTreeSet<Zone> = near(&map, self.me).collect();
+        self.neighbours.retain(|zone, neighbour| {
+            let stays = near.contains(zone);
+            if !stays {
+                neighbour.forget_all(world, driver);
+            }
+            stays
+        });
+        let mut says = Vec::new();
+        for zone in near {
+            if self.neighbours.contains_key(&zone) {
+                continue;
+            }
+            let met = self.present.contains(&zone);
+            let neighbour = Neighbour {
+                met,
+                ..Neighbour::default()
+            };
+            self.neighbours.insert(zone, neighbour);
+            // It may have begun before this side heard of it.
+            if met {
+                says.push((zone, Near::Again));
+            }
+        }
+        self.map = map;
+        says
+    }
+
     /// The server of `zone` is there, and knows nothing.
     pub fn met(&mut self, zone: Zone) {
+        self.present.insert(zone);
         if let Some(neighbour) = self.neighbours.get_mut(&zone) {
             neighbour.told.clear();
             (neighbour.met, neighbour.began, neighbour.begins) = (true, false, false);
@@ -148,6 +189,7 @@ impl Across {
 
     /// The server of `zone` is gone. What it had stands where it stood.
     pub fn lost(&mut self, zone: Zone) {
+        self.present.remove(&zone);
         if let Some(neighbour) = self.neighbours.get_mut(&zone) {
             (neighbour.met, neighbour.begins) = (false, false);
         }
@@ -244,9 +286,11 @@ impl Across {
         match says {
             Near::Begin => {
                 neighbour.begins = true;
-                for root in neighbour.theirs.keys().copied().collect::<Vec<_>>() {
-                    neighbour.forget(root, world, driver);
-                }
+                neighbour.forget_all(world, driver);
+            }
+            Near::Again => {
+                neighbour.told.clear();
+                neighbour.began = false;
             }
             // Of a conversation that ended.
             Near::News(_) if !neighbour.begins => {}
@@ -288,6 +332,14 @@ impl Across {
         let mut trees = self.neighbours.values().flat_map(|n| n.theirs.values());
         self.late.is_empty() && trees.all(|tree| tree.waits.is_none())
     }
+}
+
+/// The zones whose ground is near that of `me`.
+fn near(map: &ZoneMap, me: Zone) -> impl Iterator<Item = Zone> + '_ {
+    let reach = map.border() + SLACK;
+    let gap = move |zone: Zone| map.area(me).gap(&map.area(zone));
+    map.zones()
+        .filter(move |zone| *zone != me && gap(*zone) <= reach)
 }
 
 fn root_of(world: &World, object: Entity) -> Entity {
@@ -442,6 +494,12 @@ impl Neighbour {
         }
         if let Some(object) = tree.objects.get(&root) {
             driver.drop_copy(world, *object);
+        }
+    }
+
+    fn forget_all(&mut self, world: &mut World, driver: &mut ScriptDriver) {
+        for root in self.theirs.keys().copied().collect::<Vec<_>>() {
+            self.forget(root, world, driver);
         }
     }
 
