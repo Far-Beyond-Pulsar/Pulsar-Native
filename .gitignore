@@ -28,6 +28,7 @@ crates/ui/target/rust-analyzer/flycheck0/stdout
 out.txt
 /tools/set-logo/target
 /tools/repo_check/target
+/tools/live_edit/target
 composed_shader_debug.wgsl
 /.vscode/fastsearch
 .cargo_metadata_full.json

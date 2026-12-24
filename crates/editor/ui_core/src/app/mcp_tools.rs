@@ -6,6 +6,8 @@
 //! AI client can put an asset in front of the person. A file that already has a
 //! tab anywhere in the dock gets that tab activated, as the Content browser does,
 //! instead of a second editor.
+//!
+//! `editor_redraw` draws every window again.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -124,6 +126,25 @@ fn open_file(arguments: &str) -> ToolResult {
         Ok(Err(message)) | Err(message) => {
             ToolResult::error(format!("could not open {shown}: {message}"))
         }
+    }
+}
+
+fn redraw(_: &str) -> ToolResult {
+    match ui_common::ui_call::call(Duration::from_secs(5), |cx| cx.refresh_windows()) {
+        Ok(()) => ToolResult::json(&json!({ "redrawn": true })),
+        Err(message) => ToolResult::error(message),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "editor_redraw",
+        title: "Draw the editor again",
+        description: "Draw every window of the editor again, whether anything in it changed or not. After code of the running editor was replaced (tools/live_edit), this is what shows it.",
+        input_schema: r#"{"type":"object","properties":{}}"#,
+        annotations: Annotations::WRITES_IDEMPOTENT,
+        call: redraw,
     }
 }
 

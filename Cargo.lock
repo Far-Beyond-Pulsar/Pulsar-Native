@@ -8789,11 +8789,9 @@ dependencies = [
  "engine_fs",
  "object 0.39.1",
  "pdb",
- "proc-macro2",
  "pulsar_hot_reload",
- "quote",
  "serde_json",
- "syn 2.0.119",
+ "source_changes",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
@@ -19829,6 +19827,15 @@ dependencies = [
  "solid-rs",
  "thiserror 2.0.20",
  "zip 9.5.0",
+]
+
+[[package]]
+name = "source_changes"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

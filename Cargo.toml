@@ -377,6 +377,8 @@ members = [
 exclude = [
     # A workspace of its own, so the checks build without the engine (`cargo repo-check`).
     "tools/repo_check",
+    # Also one of its own: it runs while the engine is built (`just live`).
+    "tools/live_edit",
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
@@ -697,6 +699,7 @@ pulsar_world_registry              = { path = "crates/core/pulsar_world_registry
 pulsar_hot_code                    = { path = "crates/core/pulsar_hot_code" }
 pulsar_hot_reload                  = { path = "crates/core/pulsar_hot_reload" }
 hot_patch                          = { path = "crates/editor/hot_patch" }
+source_changes                     = { path = "crates/editor/source_changes" }
 pulsar_component_lifecycle         = { path = "crates/core/pulsar_component_lifecycle" }
 pulsar_scene_model                 = { path = "crates/core/pulsar_scene_model" }
 pulsar_class                       = { path = "crates/core/pulsar_class" }

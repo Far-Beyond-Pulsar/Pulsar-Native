@@ -5,7 +5,8 @@
 //! what is not done.
 //!
 //! - [`changes`] compares two versions of the game's source: only the bodies of
-//!   functions can be patched.
+//!   functions can be patched (`source_changes`, which `tools/live_edit` uses for
+//!   the engine's own crates).
 //! - [`Program`] builds a patch from the newly compiled crate.
 //! - [`Listener`] and [`Game`] are the running game's end of the line.
 //! - [`Session`] puts them together: it follows the source and says what became

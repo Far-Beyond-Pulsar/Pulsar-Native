@@ -1,0 +1,44 @@
+[package]
+name = "live_edit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Runs the editor and brings edits of the engine's own code into it while it runs: only the edited crate is compiled, and only the changed functions are replaced. A developer's tool; nothing of it is in the editor. Run: just live"
+
+# A standalone tool, not part of the main workspace: it runs while the workspace is
+# built, and must not hold a library that build replaces.
+[workspace]
+
+[dependencies]
+# Which edits a running program can take. It depends on nothing of the engine.
+source_changes = { path = "../../crates/editor/source_changes" }
+# Where the running editor writes how its tool server is reached.
+pulsar_install_layout = { path = "../../crates/core/pulsar_install_layout" }
+
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+memchr = "2"
+memmap2 = "0.9"
+# Says when a source file is saved.
+notify = "8"
+# Reads the compiled crates and the running program's files.
+object = { version = "0.39", default-features = false, features = ["archive", "read", "std"] }
+rustc-demangle = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.31", features = ["ptrace", "process", "signal", "uio"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Reading the compiled crates of a big package takes ten times as long without.
+[profile.dev]
+opt-level = 2
+debug = 1
+
+[lints.clippy]
+disallowed_methods = "deny"
