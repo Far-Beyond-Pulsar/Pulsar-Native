@@ -7,14 +7,14 @@ use std::sync::Arc;
 use pulsar_net::game::{Channel, Event, HOST};
 use pulsar_net::player::PlayerKey;
 use pulsar_scene_model::piloted::Ask;
-use pulsar_state_sync::cells::{Ack, Mirror, Said};
+use pulsar_scenedb::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
 use super::fields;
 use super::protocol::{
     decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, PROTOCOL,
 };
-use super::{layout, schema, Lanes};
+use super::{id_of, layout, number_of, schema, Lanes};
 
 /// A report goes with every tick that heard something, and this often anyway:
 /// one may be lost, and the player may have moved.
@@ -115,8 +115,8 @@ impl Remote {
         let place = self.values.get(&net).and_then(|v| v.get(&fields::PLACE));
         let placed = place.and_then(|held| Some((held.tick, fields::read_place(&held.bytes)?)));
         let known = placed.or_else(|| {
-            let (tick, values) = self.joined.as_mut()?.mirror.find(net)?;
-            Some((tick, Lanes::try_from(values).ok()?))
+            let seen = self.joined.as_mut()?.mirror.find(id_of(net))?;
+            Some((seen.tick, Lanes::try_from(seen.state.numbers).ok()?))
         });
         self.states.insert(net, known);
     }
@@ -212,20 +212,24 @@ impl Remote {
                 protocol,
                 position_step,
                 cell_size,
+                layout: fingerprint,
                 send_hz,
                 by_name,
                 ..
             } => {
                 let sizes = [position_step, cell_size, send_hz];
                 let usable = sizes.iter().all(|size| size.is_finite() && **size > 0.0);
-                if *protocol != PROTOCOL || !usable {
+                // Without the same one, the bytes of a diff would be others.
+                let layout = usable.then(|| layout(*position_step, *cell_size));
+                let layout = layout.filter(|layout| layout.fingerprint() == *fingerprint);
+                let Some(layout) = layout.filter(|_| *protocol == PROTOCOL) else {
                     tracing::error!(protocol, "The server runs another version");
                     self.close(now);
                     return;
-                }
+                };
                 tracing::info!("Joined the server");
                 self.joined = Some(Joined {
-                    mirror: Mirror::new(layout(*position_step, *cell_size)),
+                    mirror: Mirror::new(&layout),
                     rules: Rules {
                         schema: schema(*position_step),
                         send_hz: *send_hz,
@@ -276,10 +280,12 @@ impl Remote {
         let mut newest = 0;
         let result = joined.mirror.read(
             bytes,
-            |net, tick, lanes| {
-                let lanes = Lanes::try_from(lanes);
-                if let (Some(state), Ok(lanes)) = (states.borrow_mut().get_mut(&net), lanes) {
-                    *state = Some((tick, lanes));
+            |seen| {
+                let lanes = Lanes::try_from(seen.state.numbers);
+                let mut states = states.borrow_mut();
+                let state = states.get_mut(&number_of(seen.object));
+                if let (Some(state), Ok(lanes)) = (state, lanes) {
+                    *state = Some((seen.tick, lanes));
                 }
             },
             |said| {
@@ -363,7 +369,8 @@ fn hold(
     states: &mut HashMap<u32, Option<(u32, Lanes)>>,
     said: Said<'_>,
 ) {
-    let held = values.entry(said.object).or_default();
+    let net = number_of(said.object);
+    let held = values.entry(net).or_default();
     if let Some(known) = held.get_mut(&said.field) {
         if known.tick >= said.tick {
             return;
@@ -379,12 +386,50 @@ fn hold(
         bytes: said.bytes.into(),
     };
     held.insert(said.field, value);
-    let Some(state) = states.get_mut(&said.object) else {
+    let Some(state) = states.get_mut(&net) else {
         return;
     };
     if said.field != fields::PLACE {
-        fresh.push((said.object, said.field));
+        fresh.push((net, said.field));
     } else if let Some(lanes) = fields::read_place(said.bytes) {
         *state = Some((said.tick, lanes));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether a client joins a server that says this.
+    fn joins(protocol: u32, step: f64, fingerprint: u64) -> bool {
+        let nobody = "127.0.0.1:9".parse().expect("an address");
+        let socket = pulsar_net::game::bind("127.0.0.1:0".parse().expect("an address"));
+        let socket = Box::new(socket.expect("a socket"));
+        let connection = pulsar_net::game::Client::new(socket, nobody, None, 1_000_000);
+        let (key, _) = PlayerKey::new().expect("a key");
+        let mut remote = Remote::new(connection.expect("a client"), Arc::new(key));
+        let welcome = ServerMessage::Welcome {
+            protocol,
+            player: 1,
+            level: None,
+            since: 0,
+            position_step: step,
+            cell_size: 50.0,
+            layout: fingerprint,
+            send_hz: 30.0,
+            by_name: false,
+        };
+        remote.hear(welcome, 0);
+        remote.joined()
+    }
+
+    #[test]
+    fn a_server_that_lays_a_state_out_otherwise_is_not_joined() {
+        let right = layout(0.002, 50.0).fingerprint();
+        assert!(joins(PROTOCOL, 0.002, right));
+        assert!(!joins(PROTOCOL + 1, 0.002, right));
+        assert!(!joins(PROTOCOL, 0.004, right), "another step");
+        assert!(!joins(PROTOCOL, 0.0, right), "no step at all");
+        assert!(!joins(PROTOCOL, 0.002, right ^ 1));
     }
 }

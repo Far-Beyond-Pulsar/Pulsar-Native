@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 use parking_lot::Mutex;
-use pulsar_state_sync::cells::{Fanout, Range};
+use pulsar_scenedb::cells::{Fanout, Range};
 
 use super::delivery::{Delivery, Shown};
 use super::feed::ZoneSays;
@@ -128,7 +128,7 @@ impl Gateway {
             max_objects: settings.max_entities,
         };
         let layout = layout(settings.position_step, settings.cell_size);
-        let world = Fanout::new(layout, merge.arena(), range);
+        let world = Fanout::new(&layout, range);
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));

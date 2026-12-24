@@ -1,4 +1,3 @@
-mod cells;
 mod common;
 
 mod net_sim;
