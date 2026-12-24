@@ -3,16 +3,18 @@ name = "editor_flight"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Starts the editor on projects, flies its viewport's camera along stored paths (the viewport_flight tool) and prints each leg's frame rate and times. Run: just editor-flight --project <dir> --out <dir>"
+description = "Starts the editor on a project's levels, flies its viewport's camera along stored paths (the viewport_flight tool) and prints each leg's frame rate and times. Run: just editor-flight --project <dir> --out <dir>"
 
 [dependencies]
 clap = { workspace = true }
 engine_fs = { workspace = true }
 pulsar_mcp = { workspace = true }
-pulsar_plugins = { workspace = true }
 serde_json = { workspace = true }
 # The editor's MCP server is plain HTTP on loopback.
 ureq = { version = "3.0", default-features = false, features = ["json"] }
+
+[dev-dependencies]
+pulsar_plugins = { workspace = true }
 
 [lints]
 workspace = true

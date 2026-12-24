@@ -50,13 +50,15 @@ impl Server {
 }
 
 impl Editor {
-    /// Start `program` on `project` and wait, for `limit` at most, until its
-    /// level's viewport draws. It keeps its own `engine.log`; what it prints
+    /// Start `program` on `project`'s `level` (absolute paths) and wait, for
+    /// `limit` at most, until the level is loaded and its viewport draws. It keeps its own `engine.log`; what it prints
     /// as an error shows here.
-    pub fn start(program: &Path, project: &Path, limit: Duration) -> Result<Self> {
+    pub fn start(program: &Path, project: &Path, level: &Path, limit: Duration) -> Result<Self> {
         let process = Command::new(program)
             .arg("--project-path")
             .arg(project)
+            .arg("--level")
+            .arg(level)
             .arg("--skip-compatibility-notice")
             .env("PULSAR_MCP", "1")
             // Any free port: another editor may have the default one.
@@ -87,7 +89,9 @@ impl Editor {
                 .ok_or_else(|| "no endpoint file".into())
         })?;
         editor.until(deadline, "its level did not open", |editor| {
-            editor.call("level_editor_get_camera", json!({}))
+            // Named, so an editor still loading it does not answer for it.
+            let level = json!({ "file_path": level.display().to_string() });
+            editor.call("level_editor_get_camera", level)
         })?;
         Ok(editor)
     }
@@ -176,8 +180,9 @@ mod tests {
     fn a_program_that_closes_is_not_waited_for() {
         // This test's own program, given arguments it does not know, exits.
         let program = std::env::current_exe().expect("a program");
+        let folder = std::env::temp_dir();
         let started = Instant::now();
-        let error = Editor::start(&program, &std::env::temp_dir(), Duration::from_secs(60))
+        let error = Editor::start(&program, &folder, &folder, Duration::from_secs(60))
             .err()
             .expect("it is no editor");
         assert!(error.to_string().contains("closed"), "{error}");

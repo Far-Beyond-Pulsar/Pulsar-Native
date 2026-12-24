@@ -1,20 +1,19 @@
 //! Tests the editor's viewport while its camera moves: starts the real editor
-//! on each project it is given, flies the camera along stored paths, near and
-//! far, and keeps what each frame took and what it looked like.
+//! on each level of a project it is given, flies the camera along stored
+//! paths, near and far, and keeps what each frame took and what it looked like.
 //!
 //! ```text
 //! editor_flight --project <dir> --out <dir>                     every flight in `flights/`
 //! editor_flight --project <dir> --out <dir> --flight walk       one of them, or a file of your own
-//! editor_flight --project <folder of projects> --out <dir>      every project in it, one after the other
+//! editor_flight ... --level scene/hall.level --level scene/town.level   these levels, one after the other
 //! editor_flight ... --set rendering/tsr_quality=quality         a project setting for this run only
 //! ```
 //!
 //! A flight is a JSON file of the arguments of the editor's `viewport_flight`
 //! tool without its `folder` (`.agents/MCP.md`). Those directly in `flights/`
 //! are relative to the camera the level opens with, so they fly any level;
-//! those in `flights/<project>/` go through places of that project's level
-//! and fly it alone (a project is known by its folder's name). Each writes
-//! `<out>/<project>/<flight>/` (`flight.json`, `moving_NN.png`,
+//! those in a folder there go through places of the levels `STORED` names for
+//! them. Each writes `<out>/<level>/<flight>/` (`flight.json`, `moving_NN.png`,
 //! `settled_NN.png`), which `render_regress flight <folder>` measures; the
 //! numbers go to stdout, a line a value, for a regression case's `log` metrics.
 //!
@@ -28,7 +27,6 @@ mod editor;
 use clap::Parser;
 use editor::Editor;
 use engine_fs::virtual_fs;
-use pulsar_plugins::PROJECT_FILE;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -38,15 +36,18 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(Parser)]
 #[command(about = "Flies the editor's viewport camera along stored paths and measures it")]
 struct Cli {
-    /// The project to open (its start level is flown), or a folder of
-    /// projects: each of them. May be given again.
-    #[arg(long = "project", required = true)]
-    projects: Vec<PathBuf>,
+    /// The project to open.
+    #[arg(long)]
+    project: PathBuf,
+    /// A level of it to fly, by its path in the project. May be given again:
+    /// each is flown in an editor of its own.
+    #[arg(long = "level", default_value = "scene/default.level")]
+    levels: Vec<PathBuf>,
     /// A new folder for the results.
     #[arg(long)]
     out: PathBuf,
     /// A stored flight by name, or a file. Default: every stored one that
-    /// flies the project.
+    /// flies the level.
     #[arg(long = "flight")]
     flights: Vec<String>,
     /// The editor (default: `pulsar_engine` beside this program).
@@ -62,39 +63,33 @@ struct Cli {
 
 /// A flight of `flights/`.
 struct Stored {
-    /// The one project it flies (its folder's name), if not any.
-    project: Option<&'static str>,
+    /// The levels it goes through places of, by file name; none for a flight
+    /// relative to the camera, which flies any.
+    levels: &'static [&'static str],
     name: &'static str,
     text: &'static str,
 }
 
 const STORED: &[Stored] = &[
     Stored {
-        project: None,
+        levels: &[],
         name: "walk",
         text: include_str!("../flights/walk.json"),
     },
     Stored {
-        project: None,
+        levels: &[],
         name: "climb",
         text: include_str!("../flights/climb.json"),
     },
 ];
 
-/// The stored flights that fly `project`, its own first.
-fn stored(project: &str) -> Vec<&'static Stored> {
-    let mut flights: Vec<&Stored> = STORED
+/// The flights of `level` (its file's name), by name with their arguments:
+/// those `asked` for, or every stored one that flies it.
+fn flights(level: &str, asked: &[String]) -> Result<Vec<(String, Value)>> {
+    let stored: Vec<&Stored> = STORED
         .iter()
-        .filter(|flight| flight.project.is_none_or(|only| only == project))
+        .filter(|flight| flight.levels.is_empty() || flight.levels.contains(&level))
         .collect();
-    flights.sort_by_key(|flight| flight.project.is_none());
-    flights
-}
-
-/// `project`'s flights, by name with their arguments: those `asked` for, or
-/// every stored one that flies it.
-fn flights(project: &str, asked: &[String]) -> Result<Vec<(String, Value)>> {
-    let stored = stored(project);
     let parse = |flight: &Stored| Ok((flight.name.to_owned(), serde_json::from_str(flight.text)?));
     if asked.is_empty() {
         return stored.into_iter().map(parse).collect();
@@ -117,35 +112,20 @@ fn flights(project: &str, asked: &[String]) -> Result<Vec<(String, Value)>> {
     asked.iter().map(find).collect()
 }
 
-/// The projects `given` names, by name with their folder: each a project's
-/// folder, or a folder of them.
-fn projects(given: &[PathBuf]) -> Result<Vec<(String, PathBuf)>> {
-    let is_project = |folder: &Path| virtual_fs::is_file(&folder.join(PROJECT_FILE));
+/// `project`'s `levels`, by name with their files.
+fn levels(project: &Path, levels: &[PathBuf]) -> Result<Vec<(String, PathBuf)>> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
-    for folder in given {
-        let folder = std::path::absolute(folder)?;
-        let mut here = Vec::new();
-        if is_project(&folder) {
-            here.push(folder.clone());
-        } else {
-            let entries = virtual_fs::list_dir(&folder)?.into_iter();
-            here.extend(
-                entries
-                    .map(|e| folder.join(e.name))
-                    .filter(|f| is_project(f)),
-            );
-            here.sort();
+    for level in levels {
+        let file = project.join(level);
+        if !virtual_fs::is_file(&file) {
+            return Err(format!("{}: no such level", file.display()).into());
         }
-        if here.is_empty() {
-            return Err(format!("{}: no project there", folder.display()).into());
+        let name = level.file_stem().unwrap_or_default().to_string_lossy();
+        // Their results would share a folder.
+        if found.iter().any(|(other, _)| *other == name) {
+            return Err(format!("two levels are named {name}: fly them apart").into());
         }
-        for folder in here {
-            let name = folder.file_name().unwrap_or_default().to_string_lossy();
-            if found.iter().any(|(other, _)| *other == name) {
-                return Err(format!("two projects are named {name}").into());
-            }
-            found.push((name.into_owned(), folder));
-        }
+        found.push((name.into_owned(), file));
     }
     Ok(found)
 }
@@ -204,17 +184,19 @@ fn lines(name: &str, answer: &Value) -> Vec<String> {
     lines
 }
 
-/// Opens the project at `folder`, sets `settings` for the run and flies
-/// `flights`, each into `out/<flight>`.
+/// Opens `project` on the level `name` at `file`, sets the settings of the run
+/// and flies `flights`, each into `out/<flight>`.
 fn fly(
     cli: &Cli,
     program: &Path,
-    (project, folder): &(String, PathBuf),
+    project: &Path,
+    (name, file): (&str, &Path),
     flights: Vec<(String, Value)>,
     out: &Path,
 ) -> Result<()> {
-    println!("[{project}] opening {} ...", folder.display());
-    let editor = Editor::start(program, folder, Duration::from_secs(cli.open_limit))?;
+    println!("[{name}] opening {} ...", file.display());
+    let limit = Duration::from_secs(cli.open_limit);
+    let editor = Editor::start(program, project, file, limit)?;
     for text in &cli.settings {
         let (owner, key, value) = setting(text)?;
         editor.call(
@@ -222,12 +204,13 @@ fn fly(
             serde_json::json!({ "owner": owner, "key": key, "value": value }),
         )?;
     }
-    for (name, mut arguments) in flights {
-        arguments["folder"] = out.join(&name).display().to_string().into();
-        let name = format!("{project}/{name}");
-        println!("[{name}] flying ...");
+    for (flight, mut arguments) in flights {
+        arguments["folder"] = out.join(&flight).display().to_string().into();
+        arguments["viewport"] = file.display().to_string().into();
+        let flight = format!("{name}/{flight}");
+        println!("[{flight}] flying ...");
         let answer = editor.call("viewport_flight", arguments)?;
-        for line in lines(&name, &answer) {
+        for line in lines(&flight, &answer) {
             println!("{line}");
         }
     }
@@ -239,9 +222,10 @@ fn run(cli: &Cli) -> Result<()> {
     for text in &cli.settings {
         setting(text)?;
     }
-    let runs = projects(&cli.projects)?
+    let project = std::path::absolute(&cli.project)?;
+    let runs = levels(&project, &cli.levels)?
         .into_iter()
-        .map(|project| Ok((flights(&project.0, &cli.flights)?, project)))
+        .map(|(name, file)| Ok((flights(&name, &cli.flights)?, name, file)))
         .collect::<Result<Vec<_>>>()?;
     virtual_fs::create_dir_all(&cli.out)?;
     let out = std::path::absolute(&cli.out)?;
@@ -250,12 +234,13 @@ fn run(cli: &Cli) -> Result<()> {
         None => std::env::current_exe()?
             .with_file_name(format!("pulsar_engine{}", std::env::consts::EXE_SUFFIX)),
     };
-    // A project that fails does not keep the others from flying.
+    // A level that fails does not keep the others from flying.
     let mut failed = Vec::new();
-    for (flights, project) in runs {
-        if let Err(error) = fly(cli, &program, &project, flights, &out.join(&project.0)) {
-            println!("[{}] FAILED: {error}", project.0);
-            failed.push(project.0);
+    for (flights, name, file) in runs {
+        let level = (name.as_str(), file.as_path());
+        if let Err(error) = fly(cli, &program, &project, level, flights, &out.join(&name)) {
+            println!("[{name}] FAILED: {error}");
+            failed.push(name);
         }
     }
     if failed.is_empty() {
@@ -293,7 +278,7 @@ mod tests {
                 .collect();
             assert_eq!(seconds[0], 0.0, "{name}");
             assert!(seconds.windows(2).all(|p| p[0] < p[1]), "{name}");
-            if stored.project.is_none() {
+            if stored.levels.is_empty() {
                 assert_eq!(flight["relative"], true, "{name}");
                 for axis in ["x", "y", "z", "yaw", "pitch"] {
                     assert_eq!(keys[0][axis].as_f64(), Some(0.0), "{name} {axis}");
@@ -308,35 +293,25 @@ mod tests {
     }
 
     #[test]
-    fn a_project_flies_what_is_asked_or_every_flight_for_it() {
+    fn a_level_flies_what_is_asked_or_every_flight_for_it() {
         let names = |asked: &[String]| -> Vec<String> {
-            let flights = flights("a project", asked).expect("flights");
+            let flights = flights("a level", asked).expect("flights");
             flights.into_iter().map(|(name, _)| name).collect()
         };
         assert_eq!(names(&[]), ["walk", "climb"]);
         assert_eq!(names(&["climb".to_owned()]), ["climb"]);
-        assert!(flights("a project", &["no such flight".to_owned()]).is_err());
+        assert!(flights("a level", &["no such flight".to_owned()]).is_err());
     }
 
     #[test]
-    fn a_folder_of_projects_is_each_of_them() {
-        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples");
-        let names = |given: &[PathBuf]| -> Vec<String> {
-            let found = projects(given).expect("projects");
-            found.into_iter().map(|(name, _)| name).collect()
-        };
-        let one = examples.join("voxel_planet");
-        assert_eq!(names(std::slice::from_ref(&one)), ["voxel_planet"]);
-        let all = names(std::slice::from_ref(&examples));
-        assert!(
-            all.len() > 1 && all.contains(&"voxel_planet".to_owned()),
-            "{all:?}"
-        );
-        assert!(
-            projects(&[one, examples.clone()]).is_err(),
-            "one name twice"
-        );
-        assert!(projects(&[examples.join("voxel_planet/scene")]).is_err());
+    fn a_level_is_a_file_of_the_project_with_a_name_of_its_own() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples");
+        let example = example.join("voxel_planet");
+        let level = PathBuf::from("scene/default.level");
+        let found = levels(&example, std::slice::from_ref(&level)).expect("its level");
+        assert_eq!(found, [("default".to_owned(), example.join(&level))]);
+        assert!(levels(&example, &[level.clone(), level]).is_err());
+        assert!(levels(&example, &["scene/none.level".into()]).is_err());
     }
 
     #[test]
