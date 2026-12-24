@@ -32,6 +32,11 @@ use super::screenshot_tool::EditorState;
 /// How long the viewport may take to answer where its camera is.
 const CAMERA_ANSWER: Duration = Duration::from_secs(10);
 
+/// How long the viewport may take to take a flight. It looks for one every
+/// frame it draws, so this only outlasts a frame that stalls (a level still
+/// opening); a hidden viewport never takes it, and is not waited for longer.
+const FLIGHT_TAKEN: Duration = Duration::from_secs(60);
+
 /// A pose of the path as the caller writes it.
 #[derive(Deserialize, Debug, Clone, Copy)]
 #[serde(deny_unknown_fields)]
@@ -221,17 +226,22 @@ fn request(state: &EditorState, flight: CameraFlight) -> Result<(), String> {
     Ok(())
 }
 
-/// Write what the flight sends into `folder` until it is over.
+/// Write what the flight sends into `folder` until it is over. The viewport
+/// has `taken` to take it and `patience` to end it.
 fn collect(
     state: &EditorState,
     listener: &FlightListener,
     folder: &Path,
+    taken: Duration,
     patience: Duration,
 ) -> Result<FlightReport, String> {
-    let deadline = Instant::now() + patience;
+    let started = Instant::now();
+    let mut limit = taken.min(patience);
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match listener.events.recv_timeout(left) {
+        match listener
+            .events
+            .recv_timeout(limit.saturating_sub(started.elapsed()))
+        {
             Ok(FlightEvent::Picture {
                 capture,
                 which,
@@ -247,17 +257,20 @@ fn collect(
                 return Err("the viewport closed before the flight ended".into())
             }
             Err(RecvTimeoutError::Timeout) => {
-                let never_taken = state.write().build.pending_flight.take().is_some();
-                return Err(if never_taken {
-                    "the viewport did not take the flight: it is not drawing (is its window \
-                     minimised, or the level's tab hidden?)"
-                        .into()
-                } else {
-                    format!(
+                if state.write().build.pending_flight.take().is_some() {
+                    return Err(
+                        "the viewport did not take the flight: it is not drawing (is its window \
+                         minimised, or the level's tab behind another?)"
+                            .into(),
+                    );
+                }
+                if limit == patience {
+                    return Err(format!(
                         "the flight was not over after {} s; pass a longer `timeout_seconds`",
                         patience.as_secs()
-                    )
-                });
+                    ));
+                }
+                limit = patience;
             }
         }
     }
@@ -282,7 +295,7 @@ fn fly(arguments: &str) -> Result<serde_json::Value, String> {
     request(&state, flight)?;
     // A viewport at rest does not look for requests until asked for a frame.
     let _ = ui_common::ui_call::call(Duration::from_secs(2), |cx| cx.refresh_windows());
-    let report = collect(&state, &listener, &folder, patience)?;
+    let report = collect(&state, &listener, &folder, FLIGHT_TAKEN, patience)?;
     let document = summary::document(&plan, &report);
     let text = serde_json::to_vec(&document).map_err(|e| format!("flight.json: {e}"))?;
     write(&folder.join("flight.json"), &text)?;
@@ -400,10 +413,17 @@ mod tests {
         let (second, _listener) = CameraFlight::new(plan.clone()).unwrap();
         assert!(request(&state, second).is_err());
         let folder = tempfile::tempdir().unwrap();
-        let error =
-            collect(&state, &listener, folder.path(), Duration::from_millis(50)).unwrap_err();
+        // It is not waited for as long as a whole flight may take.
+        let (soon, never) = (Duration::from_millis(50), Duration::from_secs(3600));
+        let error = collect(&state, &listener, folder.path(), soon, never).unwrap_err();
         assert!(error.contains("did not take the flight"), "{error}");
         assert!(state.read().build.pending_flight.is_none());
+        // One it took has the whole time: this one is not over in it.
+        let (flight, listener) = CameraFlight::new(plan.clone()).unwrap();
+        request(&state, flight).unwrap();
+        let _flying = state.write().build.pending_flight.take();
+        let error = collect(&state, &listener, folder.path(), soon, soon * 3).unwrap_err();
+        assert!(error.contains("was not over"), "{error}");
         // One never drawn is an error at once.
         let (flight, _listener) = CameraFlight::new(plan).unwrap();
         assert!(request(&editor((0, 0)), flight).is_err());
