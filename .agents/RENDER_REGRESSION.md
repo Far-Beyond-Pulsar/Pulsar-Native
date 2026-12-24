@@ -136,7 +136,7 @@ voxel_craft's `tools/flicker.py`.
 | Value | |
 |---|---|
 | `bright_share`, `dark_share` | share of pixels, in clusters of four or more, brighter (or darker) in motion than everything within two pixels of them at rest: noise, and light or shadow that is late. An edge a pixel off is neither |
-| `dot_share` | share of pixels standing out from the 3 x 3 around them (its median) in motion more than anything within two pixels does at rest: an edge or a thin gap broken into dots or steps |
+| `dots_ppm` | pixels in a million standing out from the 3 x 3 around them (its median) in motion more than anything within two pixels does at rest: an edge or a thin gap broken into dots or steps |
 | `grain` | how much a pixel differs from the mean of its 3 x 3, over the same at rest: above 1 noisier, below 1 blurred |
 | `mad` | mean absolute difference of the encoded values |
 | `lum_ratio` | mean luminance in motion over at rest (light that lags) |

@@ -133,6 +133,12 @@ pub const SPECKLE: f32 = 40.0 / 255.0;
 /// The pixels a speckle has at least: lone ones are edges aliasing.
 pub const SPECKLE_CLUSTER: usize = 4;
 
+/// How much more than at rest a pixel must stand out from those around it to
+/// count as a dot ([`standing_out`]): a few steps past what the resolve's
+/// jitter leaves, as a broken edge has the contrast of its surfaces, often
+/// less than a speckle's.
+const DOT: f32 = 10.0 / 255.0;
+
 /// Rec. 709 luminance of the sRGB-encoded values, 0 to 1.
 fn encoded_luminance(frame: &Frame) -> Vec<f32> {
     frame
@@ -158,8 +164,8 @@ const EDGE: usize = 2;
 ///   [`SPECKLE`], or darker than all, in clusters of [`SPECKLE_CLUSTER`] or
 ///   more: noise and late light, noise and late shadow. An edge a pixel off
 ///   is neither;
-/// - `dot_share`: the share of pixels standing out from the 3 x 3 around them
-///   by over [`SPECKLE`] more than any pixel within [`EDGE`] does in the
+/// - `dots_ppm`: pixels in a million standing out from the 3 x 3 around them
+///   by over [`DOT`] more than any pixel within [`EDGE`] does in the
 ///   settled picture ([`standing_out`]): an edge or a thin gap broken into
 ///   dots or steps, which `bright_share` takes for an edge a pixel off;
 /// - `grain`: how much a pixel differs from the mean of the 3 x 3 around it,
@@ -193,12 +199,12 @@ pub fn moving(moving: &Frame, settled: &Frame) -> Result<Values> {
     let dots = out
         .iter()
         .zip(&at_rest)
-        .filter(|(v, m)| *v - *m > SPECKLE)
+        .filter(|(v, m)| *v - *m > DOT)
         .count();
     let mut values = vec![
         ("bright_share", bright),
         ("dark_share", dark),
-        ("dot_share", dots as f64 / (w * h).max(1) as f64),
+        ("dots_ppm", 1.0e6 * dots as f64 / (w * h).max(1) as f64),
         ("grain", grain(&a, w, h) / grain(&b, w, h).max(1e-6)),
     ];
     let reduced = |frame: &Frame| -> Result<Linear> {
@@ -526,8 +532,8 @@ mod tests {
         let blocks = 16.0 / f64::from(w * h);
         assert_eq!(value(&found, "bright_share"), blocks);
         assert_eq!(value(&found, "dark_share"), blocks);
-        assert_eq!(value(&same, "dot_share"), 0.0);
-        assert_eq!(value(&shifted, "dot_share"), 0.0);
+        assert_eq!(value(&same, "dots_ppm"), 0.0);
+        assert_eq!(value(&shifted, "dots_ppm"), 0.0);
         assert!(value(&found, "grain") > 1.0);
     }
 
@@ -549,15 +555,15 @@ mod tests {
             |m: &[(&str, f64)], name: &str| m.iter().find(|(n, _)| *n == name).expect(name).1;
         let settled = picture(&|x, _| (20..23).contains(&x));
         let moved = moving(&picture(&|x, _| (21..24).contains(&x)), &settled).expect("measures");
-        assert_eq!(value(&moved, "dot_share"), 0.0, "a gap a pixel off");
+        assert_eq!(value(&moved, "dots_ppm"), 0.0, "a gap a pixel off");
         // The same gap in motion: 2 x 2 dots, two rows apart.
         let dotted = picture(&|x, y| (20..22).contains(&x) && y / 2 % 2 == 0);
         let found = moving(&dotted, &settled).expect("measures");
         assert_eq!(value(&found, "bright_share"), 0.0);
         // Every pixel of the 12 dots but the first one's row on the border.
         assert_eq!(
-            value(&found, "dot_share"),
-            (12 * 4 - 2) as f64 / f64::from(w * h)
+            value(&found, "dots_ppm"),
+            1.0e6 * (12 * 4 - 2) as f64 / f64::from(w * h)
         );
     }
 

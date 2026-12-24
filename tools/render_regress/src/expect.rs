@@ -104,11 +104,13 @@ pub fn floor(value: &str, reference: f64) -> f64 {
         "mad" => 0.25 / 255.0,
         "tile_max" => 1.0 / 255.0,
         // 1 pixel in 10,000 of the picture.
-        "bright_share" | "dark_share" | "dot_share" => 1.0e-4,
+        "bright_share" | "dark_share" => 1.0e-4,
         // 0.2% of the light.
         "lum_ratio" | "ratio" | "mre" => 0.002,
         // One speckle pixel a frame; an event frame.
         "speckle_px" | "events" => 1.0,
+        // Two pixels of a 1080p picture.
+        "dots_ppm" => 1.0,
         // 2% of the value.
         _ => 0.02 * reference.abs(),
     }

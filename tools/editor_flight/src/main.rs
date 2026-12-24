@@ -63,8 +63,8 @@ struct Cli {
 
 /// A flight of `flights/`.
 struct Stored {
-    /// The levels it goes through places of, by file name; none for a flight
-    /// relative to the camera, which flies any.
+    /// The levels it goes through places of, by name ([`level_name`]); none
+    /// for a flight relative to the camera, which flies any.
     levels: &'static [&'static str],
     name: &'static str,
     text: &'static str,
@@ -96,6 +96,13 @@ const STORED: &[Stored] = &[
         name: "aisle",
         text: include_str!("../flights/intel_sponza/aisle.json"),
     },
+    // `assets/examples/voxel_planet`: 160 m over grass at 20 m/s, at eye
+    // height, a slight turn halfway.
+    Stored {
+        levels: &["voxel_planet"],
+        name: "low",
+        text: include_str!("../flights/voxel_planet/low.json"),
+    },
     Stored {
         levels: &[],
         name: "walk",
@@ -108,7 +115,7 @@ const STORED: &[Stored] = &[
     },
 ];
 
-/// The flights of `level` (its file's name), by name with their arguments:
+/// The flights of `level` ([`level_name`]), by name with their arguments:
 /// those `asked` for, or every stored one that flies it.
 fn flights(level: &str, asked: &[String]) -> Result<Vec<(String, Value)>> {
     let stored: Vec<&Stored> = STORED
@@ -137,6 +144,17 @@ fn flights(level: &str, asked: &[String]) -> Result<Vec<(String, Value)>> {
     asked.iter().map(find).collect()
 }
 
+/// What a level of `project` is called: its file's name, and the project's
+/// for the `default.level` every project has.
+fn level_name(project: &Path, level: &Path) -> String {
+    let name = level.file_stem().unwrap_or_default();
+    let name = match project.file_name() {
+        Some(project) if name == "default" => project,
+        _ => name,
+    };
+    name.to_string_lossy().into_owned()
+}
+
 /// `project`'s `levels`, by name with their files.
 fn levels(project: &Path, levels: &[PathBuf]) -> Result<Vec<(String, PathBuf)>> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
@@ -145,12 +163,12 @@ fn levels(project: &Path, levels: &[PathBuf]) -> Result<Vec<(String, PathBuf)>> 
         if !virtual_fs::is_file(&file) {
             return Err(format!("{}: no such level", file.display()).into());
         }
-        let name = level.file_stem().unwrap_or_default().to_string_lossy();
+        let name = level_name(project, level);
         // Their results would share a folder.
         if found.iter().any(|(other, _)| *other == name) {
             return Err(format!("two levels are named {name}: fly them apart").into());
         }
-        found.push((name.into_owned(), file));
+        found.push((name, file));
     }
     Ok(found)
 }
@@ -329,6 +347,11 @@ mod tests {
         assert_eq!(sponza, ["nave", "aisle", "walk", "climb"]);
         assert_eq!(names("a level", &["climb"]).unwrap(), ["climb"]);
         assert!(names("a level", &["nave"]).is_err(), "through its walls");
+        let planet = level_name(
+            Path::new("some/voxel_planet"),
+            Path::new("scene/default.level"),
+        );
+        assert_eq!(names(&planet, &[]).unwrap(), ["low", "walk", "climb"]);
         assert!(names("a level", &["no such flight"]).is_err());
     }
 
@@ -338,7 +361,7 @@ mod tests {
         let example = example.join("voxel_planet");
         let level = PathBuf::from("scene/default.level");
         let found = levels(&example, std::slice::from_ref(&level)).expect("its level");
-        assert_eq!(found, [("default".to_owned(), example.join(&level))]);
+        assert_eq!(found, [("voxel_planet".to_owned(), example.join(&level))]);
         assert!(levels(&example, &[level.clone(), level]).is_err());
         assert!(levels(&example, &["scene/none.level".into()]).is_err());
     }
