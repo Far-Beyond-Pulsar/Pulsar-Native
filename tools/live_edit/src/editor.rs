@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::disk;
+use crate::{cargo, disk};
 
 /// How long the editor gets to answer. It draws when it can, also without that.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -58,7 +58,7 @@ pub fn start(
         .into_iter()
         .map(Path::to_owned)
         .chain(std::env::split_paths(&before));
-    let mut command = Command::new(program);
+    let mut command = cargo::outside(program);
     if let Some(work) = work {
         command.env("PULSAR_CONTINUE_FROM", &work.folder);
         // One opened from the editor's own list.

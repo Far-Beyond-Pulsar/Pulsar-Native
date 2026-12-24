@@ -18,6 +18,7 @@
 )))]
 compile_error!("live_edit writes x86-64 code into programs on Linux and Windows only");
 
+mod cargo;
 #[cfg(windows)]
 mod coff;
 mod compile;

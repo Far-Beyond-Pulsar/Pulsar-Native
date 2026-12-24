@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 use source_changes::Sources;
 
-use crate::disk;
+use crate::{cargo, disk};
 
 /// A package with a library.
 #[derive(Clone, Debug)]
@@ -26,7 +26,7 @@ pub struct Packages(BTreeMap<String, Package>);
 
 impl Packages {
     pub fn read(repository: &Path) -> Result<Self> {
-        let output = Command::new("cargo")
+        let output = cargo::outside("cargo")
             .args(["metadata", "--format-version", "1"])
             .current_dir(repository)
             // It can have something to fetch first, and says so.

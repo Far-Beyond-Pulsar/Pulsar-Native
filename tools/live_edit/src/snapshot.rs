@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::{disk, library};
+use crate::{cargo, disk, library};
 
 /// Tells this program that it stands in the compiler's place, and where to write.
 const RECORD_INTO: &str = "LIVE_EDIT_RECORD_INTO";
@@ -153,7 +153,7 @@ pub struct Built {
 
 impl Built {
     fn new(repository: &Path, arguments: &[String]) -> Result<Option<Self>> {
-        let output = Command::new("cargo")
+        let output = cargo::outside("cargo")
             .arg("build")
             .args(arguments)
             .args(["--message-format", "json-render-diagnostics"])
@@ -314,7 +314,7 @@ fn record_calls(
     }
     let into = folder.join("calls");
     disk::create(&into)?;
-    let output = Command::new("cargo")
+    let output = cargo::outside("cargo")
         .arg("build")
         .args(arguments)
         .args(["--message-format", "short", "--target-dir"])

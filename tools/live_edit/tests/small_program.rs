@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 8] = [
     (
         "Cargo.toml",
         r#"
@@ -25,6 +25,15 @@ resolver = "3"
 name = "handle"
 version = "0.1.0"
 edition = "2024"
+"#,
+    ),
+    (
+        // Like that of `ring`, which much of the editor stands on.
+        "handle/build.rs",
+        r#"
+fn main() {
+    println!("cargo::rerun-if-env-changed=CARGO_PKG_NAME");
+}
 "#,
     ),
     (
@@ -298,9 +307,28 @@ impl Drop for Run {
     }
 }
 
+/// The same build, started from a terminal, finds everything built.
+fn builds_nothing_again(folder: &Path, arguments: &[&str]) {
+    let mut cargo = Command::new("cargo");
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("CARGO_PKG_")) {
+        cargo.env_remove(name);
+    }
+    let output = cargo
+        .arg("build")
+        .args(arguments)
+        .current_dir(folder)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let words = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{words}");
+    assert!(!words.contains("Compiling"), "{words}");
+}
+
 fn takes_edits(arguments: &[&str]) {
     let run = Run::new(arguments);
     run.says("Ready");
+    builds_nothing_again(run.folder.path(), arguments);
     run.says("opened front 80 wide, brass rings 5");
     run.says("stuck: after 3 and new: x rings 3");
 
