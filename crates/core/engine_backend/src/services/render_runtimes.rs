@@ -51,6 +51,7 @@ mod memory;
 mod offscreen;
 mod pacing;
 mod performance;
+mod replaced_pools;
 mod runtime;
 mod scheduler;
 mod service;

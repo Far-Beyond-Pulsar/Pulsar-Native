@@ -123,6 +123,8 @@ members = [
     "tools/render_regress",
     # Load-tests a game's multiplayer server with headless players (`just net-bots`).
     "tools/net_bots",
+    # A player in a browser, and a check of one beside a desktop player (`just page-player`).
+    "tools/page_player",
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
@@ -171,7 +173,14 @@ members = [
     "plugins/vendor/npcs/component",
     "plugins/vendor/npcs/editor",
     "plugins/vendor/npcs/examples",
+    # Vehicles (`pulsar.vehicles`).
+    "plugins/vendor/vehicles",
+    "plugins/vendor/vehicles/sim",
+    "plugins/vendor/vehicles/assets",
+    "plugins/vendor/vehicles/component",
+    "plugins/vendor/vehicles/editor",
     "plugins/vendor/audio",
+    "plugins/vendor/audio/api",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
@@ -288,6 +297,7 @@ members = [
     "plugins/vendor/meshes/feature/vg-cull",
     "plugins/vendor/meshes/feature/vg-raster",
     "plugins/vendor/meshes/feature/vg-shade",
+    "plugins/vendor/meshes/feature/instance-sets",
     "plugins/vendor/meshes/impostor/bake",
     "plugins/vendor/meshes/impostor/format",
     "plugins/vendor/meshes/vg/build",
@@ -378,6 +388,8 @@ exclude = [
     # owned and resolved by WGPUI rather than polluting Pulsar's workspace graph.
     "crates/ui/wgpui",
     "crates/renderer/helio",
+    # `profiling_impl` once more, as an rlib: only a build for a browser may see it.
+    "crates/external/pulsar-profiling/crates/profiling_impl_web",
 ]
 
 default-members = ["crates/core/engine"]
@@ -442,6 +454,8 @@ helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
 # So does the fluid world, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And every wheel of every vehicle, many times a physics step.
+vehicles_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -555,6 +569,12 @@ npcs_plugin                        = { path = "plugins/vendor/npcs" }
 npcs_component                     = { path = "plugins/vendor/npcs/component" }
 npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
+audio_api = { path = "plugins/vendor/audio/api" }
+vehicles_plugin                    = { path = "plugins/vendor/vehicles" }
+vehicles_sim                       = { path = "plugins/vendor/vehicles/sim" }
+vehicles_assets                    = { path = "plugins/vendor/vehicles/assets" }
+vehicles_component                 = { path = "plugins/vendor/vehicles/component" }
+vehicles_editor                    = { path = "plugins/vendor/vehicles/editor" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_mixer = { path = "plugins/vendor/audio/mixer" }
 audio_space = { path = "plugins/vendor/audio/space" }
@@ -869,6 +889,7 @@ helio-pass-vg-bvh = { path = "plugins/vendor/meshes/feature/vg-bvh" }
 helio-pass-vg-cull = { path = "plugins/vendor/meshes/feature/vg-cull" }
 helio-pass-vg-raster = { path = "plugins/vendor/meshes/feature/vg-raster" }
 helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
+helio-pass-instance-sets = { path = "plugins/vendor/meshes/feature/instance-sets" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
 helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }

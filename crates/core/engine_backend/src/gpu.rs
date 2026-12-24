@@ -7,7 +7,9 @@
 //! dropped every frame grow driver memory and cost CPU in submit and poll.
 //!
 //! - [`BindGroupCache`]: a bind group kept while the resources it binds are
-//!   the same ones; rebuilt only when one of them is replaced.
+//!   the same ones; rebuilt only when one of them is replaced. Not for a scene
+//!   buffer: it would keep a grown pool's old one while its owner is idle
+//!   (`helio_core::gpu_cache::BindGroupSlot` lets go of it).
 //! - [`ReadbackRing`]: GPU-to-CPU copies through a ring of reused
 //!   `MAP_READ` buffers, mapped asynchronously; the frame never waits.
 //! - [`Uploads`]: a staging pool for CPU-to-GPU writes, recorded into an
@@ -65,41 +67,6 @@ impl<K: PartialEq, Extra> BindGroupCache<K, Extra> {
     /// Bind groups built so far.
     pub fn created(&self) -> u64 {
         self.created
-    }
-}
-
-impl BindGroupCache<Vec<wgpu::Buffer>> {
-    /// The bind group binding whole `buffers[i]` at binding `i`.
-    pub fn buffers(
-        &mut self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        label: &str,
-        buffers: &[&wgpu::Buffer],
-    ) -> &wgpu::BindGroup {
-        let same = self.built.as_ref().is_some_and(|(bound, _, _)| {
-            bound.len() == buffers.len() && bound.iter().zip(buffers).all(|(a, b)| a == *b)
-        });
-        if same {
-            return &self.built.as_ref().expect("checked above").1;
-        }
-        let key = buffers.iter().map(|b| (*b).clone()).collect();
-        self.get_or_build(key, |bound| {
-            let entries: Vec<_> = bound
-                .iter()
-                .enumerate()
-                .map(|(binding, buffer)| wgpu::BindGroupEntry {
-                    binding: binding as u32,
-                    resource: buffer.as_entire_binding(),
-                })
-                .collect();
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout,
-                entries: &entries,
-            });
-            (group, ())
-        })
     }
 }
 
@@ -450,34 +417,5 @@ mod tests {
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(ring.copy(&device, &mut encoder, &source, 16));
         assert_eq!(ring.created(), 3);
-    }
-
-    /// A bind group is rebuilt only when a bound buffer is replaced.
-    #[test]
-    fn bind_groups_follow_their_buffers() {
-        let (device, _queue) = gpu();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let mut cache = BindGroupCache::default();
-        let first = storage(&device, 16);
-        for _ in 0..10 {
-            cache.buffers(&device, &layout, "test", &[&first]);
-        }
-        assert_eq!(cache.created(), 1);
-        let second = storage(&device, 16);
-        cache.buffers(&device, &layout, "test", &[&second]);
-        cache.buffers(&device, &layout, "test", &[&second]);
-        assert_eq!(cache.created(), 2);
     }
 }

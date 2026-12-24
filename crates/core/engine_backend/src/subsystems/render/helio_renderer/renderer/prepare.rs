@@ -46,8 +46,12 @@ impl HelioRenderer {
         let mailbox = Arc::clone(&self.pending_camera_state);
         let mut pending = mailbox.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(queued) = pending.take() {
+            let moved = self.camera_moves.load(Ordering::Acquire);
+            if queued.unmoved_since.is_some_and(|mark| mark != moved) {
+                return;
+            }
             // Under the mailbox's lock: whoever asks where the camera is finds the pose queued or shown.
-            self.set_editor_camera_state(queued.state);
+            self.place_camera(queued.state);
             self.view_changed = true;
             self.reset_taa_next_frame |= queued.jump;
         }

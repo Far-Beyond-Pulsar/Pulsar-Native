@@ -68,6 +68,25 @@ impl LevelEditorPanel {
         self.helio_mailbox.as_ref().map(editor_camera)
     }
 
+    /// A loaded level's saved camera, unless the camera moved since `mark`
+    /// (`HelioEditorMailbox::camera_mark` at the start of the load).
+    pub(super) fn apply_saved_camera_state(
+        &mut self,
+        camera: Option<&LevelEditorCameraState>,
+        mark: u64,
+    ) {
+        if let (Some(camera), Some(mailbox)) = (camera, &self.helio_mailbox) {
+            mailbox.queue_saved_camera(
+                EditorCameraState {
+                    position: camera.position,
+                    yaw: camera.yaw,
+                    pitch: camera.pitch,
+                },
+                mark,
+            );
+        }
+    }
+
     pub(super) fn apply_editor_camera_state(&mut self, camera: Option<&LevelEditorCameraState>) {
         let Some(camera) = camera else {
             return;

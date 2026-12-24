@@ -14,6 +14,7 @@ mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;
 pub(crate) mod split_viewports;
+mod startup_level;
 mod workspace_sync;
 
 use gpui::*;

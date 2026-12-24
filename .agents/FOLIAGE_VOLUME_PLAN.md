@@ -135,7 +135,7 @@ Plant storage is the existing format (`api/src/stored.rs`) extended, not replace
   closing the "world space, no layer transform" gap of the stored plan). A volume moved in the editor moves its
   plants for free; the file does not change.
 - Format v2: the type table holds `(kind id, params blob)` instead of `(mesh, materials, radius, height)`; v1 files
-  read as kind `mesh` (migration at decode, section 4 of this plan's migration). The 16-byte record is unchanged
+  read as kind `mesh` (migration at decode, section 4 of this plan's migration). The record is unchanged
   (`kind` is the type index; `variant` seeds blade/tuft variation).
 - Small volumes: `Embedded` writes the same bytes base64 inside the level's component data so a hand-made
   10-plant clump needs no file. Above the cap the editor moves it to a file (one command, undoable).
@@ -439,7 +439,8 @@ still recommendations.
   any number of volumes.
 - Format: `StoredFoliage::decode` reads version 1 and version 2. Version 2's type table entry is
   `kind id (text), blob length (u32), blob`; the `mesh` blob is a version 1 entry. Any other kind refuses
-  the file. `encode` still writes version 1: nothing needs version 2 yet, and older builds read version 1.
+  the file. `encode` writes version 1 where every plant stands upright, so older builds read it, and version 3 (version
+  2's table, plus the cells' `StoredForm`) where one leans, hangs, is stretched or mirrored (stored plan, "File format").
 - No alias. A record of the old class is an unresolved component: the level loads in the editor and the game,
   saves the record unchanged, the properties panel shows no card for it, and the editor's load logs one
   warning per unknown class. The same holds for `FoliageVolume` while the plugin is disabled.

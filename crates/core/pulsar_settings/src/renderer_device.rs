@@ -3,8 +3,9 @@
 //!
 //! A host creates its graphics device from these: the graphics API, the
 //! adapter it prefers, whether the device asks for hardware ray queries, how
-//! static meshes build their ray-traced acceleration structures, and how many
-//! frames may be queued for presentation. They are mounted twice because they
+//! static meshes build their ray-traced acceleration structures, how much video
+//! memory it takes from the driver at a time, and how many frames may be queued
+//! for presentation. They are mounted twice because they
 //! are two different decisions:
 //!
 //! - [`editor::renderer`](crate::editor::renderer) (`editor.renderer`): this
@@ -42,6 +43,12 @@ pub const HARDWARE_RAY_QUERIES_DEFAULT: bool = true;
 /// platform's choice), `fast_trace` or `fast_build`.
 pub const STATIC_BLAS_BUILD: &str = "static_blas_build";
 pub const STATIC_BLAS_BUILD_DEFAULT: &str = "auto";
+
+/// How much video memory the device takes from the driver at a time, for the
+/// resources that share a block: `small` (up to 64 MiB) or `large` (up to
+/// 256 MiB).
+pub const MEMORY_BLOCKS: &str = "memory_blocks";
+pub const MEMORY_BLOCKS_DEFAULT: &str = "small";
 
 /// The most frames a host queues for presentation (1 to 4).
 pub const MAX_FRAME_LATENCY: &str = "max_frame_latency";
@@ -115,6 +122,24 @@ pub fn schema(title: &'static str, description: &'static str) -> NamespaceSchema
             }),
         )
         .setting(
+            MEMORY_BLOCKS,
+            SchemaEntry::new(
+                "How much video memory is taken from the driver at a time. Small blocks go back \
+                 to it sooner after a level has loaded and leave less unused; large blocks ask \
+                 the driver less often. A phone or a standalone headset always uses small ones",
+                MEMORY_BLOCKS_DEFAULT,
+            )
+            .label("Video Memory Blocks")
+            .page("Renderer / Device")
+            .requires_restart()
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Small (64 MiB)", "small"),
+                    DropdownOption::new("Large (256 MiB)", "large"),
+                ],
+            }),
+        )
+        .setting(
             MAX_FRAME_LATENCY,
             SchemaEntry::new("Maximum frames queued for presentation", MAX_FRAME_LATENCY_DEFAULT)
                 .label("Maximum Frame Latency")
@@ -142,11 +167,12 @@ pub fn register(
 }
 
 /// Every device setting's key, in the order the schema declares them.
-pub const KEYS: [&str; 5] = [
+pub const KEYS: [&str; 6] = [
     BACKEND_PREFERENCE,
     GPU_PREFERENCE,
     HARDWARE_RAY_QUERIES,
     STATIC_BLAS_BUILD,
+    MEMORY_BLOCKS,
     MAX_FRAME_LATENCY,
 ];
 
@@ -212,6 +238,10 @@ mod tests {
         assert_eq!(
             default(STATIC_BLAS_BUILD),
             ConfigValue::String(STATIC_BLAS_BUILD_DEFAULT.to_owned())
+        );
+        assert_eq!(
+            default(MEMORY_BLOCKS),
+            ConfigValue::String(MEMORY_BLOCKS_DEFAULT.to_owned())
         );
         assert_eq!(
             default(MAX_FRAME_LATENCY),

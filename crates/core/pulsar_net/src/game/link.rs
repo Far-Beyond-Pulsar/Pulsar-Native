@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 
 use super::congestion::Congestion;
 use super::path::{Ack, Path, Received};
-use super::{Channel, Event, Way, HEADERS, MAX_STATE};
+use super::{Channel, Event, Way, MAX_STATE, SEALED};
 use crate::reliable::{Inbox, Outbox, Piece, HEAD};
 use crate::secure::Established;
 use crate::udp::{Datagrams, UdpLane};
@@ -168,7 +168,7 @@ impl Link {
         if let Some(number) = sealed {
             // One that the system does not take is lost like any other.
             let _ = io.send_to(&datagram, self.addr);
-            let bytes = datagram.len() + HEADERS;
+            let bytes = datagram.len() + io.headers();
             self.spoke_us = now_us;
             self.congestion.spend(bytes);
             if kind != QUIET {
@@ -213,16 +213,17 @@ impl Link {
 
     /// Returns what is left of their share while more waits.
     fn send_pieces(&mut self, io: &mut dyn Datagrams, now_us: u64) -> usize {
-        let overhead = UdpLane::overhead() + HEADERS;
+        let overhead = UdpLane::overhead() + io.headers();
+        let most = io.room().saturating_sub(SEALED);
         let may = self.congestion.allowance(now_us);
         let mut may = may.min((may + self.kept) / 2);
-        let mut body = Vec::with_capacity(MAX_STATE);
+        let mut body = Vec::with_capacity(most);
         while self.outboxes.iter().any(Outbox::waits) {
             if may < LEAST {
                 self.congestion.held_back();
                 return may;
             }
-            let room = MAX_STATE.min(may - overhead);
+            let room = most.min(may - overhead);
             body.clear();
             let mut pieces = Vec::new();
             for channel in Channel::ALL {

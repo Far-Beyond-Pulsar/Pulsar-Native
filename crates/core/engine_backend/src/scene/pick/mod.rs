@@ -63,6 +63,37 @@ impl PickShape {
     }
 }
 
+/// [`PickRegistration::triangles`].
+pub type TriangleSource = fn(
+    world: &World,
+    wanted: &dyn Fn(Entity) -> bool,
+    visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool,
+);
+
+/// A ray test that may read geometry from the disk: it owns what it reads, and
+/// runs on a thread that may wait.
+pub type DeferredRayTest = Box<dyn FnOnce() -> Option<f32> + Send>;
+
+/// A kind's answer to a ray ([`PickRegistration::hit`]): the nearest hit, or
+/// `None` for a miss.
+pub enum RayTest {
+    /// Tested, from what is in memory.
+    Done(Option<f32>),
+    /// Still to test: the content may not be in memory. The caller's thread
+    /// must not wait for the disk.
+    Deferred(DeferredRayTest),
+}
+
+impl RayTest {
+    /// The answer, waiting for the disk if need be.
+    pub fn resolve(self) -> Option<f32> {
+        match self {
+            Self::Done(hit) => hit,
+            Self::Deferred(test) => test(),
+        }
+    }
+}
+
 /// A kind's pick contract: the shape of its objects and how a ray refines it.
 /// The kind's plugin root submits one (`p.add`); the readers name no kind.
 pub struct PickRegistration {
@@ -75,14 +106,13 @@ pub struct PickRegistration {
     pub shape: fn(world: &World, object: Entity) -> Option<PickShape>,
     /// A ray in `object`'s local space (the direction's length makes the hit parameter a world
     /// distance) against its content of this kind: `None` when it has no content to test (the
-    /// shape is the answer), `Some(None)` for a miss, `Some(Some(t))` for the nearest hit.
-    /// Absent: the shape alone decides.
-    pub hit: Option<
-        fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<Option<f32>>,
-    >,
+    /// shape is the answer). Absent: the shape alone decides.
+    pub hit:
+        Option<fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<RayTest>>,
     /// Every enabled triangle of this kind in `world`, in its object's local space, until `visit`
     /// returns `false` (placement and origin code). Absent: none.
-    pub triangles: Option<fn(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool)>,
+    /// Only of the objects `wanted` accepts, asked before anything of them is read.
+    pub triangles: Option<TriangleSource>,
     /// The object's sub-objects (a layer's plants): picked and described by the kind from its own
     /// structure, as opaque handles, never as objects. Absent: the object is the pick.
     pub sub_objects: Option<&'static SubObjectFns>,
@@ -224,15 +254,15 @@ pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)
         })
 }
 
-/// Every kind's answer for the local ray against `object`, one per kind that has content to test
-/// (`Some(None)` a miss, `Some(Some(t))` a hit); kinds with nothing to test are skipped.
+/// Every kind's answer for the local ray against `object`, one per kind that has content to test;
+/// kinds with nothing to test are skipped.
 #[cfg(feature = "render")]
 pub(crate) fn local_hits(
     world: &World,
     object: Entity,
     origin: Vec3,
     direction: Vec3,
-    mut answer: impl FnMut(Option<f32>),
+    mut answer: impl FnMut(RayTest),
 ) {
     for registration in pulsar_plugins::registered::<PickRegistration>() {
         let Some(shape) = (registration.shape)(world, object) else {
@@ -240,7 +270,7 @@ pub(crate) fn local_hits(
         };
         let refined = match registration.hit {
             Some(hit) => hit(world, object, origin, direction),
-            None => shape.ray(origin, direction),
+            None => shape.ray(origin, direction).map(RayTest::Done),
         };
         if let Some(result) = refined {
             answer(result);
@@ -248,8 +278,14 @@ pub(crate) fn local_hits(
     }
 }
 
-/// Every content triangle in `world` (every kind's), in its object's local space, until `visit` returns `false`.
-pub fn content_triangles(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool) {
+/// Every content triangle (every kind's) of the objects in `world` that `wanted` accepts, in its
+/// object's local space, until `visit` returns `false`. The geometry of an accepted object may be
+/// read from the disk, so accept no more than are needed.
+pub fn content_triangles(
+    world: &World,
+    wanted: &dyn Fn(Entity) -> bool,
+    visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool,
+) {
     let going = std::cell::Cell::new(true);
     let mut forward = |object: Entity, triangle: [Vec3; 3]| {
         going.set(going.get() && visit(object, triangle));
@@ -257,7 +293,7 @@ pub fn content_triangles(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3])
     };
     for registration in pulsar_plugins::registered::<PickRegistration>() {
         if let Some(triangles) = registration.triangles {
-            triangles(world, &mut forward);
+            triangles(world, wanted, &mut forward);
         }
         if !going.get() {
             return;

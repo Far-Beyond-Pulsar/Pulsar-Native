@@ -7,3 +7,4 @@ mod installed_set;
 mod linked_editors;
 mod regenerate_player_character_graph;
 mod skeletal_component_property_editors;
+mod vehicles;
