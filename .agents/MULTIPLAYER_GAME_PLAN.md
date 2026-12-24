@@ -695,6 +695,7 @@ of its own (section 21). `--zone-listen` is for a machine whose own address is n
 - **What stands just across the edge** is there as a copy, up to `border` metres of the file (50): bodies meet it, and
   scripts find it and read its variables. Its scripts do not run. An event marked to run on the server, the owner or
   everyone runs where the object is, wherever it is called. Destroying a copy is refused with a warning.
+  A copy is in no store: an object that went stays gone in this one's while its copy is here (`capture::kept_here`).
 - **Several gateways** may share the players. Each has a number. Who joins again through another one replaces their
   older connection there.
 - **The connections between the servers** are encrypted, and only who has the secret can be one of them. They find each

@@ -173,6 +173,40 @@ The zones' servers tick at the same moments by the clock on the wall (`net/slots
 news spread over a tick and sent 58 times a second instead of 30, with half as many bytes again. Machines whose clocks
 differ by more than about 8 ms get that too, and nothing worse.
 
+## One world with a director, 10,000 players (2026-12-24)
+
+Zones that split and join (`MULTIPLAYER_GAME_PLAN.md`, section 24), for 15 minutes. A crowd wanders through the world
+four times, a server is killed every 15 s and the director with every fifth:
+
+```
+just net-bots --bots 10000 --objects 10000 --in-sight 10 --rate 2 --servers 7 --gateways 3 --player-threads 2
+  --work 50 --respawns 2 --rejoins 5 --seconds 900 --day 220 --kill-every 15 --check
+  --rules '{"split_above":0.4,"merge_below":0.3,"split_after_s":3,"merge_after_s":5}'
+```
+
+| | |
+|---|---:|
+| Splits, joins | 18, 16 |
+| Most zones at once | 6 |
+| Servers killed, directors killed | 59, 11 |
+| Half of the times a zone was without a server were at most | 1.0 s |
+| The longest, when the director was killed too | 8.1 s |
+| Lost connections, joins nobody answered | 0, 0 |
+| Objects lost or doubled, of 10,000 | 0 |
+| Wrong at the end, of the 224,141 objects the players had together | 0 |
+| Sent to each player | 0.9 kB/s |
+
+Rougher and smaller: 50 players and 2,000 objects of which 200 a second are replaced, 9 servers, one killed every 4 to
+8 s. In four runs of 7 minutes 308 servers and 59 directors were killed: nothing lost or doubled, every player right.
+An earlier run of this kind found an object that was there twice (`save/tests/across.rs`,
+`a_zone_knows_what_stands_across_its_edge`, has what caused it).
+
+**What it does not show.** All of it ran on 4 cores: the director, 7 servers, 3 gateways and 10,000 players. So the
+world is sent twice a second and not 30 times, a player has about 10 objects in sight, and half of what they see is up
+to 0.45 s old. The players look and have no character. `--work` makes a zone's tick longer by waiting, so that it is
+busy for the director and not for the machine. Whether 10,000 players get 30 sends a second is a question for several
+machines, and was not tried.
+
 ## What it leaves out
 
 - Players send where they look from and nothing else: the server takes no gameplay input yet.
