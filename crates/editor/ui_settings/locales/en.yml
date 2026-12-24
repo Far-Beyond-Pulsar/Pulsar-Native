@@ -6,3 +6,12 @@ Settings.TempFiles.DeleteOld: "Permanently delete files older than 30 days from 
 Settings.TempFiles.DeleteAll: "Permanently clear %{selection}?"
 Settings.TempFiles.AllFolders: "all project temp folders"
 Settings.TempFiles.Delete: "Delete files"
+
+# "Reset all" in the list of changed settings
+Settings.ResetAll.Button: "Reset all"
+Settings.ResetAll.Tooltip: "Put every setting in this list back to its default"
+Settings.ResetAll.Title: "Reset %{count} settings to their defaults?"
+Settings.ResetAll.TitleOne: "Reset 1 setting to its default?"
+Settings.ResetAll.More: "and %{count} more"
+Settings.ResetAll.Unsaved: "Nothing is written to disk until you press Save."
+Settings.ResetAll.Reset: "Reset"
