@@ -113,6 +113,51 @@ fn a_set_round_trips_split_into_bounded_containers() {
 }
 
 #[test]
+fn an_open_entry_reads_any_part_of_it() {
+    use std::io::{Read, Seek, SeekFrom};
+    let dir = tempfile::tempdir().unwrap();
+    let files = files();
+    pack(dir.path(), &files, small());
+    let set = std::sync::Arc::new(PakSet::open(dir.path(), key()).unwrap());
+    for (path, want) in &files {
+        let mut all = Vec::new();
+        set.open_entry(path).unwrap().read_to_end(&mut all).unwrap();
+        assert_eq!(&all, want, "{path}");
+    }
+    let want = &files["assets/meshes/big.mesh"];
+    let mut file = set.open_entry("assets/meshes/big.mesh").unwrap();
+    assert_eq!(file.seek(SeekFrom::End(0)).unwrap(), want.len() as u64);
+    assert_eq!(file.read(&mut [0; 8]).unwrap(), 0);
+    // Within a block, over the edge of one, and back.
+    for start in [50_000, 4_090, 99_990, 0] {
+        let mut part = [0; 10];
+        file.seek(SeekFrom::Start(start)).unwrap();
+        file.read_exact(&mut part).unwrap();
+        assert_eq!(part, want[start as usize..][..10], "{start}");
+    }
+    assert!(file.seek(SeekFrom::Current(-20)).is_err());
+    assert!(matches!(set.open_entry("nope"), Err(PakError::Missing(_))));
+}
+
+#[test]
+fn a_damaged_entry_fails_when_it_is_read_in_parts() {
+    use std::io::Read;
+    let dir = tempfile::tempdir().unwrap();
+    let (report, _) = pack(dir.path(), &files(), small());
+    for name in &report.containers {
+        let path = dir.path().join(name);
+        let mut bytes = std::fs::read(&path).unwrap();
+        for at in (100..bytes.len()).step_by(1000) {
+            bytes[at] ^= 1;
+        }
+        std::fs::write(&path, bytes).unwrap();
+    }
+    let set = std::sync::Arc::new(PakSet::open(dir.path(), key()).unwrap());
+    let mut file = set.open_entry("assets/meshes/big.mesh").unwrap();
+    assert!(file.read_to_end(&mut Vec::new()).is_err());
+}
+
+#[test]
 fn nothing_is_stored_in_plaintext() {
     let dir = tempfile::tempdir().unwrap();
     let mut files = files();

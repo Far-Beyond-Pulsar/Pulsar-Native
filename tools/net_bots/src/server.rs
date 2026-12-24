@@ -98,7 +98,7 @@ fn transform(position: [f64; 3]) -> TransformValue {
     }
 }
 
-fn configure(scenario: &Scenario) -> Result<()> {
+pub fn configure(scenario: &Scenario) -> Result<()> {
     let config = engine_state::settings::global_config();
     pulsar_settings::register_all_settings(config);
     let project = config
@@ -184,7 +184,7 @@ impl World {
 }
 
 /// This process's memory in megabytes and processor time.
-fn usage() -> (f64, Duration) {
+pub fn usage() -> (f64, Duration) {
     let mut system = sysinfo::System::new();
     let Ok(id) = sysinfo::get_current_pid() else {
         return (0.0, Duration::ZERO);
@@ -199,8 +199,8 @@ fn usage() -> (f64, Duration) {
 }
 
 /// What is measured, from when it was asked for.
-struct Measuring {
-    started: Instant,
+pub struct Measuring {
+    pub started: Instant,
     cpu: Duration,
     before: ServerStats,
     ticks: Vec<f64>,
@@ -209,20 +209,20 @@ struct Measuring {
 }
 
 impl Measuring {
-    fn start(game: &TickLoop) -> Self {
+    pub fn start(now: ServerStats) -> Self {
         Self {
             started: Instant::now(),
             cpu: usage().1,
-            before: game.server_stats().unwrap_or_default(),
+            before: now,
             ticks: Vec::new(),
             sends: Vec::new(),
             parts: Parts::default(),
         }
     }
 
-    fn add(&mut self, objects: Duration, tick: Duration, game: &TickLoop) {
+    pub fn add(&mut self, objects: Duration, tick: Duration, now: ServerStats) {
         let ms = |time: Duration| time.as_secs_f64() * 1e3;
-        let times = game.server_stats().unwrap_or_default().times;
+        let times = now.times;
         self.ticks.push(ms(objects + tick));
         self.sends.push(ms(times.network()));
         self.parts.objects += ms(objects);
@@ -235,9 +235,8 @@ impl Measuring {
         self.parts.reliable += ms(times.reliable);
     }
 
-    fn finish(mut self, game: &TickLoop, memory_empty: f64) -> Measured {
+    pub fn finish(mut self, after: ServerStats, players: usize, memory_empty: f64) -> Measured {
         let seconds = self.started.elapsed().as_secs_f64();
-        let after = game.server_stats().unwrap_or_default();
         let (memory, cpu) = usage();
         let ticks = self.ticks.len();
         for part in [
@@ -268,11 +267,15 @@ impl Measuring {
             refused: after.traffic.refused - self.before.traffic.refused,
             received: after.traffic.received - self.before.traffic.received,
             received_bytes: after.traffic.received_bytes - self.before.traffic.received_bytes,
-            players: game.net_status().peers,
+            players,
             memory_empty,
             memory,
         }
     }
+}
+
+pub fn stats(game: &TickLoop) -> ServerStats {
+    game.server_stats().unwrap_or_default()
 }
 
 pub fn run(scenario: &str) -> Result<()> {
@@ -293,7 +296,7 @@ pub fn run(scenario: &str) -> Result<()> {
     let mut due = Instant::now();
     loop {
         match commands.try_recv() {
-            Ok(Command::Measure) => measuring = Some(Measuring::start(&world.game)),
+            Ok(Command::Measure) => measuring = Some(Measuring::start(stats(&world.game))),
             Ok(Command::Settle) => {
                 settled = true;
                 say(&Said::Settled {
@@ -316,22 +319,28 @@ pub fn run(scenario: &str) -> Result<()> {
         world.game.tick_once();
         let ticked = start.elapsed().saturating_sub(moved);
         if let Some(mut current) = measuring.take() {
-            current.add(moved, ticked, &world.game);
+            current.add(moved, ticked, stats(&world.game));
             if current.started.elapsed().as_secs_f64() < scenario.seconds {
                 measuring = Some(current);
             } else {
-                say(&Said::Measured(current.finish(&world.game, memory_empty)))?;
+                let players = world.game.net_status().peers;
+                let measured = current.finish(stats(&world.game), players, memory_empty);
+                say(&Said::Measured(measured))?;
             }
         }
 
-        // As `TickLoop::run_blocking` keeps time: late ticks are caught up
-        // with, but not a server that fell far behind.
-        due += step;
-        let now = Instant::now();
-        match due.checked_duration_since(now) {
-            Some(wait) => std::thread::sleep(wait),
-            None if due + step * 4 < now => due = now,
-            None => {}
-        }
+        wait(&mut due, step);
+    }
+}
+
+/// Wait for the next tick, as `TickLoop::run_blocking` keeps time: late ticks
+/// are caught up with, but not a server that fell far behind.
+pub fn wait(due: &mut Instant, step: Duration) {
+    *due += step;
+    let now = Instant::now();
+    match due.checked_duration_since(now) {
+        Some(wait) => std::thread::sleep(wait),
+        None if *due + step * 4 < now => *due = now,
+        None => {}
     }
 }

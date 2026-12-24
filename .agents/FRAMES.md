@@ -539,3 +539,15 @@ Known, not fixed. Ordered roughly by how much they matter.
   the test scene (mesh radius ~173 m, so the far content was directly visible, and the
   near portal faced away from the camera). Portal tests must face the near portal at the
   camera (`rotate_y(.., 180.0)`) and keep the far portal thousands of metres away.
+
+## Where a point of the world is on the screen
+
+`pulsar_scene_model::drawn_view::DrawnView` answers it: the eye (f64), the view-projection relative to the eye and the
+picture's size, as a frame was really drawn (the lens's field of view included; overscan and jitter left out). It is the
+one projection of a point: the editor's `HelioRenderer::project_world_point`, scripts and the widgets use it.
+
+- `SceneRenderer::prepare_frame` hands it to the render-host parts (`RenderHostPart::set_view`) before the frame is
+  drawn. What stands on an object in the picture (a widget with `follow_object`) uses this one, so it never lags.
+- A game's renderer also publishes it on the world (`drawn_view::publish`): Rust reads `drawn_view::last_drawn(world)`,
+  scripts and Blueprints call `game::world_to_screen` ("World To Screen"). That is the last frame drawn. An editor
+  viewport, a tile of a capture and a headset's eye publish none, and a server never has one.

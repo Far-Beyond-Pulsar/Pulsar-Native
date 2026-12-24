@@ -1,0 +1,198 @@
+//! What part of a world a server program is: all of it, one zone, or the
+//! gateway its players join (`--zones`, `--zone`, `--gateway`).
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Instant;
+
+use pulsar_settings::project::multiplayer as keys;
+
+use super::{stop_signal, ServerOptions, STATUS_EVERY};
+use crate::net::{setting, Gateway};
+use crate::zones::{Zone, ZoneMap};
+
+/// Where a server of a world in zones without `--zone-secret-file` takes what
+/// its servers know.
+const SECRET_VARIABLE: &str = "PULSAR_ZONE_SECRET";
+/// What is shorter could be guessed.
+const SHORTEST_SECRET: usize = 16;
+
+/// See the module doc.
+pub(super) enum Part {
+    Whole,
+    Zone { map: Arc<ZoneMap>, me: Zone },
+    Gateway { map: Arc<ZoneMap>, number: u8 },
+}
+
+impl Part {
+    pub(super) fn of(options: &ServerOptions) -> Result<Self, String> {
+        let Some(path) = &options.zones else {
+            let stray = [
+                ("--zone", options.zone.is_some()),
+                ("--gateway", options.gateway.is_some()),
+                ("--zone-listen", options.zone_listen.is_some()),
+                ("--zone-secret-file", options.zone_secret_file.is_some()),
+            ];
+            let stray = stray.iter().find(|(_, given)| *given);
+            return match stray {
+                Some((flag, _)) => Err(format!("{flag} needs --zones FILE")),
+                None => Ok(Self::Whole),
+            };
+        };
+        let text = engine_fs::virtual_fs::read_to_string(path)
+            .map_err(|error| format!("--zones {}: {error}", path.display()))?;
+        let map =
+            ZoneMap::read(&text).map_err(|error| format!("--zones {}: {error}", path.display()))?;
+        let map = Arc::new(map);
+        match (&options.zone, options.gateway) {
+            (Some(name), None) => {
+                let me = map
+                    .named(name)
+                    .ok_or_else(|| format!("--zone: {} has no zone `{name}`", path.display()))?;
+                if options.world().is_none() {
+                    return Err(
+                        "--zone needs --world: what goes from one zone to another is \
+                                safe only when both keep what they have"
+                            .to_owned(),
+                    );
+                }
+                let of_players = [
+                    ("--port", options.port.is_some()),
+                    ("--max-players", options.max_players.is_some()),
+                    ("--password-file", options.password_file.is_some()),
+                ];
+                if let Some((flag, _)) = of_players.iter().find(|(_, given)| *given) {
+                    return Err(format!("{flag} is for the gateway: players join there"));
+                }
+                Ok(Self::Zone { map, me })
+            }
+            (None, Some(number)) => Ok(Self::Gateway { map, number }),
+            _ => Err("--zones needs --zone NAME or --gateway N, one of them".to_owned()),
+        }
+    }
+}
+
+impl ServerOptions {
+    /// What the servers of a world in zones know, and nobody else: who has it
+    /// can be one of them.
+    pub(super) fn zone_secret(&self) -> Result<String, String> {
+        let secret = match &self.zone_secret_file {
+            Some(path) => engine_fs::virtual_fs::read_to_string(path)
+                .map_err(|error| format!("--zone-secret-file {}: {error}", path.display()))?,
+            None => std::env::var(SECRET_VARIABLE).unwrap_or_default(),
+        };
+        let secret = secret.trim();
+        if secret.len() < SHORTEST_SECRET {
+            return Err(format!(
+                "the servers of a world in zones need a secret of {SHORTEST_SECRET} characters or \
+                 more, the same for all: --zone-secret-file FILE or {SECRET_VARIABLE}"
+            ));
+        }
+        Ok(secret.to_owned())
+    }
+}
+
+/// Be the gateway `number` of the world of `map` until told to stop.
+pub(super) fn run_gateway(
+    options: &ServerOptions,
+    map: &ZoneMap,
+    number: u8,
+) -> Result<(), String> {
+    let stop = stop_signal();
+    let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
+    let password = options.password()?;
+    let secret = options.zone_secret()?;
+    let mut gateway = Gateway::open(
+        number,
+        map,
+        &secret,
+        ([0, 0, 0, 0], port).into(),
+        password.as_deref(),
+        options.max_players,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut status = Instant::now() + STATUS_EVERY;
+    while !stop.load(Ordering::Relaxed) {
+        if !gateway.step() {
+            return Err("The network thread ended".to_owned());
+        }
+        if Instant::now() >= status {
+            let now = gateway.status();
+            tracing::info!(
+                zones = now.zones,
+                of = map.zones().count(),
+                players = now.players,
+                objects = now.objects,
+                "Status"
+            );
+            status = Instant::now() + STATUS_EVERY;
+        }
+    }
+    tracing::info!("The gateway stops");
+    gateway.close();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(arguments: &[&str]) -> Result<Part, String> {
+        let options = ServerOptions::from_args(arguments.iter().copied()).unwrap();
+        Part::of(&options)
+    }
+
+    #[test]
+    fn a_server_knows_what_part_of_the_world_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("zones.json");
+        std::fs::write(
+            &file,
+            r#"{ "zones": { "west": "a:1", "east": "b:1" },
+                 "ground": { "x": 0, "below": "west", "above": "east" } }"#,
+        )
+        .unwrap();
+        let zones = format!("--zones={}", file.display());
+        let zones = zones.as_str();
+        assert!(matches!(part(&[]), Ok(Part::Whole)));
+        let gateway = part(&[zones, "--gateway", "2", "--port", "9000"]);
+        assert!(matches!(gateway, Ok(Part::Gateway { number: 2, .. })));
+        let east = part(&[zones, "--zone", "east", "--world", "east.world"]);
+        assert!(matches!(east, Ok(Part::Zone { map, me }) if map.name(me) == "east"));
+
+        let zone = [zones, "--world=w", "--zone"];
+        let with = |more: &[&str]| part(&[&zone[..], more].concat());
+        for (wrong, why) in [
+            (part(&["--zone", "east"]), "needs --zones"),
+            (part(&["--gateway", "1"]), "needs --zones"),
+            (part(&["--zones", "no.json", "--gateway", "1"]), "no.json"),
+            (part(&[zones]), "--zone NAME or --gateway N"),
+            (part(&[zones, "--zone", "east"]), "--world"),
+            (with(&["south"]), "no zone `south`"),
+            (with(&["east", "--gateway", "1"]), "one of them"),
+            (with(&["east", "--port", "9000"]), "for the gateway"),
+            (with(&["east", "--max-players", "9"]), "for the gateway"),
+        ] {
+            let Err(error) = wrong else {
+                panic!("it is taken: {why}");
+            };
+            assert!(error.contains(why), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_secret_that_can_be_guessed_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("secret");
+        let options = ServerOptions {
+            zone_secret_file: Some(file.clone()),
+            ..Default::default()
+        };
+        assert!(options.zone_secret().is_err(), "missing");
+        std::fs::write(&file, "fifteen letters").unwrap();
+        assert!(options.zone_secret().is_err(), "short");
+        std::fs::write(&file, "a sentence that nobody knows\n").unwrap();
+        let secret = options.zone_secret();
+        assert_eq!(secret.as_deref(), Ok("a sentence that nobody knows"));
+    }
+}

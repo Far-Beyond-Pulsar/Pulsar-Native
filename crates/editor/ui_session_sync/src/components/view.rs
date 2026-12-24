@@ -265,9 +265,9 @@ impl JoinScreen {
                         "files need"
                     },
                     format::count(recency.mine_newer as usize),
-                    latest(recency.mine_newer as u32, recency.mine_latest),
+                    latest(recency.mine_newer, recency.mine_latest),
                     format::count(recency.theirs_newer as usize),
-                    latest(recency.theirs_newer as u32, recency.theirs_latest),
+                    latest(recency.theirs_newer, recency.theirs_latest),
                 ),
             )
         };

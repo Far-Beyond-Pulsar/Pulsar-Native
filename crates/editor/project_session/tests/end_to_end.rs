@@ -156,6 +156,31 @@ fn trashed(root: &Path, content: &[u8]) -> bool {
 }
 
 #[test]
+fn host_and_join_reject_non_directory_roots_before_transport_setup() {
+    let dir = project(&[("file", b"data")]);
+    // An occupied port and an empty join address would each give a different error.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    for root in [dir.path().join("missing"), dir.path().join("file")] {
+        let config = || Config {
+            root: root.clone(),
+            via: Via::Direct {
+                port,
+                address: String::new(),
+            },
+            token: TOKEN.into(),
+            name: "Ann".into(),
+            color: 0,
+            mode: None,
+            store: Arc::new(SyncStatusStore::default()),
+        };
+        let expected = format!("'{}' is not a project folder", root.display());
+        assert_eq!(Session::host(config()).err(), Some(expected.clone()));
+        assert_eq!(Session::join(config()).err(), Some(expected));
+    }
+}
+
+#[test]
 fn authority_law_brings_a_differing_and_a_missing_file_and_keeps_what_it_replaced() {
     let host_dir = project(&[
         ("scripts/a.rs", b"host a"),

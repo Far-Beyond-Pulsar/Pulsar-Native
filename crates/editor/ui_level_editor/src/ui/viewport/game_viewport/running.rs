@@ -13,7 +13,7 @@ use pulsar_game::embed::InEditorGame;
 use pulsar_pie_abi::{control, InputEvent};
 
 pub(super) enum RunningGame {
-    Library(PieHost),
+    Library(Box<PieHost>),
     Editor(Box<EditorHosted>),
 }
 

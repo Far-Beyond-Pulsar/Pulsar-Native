@@ -41,8 +41,8 @@ tool. Core and editor code may not depend on a plugin or a tool, and dev
 dependencies count, so a test that needs plugins belongs to a host
 (`plugins/installed/tests`). Kernel code may also not name a plugin's kind in
 identifiers or strings; the `[kinds]` word lists in `layers.toml` define what
-counts as naming one. The checker runs as `just arch` (it is Helio's
-`check_layers.py`, run over this repository) and the existing exceptions are
+counts as naming one. The checker runs as `just arch`
+(`tools/repo_check`, the rules of Helio's `check_layers.py`) and the existing exceptions are
 recorded in two lists that may only shrink: `architecture/layer-violations.txt`
 and `architecture/kind-names.txt`. The kernel reaches a plugin only through
 registrations, never by name. Crate-by-crate detail is in

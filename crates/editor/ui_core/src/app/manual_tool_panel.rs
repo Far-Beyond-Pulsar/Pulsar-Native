@@ -505,7 +505,7 @@ impl ManualToolPanel {
 
         // ── Plugin tool path ──────────────────────────────────────────────
         if let Some(plugin_id) = self.selected_plugin_id.clone() {
-            let tool_name = key.splitn(4, "::").nth(2).unwrap_or("").to_string();
+            let tool_name = key.split("::").nth(2).unwrap_or("").to_string();
 
             let file_path_raw = self.file_path_input.read(cx).text().to_string();
             let file_path_raw = file_path_raw.trim().to_string();

@@ -52,10 +52,6 @@ pub enum PluginManagerError {
     /// Failed to create plugin instance
     PluginCreationFailed { message: String },
 
-    /// The plugin's dependencies are not met: missing, out of range, cyclic,
-    /// or a dependency did not load.
-    DependencyUnmet { plugin: PluginId, reason: String },
-
     /// Plugin not found
     PluginNotFound { plugin_id: PluginId },
 
@@ -152,9 +148,6 @@ impl std::fmt::Display for PluginManagerError {
             ),
             Self::PluginCreationFailed { message } => {
                 write!(f, "Failed to create plugin: {}", message)
-            }
-            Self::DependencyUnmet { plugin, reason } => {
-                write!(f, "Plugin {plugin} not loaded: it {reason}")
             }
             Self::PluginNotFound { plugin_id } => {
                 write!(f, "Plugin not found: {}", plugin_id)

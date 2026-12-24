@@ -137,6 +137,7 @@ pub struct LevelFile {
     /// class on the same object) are carried over from the file on disk.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub blueprint_bindings: pulsar_scene::BlueprintBindings,
+    #[serde(default)]
     pub metadata: LevelMetadata,
     /// Per-level simulation and gameplay settings. Missing values in older
     /// files use [`WorldSettingsData::default`].
@@ -146,7 +147,10 @@ pub struct LevelFile {
     pub editor: Option<LevelEditorFileState>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Who wrote the file and when. Only describes it, so a level written by hand
+/// or by a tool opens without any of it; saving fills it in.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LevelMetadata {
     pub created: String,
     pub modified: String,

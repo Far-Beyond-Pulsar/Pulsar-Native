@@ -52,7 +52,7 @@ use std::sync::{Arc, Weak};
 /// Every panel (toolbar, viewport, hierarchy, properties, world settings)
 /// receives an `Arc<parking_lot::RwLock<LevelEditorState>>` and accesses
 /// the sub-domain that is relevant to it.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct LevelEditorState {
     /// Scene data — objects, hierarchy, selection, play-mode snapshots.
     pub scene: SceneDomain,
@@ -158,21 +158,6 @@ impl Drop for EditorLoadingTask {
     fn drop(&mut self) {
         if let Some(inner) = self.inner.upgrade() {
             inner.lock().tasks.remove(&self.id);
-        }
-    }
-}
-
-impl Default for LevelEditorState {
-    fn default() -> Self {
-        Self {
-            scene: SceneDomain::default(),
-            editor: EditorDomain::default(),
-            overlays: OverlayDomain::default(),
-            hierarchy: HierarchyDomain::default(),
-            build: BuildDomain::default(),
-            play: PlayDomain::default(),
-            editor_loading: EditorLoadingProgress::default(),
-            pending_create_position: None,
         }
     }
 }
