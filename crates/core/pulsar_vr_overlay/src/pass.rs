@@ -162,6 +162,7 @@ impl VrOverlayPass {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default());
         let blank = texture_bind_group(device, &texture_layout, &sampler, &blank_view);

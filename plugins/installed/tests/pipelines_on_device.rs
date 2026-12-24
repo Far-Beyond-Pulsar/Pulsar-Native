@@ -150,6 +150,7 @@ fn refused(
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&Default::default());
     let eye = glam::Vec3::new(0.0, 2.0, 6.0);

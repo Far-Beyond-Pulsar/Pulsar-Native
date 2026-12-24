@@ -281,6 +281,7 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let output = texture.create_view(&Default::default());
     let mut frame = |eye: DVec3| {
