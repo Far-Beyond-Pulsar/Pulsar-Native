@@ -89,7 +89,22 @@ ran slower in that cloud session than for the table above, so only the memory ca
 
 About 16 to 19 MB less than with the renderer linked.
 
-Before `pulsar_state_sync::cells` every changed object was copied into every player's session. The same cases then, on
+With SceneDB's cells (2026-12-24, `MULTIPLAYER_GAME_PLAN.md`, section 14), which send the bytes that changed and not
+packed bits. Before and after ran one after the other on the same machine, 10 to 12 s each:
+
+| Players | Objects | Capture, ms: before | after | Send, ms: before | after | 99% of sends, ms: before | after | kB/s per player: before | after |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 1,000 | 0.49 | 0.41 | 1.9 | 1.9 | 2.5 | 3.3 | 12.4 | 15.2 |
+| 500 | 10,000 | 4.42 | 3.60 | 9.4 | 8.5 | 19.0 | 16.4 | 13.8 | 16.9 |
+| 1,000 | 10,000 | 5.78 | 4.96 | 20.5 | 19.5 | 43.2 | 40.9 | 13.7 | 16.6 |
+| 500, 760 in sight | 1,000 | 0.46 | 0.37 | 11.0 | 9.2 | 19.8 | 20.3 | 39.0 | 45.6 |
+| 50, links of 10 kB/s | 1,000 | 0.58 | 0.45 | 1.6 | 1.6 | 3.8 | 2.2 | 7.2 | 7.4 |
+
+Capture takes about a sixth less, a send up to a sixth less, and there is about a fifth more traffic where the link has
+room for it. It was one run each, with the players on the same cores, so small differences say nothing. Every player
+ended with exactly the server's objects in all of them.
+
+Before there were segments every changed object was copied into every player's session. The same cases then, on
 the same machine and day (main 4dd7ef40):
 
 | Players | Objects | Tick, ms | Sends per second | kB/s per player | Memory, MB |
