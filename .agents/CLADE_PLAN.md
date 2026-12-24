@@ -2355,6 +2355,9 @@ Built (uncommitted, `plugins/vendor/meshes`):
   tapered tube's offset is proportional to its local radius, not the constant offset `decide` assumes; the gate
   shows the difference (to measure).
 
+**Since 2026-12-22 there is no `VgRun::FOLIAGE`:** the rows below go into the frame's own run
+(`helio_vg_format::VgPublished`; `plans/virtual-geometry.md`, "Plants and meshes in one run").
+
 **Where the near plants come from (decided, coordinator): the GPU route.** The stored cull lists near plants on the
 GPU each frame, and `StoredVgPass` (foliage `feature/place/src/stored_vg.rs`) already writes per near plant an
 instance and object rows into `VgRun::FOLIAGE`. A Clade type writes there one composed instance and object row

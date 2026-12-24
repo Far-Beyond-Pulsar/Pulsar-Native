@@ -472,3 +472,30 @@ As built (phase 3 of the review):
   does not promise. They are now offered once written; a workgroup that still meets an unwritten slot
   goes on with its other jobs and asks again a wave later. It did not end
   the 2 s frames above: an RTX Spark laptop has them with and without it.
+
+## Plants and meshes in one run (2026-12-22, #1599)
+
+As built (phase 4 of the review). Stored plants (Clades and their proxies) had a run of their own after
+the meshes': its own seeding, depth pyramids, visibility target, and a second full-screen resolve and
+shade. They are now rows of the frame's run.
+
+- **The seam** is `helio_vg_format::VgPublished` (`VgRun::DIRECT.published()`): an owner without level
+  objects publishes instances, object rows, a part table and a count as registry buffers. A published
+  row has `INST_PUBLISHED`, so its `object_row` indexes the owner's table; `INST_COMPOSED` only says that
+  its clusters carry parts. `VgRun::FOLIAGE` and its node are deleted. The mesh instance sets' run
+  (`SETS`) stays, and with it the two-pyramid cull mode. The portal run (`SECONDARY`) stays a run: it is clipped and drawn against the depth after the portal mask.
+- **One instance buffer.** A visible cluster names its instance by one index, so `VgInputsPass` copies the
+  scene's rows and the published ones into one buffer (16 B a row a frame). With only one of the two it
+  binds that buffer and copies nothing.
+- **One traversal.** The cull starts from the instance tree's root and from each live published row
+  (`VgCullInputs::first_seeded`). Marks are kept by row for the tree's instances and by place for the
+  seeded ones, whose order changes every frame.
+- **Compiles.** While a frame holds only plants, nothing waits for the long pipelines: the owner draws
+  its classic form until `VgRunGate::pipelines_ready` (`VgCullInputs::classic_while_compiling`).
+- **Order.** The node draws at `IMPOSTOR_DRAWER_ORDER - 5`, after the terrain, so terrain hides meshes and
+  plants alike. The cost: terrain pixels behind a mesh are shaded and then overwritten.
+- **Shared budget.** Meshes and plants share the clusters a bin holds and the overdraw valve.
+- Tests: `virtual_geometry_graph::one_run_draws_the_scene_s_rows_and_an_owner_s` (the whole deferred
+  graph: each alone, both, and no row past the count), `gpu_cull::seeded_rows_after_the_tree_s_join_its_cut`.
+- Not measured yet: the frame time with plants on and off on a real GPU (the gate: the full-screen work no
+  longer doubles).

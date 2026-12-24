@@ -323,12 +323,13 @@ buffer, and no reader reads a new word. The names below are the ones P1 to P7 us
 - A proxy is drawn as an ordinary instance (no `INST_COMPOSED`; its clusters carry no parts), one object
   row a proxy section.
 
-**Virtual-geometry format (`helio_vg_format`).**
+**Virtual-geometry format (`helio_vg_format`).** Since the plants joined the frame's own run (`plans/virtual-geometry.md`,
+"Plants and meshes in one run") there is no `VgRun::FOLIAGE`: where this plan says the foliage run, read the plants' rows of that run.
 
 | Name | Where | What |
 |---|---|---|
-| `VgRun::instance_count: Option<&'static str>` | `run.rs` | `Some("vg_foliage_instance_count")` for `VgRun::FOLIAGE`, `None` for the other runs. A registry buffer of `INSTANCE_COUNT_WORDS` (4) `u32` words the instances' producer publishes; word `INSTANCE_COUNT_WORD` (0, WGSL `VG_INSTANCE_COUNT_WORD`) is the rows written this frame. The reader clamps it to the buffer's length; absent key: seed by capacity |
-| `VgRun::instance_context: &'static str` | `run.rs` | `"vg_instance_context"`, `"vg_secondary_instance_context"`, `"vg_foliage_instance_context"`: `array<VgInstanceContext>` indexed like the run's instances, written by the run's cull |
+| `VgPublished::count: &'static str` (was `VgRun::instance_count`) | `run.rs` | `"vg_published_count"`. A registry buffer of `INSTANCE_COUNT_WORDS` (4) `u32` words the instances' producer publishes; word `INSTANCE_COUNT_WORD` (0, WGSL `VG_INSTANCE_COUNT_WORD`) is the rows written this frame. The reader clamps it to the buffer's length |
+| `VgRun::instance_context: &'static str` | `run.rs` | `"vg_instance_context"`, `"vg_secondary_instance_context"`: `array<VgInstanceContext>` indexed like the run's instances, written by the run's cull |
 | `GpuVgInstanceContext` (80 B) | `lib.rs`; WGSL `VgInstanceContext` in `vg_format.wgsl` | `model` (3 rows of the 3x4), `scale`, `err_scale`, `tau`, `flags`, `asset_slot`, `object_row`, `parts_base`, `rank_base` |
 | `vg_context_written(c)`, `vg_context_matrix(c)`, `vg_context_of(inst, m, parts_base, rank_base)` | `vg_format.wgsl` | A written row has `VG_INST_ENABLED`; a zeroed row (never written, or the stand-in) does not. `vg_context_of` builds the row from an instance and its model (`tau` 0: the cull sets it and resolves the flags) |
 | `instance_context_wgsl(name, instances, contexts, object, model, parts, rank)` | `lib.rs` | The one accessor: `fn {name}(id: u32) -> VgInstanceContext` returns the cull's row when written, else builds it from `{instances}[id]` and its first object row. `model`, `parts`, `rank` are WGSL expressions over the local `row` |
@@ -737,7 +738,8 @@ for it).
 | Contexts published | `VgCullBuffers::contexts` (80 B a row of the instance buffer, powers of two), `pass.rs` | Registry buffer `run.instance_context`, written by the early pass, read by P4's raster |
 | Counted seeding (R1) | `vg_cull_seed_live.wgsl` (`cs_seed_live`), `core.rs` (`seed_buf`), `cs_seed_instances` | One thread reads `run.instance_count` word 0, clamps it to the buffer's rows and writes the live count; the queue starts with that many jobs taken as read (`queue_seeds`), so no job is written an instance and no row past the count is read. No count buffer: the CPU writes the buffer's rows, as before. `feature/vg` reads the key with `read_optional` |
 | Identity | `inst_identity` | Marks (visibility, refine hysteresis, software/hardware class) name an instance by its row in a run with a tree, and by translation, one rotation term and asset in a run that seeds its instances, whose rows change order every frame. Before, the foliage and portal runs' hysteresis followed the row, so it was noise whenever the list changed |
-| Two-pass occlusion (owner decision) | `occlusion_policy`, binding 27 `hiz_aux_tex`, `VgCullConfig::two_pass_over_current_hiz`, `record_phase_over`, `feature/vg` (`VgHizLateFoliage` added to the foliage run) | Foliage run only. Early phase: drop what this frame's depth before the run hides (exact, as before); keep what was visible last frame and last frame's pyramid (`hiz`, old view-projection) does not hide; defer the rest. Late phase: retest the deferred work against the depth before the run and the pyramid of the run's own early depth, both exact. Nothing this frame's depth leaves visible is missing. Follows the existing `two_phase_occlusion` setting; the portal run keeps one phase |
+| Two-pass occlusion (owner decision) | the frame's run | Was the foliage run's two-pyramid mode (`two_pass_over_current_hiz`), which only the mesh instance sets' run uses now. The plants are now rows of the frame's run, whose two phases are the plain ones: early against last frame's pyramid, late against a pyramid of this frame's depth with every early cluster in it. Follows `two_phase_occlusion`; the portal run keeps one phase |
+| What is tested of plants (`clade.cull`) | the frame's run | The scope is the plants' alone; a mesh of the run is always tested in full. Off Screen Only skips the depth test of plants and no longer drops the run's depth pyramids, which the meshes read |
 | Thinned cluster drop (R6, cull side) | `try_cluster` | A composed cluster of one part (no `VG_CLUSTER_FLAG_PARTS`) whose part does not survive this frame is not emitted (`stats_ext::CLUSTERS_THINNED`). Same function and frame as the raster's collapse, so the pixels are the same |
 | Software bound (R7, cull side) | `choose_bin`, `SW_MAX_EDGE_PX` (128) | A cluster whose longest edge can cover more than 128 px (since 2026-12-22; its sphere's width before) takes the hardware bin whatever asked for the software one (tier lock, edge rule), counted in `stats_ext::SW_TOO_LARGE`. P4's box cap is 256 px, so no software triangle reaches it. `reference::choose_bin` has the same rule |
 | Spin caps (R7) | `WAVE_MAX` in `lib.rs`, generated into the shader | One budget for the whole dispatch: 2^15 waves a workgroup, working or idle (2^20 a wait did not end before the driver's watchdog), shared with a test; the spin on one queue slot (`SLOT_SPIN_MAX`) is gone since 2026-12-24, a slot that is taken and not written yet is waited for by whole waves. A dispatch that is cut is counted (`stats_ext::SPIN_CUT`) |
@@ -756,16 +758,12 @@ for it).
   test does, as before). An enlarged part at a screen edge or behind an occluder's edge can be cut by a few
   pixels; unchanged from the node test that existed.
 - **`min_instance_px` is a pass setting, not a project setting** (`helio-settings` is outside the package).
-- **`VgHizLateFoliage` runs whenever the foliage run does**, also with `two_phase_occlusion` off (the pass has
-  no settings source; P4's file).
 - `CLADE_PLAN.md` is not edited (main session). `.agents/SHADER_LOOP_AUDIT.md`: only the cull's bullet.
 
 **For the builder and the main session.**
 
 - The existing GPU tests use a synthetic asset 128 units wide; at their farthest ordinary camera (100 km) it
   is 1.2 px, above the drop. `flush_history` (10,000 km) now draws nothing, which is what it is for.
-- If the pass-list comparison (`installed_plugins`: `plugin_pass_lists`) stores the foliage run's passes,
-  `VgHizLateFoliage` is new there.
 - P4 asserts that a triangle of `helio_pass_vg_cull::SW_MAX_EDGE_PX` edges fits `SW_MAX_EXTENT_PX`.
 - Memory: contexts are 80 B a row of the instance buffer's capacity (10 MiB at 131,072 rows). Count it against
   the 64 MiB per-frame gate once P2's buffers grow.
