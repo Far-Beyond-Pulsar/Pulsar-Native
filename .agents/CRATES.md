@@ -302,7 +302,7 @@ cargo cannot load the workspace without them.
 |---|---|---|
 | `materials` | [Plugin_Materials](https://github.com/Far-Beyond-Pulsar/Plugin_Materials) | `pulsar.materials`: material assets and instances, the material table, templates, the graph compiler and graph editor |
 | `meshes` | [Plugin_Meshes](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes) | `pulsar.meshes`: static, skeletal and virtual-geometry meshes, their drawers, culling, import and LOD |
-| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing) with the project's buses, saved mixes and ducking (`.mixer` files), the Audio Mixer window, the sound tab and the speaker icons |
+| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the play nodes, the mixer (`audio_mixer`, on Quasar's processing) with the project's buses, saved mixes and ducking (`.mixer` files), sound around walls and the reverb of places (`audio_space`), the Audio Mixer window, the sound tab and the speaker icons |
 | `lights` | [Plugin_Lights](https://github.com/Far-Beyond-Pulsar/Plugin_Lights) | `pulsar.lights`: lights and reflection captures, the light list, shadows, the lighting models |
 | `sky` | [Plugin_Sky](https://github.com/Far-Beyond-Pulsar/Plugin_Sky) | `pulsar.sky`: the atmosphere, clouds and the sky's lighting inputs (`.agents/SKY.md`) |
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
