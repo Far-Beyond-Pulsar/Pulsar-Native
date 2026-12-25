@@ -140,6 +140,24 @@ bounded window (at most 11 x 21 cells, 28 stars) and tests their pairs (at most
 378). This is a large per-pixel cost that has not been timed on a GPU; it is for
 skies where the figures are wanted.
 
+## Several planets
+
+A level has one sky over its ground (`AtmospherePlacement::GroundAtOrigin`,
+the level rule `ONE_GROUND_SKY`) and as many planets with air
+(`PlanetAtOwner`) as it likes. Each frame `resolve` takes the atmosphere the
+camera is in, or from space the one that looks largest, as the frame's sky:
+the tables, the clouds, the aerial volume, and what fog, GI, water and
+materials read. The next four largest are shells (`SkyAir` in
+`sky_layers.wgsl`): the composite marches each over the pixels it covers
+(`vs_shell`, `fs_shell`), farthest first, with a transmittance and a multiple
+scattering table of its own, behind or in front of the frame's sky as the ray
+meets them. From space the frame's sky is marched the same way, so nothing
+shows when two change places; its clouds fade as another comes to look as
+large, because a shell has none. A level with one atmosphere draws no pixel
+more. The stars and the panorama are the level's: the first row that has
+either brings them. Tables are rebuilt when a medium changes, not when its
+planet moves. Clouds turn with the world's axes, not with a spinning planet.
+
 ## Data flow
 
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
@@ -156,8 +174,9 @@ skies where the figures are wanted.
   `sky_layers` (`helio_pass_sky::SKY_LAYERS`, read only by the sky's passes).
 - The CPU needs the source to keep the right texture resident, but the row is
   resolved on the GPU, so the component's SceneDB dispatch publishes it with
-  `sky_texture::set_requested` (a level has one sky). The composite pass reads
-  `sky_texture::requested()`.
+  `sky_texture::set_requested`, by row; `sky_texture::requested()`, which the
+  composite pass reads, is the first row's that brings a night sky, the row
+  `resolve` takes it from.
 - The component resolves `sky_texture_file` to a path (`sky_texture_path`):
   the asset id through the project file index (`path_for_asset_id_kind("texture", id)`,
   as every texture reference does), a legacy path under the project folder.
