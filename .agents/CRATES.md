@@ -338,7 +338,6 @@ cargo cannot load the workspace without them.
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
 | `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
-| `vehicles` | none yet: ordinary files of this repository, not a submodule | `pulsar.vehicles`: tires, suspension, engine and gearbox of cars, trucks and trailers, over physics, meshes, audio and input (interfaces only so far) |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |

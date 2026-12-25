@@ -1,8 +1,9 @@
 # Adding a Level Editor Tool Mode
 
 The level editor routes pointer events and mode-specific UI through the
-`ToolMode` trait in `src/tool_modes/mod.rs`. The built-in
-`LevelEditMode` and registered `SplineMode` are current examples.
+`ToolMode` trait in `src/tool_modes/mod.rs`. `LevelEditMode` is the only mode
+the editor has itself; every other one comes from a plugin (terrain sculpting
+from the voxel plugin, splines from the splines plugin).
 
 ## Implement and register a mode
 
@@ -12,9 +13,9 @@ The level editor routes pointer events and mode-specific UI through the
 2. Override `toolbar_controls`, `status`, `layout`,
    `build_panels` when the mode contributes dock panels. The editor shell docks
    the returned views without branching on the mode ID.
-3. Register the mode in `register_tool_modes` in
-   `tool_modes/registry.rs`. `EditorDomain::default` calls this after
-   constructing the built-in registry.
+3. Register the mode from the plugin's root, in its `editor` build:
+   `p.add(ToolModeRegistration { origin: p.origin(), id, order, make })`
+   (`src/extend/mod.rs`). The mode picker lists it while the plugin is enabled.
 
 The dropdown, toolbar, status bar, dock layout, and viewport dispatch use the
 selected trait object. They do not need a mode-specific branch for pointer
@@ -31,10 +32,10 @@ values.
 `ToolModeDispatcher::dispatch_widget_edit` currently has no generic
 write-back hook for interactive toolbar widgets. A new mode that needs
 clickable widgets must add its own routing or extend the trait/dispatcher.
-`SplineMode` uses pointer events for edits and read-only toolbar values.
+The spline mode uses pointer events for edits and read-only toolbar values.
 
-Keep each mode and its mode-specific panels together in a folder under
-`src/tool_modes/` (for example, `terrain/` or `voxel_sculpt/`). Construct its
+A mode for one kind of object lives in that kind's plugin, with its panels: this
+crate may not name a kind (`just arch`). Construct its
 `PanelView`s in `ToolMode::build_panels`; keep panel construction separate from
 per-frame updates.
 
