@@ -15082,11 +15082,17 @@ dependencies = [
 name = "profiling_impl_web"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "crossbeam-channel",
  "crossbeam-queue",
+ "libc",
  "memmap2",
  "once_cell",
+ "parking_lot 0.12.5",
  "profiling_api",
  "pulsar_boundary",
+ "rusqlite",
+ "serde",
 ]
 
 [[package]]
