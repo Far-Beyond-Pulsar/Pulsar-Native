@@ -1,5 +1,6 @@
 //! What the checks read of `cargo metadata`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -13,11 +14,14 @@ pub struct Metadata {
     pub workspace_root: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Package {
     pub name: String,
     pub manifest_path: PathBuf,
     pub dependencies: Vec<Dependency>,
+    /// What each feature turns on, as the manifest says it.
+    #[serde(default)]
+    pub features: BTreeMap<String, Vec<String>>,
 }
 
 impl Package {
@@ -26,12 +30,20 @@ impl Package {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Dependency {
     pub name: String,
+    /// The name its package gives it, if another.
+    pub rename: Option<String>,
     /// `None` for a normal dependency, else `dev` or `build`.
     pub kind: Option<String>,
     pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
+    pub uses_default_features: bool,
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 /// The workspace members of the manifest in `root`.

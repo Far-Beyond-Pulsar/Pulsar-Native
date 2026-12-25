@@ -20,7 +20,7 @@ whether it describes what exists, a plan, or a measurement.
 | write anything to disk | `.agents/DISK_USAGE.md` |
 | derive data from an asset | `.agents/ASSET_PREPARATION.md` |
 | change linking, features or a CI build | `.agents/BUILD_LESSONS.md`, `.agents/CI.md` |
-| touch Build, Play, packaging or game code | `.agents/GAME_CODE_AND_BUILD_PLAN.md` |
+| touch Build, Play, packaging or game code | `.agents/GAME_BUILD.md` |
 | change how the engine calls class functions | `.agents/HOT_RELOAD.md` |
 | add a scripting language | `.agents/SCRIPT_LANGUAGES.md` |
 | add a setting | `.agents/SETTINGS.md` |
@@ -91,7 +91,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         cargo test --workspace
 just clippy       cargo clippy --workspace -- -D warnings
-just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs
