@@ -10,7 +10,8 @@ nothing pages. Content of any size and any row height is windowed by the one
 | `Inspector<V>` | `ui_common` | Search box, collapse-all, scrollbar, the list, card/category chrome. Host gives it `CardDesc`s and a `render_row` callback. |
 | `VirtualRows` | `pulsar_reflection` | An editor offers its content as rows of the panel's list: `row_count`, `render_row`, `on_change(wake)`, `mark_stale`. Carried by `BoundPropertyEditor::rows` / `.with_rows(..)`. |
 | `CompositeEditor` | `ui_common::composite_editor` | Fallback editor for any array/map/struct with no editor of its own: a tree over the value's JSON (`composite_model`), only expanded branches become rows. |
-| `reflected_list`, `voxel_stack_editor` | `helio-component` | Typed list editors (`Vec<T>` of reflected items, the terrain layer stack), same `VirtualRows` contract. |
+| `ReflectedListEditor` | `ui_common::reflected_list` | Editor of a `Vec<T>` of reflected items (`helio_component`'s `ReflectedListItem`), same `VirtualRows` contract. |
+| The terrain layer stack | `plugins/vendor/voxel/editor/src/stack_editor.rs` | A plugin's own list editor over the same contract. |
 
 ## The look
 

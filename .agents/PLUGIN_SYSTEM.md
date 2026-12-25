@@ -100,7 +100,7 @@ Rules:
   holds no statics); its attachments move to the root.
 - An editor tool (`editor_only = true`) is one crate, its own root; physics and input are
   single crates whose registrations live in `src/registrations.rs`.
-- `plugins/installed/tests/installed_set.rs` fails when a plugin registers outside its root,
+- `plugins/installed/tests/plugin_contracts/installed_set.rs` fails when a plugin registers outside its root,
   when a linked contribution comes from a plugin crate that is not a root, and when a
   plugin's registration is linked at compile time instead of added by its build.
 
@@ -112,134 +112,19 @@ the plugin is and whether a project has it, the root says what it contributes.
 
 ### A complete example
 
-`plugins/vendor/fog`, trimmed: the component crate defines the class and the functions, the
-editor crate the UI, and the root composes the registrations.
+[Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) (`plugins/vendor/fog`) is the small one to copy; the
+steps are the `/add-plugin` skill.
 
-```rust
-// fog/component/src/component.rs: the classes, defined at their types.
-use engine_class_derive::{engine_class, world_component};
-
-#[engine_class]
-pub struct GlobalFogComponent { /* properties */ }
-#[engine_class]
-pub struct LocalFogVolumeComponent { /* properties */ }
-
-// World classes, registered by the plugin's root (not here).
-#[world_component]
-impl GlobalFogComponent {}
-#[world_component]
-impl LocalFogVolumeComponent {}
-
-// fog/component/src/lib.rs: what the root registers, as plain public items.
-pub fn register_columns(store: &mut SceneGpuStore, device: &Arc<wgpu::Device>) { /* ... */ }
-pub fn derivation(device: &wgpu::Device, keys: RowJoinKeys) -> Box<dyn SceneDerivation> { /* ... */ }
-pub fn render_features() -> helio_feature_api::FeatureSet {
-    helio_feature_api::FeatureSet::new().with(helio_pass_volumetric_fog::FogFeature)
-}
-```
-
-```toml
-# fog/Cargo.toml: the root crate.
-[package]
-name = "fog_plugin"
-autoexamples = false            # `examples/` is the plugin's examples crate
-
-[features]
-# The editor's registrations and the crates they need; a game links the root without it.
-editor = ["dep:fog_editor", "dep:ui_level_editor"]
-
-[dependencies]
-pulsar_plugins = { workspace = true }
-inventory = { workspace = true }
-fog_component = { workspace = true }
-fog_editor = { workspace = true, optional = true }
-engine_backend = { path = "../../../crates/core/engine_backend", default-features = false, features = ["render"] }
-pulsar_world_registry = { workspace = true }
-ui_level_editor = { workspace = true, optional = true }
-```
-
-```rust
-// fog/src/lib.rs: the root. Its docs list everything the plugin contributes.
-//! Fog (`pulsar.fog`): the plugin's root crate, the one place it registers
-//! what it contributes, through its `build`.
-
-// The descriptor and the build: linking the root installs the plugin.
-pulsar_plugins::installed!("pulsar-plugin.toml", build);
-
-/// Everything the plugin registers (runtime always, editor with `editor`).
-pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
-    runtime::build(p);
-    #[cfg(feature = "editor")]
-    editor::build(p);
-}
-
-// Hosts and tests reach the plugin's crates through its root.
-pub use fog_component;
-#[cfg(feature = "editor")]
-pub use fog_editor;
-
-pub mod runtime;
-#[cfg(feature = "editor")]
-pub mod editor;
-```
-
-```rust
-// fog/src/runtime.rs: what a game links, grouped by engine seam.
-use engine_backend::scene::{ClassSpec, ComponentsBuilder, SceneRowsRegistration};
-use engine_backend::subsystems::render::RenderFeatureRegistration;
-use fog_component::{GlobalFogComponent, LocalFogVolumeComponent};
-
-pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
-    // ── Component classes ──
-    p.components()
-        .class::<GlobalFogComponent>(ClassSpec::default())
-        .class::<LocalFogVolumeComponent>(ClassSpec::default());
-
-    // ── Rendering ──
-    // The media's source rows and the row join that places a local volume at its owner.
-    p.add(SceneRowsRegistration {
-        origin: p.origin(),                    // the root: the gate's key (checked by `add`)
-        name: "fog.rows",                      // the catalog id, kind-prefixed
-        register_columns: fog_component::register_columns,
-        derivation: Some(fog_component::derivation),
-    });
-    // The volumetric medium and its composite.
-    p.add(RenderFeatureRegistration {
-        origin: p.origin(),
-        features: fog_component::render_features,
-        configure: |config| config,
-    });
-}
-```
-
-```rust
-// fog/src/editor.rs: what the editor adds (the `editor` feature).
-use fog_editor::level_editor;
-use ui_level_editor::extend::{CreateEntry, EnvironmentListing};
-
-pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
-    // The environment mixer's global fog. Behaviour (and any label using the editor
-    // crate's `rust_i18n::t!`, which resolves to the calling crate) is a named function
-    // in the editor crate.
-    p.add(CreateEntry {
-        origin: p.origin(),
-        id: "environment_global_fog",
-        menu_label: None,
-        environment_label: Some("Global Fog"),
-        quick_add: None,
-        offered: None,
-        order: 410,
-        create: level_editor::add_global_fog,
-    });
-    p.add(EnvironmentListing {
-        origin: p.origin(),
-        class_name: "GlobalFogComponent",
-        label: "Global Fog",
-        order: 10,
-        create_entry: Some("environment_global_fog"),
-    });
-}
-```
+| File | Holds |
+|---|---|
+| `component/src/` | the classes, defined at their types (`#[engine_class]`, `#[world_component]`), and what the root registers as plain public items: `register_columns`, `derivation`, `render_features` |
+| `feature/` | the Helio feature and its passes |
+| `editor/` | the editor's UI code |
+| `Cargo.toml` | the root crate `fog_plugin`, with three features: `gpu` (default; what draws the components, left out of a dedicated server), `editor` and `dll` (the plugin as a library of its own). Its library is both `cdylib` and `rlib` |
+| `src/lib.rs` | `installed!("pulsar-plugin.toml", build)`, the one `build`, and `export_library_plugin!()` behind `dll` |
+| `src/runtime.rs` | what a game links: the classes and settings |
+| `src/rendering.rs` | behind `gpu`: the source rows (`SceneRowsRegistration`) and the feature (`RenderFeatureRegistration`) |
+| `src/editor.rs` | behind `editor`: `CreateEntry`, `EnvironmentListing`, viewport lines |
 
 The kind's integration tests (`<kind>/tests/`) are the root's: they test the plugin as a
 game links it (`use fog_plugin as _;` links its descriptor and build).
@@ -335,7 +220,7 @@ What holds it:
 
 ### Component classes
 
-`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, presentation })`
+`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, one_server, presentation })`
 (`engine_backend::scene::class_spec`):
 
 - **requires**: classes placed with it. Placing it (`pulsar_world_registry::place_component`:
@@ -455,10 +340,6 @@ enabled states cannot disagree.
 `active_contributions()` lists those the registries hand out now (with a plugin disabled,
 none of its). A new registration type implements `Contribution` beside its definition and
 uses `registration!`; `Registration` is never implemented by hand.
-
-The registration matrix, the raw `inventory` paths and the plugin-to-plugin edges are in
-`PLUGIN_API_REFACTOR_PLAN.md` (the audit, sections 0-3; its review, section 9; phase 1 as
-built, section 11), which is also the roadmap.
 
 ## Component lifecycle registrations
 
@@ -862,9 +743,10 @@ Every plugin DLL exports two FFI symbols (generated by `export_plugin!`):
 #[no_mangle]
 pub unsafe extern "C" fn _plugin_create(
     theme_ptr: *const c_void,
-) -> &'static mut dyn EditorPluginFull {
+) -> Option<&'static mut dyn EditorPluginFull> {
     // Leaks Box<dyn EditorPluginFull> — intentional, never freed
-    Box::leak(Box::new(__PluginExport(MyPlugin::default())))
+    // None: creating it panicked, which is reported as a failed load
+    Some(Box::leak(Box::new(__PluginExport(MyPlugin::default()))))
 }
 
 #[no_mangle]
@@ -961,7 +843,7 @@ across plugins (`crates/ui/wgpui/src/shared_runtime.rs`), Pulsar-Native#1083:
 loads it. Registries built before that are told by `pulsar_world_registry::runtime::refresh_shared_libraries`
 (the loader calls it after loading and before a plugin runs), which takes each entry under a key the host does
 not hold (`pulsar_reflection::runtime::refresh`, `pulsar_scenedb::runtime::refresh`). **Not covered:** the GPU
-dispatch, clear and release tables and the handle ledger (`.agents/native/scene_reflection.md`, section 5).
+dispatch, clear and release tables and the handle ledger.
 `tools/load_tester` checks the covered ones with the registries built before any library loads.
 
 The UI framework is unchanged. Tests:
@@ -974,7 +856,7 @@ with other engine features, which the operating system refuses to load) and
 
 1. `PluginManager::new()` — creates empty registries
 2. `register_all_builtin_editors()` — register in-process editors first
-3. `load_plugins_from_dir("plugins/vendor/")` — walk directory for `.so`/`.dylib`/`.dll`
+3. `load_plugins_from_dir(<install root>/plugins/editor)` — walk directory for `.so`/`.dylib`/`.dll`
 4. For each candidate:
    a. Open the file, read it, hash what was read (SHA-256)
    b. Check the hash against `plugin_integrity.json`. A file that fails never reaches the OS
@@ -990,7 +872,7 @@ with other engine features, which the operating system refuses to load) and
    c. Call `_plugin_version()` → `VersionInfo::is_compatible()` check
    d. Call `_plugin_attach_world_runtime(world_runtimes)`; a refusal rejects the plugin
    e. Call `_plugin_attach_event_bus(bus)`
-   f. Call `_plugin_create(theme_ptr)` → get `&'static mut dyn EditorPluginFull`
+   f. Call `_plugin_create(theme_ptr)` → get `Option<&'static mut dyn EditorPluginFull>`
    g. Call `on_load()`, register file types, editors, statusbar buttons
 5. `initialize_global(manager)` — store in `OnceCell`
 
@@ -1183,15 +1065,10 @@ file from the old owner path to the new one when the old exists and the
 new does not, so no value is lost (`pulsar.rust` does it for
 `engine.pulsar_lsp/rust-analyzer`).
 
-## SceneDB ABI 10 and DLL plugins (2026-12-02)
+## A library built against another SceneDB
 
-SceneDB's `runtime::ABI_VERSION` is 10 (virtual texture ids, a physical texture table and a change
-journal: `.agents/TEXTURE_STREAMING.md`). A dynamic plugin library built
-against ABI 9 is refused at load (`scenedb_impl/src/runtime.rs`), not run: rebuild every DLL plugin with
-`cargo run -p plugin_builder` (the editor and the plugins must carry the same SceneDB). A material row's
-texture field is a handle (an id and a generation), not a table position: a plugin that wrote
-`helio_component::texture_assets::resident_slot*` results into its rows keeps working unchanged, and one
-that read a slot as an index into the bound table must read through `scene_texture_*` (the materials api's
-WGSL) instead. Linked mode (`--features link-plugins`) has no DLL to refuse.
-
-**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING.md`, "Tiles"):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.
+A plugin library built against another `runtime::ABI_VERSION` of SceneDB than the editor's is refused at load
+(`scenedb_impl/src/runtime.rs`), not run. Rebuild every plugin with `cargo run -p plugin_builder`. Linked mode
+(`--features link-plugins`) has no library to refuse. A material row's texture field is a handle (an id and a
+generation), not a table position: read it through `scene_texture_*` (the materials api's WGSL,
+`.agents/TEXTURE_STREAMING.md`).

@@ -5,7 +5,7 @@ seconds later the running game does the new thing, with every object where it wa
 configuration ("Hot reload", off by default). A **Shipping** build never has it.
 
 This is about games made by Build & Run. Play in Editor loads and unloads the game's library, which is another
-mechanism (`.agents/GAME_CODE_AND_BUILD_PLAN.md`). Changing the engine's own code while the editor runs is a
+mechanism (`.agents/GAME_BUILD.md`). Changing the engine's own code while the editor runs is a
 third one (`.agents/LIVE_EDIT.md`).
 
 ## What happens to an edit

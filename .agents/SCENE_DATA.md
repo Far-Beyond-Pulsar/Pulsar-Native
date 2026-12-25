@@ -151,7 +151,7 @@ others (a material its textures) says so with `register_composer`: SceneDB
 counts, loads, shares and reloads them like any other, and composes the parent
 from them on a loader thread. Their GPU forms live in
 `gpu::shared_textures`. The model, what is built and what is not:
-`ASSET_SYSTEM_PLAN.md`.
+`ASSET_SYSTEM.md`.
 
 ## Architecture checks
 
