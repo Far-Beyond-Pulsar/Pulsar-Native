@@ -119,6 +119,7 @@ impl Bot {
             | ServerMessage::Owns { .. }
             | ServerMessage::Controls { .. }
             | ServerMessage::Call(_)
+            | ServerMessage::Log { .. }
             | ServerMessage::Bye => {}
         }
     }

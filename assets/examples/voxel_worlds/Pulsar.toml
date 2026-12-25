@@ -1,0 +1,2 @@
+# Pulsar project: Worlds: a voxel Earth with a moon and a desert planet in its sky.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_worlds

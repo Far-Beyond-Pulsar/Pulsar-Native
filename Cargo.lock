@@ -2354,6 +2354,7 @@ version = "0.1.1"
 dependencies = [
  "engine_backend",
  "engine_class_derive",
+ "glam 0.33.5",
  "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -4453,6 +4454,7 @@ dependencies = [
  "pulsar_error",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_gravity",
  "pulsar_language",
  "pulsar_library_image",
  "pulsar_pie_abi",
@@ -5721,6 +5723,7 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
+ "glam 0.33.5",
  "helio_component",
  "inventory",
  "plugin_editor_api",
@@ -8280,6 +8283,7 @@ dependencies = [
  "helio-pass-volumetric-fog",
  "helio-pass-water-sim",
  "helio-presets",
+ "helio-scene-join",
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
@@ -8535,6 +8539,7 @@ dependencies = [
  "log",
  "pollster 0.4.0",
  "profiling_api",
+ "pulsar_gravity",
  "scenedb-inspector-agent",
  "scenedb_api",
  "serde_json",
@@ -9454,6 +9459,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_gravity",
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_net",
@@ -13743,12 +13749,14 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "gpui-ce",
  "helio-feature-api",
  "helio-pass-corona",
  "helio-scene-join",
  "helio_component",
  "profiling_api",
+ "pulsar_gravity",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -13802,7 +13810,9 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pollster 0.4.0",
+ "pulsar_gravity",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
@@ -14219,6 +14229,8 @@ dependencies = [
  "profiling_api",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -15696,6 +15708,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_gravity"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_component_lifecycle",
+ "pulsar_plugins",
+ "scenedb_api",
+ "serde_json",
+]
+
+[[package]]
 name = "pulsar_hot_code"
 version = "0.1.0"
 dependencies = [
@@ -15759,6 +15783,16 @@ name = "pulsar_library_image"
 version = "0.1.0"
 dependencies = [
  "rustc-demangle",
+]
+
+[[package]]
+name = "pulsar_liquids"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_plugins",
+ "scenedb_api",
 ]
 
 [[package]]
@@ -23656,6 +23690,7 @@ dependencies = [
  "helio_component",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_solids",
@@ -23727,11 +23762,14 @@ dependencies = [
  "lights_plugin",
  "materials_plugin",
  "parking_lot 0.12.5",
+ "physics_plugin",
  "plugin_editor_api",
  "pollster 0.4.0",
  "post_component",
  "post_plugin",
  "pulsar_class",
+ "pulsar_events",
+ "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -23749,6 +23787,7 @@ dependencies = [
  "ui_level_editor",
  "voxel_component",
  "voxel_editor",
+ "water_plugin",
  "wgpu",
 ]
 
@@ -23938,6 +23977,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "helio",
  "helio-feature-api",
  "helio-foliage-api",
@@ -23946,6 +23986,8 @@ dependencies = [
  "helio-water-api",
  "helio_component",
  "profiling_api",
+ "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -23992,6 +24034,7 @@ dependencies = [
  "plugin_editor_api",
  "pollster 0.4.0",
  "pulsar_class",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",

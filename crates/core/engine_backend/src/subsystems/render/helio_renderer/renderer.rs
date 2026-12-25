@@ -4,7 +4,7 @@ use crate::clock::Instant;
 use crate::scene::lock::SceneLockExt as _;
 use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 use super::core::{CameraInput, GpuProfilerData, RenderMetrics, RenderSpikeLogConfig};
 use crate::scene::{GizmoType, SceneWorldExt};
@@ -493,6 +493,7 @@ impl std::fmt::Debug for ToolRay {
 pub struct HelioEditorMailbox {
     pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    shown_camera: Arc<Mutex<EditorCameraState>>,
     camera_moves: Arc<AtomicU64>,
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
@@ -617,6 +618,24 @@ impl HelioEditorMailbox {
                     unmoved_since: Some(mark),
                 });
             }
+        }
+    }
+
+    /// Where the viewport's camera is: the pose queued for the next frame, or the last frame's. Unlike
+    /// `GpuRenderer::editor_camera_state` this never waits for a frame being drawn and never misses, so it is what a
+    /// command that starts from the view (play, save, place an object) reads.
+    pub fn camera(&self) -> EditorCameraState {
+        // The renderer takes a queued pose and shows it under the first lock, so one of the two always has it.
+        let pending = self
+            .pending_camera_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match *pending {
+            Some(queued) => queued.state,
+            None => *self
+                .shown_camera
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
         }
     }
 
@@ -817,6 +836,8 @@ pub struct HelioRenderer {
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
     pending_camera_state: Arc<Mutex<Option<QueuedCamera>>>,
+    /// The camera's pose as of the last frame, for [`HelioEditorMailbox::camera`].
+    shown_camera: Arc<Mutex<EditorCameraState>>,
     /// Counts the times anything but a level load moved the camera.
     camera_moves: Arc<AtomicU64>,
     /// When true, the render thread should clear SceneDB selection next frame.
@@ -1127,6 +1148,7 @@ impl HelioRenderer {
             command_receiver,
             pending_gizmo_mode: Arc::new(Mutex::new(None)),
             pending_camera_state: Arc::new(Mutex::new(None)),
+            shown_camera: Default::default(),
             camera_moves: Arc::new(AtomicU64::new(0)),
             pending_deselect: Arc::new(AtomicBool::new(false)),
             pending_pointer_events: Arc::new(Mutex::new(Vec::new())),
@@ -1234,6 +1256,15 @@ impl HelioRenderer {
         }
     }
 
+    /// Tell the mailbox where the camera is now ([`HelioEditorMailbox::camera`]).
+    fn publish_camera(&self) {
+        let state = self.editor_camera_state();
+        *self
+            .shown_camera
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = state;
+    }
+
     /// Draw every frame while `keep`, as if something kept changing (the
     /// `level_editor_set_keep_rendering` tool, which measures noise).
     pub fn set_keep_rendering(&mut self, keep: bool) {
@@ -1261,6 +1292,7 @@ impl HelioRenderer {
             input.up = 0.0;
             input.clear_transient_deltas();
         }
+        self.publish_camera();
     }
 
     /// The ground under the camera as of the last frame, as the scene's
@@ -1750,6 +1782,7 @@ impl HelioRenderer {
         HelioEditorMailbox {
             pending_gizmo_mode: self.pending_gizmo_mode.clone(),
             pending_camera_state: self.pending_camera_state.clone(),
+            shown_camera: self.shown_camera.clone(),
             camera_moves: self.camera_moves.clone(),
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
@@ -2416,6 +2449,25 @@ mod moved_camera_tests {
         renderer.adopt_pending_camera_state();
         assert!(renderer.reset_taa_next_frame);
         assert_eq!(renderer.editor_camera_state().position[0], 6.0);
+    }
+
+    #[test]
+    fn the_mailbox_knows_the_camera_while_a_frame_is_drawn() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        // Queued and not drawn yet: the pose the next frame shows.
+        mailbox.queue_camera(pose(5.0));
+        assert_eq!(mailbox.camera().position[0], 5.0);
+        renderer.adopt_pending_camera_state();
+        assert_eq!(mailbox.camera().position[0], 5.0);
+        // Moved by the renderer itself (a flight, the ground turning under it).
+        renderer.cam.position.x = 7.0;
+        renderer.publish_camera();
+        // The frame has the renderer to itself: asking does not need it.
+        let drawing = Mutex::new(renderer);
+        let _frame = drawing.lock().unwrap();
+        assert!(drawing.try_lock().is_err());
+        assert_eq!(mailbox.camera().position[0], 7.0);
     }
 
     #[test]
