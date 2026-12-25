@@ -107,6 +107,16 @@ impl RunningGame {
         }
     }
 
+    /// Draw an in-editor game's frame into its own picture, on this thread
+    /// (a library draws in its tick).
+    pub(super) fn draw_offscreen(&mut self, width: u32, height: u32) {
+        if let Self::Editor(host) = self {
+            host.with("a screenshot frame", |game| {
+                game.draw_offscreen(width, height)
+            });
+        }
+    }
+
     pub(super) fn input(&mut self, event: &InputEvent) {
         match self {
             Self::Library(host) => host.input(event),
@@ -209,8 +219,7 @@ impl RunningGame {
         }
     }
 
-    /// The texture the game draws into, for this frame's blit.
-    /// The game's picture. An in-editor game's waits for a frame being drawn.
+    /// The game's picture, for this frame's blit or a screenshot. An in-editor game's waits for a frame being drawn.
     pub(super) fn out_texture(&self) -> Option<wgpu::Texture> {
         match self {
             // SAFETY: the texture is memory of the loaded library, which

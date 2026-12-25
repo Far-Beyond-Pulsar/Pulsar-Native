@@ -1053,6 +1053,15 @@ impl InEditorGame {
         self.game_mut().input(event);
     }
 
+    /// Draw one frame into the game's own picture at this size, on the
+    /// calling thread, for a viewport nobody composites. The caller has turned
+    /// drawing off, so the render thread is not drawing the same view.
+    pub fn draw_offscreen(&mut self, width: u32, height: u32) {
+        let mut view = lock_view(&self.game().view);
+        view.resize(width, height);
+        view.draw();
+    }
+
     /// The texture the game draws into. Waits for a frame being drawn.
     pub fn out_texture(&self) -> wgpu::Texture {
         lock_view(&self.game().view).out_texture().clone()

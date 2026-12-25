@@ -230,6 +230,12 @@ impl Panel for LevelEditorPanel {
         }
         self.viewport
             .update(cx, |v, _| v.set_tab_active(true, active));
+        if let Some(game) = &self.game_panel {
+            game.update(cx, |game, cx| {
+                game.set_tab_active(true, active);
+                cx.notify();
+            });
+        }
         // Split-off viewports are inside this tab too.
         for extra in self.extra_viewports.live() {
             if let Some(panel) = extra.panel.upgrade() {

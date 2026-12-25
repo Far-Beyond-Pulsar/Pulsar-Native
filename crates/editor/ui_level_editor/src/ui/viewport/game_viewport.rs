@@ -1,7 +1,8 @@
 //! Game viewport — a dock tab that runs the embedded game for Play-In-Editor.
 //!
 //! Unlike the editor's `HelioViewport` (which renders the *scene* for editing),
-//! this panel hosts the running game and ticks it each paint. A scripts-only
+//! this panel hosts the running game and ticks it each window frame (`pump`,
+//! without rendering the panel again). A scripts-only
 //! game runs in the editor and draws into this panel's `WgpuSurface` from the
 //! engine's render thread; a project with native code is a library whose
 //! offscreen picture the panel copies into the surface. The panel captures keyboard/mouse when clicked and
@@ -23,6 +24,7 @@
 //! (`PieHost::events_snapshot`, polled a few times a second).
 
 mod drive;
+mod pump;
 mod running;
 mod screenshot;
 
@@ -74,8 +76,18 @@ pub struct GameViewport {
     /// While no game runs, watches the shared play state for a reason to
     /// draw again (see [`Self::watch_while_idle`]).
     idle_watch: Option<Task<()>>,
-    /// When a paint last drove the game.
+    /// When the tab was last on screen with its game driven.
     last_painted: Instant,
+    /// Whether the dock shows this tab, and the level editor's tab it is in.
+    dock_tab_active: bool,
+    editor_tab_active: bool,
+    /// Whether the per-frame pump is scheduled (`pump`).
+    pumping: bool,
+    /// Published frames the window was last asked to composite.
+    seen_published: u64,
+    /// When the view was last rendered, and the window's size then.
+    rendered_at: Instant,
+    rendered_window_size: Option<Size<Pixels>>,
     /// For screenshots of a game nobody sees.
     unseen: screenshot::UnseenFrames,
     /// Drives the game while nothing paints the tab.
@@ -119,6 +131,12 @@ impl GameViewport {
             events_polled: Instant::now(),
             idle_watch: None,
             last_painted: Instant::now(),
+            dock_tab_active: true,
+            editor_tab_active: true,
+            pumping: false,
+            seen_published: 0,
+            rendered_at: Instant::now(),
+            rendered_window_size: None,
             unseen: Default::default(),
             _unpainted_driver: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(UNPAINTED_POLL).await;
@@ -157,15 +175,16 @@ impl GameViewport {
     }
 
     /// Refresh the events snapshot (on the thread that ticks the game).
-    fn poll_events(&mut self) {
+    fn poll_events(&mut self) -> bool {
         if !self.events_open || self.events_polled.elapsed() < EVENTS_POLL {
-            return;
+            return false;
         }
         self.events_polled = Instant::now();
         self.events = self
             .game
             .as_ref()
             .and_then(running::RunningGame::events_snapshot);
+        true
     }
 
     fn events_overlay(&self, cx: &App) -> AnyElement {
@@ -545,6 +564,10 @@ impl ui::dock::Panel for GameViewport {
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         "Game".into_any_element()
     }
+
+    fn set_active(&mut self, active: bool, _window: &mut Window, _cx: &mut App) {
+        self.set_tab_active(false, active);
+    }
 }
 
 impl GameViewport {
@@ -574,11 +597,11 @@ impl GameViewport {
         }
     }
 
-    /// Load / tick the game, and copy a game library's picture into the back
-    /// buffer.
-    fn drive_surface(&mut self) {
+    /// Load / tick the game. True when a game library's picture was copied
+    /// into the surface, which the window then has to composite.
+    fn drive_surface(&mut self) -> bool {
         let Some(surface) = self.surface.clone() else {
-            return;
+            return false;
         };
         if self.game_draws_itself() {
             // The render thread owns the back buffer: only drive the game.
@@ -589,13 +612,15 @@ impl GameViewport {
             if let Some((view, (w, h))) = surface.back_view_with_size() {
                 self.drive(&surface, Some(&view), true, w, h);
                 drop(view);
+                self.last_painted = Instant::now();
                 // A game that started during this call presents its own.
                 if !self.game_draws_itself() {
                     surface.swap_buffers();
+                    return true;
                 }
-                self.last_painted = Instant::now();
             }
         }
+        false
     }
 
     fn game_draws_itself(&self) -> bool {
@@ -699,14 +724,14 @@ impl Render for GameViewport {
                     .store(millihertz, Ordering::Relaxed);
             }
         }
-        self.drive_surface();
+        self.rendered(window);
 
-        self.poll_events();
         let running = self.game.is_some();
-        if running {
-            // Keep the game ticking every frame while it runs.
+        if running || self.has_play_request() {
+            // The pump ticks the game every frame; this view is rendered again
+            // only when what it shows changes.
             self.idle_watch = None;
-            window.request_animation_frame();
+            self.start_pump(window, cx);
         } else {
             self.idle_watch = Some(self.watch_while_idle(cx));
         }

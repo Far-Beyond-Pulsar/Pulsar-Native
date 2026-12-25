@@ -61,14 +61,15 @@ impl RenderRuntimes {
         let feeds: Vec<_> = runtimes
             .iter()
             .map(|runtime| {
-                (0..LOCK_TRIES).find_map(|_| match runtime.renderer.try_lock() {
-                    Ok(renderer) => Some(renderer.stats_feed()),
-                    Err(_) => {
-                        std::thread::sleep(LOCK_WAIT);
-                        None
-                    }
-                })
-                .flatten()
+                (0..LOCK_TRIES)
+                    .find_map(|_| match runtime.renderer.try_lock() {
+                        Ok(renderer) => Some(renderer.stats_feed()),
+                        Err(_) => {
+                            std::thread::sleep(LOCK_WAIT);
+                            None
+                        }
+                    })
+                    .flatten()
             })
             .collect();
         let before: Vec<_> = feeds

@@ -176,17 +176,21 @@ Renderers view, a heartbeat and the CPU time per frame, its size), and the
 controls reach it: `begin_frame()` returns `None` while it is paused, and the
 host draws nothing.
 
-**Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) calls
-the game once per paint. While it gets no paint for 50 ms (another tab in front, the
-window minimized) a timer on the same UI thread calls it about 60 times a second
-(`drive_unpainted`), so every call keeps the one-thread contract of `pie_host.rs`. How
-often the host calls does not set the game's speed: `PieSession::tick_due` runs the
-fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
-call, at most 250 ms made up after a stall, no catching up when a step takes longer
-than the time it simulates), then draws once. An unpainted game does not draw: the host
-sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`. The exception is
-the 90 or so ticks a requested screenshot takes (`viewport_screenshot` with `camera` `play`,
-`game_viewport/screenshot.rs`).
+**Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) ticks the game once per window
+frame from `Window::on_next_frame` (`game_viewport/pump.rs`), on the UI thread. The pump renders no view: it calls
+`Window::refresh_buffers` when a frame was published (cached views replay) and notifies only when something the tab
+shows as elements changed (running or not, the events overlay, the window's size, and every 2.5 s so the surface
+element sees a new size). It never uses `request_animation_frame`, which notified the tab and so re-rendered every
+view above it on every frame. While the tab is hidden (the dock's `set_active` for it and for the level editor's
+tab) the pump stops, and after 50 ms a timer on the same UI thread calls the game about 60 times a second
+(`drive_unpainted`), so every call keeps the one-thread contract of `pie_host.rs`. A minimized window runs no frame
+callbacks, so the timer takes over there too. How often the host calls does not set the game's speed:
+`PieSession::tick_due` runs the fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
+call, at most 250 ms made up after a stall, no catching up when a step takes longer than the time it simulates).
+An unseen game does not draw: the host sends `control::SET_DRAWING` 0. The exception is the 90 or so ticks a
+requested screenshot takes (`viewport_screenshot` with `camera` `play`, `game_viewport/screenshot.rs`): an in-editor
+game draws those into its own picture on the UI thread (`InEditorGame::draw_offscreen`), since nobody composites the
+surface.
 
 ## Who uses it
 

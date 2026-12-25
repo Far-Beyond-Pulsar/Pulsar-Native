@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,
-    AnyRenderer, UpdateMode,
+    global, owner_label, AnyRenderer, FrameTarget, RenderRuntimes, RuntimeDescription,
+    RuntimeState, UpdateMode,
 };
 
 pub(super) struct Runtime {

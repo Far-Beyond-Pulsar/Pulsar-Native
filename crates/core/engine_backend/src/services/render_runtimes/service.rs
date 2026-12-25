@@ -7,7 +7,8 @@ use std::time::Duration;
 use super::device::headless_device;
 use super::runtime::{Owned, Runtime};
 use super::{
-    AnyRenderer, RuntimeDescription, RuntimeHandle, RuntimeRenderer, RuntimeState, UpdateMode, RUNTIME_CATEGORY,
+    AnyRenderer, RuntimeDescription, RuntimeHandle, RuntimeRenderer, RuntimeState, UpdateMode,
+    RUNTIME_CATEGORY,
 };
 
 /// Runs GPU work under the window's permission to submit: shared with the

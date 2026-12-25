@@ -87,6 +87,49 @@ fn a_paused_driven_runtime_draws_nothing() {
     assert!(task.beats >= 1, "a frame is a heartbeat");
 }
 
+/// A renderer that is not a `GpuRenderer`, as a game in the editor is.
+#[derive(Default)]
+struct Counting(Arc<std::sync::atomic::AtomicU32>);
+
+impl RuntimeRenderer for Counting {
+    fn render_frame_to_surface(
+        &mut self,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _view: &wgpu::TextureView,
+        _width: u32,
+        _height: u32,
+        _format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Some(queue.submit(std::iter::empty::<wgpu::CommandBuffer>()))
+    }
+}
+
+#[test]
+fn an_on_demand_runtime_draws_its_own_renderer_once_for_each_request() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let renderer = Counting::default();
+    let drawn = renderer.0.clone();
+    let count = move || drawn.load(std::sync::atomic::Ordering::Acquire);
+    let handle = global().create(
+        description("unit: custom renderer", UpdateMode::OnDemand(0)),
+        Arc::new(Mutex::new(renderer)),
+    );
+    handle.set_output(Arc::new(output));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(count(), 0, "nothing was asked for");
+    for frame in 1..=3 {
+        handle.request_frames(1);
+        eventually("the requested frame", || count() >= frame);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(count(), frame, "one frame for one request");
+    }
+}
+
 /// An output whose first frame panics, as drawing on a dying GPU can.
 struct PanicsOnce {
     inner: OffscreenTarget,

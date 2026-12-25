@@ -68,7 +68,17 @@ impl GameViewport {
             state.play.pie.pending_screenshot.is_some()
         };
         let (size, ready) = self.unseen.plan(painted, (w, h), screenshot);
-        self.tick_game(size.0, size.1, painted || screenshot);
+        // An in-editor game draws on the render thread into the surface, which
+        // nobody composites while unseen (and is a pixel when minimized): draw
+        // a screenshot's frames here instead.
+        let offscreen =
+            screenshot && !painted && self.game.as_ref().is_some_and(RunningGame::is_in_editor);
+        self.tick_game(size.0, size.1, painted || (screenshot && !offscreen));
+        if offscreen {
+            if let Some(game) = &mut self.game {
+                game.draw_offscreen(size.0, size.1);
+            }
+        }
         if screenshot && ready {
             self.serve_screenshot(surface);
         }
