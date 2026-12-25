@@ -4,18 +4,18 @@ A physically based screen-space lens: focus field and thin-lens defocus, pupil
 shape, a ray map (projection, distortion, lateral colour), transmission
 (vignetting, filters), in-focus aberrations, diffusion filters and contaminants,
 and real baked lens prescriptions. The optical model, every parameter and the
-validation live in `crates/renderer/helio/crates/passes/3d/helio-pass-lens/README.md`;
+validation live in `plugins/vendor/lens/feature/lens/README.md`;
 this file is the map of how the pieces fit together in Pulsar-Native.
 
 ## Where things live
 
 | Crate | What |
 |---|---|
-| `helio-lens-optics` | CPU lens tracer and baker (`Prescription`, `LensBake`); example lenses in `data/*.json` |
-| `helio-pass-lens` | `LensPass`, `lens.wgsl`, the row types (`LensComponent`, `LensElementComponent`), `PrescriptionBank`, masks, the CPU twin of the ray map (`ray_map`), the bundled resources (`bundled`) |
+| `helio-lens-optics` (`plugins/vendor/lens/feature/optics`) | CPU lens tracer and baker (`Prescription`, `LensBake`); example lenses in `data/*.json` |
+| `helio-pass-lens` (`plugins/vendor/lens/feature/lens`) | `LensPass`, `lens.wgsl`, the row types (`LensComponent`, `LensElementComponent`), `PrescriptionBank`, masks, the CPU twin of the ray map (`ray_map`), the bundled resources (`bundled`) |
 | `lens_component` (`plugins/vendor/lens/component`) | the authored `CameraLensComponent` / `LensElementProps` / presets, `camera_lens_view_fov` and `camera_lens_view_overscan` |
 | `lens_plugin` (`plugins/vendor/lens/src/runtime.rs`) | registers the component, rows, features, `ViewFieldOfViewRegistration` and `ViewOverscanRegistration` |
-| `helio-default-passes` | places the pass and asks for the bundled resources |
+| `helio-pass-flare` (`plugins/vendor/lens/feature/flare`) | the lens flare pass |
 | `helio` (`camera.rs`) | `Camera::with_overscan` |
 | `engine_backend` (`helio_renderer/scene_renderer.rs`) | `SceneRenderer::prepare_frame` applies the registered field of view, then the overscan, to the frame camera |
 
@@ -30,7 +30,7 @@ MediaComposite -> Transparent -> TSR / FXAA -> LensPass -> LensFlarePass -> Post
 ```
 
 The lens works in scene-linear radiance, before anything is metered, bloomed or
-tone mapped (`add_scene_linear_chain` in `helio-default-passes`). It reads the AA
+tone mapped; it is a node of the lens plugin (`helio.pass.lens`). It reads the AA
 output (the frame's scene colour) and the scene depth, writes
 `lens_color` and publishes `lens_resolved` (`ResolvedLens`, 88 bytes) for the
 flare pass. The old DoF pass is gone.
@@ -206,9 +206,7 @@ sources) use the widened camera; mouse picking uses the unwidened projection.
 
 ## User WGSL hook
 
-`USER` elements run WGSL the project compiles into the lens shader:
-`helio_default_passes::build_default_graph_with_lens_user_with_context(ctx,
-snippet, user_effects)` (or `LensPass::new_with_user`). The snippet may define
+`USER` elements run WGSL compiled into the lens shader (`LensPass::new_with_user`). The snippet may define
 `user_ray_map(uv, params, t)`, `user_transmission(uv, params)` and
 `user_focus(uv, params, s)`; a hook it omits is the identity. The element's hook
 bits (`flags`) choose which run, its 16 `params` pass through untouched, and its
@@ -218,11 +216,8 @@ stage flags. A user ray map's reach is not part of the overscan.
 ## Verifying
 
 ```text
-cd crates/renderer/helio
 cargo test -p helio-pass-lens -p helio-lens-optics -p helio-pass-flare
 cargo test -p helio camera::tests
-cd ../../..
-cargo test -p helio-pass-lens field_of_view
 cargo test -p lens_component -p lens_plugin
 cargo test -p ui_level_editor --test render_acceptance -- --test-threads=1
 ```

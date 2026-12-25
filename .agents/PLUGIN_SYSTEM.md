@@ -456,10 +456,6 @@ enabled states cannot disagree.
 none of its). A new registration type implements `Contribution` beside its definition and
 uses `registration!`; `Registration` is never implemented by hand.
 
-The registration matrix, the raw `inventory` paths and the plugin-to-plugin edges are in
-`PLUGIN_API_REFACTOR_PLAN.md` (the audit, sections 0-3; its review, section 9; phase 1 as
-built, section 11), which is also the roadmap.
-
 ## Component lifecycle registrations
 
 A class's lifecycle is a registration of its own, never reflected methods:

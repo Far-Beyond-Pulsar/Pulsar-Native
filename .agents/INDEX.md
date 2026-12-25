@@ -35,7 +35,7 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | [ECS](ECS.md) | Ref | SceneDB's `World`: queries, journals, schedule |
 | [REFLECTION](REFLECTION.md) | Ref | Runtime type information, `EngineClass` |
 | [FRAMES](FRAMES.md) | Built | Objects inside objects, sublevels, portals: how positions are resolved |
-| [ASSET_SYSTEM_PLAN](ASSET_SYSTEM_PLAN.md) | Built | Assets as handles: loading, sharing, release |
+| [ASSET_SYSTEM](ASSET_SYSTEM.md) | Ref | Assets as handles: loading, sharing, release |
 | [LEVEL_LOADING](LEVEL_LOADING.md) | Ref | Loading a level without blocking. Read before adding any load |
 | [LEVEL_STREAMING_PLAN](LEVEL_STREAMING_PLAN.md) | Plan | Objects that leave the world by distance (first phase built) |
 | [COLLISION_SOURCES](COLLISION_SOURCES.md) | Ref | The scene's colliders, as every effect reads them |
@@ -126,7 +126,7 @@ The renderer's own documents are in Helio: its
 |---|---|---|
 | [LOD](LOD.md) | Ref | Authored levels of detail |
 | [plans/virtual-geometry](plans/virtual-geometry.md) | Built | Virtual geometry |
-| [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Built | How far a simplified mesh may differ, measured |
+| [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Ref | How far a simplified mesh may differ, measured |
 | [MESH_INSTANCE_SETS](MESH_INSTANCE_SETS.md) | Ref | One mesh, millions of placements |
 | [MESH_INSTANCE_STREAMING_PLAN](MESH_INSTANCE_STREAMING_PLAN.md) | Plan | Streaming those by distance |
 | [TERRAIN_CULLING_PLAN](TERRAIN_CULLING_PLAN.md) | Built | Culling large meshes in tiles |
@@ -165,8 +165,3 @@ The renderer's own documents are in Helio: its
 | [UI_COMPOSITOR_DESIGN](UI_COMPOSITOR_DESIGN.md) | Plan | The compositor thread (built, off by default) |
 | [UI_ELEMENT_INVENTORY](UI_ELEMENT_INVENTORY.md) | Plan | The elements that refactor converts |
 | [UI_TEST_BASELINE](UI_TEST_BASELINE.md) | Record | Test results before it |
-
-## Finished plan
-
-Kept until what is still true in it has moved to the documents above:
-[PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md).
