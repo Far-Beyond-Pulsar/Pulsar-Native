@@ -17,6 +17,7 @@ FileManager.Refresh: "更新"
 # コンテキストメニュー項目
 FileManager.NewFile: "新規ファイル"
 FileManager.NewFolder: "新規フォルダ"
+FileManager.NewItem: "新規作成"
 FileManager.Open: "開く"
 FileManager.OpenWith: "プログラムから開く"
 FileManager.Rename: "名前を変更"

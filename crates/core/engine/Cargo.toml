@@ -88,6 +88,7 @@ pulsar_package = { workspace = true, default-features = false, features = ["scri
 # or loading step (`ui_common::editor_tools`).
 # The shell names none. The chat's AI providers are the `pulsar.ai` plugin.
 ui_git_manager = { workspace = true }
+ui_live_edit = { path = "../../editor/ui_live_edit" }
 ui_flamegraph = { workspace = true }
 ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }

@@ -23,7 +23,7 @@ use math::{
     triangle_distance,
 };
 use pulsar_scenedb::{Entity, World};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static LOCATION_SNAP: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ROTATION_SNAP: AtomicU32 = AtomicU32::new(15.0f32.to_bits());
@@ -153,6 +153,10 @@ struct GizmoTargets {
     pivot: TransformValue,
 }
 
+/// Whether the pointer of the viewport last moved over is on a gizmo handle. A process-wide
+/// flag, so the UI thread reads it without waiting for a frame.
+static HANDLE_UNDER_POINTER: AtomicBool = AtomicBool::new(false);
+
 #[derive(Clone, Copy, Debug)]
 struct DragState {
     /// The primary selection when the drag began: a selection change ends it.
@@ -224,6 +228,11 @@ impl SceneInteraction {
     pub fn set_orthographic(&mut self, half_height: Option<f32>) {
         self.view.ortho_half_height = half_height.filter(|h| *h > 0.0).unwrap_or(0.0);
     }
+    /// Whether a press where the pointer is would take a gizmo handle: what a tool that
+    /// paints in the viewport asks before taking the press.
+    pub fn handle_under_pointer() -> bool {
+        HANDLE_UNDER_POINTER.load(Ordering::Relaxed)
+    }
     pub fn is_dragging(&self) -> bool {
         self.drag.is_some()
     }
@@ -231,6 +240,7 @@ impl SceneInteraction {
         self.drag = None;
         self.drag_targets.clear();
         self.hovered = None;
+        HANDLE_UNDER_POINTER.store(false, Ordering::Relaxed);
     }
     /// End the drag in progress, if any: each object it moved with the
     /// (parent-relative) transform it started from, for one undo step.
@@ -476,6 +486,7 @@ impl SceneInteraction {
         self.hovered = self
             .selected(world)
             .and_then(|(_, t)| self.view.cursor(o, d).and_then(|p| self.hit(t, p)));
+        HANDLE_UNDER_POINTER.store(self.hovered.is_some(), Ordering::Relaxed);
         previous != self.hovered
     }
 }

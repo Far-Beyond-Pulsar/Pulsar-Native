@@ -17,6 +17,7 @@ FileManager.Refresh: "Aggiorna"
 # Context Menu Items
 FileManager.NewFile: "Nuovo File"
 FileManager.NewFolder: "Nuova Cartella"
+FileManager.NewItem: "Nuovo"
 FileManager.Open: "Apri"
 FileManager.OpenWith: "Apri con"
 FileManager.Rename: "Rinomina"
