@@ -345,7 +345,8 @@ pub(super) fn handle_scroll_wheel(
 
 pub(super) fn handle_left_mouse_down(
     event: &gpui::MouseDownEvent,
-    _window: &mut gpui::Window,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
     pointer_events: Option<
         Arc<Mutex<Vec<engine_backend::subsystems::render::PendingPointerEvent>>>,
     >,
@@ -431,6 +432,13 @@ pub(super) fn handle_left_mouse_down(
             return;
         }
         crate::tool_modes::ToolPointerResult::PassThrough => {}
+    }
+
+    // The first click of a double-click selected what is under the pointer:
+    // the second goes there, as F does.
+    if event.click_count == 2 && !event.modifiers.modified() {
+        window.dispatch_action(Box::new(crate::ui::actions::FocusSelected), cx);
+        return;
     }
 
     // Shift + drag draws a selection box; the render thread picks what it

@@ -286,10 +286,11 @@ pub(super) fn left_release_handler(
 pub(super) fn bind_left_button(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
     el.on_mouse_down(gpui::MouseButton::Left, {
         let m = m.clone();
-        move |event: &gpui::MouseDownEvent, window: &mut gpui::Window, _cx: &mut gpui::App| {
+        move |event: &gpui::MouseDownEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
             super::build_handlers::handle_left_mouse_down(
                 event,
                 window,
+                cx,
                 m.pointer_events.clone(),
                 m.element_bounds.clone(),
                 m.mouse_right_captured.clone(),
