@@ -89,7 +89,6 @@ helio-graph-asset = { workspace = true, optional = true }
 pollster = { version = "=0.4.0", optional = true }
 # The features plugins add to the renderer (`RenderFeatureRegistration`).
 helio-feature-api = { workspace = true, optional = true }
-helio-pass-tsr = { workspace = true, optional = true }
 # Opt-in live SceneDB inspector bridge; inert unless launched by scenedb_inspector.
 scenedb-inspector-agent = { workspace = true, optional = true }
 glam.workspace = true
@@ -115,7 +114,7 @@ serde_json = { workspace = true }
 default = ["render", "editor-ui", "pie"]
 # The renderer. What it needs of the crates below it is behind their `gpu`
 # features: a build without `render` (a dedicated server) has no wgpu.
-render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:helio-pass-tsr", "dep:ash", "dep:windows"]
+render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
