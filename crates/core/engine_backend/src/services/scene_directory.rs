@@ -5,9 +5,13 @@
 //! The directory holds only weak handles: it owns no scene, copies nothing
 //! and never locks one. A tool reads the scene through the handle itself,
 //! under the scene's own lock.
+//!
+//! There is one directory for the editor and its plugin libraries
+//! ([`EngineContext::shared`]).
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
+
+use engine_state::{EngineContext, ResourceHandle};
 
 use crate::scene::SharedScene;
 
@@ -22,11 +26,15 @@ struct Entry {
     scene: Weak<SceneLock>,
 }
 
-static ENTRIES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+#[derive(Default)]
+struct Directory {
+    entries: Vec<Entry>,
+    /// The id given last.
+    last: u64,
+}
 
-fn entries() -> std::sync::MutexGuard<'static, Vec<Entry>> {
-    ENTRIES.lock().unwrap_or_else(PoisonError::into_inner)
+fn directory() -> ResourceHandle<Directory> {
+    EngineContext::shared()
 }
 
 /// A scene's entry in the directory; dropping it removes it.
@@ -36,19 +44,21 @@ pub struct PublishedScene(u64);
 
 impl Drop for PublishedScene {
     fn drop(&mut self) {
-        entries().retain(|entry| entry.id != self.0);
+        let own = self.0;
+        directory().update(|directory| directory.entries.retain(|entry| entry.id != own));
     }
 }
 
 /// List `scene` under what `label` returns.
 pub fn publish(scene: &SharedScene, label: SceneLabel) -> PublishedScene {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    entries().push(Entry {
-        id,
-        label: label.into(),
-        scene: Arc::downgrade(scene),
-    });
-    PublishedScene(id)
+    let label = label.into();
+    let scene = Arc::downgrade(scene);
+    directory().update(|directory| {
+        directory.last += 1;
+        let id = directory.last;
+        directory.entries.push(Entry { id, label, scene });
+        PublishedScene(id)
+    })
 }
 
 /// A listed scene, alive while this is held.
@@ -64,7 +74,9 @@ pub struct ListedScene {
 pub fn list() -> Vec<ListedScene> {
     // The labels run outside the directory's lock: one may take its owner's
     // lock, and the owner may be publishing.
-    let live: Vec<_> = entries()
+    let live: Vec<_> = directory()
+        .read()
+        .entries
         .iter()
         .filter_map(|entry| Some((entry.id, entry.label.clone(), entry.scene.upgrade()?)))
         .collect();

@@ -28,9 +28,9 @@ kept: a class's `#[property]` fields and the scene, not its private fields.
 | Crate | Part |
 |---|---|
 | `pulsar_hot_code` | The table of replaced functions, and `current(function)`: the address to call for a function pointer. The class lifecycle (`pulsar_world_registry`) and component methods called by scripts (`pulsar_script_vm`) go through it. Always compiled in; without a patch it costs one relaxed atomic load a call |
-| `pulsar_hot_reload` | The messages between the editor and a game, one JSON value a line over loopback TCP; with the feature `game`, the game's end and the loader (`subsecond::apply_patch`) |
+| `pulsar_hot_reload` | The messages between the editor and a game, over `pulsar_game_link` (one JSON value a line, loopback TCP); with the feature `game`, the game's end and the loader (`subsecond::apply_patch`) |
 | `pulsar_game`, feature `hot-reload` | `src/hot_reload.rs`: at the start of a tick, load a patch, save, or quit; at the start of the game, go on from a save |
-| `hot_patch` | The editor's end. `changes`: patch or new start, from the source (the comparison is the crate `source_changes`). `Program::patch`: building the patch. `Listener`, `Game`: the running game. `Session`: all of it for one game. No UI |
+| `hot_patch` | The editor's end. `changes`: patch or new start, from the source (the comparison is the crate `source_changes`). `Program::patch`: building the patch. `Game`: the running game. `Session`: all of it for one game. No UI |
 | `ui_build` | `runner/hot_reload.rs`: the switch, the log and notifications, and running the configuration again |
 | `pulsar_platforms::entry` | The made entry package has the feature `hot-reload` and a build script with the linker's arguments |
 | `tools/hot_reload` | Build & Run with hot reload without the editor, for trying and measuring: `cargo run -p hot_reload -- <project> [--debug] [-- <the game's arguments>]` |
