@@ -311,14 +311,7 @@ impl DrawnResolution {
         Self {
             internal: size.internal,
             output: size.output,
-            upscaling: match config.tsr_quality {
-                None => "off",
-                Some(helio::TsrQuality::Performance) => "performance",
-                Some(helio::TsrQuality::Balanced) => "balanced",
-                Some(helio::TsrQuality::Quality) => "quality",
-                Some(helio::TsrQuality::Native) => "native",
-                Some(helio::TsrQuality::Dynamic) => "dynamic",
-            },
+            upscaling: config.tsr_quality.map_or("off", helio::TsrQuality::name),
         }
     }
 }
