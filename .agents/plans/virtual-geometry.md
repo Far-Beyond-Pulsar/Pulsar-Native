@@ -499,3 +499,27 @@ shade. They are now rows of the frame's run.
   graph: each alone, both, and no row past the count), `gpu_cull::seeded_rows_after_the_tree_s_join_its_cut`.
 - Not measured yet: the frame time with plants on and off on a real GPU (the gate: the full-screen work no
   longer doubles).
+
+## Pages stored coded (2026-12-22, #1599)
+
+As built (phase 6 of the review; `FORMAT_VERSION` 8, so existing caches cook again). The page the GPU reads
+is unchanged; the file holds it coded.
+
+- **`helio-vg-codec`** (`vg/codec`) codes one page at a time, so pages stay random access. Triangles name an
+  edge they share with a recent one, a vertex another cluster of the page holds is a reference, positions and
+  UVs are what a parallelogram prediction leaves, tangents one angle about their normal, and zstd packs the
+  byte planes. `encode_page` decodes what it wrote; a page it cannot reproduce is stored plain under zstd.
+  Predictions use integers and correctly rounded f32 operations only, so every platform decodes the same bytes.
+- **Where a page is** is `PageDirEntry` (now in `helio-vg-format`: offset, stored bytes, clusters, levels).
+  Pages are neither aligned nor of one size; both readers go through the directory.
+- **Who decodes**: `VgeoBytes::read_page`, on the asset loading threads, outside the file's lock;
+  `helio_vg_build::VgeoReader` once a page, kept.
+- **Order.** The builder writes a cluster's triangles in the order that stores in the fewest bytes
+  (`helio_vg_codec::walk`: each shares the youngest edge it can).
+- **Sizes**, whole file with every level, bytes a source triangle: four scans of 100k to 250k triangles with
+  normals, tangents and one UV set 14.4 to 18.8, a knot 12.6, boxes 8.1; before, 42 to 68. The plan's gate is 20.
+- **Times** (one 2.3 GHz cloud core): 0.6 ms to decode a page, 2.7 ms to encode one. The streamer's most,
+  16 pages a frame, is about 10 ms of loading-thread time.
+- Tests: `helio-vg-codec` `pages.rs` (exact round trips, damaged files refused without a panic),
+  `helio-vg-build` `a_file_takes_twenty_bytes_a_source_triangle_at_most`.
+- Pages on the GPU are as large as before: decoding there, or a smaller resident layout, is not built.
