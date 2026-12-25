@@ -800,7 +800,7 @@ helio-pass-portal-cull = { path = "plugins/vendor/portals/feature/cull" }
 helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances" }
 # The media and placement kinds' api and feature crates: their plugins'
 # crates, and plugins that read their contracts (voxel reads foliage's and
-# water's apis; physics water's), use them.
+# water's apis), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source

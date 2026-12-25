@@ -94,9 +94,8 @@ the plugin's README, "Collision sources".
 ## Systems found that touch colliders or physics per consumer (2026-12-21 audit)
 
 - Neural fluids (and neural fog, since removed): consumed `neural_fog_obstacle_sources` (fog's api); migrated to this contract.
-- Water: legacy `PhysicsComponent` on the `WaterSim` channel derives `WaterHitboxSourceRow` (`water_hitbox_sources`,
-  water's api) with no shape (the join bounds by the owner's meshes). It reads no collider data; it goes with the legacy
-  component (`level_migrate`). Its successor is a water consumer of this contract under `LIQUID_SURFACES`.
+- Water: no consumer. Bodies move water through the fluid world (`pulsar.fluids`), which the simulation's own body step
+  tells what floats; the legacy `PhysicsComponent`'s water rows are gone.
 - `physics2d`: its own 2D world, no coupling to 3D colliders.
 - Particles: a consumer of this contract under `POINT_SIMULATIONS` (built after the audit). Each step first
   lists the colliders within a component's reach, and its particles test only those; an emitter that does not `Collide`

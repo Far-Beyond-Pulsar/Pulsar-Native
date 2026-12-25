@@ -106,26 +106,38 @@ impl Level {
             .set_settings(json!({ (BLOCKS_SETTING): true }));
     }
 
+    fn frame(&mut self) {
+        tick_live_components(
+            &mut self.editor.scene.world_mut(),
+            &self.hub,
+            1.0 / 60.0,
+            1,
+            &mut self.state,
+        );
+        self.hub.flush(FlushPoint::AfterSystems);
+        if let Some(session) = self.state.scope().resource::<FluidSession>() {
+            session.wait();
+        }
+    }
+
+    fn play(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 60.0) as u32 {
+            self.frame();
+        }
+    }
+
     /// Frames of 1/60 s until there is water at `point`, and those that bring
     /// it to the picture. The physics thread keeps its own time, and water
     /// waits for the ground: a fixed number of frames may see neither.
     fn play_until_wet(&mut self, point: [f64; 3]) {
         let mut after = None;
         for _ in 0..60 * 300 {
-            tick_live_components(
-                &mut self.editor.scene.world_mut(),
-                &self.hub,
-                1.0 / 60.0,
-                1,
-                &mut self.state,
-            );
-            self.hub.flush(FlushPoint::AfterSystems);
+            self.frame();
             let session = self
                 .state
                 .scope()
                 .resource::<FluidSession>()
                 .expect("fluids are in play");
-            session.wait();
             let wet = session
                 .shared()
                 .with(|simulation| simulation.world().sample(to_sim(point)).is_some())
@@ -282,4 +294,75 @@ fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
         ran > 0.5,
         "the blocks that ran out cover {ran} of the ground"
     );
+}
+
+/// The middle of the canal, and the sea before it, as the camera sees them.
+const CANAL: [u32; 4] = [46, 36, 54, 56];
+const SEA: [u32; 4] = [30, 88, 70, 98];
+
+/// A sea is drawn by whoever placed it, and as the fluid world has it: a pit
+/// dug under its level is dry, and a canal to it full.
+#[test]
+fn a_canal_is_dry_until_it_reaches_the_sea() {
+    let Some(screen) = screen() else { return };
+    // Land 1 m over the sea and a bed 4 m under it. A canal through the land
+    // is still full of earth, in two parts.
+    let blocks = [
+        ([0.0, -4.5, 0.0], [40.0, 0.5, 40.0]),
+        ([-11.0, -1.5, -8.0], [9.0, 2.5, 12.0]),
+        ([11.0, -1.5, -8.0], [9.0, 2.5, 12.0]),
+        ([0.0, -1.5, -19.0], [2.0, 2.5, 1.0]),
+        ([0.0, -3.5, -7.0], [2.0, 0.5, 11.0]),
+        ([0.0, -1.0, -8.0], [2.0, 2.0, 10.0]),
+        ([0.0, -1.0, 3.0], [2.0, 2.0, 1.0]),
+    ];
+    let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let sea = [
+        ("size", json!([100.0, 20.0, 100.0])),
+        ("wave_amplitude", json!(0.0)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Sea",
+        [0.0; 3],
+        "WaterVolumeComponent",
+        &sea,
+    );
+    let camera = EditorCameraState {
+        position: [0.0, 16.0, 13.0],
+        yaw: 0.0,
+        pitch: -0.9,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let remove = |level: &Level, block: usize| {
+        let world = &mut *level.editor.scene.world_mut();
+        let block = world.entity_for(&format!("Block {block}")).unwrap();
+        world.despawn_tree(block);
+    };
+
+    // The pit as it is without a sea.
+    let show_sea = |level: &Level, on: bool| {
+        let world = &mut *level.editor.scene.world_mut();
+        let sea = world.entity_for("Sea").unwrap();
+        set_component_property(world, sea, "WaterVolumeComponent", 0, "enabled", json!(on))
+            .unwrap();
+    };
+    level.play_until_wet([0.0, -2.0, 10.0]);
+    remove(&level, 5);
+    level.play(2.0);
+    let pit = screen.frame(&level.editor, &mut renderer, "canal-pit");
+    show_sea(&level, false);
+    let dry = screen.frame(&level.editor, &mut renderer, "canal-dry");
+    show_sea(&level, true);
+    level.play(0.5);
+    remove(&level, 6);
+    level.play_until_wet([0.0, -0.5, -16.0]);
+    let canal = screen.frame(&level.editor, &mut renderer, "canal");
+
+    let [in_canal, at_sea] = [CANAL, SEA].map(|part| changed(&dry, &pit, part));
+    assert!(at_sea > 0.9, "the sea covers {at_sea} of its bed");
+    assert!(in_canal < 0.05, "{in_canal} of the dry pit has water in it");
+    let filled = changed(&dry, &canal, CANAL);
+    assert!(filled > 0.9, "the sea covers {filled} of the canal");
 }

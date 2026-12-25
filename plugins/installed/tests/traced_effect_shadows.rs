@@ -812,7 +812,7 @@ fn water() {
     pool.wave_params[0] = 0.0;
     pool.water_color = [0.2, 0.2, 0.4, 0.05];
     pool.sun_direction = toward_sun.extend(1.0).to_array();
-    pool.world_phase[2] = 1.0;
+    pool.shape[2] = 1.0;
     is_shadowed_by_meshes(
         Effect {
             feature: |set| with(helio_pass_water_sim::WaterFeature, set),

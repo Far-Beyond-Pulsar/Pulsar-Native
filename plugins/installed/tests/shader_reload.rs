@@ -65,7 +65,6 @@ const NOT_WITH_THE_PIPELINE: &[(&str, &str)] = &[
     (SCENE, "sky/feature/src/rows_atmospheres.wgsl"),
     (SCENE, "sprites/feature/batch/src/rows_sprites.wgsl"),
     (SCENE, "sprites/feature/batch/src/rows_sprites2d.wgsl"),
-    (SCENE, "water/feature/shaders/rows_hitboxes.wgsl"),
     (SCENE, "water/feature/shaders/rows_volumes.wgsl"),
     (SCENE, "water/feature/shaders/rows_wind.wgsl"),
     (
