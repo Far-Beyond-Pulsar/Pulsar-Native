@@ -3,7 +3,7 @@
 
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use ui_level_editor::LevelEditorState;
 
 pub const SIDE: u32 = 256;
@@ -69,7 +69,11 @@ pub fn picture(
     debug_picture(gpu, state, position, 0, 16)
 }
 
-/// [`picture`] in the debug view `mode`, after `frames` frames.
+/// How long the renderer's pipelines may take to compile.
+const PATIENCE: Duration = Duration::from_secs(270);
+
+/// [`picture`] in the debug view `mode`, after `frames` frames with every
+/// pipeline there: they compile beside the frames, which draw without them.
 pub fn debug_picture(
     (device, queue): &(wgpu::Device, wgpu::Queue),
     state: &LevelEditorState,
@@ -104,7 +108,11 @@ pub fn debug_picture(
         .editor_mailbox()
         .set_render_pipeline(Some(pipeline));
     renderer.editor_mailbox().set_viewport_debug_mode(mode);
-    for _ in 0..frames {
+    let started = Instant::now();
+    let mut drawn = 0;
+    while drawn < frames {
+        let quiet = helio_core::compile::in_flight() == 0;
+        let asked = helio_core::compile::started();
         renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
         let _ = renderer.render_frame(device, queue, &view, SIDE, SIDE, FORMAT);
         let loaded = state
@@ -115,6 +123,15 @@ pub fn debug_picture(
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll");
+        drawn = if quiet && helio_core::compile::started() == asked {
+            drawn + 1
+        } else {
+            0
+        };
+        assert!(
+            started.elapsed() < PATIENCE,
+            "pipelines still compile after {PATIENCE:?}"
+        );
     }
     read(device, queue, &texture)
 }
