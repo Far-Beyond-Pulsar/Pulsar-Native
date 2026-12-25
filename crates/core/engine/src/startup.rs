@@ -48,13 +48,15 @@ fn backend_alternatives(renderer_backends: wgpu::Backends) -> Vec<(String, Strin
         return Vec::new();
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::all(),
+        backends: engine_state::settings::any_backends(),
         flags: wgpu::InstanceFlags::default(),
         backend_options: wgpu::BackendOptions::default(),
         memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
         display: None,
     });
-    let adapters = futures::executor::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+    let adapters = futures::executor::block_on(
+        instance.enumerate_adapters(engine_state::settings::any_backends()),
+    );
     let mut seen = std::collections::HashSet::new();
     adapters
         .into_iter()
