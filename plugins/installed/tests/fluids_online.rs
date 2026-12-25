@@ -154,7 +154,7 @@ fn litres(game: &TickLoop) -> f64 {
 fn scoop(game: &TickLoop, litres: f64) -> Result<f64, String> {
     let (object, _) = tank(game);
     let at = Point::Ground(fluids_sim::Place {
-        at: to_sim([0.0, 1.0, 0.0]),
+        at: to_sim([0.0, 1.0, 0.0]).into(),
         radius: 2.0,
     });
     let moved = fluids(game, |session| {

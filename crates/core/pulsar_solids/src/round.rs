@@ -16,7 +16,7 @@ use std::f64::consts::FRAC_PI_4;
 use glam::DVec3;
 
 /// Each face's way out, and the ways its two angles grow.
-const FACES: [[DVec3; 3]; 6] = [
+pub const FACES: [[DVec3; 3]; 6] = [
     [DVec3::X, DVec3::NEG_Z, DVec3::Y],
     [DVec3::NEG_X, DVec3::Z, DVec3::Y],
     [DVec3::Y, DVec3::X, DVec3::NEG_Z],
