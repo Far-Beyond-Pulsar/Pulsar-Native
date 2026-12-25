@@ -273,6 +273,11 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "per-copy cache of class properties, built from the shared registries",
     ),
     (
+        "crates/core/pulsar_world_registry/src/component_lifecycle/tick.rs",
+        1,
+        "per-copy cache of the classes in frame order, built from the shared registries",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/component_status.rs",
         1,
         "the plugins' component status list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",

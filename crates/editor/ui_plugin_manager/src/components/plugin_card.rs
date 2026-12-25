@@ -71,7 +71,7 @@ pub fn render_plugin_item(
                                 .text_sm()
                                 .font_semibold()
                                 .text_color(cx.theme().foreground)
-                                .child(entry.name.clone()),
+                                .child(pulsar_plugins::translated(&entry.name)),
                         )
                         .when(attention, |this| {
                             this.child(

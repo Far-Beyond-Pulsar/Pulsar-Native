@@ -4,15 +4,16 @@ name: Welcome Comments
 on:
   issues:
     types: [opened]
-  # `pull_request` gets a read-only token for a pull request from a fork, so the comment failed with 403.
-  # Safe here: nothing is checked out and no text of the pull request is run.
-  # jactionlint ignore=dangerous-triggers
-  pull_request_target:
+  # `pull_request`, not `pull_request_target`: GitHub restricts `pull_request_target` on public
+  # repositories by default, and every run of it here ended in startup_failure.
+  pull_request:
     types: [opened]
 
 # jactionlint ignore=deprecated-node-runtime,missing-timeout
 jobs:
   welcome-comment:
+    # A pull request from a fork gets a read-only token whatever `permissions` asks for, so it can't be commented on.
+    if: github.event_name == 'issues' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       issues: write # post welcome comments on new issues

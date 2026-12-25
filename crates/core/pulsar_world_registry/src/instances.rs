@@ -28,7 +28,7 @@ use pulsar_scene_model::{ClassSlot, ComponentInstance as ComponentRecord, Transf
 use pulsar_scenedb::{Entity, World};
 use serde_json::{Map, Value};
 
-use crate::values::{insert_world_component_value, ComponentValueError};
+use crate::values::{insert_value, insert_world_component_value, ComponentValueError};
 
 /// Record metadata key: the class-prefab slot an instance was placed from.
 pub const SLOT_ID_KEY: &str = "__slot_id";
@@ -791,8 +791,67 @@ pub fn replace_records(
     owner: Entity,
     records: &[ComponentRecord],
 ) -> Result<Vec<Entity>, InstanceError> {
+    // What an instance holds beyond its data goes to the record of the same id.
+    let held: Vec<(ComponentInstanceId, CarriedValue)> = attachments::instances(world, owner)
+        .into_iter()
+        .filter_map(|instance| {
+            let id = attachments::meta(world, instance)?.id;
+            Some((id, CarriedValue::of(world, instance)?))
+        })
+        .collect();
     attachments::detach_all(world, owner);
-    attach_records(world, owner, records)
+    let attached = attach_records(world, owner, records)?;
+    for (id, value) in &held {
+        if let Some(instance) = instance_of(world, owner, *id) {
+            value.carry_into(world, instance);
+        }
+    }
+    Ok(attached)
+}
+
+/// The value of an instance that is about to be removed and made anew, kept
+/// for its class's `carry_over`.
+pub struct CarriedValue {
+    class_name: String,
+    value: Box<dyn Any + Send + Sync>,
+}
+
+impl CarriedValue {
+    /// `None` for a class with nothing to carry over (nothing is cloned).
+    pub fn of(world: &World, instance: Entity) -> Option<Self> {
+        let class_name = attachments::meta(world, instance)?.class_name.clone();
+        crate::find(&class_name)?.carry_over?;
+        Some(Self {
+            value: clone_instance_value(world, instance)?,
+            class_name,
+        })
+    }
+
+    pub fn class_name(&self) -> &str {
+        &self.class_name
+    }
+
+    /// Hands what was kept to `instance`, a new one of the same class.
+    pub fn carry_into(&self, world: &mut World, instance: Entity) {
+        let Some(carry_over) = crate::find(&self.class_name).and_then(|class| class.carry_over)
+        else {
+            return;
+        };
+        if attachments::meta(world, instance).is_none_or(|meta| meta.class_name != self.class_name)
+        {
+            return;
+        }
+        let Some(mut next) = clone_instance_value(world, instance) else {
+            return;
+        };
+        carry_over(&*self.value, &mut *next);
+        if let Err(error) = insert_value(&self.class_name, world, instance, next, false) {
+            tracing::error!(
+                "Could not carry over a `{}` value: {error}",
+                self.class_name
+            );
+        }
+    }
 }
 
 /// `owner`'s instance holding stable id `id`.

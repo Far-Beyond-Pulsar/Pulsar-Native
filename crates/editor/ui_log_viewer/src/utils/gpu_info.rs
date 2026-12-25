@@ -4,8 +4,9 @@
 //! platforms), then uses platform-specific APIs for driver version, total VRAM,
 //! and live VRAM usage.
 
+use engine_state::settings::any_backends;
 use futures::executor::block_on;
-use wgpu::{Backends, Instance, InstanceDescriptor};
+use wgpu::{Instance, InstanceDescriptor};
 
 /// GPU information gathered at startup.
 #[derive(Clone, Debug)]
@@ -31,14 +32,14 @@ impl Default for GpuInfo {
 /// Detect the primary GPU. Prefers discrete over integrated GPUs.
 pub fn detect_primary_gpu() -> GpuInfo {
     let instance = Instance::new(InstanceDescriptor {
-        backends: Backends::all(),
+        backends: any_backends(),
         flags: wgpu::InstanceFlags::default(),
         backend_options: wgpu::BackendOptions::default(),
         display: None,
         memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
     });
 
-    let adapters = block_on(instance.enumerate_adapters(Backends::all()));
+    let adapters = block_on(instance.enumerate_adapters(any_backends()));
 
     // Prefer discrete GPU, then integrated, then anything else.
     let best = adapters

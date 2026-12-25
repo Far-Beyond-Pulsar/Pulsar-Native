@@ -282,6 +282,12 @@ deferred to the end of the script phase and goes through the dispatcher above; a
 left alone. `trait::implements` reads the calling frame's view (the index and what each class
 declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK_PLAN.md`, phase 3.
 
+**Replies** (added 2026-12-25, not yet verified by a run). An implementer answers in the method's event with
+`trait::reply_number` / `reply_flag` / `reply_text` / `reply_object`; a component method's return value counts too.
+The first reply counts. The caller's object hears `TraitReplied` (`from`, `method`, and the one value set:
+`number`, `flag`, `text` or `object`) at the end of the script phase. It is an event, not a value pin on the call
+node. A script with no object of its own hears nothing.
+
 ## Editing a Blueprint's traits (no hitches)
 
 Adding/removing a trait is a metadata edit. The Add-menu entries are spliced into
@@ -469,7 +475,7 @@ entry points: `Events/Input/<Action>/On input::<Action>.<phase>`
 beyond the events above (the controller cannot yet issue movement); one local player
 only; `on_player_removed` is never called (no leave path yet); actor references are
 plain integers; the view target is single-player only (no per-output ownership, blend or
-script nodes); `player_start` has no editor field yet.
+script nodes).
 
 What the roles do today:
 
@@ -483,8 +489,8 @@ What the roles do today:
 - **Player start / movement**: the character's `WorldCommand::Spawn` in `spawn_role`
   carries `position: player_start(roles, role)`, which reads the level's
   `world_settings.player_start` (`[x, y, z]` metres); every other role spawns at the
-  origin, and a level naming no `player_start` puts the character at the origin. The
-  editor has no field for it yet (edit the level file). Movement is the pawn's own
+  origin, and a level naming no `player_start` puts the character at the origin. World
+  Settings edits it ("Player Start"; added 2026-12-25, not yet verified by a run). Movement is the pawn's own
   handlers on the `input::` events (or the controller's `on_input`).
 - **Input mapping lookup**: the input library scans and reads the project through
   `engine_fs::virtual_fs` (mounting the project first), so a packaged game finds the
