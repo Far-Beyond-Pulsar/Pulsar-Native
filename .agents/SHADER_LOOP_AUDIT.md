@@ -46,16 +46,14 @@ rays (`ray_fog.rays_cut`); `sun_rays.wgsl`, `mesh_rays.wgsl` and `ray_ground.wgs
 not candidates.
 
 ## Doubts (read, not a finding)
-- `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
-  spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_WAVE_MAX` are generated from
-  `helio_pass_vg_cull::{SLOT_SPIN_MAX, WAVE_MAX}` (test `the_shader_s_bounds_are_the_rust_constants`), and a wait
-  that is cut is counted in `stats_ext::SPIN_CUT`.
-  **Total budgets since 2026-12-23** (tested on the CPU only): the first bounds were 2^20 for each wait, reset by any
-  progress; at a microsecond or more a turn that is past the driver's 2 s watchdog, so they guarded nothing. Now a
-  thread's slot reads (2^14) and a workgroup's waves (2^15) are budgets for the whole dispatch, under a second at the
-  latencies `reference::traversal_ceiling_us` assumes (assumed, not measured). A cut is logged once and both queues
-  are cleared, or the next frames would read its leftover jobs. The cull also keeps a cluster with an edge that can cover more than `SW_MAX_EDGE_PX` (128 px)
-  off the software raster (`stats_ext::SW_TOO_LARGE`), under that raster's own 256 px box cap. Still data-bounded
+- `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`wave_plan`): the waits for work and for a taken queue
+  slot to be written. **Bounded and counted**: each is a whole wave with its barriers, and a workgroup does at most
+  `helio_pass_vg_cull::WAVE_MAX` (2^15) waves in a dispatch, working or idle (test
+  `the_shader_s_bounds_are_the_rust_constants`), under a second at the latencies `reference::traversal_ceiling_us`
+  assumes (assumed, not measured). The spin on one slot (`SLOT_SPIN_MAX`) is gone since 2026-12-24. A cut is counted in
+  `stats_ext::SPIN_CUT` and logged once, and both queues are cleared, or the next frames would read its leftover jobs.
+  The cull also keeps a cluster with an edge that can cover more than `SW_MAX_EDGE_PX` (128 px) off the software raster
+  (`stats_ext::SW_TOO_LARGE`), under that raster's own 256 px box cap. Still data-bounded
   there: the compare-exchange retry on workgroup memory (`do_group`; the shared queue has none since 2026-12-22).
 - `plugins/vendor/meshes/feature/impostor/shaders/bake_trace.wgsl:351`: a bare `loop {}` with a data-dependent exit.
 - `plugins/vendor/meshes/feature/vg-raster/shaders/vg_sw_raster.wgsl`: triangle loops over float extents (a huge triangle is one thread's work).
