@@ -841,7 +841,13 @@ mod tests {
 
         let mut kept: Vec<String> = std::fs::read_dir(&trash)
             .expect("trash")
-            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         kept.sort();
         assert_eq!(kept, ["graphs__a.rendergraph", "kept.rendergraph"]);

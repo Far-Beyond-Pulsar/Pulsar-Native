@@ -1,13 +1,16 @@
 //! A Blueprint game that four players join over a bad network: 100 ms each
 //! way, one datagram in twenty lost. Their characters answer at once, end up
-//! where the server has them, and everyone sees everyone there.
+//! where the server has them, and everyone sees everyone there. They talk to
+//! those near them and those on their channel.
 
 use std::time::{Duration, Instant};
 
+use audio_plugin::audio_component::component as audio;
 use installed_plugins as _;
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt as _;
+use pulsar_class::replication::local_player;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HEADLESS_STEP};
@@ -16,7 +19,9 @@ use pulsar_net::link_sim::LinkQuality;
 use pulsar_scenedb::{Entity, SharedCell};
 use pulsar_script_vm::Value as Script;
 use pulsar_world_registry::pulsar_scene_model::motion::Mirrored;
-use pulsar_world_registry::pulsar_scene_model::Transform;
+use pulsar_world_registry::pulsar_scene_model::{talk, Transform};
+use pulsar_world_registry::SessionKind;
+use quasar_voice::{Opens, Talker};
 use serde_json::{json, Value};
 
 #[path = "common/blueprint_game.rs"]
@@ -33,6 +38,7 @@ const LINK: LinkQuality = LinkQuality {
 };
 const CHARACTER: &str = "CharacterComponent";
 const CONTROLLER: &str = "CharacterControllerComponent";
+const VOICE: &str = "VoiceChatComponent";
 /// The event that runs on the server.
 const SCORE: &str = "evt_score";
 
@@ -141,7 +147,7 @@ fn content(out: &std::path::Path) -> ContentRoot {
         "Runner",
         "9e000000-0000-4000-8000-000000000001",
         &runner(),
-        json!([slot(1, CHARACTER), slot(2, CONTROLLER)]),
+        json!([slot(1, CHARACTER), slot(2, CONTROLLER), slot(3, VOICE)]),
     );
     let ground = json!([component(
         "ColliderComponent",
@@ -162,10 +168,10 @@ fn content(out: &std::path::Path) -> ContentRoot {
     ContentRoot::open(out.join("Content")).expect("it was packaged")
 }
 
-fn new_game() -> TickLoop {
+fn new_game(kind: SessionKind) -> TickLoop {
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.enable_project_scripting().expect("scripting starts");
-    game.set_session_kind(pulsar_world_registry::SessionKind::Headless);
+    game.set_session_kind(kind);
     game.set_blocking_level_loads(true);
     game.collect_script_problems(true);
     game
@@ -179,14 +185,18 @@ struct Session {
 
 impl Session {
     fn open(content: &ContentRoot) -> Self {
-        let mut server = new_game();
+        let mut server = new_game(SessionKind::Headless);
         let address = server
             .serve(([127, 0, 0, 1], 0).into(), None, Some(PLAYERS))
             .expect("listens")
             .to_string();
         let mut games = vec![server];
         for player in 0..PLAYERS {
-            let mut game = new_game();
+            let mut game = new_game(SessionKind::Standalone);
+            // The microphone of this machine is not theirs.
+            let mut store = game.scene_store.write_traced();
+            audio::want(&mut store.world, |wanted| wanted.is_mute = true);
+            drop(store);
             game.set_save_dir(content.root().join(format!("../player {player}")));
             game.connect_over(&address, None, LINK).expect("connects");
             games.push(game);
@@ -374,6 +384,71 @@ fn jump_and_crouch(session: &mut Session) {
     }
 }
 
+/// Player 1 speaks for a second and a half; who of the others hears them, by
+/// their machine.
+fn who_hears_player_1(session: &mut Session) -> Vec<usize> {
+    let world = |game: &TickLoop| local_player(&game.scene_store.read_traced().world);
+    let speaker = world(&session.games[1]);
+    let mut talker = Talker::new(48_000);
+    talker.set_opens(Opens::Always);
+    let mut heard = [0; PLAYERS + 1];
+    for tick in 0..90 {
+        let tone = (0..800).map(|n| 0.3 * ((tick * 800 + n) as f32 * 0.04).sin());
+        let tone: Vec<f32> = tone.collect();
+        let mut store = session.games[1].scene_store.write_traced();
+        talker.say(&tone, |packet| {
+            assert!(talk::say(&mut store.world, packet.to_vec()));
+        });
+        drop(store);
+        session.tick();
+        for (game, heard) in session.games.iter().zip(&mut heard) {
+            let store = game.scene_store.read_traced();
+            let talks = |(player, _): (i64, f32)| player == speaker;
+            *heard += usize::from(audio::talking(&store.world).any(talks));
+        }
+    }
+    // For the next one, who has walked away.
+    session.walk(30);
+    let hears = |game: &usize| {
+        // With 100 ms on the way there and back, and the lost packets made up.
+        assert!(heard[*game] == 0 || heard[*game] > 60, "{heard:?}");
+        heard[*game] > 0
+    };
+    (0..=PLAYERS).filter(hears).collect()
+}
+
+/// Player 2 stands 3 m from player 1, the others 45 m.
+fn talk_to_each_other(session: &mut Session) {
+    let [x, _, z] = session.place(0, 1);
+    let inward = |at: f64| -at.signum();
+    for (player, dx, dz) in [(2, 3.0, 0.0), (3, 45.0, 0.0), (4, 0.0, 45.0)] {
+        let [x2, _, z2] = session.place(0, player);
+        let to = [x + inward(x) * dx - x2, 0.0, z + inward(z) * dz - z2];
+        session.move_on_server(player, to);
+    }
+    session.walk(30);
+    assert_eq!(who_hears_player_1(session), [2]);
+
+    // The server puts players 1 and 3 on a channel.
+    for player in [1, 3] {
+        let entity = session.seen_by(0, player).expect("the server has everyone");
+        let mut store = session.games[0].scene_store.write_traced();
+        let (world, team) = (&mut store.world, json!("red"));
+        pulsar_world_registry::set_component_property(world, entity, VOICE, 0, "channel", team)
+            .expect("it has the property");
+    }
+    session.walk(10);
+    assert_eq!(who_hears_player_1(session), [2, 3]);
+
+    let speaker = local_player(&session.games[1].scene_store.read_traced().world);
+    let mut store = session.games[2].scene_store.write_traced();
+    audio::want(&mut store.world, |wanted| {
+        wanted.silenced.insert(speaker);
+    });
+    drop(store);
+    assert_eq!(who_hears_player_1(session), [3]);
+}
+
 #[test]
 fn four_players_run_over_a_bad_network() {
     let out = tempfile::tempdir().expect("a folder");
@@ -470,6 +545,7 @@ fn four_players_run_over_a_bad_network() {
             assert_eq!(points, Some(Script::Int(1)), "{player} on {game}");
         }
     }
+    talk_to_each_other(&mut session);
     for game in &mut session.games {
         let problems = game.take_script_problems();
         assert!(problems.is_empty(), "{problems:?}");
