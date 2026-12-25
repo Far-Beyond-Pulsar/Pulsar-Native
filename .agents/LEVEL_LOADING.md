@@ -137,8 +137,6 @@ Not measured on a real level: components, their GPU rows and `end_play` come on 
   `class_reload_events` scan in `pie.rs`, `ui_loading_screen` startup tasks.
 - No loading screen in the windowed game: it renders an empty world until the
   level lands.
-- The `render_bps` change is in a submodule (`Plugin_RenderBps`): it needs its
-  own PR and a re-pin.
 
 ## Tests
 

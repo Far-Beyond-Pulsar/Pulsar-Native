@@ -11,7 +11,6 @@ crates/
   subsystems/        Integration crates — physics, rendering, scene graph
   agent-providers/   AI provider backends — one crate per LLM provider
   ui/                Vendored GPUI repos (submodules with path deps)
-  graphics/          Graphics-related docs and integration notes
   third-party/       Vendored smaller deps (graphy, pulsar-config)
   external/          Shared Far-Beyond-Pulsar crates Helio and SceneDB also pin
                      by git (submodules, patched onto by the root manifest):
@@ -66,8 +65,8 @@ The heart of the engine.
 | `pulsar_game_link` | The connection between the editor and a game it started: loopback TCP, a token in the game's environment, one JSON value a line. Hot reload and `engine_backend::services::game_line` (what the editor asks a game) talk over it |
 | `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
 | `live_edit_link` | The messages between `tools/live_edit` and the editor it started (the Reload Code button); `.agents/LIVE_EDIT.md` |
-| `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/LANGUAGE_PLUGINS_PLAN.md`) |
-| `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/LANGUAGE_PLUGINS_PLAN.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
+| `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/SCRIPT_LANGUAGES.md`) |
+| `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/SCRIPT_LANGUAGES.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
 | `pulsar_macros` | Various derive macros |
 | `pulsar_reflection` | Runtime type system — `Reflectable`, `RuntimeTypeInfo`, `EngineClass` |
 | `pulsar_reflection_derive` | `#[derive(Reflectable)]` proc macro |
@@ -143,6 +142,10 @@ Linked imports store their importer options on the corresponding record in
 `.pulsar/import_db.json`. Existing linked records migrate options from the
 legacy `.pulsar/import_options.json` on load. Legacy entries for convert-in-place
 assets remain available as a fallback because those assets have no link record.
+
+The import window (`ui_file_manager`'s configurator) opens when files are dropped in or from the Assets menu; opening a
+project only shows a message. Known limits: presets are not shared in an editing session, the MCP tools know no presets,
+and a mesh's Up axis, Import animations and Max texture size are not offered because they have no effect yet (#2662).
 
 The window is `ui_file_manager::configurator`: one per project, for all
 formats, with a checkbox per file, the settings of each format, and then the
@@ -342,7 +345,7 @@ cargo cannot load the workspace without them.
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |
 | `vehicles` | [Plugin_Vehicles](https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles) | `pulsar.vehicles`: vehicles on the physics seams, wheel, engine and hull assets, editors |
 | `foliage` | [Plugin_Foliage](https://github.com/Far-Beyond-Pulsar/Plugin_Foliage) | `pulsar.foliage`: foliage and the level's wind |
-| `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
+| `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
 | `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particles (Corona): effect files (`.particles`), their editor and the emitter component that plays them |
 | `view_icons` | [Plugin_ViewIcons](https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons) | `pulsar.view_icons`: the editor viewport's icons, drawn for any plugin that registers an image |

@@ -1,23 +1,14 @@
 # Project-wide editing sessions: plan
 
-Status: design (2026-12-17); only what section 7 marks "built" exists. Follows `MULTIUSER_EDITING_PLAN.md`.
+Several people in one project, in the editor. **Built** except a file provider for files that were never downloaded
+(S4). Section 7.3 is the session as it is today; sections 3 to 6 are the rules it follows. The mechanism under it is
+[MULTIUSER_EDITING_PLAN.md](MULTIUSER_EDITING_PLAN.md).
 
 ## 1. Goal
 
 Joining a session is enough, like a live code share. There is no "share this level" step and no sharing panel in the
 level editor: every participant can open any file of the project in any editor, sees who is working on what, and
 missing or different files arrive by themselves.
-
-## 2. What exists
-
-| Piece | State |
-|---|---|
-| Level editor session: authority, optimistic replica, undo, presence, cameras, poses | works, level editor only |
-| Collaborative text (`collab`, Loro), input binding, `ui::input::CaretHub` | built; carets wired to one field |
-| Encrypted transport and relay frames | editor session uses them (being moved to `pulsar_net`, see `MULTIPLAYER_GAME_PLAN.md` M1) |
-| `ui_multiplayer` file sync: hash manifest, request files | manual approval, one JSON blob of all files, no resume, no progress per file |
-| `P2pFsProvider` | every read goes over the network; no cache |
-| Per-file status | none |
 
 ## 3. File status (`engine_fs::sync_status`)
 
@@ -165,11 +156,11 @@ move of the multiplayer plan's M1 has merged.
 | S2 | File Explorer badges from the status store | screenshot with a fake session | built |
 | S2b | `engine_fs::sync_plan`, three-way planner | unit tests | built |
 | S3 | Manifest and chunked transfer protocol, host and guest | two processes: join with a missing and a changed file, both arrive | engine built and tested in one process, loopback socket included (7.2); not yet run as two editors |
-| S4 | `SessionFsProvider`, session lifecycle without a level | open a remote-only asset | |
-| S5 | Session is project wide; level editor joins by itself; sharing panel removed | edit two levels in one session | |
-| S6 | `CollabDocument` registration; text editors; presence per file | two people in one script file | |
-| S7 | Automatic carets and focus rings on replicated fields | every replicated input shows a remote caret | |
-| S8 | Other editors, one by one | per editor | |
+| S4 | `SessionFsProvider`, session lifecycle without a level | open a remote-only asset | not built: `SessionFsProvider` |
+| S5 | Session is project wide; level editor joins by itself; sharing panel removed | edit two levels in one session | built, see 7.3 |
+| S6 | `CollabDocument` registration; text editors; presence per file | two people in one script file | built, see 7.3 |
+| S7 | Automatic carets and focus rings on replicated fields | every replicated input shows a remote caret | built, see 7.3 |
+| S8 | Other editors, one by one | per editor | built, see 7.3 |
 
 ### 7.1 Sync UI as built
 
