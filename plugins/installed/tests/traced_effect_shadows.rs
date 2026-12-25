@@ -13,16 +13,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use helio_core::graph::ports::{
-    Access, Buffer, Io, Opt, Port, PortDecl, Ports, Texture, Value,
-};
+use helio_core::graph::ports::{Access, Buffer, Io, Opt, Port, PortDecl, Ports, Texture, Value};
+use helio_core::render_environment::ENVIRONMENT;
 use helio_core::{
     BlasGeometry, BlasManager, BlasSegment, BufferHandle, BufferKey, GpuCameraUniforms,
     PassContext, PassIo, PortReads, RenderEnvironment, RenderGraph, RenderPass,
     SceneBufferProjection, SceneInput, TlasInstanceInput, TlasManager,
 };
 use helio_feature_api::{BuildEnv, Feature, FeatureSet, FrameDesc, NodeBuild, NodeRegistry};
-use helio_core::render_environment::ENVIRONMENT;
 use helio_frame_api::color::SCENE_COLOR;
 use helio_frame_api::depth::HIZ_NEAREST;
 use helio_frame_api::{color::GLARE, media};
@@ -586,10 +584,7 @@ impl Rig {
                         clear_color: [0.0; 4],
                         ambient_color: [0.0; 3],
                         ambient_intensity: 0.0,
-                        tlas: self
-                            .casters
-                            .as_ref()
-                            .and_then(|(_, tlas)| tlas.shared()),
+                        tlas: self.casters.as_ref().and_then(|(_, tlas)| tlas.shared()),
                     },
                 );
             }
