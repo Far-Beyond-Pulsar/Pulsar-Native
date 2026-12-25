@@ -141,6 +141,10 @@ pub struct TickLoop {
     /// The editor that sends this game its changed code.
     #[cfg(feature = "hot-reload")]
     pub(crate) hot_reload: Option<crate::hot_reload::HotReload>,
+    /// The editor that asks this game about its world
+    /// (`engine_backend::services::game_line`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) editor_line: Option<engine_backend::services::game_line::EditorLine>,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -301,6 +305,8 @@ impl TickLoop {
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            editor_line: None,
             net: None,
             net_launch: None,
             player: None,
@@ -367,6 +373,8 @@ impl TickLoop {
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            editor_line: None,
             net: None,
             net_launch: None,
             player: None,
@@ -386,6 +394,10 @@ impl TickLoop {
     pub fn tick_once(&mut self) -> GameTime {
         #[cfg(feature = "hot-reload")]
         self.follow_editor();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(line) = &self.editor_line {
+            line.answer(&self.scene_store);
+        }
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
