@@ -24,7 +24,7 @@ crates/
 Core and editor know no kind, subsystem or tool (Pulsar-Native#1605). Every crate
 has a layer by directory: **kernel** (`crates/core`, `crates/editor`,
 `crates/subsystems`, and the chat's `agent_chat_core` /
-`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`,
+`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`, `ui_live_edit`,
 `ui_flamegraph`, `ui_log_viewer`, `ui_fab_search`), **plugin**
 (`plugins/vendor`), **host** (the `engine` binary, `plugins/installed`, `plugins/linked` (what the editor links: `render_bps`, and every installed plugin with `--features link-plugins`),
 `pulsar_package`, `level_migrate`, `scene_inventory`) and **foundation** (UI,
@@ -65,6 +65,7 @@ The heart of the engine.
 | `pulsar_hot_code` | The replaced functions of a game whose code changed while it runs, and `current(function)`, which every engine call of game code goes through (`.agents/HOT_RELOAD.md`) |
 | `pulsar_game_link` | The connection between the editor and a game it started: loopback TCP, a token in the game's environment, one JSON value a line. Hot reload and `engine_backend::services::game_line` (what the editor asks a game) talk over it |
 | `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
+| `live_edit_link` | The messages between `tools/live_edit` and the editor it started (the Reload Code button); `.agents/LIVE_EDIT.md` |
 | `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/LANGUAGE_PLUGINS_PLAN.md`) |
 | `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/LANGUAGE_PLUGINS_PLAN.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
 | `pulsar_macros` | Various derive macros |
@@ -216,6 +217,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_flamegraph` | The profiler (a tool): recorder, session screen, MCP tools; `.agents/PROFILER.md` |
 | `ui_friends` | Friends list |
 | `ui_git_manager` | Git integration (a tool: status-bar button, title-bar sync state, Git Settings, hook sync on load) |
+| `ui_live_edit` | The Reload Code button for `just live` (a tool: status-bar item) |
 | `ui_level_editor` | Level / scene editor |
 | `ui_helio_viewport` | Shared Helio frame pacing and publish-driven repaint pump |
 | `ui_loading_screen` | Splash + loading progress |

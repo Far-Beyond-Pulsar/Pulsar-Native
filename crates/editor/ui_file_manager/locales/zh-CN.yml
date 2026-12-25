@@ -17,6 +17,7 @@ FileManager.Refresh: "刷新"
 # Context Menu Items
 FileManager.NewFile: "新建文件"
 FileManager.NewFolder: "新建文件夹"
+FileManager.NewItem: "新建"
 FileManager.Open: "打开"
 FileManager.OpenWith: "打开方式"
 FileManager.Rename: "重命名"

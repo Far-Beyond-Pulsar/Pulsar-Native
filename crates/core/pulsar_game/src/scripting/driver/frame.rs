@@ -8,6 +8,7 @@ use pulsar_scenedb::World;
 use super::world_commands::discard_commands;
 use super::{DriverReport, LockTimes, ScriptDriver, MAX_COMMAND_ROUNDS};
 use crate::scripting::commands::CommandScope;
+use crate::scripting::object_natives;
 use crate::scripting::traits::ViewGuard;
 use pulsar_events::builtin::BeginPlay;
 use pulsar_events::entity_channel;
@@ -98,7 +99,31 @@ impl ScriptDriver {
         let mut scope = CommandScope::begin();
         let view = self.traits.view(&self.project_root, &self.registry);
         scope.set_traits(ViewGuard::install(view));
+        self.snapshot_variables(&mut scope);
         scope
+    }
+
+    /// Copy the scripted objects' variables for the `object::*` natives, when
+    /// some loaded class reads them.
+    fn snapshot_variables(&self, scope: &mut CommandScope) {
+        if !self.runtime.imports_native(object_natives::PREFIX) {
+            return;
+        }
+        let snapshot: object_natives::Snapshot = self
+            .tracked
+            .iter()
+            .filter_map(|(entity, tracked)| {
+                let id = tracked.instance.as_deref()?;
+                let variables = self
+                    .runtime
+                    .variables(id)
+                    .filter(|(name, value)| object_natives::readable(name, value))
+                    .map(|(name, value)| (name.to_owned(), value.clone()))
+                    .collect();
+                Some((*entity, variables))
+            })
+            .collect();
+        scope.set_variables(snapshot);
     }
 
     /// The first part of a frame, with exclusive access: reload native
@@ -165,6 +190,8 @@ impl ScriptDriver {
                 .extend(events.run_calls(&mut self.runtime, world));
         }
         self.run_script_phases(world, report);
+        // Again, for the objects that started and changed in the frame so far.
+        self.snapshot_variables(&mut scope);
         scope
     }
 

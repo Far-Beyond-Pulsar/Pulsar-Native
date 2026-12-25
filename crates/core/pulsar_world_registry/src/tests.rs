@@ -92,6 +92,7 @@ inventory::submit! {
         get_as_engine_class: test_get,
         get_as_engine_class_mut: test_get_mut,
         property_written: test_property_written,
+        carry_over: None,
         requires: &[],
         presentation: Presentation::Component,
     }

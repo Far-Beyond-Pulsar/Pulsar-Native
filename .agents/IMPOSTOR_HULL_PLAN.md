@@ -57,7 +57,9 @@ the pass is bound by vertices (many small near instances). Only the GPU A/B belo
   Nothing is allocated with the setting off. Not counted in the atlas budget.
 - **Proof.** `helio-pass-impostor` `tests/gbuffer_proxy.rs` `the_near_hull_draws_what_the_box_draws`: every G-buffer
   target and the depth byte for byte against the box, near to far, placed and mirrored instances, both mappings, two
-  atlas resolutions, an orthographic camera.
+  atlas resolutions, an orthographic camera. And `the_hull_holds_every_hit_of_the_reference_march`: random rays
+  (10^6 on one atlas of the test crown, 250 k on two more), every hit of `helio_impostor_bake::reference` inside the
+  polytope of its level and block. Written 2026-12-25, not yet run; not made for the forest's atlases.
 - **Trade-offs.** 36 vertices an instance each project up to 48 points (the box projects one). A block of views is
   larger than the exact set of picked views, so it saves less than the plan's DOP rows. The polygon is flat at the
   nearest depth, so early depth may reject differently from the box's faces.

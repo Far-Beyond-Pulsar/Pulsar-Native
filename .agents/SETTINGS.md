@@ -93,6 +93,18 @@ A renderer config built from a plain `project` owner, not a settings group (the 
 `texture_sampling`), declares it with `rendering::RendererOwnerRegistration`: a change then
 rebuilds the render graph, as a group's change does.
 
+## Translating static text
+
+Schemas and `helio_settings` groups hold plain English strings. A plugin with a `locales` folder can
+key translations by that English text and register them from its root `build` with
+`pulsar_plugins::translations!(p)`: the settings windows then show its labels, descriptions, pages,
+dropdown options and placeholders in the current language (`ui_settings::utils::model::localize`),
+and the Properties panel does the same for property category headings. The Blueprint Add menu's
+category headings (`blueprint_editor`'s `canvas_profile::show_categories`) and the NPC behavior
+cards' titles (`npcs/editor`'s `behavior::shown`) are looked up the same way, by English text; node
+names are function names and stay as written. Keys and stored values stay English. A schema built
+with `t!()` needs none of this, but keeps the language it was built in.
+
 ## The windows
 
 `ui_settings` has two windows over one `SettingsScreen`:

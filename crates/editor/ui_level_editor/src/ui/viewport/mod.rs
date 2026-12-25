@@ -84,6 +84,16 @@ impl ViewportCursorCapture {
         );
     }
 
+    /// The button that took the pointer; only its release gives it back.
+    fn held_button(self) -> Option<ui_helio_viewport::capture::Button> {
+        use ui_helio_viewport::capture::Button;
+        match self {
+            Self::Released => None,
+            Self::Rotate | Self::PanRight => Some(Button::Right),
+            Self::Pan => Some(Button::Middle),
+        }
+    }
+
     fn is_rotating(self) -> bool {
         self == Self::Rotate
     }
@@ -464,6 +474,19 @@ mod tests {
             assert_eq!(ViewportCursorCapture::load(&right, &middle), mode);
             assert_eq!(mode.is_active(), mode != ViewportCursorCapture::Released);
             assert!(!(right.load(Ordering::Acquire) && middle.load(Ordering::Acquire)));
+        }
+    }
+
+    #[test]
+    fn each_capture_is_held_by_the_button_that_started_it() {
+        use ui_helio_viewport::capture::Button;
+        for (mode, button) in [
+            (ViewportCursorCapture::Released, None),
+            (ViewportCursorCapture::Rotate, Some(Button::Right)),
+            (ViewportCursorCapture::PanRight, Some(Button::Right)),
+            (ViewportCursorCapture::Pan, Some(Button::Middle)),
+        ] {
+            assert_eq!(mode.held_button(), button, "{mode:?}");
         }
     }
 

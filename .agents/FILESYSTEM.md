@@ -321,6 +321,20 @@ keeps it current when files change outside the engine and publishes an
 (`engine_fs::AssetChangeKind`: the animation plugin's animation files, the
 materials plugin's images and materials).
 
+The watcher keeps asset ids across changes made outside the engine (added 2026-12-25, not yet verified by a run):
+
+- A removal, or the old name of a rename, is held for 500 ms (`REMOVAL_GRACE`) before the ids are dropped. A new
+  name in the same folder joins it into one move (Windows reports a rename as two events), and so does a creation
+  in another folder whose size and time of writing match what the index recorded
+  (`ProjectFileIndex::holds_same_content`; a moved folder needs every indexed file below it to match): one of the
+  same file name, or, for a move that also renamed, the only held removal of the same extension that matches.
+- A save that renames the original to a backup and writes it anew, or renames a temporary file over an asset,
+  leaves the ids where they are.
+
+`plugins/**/examples` is a plugin's sample tree (shown read-only below the project), not project content:
+`engine_fs::is_plugin_examples_path` keeps it out of the import scan (`asset_import::scan`; also not yet verified
+by a run).
+
 ## What moved out (p21)
 
 `engine_fs`'s `editor` feature is gone, and with it every GPUI path from the

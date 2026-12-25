@@ -11,12 +11,14 @@
 //! each key is, not how it changes, so writing it again is right either way.
 
 use std::future::Future;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use editor_task_queue::pools;
 use futures_util::TryStreamExt as _;
 use sqlx::postgres::{PgConnectOptions, PgConnection};
 use sqlx::{ConnectOptions as _, Connection as _, Row as _};
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 
 use crate::{after, Batch, Store, StoreError, Visit, FORMAT_VERSION};
 
@@ -56,7 +58,7 @@ const TABLES: &str = "
 
 /// See the module doc.
 pub struct PostgresStore {
-    runtime: Runtime,
+    runtime: Handle,
     options: PgConnectOptions,
     connection: Option<PgConnection>,
     world: String,
@@ -101,10 +103,7 @@ impl PostgresStore {
             options.get_port(),
             options.get_database().unwrap_or_default(),
         );
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| failed(&error))?;
+        let runtime = runtime().map_err(|error| failed(&error))?;
         let mut store = Self {
             runtime,
             options,
@@ -158,8 +157,22 @@ impl PostgresStore {
     }
 }
 
+/// The runtime the stores block on: the engine's, where the process has one,
+/// else one of one worker built the same way, so its thread is registered.
+fn runtime() -> std::io::Result<Handle> {
+    // Held while building: a second runtime built at the same time and then
+    // dropped could be the one `tokio_handle` kept.
+    static OWN: Mutex<Option<Runtime>> = Mutex::new(None);
+    let mut own = OWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(handle) = pools::tokio_handle() {
+        return Ok(handle);
+    }
+    let built = pools::build_tokio_runtime(1, None)?;
+    Ok(own.insert(built).handle().clone())
+}
+
 fn within<R>(
-    runtime: &Runtime,
+    runtime: &Handle,
     patience: Duration,
     work: impl Future<Output = Result<R, Fault>>,
 ) -> Result<R, Fault> {
