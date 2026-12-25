@@ -35,6 +35,15 @@ name = "render_scale"
 path = "../../crates/renderer/helio/crates/helio/tests/render_scale.rs"
 
 [[test]]
+name = "graph_parity"
+path = "../../crates/renderer/helio/crates/helio-presets/tests/graph_parity.rs"
+
+# The pass's unit tests: they read its histories.
+[[test]]
+name = "tsr"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr/src/lib.rs"
+
+[[test]]
 name = "air_light"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
 
@@ -85,22 +94,31 @@ path = "../../crates/renderer/helio/crates/helio-frame-api/tests/far_occlusion_p
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
+half = { version = "2", features = ["bytemuck"] }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
 helio-pass-air-light = { workspace = true }
+helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
+helio-pass-fxaa = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }
 helio-pass-media-composite = { workspace = true }
 helio-pass-reference = { workspace = true }
+helio-pass-ssr = { workspace = true }
 helio-pass-status-screen = { workspace = true }
+helio-pass-tsr = { workspace = true }
+helio-presets = { workspace = true }
+helio-spine = { workspace = true }
+helio-settings = { workspace = true }
 image = { workspace = true, features = ["png"] }
 pollster = "0.4"
 profiling = { workspace = true }
 pulsar_scenedb = { workspace = true }
+serde_json = "1"
 wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
