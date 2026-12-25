@@ -80,9 +80,9 @@ Details: "Submodule pins" in `.agents/CRATES.md`.
   are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and
   format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
   <png>`). `plugin_builder`, `hot_reload`, `live_edit`, `net_bots` and
-  `render_regress` have their own documents in `.agents/`. There are also PowerShell/shell helpers: `pre-release-check.*` (mirrors the
-  release pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`,
-  `check_helio_scene_api_boundary.ps1`, `setup/init_mac.sh`.
+  `render_regress` have their own documents in `.agents/`. There are also
+  PowerShell and shell helpers: `pre-release-check.*` (mirrors the release
+  pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`, `setup/init_mac.sh`.
 
 ## Configuration files
 
@@ -91,7 +91,7 @@ The tracked `.env` holds only the public GitHub OAuth client ID; see
 
 ## Conventions (enforced as a ratchet)
 
-From `.agents/READABILITY_REPORT.md`. `just style` measures them and fails when
+`just style` measures these and fails when
 a file gets worse than `architecture/style-baseline.json` (shrink-only, like
 `just arch`); fix existing violations and run `just style --update` to lock the
 gain in. The rules, the limits and how to fix each are in

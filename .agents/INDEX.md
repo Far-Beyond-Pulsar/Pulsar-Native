@@ -48,8 +48,7 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | Document | | What it answers |
 |---|---|---|
 | [docs/rust-game-code](../docs/rust-game-code.md) | Ref | For game developers: writing a game in Rust |
-| [SCRIPT_LANGUAGES](SCRIPT_LANGUAGES.md) | Ref | How a language becomes a scripting language of the engine |
-| [LANGUAGE_PLUGINS_PLAN](LANGUAGE_PLUGINS_PLAN.md) | Built | Language servers and compilers as plugins |
+| [SCRIPT_LANGUAGES](SCRIPT_LANGUAGES.md) | Ref | How a language becomes a scripting language of the engine; language servers |
 | [TRAITS](TRAITS.md) | Ref | Traits and gameplay roles: what a class can be in a level |
 | [GAMEPLAY](GAMEPLAY.md) | Ref | Build & Run, roles becoming actors, the player character, game performance log |
 | [GAMEPLAY_FRAMEWORK_PLAN](GAMEPLAY_FRAMEWORK_PLAN.md) | Built | The game loop for Blueprint-only projects: health, score, win, lose, interaction |
@@ -71,7 +70,6 @@ repositories; [CRATES](CRATES.md) links each.
 | [MULTIPLAYER_LOAD_TEST](MULTIPLAYER_LOAD_TEST.md) | Record | Many players on one server, measured |
 | [PROJECT_SESSION_PLAN](PROJECT_SESSION_PLAN.md) | Built | Several people in one project in the editor. Section 7.3 is the session today |
 | [MULTIUSER_EDITING_PLAN](MULTIUSER_EDITING_PLAN.md) | Built | The mechanism under it: shared documents, text, undo, state sync (sections 14 to 18) |
-| [MULTIUSER_EDITING_SPEC](MULTIUSER_EDITING_SPEC.md) | Plan | Older protocol and security detail. The plan above wins |
 
 ## Building, running and shipping
 
@@ -156,7 +154,7 @@ The renderer's own documents are in Helio: its
 | [GRAPH_CANVAS](GRAPH_CANVAS.md) | Ref | The node-graph canvas every graph editor uses |
 | [VIEWPORT_CONTROLLER](VIEWPORT_CONTROLLER.md) | Ref | A game controller in the viewport |
 | [VR_EDITOR](VR_EDITOR.md) | Ref | VR in the engine and the editors |
-| [PROFILER](PROFILER.md) | Ref | The profiler |
+| [PROFILER](PROFILER.md) | Ref | The profiler; Tracy |
 | [SCENE_INSPECTOR](SCENE_INSPECTOR.md) | Ref | The SceneDB Inspector window |
 | [CODE_EDITOR_AI](CODE_EDITOR_AI.md) | Ref | AI in the code editor and what the chat sees |
 | [AGENT_CHAT_COMMANDS](AGENT_CHAT_COMMANDS.md) | Ref | A project's own chat commands |
@@ -170,19 +168,5 @@ The renderer's own documents are in Helio: its
 ## Finished plans
 
 Kept until what is still true in them has moved to the documents above.
-[BACKLOG_DISPATCH_PLAN](BACKLOG_DISPATCH_PLAN.md),
 [COMPONENT_RUNTIME_GAPS](COMPONENT_RUNTIME_GAPS.md),
-[HELIO_SCENE_API_MIGRATION](HELIO_SCENE_API_MIGRATION.md),
-[MERGE_2026-11-25](MERGE_2026-11-25.md),
-[PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md),
-[READABILITY_REPORT](READABILITY_REPORT.md),
-[SCRIPTING_EPIC](SCRIPTING_EPIC.md),
-[SCRIPT_VM_PLAN](SCRIPT_VM_PLAN.md),
-[VG_DIAGNOSIS](VG_DIAGNOSIS.md),
-[VOXEL_STREAMING](VOXEL_STREAMING.md),
-[flamegraph viewer](plans/flamegraph-viewer/PLAN.md),
-[layout persistence](plans/layout-persistence/PLAN.md),
-[settings rebuild](plans/settings-rebuild/README.md),
-[import window](plans/issue-2660-import-window.md),
-[mesh bounds picking](plans/issue-705-mesh-bounds-viewport-picking.md),
-[reusable viewport](plans/issue-reusable-helio-viewport.md).
+[PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md).

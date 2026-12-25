@@ -1,6 +1,8 @@
-Status: proposed (2026-12-16). Not built. Revises `MULTIUSER_EDITING_SPEC.md`; where the two differ, this plan wins. Everything the spec says about the code was taken from the spec, not re-checked; the "Unverified" section lists what must be spiked first.
+# Multiuser editing: the mechanism
 
-# Multiuser editing: the plan
+How several people change one document at once: the `collab` crate, the scene adapter, the net thread, undo, state sync.
+**Built.** Sections 14 to 18 say what exists; sections 1 to 13 are the design and its reasons. What a session is for the
+person using it (joining, files, who sees what) is in [PROJECT_SESSION_PLAN.md](PROJECT_SESSION_PLAN.md), section 7.3.
 
 ## 1. Goals and the bloat budget
 
@@ -12,11 +14,31 @@ Status: proposed (2026-12-16). Not built. Revises `MULTIUSER_EDITING_SPEC.md`; w
 
 Bloat budget, enforced in CI: a `collab`-off build adds no dependency, no runtime allocation and no measurable frame time versus today.
 
-## 2. What stays from the spec
+## 2. The rules
 
-Authority validates every edit (Studio service, or the P2P host for a term). One workspace session holds many document sessions, routed by `DocumentId`. Typed versioned envelope and four lanes (control, scene transactions, text ops, lossy presence). Bounded decode, preflight-then-atomic-commit apply, remote origin that suppresses echo. Compensating undo, not shared snapshot stacks. No raw SceneDB `Delta` on the wire. Selection, camera, layout stay local; selection travels as presence. v1 excludes offline merge, runtime gameplay sync and host migration (host loss freezes writes, then rejoin from checkpoint). Security and limits in spec section 9 stand unchanged.
+Authority validates every edit (Studio service, or the P2P host for a term). One workspace session holds many document sessions, routed by `DocumentId`. Typed versioned envelope and four lanes (control, scene transactions, text ops, lossy presence). Bounded decode, preflight-then-atomic-commit apply, remote origin that suppresses echo. Compensating undo, not shared snapshot stacks. No raw SceneDB `Delta` on the wire. Selection, camera, layout stay local; selection travels as presence. v1 excludes offline merge, runtime gameplay sync and host migration (host loss freezes writes, then rejoin from checkpoint).
 
-## 3. What changes from the spec
+**What is shared.** Every value belongs to one class:
+
+| Class | Examples | On the wire |
+|---|---|---|
+| Shared scene data | name, transform, parent, component fields, world settings | a typed edit the authority accepts and orders |
+| Shared document data | code, shaders, graphs, tables | the document's own operations |
+| Presence | selection, caret, camera, focused field, active document | latest value only, may be lost, expires |
+| Personal editor state | dock layout, tool mode, scroll, theme, own undo list | nothing |
+| Derived state | GPU rows, caches, compiled scripts | nothing; made again from the data above |
+
+**Security and limits.** What travels are typed values with a registered schema, never memory. Before anything changes,
+check the sender, the role and the field's policy, the schema fingerprint, the order, that the target exists, value
+ranges and lengths, and the peer's quota. Decode a whole transaction before touching the world, then apply it at once.
+Bound every queue and every decompressed snapshot. Encryption does not replace permission checks. A schema this machine
+doesn't know is refused. Log operation ids and reasons, not the contents.
+
+**Not in the first version:** merging scenes edited offline, running plugin code on other people's machines, replicating
+personal layout or camera, syncing a running game's world, and merging every custom component without conflicts.
+Undeclared fields stay local.
+
+## 3. Choices, against the first proposal
 
 | # | Spec said | Plan |
 |---|---|---|
@@ -27,7 +49,6 @@ Authority validates every edit (Studio service, or the P2P host for a term). One
 | 5 | Scene, text and graph adapters implied | One `DocumentAdapter` trait is the only extension point (section 5) |
 | 6 | Phase 0 gates everything (UUID migration, registry, transitions) | `DocumentId` on the wire from day one, derived from the canonical path; UUID migration deferred; "failed load keeps the old scene" and explicit document transitions land as independent PRs |
 | 7 | Text: "CRDT/OT" | Adopt a CRDT library behind the adapter (decision D2); no home-grown merge |
-| 8 | 18-38k LOC estimate | Dropped; re-estimate per phase after S1 and S2 |
 | 9 | No cost ceiling | Per-document, per-frame time budget for capture, diff and apply; overruns coalesce and never block the frame |
 
 ## 4. The API
@@ -169,7 +190,7 @@ Developers:
 
 ## 9. Decisions
 
-- **D1 Optimistic apply (decided 2026-12-16).** A local edit applies to the replica at once and is sent with an operation id; the authority acks or rejects. Replaces the spec's apply-after-broadcast with a preview. Rules in section 6a.
+- **D1 Optimistic apply (decided 2026-12-16).** A local edit applies to the replica at once and is sent with an operation id; the authority acks or rejects. Replaces applying only after the broadcast, with a preview. Rules in section 6a.
 - **D2 Text CRDT (decided 2026-12-16).** Adopt a library behind the text `DocumentAdapter`; no home-grown merge. Which library is not chosen yet: spike S2 below picks it. The cost accepted is a dependency and its wire format, so the library's ops travel inside our envelope (our versioning, limits and authorization wrap them) and no other crate names the library's types.
 - **D3 Scalars through the authority (recommended, stated).** One round trip hidden by local apply or preview; per-field CRDT with hybrid logical clocks was rejected because permissions and structural ops still need an authority, which would leave two models running.
 
@@ -180,11 +201,11 @@ Developers:
   - Authority fit: ops can be validated and sequenced by our authority, and a rejected op can be dropped. A library that only merges peer to peer must still work behind an ordering authority.
   - Remote carets and selections that map through edits (stable cursor positions).
   - Per-user undo that compensates only the author's own ops.
-  - Bounded decode: a hostile update cannot allocate without limit (spec section 9); history compaction and snapshots exist.
+  - Bounded decode: a hostile update cannot allocate without limit (section 2); history compaction and snapshots exist.
   - Memory and time on a large file; size of the dependency tree under the `collab` feature; licence compatible with the repository.
   - Wire format versioning, so a library upgrade does not break sessions.
   Output: a short comparison in this file and the chosen crate pinned to a version.
-- The spec's claims about `SharedChangeTracker` (single destructive drain), `Delta::apply` safety and the WGPUI replication internals were not re-read against source for this plan.
+- Claims about `SharedChangeTracker` (single destructive drain), `Delta::apply` safety and the WGPUI replication internals were not re-read against source for this plan.
 - The `replicate(..)` attribute grammar was not checked against the `#[property]` parser in `engine_class_derive`.
 - Performance numbers: none exist. P2 and P3 gates must produce them.
 
@@ -199,7 +220,7 @@ Rules:
 3. **The generic core owns no SceneDB type.** The `collab` crate in the UI repo (ids, schema, optimistic engine, protocol, transport, text) has no SceneDB or GPUI dependency; it is what the example app and the tests exercise. The scene `DocumentAdapter` lives in the engine (`engine_collaboration`) and is the only place both vocabularies meet.
 4. **Games and shared scenes use the same pipeline.** Capture, `Snapshot` join, ordering, ack and rollback are shared. A game adds `RelevanceSet` interest and the frame `Reconciler`; the editor adds leases, roles, undo and presence. The optimistic rules in section 6a are the editor form of the `Reconciler`; the scene adapter must reuse `Reconciler` for transform-like fields in game mode instead of a second replay path.
 5. **SceneDB changes the plan needs** (dependency-first, then re-pin): an ordering guard and sequence in `Delta::apply`; validated, atomic, origin-tagged apply; field-level change capture (S1); bounded decode with sender context. The README already flags the missing ordering guard.
-6. **Entity bits.** A peer that joins by `Snapshot::restore_to_world` gets the authority's exact `Entity` bits, so within a session replicas agree on them. The spec's stable-ID mapping is still required for peers that load the level file independently, and for editor-local entities that must never collide with replicated ones. Which of the two the level editor uses is decision D4 (open, confirm before the engine phase).
+6. **Entity bits.** A peer that joins by `Snapshot::restore_to_world` gets the authority's exact `Entity` bits, so within a session replicas agree on them. The stable-ID mapping is still required for peers that load the level file independently, and for editor-local entities that must never collide with replicated ones. Which of the two the level editor uses is decision D4 (open, confirm before the engine phase).
 
 ## 12. Build layout and order
 
@@ -271,7 +292,7 @@ Next: the engine phase (section 11): D4 (stable-id mapping or entity bits) must 
 | Live scene | `ui_level_editor::scene_edit::collab::LiveScene` (a `SceneBackend` over the SceneDB world) | writes only what differs: a remote move rewrites a transform; a component keeps its entity (`pulsar_world_registry::write_record_value`, new) unless its class, id or place changed |
 | Session | `ui_level_editor::core::collab::LevelCollab`: host or guest, sans-IO, `capture`/`record`/`pump`/`undo`/`redo`, selection as presence; TCP wires (`tcp.rs`, non-blocking, length-prefixed, 4 MiB frame cap, join token) | 9 tests on two real SceneDB worlds (`scene_edit/tests/collab.rs`): join with components, edits both ways, in-place component write (the instance keeps its entity), subtree delete and own-undo, undo leaves the other user's edit, host undo/redo, simultaneous edits to different fields, namespaced ids, and a real TCP session (a wrong token never joins) |
 | Editor hooks | `SceneDomain::collab`; `execute_command` and `record_gizmo_drag` record the diff of the objects they touch; `undo`/`redo`/`can_*` become the participant's own while a session is open; the panel poll pumps the session | the record/undo/pump hooks are exercised through `LevelCollab` by the tests above; the `execute_command`, `record_gizmo_drag` and panel-poll call sites themselves are only typechecked (no editor run) |
-| Tools | `level_editor_collab_host`, `_join`, `_leave`, `_status` (MCP/AI tools, `ai/tools/collab.rs`) | typechecks; not run |
+| Tools | `level_editor_collab_status` (MCP/AI tool, `ai/tools/collab.rs`). Joining and leaving are the project session's | |
 | Ids | `pulsar_scene_model::set_id_namespace`: ids the session's world generates get the participant prefix `u<pid>-` while it is open. The prefix is a `World::extension`, not process state; a closing session cannot clear a newer one's | tested |
 
 Changes to the `collab` crate made for this phase: `DocumentAdapter`, `SceneBackend` and `Authenticator` require `Send` (a session lives behind a mutex in the editor state); `Host::submit_local_applied` (the host's own edit, already made to its world: checked, ordered, broadcast, not applied twice); `DocReplica::local_applied` now joins the participant's undo history.
@@ -280,7 +301,7 @@ Changes to the `collab` crate made for this phase: `DocumentAdapter`, `SceneBack
 
 **Undo in a session** is the participant's own and field-level: it takes back what they did and leaves other people's edits to the same object (the `undo_only_takes_back_my_edit` test). The editor's snapshot history is not used while a session is open and is cleared when it ends.
 
-**Decided on the way (flag to the user):** (1) scene objects are addressed by their stable string id, not entity bits (section 15); (2) the host's authority doc is the host's own world (no twin copy), its own edits go through `submit_local_applied`; (3) a join token; the direct connection is encrypted only once `control.rs` uses the secure constructors (gap 21, section 17.7), until then run it inside a VPN or trusted network.
+**Decided on the way (flag to the user):** (1) scene objects are addressed by their stable string id, not entity bits (section 15); (2) the host's authority doc is the host's own world (no twin copy), its own edits go through `submit_local_applied`; (3) a join token.
 
 ### Known gaps and open items (engine phase)
 
@@ -288,10 +309,10 @@ Changes to the `collab` crate made for this phase: `DocumentAdapter`, `SceneBack
 |---|---|---|
 | 15 | Edits that bypass `execute_command` are not recorded. Closed: the placement drop (`finish_active_placement`) records itself, and the host broadcasts a digest within a second of a world change no recorded edit or remote op explains (`LevelCollab::note_revision`), so a guest that differs resyncs. Closed in section 18 (2026-12-17): a guest's direct edit is shared (the net thread's watcher does it for both sides; a host digest that arrives first is ignored while an edit waits), sibling order is a replicated, undoable `MoveSibling` op, and a plugin's component data travels as the elements that differ (bounded; see 18.3). Still open: a plugin that writes the world without the change journals (nothing to detect). | residual, see 18 |
 | 16 | Closed: opening another level leaves the session (`set_current_scene` with a new history calls `stop_collab`, logged); Play is refused while a session is open (`begin_pie` shows a notification). | done |
-| 17 | Closed: one Collaboration window (`ui_multiplayer`) starts, joins and ends everything (see "One window" below). The old `ui::replication` bridge is still wired in that window, because the hosted Studio session delivers its `StatePatch` through it; the pulsar-relay never carried `ReplicationUpdate` (its protocol has no such message), so over the relay that bridge was inert. Retiring it needs the Studio server's side decided. | Studio decision |
+| 17 | Closed: the project session starts, joins and ends everything (`PROJECT_SESSION_PLAN.md`, 7.3). The old `ui::replication` bridge is still wired in that window, because the hosted Studio session delivers its `StatePatch` through it; the pulsar-relay never carried `ReplicationUpdate` (its protocol has no such message), so over the relay that bridge was inert. Retiring it needs the Studio server's side decided. | Studio decision |
 | 18 | Remote selection is drawn in the hierarchy (a colored dot per participant) and in the viewport (`ui/viewport/remote_selection.rs`: a colored name tag at each object's world position, projected by `HelioRenderer::project_world_point`; the controls signature carries the pixel positions so the panel repaints when the camera moves). This row is stale: the name tags were removed in the third pass and the object's shape is outlined in the participant's color by the renderer (`RemoteSelected`, the mask's `MASK_OWNER` target; gate `render_acceptance::what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow`). Not yet seen in a running editor, and the gate was not run in the 2026-12-17 pass. | done in code; GPU run owed |
 | 19 | `LiveScene::read` encodes an object's components every call (each op reads once). Measured nothing yet; a large component list under a 25 Hz drag may cost. A per-component dirty check is the fix if it shows. Measured 2026-12-17, see 18.4. | measured |
-| 21 | Transport security, as built in `core/collab/{secure,udp}.rs` and `tcp.rs` (section 17.7): the direct connection has a PSK-authenticated X25519 handshake, ChaCha20-Poly1305 records, per-participant credentials with revocation and a UDP pose lane with TCP fallback. **Not yet reachable from the editor**: `control.rs`/`mod.rs` still call the plain `listen`/`connect` and `TokenAuth` still checks the token in the (now encrypted) Hello; moving them is the open step (17.7). The relay path is unchanged (TLS to the relay, token inside). A PSK exchange is not a PAKE: a short custom token can be guessed offline from a recorded handshake. | wire the constructors; before use outside a trusted network |
+| 21 | Transport security, as built in `core/collab/{secure,udp}.rs` and `tcp.rs` (section 17.7): the direct connection has a PSK-authenticated X25519 handshake, ChaCha20-Poly1305 records, per-participant credentials with revocation and a UDP pose lane with TCP fallback. It moved to `pulsar_net` and the project session runs on it. The relay path is unchanged (TLS to the relay, token inside). A PSK exchange is not a PAKE: a short custom token can be guessed offline from a recorded handshake. | wire the constructors; before use outside a trusted network |
 | 22 | The standalone UI workspace lockfile and `workspace_hack` do not list `collab`, `collab-derive`, `loro` (issues 7-10 above). | housekeeping |
 
 ### How to run the engine-phase tests
@@ -303,28 +324,6 @@ The live-world tests are in `ui_level_editor`, which does not link in debug (`LN
 Set `COLLAB_DEBUG=1` to print the first handshake rounds.
 
 Bugs the live-world tests found that the `MemScene` tests could not: a node without `children` does not deserialize as a `SceneObjectData` (every join silently looped on resync); `touched` checked that an object exists, but a local edit is recorded after it ran, so a delete was refused (existence is now `apply`'s check only).
-
-### Panel and gap closing (second pass)
-
-- `core/collab/control.rs`: `host`, `join`, `leave`, `status`, `new_token`, shared by the panel and the tools.
-- `workspace/panels/collab.rs`: `CollabPanel` (panel name `collaboration`), added to the right dock's bottom tabs in `ui/panel/workspace_sync.rs`. It polls `status()` through a frame pump and repaints only when that changes. It shows the endpoint, the host's token with a Copy button, the people with their colors, the last error, and Leave / Stop hosting.
-- `collab::Host`: `presences`, `set_local_presence` (the authority's own selection reaches guests, and guests' reach the authority) and `broadcast_digest`.
-- Tests added to `scene_edit/tests/collab.rs`: the digest repairs an unrecorded host edit, a recorded edit costs no digest, and everyone sees everyone's selection.
-
-### One window (Multiplayer window + scene session)
-
-The Multiplayer window is the one place to start, join and end a session; the Collaborate dock panel is only a status glance with a button into it.
-
-- **Over the relay.** `pulsar_studio_client::ClientMessage::CollabFrame { session_id, peer_id, to_peer_id, lane, data }` and `ServerMessage::CollabFrame { from_peer_id, .. }` carry the `collab` protocol's frames (base64) inside the relay session the window already holds. `pulsar-relay` routes them (`relay_collab_frame`): a guest's frame goes to the host only (a guest's `to_peer_id` is ignored: the host is the authority); the host's goes to the named guest or to everyone; over 4 MiB of text is refused. The relay does not look inside. Requires the new relay build; an older relay refuses the unknown message.
-- **Host.** In a session, the Session tab has a "Shared level" card: **Share open level** starts the scene session on the open editor (`core::collab::host_over_relay`, password = the session password) and offers it to everyone (an empty `CollabFrame`, again to each peer that joins later).
-- **Guest.** The card says when the host has offered a level and has **Join shared level** (`join_over_relay`). Joining replaces the guest's open level, so it is never done unasked. A guest sees the host's selection and edits as before.
-- **Direct (LAN).** Without a relay session, the connection form has a "Direct connection (LAN)" card: host the open level on the port in the server field, or join an address:port, with the password field as the token. Still the plain framing until the secure constructors are wired (gap 21): a trusted network or VPN.
-- **Ending.** Disconnecting, being kicked or the relay closing ends the scene session with it; **Stop sharing** / **Leave level** ends only the level and keeps the session (chat, files).
-- **Where it is.** `core/collab/relay.rs` (`RelayLink`, `RelayClientWire`, `RelayHostWire`: plain queues, so the async window and the editor's tick meet without sharing state; a guest's first frame makes its connection on the host, `PeerLeft` closes it), `core/collab/control.rs`, `ui_multiplayer/src/scene_share.rs` and `components/scene_card.rs`.
-- **Tests.** `relay.rs` unit tests; a live-world test over two linked `RelayLink`s (`a_session_runs_over_relay_links_and_ends_when_the_relay_does`); the relay's routing tests (`rendezvous::collab_frame_tests`); a serde shape test in `pulsar_studio_client`.
-- **Smoke test.** `a_level_is_shared_through_a_real_relay` (ignored unless `PULSAR_RELAY_URL` is set; run a relay with `PULSAR_HTTP_BIND=127.0.0.1:18080 PULSAR_JWT_SECRET=<32+ chars> PULSAR_QUIC_BIND=127.0.0.1:14433 PULSAR_UDP_BIND=127.0.0.1:14434 pulsar-relay`, then `PULSAR_RELAY_URL=ws://127.0.0.1:18080` and the release test command above) joins a host and a guest to a real relay session over WebSocket and checks join with components, edits both ways, selection and a guest leaving. It uses the window's glue by copy, not the window.
-- **Two editors, driven through the window.** Two release editors and a local relay: create a relay session in one, join from the other with the pasted id and token, Share open level, Join shared level. It found two bugs. (1) The relay listed a session's participants in map order, and clients take the first to be the host, so a guest could show the host's controls (`list_peers_host_first`, test `the_host_is_always_listed_first`). (2) A change of someone else's selection did not redraw anything (`Pump::presence_changed`). Live results of that run: deleting an object in either editor reached the other; the guest's undo took back only its own delete (the host's earlier delete stayed); a guest rename replicated while it was typed; the viewport name tags showed in both editors. Three more bugs: (3) the hierarchy's "only the selection moved" path flipped `is_selected` but never refreshed the others' colored dots (fixed, not yet re-checked live); (4) the viewport tags took the renderer lock with the scene held, in a blocking `lock()` on the UI thread, and the host editor hung for good (a lock-order deadlock with the render thread, which takes the renderer every frame): the tags now read positions with the scene released and use `try_lock`, keeping the last frame's tags when the renderer is busy; (5) typing a number in a Properties field did not change the value in my driven run (not traced; the same field renamed fine).
-- **Not covered.** The window itself (its card, buttons and offer flow) has not been run; the Studio-hosted session has no `CollabFrame` (its server is separate), so scene sharing there is not available.
 
 ### What other people look like in the editor (2026-12-16, third pass)
 
@@ -491,7 +490,7 @@ threads over loopback TCP and measures a 60 Hz constant-speed drag both ways (it
 
 ### 17.6 Not done, and what games still need
 
-Built since (17.7): authenticated encryption and a UDP lane for direct connections, not yet called by the editor. Not done here: the NAT and firewall behaviour of that lane cannot be verified from this machine; an
+Built since (17.7): authenticated encryption and a UDP lane for direct connections. Not done here: the NAT and firewall behaviour of that lane cannot be verified from this machine; an
 extrapolation cap (the value holds); guest-side direct edits made by a plugin that bypasses the journals; the
 initial journal indexing is one pass over the scene on the net thread under a read lock; Windows timer resolution can
 add up to a timer tick to the first packet after a long idle (the 40 ms hot window hides it during activity); the 16 ms
@@ -506,15 +505,14 @@ unreliable-sequenced transport.
 
 ### 17.7 Transport security and the UDP lane (2026-12-17)
 
-Files: `core/collab/secure.rs` (handshake, records, credentials), `udp.rs` (datagram lane), `tcp.rs` (the connection that uses both; `tcp/tests.rs`). `secure` and `udp` are declared from `tcp.rs` with `#[path]` so `collab/mod.rs` is untouched. The only dependency added is `ring` 0.17 (already in `Cargo.lock` through rustls, and in the offline registry); no primitive is implemented in the repository. `aes-gcm`/`chacha20poly1305`/`snow` are not in the lockfile.
+Files: `crates/core/pulsar_net/src/{secure,udp}.rs` (handshake, records, credentials; the datagram lane); `core/collab/tcp.rs` adapts them for the scene session. The only dependency added is `ring` 0.17 (already in `Cargo.lock` through rustls, and in the offline registry); no primitive is implemented in the repository. `aes-gcm`/`chacha20poly1305`/`snow` are not in the lockfile.
 
 - **Handshake** (Noise-style NNpsk, composed from ring): client hello (credential id, ephemeral X25519, nonce), server hello (ephemeral, nonce), client proof, server proof. Keys come from HKDF over the DH output, salted with the secret, bound to the transcript hash. Proofs are HMAC-SHA256 verified in constant time. The secret never crosses the wire; fresh ephemerals make a recorded handshake or record stream useless (replay); keys are forward secret against later disclosure of the secret. Handshake messages are fixed size, unread beyond 96 bytes; a handshake not done in 5 s is dropped; at most 8 connections may be mid-handshake.
 - **Records**: `u32 length | ChaCha20-Poly1305(lane, payload)`, length as associated data, per-direction counter as nonce. An edited, replayed, dropped or reordered record closes the connection. Buffering is bounded by one record (4 MiB) plus one read; 8 MiB is read per connection per poll.
 - **Identity**: `Roster` (host side, a cloneable handle from `TcpHostWire::roster()`): `issue(name)` returns `pc1.<id>.<secret>` for one participant, `revoke(id)`/`revoke_name`, `set_shared_token(None)` switches the shared token off. A revoked credential is refused and its open connection closes at the host's next `accept()`. `TcpHostWire::identity(conn)` is the proven id. A leaked credential impersonates only its own participant. **Not done**: binding the credential's name to the protocol Hello name (`TokenAuth::authenticate` in `mod.rs` would compare it) and a host-controls button for issue/revoke; the existing `kick` works unchanged.
 - **UDP lane**: datagrams `sid | seq | AEAD(kind, payload)`, keys derived from the TCP handshake (one per direction), at most 1200 bytes (1167 payload). Accepted only if newer than any accepted before (checked before decrypting), so late, reordered, duplicated and replayed datagrams drop. Lossy frames take UDP while an authentic datagram arrived within 3 s; the client probes every 250 ms for 2 s, keeps alive each 1 s, retries every 5 s after giving up; when the lane is down or the frame is too big the frame takes the TCP lossy lane. The host follows a client whose address changed (NAT rebinding); an on-path attacker replaying a newer captured datagram can at worst redirect the UDP replies until the real client's next datagram.
 - **Tests** (all in `ui_level_editor`, filter `collab::tcp`): secure.rs: success, wrong token, impostor host, replayed hello/proof, bit flips of every record byte and every handshake bit, reorder/drop/replay, oversize declarations, credentials and revocation (also mid-handshake), roster bound, fuzz of the parsers. udp.rs: round trip, MTU, 20% loss + 15% duplication + 25% reordering (strictly increasing, nothing twice), blocked path then recovery, quiet lane, tamper/replay/late/reflection/foreign session, NAT rebinding, 20,000 garbage datagrams. tcp/tests.rs over real loopback sockets: frames both ways, queued-before-handshake order, 3 MiB frame, wrong token, a recording proxy proving the token and payload are not on the wire, a flipped byte, a replay, garbage/truncated/oversized input, stalled handshakes, flood bound, credentials and revoke, kick, UDP use, TCP fallback with no host UDP and with a black-holed path, forged datagrams at the host.
-- **To make it live** (files outside this change): `control.rs` `host` builds `Roster::new(Some(&token))`, calls `listen_secure(addr, 16, roster, true)`, keeps `wire.roster()` for the controls, and `join` calls `connect_secure(addr, timeout, token_or_credential, ClientOpts::default())`; `mod.rs` re-exports them; the `#[allow(dead_code)]` in `tcp.rs` goes. `TokenAuth` keeps working unchanged (the token inside the encrypted Hello). The relay's `RelayLink` is not changed here: it has TLS to the relay but no end-to-end encryption between participants, and no UDP.
-- **Unverified**: NAT traversal and firewalls (loss, reordering and a blocked path are simulated, not real networks); a mixed-version host and guest; behaviour in a running editor (nothing is wired to the editor yet); Windows-specific UDP reset behaviour is handled (`ConnectionReset` ignored) but only exercised on loopback. A PSK exchange is not a PAKE (offline guessing of short custom tokens); no certificate or key pinning.
+- **Unverified**: NAT traversal and firewalls (loss, reordering and a blocked path are simulated, not real networks); a mixed-version host and guest; Windows-specific UDP reset behaviour is handled (`ConnectionReset` ignored) but only exercised on loopback. A PSK exchange is not a PAKE (offline guessing of short custom tokens); no certificate or key pinning.
 
 ### 17.8 Games (2026-12-22)
 

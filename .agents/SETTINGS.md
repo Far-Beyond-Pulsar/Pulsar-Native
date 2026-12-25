@@ -214,6 +214,14 @@ re-reads the file and writes only the keys edited, keeping every other key (`uti
 `pulsar_content::edit_project_file`). What the keys mean: `GAMEPLAY.md`, "The game instance and level
 switching".
 
+## What makes a setting
+
+A setting is registered only when it has all four: a control with a default, code that reads it and changes what it
+names, a place where it is saved, and an answer for a missing or invalid value. No placeholders for later.
+
+Still old: `EngineSettings` (`crates/core/engine/src/settings/engine_settings.rs`), the TOML file from before this
+system, still holds `editor` and `project` fields.
+
 ## Reading a setting
 
 - Core: `global_config().get(ns, owner, key)`, or the owner module's consts.
