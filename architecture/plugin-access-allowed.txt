@@ -29,7 +29,6 @@ class | pulsar.voxel -> FoliageVolume | the foliage has no `class` contract yet
 class | pulsar.voxel -> GlobalFogComponent | the fog has no `class` contract yet
 class | pulsar.voxel -> LightComponent | the lights have no `class` contract yet
 class | pulsar.voxel -> PostProcessVolumeComponent | the post volumes have no `class` contract yet
-class | pulsar.voxel -> WaterVolumeComponent | the water has no `class` contract yet
 class | pulsar.voxel -> WindComponent | the foliage has no `class` contract yet
 
 # Crates linked past an `api` contract. Each goes when its owner makes it a
