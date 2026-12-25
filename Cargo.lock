@@ -12281,6 +12281,7 @@ dependencies = [
 name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_backend",
  "engine_fs",
  "engine_state",
