@@ -1,9 +1,10 @@
 //! Game viewport — a dock tab that runs the embedded game for Play-In-Editor.
 //!
 //! Unlike the editor's `HelioViewport` (which renders the *scene* for editing),
-//! this panel hosts the compiled game: it loads the `PieHost` once the background
-//! build finishes, ticks it each frame, and blits the game's offscreen texture
-//! into its own `WgpuSurface`. It captures keyboard/mouse when clicked and
+//! this panel hosts the running game and ticks it each paint. A scripts-only
+//! game runs in the editor and draws into this panel's `WgpuSurface` from the
+//! engine's render thread; a project with native code is a library whose
+//! offscreen picture the panel copies into the surface. The panel captures keyboard/mouse when clicked and
 //! releases on `Esc`, so the game — not the editor — receives input while you
 //! play in this tab.
 //!
@@ -25,6 +26,7 @@ mod drive;
 mod running;
 mod screenshot;
 
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -44,7 +46,13 @@ pub struct GameViewport {
     game: Option<running::RunningGame>,
     /// What loaded the running game, to load it again on a new GPU device.
     loaded: Option<crate::state::PieStartRequest>,
+    /// Copies a game library's picture into the surface (an in-editor game
+    /// draws into the surface itself).
     pie_blit: Option<PieBlit>,
+    /// Frames the render thread published into the surface, and the display's
+    /// refresh in millihertz (0: unknown): an in-editor game's output.
+    frames_published: Arc<AtomicU64>,
+    display_refresh_millihertz: Arc<AtomicU32>,
     last_frame: Instant,
     /// Whether this tab currently owns input (click to capture, Esc to release).
     captured: bool,
@@ -98,6 +106,8 @@ impl GameViewport {
             game: None,
             loaded: None,
             pie_blit: None,
+            frames_published: Default::default(),
+            display_refresh_millihertz: Default::default(),
             last_frame: Instant::now(),
             captured: false,
             modifiers_down: [false; 2],
@@ -564,19 +574,34 @@ impl GameViewport {
         }
     }
 
-    /// Load / tick / blit the game into the back buffer.
+    /// Load / tick the game, and copy a game library's picture into the back
+    /// buffer.
     fn drive_surface(&mut self) {
-        let surface_handle = self.surface.clone();
-        if let Some(surface) = surface_handle {
-            if !surface.is_resize_pending() {
-                if let Some((view, (w, h))) = surface.back_view_with_size() {
-                    self.drive(&surface, Some(&view), w, h);
-                    drop(view);
+        let Some(surface) = self.surface.clone() else {
+            return;
+        };
+        if self.game_draws_itself() {
+            // The render thread owns the back buffer: only drive the game.
+            let (w, h) = surface.size();
+            self.drive(&surface, None, true, w, h);
+            self.last_painted = Instant::now();
+        } else if !surface.is_resize_pending() {
+            if let Some((view, (w, h))) = surface.back_view_with_size() {
+                self.drive(&surface, Some(&view), true, w, h);
+                drop(view);
+                // A game that started during this call presents its own.
+                if !self.game_draws_itself() {
                     surface.swap_buffers();
-                    self.last_painted = Instant::now();
                 }
+                self.last_painted = Instant::now();
             }
         }
+    }
+
+    fn game_draws_itself(&self) -> bool {
+        self.game
+            .as_ref()
+            .is_some_and(running::RunningGame::is_in_editor)
     }
 
     fn status_text(&self, running: bool) -> SharedString {
@@ -666,6 +691,14 @@ impl Render for GameViewport {
         }
         self.poll_status(window, cx);
         self.ensure_surface(window);
+        if self.display_refresh_millihertz.load(Ordering::Relaxed) == 0 {
+            if let Some(millihertz) =
+                super::helio_viewport::HelioViewport::sample_display_refresh_millihertz(window, cx)
+            {
+                self.display_refresh_millihertz
+                    .store(millihertz, Ordering::Relaxed);
+            }
+        }
         self.drive_surface();
 
         self.poll_events();

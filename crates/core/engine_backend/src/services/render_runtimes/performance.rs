@@ -68,6 +68,7 @@ impl RenderRuntimes {
                         None
                     }
                 })
+                .flatten()
             })
             .collect();
         let before: Vec<_> = feeds

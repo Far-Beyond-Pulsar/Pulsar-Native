@@ -191,9 +191,10 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         return;
     };
     let (shown, other) = (Arc::new(shown), Arc::new(other));
+    let watched = renderer();
     let viewport = global().create(
         description("unit: vr viewport", UpdateMode::Always),
-        renderer(),
+        watched.clone(),
     );
     let split = global().create(
         description("unit: vr other", UpdateMode::Always),
@@ -242,7 +243,7 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         view: eye.create_view(&Default::default()),
         size: [4, 4],
     };
-    let claim = global().claim_for_headset(&viewport.renderer());
+    let claim = global().claim_for_headset(&watched);
     // Whichever of red and blue the target stores first, one is full and the
     // other and green empty.
     let red = |image: &[u8]| {
@@ -328,7 +329,7 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-fn is_built(renderer: &SharedRenderer) -> bool {
+fn is_built(renderer: &AnyRenderer) -> bool {
     renderer
         .lock()
         .is_ok_and(|renderer| renderer.is_initialized())

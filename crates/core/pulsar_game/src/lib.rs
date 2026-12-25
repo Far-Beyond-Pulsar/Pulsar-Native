@@ -75,6 +75,8 @@ pub mod windowed_app;
 #[cfg(feature = "client")]
 pub mod embed;
 #[cfg(feature = "client")]
+mod game_view;
+#[cfg(feature = "client")]
 mod host_pacing;
 
 // The game in a headset (OpenXR), for hosts on the platforms that have one.

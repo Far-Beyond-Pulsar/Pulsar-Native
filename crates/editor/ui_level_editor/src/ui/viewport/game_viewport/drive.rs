@@ -1,6 +1,7 @@
 //! Per-frame driving of the embedded game: honouring stop and start requests,
 //! starting it (in the editor, or by loading the game library), ticking it
 //! and blitting its output.
+use std::sync::Arc;
 use std::time::Instant;
 
 use engine_backend::services::{PieBlit, PieHost};
@@ -28,7 +29,7 @@ impl GameViewport {
             return;
         };
         let (w, h) = surface.size();
-        self.drive(&surface, None, w, h);
+        self.drive(&surface, None, false, w, h);
         // The game still writes to GPU buffers (loaded assets, components with
         // lists), and wgpu holds what is written until a submit. In a
         // minimized window nothing else on this device submits.
@@ -41,13 +42,15 @@ impl GameViewport {
         }
     }
 
-    /// Load a pending game, honour a stop request, tick the active game and
-    /// blit it into `view` (`None`: nothing shows it, so it draws nothing but
-    /// the frame of a requested screenshot).
+    /// Load a pending game, honour a stop request and tick the active game.
+    /// Not `painted`, nothing shows it, so it draws nothing but the frame of
+    /// a requested screenshot. A game library's picture is copied into
+    /// `view`.
     pub(super) fn drive(
         &mut self,
         surface: &WgpuSurfaceHandle,
         view: Option<&wgpu::TextureView>,
+        painted: bool,
         w: u32,
         h: u32,
     ) {
@@ -64,8 +67,8 @@ impl GameViewport {
             let state = self.shared_state.read();
             state.play.pie.pending_screenshot.is_some()
         };
-        let (size, ready) = self.unseen.plan(view.is_some(), (w, h), screenshot);
-        self.tick_game(size.0, size.1, view.is_some() || screenshot);
+        let (size, ready) = self.unseen.plan(painted, (w, h), screenshot);
+        self.tick_game(size.0, size.1, painted || screenshot);
         if screenshot && ready {
             self.serve_screenshot(surface);
         }
@@ -202,7 +205,13 @@ impl GameViewport {
         w: u32,
         h: u32,
     ) -> Result<RunningGame, String> {
+        let output = Arc::new(ui_helio_viewport::SurfaceTarget::new(
+            surface.clone(),
+            self.frames_published.clone(),
+            self.display_refresh_millihertz.clone(),
+        ));
         let start = InEditorStart {
+            output,
             device: surface.device().clone(),
             queue: surface.queue().clone(),
             color_format: surface.format(),
@@ -319,8 +328,11 @@ impl GameViewport {
         }
     }
 
-    /// Copy the game's offscreen texture into the surface's back buffer.
+    /// Copy a game library's offscreen texture into the surface's back buffer.
     fn blit_game(&mut self, surface: &WgpuSurfaceHandle, view: &wgpu::TextureView) {
+        if self.game_draws_itself() {
+            return;
+        }
         let format = surface.format();
         if self.pie_blit.as_ref().map(|b| b.format) != Some(format) {
             self.pie_blit = Some(PieBlit::new(surface.device(), format));
@@ -329,7 +341,7 @@ impl GameViewport {
             // The texture is only used for this blit, while the game is
             // borrowed.
             if let Some(tex) = game.out_texture() {
-                blit.blit(surface.device(), surface.queue(), tex, view);
+                blit.blit(surface.device(), surface.queue(), &tex, view);
             }
         }
     }

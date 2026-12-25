@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, TryLockError};
 use std::time::Duration;
 
-use super::{RenderRuntimes, SharedRenderer};
+use super::{AnyRenderer, RenderRuntimes};
 use crate::services::vram::{self, VramSnapshot};
 
 /// How often the log says where video memory is.
@@ -15,7 +15,7 @@ const REPORT_EVERY: Duration = Duration::from_secs(30);
 const OWNERS: usize = 10;
 
 /// Free `renderer`'s GPU resources. `false`: it is busy; try again.
-pub(super) fn free(renderer: &SharedRenderer) -> bool {
+pub(super) fn free(renderer: &AnyRenderer) -> bool {
     match renderer.try_lock() {
         Ok(mut held) => {
             // On a dead device, freeing may panic.

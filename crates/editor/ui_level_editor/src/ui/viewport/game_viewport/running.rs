@@ -210,12 +210,13 @@ impl RunningGame {
     }
 
     /// The texture the game draws into, for this frame's blit.
-    pub(super) fn out_texture(&self) -> Option<&wgpu::Texture> {
+    /// The game's picture. An in-editor game's waits for a frame being drawn.
+    pub(super) fn out_texture(&self) -> Option<wgpu::Texture> {
         match self {
             // SAFETY: the texture is memory of the loaded library, which
             // stays mapped while `self` is borrowed (`stop` and drop need
             // `&mut` or ownership).
-            Self::Library(host) => unsafe { host.out_texture() },
+            Self::Library(host) => unsafe { host.out_texture() }.cloned(),
             Self::Editor(host) => host.game.as_ref().map(InEditorGame::out_texture),
         }
     }

@@ -211,7 +211,7 @@ impl HelioViewport {
     /// `primary_monitor()` is always `None` there) and a fresh window has no
     /// current output until the compositor sends `wl_surface.enter`, so both
     /// earlier fallbacks come up empty and would otherwise leave us at 60 Hz.
-    fn sample_display_refresh_millihertz(window: &Window, cx: &App) -> Option<u32> {
+    pub(in crate::ui::viewport) fn sample_display_refresh_millihertz(window: &Window, cx: &App) -> Option<u32> {
         window
             .display(cx)
             .or_else(|| cx.primary_display())

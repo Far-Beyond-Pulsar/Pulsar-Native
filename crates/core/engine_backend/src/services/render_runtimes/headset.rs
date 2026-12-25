@@ -7,7 +7,7 @@ use crate::clock::Instant;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use super::{global, RenderRuntimes, SharedRenderer};
+use super::{global, AnyRenderer, RenderRuntimes, SharedRenderer};
 
 /// A picture older than this means the headset is not drawing (taken off):
 /// everything draws for itself again.
@@ -40,10 +40,14 @@ pub(crate) struct Claim<P> {
 }
 
 impl<P: Clone> Claim<P> {
-    fn share(&self, renderer: &SharedRenderer, now: Instant) -> Share<P> {
+    fn share(&self, renderer: &AnyRenderer, now: Instant) -> Share<P> {
         match &self.latest {
             Some((picture, shown)) if now.saturating_duration_since(*shown) < FRESH => {
-                if std::ptr::eq(self.viewport.as_ptr(), Arc::as_ptr(renderer)) {
+                // The address alone: one side is a `dyn` pointer.
+                if std::ptr::eq(
+                    self.viewport.as_ptr().cast::<()>(),
+                    Arc::as_ptr(renderer).cast::<()>(),
+                ) {
                     Share::Mirror(picture.clone())
                 } else {
                     Share::Wait
@@ -99,7 +103,7 @@ impl RenderRuntimes {
         }
     }
 
-    pub(super) fn headset_share(&self, renderer: &SharedRenderer) -> Share<Picture> {
+    pub(super) fn headset_share(&self, renderer: &AnyRenderer) -> Share<Picture> {
         self.headset
             .lock()
             .as_ref()
@@ -114,12 +118,15 @@ mod tests {
 
     #[test]
     fn while_the_headset_draws_its_viewport_mirrors_and_the_rest_wait() {
-        let renderer = || Arc::new(std::sync::Mutex::new(GpuRendererBuilder::new(1, 1).build()));
-        let (viewport, other) = (renderer(), renderer());
+        let renderer = || -> (SharedRenderer, AnyRenderer) {
+            let shared = Arc::new(std::sync::Mutex::new(GpuRendererBuilder::new(1, 1).build()));
+            (Arc::clone(&shared), shared)
+        };
+        let ((kept, viewport), (_, other)) = (renderer(), renderer());
         let start = Instant::now();
         let mut claim: Claim<u32> = Claim {
             id: 1,
-            viewport: Arc::downgrade(&viewport),
+            viewport: Arc::downgrade(&kept),
             latest: None,
         };
         // Nothing shown yet (the session is starting): all draw.

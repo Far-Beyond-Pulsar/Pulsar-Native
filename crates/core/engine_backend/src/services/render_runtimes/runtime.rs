@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use super::{
     global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,
-    SharedRenderer, UpdateMode,
+    AnyRenderer, UpdateMode,
 };
 
 pub(super) struct Runtime {
     pub(super) id: u64,
     pub(super) description: Mutex<RuntimeDescription>,
-    pub(super) renderer: SharedRenderer,
+    pub(super) renderer: AnyRenderer,
     pub(super) output: Mutex<Option<Arc<dyn FrameTarget>>>,
     pub(super) state: Mutex<RuntimeState>,
     /// The owner asked to pause or stop it (cleared by resume).
@@ -195,7 +195,7 @@ impl RuntimeHandle {
     }
 
     /// The renderer, for what the owner drives (camera, selection, mailbox).
-    pub fn renderer(&self) -> &SharedRenderer {
+    pub fn renderer(&self) -> &AnyRenderer {
         &self.runtime.renderer
     }
 

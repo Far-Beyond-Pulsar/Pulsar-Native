@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::device::headless_device;
 use super::runtime::{Owned, Runtime};
 use super::{
-    RuntimeDescription, RuntimeHandle, RuntimeState, SharedRenderer, UpdateMode, RUNTIME_CATEGORY,
+    AnyRenderer, RuntimeDescription, RuntimeHandle, RuntimeRenderer, RuntimeState, UpdateMode, RUNTIME_CATEGORY,
 };
 
 /// Runs GPU work under the window's permission to submit: shared with the
@@ -25,7 +25,7 @@ pub struct RenderRuntimes {
     device: Mutex<Option<(wgpu::Device, wgpu::Queue)>>,
     submit_gate: Mutex<Option<SubmitGate>>,
     /// Renderers of destroyed runtimes, to free on the scheduler's thread.
-    pub(super) retired: parking_lot::Mutex<Vec<SharedRenderer>>,
+    pub(super) retired: parking_lot::Mutex<Vec<AnyRenderer>>,
     /// A running headset session's claim (`headset`).
     pub(super) headset: parking_lot::Mutex<Option<super::headset::Claim<super::Picture>>>,
     /// Held while a renderer draws a frame ([`Self::drawing`]).
@@ -111,10 +111,10 @@ impl RenderRuntimes {
     /// A new runtime drawing `renderer` (a fresh one when `None`) as
     /// `description` says. It starts once it has an output
     /// ([`RuntimeHandle::set_output`]).
-    pub fn create(
+    pub fn create<R: RuntimeRenderer>(
         &'static self,
         description: RuntimeDescription,
-        renderer: SharedRenderer,
+        renderer: Arc<Mutex<R>>,
     ) -> RuntimeHandle {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let task = editor_task_queue::global().persistent_task(

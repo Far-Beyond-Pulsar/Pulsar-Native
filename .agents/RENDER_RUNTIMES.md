@@ -150,16 +150,31 @@ per frame drawn (idle while it draws nothing on purpose) and its details
 (`TaskContext::set_details`: owner, scene, size, mode, state, visible, frame
 time, frames) are what the Tasks window's **Renderers** view lists.
 
+## What a runtime draws (`RuntimeRenderer`)
+
+The scheduler draws anything that implements `RuntimeRenderer`: `GpuRenderer` (the editor-style one: scene,
+camera, mailbox) and Play-in-Editor's `pulsar_game::game_view::GameView`.
+
+## Play in Editor
+
+An in-editor game (scripts only) ticks on the UI thread and is drawn on the scheduler's thread, straight into the
+Game tab's surface. Each tick leaves `FrameOrders` (game time passed, the view target, eject, a level's pipeline
+change) and calls `request_frames(1)`; the runtime is `OnDemand`. Orders nobody has drawn yet accumulate, so a
+slow renderer draws the newest state once and never holds up the tick or the editor's UI. The next tick runs
+while a frame is still being drawn: the frame holds its turn with the scene while it prepares and uploads
+(`SceneLockExt::turn`). Ending the game waits out the frame in flight before the world is restored.
+
+A game library (native gameplay) has its own copy of the engine, so it draws inline in its tick with a
+`DrivenRuntime` and the editor copies its texture.
+
 ## Host-driven runtimes (`DrivenRuntime`)
 
 A game draws its frame as the last step of its tick (simulate, then draw what was
-simulated), on the window's event loop (standalone) or the editor's PIE tick. Its
+simulated), on the window's event loop (standalone) or a game library's PIE tick. Its
 renderer is a `DrivenRuntime`: the service lists it (a persistent task in the
 Renderers view, a heartbeat and the CPU time per frame, its size), and the
 controls reach it: `begin_frame()` returns `None` while it is paused, and the
-host draws nothing. Moving a game's draw onto the scheduler would split its tick
-across threads (UE's game/render thread split, Bevy's pipelined rendering); that
-is a game-loop design of its own, not this service's.
+host draws nothing.
 
 **Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) calls
 the game once per paint. While it gets no paint for 50 ms (another tab in front, the
@@ -179,7 +194,7 @@ the 90 or so ticks a requested screenshot takes (`viewport_screenshot` with `cam
 |---|---|
 | `ui_level_editor` `HelioViewport` | "Level viewport" (priority 10) and each "Split viewport" (5), `WhenVisible`; visibility from the level editor's tab and the view's dock tab |
 | `render_bps` `PipelinePreview` | "Render graph preview", `WhenVisible` on its panel |
-| `pulsar_game` `EmbeddedGame` (PIE) | "Play in Editor", driven by the PIE tick |
+| `pulsar_game` `EmbeddedGame` (PIE) | "Play in Editor": in-editor games on the scheduler, game libraries driven by the PIE tick |
 | `pulsar_game` windowed app | "Game window N", driven by the window's event loop |
 
 A level editor tab has one "Level viewport", so there are as many as there are level tabs: the editor starts with

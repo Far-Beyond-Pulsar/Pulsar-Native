@@ -108,6 +108,107 @@ pub struct RuntimeDescription {
     pub mode: UpdateMode,
 }
 
-/// A runtime's renderer: the editor-style Helio renderer (a scene, a camera,
-/// its mailbox), shared with the owner.
+/// What the scheduler draws. [`GpuRenderer`] is the editor-style one (a scene,
+/// a camera, its mailbox); a host whose frame is made another way (a game in
+/// the editor) implements it too.
+pub trait RuntimeRenderer: Send + 'static {
+    /// Whether the next [`Self::prepare_for_render`] compiles on its thread.
+    fn needs_build(&mut self) -> bool {
+        false
+    }
+    /// Build what drawing at this size needs; `false`: it could not.
+    fn prepare_for_render(
+        &mut self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _width: u32,
+        _height: u32,
+        _format: wgpu::TextureFormat,
+    ) -> bool {
+        true
+    }
+    /// Draw one frame into `view`; `None`: nothing was drawn.
+    fn render_frame_to_surface(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex>;
+    fn is_initialized(&self) -> bool {
+        true
+    }
+    /// Free what [`Self::prepare_for_render`] builds again.
+    fn release_gpu_resources(&mut self) {}
+    fn frame_kind(&self) -> super::FrameKind {
+        super::FrameKind::Interactive
+    }
+    fn reset_taa(&mut self) {}
+    fn set_stand_in(&mut self, _picture: Option<super::Picture>) {}
+    fn set_frame_budget(&mut self, _budget: Option<Duration>) {}
+    fn graph_texture_bytes(&self) -> Option<u64> {
+        None
+    }
+    fn stats_feed(&self) -> Option<crate::services::gpu_renderer::RendererStatsFeed> {
+        None
+    }
+}
+
+impl RuntimeRenderer for GpuRenderer {
+    fn needs_build(&mut self) -> bool {
+        GpuRenderer::needs_build(self)
+    }
+    fn prepare_for_render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> bool {
+        GpuRenderer::prepare_for_render(self, device, queue, width, height, format)
+    }
+    fn render_frame_to_surface(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex> {
+        GpuRenderer::render_frame_to_surface(self, device, queue, view, width, height, format)
+    }
+    fn is_initialized(&self) -> bool {
+        GpuRenderer::is_initialized(self)
+    }
+    fn release_gpu_resources(&mut self) {
+        GpuRenderer::release_gpu_resources(self)
+    }
+    fn frame_kind(&self) -> super::FrameKind {
+        GpuRenderer::frame_kind(self)
+    }
+    fn reset_taa(&mut self) {
+        GpuRenderer::reset_taa(self)
+    }
+    fn set_stand_in(&mut self, picture: Option<super::Picture>) {
+        GpuRenderer::set_stand_in(self, picture)
+    }
+    fn set_frame_budget(&mut self, budget: Option<Duration>) {
+        GpuRenderer::set_frame_budget(self, budget)
+    }
+    fn graph_texture_bytes(&self) -> Option<u64> {
+        GpuRenderer::graph_texture_bytes(self)
+    }
+    fn stats_feed(&self) -> Option<crate::services::gpu_renderer::RendererStatsFeed> {
+        Some(GpuRenderer::stats_feed(self))
+    }
+}
+
+/// A runtime's editor-style renderer, shared with the owner.
 pub type SharedRenderer = Arc<Mutex<GpuRenderer>>;
+
+/// Any runtime's renderer, shared with the owner.
+pub type AnyRenderer = Arc<Mutex<dyn RuntimeRenderer>>;
