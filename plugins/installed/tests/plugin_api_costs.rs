@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use character_api::Character;
 use character_plugin::CharacterComponent;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use engine_fs::virtual_fs;
 use glam::{DVec3, Vec3};
 use installed_plugins::sprites_plugin::sprites_component::SpriteComponent;
 use installed_plugins::{character_plugin, physics_plugin, voxel_plugin};
@@ -328,11 +329,15 @@ fn voxel_ground_is_read_a_region_at_a_time() {
 #[test]
 fn every_api_is_measured_or_says_why_not() {
     let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor");
-    let mut provided: Vec<String> = std::fs::read_dir(vendor)
+    let mut provided: Vec<String> = virtual_fs::list_dir(&vendor)
         .unwrap()
+        .into_iter()
         .filter_map(|plugin| {
-            let file = plugin.unwrap().path().join(pulsar_plugins::DESCRIPTOR_FILE);
-            pulsar_plugins::PluginDescriptor::parse(&std::fs::read_to_string(file).ok()?).ok()
+            let file = vendor
+                .join(plugin.name)
+                .join(pulsar_plugins::DESCRIPTOR_FILE);
+            let text = virtual_fs::read_to_string(&file).ok()?;
+            pulsar_plugins::PluginDescriptor::parse(&text).ok()
         })
         .flat_map(|plugin| plugin.provides)
         .filter(|contract| contract.kind == pulsar_plugins::ContractKind::Api)
