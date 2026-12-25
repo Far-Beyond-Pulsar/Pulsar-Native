@@ -492,7 +492,6 @@ impl SceneRenderer {
     /// findings, from the installed graph). Called each frame, it does nothing
     /// while the pipeline builds.
     fn follow_pipeline(&mut self) {
-        use super::pipelines;
         if self.pipeline_reported || self.renderer.pipeline_change_pending() {
             return;
         }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::{OverlayFrame, VR_OVERLAY};
 use helio_core::graph::ports::{Io, Port, PortDecl, Ports, Texture};
 use helio_core::{
-    DescriptorContext, PassContext, PortReads, PrepareContext, RenderPass, Result as HelioResult,
+    DescriptorContext, PassContext, PrepareContext, RenderPass, Result as HelioResult,
 };
 
 use crate::geometry::{Geometry, Vertex};
