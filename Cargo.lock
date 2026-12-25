@@ -8130,6 +8130,8 @@ dependencies = [
  "helio-pass-vg-raster",
  "helio-pass-vg-shade",
  "helio-portal-api",
+ "helio-presets",
+ "helio-vg-build",
  "helio-vg-format",
  "helio-vg-stream",
  "log",
