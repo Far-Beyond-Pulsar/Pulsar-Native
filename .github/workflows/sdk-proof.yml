@@ -1,0 +1,67 @@
+# Temporary: proves the SDK gate and a generated game before and after the fix. Removed before merging.
+name: SDK proof
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
+  CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
+  IMPL: -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
+jobs:
+  gate:
+    name: gates (${{ matrix.list }} list)
+    strategy: &both
+      fail-fast: false
+      matrix:
+        list: [old, new]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - &toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
+          cache: false
+      - &old
+        name: The list as main has it
+        if: ${{ matrix.list == 'old' }}
+        run: git checkout e341464c671ade948b06cdc4a1ebf2619d957d44 -- Cargo.toml
+      - run: cargo repo-check sdk
+      - if: ${{ always() }}
+        run: cargo repo-check arch
+  game:
+    name: generated game (${{ matrix.list }} list)
+    strategy: *both
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *toolchain
+      - *old
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
+            clang libclang-dev mesa-vulkan-drivers
+      - name: Generated project compiles
+        # $IMPL is a list of arguments, left unquoted to split.
+        run: |
+          cargo build -p pulsar_game $IMPL --all-targets
+          cargo test -p pulsar_game $IMPL --test integration generated_project_compiles_against_current_pins -- --ignored --nocapture
