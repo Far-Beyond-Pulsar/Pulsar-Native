@@ -1,8 +1,7 @@
-# SceneDB scene data
+# Scene data
 
-SceneDB owns all scene state. This page describes the architecture as built
-by the corrective plan (Pulsar-Native#1035; one PR per phase, #1036 to #1084).
-The closure ledger has one closed row per component class, GPU schema, buffer,
+SceneDB owns all scene state. This page says how it is stored, who writes it, who
+watches it and how it reaches the GPU. The closure ledger has one closed row per component class, GPU schema, buffer,
 render pass and lifecycle call site: the engine's rows in
 `crates/core/scene_inventory/ledger.toml`, each plugin's in its own
 `plugins/vendor/<dir>/ledger.toml` (Pulsar-Native#1606). `cargo test -p
@@ -51,8 +50,11 @@ views (see [Observers](#observers)).
 
 ## Components and registration
 
-- `#[register_world_component]` on an inherent `impl Type {}` registers a
-  component class with `pulsar_world_registry` (class name = type name):
+- A plugin's component class is an inherent `impl Type {}` marked
+  `#[world_component]`, registered by the plugin's root crate with
+  `p.components().class::<T>(…)` (`PLUGIN_SYSTEM.md`, "Component classes"). The
+  engine's own few use `#[register_world_component]`. Either way
+  `pulsar_world_registry` gets (class name = type name):
   default factory, boundary decoder, clone, erased insert/remove.
 - `#[derive(SceneStore)]` with `#[gpu]` fields generates the GPU mirror.
   `GpuHeavy<T>` keeps heavy GPU data out of the component column: the column
@@ -65,7 +67,7 @@ views (see [Observers](#observers)).
   `ClassSpec::actor`) on the live typed value, in the session's scope
   (`SessionScope`: kind, level settings, resources). SceneDB itself has no actor or
   lifecycle: the registry is `pulsar_component_lifecycle` and `tick_live_components`
-  (`pulsar_world_registry`) drives it. See `COMPONENT_LIFECYCLE_PLAN.md`.
+  (`pulsar_world_registry`) drives it. See `COMPONENT_LIFECYCLE.md`.
 
 ## JSON
 
@@ -121,7 +123,7 @@ keep only their own flag (`Visibility`); the rule is applied in one place,
   scene and environment joins. `ensure_gpu_mirror` attaches a mirror late;
   SceneDB replays existing rows on attach.
 - Helio has no renderer-owned scene registry; the legacy `Scene`/`SceneActor`
-  API is gone ([HELIO_SCENE_API_MIGRATION.md](HELIO_SCENE_API_MIGRATION.md)).
+  API is gone.
 - The editor viewport, the standalone game and the Play-in-Editor viewport
   render through one construction, `helio_renderer::SceneRenderer`: the
   joins, the graph with its voxel passes, the project's settings (TSR preset
@@ -153,7 +155,7 @@ from them on a loader thread. Their GPU forms live in
 
 ## Architecture checks
 
-`crates/core/scene_inventory/tests/architecture.rs` fails when:
+`crates/core/scene_inventory/tests/integration/architecture.rs` fails when:
 
 - a removed mechanism gets a production call site again: the shared change
   queue and its drains, GPU refresh and render arming hooks,

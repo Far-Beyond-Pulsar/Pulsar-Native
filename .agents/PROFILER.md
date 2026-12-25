@@ -410,3 +410,20 @@ stepping is on", `engine_backend` `services/renderer_findings.rs`) and the
 viewport's performance overlay badges its Rendering card **Pass stepping on**.
 Both read `RendererDetails::pass_stepping`, the value the frame applied
 (`SceneRenderer::pass_stepping`).
+
+## Tracy, and the UI's own counters
+
+Besides the profiler above, the engine can send its scopes to [Tracy](https://github.com/wolfpld/tracy):
+
+```
+cargo build --release -p pulsar_engine --features profile-tracy
+```
+
+The feature is off by default and costs nothing then. It also turns on the UI framework's `wgpui: ...` scopes. Use a
+Tracy client that speaks the 0.11 protocol; it connects to `127.0.0.1:8086`, whichever of the two starts first.
+
+`WGPUI_RENDER_STATS=1` prints the UI's timings once a second, under names that match those scopes (`frame: layout` is
+`wgpui: layout`). If the two disagree, look for extra frames between the prints first.
+
+The Inspector's Profiler tab is separate: it records the UI's frames, with the editor's `pulsar: HelioRenderer::*` scopes
+on the same timeline and a Diagnostics tab for resizes and invalidations.

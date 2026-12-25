@@ -1,12 +1,13 @@
-# NPC plugin plan (`pulsar.npcs`)
+# NPCs (`pulsar.npcs`)
 
-Behavior trees, tasks, navigation and senses for characters the computer plays. **Being built** since 2026-12-22;
-section 11 says what exists. Interactive mockup of every screen: `mockups/npcs.html` (open it in a browser).
+Behavior trees, tasks, navigation and senses for characters the computer plays: `plugins/vendor/npcs`. The first sections are the
+design (what each part is for, the components and the files), and "As built" says how each part turned out, what it costs and
+what is missing. Where the two differ, "As built" is right. A mockup of every screen: `mockups/npcs.html` (open it in a browser).
+Numbers marked *target* have not been measured.
 
-Statements about the engine were read from the code on 2026-12-22 unless marked *unverified*. Numbers marked
-*target* have not been measured.
+To try it: place *NPC guard* from the Create menu and press Play ("Ready to use").
 
-## 1. What the user is trying to do
+## 1. What an author asks
 
 Everything below follows from five questions an author asks. A panel, file or setting that answers none of them is
 left out.
@@ -21,40 +22,6 @@ left out.
 
 The last question is where authors spend their time, so it is part of the design from the first runtime phase
 (the recorder is in the interpreter), not a debug view added later.
-
-## 2. What exists
-
-| Exists | Used for |
-|---|---|
-| `GraphCanvas` (Graphy), used by Blueprint, Render Graph, Material and Animation Graph | The tree canvas: cards, wires, picker, context menu, undo, clipboard |
-| The Blueprint nodes, compiler (`blueprint_compiler::compile` takes a plain graph, not a file), latent calls (`wait::until`, `wait::event`) and debugger | Custom tasks and conditions, as graphs inside a behavior |
-| Macro graphs' typed inputs with defaults (`SubGraphInterface`) | The model for a task's parameters |
-| `CharacterComponent` (`add_movement_input`, `request_jump`, `orient_rotation_to_movement`) | Moving an NPC's body |
-| Play Montage, montage events | Attacks, gestures |
-| `ToolModeRegistration`, `EditorLinesRegistration`, `DebugOverlay`, `CreateEntry` | Navigation mode, gizmos, Create menu |
-| `ClassSpec`, `Presentation::Facade`, `System`, `SessionScope` | Components and per-frame work |
-| `collision::effects::NAVIGATION` (bit 16), reserved with no consumer | Which colliders the navmesh reads |
-| `editor_task_queue`, `pulsar_findings`, `pulsar_mcp`, `StarterContent` | Build tasks, Problems, assistant tools, an example guard |
-
-### Missing or unusable
-
-1. **There is no usable navmesh builder.** `plugins/vendor/bake/vendor/nebula/crates/nebula-nav` describes a
-   voxelise, region, contour and polygon pipeline, but its `baker.rs` collects the centres of a region's cells in scan order
-   and fans triangles from their average. The result is not a surface: polygons overlap, cross holes and ignore
-   walls. `agent_radius` is never read, voxelisation tests every triangle against every column, and adjacency is
-   O(n²). No plugin code outside Nebula uses it. We do not build on it.
-2. **Ray queries: solved on 2026-12-22**, after this plan was first written. `physics_api::world::of(world)` answers
-   raycasts, sweeps and overlaps at once, from a snapshot of the last simulation run, without taking the simulation's
-   lock. Scripts have `physics::raycast`. Senses use it as it is.
-3. **One script per object.** The script driver tracks one class instance per entity (`ScriptDriver::tracked`). The
-   runtime below it can run several on one entity (`ScriptRuntime::spawn` takes any instance id). A Blueprint task
-   runs beside the NPC's own Blueprint, so the driver needs a hook.
-4. **The canvas is left to right only.** Graphy has no vertical pins.
-5. **A character always brings player input.** `CharacterComponent` places a `PlayerInputComponent` whenever the
-   input plugin is enabled. An NPC must not carry one with a mapping, or it would follow the player's keys.
-   What an empty mapping does is *unverified*.
-6. **The Blueprint editor cannot be hosted.** Its compiler and its editor are for its own plugin; it publishes no
-   contract through which another plugin can show a Blueprint graph or compile one.
 
 ## 3. The plugin
 
@@ -158,9 +125,9 @@ Behavior, which shares it. A project-wide task library is not planned until copy
 lowered to two event handlers and one variable per parameter before the existing compiler runs, so the compiler should
 need no change (*P0 proves it*). Modules are built when the behavior is saved and by packaging.
 
-**Two additions outside this plugin:**
+**Outside this plugin:**
 
-- `ScriptWorkRegistration` in `engine_backend::scene::game_hooks`, naming no kind: a plugin asks the driver to run a
+- `ScriptPhaseRegistration` in `engine_backend::scene::game_hooks`, naming no kind: a plugin asks the driver to run a
   module on an entity with JSON parameters, to stop it, and is told how it ended. *To check:* `ScriptRuntime::despawn`
   is linear in the number of running instances, so many short tasks across hundreds of NPCs may need an index there.
 - `pulsar.blueprints.api`, a contract from the Blueprint plugin: its canvas profile (node looks, catalogue, type rules)
@@ -186,16 +153,16 @@ replaces the Blueprint wiring between senses and memory that every NPC would oth
 - **Query**: our own: A* over tile polygons with ground costs, then the shortest line through them. Written here
   because it must work with streamed tiles, large coordinates and the frame budget. Long searches are spread over frames.
 - **While playing**: areas cut the built tiles as they move. Tiles over ground that changes (`pulsar_solids`) are built
-  again off the frame; colliders are read once ("Living ground" in section 11).
+  again off the frame; colliders are read once ("Living ground" in "As built").
 - **Crowds**: agents steer around each other by reciprocal velocity avoidance, and by a small trained network where
-  it is tight ("Crowds" in section 11).
+  it is tight ("Crowds" in "As built").
 - A failed path is never silent: the agent goes to the nearest reachable point or reports why (start or end off the
   navmesh, wrong body, not connected), in the same words the test path uses.
 
 ### 5.6 Multiplayer and scale
 
 Trees, senses and paths run only where `NetRole::has_authority()`; clients see replicated movement. NPCs far from
-every player move less often, by how much of it can be seen ("Many NPCs on a server" in section 11).
+every player move less often, by how much of it can be seen ("Many NPCs on a server" in "As built").
 
 *Targets:* 200 active NPCs within 1 ms of game thread time per frame; an idle tree costs no measurable time; editing
 one object updates its tiles within half a second.
@@ -321,22 +288,7 @@ opening a running task shows its live wires.
 
 `behavior_format`, `behavior_read`, `behavior_write`, `nav_test_path`, `npc_list`, `npc_why` (the recorder's sentences).
 
-## 8. Phases
-
-Each ends with its gate. Issues that do not block are logged here and fixed in a last pass.
-
-| Phase | Builds | Gate |
-|---|---|---|
-| **P0** Spikes | rerecast tiles; a task graph compiled and run beside an NPC's own class; the Blueprint canvas hosted in another tab; a batched ray; an arranged tree on the canvas | Five small programs; this plan corrected by what they show |
-| **P1** Navmesh | `npcs_nav`, `.navtypes`, `.navmesh`, areas, links, Navigation mode | Test path right on a level with stairs, a gap and a door; moving a crate updates only its tiles |
-| **P2** Movement | `NavAgentComponent`, routes, avoidance, Move To for Blueprints | 50 characters cross in a doorway without jamming |
-| **P3** Behaviors | `.behavior`, interpreter, recorder, the editor, built-in tasks, Create > NPC | A patrolling guard made without a Blueprint, watched live |
-| **P4** Task graphs | the kernel hook, `pulsar.blueprints.api`, Task Input, parameters, conditions, New task | A task interrupted mid-swing cleans up; breakpoints work |
-| **P5** Senses | ray service, senses, teams, memory filled by senses, gizmos | The mockup's guard, start to finish |
-| **P6** Shipping | packaging, authority in multiplayer, distance bands, starter content, MCP tools, docs | Packaged game matches the editor; section 5.6 targets measured |
-| **P7** Later | Find a Spot, Best Score, activity spots, spawner | Planned when P6 is done |
-
-## 9. Decisions to confirm
+## Decisions
 
 | # | Decision | Recommended | What it costs |
 |---|---|---|---|
@@ -344,19 +296,10 @@ Each ends with its gate. Issues that do not block are logged here and fixed in a
 | 2 | Where memory lives | **decided 2026-12-22: inside the `.behavior`** | Two trees cannot share one definition; Run Behavior passes values instead |
 | 3 | Navmesh builder | **decided 2026-12-22: depend on `rerecast`** (it passed P0), write our own queries | An outside dependency in a core path, kept behind one module |
 | 4 | One plugin or two | **decided 2026-12-22: navigation inside this plugin**, as its own crate | A game that wants only pathfinding also enables NPCs. Splitting later changes ids in saved levels |
-| 5 | Additions outside the plugin | **decided 2026-12-22: all three**: `ScriptWorkRegistration` in the kernel; `pulsar.blueprints.api`; rays in physics (already there) | Public contracts to keep |
+| 5 | Additions outside the plugin | **decided 2026-12-22: all three**: `ScriptPhaseRegistration` in the kernel; `pulsar.blueprints.api`; rays in physics (already there) | Public contracts to keep |
 | 6 | What a custom task is | **decided 2026-12-22: a graph inside the behavior**, with a Task Input node and parameters | A task is not shared between behaviors except by copying or Run Behavior |
 
-## 10. Unverified
-
-- What a `PlayerInputComponent` with no mapping does on an NPC.
-- Whether a component can show properties that depend on an asset (an NPC's memory values) through the property
-  editor registry.
-- The performance targets.
-- How a plugin loaded as its own library shares the navmesh with physics and scripts: only through the world and
-  session resources, never statics (`.agents/BUILD_LESSONS.md`).
-
-## 11. As built
+## As built
 
 ### P0 (2026-12-22)
 
@@ -656,7 +599,7 @@ Every NPC with a controller, or that was sent somewhere, is one players near it 
 otherwise). Players' machines do no AI work.
 
 The copies a group makes are not in the level, so each says which object it is a copy of (`CopyOf`), and a player's
-machine makes it from its own level file with all that is on it and in it (`MULTIPLAYER_GAME_PLAN.md`, section 23).
+machine makes it from its own level file with all that is on it and in it (`MULTIPLAYER_GAME.md`, "Kinds that replicate by themselves, and copies").
 Players on other machines are noticed like the one here, and NPCs near any of them move most often.
 
 `plugins/installed/tests/npcs_multiplayer.rs`: a server and two players over 50 ms each way with one datagram in

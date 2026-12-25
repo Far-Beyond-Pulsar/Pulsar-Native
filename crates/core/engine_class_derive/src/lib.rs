@@ -70,6 +70,7 @@ mod engine_class_attr;
 mod field_attrs;
 mod gpu;
 mod properties;
+mod property_fields;
 mod scene_props;
 mod world_component;
 

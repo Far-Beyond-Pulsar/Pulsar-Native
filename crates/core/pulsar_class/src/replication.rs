@@ -4,7 +4,7 @@
 //! it has a [`ReplicationComponent`], or when what it is says so
 //! ([`Replicated`]); the component decides where they speak too.
 //! What is replicated, and how, is `pulsar_game::net`. See
-//! `.agents/MULTIPLAYER_GAME_PLAN.md`.
+//! `.agents/MULTIPLAYER_GAME.md`.
 
 use std::collections::{HashMap, HashSet};
 

@@ -1,4 +1,4 @@
-//! The M3 gate of `.agents/MULTIPLAYER_GAME_PLAN.md`: a server moves 100
+//! The gate of `.agents/MULTIPLAYER_GAME.md`: a server moves 100
 //! objects and two headless clients over loopback see them, within the
 //! quantisation step.
 

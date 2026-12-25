@@ -64,6 +64,9 @@ pub use pulsar_component_lifecycle;
 /// Re-exported so generated component code can name the instance types
 /// (`ComponentOwner`) without its own dependency.
 pub use pulsar_scene_model;
+// For `component_api!`.
+#[doc(hidden)]
+pub use pulsar_scenedb;
 /// VM declarations/codecs referenced by generated component event metadata.
 pub use pulsar_script_vm;
 pub use unfinished::{
@@ -82,6 +85,7 @@ pub use pulsar_component_lifecycle::{
 
 #[doc(hidden)]
 pub mod asset_path;
+pub mod class_access;
 mod classes;
 mod component_events;
 mod component_status;
@@ -157,6 +161,7 @@ pub use scene_subsystems::{install_scene_subsystems, SceneSubsystemRegistration}
 pub use script_functions::ScriptFunctionsRegistration;
 pub use systems::{System, SystemContext, SystemRegistration};
 
+pub use class_access::{Class, Property, PropertyAccess, PropertyFields};
 pub use classes::{
     class_problems, component_id_for_class, components_with_method,
     get_world_component_as_engine_class, get_world_component_as_engine_class_mut,
