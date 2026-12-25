@@ -398,6 +398,8 @@ Two causes, measured:
   million triangles at 5 cm of allowed error, and the coarsest cut of an aspen (about
   1,200 triangles) draws as scattered flecks. This is why the budget is exceeded, and
   why distant trees still look sparse when it is met.
+  Answered on 2026-12-25 for every mesh of loose leaves: its coarse levels are cells
+  ("Leaves as volume cells" at the end). Not yet looked at in this level.
 
 ## Tight bounds, one raster choice, no dense tier (2026-12-22, #1599)
 
@@ -605,4 +607,74 @@ at the outline, none by more than a texel. `helio-pass-vg-raster` `gpu_masked`: 
 - Stored foliage and Clade plants (published and composed instances) cast through their impostors as before
   ([Plugin_Meshes #46](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes/issues/46) can build on this drawer).
 - One raster pass for all faces of a light.
+- Measured on a real card: not yet.
+
+## Leaves as volume cells (2026-12-25, #1599)
+
+As built (phase 7 of the review). A mesh made of loose pieces, a crown of leaves, has coarse levels made of
+*volume cells* instead of triangles, from the level on where cells are fewer.
+
+**Why.** Simplified as triangles, a crown keeps a triangle or two a leaf until leaves go missing, and ends as a
+few huge triangles that no longer look like leaves ("distant leaf trees draw as specks" above).
+
+**Design note.**
+
+- *Owner.* The builder (`helio-vg-build`, `cells`) owns when cells start and what each stands for.
+  `helio-vg-format` owns how a cell is stored and what surface it stands for. Everything after that is the
+  cluster pipeline as it was: the same pages, cut, culling, visibility buffer and shade.
+- *What a cell is.* One vertex: the mean place of the surface in a cube of space, one leaf's attributes, picked at
+  random by area, and a cover byte. The cluster's flags hold the cube's size and the density of the uvs. A cell
+  is one triangle with one vertex three times, so counts and ids stay what they were.
+- *How it is drawn.* A square of the cell's size that turns to the view, each pixel kept or not by the cover (the
+  16 x 16 ordered dither). Always in the cut-out bins, hardware or compute. It has
+  no back: the shade turns its normal to the eye.
+- *Cover.* Leaves hide each other within a twig more than behind it, so a cell's own cover would make a crown too
+  dense. Each cell is thinned until, seen from six directions, as much is hidden where it is as the mesh hides
+  there.
+- *Normal.* Where the surface in a cell agrees on a direction (bark), the mean; where it does not (leaves), the
+  picked leaf's. A mean of leaves would light a crown like a ball.
+- *Error.* A cell's size. The next level's cells are larger by the square root of two, about half as many.
+- *Start.* The first level that cells of at most its error continue with half the pieces. Meshes that are mostly
+  connected never have cells.
+- *Who reads clusters without drawing them* (the ray stand-ins, the plant editor) gets a leaf a cell: one triangle
+  along its normal, on average as large from all around as what the cell covers (`cell_leaf`).
+- *Cost when nothing changes: none.* Cells are ordinary clusters; only the cook is longer.
+
+**How the best do it.**
+[Unreal's Nanite Foliage](https://dev.epicgames.com/documentation/unreal-engine/nanite-foliage?lang=en-US)
+(experimental) switches its simplifier to voxels where that is less error than triangles, near a pixel in size,
+in bricks of 4 x 4 x 4, up to 128 bricks a cluster, with a distribution of normals a voxel from which each pixel
+picks one; voxel clusters have their own bins, sorted front to back. The same here: the simplifier decides by
+error, cells are about a pixel, a normal is picked rather than averaged. Not the same: a cell is a
+vertex with a place and a 16-byte record of its own and a cluster holds up to 128, where a brick shares its place
+between 64 voxels, so ours take more memory a cell; a cell keeps one normal, not a distribution, so its pixels do
+not differ among themselves; and cells have neither bins of their own nor a front to back order.
+
+**Measured on the processor**, a fir of 186,000 triangles, cut at one pixel of error. "Off" is how much of the
+picture's cover is in the wrong place, in blocks of 4 pixels, against the whole tree:
+
+| Height on screen | Triangles: pieces / hides / off | Cells: pieces / hides / off |
+|---|---|---|
+| 240 px | 64,632 / 1.00 / 0.15 | 83,235 / 0.99 / 0.17 |
+| 120 px | 26,333 / 1.00 / 0.20 | 21,085 / 1.00 / 0.18 |
+| 60 px | 9,906 / 1.00 / 0.24 | 5,205 / 1.00 / 0.20 |
+| 30 px | 2,313 / 0.94 / 0.41 | 988 / 1.00 / 0.30 |
+| 15 px | 2,069 / 0.95 / 0.43 | 253 / 1.01 / 0.49 |
+
+Cells start at about 300 pixels here. Down to 230 there are up to 22 % more of them than triangles, because a
+level is drawn until the next, twice as coarse, is good enough; below that there are fewer at every size.
+Through the whole frame on software Vulkan the fir covers what it should within 2 % (60 pixels tall, 12 sides).
+
+The Clade study of the same day (CLADE_RESEARCH, sections 8 and 9) found cells not worth it for *branches*, and
+the two agree: a branch's levels are pruned pieces, which already lose triangles as fast as cells do. Composed
+plants keep those levels (`part_chains` makes no cells). Cells are for a whole mesh of leaves, and for the last
+levels of a composed plant's far proxy, which is one.
+
+**Tests.** `helio-vg-build` `cells`: a crown goes on in cells and hides what it hid at each level, a solid never
+does, the count falls 4 to 8 times a doubling of the error. `shape_fidelity`, `foliage`: cells against the whole.
+`helio-pass-vg-raster` `gpu_masked`: a cell's square, its cover, both rasters alike, no back. `helio-pass-vg-shade`
+`cells`: normal and uv. `helio-vg-stream` `proxy`: cells as leaves in a stand-in.
+
+**Not built.**
+- Front to back order, and bricks.
 - Measured on a real card: not yet.
