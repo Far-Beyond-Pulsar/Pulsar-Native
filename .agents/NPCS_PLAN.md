@@ -445,8 +445,34 @@ Measured in a release build on four cores (`npcs_voxel.rs`): an NPC has another 
 longest frame of navigation and movement is 0.6 to 1.8 ms while that goes on, 0.4 ms otherwise. 36 tiles of woods are
 built in 4.6 s off the frame.
 
-Not built: worlds larger than their navmesh box, tiles that stream around players, and ground whose
-vertical leans from the world's (the side of a planet).
+Not built: worlds larger than their navmesh box (planets are walked on all round, see "Planets").
+
+### Planets
+
+Whatever pulls toward its middle (`pulsar_gravity::Well`) is walked on all the way round, by the navmeshes that fit
+their level. Nobody sets anything.
+
+- **Maps** (`npcs_nav::ball`). A ball is six flat maps, the faces of a cube, cut into tiles as the level is. A tile is
+  built, stored and searched as in the level; where a map ends, tiles join those of the next. So there are two kinds of
+  points: on a *map* (`Place::point`), and in *space* (ends and corners of ways, relative to the planet's middle). Ways
+  are measured in space. On a flat grid both are the same and nothing is computed.
+- **Frame** (`component/src/planets.rs`). Navmeshes, agents and crowds of a planet are in its frame. When it moves or turns
+  nothing is built, and whoever stands on it goes along. `Ground` turns the one into the other, for the level too.
+- **What is built** (`component/src/build.rs`, `Cover`). Ground within 64 m of an agent and 32 m of
+  its way, up to 1024 m ahead, the nearest first; it is let go 64 m further. An agent whose way ends where ground is still to come waits there. These
+  tiles are not saved in the `.navmesh`.
+- **Far goals** (`component/src/agent/search.rs`, `stage`). A goal that is further, or whose ground is still to come, is
+  gone to in stages of up to 512 m along the straight way there, each to the furthest place with ground to go on.
+- **Who else asks which way is up**: senses, hiding places, groups, the Look At task and what the editor draws.
+  Characters are steered in the frame they stand in.
+- **Crowds**. One crowd may be partly in the level and partly on planets; people avoid each other across the edge of a map.
+
+Tests: `nav/tests/ball.rs` (whole small planets) and `plugins/installed/tests/npcs_planets.rs` (a voxel planet in a level).
+
+Limits: a goal is a point of the world when it is given, taken into the planet's frame on the agent's next turn. An NPC that is not
+sent anywhere should be a child of a planet that moves. Sight on a planet asks physics only, so hills that are not
+colliders hide nobody. A stage does not see what is behind it: an obstacle wider than the ground that is built along
+the way (about 60 m to each side of it) ends the way.
 
 ### Long routes
 
@@ -592,11 +618,13 @@ Someone new gets an NPC that does something without learning the plugin first.
   text for debug lines, so the letters are strokes of their own (`show/letters.rs`). The editor draws the same of a selected NPC.
 
 - **Watching in the behavior editor** (`component/src/watch.rs`, `behavior/src/why.rs`, `editor/src/behavior/watch.rs`). *Watch*
-  lists the NPCs of the open levels that run the file. The one chosen is looked at ten times a second while the level is
+  lists the NPCs of the open levels, and of the games that Build & Run started, that run the file. The one chosen is looked at ten times a second while the level is
   played: its cards light up, its memory shows what it holds, and under the tree is what it does, why it does nothing that comes first
   ("Fight needs Target is set") and its last decisions. It is known by its id, so it is watched again after Stop and Play. A brain
-  keeps its decisions (512 at most) only while its `is_watched` says so; the editor sets just that flag, for the game that Play runs is
-  another library in the same world. A look waits for no lock: if the game is in a step, the next one sees it.
+  keeps its decisions (512 at most) for a minute of the game after it was last looked at; a look sets just a flag, for the game that Play
+  runs is another library in the same world. It waits for no lock: if the game is in a step, the next one sees it. A game in a process of
+  its own is asked over its line (`engine_backend::services::game_line`, `watch::Question`): who runs the file, once a second, and what
+  the chosen one thinks. It answers between two ticks, paused or not.
 - **Bodies and ground** (`editor/src/types.rs`, from the Navigation panel). Bodies drawn to one scale between the steepest slope and
   the highest step they take, kinds of ground with colour and what a metre costs. Open levels follow the saved file
   (`navigation::file_changed`): costs at once, a body that changed has its tiles built again.
@@ -652,8 +680,7 @@ is the least they can take.
 
 ### Not built
 
-- Watching, in the behavior editor, a game that Build & Run started: it is its own process. There F9 shows it. A task graph's
-  live wires while its task runs.
+- A task graph's live wires while its task runs. Watching a game on another device: its line is for this machine only.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
 - Class macros are not offered inside task graphs.
 - Test Path shows length, not time. Crossing a link plays no animation.

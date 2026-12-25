@@ -321,6 +321,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 |---|---|---|
 | `ControlRotationRegistration` | `engine_backend::scene::game_hooks` | who owns a pawn's control rotation: the input action that turns it (`look_action`) and how far a value of that action turns the view and between which pitch limits (`turn` -> `ViewTurn`), from the same state the tick's own look path reads: the character plugin (`add_look`, `look_degrees_per_unit`, class contract 3). The frame's late look composes it with `LookSourceRegistration` (`game_hooks::pending_view_turn`) |
 | `LookSourceRegistration` | `engine_backend::scene::game_hooks` | what value a pawn's input action takes for pointer motion alone, when that is told ahead of the tick that evaluates it (linear modifiers, no trigger, no other device): the input plugin (`InputSystem::pointer_value`) |
+| `GameQuestionRegistration` | `engine_backend::services::game_line` | what a running game answers about its world to the editor that started it (Build & Run): `answer` gets the world between two ticks, paused or not. A panel lists the `games()` and calls `ask`; only the editor's run gives a game a line |
 | `GameSessionRegistration` | `engine_backend::scene::game_hooks` | a plugin's part in a game session (`begin` before classes link, `end`) and in the local player's possession (`possess` returns the instance it attached; the driver detaches it): the input plugin's mapping |
 | `SceneRowsRegistration { derivation: None }` | `engine_backend::scene` | source rows another kind's join reads (physics' water hitboxes) |
 | `FileProvider` | `engine_fs` | the plugin provides files into every project at `plugins/<display name>/` (the engine's at `plugins/Pulsar/`; the plugin id still resolves as a legacy alias), from any source, and changes them at runtime through the `PluginFolder` capability it is given; nothing else writes there (`.agents/FILESYSTEM.md`, "Plugin folders") |
@@ -543,8 +544,13 @@ the library runs any code (the loader calls each `_plugin_attach_*` entry point 
   per-copy counter handed the host and a library the same image id, and the renderer showed
   one the other's picture.
 
-Known per-copy state not yet shared: `engine_state`'s `GLOBAL_CONTEXT`, `PLAYBACK_HOST`
-and plugin-settings `STATE`, and the settings file write lock. Audit a library's reads of
+- `engine_state`'s `EngineContext` (`_plugin_attach_engine_state`). A service with state for the
+  whole editor keeps it there: `EngineContext::shared::<T>()` is the one `T` of the process, where a
+  `static` would be empty in every library (`scene_directory`, the open levels a panel can look
+  into; `game_line`, the running games).
+
+Known per-copy state not yet shared: `engine_state`'s `PLAYBACK_HOST` and plugin-settings
+`STATE`, and the settings file write lock. Audit a library's reads of
 `engine_state` before relying on them.
 
 
