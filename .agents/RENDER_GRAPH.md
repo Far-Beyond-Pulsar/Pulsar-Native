@@ -320,9 +320,14 @@ Nodes that only supply data (host inputs, SceneDB buffers, resources) have no fl
 pins and sit outside the chain.
 
 **CPU cost settings** (`rendering`, "CPU Frame" page; none changes the image): `encode_workers` (8) and
-`finish_segment_budget_us` (100) size the threads finishing encoder segments; `fold_host_submits` sends what host
-parts record with the frame's submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved
-project settings and host-part state while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
+`finish_segment_budget_us` (100) size the threads finishing encoder segments (one set, `helio_core::EncoderFinisher`,
+for the graph's encoders and the host parts'); `fold_host_submits` sends what host parts record with the frame's
+submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved project settings and host-part state
+while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
+
+**A host part publishes in two steps**: `RenderHostPart::publish_frame` reads the scene, `finish_publishing` packs and
+records what it read. The frame's turn with the scene ends between them, so a game's tick runs beside the second: read
+everything in the first.
 
 **Upscaling** (`rendering`, "Upscaling" page): `upscale_texture_sharpening` (1) adds that much of
 `log2(render scale)` to the level material and impostor textures are read at (`UpscaleOptions`,
