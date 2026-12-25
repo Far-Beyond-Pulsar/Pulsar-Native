@@ -262,7 +262,7 @@ impl ImportConfigurator {
             this.apply_last(cx);
             // What would be replaced is for the user to see first.
             let mut files = this.formats.iter().flat_map(|format| &format.files);
-            if !files.any(|file| file.replaces) {
+            if !files.any(|file| file.replaces.is_some()) {
                 this.start_import(cx);
             }
         }

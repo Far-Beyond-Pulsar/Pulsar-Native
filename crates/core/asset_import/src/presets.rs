@@ -5,7 +5,7 @@
 //! The settings of an import that already ran are in its [`crate::ImportRecord`].
 //! Changing or deleting a preset does not touch those.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -106,8 +106,9 @@ impl ImportPresets {
 
     /// Split `found` (project files by lower-case extension) into imports to
     /// run without asking and files to ask about. Without asking, a source is
-    /// always kept, and no asset is replaced: a file whose asset exists, or
-    /// that another file would write too, is asked about. Reads the disk.
+    /// always kept, and nothing is replaced: a file whose import could write
+    /// over a file that is there ([`crate::replaced_file`]), or over what
+    /// another new file writes, is asked about. Reads the disk.
     pub fn split_automatic(
         &self,
         project_root: &Path,
@@ -117,12 +118,28 @@ impl ImportPresets {
             let folder = source.parent().unwrap_or(project_root);
             Some(crate::importer_for(ext)?.asset_path(folder, source))
         };
-        let mut writers: HashMap<PathBuf, usize> = HashMap::new();
-        for (ext, sources) in &found {
-            for asset in sources.iter().filter_map(|source| asset(ext, source)) {
-                *writers.entry(asset).or_default() += 1;
+        // The new files whose imports could write over one another's, by path.
+        let new: Vec<_> = found
+            .iter()
+            .filter_map(|(ext, sources)| Some((crate::importer_for(ext)?, ext, sources)))
+            .flat_map(|(importer, ext, sources)| {
+                sources
+                    .iter()
+                    .filter_map(move |source| Some((source, importer, asset(ext, source)?)))
+            })
+            .collect();
+        let mut clashing: HashSet<PathBuf> = HashSet::new();
+        for (index, (source, importer, written)) in new.iter().enumerate() {
+            for (other_source, _, other) in &new[index + 1..] {
+                if written.parent() == other.parent()
+                    && (importer.may_write(written, other) || importer.may_write(other, written))
+                {
+                    clashing.insert((*source).clone());
+                    clashing.insert((*other_source).clone());
+                }
             }
         }
+        drop(new);
         let (mut requests, mut ask) = (Vec::new(), BTreeMap::new());
         for (ext, sources) in found {
             let settings = self.formats.get(&ext).and_then(|f| f.automatic.as_ref());
@@ -132,8 +149,7 @@ impl ImportPresets {
             };
             let (sources, unclear): (Vec<_>, Vec<_>) = sources.into_iter().partition(|source| {
                 asset(&ext, source).is_some_and(|asset| {
-                    writers.get(&asset) == Some(&1)
-                        && matches!(virtual_fs::exists(&asset), Ok(false))
+                    !clashing.contains(source) && crate::replaced_file(importer, &asset).is_none()
                 })
             });
             if !sources.is_empty() {
@@ -193,6 +209,52 @@ mod tests {
             Value::from(kept.complete(&fields)),
             json!({ "scale": 2.0, "glow": 1.0, "new": 1.0 })
         );
+    }
+
+    #[test]
+    fn nothing_is_imported_over_a_file_without_asking() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let mut presets = ImportPresets::default();
+        for ext in ["fbx", "obj"] {
+            let format = presets.formats.entry(ext.into()).or_default();
+            format.automatic = Some(ImportSettings::default());
+        }
+        // `chair` has its asset, `table` a part file an import could write,
+        // `lamp.fbx` and `lamp.obj` share a name, `box_lid` is a name a part
+        // of `box` can take. Only `plant` is free.
+        for name in ["chair.mesh", "table_leg.mesh", "table_wood.png"] {
+            std::fs::write(root.join(name), b"a").unwrap();
+        }
+        let paths = |names: &[&str]| names.iter().map(|name| root.join(name)).collect::<Vec<_>>();
+        let found = BTreeMap::from([
+            (
+                "fbx".to_owned(),
+                paths(&[
+                    "box.fbx",
+                    "box_lid.fbx",
+                    "chair.fbx",
+                    "lamp.fbx",
+                    "plant.fbx",
+                    "table.fbx",
+                ]),
+            ),
+            ("obj".to_owned(), paths(&["lamp.obj"])),
+        ]);
+        let (requests, ask) = presets.split_automatic(root, found);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].sources, paths(&["plant.fbx"]));
+        assert_eq!(
+            ask["fbx"],
+            paths(&[
+                "box.fbx",
+                "box_lid.fbx",
+                "chair.fbx",
+                "lamp.fbx",
+                "table.fbx"
+            ])
+        );
+        assert_eq!(ask["obj"], paths(&["lamp.obj"]));
     }
 
     #[test]
