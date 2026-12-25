@@ -136,9 +136,6 @@ fn the_player_walks_on_every_planet() {
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
                 std::thread::sleep(Duration::from_millis(4));
                 let mut store = game.scene_store.write();
-                // What draws the game steps its terrain.
-                pulsar_world_registry::install_scene_subsystems(&mut store);
-                store.simulate();
                 let world = &mut store.world;
                 let shown = sources(world).into_iter();
                 let shown = shown.filter(|(_, placed)| placed.source.frame().is_some());

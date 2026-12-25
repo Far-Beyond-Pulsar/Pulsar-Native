@@ -548,6 +548,7 @@ pub fn run_headless_with(
             break;
         }
         game.tick_once();
+        step_scene(game);
         ran += 1;
         // A networked run is paced: the other side lives in real time.
         if game.net_role() != crate::net::NetRole::Standalone {
@@ -559,6 +560,15 @@ pub fn run_headless_with(
         }
     }
     Ok(finish_run(game, content, level, levels_loaded, ran))
+}
+
+/// Advance what plugins added to the scene (a voxel terrain's solids), which a
+/// game's renderer does before it draws.
+pub(crate) fn step_scene(game: &TickLoop) {
+    profiling::profile_scope!("Game::step_scene");
+    let mut scene = game.scene_store.write_traced();
+    pulsar_world_registry::install_scene_subsystems(&mut scene);
+    scene.simulate();
 }
 
 /// End the session and say what it did: `frames` ticks from `level` on, with
