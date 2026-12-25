@@ -493,7 +493,7 @@ mod tests {
             .find(|s| s.key == "render_scale")
             .expect("a setting");
         assert!(scale.tags.contains(&format!(
-            "{}tsr_quality=auto|off",
+            "{}tsr_quality=off",
             super::super::ENABLED_WHEN_PREFIX
         )));
         assert!(scale

@@ -438,7 +438,7 @@ fn a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline() {
         .unwrap()
         .asset;
     let copy = render_bps_plugin::document::save_copy_to_project(&shipped, &mut document)
-    .expect("the copy is written");
+        .expect("the copy is written");
     assert_eq!(
         copy,
         project.path().join("render_graphs/Deferred.rendergraph")
