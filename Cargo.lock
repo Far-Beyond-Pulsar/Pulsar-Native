@@ -5033,6 +5033,7 @@ dependencies = [
  "helio-water-api",
  "parking_lot 0.12.5",
  "profiling_api",
+ "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_liquids",
@@ -5057,6 +5058,7 @@ dependencies = [
  "helio-water-api",
  "inventory",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_liquids",
@@ -7305,6 +7307,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "log",
+ "naga",
  "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
@@ -8652,6 +8655,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-media-composite",
  "helio-pass-reference",
+ "helio-pass-status-screen",
  "image",
  "pollster 0.4.0",
  "profiling_api",
@@ -9309,6 +9313,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "fluids_plugin",
+ "fluids_sim",
  "fog_plugin",
  "foliage_plugin",
  "gameplay_plugin",
@@ -15078,11 +15083,17 @@ dependencies = [
 name = "profiling_impl_web"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "crossbeam-channel",
  "crossbeam-queue",
+ "libc",
  "memmap2",
  "once_cell",
+ "parking_lot 0.12.5",
  "profiling_api",
  "pulsar_boundary",
+ "rusqlite",
+ "serde",
 ]
 
 [[package]]

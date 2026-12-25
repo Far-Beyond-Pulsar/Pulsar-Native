@@ -13,7 +13,7 @@ use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 
 use super::across::{Across, Near};
 use super::feed::{Feed, GatewaySays, ZoneSays};
-use super::orders::{Heard, Order};
+use super::orders::{Heard, Order, Speech};
 use super::protocol::{read_asks, MAX_CALL};
 use super::server::Server;
 use super::{NetSession, NetSettings, Side};
@@ -221,10 +221,7 @@ impl Worker {
         if self.gateways.is_empty() {
             return;
         }
-        let bytes: Arc<[u8]> = encode(&says).into();
-        for gateway in self.gateways.keys() {
-            self.links.say(End::Gateway(*gateway), Arc::clone(&bytes));
-        }
+        self.say_but(None, &encode(&says).into());
     }
 
     fn hear(&mut self, event: Event) {
@@ -255,12 +252,14 @@ impl Worker {
                     let says: &ZoneSays = &says;
                     self.links.say(End::Gateway(gateway), encode(says).into());
                 }
+                self.count_gateways();
             }
             Event::Lost(End::Gateway(gateway)) => {
                 tracing::warn!(gateway, "A gateway is gone, with its players");
                 for player in self.gateways.remove(&gateway).unwrap_or_default() {
                     self.leaves(player);
                 }
+                self.count_gateways();
             }
             Event::Said(End::Gateway(gateway), bytes) => match decode(&bytes) {
                 Some(says) => self.hear_gateway(gateway, says),
@@ -270,6 +269,28 @@ impl Worker {
             Event::Met(End::Director | End::Host(_))
             | Event::Lost(End::Director | End::Host(_))
             | Event::Said(End::Director | End::Host(_), _) => {}
+        }
+    }
+
+    /// Tell the gateways whether there are others.
+    fn count_gateways(&mut self) {
+        let bytes = encode(&ZoneSays::Others(self.gateways.len() > 1)).into();
+        self.say_but(None, &bytes);
+    }
+
+    /// Pass on what players at `gateway` said to the other gateways, at once:
+    /// a voice does not wait for the game.
+    fn relay(&mut self, gateway: u8, speech: Vec<(u16, Speech)>) {
+        let bytes = encode(&ZoneSays::Speech(speech)).into();
+        self.say_but(Some(gateway), &bytes);
+    }
+
+    /// Say `bytes` to every gateway but `gateway`.
+    fn say_but(&mut self, gateway: Option<u8>, bytes: &Arc<[u8]>) {
+        for other in self.gateways.keys() {
+            if gateway != Some(*other) {
+                self.links.say(End::Gateway(*other), Arc::clone(bytes));
+            }
         }
     }
 
@@ -303,6 +324,7 @@ impl Worker {
                 Heard::Call { player, call }
             }
             GatewaySays::Call { .. } => return,
+            GatewaySays::Speech(speech) => return self.relay(gateway, speech),
             GatewaySays::Asks {
                 player,
                 turn,

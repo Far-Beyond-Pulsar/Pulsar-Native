@@ -835,6 +835,7 @@ helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
 helio-pass-buffer-view = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view" }
 helio-pass-reference = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-reference" }
+helio-pass-status-screen = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-status-screen" }
 helio-pass-light-tree = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree" }
 helio-core = { path = "crates/renderer/helio/crates/helio-core" }
 helio-mesh-api = { path = "plugins/vendor/meshes/api" }
