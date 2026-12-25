@@ -48,6 +48,10 @@ name = "tsr"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr/src/lib.rs"
 
 [[test]]
+name = "external_upscaler"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-external-upscaler/tests/frame.rs"
+
+[[test]]
 name = "air_light"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
 
@@ -107,6 +111,7 @@ helio-pass-air-light = { workspace = true }
 helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
+helio-pass-external-upscaler = { workspace = true }
 helio-pass-fxaa = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }

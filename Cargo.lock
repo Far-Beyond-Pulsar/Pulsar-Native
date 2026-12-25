@@ -7253,6 +7253,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-external-upscaler"
+version = "0.1.0"
+dependencies = [
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "log",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-flare"
 version = "0.1.0"
 dependencies = [
@@ -8652,6 +8663,7 @@ dependencies = [
  "helio-pass-air-light",
  "helio-pass-debug-overlay",
  "helio-pass-denoise",
+ "helio-pass-external-upscaler",
  "helio-pass-fxaa",
  "helio-pass-history",
  "helio-pass-light-tree",
