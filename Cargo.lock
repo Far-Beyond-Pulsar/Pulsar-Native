@@ -5267,6 +5267,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "pulsar_findings",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",

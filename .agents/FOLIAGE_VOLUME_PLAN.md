@@ -452,11 +452,25 @@ still recommendations.
 - Not added, because nothing would read them yet: `plants[]`, `bounds`, `render` (beyond the flat
   `virtual_geometry`) and `wind`. Each is added with the phase that reads it.
 
-### Not built: grass in the volume
+### V2, grass in the volume (2026-12-25, type-checked, not run)
 
-`FoliageComponent` (blades and blocks) is still its own class. Folding it into `FoliageVolume` is phase V2
-here: `plants[]`, several type rows per component in the scene join, and the voxel plugin's meadows and tests,
-which name `FoliageComponent`. Until then grass and stored plants are two components.
+- `FoliageComponent` is gone. `FoliageVolume.plants` holds up to `FOLIAGE_VOLUME_PLANT_TYPES` (8) procedural
+  `PlantType`s: a `kind` (a registered `PlantKindRegistration`: `blades`, `blocks`; `mesh` is the stored plants)
+  and the old class's `general`, `placement`, `tufts`, `wind`, `interaction` and `rendering` sub-properties.
+  Wind and placement stay per type, not per volume.
+- The source row is one column of 8 type records on the volume (`FoliageSourceRow`, `derived_row!`); the Helio
+  row join reads several records from one row (`RowTable::records`), so the tables behind it did not change.
+- No alias: a `FoliageComponent` record is unresolved and draws nothing. The example voxel levels are rewritten.
+- `GpuFoliageType.mesh_or_impostor_id` keeps its place in the row and is unused; the unused `Card` and `Mesh`
+  values of `FoliageKind` are gone.
+
+### V3, the brush's palette (2026-12-25, type-checked, not run)
+
+The level-wide `foliage_sets` palette, its editor-data key and `brush.rs` are gone (a level that saved one
+keeps the entry and nothing reads it). The brush puts down the meshes the volumes' files hold; how each is
+scattered is `FoliageVolume.brush_rules` (mesh, density per 100 m², scale range, random yaw, align, ground
+offset), saved with the volume and edited in its inspector. The panel holds only the tool, its size and which
+meshes a stroke leaves out. Sets (named groups of meshes) have no successor.
 
 ### V4, editing (2026-12-25, not yet compiled or run)
 
@@ -477,15 +491,16 @@ which name `FoliageComponent`. Until then grass and stored plants are two compon
   outgrows its place goes to the end) and the instance and cell columns are `#[gpu(patch)]`, so SceneDB
   writes the 1 KiB blocks that differ (`InternedVarLenPool::set_patchable`). The first edit of a file
   several volumes draw, and growth past a column's room, upload the column whole. Saving packs again.
-- Not built: region select beyond the viewport's box select, embedded storage, autosave of edits, sharing
-  edits in a collaboration session.
+- Region select is the viewport's box select (`SubObjectFns.pick_volume`); the gizmo moves, turns and scales
+  the selected plants as one group.
+- Not built: embedded storage, autosave of edits, sharing edits in a collaboration session.
 
 ### V4, painting and converting (2026-12-25, not yet compiled or run)
 
 - Ground: `engine_backend::scene::pick::Surfaces`, kind-agnostic: the pick contracts of the shown objects
   (coarse hits do not count) and components' `ground_altitude`. The brush ignores objects with a volume.
-- Tools (`stored/edit/paint.rs`): paint fills a jittered lattice fixed to the volume up to the palette
-  mesh's density, so a held stroke does not stack; scatter drops plants at random once a click; replace
+- Tools (`stored/edit/paint.rs`): paint fills a jittered lattice fixed to the volume up to the mesh's brush
+  rule density, so a held stroke does not stack; scatter drops plants at random once a click; replace
   turns the plants under the brush into the selected mesh's type; erase as above. A stroke is one undo
   step. A green ring shows the brush.
 - Limits: a volume takes only the types its file already has (matched by mesh path), so a volume with no
