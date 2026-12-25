@@ -171,4 +171,6 @@ pub use component_events::{
     ComponentEventWriter, DynamicEvent, QueuedComponentEvent,
 };
 pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
-pub use registration::{Presentation, WorldComponentClass, WorldComponentRegistration};
+pub use registration::{
+    is_internal, Presentation, WorldComponentClass, WorldComponentRegistration,
+};

@@ -303,7 +303,8 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
 - **presentation**: `Facade` shows one card in the inspector and one entry in the
   component tree over the class and its nested members (each member's properties a section
   of the card); the members stay real components of their own plugins. The script surface
-  is the facade's properties and methods.
+  is the facade's properties and methods. `Internal` is for a class the plugin makes itself
+  on objects of its own: the editor does not offer it (`pulsar.fluids`' saved state).
 
 A disabled plugin's classes load as `UnresolvedComponent`s with their data kept and save
 back unchanged. The proof is `plugins/vendor/character` (`pulsar.character`, a facade over

@@ -14,7 +14,7 @@ use tool_registry_macros::tool;
 
 /// Every component class the Add Component menu offers: reflected engine
 /// classes plus plugin-provided ones. `ClassInstance` is excluded -- it only
-/// comes from placing a class.
+/// comes from placing a class -- and so is what a plugin makes itself.
 fn component_classes() -> Vec<(String, Option<String>, Option<String>)> {
     let mut classes: Vec<(String, Option<String>, Option<String>)> = Vec::new();
     for category in REGISTRY.get_categories() {
@@ -34,7 +34,9 @@ fn component_classes() -> Vec<(String, Option<String>, Option<String>)> {
             }
         }
     }
-    classes.retain(|(name, ..)| name != pulsar_class::CLASS_INSTANCE);
+    classes.retain(|(name, ..)| {
+        name != pulsar_class::CLASS_INSTANCE && !pulsar_world_registry::is_internal(name)
+    });
     classes.sort_by(|a, b| a.0.cmp(&b.0));
     classes
 }

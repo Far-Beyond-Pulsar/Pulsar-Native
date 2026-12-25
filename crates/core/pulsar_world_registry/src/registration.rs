@@ -114,6 +114,15 @@ pub enum Presentation {
     /// input binding. The members stay real components; the facade's
     /// methods are the script surface.
     Facade,
+    /// Its plugin makes and removes it, on objects of its own, and nobody
+    /// adds one: the editor does not offer it.
+    Internal,
+}
+
+/// Whether the class called `class_name` is one a plugin keeps to itself
+/// ([`Presentation::Internal`]).
+pub fn is_internal(class_name: &str) -> bool {
+    crate::find(class_name).is_some_and(|class| class.presentation == Presentation::Internal)
 }
 
 /// A world component class (`#[world_component]` implements it): its
