@@ -46,6 +46,7 @@ fn prepare_context<'a>(
         resize: false,
         width: 64,
         height: 64,
+        display: [64, 64],
         delta_time: 0.0,
         time: 0.0,
         time_delta: 0.0,
