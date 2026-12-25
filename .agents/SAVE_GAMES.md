@@ -7,7 +7,8 @@ player left. Nothing has to be marked, and nothing has to be written per class.
 
 Code: `crates/core/pulsar_game/src/save/` (the save itself), `tick/saves.rs` and `tick/levels.rs` (when it
 runs), `tick/saves/left.rs` (levels left earlier), `scripting/driver/restore.rs` (script variables), `crates/core/pulsar_class/src/save_rule.rs` (what
-is kept). No plugin takes part: components are saved through reflection and serde, like in a level file.
+is kept). A plugin takes no part: components are saved through reflection and serde, like in a level file. One
+that keeps state elsewhere brings its components up to date first (`BeforeSaveRegistration`, below).
 
 ## Using it
 
@@ -112,6 +113,19 @@ it, and lets the ordinary level load do the rest. So:
 4. In the first script frame the variables are put back, `begin_play` runs, and they are put back again
    with the values: `begin_play` sets up a new game, and must not undo the saved one. What it asked to
    spawn is dropped when the save has it already. Then `GameLoaded` is sent.
+
+### State that is not in a component
+
+A plugin with a simulation of its own registers a `BeforeSaveRegistration` (`engine_backend::scene::game_hooks`,
+beside `LevelEndRegistration`). It runs on the tick right before a capture: for a save, for a level that is left,
+and for each cut of a kept world. The plugin writes its state into components, on its own objects if need be
+(with a StableId, and not `Transient`), and reads it from them when its components begin play. It should write
+only what changed since the last time, for a kept world asks every few seconds, and copy and not encode, for the
+components are encoded on the worker. Not called in a zone of several (`MULTIPLAYER_GAME_PLAN.md`, section 22): objects
+go from one server to another there, and what a simulation knows of its whole world is no such object.
+
+`pulsar.fluids` is the one there is (`plugins/vendor/fluids/component/src/kept.rs`): 11 us on the tick for each
+16 m square of moving water.
 
 ### Levels that stream
 
@@ -287,6 +301,8 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
   and a falling physics body; and one that leaves a level and comes back to its sublevel, from a save too.
+- `plugins/installed/tests/fluids_saved.rs`: a flood on its way, whose state is not in a component: saved and
+  loaded, in a level that was left, and in a kept world.
 - `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost, and
   `what_a_cut_costs` that of a kept world.
 
@@ -294,5 +310,4 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 
 - Saves of a multiplayer client's game.
 - A "don't save" tick box per script variable.
-- A hook for a plugin whose state is not in its component. No plugin needs one yet: dug voxel terrain is a
-  component field and is saved.
+- State that is not in a component, on servers of several zones.

@@ -3031,7 +3031,12 @@ dither ("Thinned leaf dither" below).
   NEAR_PARTS class, cross-fade, shadows, wind; so no in-editor A/B and no
   measurement of gate (b) (+1.0 ms at `switch_pixels` 200).
 - Phase 4 (species into the bench level).
-- The `.mesh` route into the cook (needs the USD composition in Solid3D, M0 revision 4).
+- The `.mesh` route into the cook is built (Plugin_Meshes #164): the import option "Plant" (USD, off by default)
+  writes the whole file as one `.mesh` and, beside it, a `.plantsrc` with every mesh of the file as one prototype
+  of one piece, placed where the file draws it (`component/src/import/plant.rs`). Its materials are the mesh's
+  sections; the Clade preparer cooks it like any authored source. The file's own nested grouping (a twig as one
+  prototype) is not kept: the loader places meshes, not instancers. A source over the loader's baked triangle
+  limit cannot be imported this way. Not run on the bench assets.
 
 ## Report (helio-architecture)
 

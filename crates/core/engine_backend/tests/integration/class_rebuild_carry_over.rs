@@ -33,9 +33,12 @@ fn keep_unsaved(previous: &CarrySlot, next: &mut CarrySlot) {
     next.unsaved = previous.unsaved;
 }
 
-/// The object's one `CarrySlot` instance entity.
+/// The object's one `CarrySlot` instance entity (a class root also holds the `ClassInstance` record).
 fn slot_of(world: &World, object: Entity) -> Entity {
-    attachments::instances(world, object)[0]
+    attachments::instances(world, object)
+        .into_iter()
+        .find(|&instance| world.get::<CarrySlot>(instance).is_some())
+        .unwrap()
 }
 
 fn held(world: &World, object: Entity) -> (f32, u32) {
