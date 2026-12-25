@@ -424,9 +424,10 @@ graph's toward zero).
   pose by `set_physics_blend_weight` (default 1; `physics_blend_weight()` reads it).
   `clear_physics_pose` returns ownership; the animation is already where it should be.
   The skinned mesh (`meshes_component::SkeletalMeshComponent`) is the only writer of
-  its palette (`bone_palette`, set through `set_palette`), written under the scene
-  write lock; the GPU mirror (`gpu_bone_palettes`) holds the current palette then the
-  previous pose's. The meshes' skin cache (`meshes_component::skin_cache`) blends both
+  its palette (`bone_palette`, set through `set_palette`, the pose before it kept in
+  `previous_palette`), written under the scene write lock and nowhere on the GPU: the
+  skin cache uploads the palettes of what a frame poses in one write. The meshes' skin
+  cache (`meshes_component::skin_cache`) blends both
   into the instance's posed vertices once a frame, only when the palette changed and the
   instance is in view, traced or casts into a live shadow face (the shadow cull's answer,
   `SKIN_SHADOW_REACH`, read back a few frames late; a full cache keeps what is in view and

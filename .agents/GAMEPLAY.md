@@ -293,12 +293,14 @@ them, whichever of its colliders touched.
   simulation goes away; `other` may then be a destroyed object. A collider rebuilt in place (a
   resized trigger) does not end and begin again.
 - **Hit** (two solid shapes start touching): both get `impulse`, `point_x/y/z` and
-  `normal_x/y/z` (pointing from `other` into the object). It arrives one physics step after the
+  `normal_x/y/z` (pointing from `other` into the object), `speed` (metres per second at which they
+  met) and `surface` and `other_surface` (the surface types of the two physics materials, or what
+  a voxel terrain is made of where it was hit; empty in 2D, which has none). It arrives one physics step after the
   touch, with the impulse of both steps. 2D has z = 0. There is no generic "stopped touching"
   event (`collision_exit` on the collider is that).
 - **Not reported** (as for the collider events): two shapes that never move (no body on either);
-  a character controller walking into static geometry (no contact is solved); solid ground other
-  plugins provide (no object).
+  a character controller walking into static geometry (no contact is solved). Solid ground other
+  plugins provide is reported when it belongs to an object (a voxel terrain does), as that object.
 - **No physics plugin enabled:** the three nodes are not in the palette, and a graph using them
   fails to compile with a message naming the missing plugin.
 

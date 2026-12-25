@@ -246,3 +246,19 @@ fn a_hundred_thousand_edits_hold_what_falls_on_them() {
         assert!((at - was).length() < 0.05, "a box moved from {was} to {at}");
     }
 }
+
+/// Voxel materials, physics materials and sounds name what things are made of
+/// alike, and none of them knows the others.
+#[test]
+fn every_voxel_material_is_of_a_surface_type_that_physics_knows() {
+    use physics_plugin::assets::material::SurfaceType;
+    use voxel_plugin::voxel_component::materials::{built_in, surface_of};
+    for (id, name) in built_in() {
+        let surface = surface_of(id);
+        let is_known = SurfaceType::ALL.iter().any(|known| known.id() == surface);
+        assert!(
+            is_known || surface == pulsar_solids::UNNAMED,
+            "{name}: {surface}"
+        );
+    }
+}

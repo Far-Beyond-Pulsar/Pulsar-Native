@@ -301,7 +301,7 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
             crop: None,
         };
         let prepared = renderer.prepare_frame(&view, SIZE);
-        renderer.render(&prepared.camera, &output).expect("renders");
+        renderer.render(prepared, &output).expect("renders");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         while helio_core::compile::in_flight() > 0 {
             std::thread::yield_now();

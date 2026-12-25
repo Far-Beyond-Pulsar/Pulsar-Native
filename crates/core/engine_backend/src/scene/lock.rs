@@ -13,6 +13,21 @@
 //!
 //! [`totals`] and [`sites`] are what the MCP `show_performance` tool reports.
 //!
+//! # Turns
+//!
+//! A frame locks the scene a dozen times between its first look and its
+//! upload, and a game's tick, on a thread of its own, holds it exclusively for
+//! as long as a crowd takes to animate. Left to the lock alone, the tick gets
+//! in between any two of the frame's reads and the frame waits for it more
+//! than once. So whoever needs the scene for long takes a turn with it first
+//! ([`SceneLockExt::turn`]): the frame for the whole of that stretch
+//! (`PreparedFrame` holds it), the tick for each phase that runs over a whole
+//! kind ([`SceneLockExt::write_in_turn`]). They wait for each other once a
+//! frame, and what the frame does after its upload runs beside the next tick.
+//!
+//! A turn is taken before the lock, never while holding it, and it excludes
+//! nobody who takes only the lock: an editor's panels read and write as ever.
+//!
 //! A plain `read()`/`write()` still works and is not traced: its waits are not
 //! reported, and a traced waiter blocked by it names the last traced holder or
 //! none.
@@ -30,7 +45,7 @@ use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use parking_lot::{ReentrantMutex, ReentrantMutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use pulsar_scenedb::{SceneDb, World};
 
 type Site = &'static Location<'static>;
@@ -72,6 +87,13 @@ pub trait SceneLockExt {
     fn write_at(&self, site: &'static Location<'static>) -> SceneWriteGuard<'_>;
     /// [`Self::read_traced`] for such a wrapper.
     fn read_at(&self, site: &'static Location<'static>) -> SceneReadGuard<'_>;
+    /// Take a turn with the scene, to read it many times over a stretch
+    /// without a long write in between. Not while holding its lock.
+    #[track_caller]
+    fn turn(&self) -> SceneTurn;
+    /// [`RwLock::write`], traced, in a turn: for a long hold.
+    #[track_caller]
+    fn write_in_turn(&self) -> SceneTurnWriteGuard<'_>;
 }
 
 impl SceneLockExt for RwLock<SceneDb> {
@@ -124,6 +146,61 @@ impl SceneLockExt for RwLock<SceneDb> {
             })?,
         };
         Some(SceneWriteGuard::new(self, guard, site))
+    }
+
+    #[track_caller]
+    fn turn(&self) -> SceneTurn {
+        take_turn(address(self), Access::Read, Location::caller())
+    }
+
+    #[track_caller]
+    fn write_in_turn(&self) -> SceneTurnWriteGuard<'_> {
+        let site = Location::caller();
+        let turn = take_turn(address(self), Access::Write, site);
+        SceneTurnWriteGuard {
+            guard: self.write_at(site),
+            _turn: turn,
+        }
+    }
+}
+
+/// A turn with a scene ([`SceneLockExt::turn`]), over when dropped. A thread
+/// that has one may take it again.
+pub struct SceneTurn {
+    _guard: ReentrantMutexGuard<'static, ()>,
+}
+
+/// By lock address: two scenes sharing a slot take turns with each other too.
+static TURNS: [ReentrantMutex<()>; SLOTS] = [const { ReentrantMutex::new(()) }; SLOTS];
+
+fn take_turn(address: usize, access: Access, site: Site) -> SceneTurn {
+    let turns = &TURNS[slot(address)];
+    let guard = match turns.try_lock() {
+        Some(guard) => guard,
+        None => wait(address, access, site, || turns.lock()),
+    };
+    SceneTurn { _guard: guard }
+}
+
+/// An exclusive hold of a scene and the turn it was taken in.
+pub struct SceneTurnWriteGuard<'a> {
+    // Declaration order is drop order: unlock first, then end the turn.
+    guard: SceneWriteGuard<'a>,
+    _turn: SceneTurn,
+}
+
+impl Deref for SceneTurnWriteGuard<'_> {
+    type Target = SceneDb;
+    #[inline]
+    fn deref(&self) -> &SceneDb {
+        &self.guard
+    }
+}
+
+impl DerefMut for SceneTurnWriteGuard<'_> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut SceneDb {
+        &mut self.guard
     }
 }
 
@@ -598,20 +675,56 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    /// A frame reads the scene several times in its turn; a tick that is
+    /// waiting to write in turn gets in after the last of them, not between.
+    #[test]
+    fn a_long_write_waits_for_the_turn_and_a_plain_one_does_not() {
+        let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
+        let frame = scene.turn();
+        let revision = scene.read_traced().world.revision();
+        let written = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let tick = std::thread::spawn({
+            let (scene, written) = (scene.clone(), written.clone());
+            move || {
+                scene.write_in_turn().world.spawn();
+                written.store(true, Ordering::SeqCst);
+            }
+        });
+        // Somebody who only takes the lock is not kept out.
+        std::thread::spawn({
+            let scene = scene.clone();
+            move || drop(scene.write_traced())
+        })
+        .join()
+        .expect("a panel's write");
+        std::thread::sleep(Duration::from_millis(50));
+        // The same thread may take it again.
+        drop(scene.turn());
+        assert_eq!(scene.read_traced().world.revision(), revision);
+        assert!(!written.load(Ordering::SeqCst), "the tick got in between");
+        drop(frame);
+        tick.join().expect("the tick");
+        assert!(written.load(Ordering::SeqCst));
+    }
+
     #[test]
     fn a_blocked_reader_is_counted_and_names_the_writer() {
         let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
         let before = totals();
         let writer = scene.write_traced();
         let writer_line = line!() - 1;
+        let (started, reading) = std::sync::mpsc::channel();
         let reader = {
             let scene = scene.clone();
             std::thread::spawn(move || {
+                started.send(()).expect("the test waits for it");
                 let guard = scene.read_traced();
                 guard.world.revision()
             })
         };
-        // The reader records nothing until it has the lock.
+        // The reader records nothing until it has the lock, and a busy machine
+        // may take a while to start its thread.
+        reading.recv().expect("the reader started");
         std::thread::sleep(Duration::from_millis(200));
         drop(writer);
         reader.join().expect("reader");

@@ -667,7 +667,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
         let started_before = helio_core::compile::started();
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-        renderer.render(&frame.camera, &view).expect("render");
+        renderer.render(frame, &view).expect("render");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         frames += 1;
         if before && helio_core::compile::started() == started_before {

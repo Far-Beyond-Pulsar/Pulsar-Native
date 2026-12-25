@@ -248,7 +248,7 @@ fn render_frames(
                 engine_backend::scene::pump_assets(scene);
                 renderer.step_scene(&mut scene.write());
                 let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-                renderer.render(&frame.camera, &view).expect("render");
+                renderer.render(frame, &view).expect("render");
                 target.finish_frame();
             }
         }
@@ -587,7 +587,7 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
             renderer.renderer.pipeline_status()
         );
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-        renderer.render(&frame.camera, &view).expect("render");
+        renderer.render(frame, &view).expect("render");
         target.finish_frame();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -601,7 +601,7 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
                 .set_frame_clock_delta(Some(time.delta.as_secs_f32()));
             renderer.step_scene(&mut scene.write());
             let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-            renderer.render(&frame.camera, &view).expect("render");
+            renderer.render(frame, &view).expect("render");
             target.finish_frame();
         }
         target.read()
@@ -784,7 +784,7 @@ fn a_packaged_games_virtual_geometry_is_drawn_from_its_pak() {
                 engine_backend::scene::pump_assets(&scene);
                 renderer.step_scene(&mut scene.write());
                 let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-                renderer.render(&frame.camera, &view).expect("render");
+                renderer.render(frame, &view).expect("render");
                 target.finish_frame();
             }
             let part = renderer.host_part::<MeshesHostPart>().unwrap();

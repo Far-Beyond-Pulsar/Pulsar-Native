@@ -1,0 +1,14 @@
+[package]
+name = "source_changes"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Compares two versions of Rust source item by item and says whether a running program can take the edit: for a game's own code (hot_patch) and for the engine's crates (tools/live_edit). Depends on nothing of the engine."
+
+[dependencies]
+syn = { workspace = true, features = ["full", "extra-traits", "visit"] }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+
+[lints]
+workspace = true

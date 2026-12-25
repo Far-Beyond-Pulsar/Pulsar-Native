@@ -57,7 +57,9 @@ rewritten ever larger. Review has to catch those.
 `engine_fs::sync` declares `.pulsar/sync/` (agreed versions, rewritten in place; merge bases trimmed to 512 MiB),
 `.pulsar/cache/sync/` (hash cache; partial transfers removed after a week unused) and `.pulsar/trash/sync/` (what a
 sync replaced or deleted: `sync::TRASH_BUDGET`, 4 GiB or 32 runs, the newest run and anything under an hour old
-always kept). The rest of `.pulsar/trash/` is the user's and is never trimmed.
+always kept). The rest of `.pulsar/trash/` is the user's and is never trimmed: the sources a convert-in-place import
+replaced, and what was deleted in the file manager (`ui_file_manager::utils::trash`), each in a folder named after
+the moment. Deleting something inside the trash removes it for good.
 
 ## Logs
 

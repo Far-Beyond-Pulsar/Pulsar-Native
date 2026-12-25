@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::lock::{self, SceneLockExt as _};
 use engine_backend::scene::{SceneWorldExt, SharedScene, SpawnObject, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
@@ -308,8 +309,9 @@ fn people(scene: &SharedScene, mesh: &str, graph: &str, count: usize) -> Vec<Per
 
 /// Everyone walks to where they are after `seconds`. Each has 30 m of their
 /// own to walk and starts again at its beginning, so the block stays whole.
+/// In a turn with the scene, as a tick's phases are.
 fn walk(scene: &SharedScene, people: &[Person], seconds: f64) {
-    let world = &mut scene.write().world;
+    let world = &mut scene.write_in_turn().world;
     for person in people {
         let mut transform = world.get_mut::<Transform>(person.object).expect("alive");
         transform.get_mut().position[2] =
@@ -377,7 +379,8 @@ fn print_spans(count: usize, frames: usize) {
 }
 
 /// As a game runs: its tick on a thread of its own, 60 times a second at
-/// most, while `draw` draws frame after frame.
+/// most, while `draw` draws frame after frame. Prints how long a frame, and
+/// where in the code, the two waited for the scene.
 fn side_by_side(
     game: &mut TickLoop,
     scene: &SharedScene,
@@ -387,6 +390,7 @@ fn side_by_side(
     mut draw: impl FnMut(),
 ) {
     let done = std::sync::atomic::AtomicBool::new(false);
+    let earlier = lock::sites();
     let (mut frames, mut ticks) = (Vec::new(), Vec::new());
     std::thread::scope(|threads| {
         let ticking = threads.spawn(|| {
@@ -417,6 +421,26 @@ fn side_by_side(
         quantile(&mut ticks, 0.5),
         quantile(&mut ticks, 0.95),
     );
+    let before = |site: &lock::SceneLockSite| {
+        let same = |s: &&lock::SceneLockSite| {
+            (s.file, s.line, s.write) == (site.file, site.line, site.write)
+        };
+        earlier.iter().find(same).cloned().unwrap_or_default()
+    };
+    let mut waits: Vec<_> = (lock::sites().iter())
+        .map(|site| site.since(&before(site)))
+        .collect();
+    waits.sort_by_key(|site| std::cmp::Reverse(site.wait));
+    for site in waits.iter().take(8).filter(|site| site.waits > 0) {
+        println!(
+            "    {:9.3} ms {:8.1} times waited to {} at {}:{}",
+            site.wait.as_secs_f64() * 1e3 / (2 * measured) as f64,
+            site.waits as f64 / (2 * measured) as f64,
+            if site.write { "write" } else { "read" },
+            site.file,
+            site.line
+        );
+    }
 }
 
 #[test]
