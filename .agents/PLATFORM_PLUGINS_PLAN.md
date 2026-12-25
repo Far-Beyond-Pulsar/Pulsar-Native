@@ -36,6 +36,24 @@ Estimates are rough and assume access to the hardware named.
 
 Done when: all pass. Estimate: under a day.
 
+### 0.1 What the player is asked for
+
+A system lets a game use a microphone only when the app declares it and the player agrees. The plugin
+whose components use one says for which projects, and why (`pulsar_platforms::DeviceUseRegistration`;
+the audio plugin does for projects with a Voice Chat component). Each platform reads
+`pulsar_platforms::device_uses` as it packages and declares it its own way:
+
+| Platform | Declares | Asked |
+|---|---|---|
+| Android, Quest | the permission `RECORD_AUDIO`; the hardware is not required, so a device without one can install the game | by the audio plugin, when the microphone would open |
+| iOS | `NSMicrophoneUsageDescription` | by the system, as it opens |
+| macOS | `NSMicrophoneUsageDescription`, and the entitlement `com.apple.security.device.audio-input` | by the system, as it opens |
+| Windows, Linux | nothing | not asked |
+
+A camera or a place is one more `DeviceUse`: every platform's `match` then names what is missing.
+Checked: the files each platform writes, by tests; the code that asks compiles for each. Not checked: any
+of it on a phone or a Mac.
+
 ## 1. Android
 
 1. **Memory and storage.** The kills and black screen were the pak containers being read whole into
@@ -51,7 +69,8 @@ Done when: all pass. Estimate: under a day.
    looks, a press is the primary button. There is no way to walk yet: on-screen sticks, or raw touch
    events for the input plugin to bind.
 5. Audio pauses in the background: every sound is held 500 ms after the ticks stop;
-   check on a device.
+   check on a device. So is the microphone of voice chat (section 0.1): the question to the player,
+   an answer given later, and headphones going in and out.
 6. Release readiness: release keystore setting, `.aab` for store upload. (Icon and target SDK settings
    are written; the target stays 30 unless the project says otherwise.)
 
@@ -87,7 +106,7 @@ is in `/tmp`, which is memory on many distributions.
    arrives. `install_name_tool` and `codesign` calls have never run.
 2. Icon, high-DPI check, Intel and Apple silicon.
 3. Distribution: sign with a Developer ID and notarise; the game may need entitlements under the
-   hardened runtime.
+   hardened runtime (a microphone is added to them by itself, section 0.1).
 
 Needs: a Mac. Estimate: 3-5 days for 1-2, about a week with 3.
 
@@ -99,6 +118,8 @@ Needs: a Mac. Estimate: 3-5 days for 1-2, about a week with 3.
    start there, where content is read from inside the bundle, and where writable files go.
 3. A device with a provisioning profile; `devicectl --console`.
 4. Touch input and background audio, shared with Android.
+5. Voice chat: the question to the player, the switch between playing only and playing and
+   recording (`audio_component::phone`), and its way back.
 
 Needs: a Mac, an iPhone, a developer account. Estimate: 1-3 weeks; unknown until step 1.
 
@@ -140,7 +161,8 @@ To try on a headset, in order (stop at the first failure and read its log):
 
 The game without its renderer (`pulsar_game` without the feature `client`) builds for `wasm32` and runs in Chromium
 and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME_PLAN.md`, section 25). With the
-renderer it does not build yet, and the platform plugin still refuses the build. The goal is a standalone
+renderer it does not build yet, and the platform plugin still refuses the build. Sound waits for that too: the
+engine's audio needs the client, and its mixer needs a clock that browsers have (`std::time::Instant` panics there). The goal is a standalone
 game, not the editor.
 
 Tools a web build needs; the plugin's requirements check and report each:
