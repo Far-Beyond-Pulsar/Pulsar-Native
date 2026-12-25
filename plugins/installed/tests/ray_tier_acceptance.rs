@@ -1309,3 +1309,162 @@ fn what_the_effects_shadows_cost() {
         }
     }
 }
+
+/// A colonnade: the sun and its shadows, and light that only bounces in.
+fn colonnade(state: &LevelEditorState) {
+    let mut world = state.scene.world_mut();
+    let slab = |key, half| mesh_box(key, Vec3::ZERO, half, "", [0.7, 0.65, 0.6]);
+    let ground = slab(0x57e9_0001, Vec3::new(14.0, 0.1, 14.0));
+    place(&mut world, "ground", [0.0, -0.1, 0.0], ground);
+    let roof = slab(0x57e9_0002, Vec3::new(10.0, 0.1, 5.0));
+    place(&mut world, "roof", [0.0, 4.2, -5.0], roof);
+    let wall = slab(0x57e9_0003, Vec3::new(10.0, 2.1, 0.1));
+    place(&mut world, "wall", [0.0, 2.0, -9.9], wall);
+    for i in 0..12i32 {
+        let pillar = slab(0x57e9_0004, Vec3::new(0.25, 2.1, 0.25));
+        let at = [
+            f64::from(i % 6) * 3.0 - 7.5,
+            2.0,
+            f64::from(i / 6) * -4.0 - 1.0,
+        ];
+        place(&mut world, &format!("pillar {i}"), at, pillar);
+    }
+    sun(&mut world, [-40.0, 200.0, 0.0]);
+}
+
+/// Chooses the upscaling preset, as the settings window does.
+fn upscale(preset: &str) {
+    use engine_state::settings::{global_config, NS_PROJECT};
+    pulsar_settings::register_all_settings(global_config());
+    global_config()
+        .owner_handle(NS_PROJECT, "rendering")
+        .expect("the rendering settings")
+        .set("tsr_quality", preset)
+        .expect("set");
+}
+
+/// A measurement of `TsrQuality::Dynamic`'s step, on a fixed preset's change:
+/// how long until frames of the new scale draw, the slowest frame until then
+/// and the first one after, the GPU memory at rest and at its most, and how
+/// far the picture is from the settled one, each of the first frames.
+#[test]
+#[ignore = "a measurement: run it by name"]
+fn what_a_step_of_the_render_scale_costs() {
+    use std::time::{Duration, Instant};
+
+    let number = |name: &str, default: u32| {
+        std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
+    };
+    let height = number("RESOLUTION_STEP_HEIGHT", 1080);
+    let size = [height * 16 / 9, height];
+    let Some((device, queue)) = device().or_else(device_without_ray_queries) else {
+        return;
+    };
+    let frames = Frames::sized(device, queue, size);
+    let state = LevelEditorState::new();
+    colonnade(&state);
+    let megabytes = || {
+        frames
+            .device
+            .generate_allocator_report()
+            .map_or(0, |report| report.total_allocated_bytes >> 20)
+    };
+    let apart = |a: &[f32], b: &[u8]| {
+        let colour = a.iter().zip(b).enumerate().filter(|(i, _)| i % 4 != 3);
+        colour
+            .map(|(_, (a, b))| (a - f32::from(*b)).abs())
+            .sum::<f32>()
+            / (a.len() * 3 / 4) as f32
+    };
+    let mut renderer = renderer_for(&state);
+    // As the editor and a game build: the old graph draws until the new one is in.
+    renderer.set_pipeline_build(engine_backend::subsystems::render::PipelineBuildMode::Background);
+    // One frame's time on this thread, without the wait for the GPU.
+    let draw = |renderer: &mut HelioRenderer| {
+        let started = Instant::now();
+        renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+        let _ = renderer.render_frame(
+            &frames.device,
+            &frames.queue,
+            &frames.view,
+            size[0],
+            size[1],
+            FORMAT,
+        );
+        let taken = started.elapsed();
+        frames
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        taken
+    };
+    let settled = number("RESOLUTION_STEP_SETTLED", 300) as usize;
+    upscale("performance");
+    while !renderer
+        .health()
+        .is_some_and(|(status, _)| status.is_ready())
+    {
+        draw(&mut renderer);
+    }
+    frames.render(&mut renderer, settled);
+    for preset in ["quality", "native", "performance", "quality", "performance"] {
+        let at_rest: Duration = (0..30).map(|_| draw(&mut renderer)).max().unwrap();
+        let before = renderer.drawn_resolution().unwrap().internal;
+        let held = megabytes();
+        upscale(preset);
+        let started = Instant::now();
+        let (mut count, mut slowest, mut most) = (0, Duration::ZERO, held);
+        let first = loop {
+            let taken = draw(&mut renderer);
+            most = most.max(megabytes());
+            if renderer.drawn_resolution().unwrap().internal != before {
+                break taken;
+            }
+            slowest = slowest.max(taken);
+            count += 1;
+        };
+        let after = renderer.drawn_resolution().unwrap().internal;
+        eprintln!(
+            "[step] {before:?} to {after:?}: drawn after {:.0} ms and {count} frames; the slowest of them took {:.2} ms, the first of the new scale {:.2} ms, at rest {:.2} ms; {held} MB held, {most} MB at most",
+            started.elapsed().as_secs_f64() * 1e3,
+            slowest.as_secs_f64() * 1e3,
+            first.as_secs_f64() * 1e3,
+            at_rest.as_secs_f64() * 1e3,
+        );
+        let mut first_frames = vec![(1, frames.read())];
+        for frame in 2..=64usize {
+            draw(&mut renderer);
+            if frame.is_power_of_two() {
+                first_frames.push((frame, frames.read()));
+            }
+        }
+        frames.render(&mut renderer, settled);
+        let mut mean = vec![0.0f32; first_frames[0].1.len()];
+        let mut last = Vec::new();
+        for _ in 0..16 {
+            last = frames.render(&mut renderer, 1);
+            for (mean, value) in mean.iter_mut().zip(&last) {
+                *mean += f32::from(*value) / 16.0;
+            }
+        }
+        if let Ok(dir) = std::env::var("RAY_TIER_DUMP_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            for (frame, pixels) in first_frames.iter().chain([&(0, last.clone())]) {
+                let [width, _] = after;
+                image::RgbaImage::from_raw(size[0], size[1], pixels.clone())
+                    .unwrap()
+                    .save(Path::new(&dir).join(format!("step_to_{width}_{frame}.png")))
+                    .unwrap();
+            }
+        }
+        let errors: Vec<String> = first_frames
+            .iter()
+            .map(|(frame, pixels)| format!("{frame}: {:.3}", apart(&mean, pixels)))
+            .collect();
+        eprintln!(
+            "[step] off the settled picture, of 255, by frame: {}; a settled frame {:.3}",
+            errors.join(", "),
+            apart(&mean, &last),
+        );
+    }
+}

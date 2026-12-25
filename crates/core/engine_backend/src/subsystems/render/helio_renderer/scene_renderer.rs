@@ -736,7 +736,8 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_apply_render_settings");
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
-            self.renderer.set_tsr_quality(helio::tsr_quality(settings));
+            self.renderer
+                .set_tsr_quality(helio::TsrQuality::of(settings));
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             let draws = self.renderer.pipeline_status().is_ready();
             let step = self.loss_stepping.frame(self.pass_stepping, draws);
