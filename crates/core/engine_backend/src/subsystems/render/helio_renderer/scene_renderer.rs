@@ -183,8 +183,8 @@ pub struct PreparedFrame {
     /// fixed). Already logged.
     pub new_errors: Option<Vec<String>>,
     /// The frame's turn with the scene, from its first look until it is
-    /// uploaded (`crate::scene::lock`, "Turns"): [`SceneRenderer::upload`]
-    /// takes it, or a game's next tick waits for the drawing too.
+    /// uploaded (`crate::scene::lock`, "Turns"): drop it then, or a game's
+    /// next tick waits for the drawing too.
     pub turn: SceneTurn,
 }
 
@@ -938,9 +938,8 @@ impl SceneRenderer {
 
     /// Bring the GPU up to date with the scene: bind the assets that
     /// finished loading, flush the GPU mirror and close the frame's change
-    /// window. [`Self::render`] does it first. `turn` ([`PreparedFrame::turn`])
-    /// ends after the last read of the scene, before the work that reads none.
-    pub fn upload(&mut self, turn: SceneTurn) {
+    /// window. [`Self::render`] does it first.
+    pub fn upload(&mut self) {
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -983,12 +982,6 @@ impl SceneRenderer {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
-        drop(turn);
-        for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
-            let _part = profiling::ProfileScope::new_static(owner);
-            let _vram_owner = helio_core::vram::root_scope(*owner);
-            part.finish_publishing(&mut self.renderer);
-        }
     }
 
     /// Upload the scene and draw `frame` into `target`.
@@ -997,7 +990,8 @@ impl SceneRenderer {
         frame: PreparedFrame,
         target: &wgpu::TextureView,
     ) -> helio::Result<()> {
-        self.upload(frame.turn);
+        self.upload();
+        drop(frame.turn);
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();

@@ -72,11 +72,6 @@ pub trait RenderHostPart: Any + Send {
     ) {
     }
 
-    /// Once a frame, after every part's [`Self::publish_frame`]: the work of
-    /// publishing that needs no scene (packing rows, recording builds). The
-    /// frame's turn with the scene is over, so a game's tick runs beside it.
-    fn finish_publishing(&mut self, _renderer: &mut helio::Renderer) {}
-
     /// Whether `world` holds content of the part's kind the scene's ground
     /// knows nothing about, so a camera keeps its own near plane even where
     /// the ground certifies a farther one (authored meshes near a voxel
