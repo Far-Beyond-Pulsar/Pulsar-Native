@@ -4,7 +4,7 @@ Status: in progress (as of 2026-11-20) - phases 1-5 built (p19-p22); binary plug
 
 > **Historical note.** `ComponentTickRegistration` (named in the audit tables below) no
 > longer exists: class lifecycles are `ActorTable`s registered through `ClassSpec::actor`
-> (`COMPONENT_LIFECYCLE_PLAN.md`, P1 and P6).
+> (`COMPONENT_LIFECYCLE.md`, P1 and P6).
 
 Tracking issue: Far-Beyond-Pulsar/Pulsar-Native#1608 (design source: Tristan's
 2026-11-07 plan plus the coordinator's review; decisions recorded in the issue).
@@ -133,7 +133,7 @@ Submitting plugins from the textual counts; `lights` etc. are plugin dirs under
 | `RenderHostPartRegistration` | `engine_backend/.../host_parts.rs:74` | meshes | `host_parts.rs:85` | no |
 | `AnimatedContentRegistration` | `engine_backend/.../animated_content.rs:30` | foliage x2, meshes x2, particles, water | `animated_content.rs:64,97` | no |
 | `LevelSingletonRegistration { class_name }` | `engine_backend/src/scene/level_rules.rs:53` | foliage, sky | `level_rules.rs:62` | yes (`class_name`) |
-| `AssetEventSource` (replaced `ComponentEventsRegistration`) | `engine_backend/src/scene/asset_event_sources.rs` | skm_editor (animation graph kind), input_plugin (input mapping kind) | `asset_event_sources.rs` (`registered::<AssetEventSource>`, gated by origin) | yes (by kind; see COMPONENT_EVENT_SOURCES_PLAN.md) |
+| `AssetEventSource` (replaced `ComponentEventsRegistration`) | `engine_backend/src/scene/asset_event_sources.rs` | skm_editor (animation graph kind), input_plugin (input mapping kind) | `asset_event_sources.rs` (`registered::<AssetEventSource>`, gated by origin) | yes (by kind; see COMPONENT_EVENTS.md) |
 | `TickPhaseRegistration` | `engine_backend/src/scene/game_hooks.rs:35` | skm_editor | `game_hooks.rs:45` | no |
 | `ContentReportRegistration` | `game_hooks.rs:59` | meshes | `game_hooks.rs:69` | no |
 | `ImporterRegistration` | `asset_import/src/importer.rs:97` | meshes (plus engine-owned in `asset_import`, `ui_file_manager`) | `importer.rs:106` | derive (importer id) |
@@ -315,7 +315,8 @@ workspace-level test crate (`plugins/installed/tests` already does this).
   without linking it", `ui_level_editor/src/extend/mod.rs:115`). These are
   runtime contracts with no Cargo edge. **UNVERIFIED** how many exist; Phase 3
   should enumerate them with a grep for `create_entry(` and class-name string
-  constants.
+  constants. As built: `cargo repo-check plugins` finds them, and
+  `architecture/plugin-access-allowed.txt` lists those with no contract yet.
 - **Settings groups** (`SettingsGroupRegistration`) are read across plugins by
   key (`pulsar_settings::project::rendering::groups()`); **UNVERIFIED** per key.
 

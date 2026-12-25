@@ -602,7 +602,7 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 `Canvas2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
 draws a canvas. The sprites plugin's `helio.pass.sprite2d_world` node ("Canvas: 2D World") is its content:
 cull and batch passes over the `sprite2d_instances` rows, following the frame's orthographic camera. A `.level2d`
-file selects this pipeline. Design, issues and what is unverified: `.agents/2D_PLAN.md`.
+file selects this pipeline. Design, issues and what is unverified: `.agents/2D.md`.
 While a 2D sprite is unlit or on a light layer above 0, `helio.pass.sprite2d_lit_mask` draws the culled sprites
 again into the `canvas_lit_mask` the 2D lighting reads (`helio_frame_api::canvas`).
 

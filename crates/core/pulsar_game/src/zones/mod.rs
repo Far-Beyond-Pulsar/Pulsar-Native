@@ -9,7 +9,7 @@
 //!   doubles it.
 //! * [`links`]: the connections between the servers.
 //!
-//! See `.agents/MULTIPLAYER_GAME_PLAN.md`.
+//! See `.agents/MULTIPLAYER_GAME.md`.
 
 pub(crate) mod desk;
 pub(crate) mod director;

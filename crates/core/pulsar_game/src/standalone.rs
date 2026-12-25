@@ -329,6 +329,8 @@ pub fn run_with(
         std::env::set_var("HELIO_SHADER_HOT_RELOAD", "0");
     }
     let content = install_content(&options)?;
+    #[cfg(all(feature = "client", not(target_arch = "wasm32")))]
+    keep_pipeline_cache(&content);
     if options.profile || profiling::remote::requested() {
         let published = profiling::remote::publish_process(
             profiling::remote::TargetDescription {
@@ -364,6 +366,28 @@ pub fn run_with(
         return run_headless(&mut game, &content, frames).map(Some);
     }
     run_windowed(setup, content, threads)
+}
+
+/// Names the file Helio keeps what the driver compiled in, so the next start
+/// does not compile it again: the player's cache folder for a packaged game,
+/// the project's `.pulsar/cache` when run from the project. A launcher that
+/// named one (`PULSAR_PIPELINE_CACHE`) keeps it.
+#[cfg(all(feature = "client", not(target_arch = "wasm32")))]
+fn keep_pipeline_cache(content: &ContentRoot) {
+    if std::env::var_os("PULSAR_PIPELINE_CACHE").is_some() {
+        return;
+    }
+    let folder = if content.is_packaged() {
+        let name = crate::save::store::game_folder(&content.settings().name);
+        match directories::ProjectDirs::from("", "", &name) {
+            Some(dirs) => dirs.cache_dir().to_path_buf(),
+            // No home folder: the driver's cache is not kept.
+            None => return,
+        }
+    } else {
+        content.root().join(".pulsar/cache")
+    };
+    std::env::set_var("PULSAR_PIPELINE_CACHE", folder.join("pipeline_cache.bin"));
 }
 
 /// This build has no window to open.

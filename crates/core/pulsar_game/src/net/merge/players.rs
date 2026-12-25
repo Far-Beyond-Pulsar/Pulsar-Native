@@ -69,7 +69,40 @@ impl Merge {
             Heard::Met(_) | Heard::Lost(_) | Heard::Near(..) => {}
             // Nobody plays on the machine of a gateway.
             Heard::Voice(_) => {}
+            Heard::Speech(speech) => self.pass_on(speech),
         }
+    }
+
+    /// Have a zone tell the other gateways what a player here says: the one
+    /// their character is in, or another while that is not there.
+    fn pass_on(&mut self, mut speech: Speech) {
+        let passes = |zone: &Zone| {
+            let zone = self.zones.get(zone);
+            zone.is_some_and(|zone| zone.speaks && zone.others)
+        };
+        let player = self.here(speech.player);
+        let at = player.and_then(|player| self.players[&player].at);
+        let at = at.map(|(zone, _)| zone).filter(passes);
+        let Some(by) = at.or_else(|| self.zones.keys().copied().find(passes)) else {
+            return;
+        };
+        let character = self.objects.get(&speech.speaks.net);
+        let (zone, there) = character.map_or((by, 0), |object| (object.zone, object.there));
+        speech.speaks.net = there;
+        let speech = (zone.0, speech);
+        self.speech.entry(by).or_default().push(speech);
+    }
+
+    /// Players at another gateway say something.
+    pub(super) fn take_speech(&mut self, speech: Vec<(u16, Speech)>) {
+        let speech = speech.into_iter().map(|(zone, mut speech)| {
+            // 0 is no character.
+            let net = self.number(Zone(zone), speech.speaks.net);
+            speech.speaks.net = net.unwrap_or(0);
+            speech
+        });
+        let order = Order::Speech(speech.collect());
+        self.orders.push(order);
     }
 
     pub(super) fn say_to(&mut self, zone: Zone, says: GatewaySays) {

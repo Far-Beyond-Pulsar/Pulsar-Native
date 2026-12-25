@@ -92,7 +92,7 @@ refused ("Use the VM compile target for this class").
 
 A Blueprint class on an object is a `ClassInstance` component whose lifecycle is the engine's
 component lifecycle (`crates/core/pulsar_class/src/lifecycle.rs`, a `WorldActor` table submitted
-as an `EngineActor`; `.agents/COMPONENT_LIFECYCLE_PLAN.md`, "As built (P4)"). Its callbacks run no
+as an `EngineActor`; `.agents/COMPONENT_LIFECYCLE.md`, "Scripts: a class instance is a component"). Its callbacks run no
 script: they post `ClassEvent::{Begin, Construct, End}` to a `ClassInbox` the `ScriptDriver` holds
 in the session scope, and the driver applies them at the start of the script phase. The session
 end ends every instance before the host restores its snapshot.

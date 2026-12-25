@@ -16,11 +16,12 @@ use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Vi
 use rayon::prelude::*;
 
 use super::allowance::Allowance;
-use super::orders::{Heard, Made, Order, Passed, Publication};
+use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
     MAX_CALL, PROTOCOL,
 };
+use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
@@ -35,6 +36,9 @@ pub(super) const MAX_DESTROYED: usize = 4096;
 pub(super) const MAX_LEFT: usize = 4096;
 /// Bytes of logs on their way to a player at once.
 const MAX_LOGS_QUEUED: usize = 512 * 1024;
+/// The same with states. Less, for what waits here can still be overtaken by
+/// what is newer.
+const MAX_STATES_QUEUED: usize = 128 * 1024;
 /// Calls a player may make each second; as many may come at once.
 const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
@@ -55,8 +59,6 @@ struct Player {
     /// Who it is, once it proved that.
     identity: Option<String>,
     viewer: Viewer,
-    /// Where it looks from.
-    at: [f64; 3],
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
     /// The game says where it looks from, not the player.
@@ -67,6 +69,8 @@ struct Player {
     asks: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
+    /// The place in [`Delivery::states`] up to which it was told.
+    states: u64,
 }
 
 pub(super) struct Delivery {
@@ -84,8 +88,6 @@ pub(super) struct Delivery {
     layout: u64,
     players: BTreeMap<u32, Player>,
     voices: Voices,
-    /// Where the one who plays on this machine is.
-    here: Option<[f64; 3]>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
@@ -93,6 +95,8 @@ pub(super) struct Delivery {
     /// All that was said of components' logs in this level, for those who
     /// come late.
     logs: Vec<Vec<u8>>,
+    /// What plugins simulate, as it is now.
+    states: Row,
     destroyed: VecDeque<String>,
     level: Option<String>,
     /// The tick at which it began.
@@ -140,10 +144,10 @@ impl Delivery {
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             voices: Voices::default(),
-            here: None,
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
+            states: Row::default(),
             destroyed: VecDeque::new(),
             level: None,
             since: 0,
@@ -188,6 +192,7 @@ impl Delivery {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
                 self.tell_logs();
+                self.tell_states();
                 self.host.flush(self.flushed_us);
                 self.times.reliable += lap(&mut since);
             }
@@ -228,14 +233,15 @@ impl Delivery {
                 self.spawns.clear();
                 self.everywhere.clear();
                 self.logs.clear();
+                self.states.clear();
                 self.values.clear();
                 self.gone.clear();
                 self.world.clear_values();
                 self.voices.clear();
-                self.here = None;
+                self.voices.listen(0, None);
                 for player in self.players.values_mut() {
                     player.viewer.reset();
-                    player.logs = 0;
+                    (player.logs, player.states) = (0, 0);
                     player.placed = false;
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
@@ -251,6 +257,11 @@ impl Delivery {
             Order::Say(packets) => {
                 for packet in packets {
                     self.spread(0, packet);
+                }
+            }
+            Order::Speech(speech) => {
+                for speech in speech {
+                    self.pass_voice(speech.player, &speech);
                 }
             }
             Order::Destroyed { stable_id } => {
@@ -289,22 +300,36 @@ impl Delivery {
         let logs = news.logs.into_iter();
         self.logs
             .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
+        if news.states.anew {
+            self.states.clear();
+            self.players
+                .values_mut()
+                .for_each(|player| player.states = 0);
+        }
+        for piece in news.states.pieces {
+            let message = encode(&ServerMessage::State {
+                since,
+                piece: piece.clone(),
+            });
+            self.states.say(&piece, message);
+        }
         // A newer one is all they need.
         self.stood = news.stood;
         for player in self.players.values_mut() {
             player.placed = false;
         }
-        self.here = None;
-        for (player, place) in news.views {
-            if player == 0 {
-                self.here = Some(place);
-            } else if let Some(player) = self.players.get_mut(&player) {
+        let mut here = None;
+        for (id, place) in news.views {
+            if id == 0 {
+                here = Some(place);
+            } else if let Some(player) = self.players.get_mut(&id) {
                 player.viewer.look_from(place);
-                player.at = place;
                 player.placed = true;
                 player.looks = true;
+                self.voices.listen(id, Some(place));
             }
         }
+        self.voices.listen(0, here);
         let now = self.now();
         for (player, speaks) in news.speaks {
             if player == 0 || self.players.contains_key(&player) {
@@ -431,13 +456,13 @@ impl Delivery {
             Player {
                 identity: None,
                 viewer: Viewer::new([0.0; 3], id),
-                at: [0.0; 3],
                 looks: false,
                 placed: false,
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
                 asks: Allowance::new(ASKS_PER_S, now),
                 logs: 0,
+                states: 0,
             },
         );
         tracing::info!(player = id, "Player joined");
@@ -495,8 +520,8 @@ impl Delivery {
                     player.viewer.acknowledge(report.ack, self.tick);
                     if !player.placed {
                         player.viewer.look_from(report.view);
-                        player.at = report.view;
                         player.looks = true;
+                        self.voices.listen(id, Some(report.view));
                     }
                 }
             }
@@ -534,22 +559,45 @@ impl Delivery {
             return;
         }
         let now = self.now();
-        let there = self.players.iter().filter(|(_, player)| player.looks);
-        let there = there.map(|(id, player)| (*id, player.at));
-        let players = self.here.iter().map(|at| (0, *at)).chain(there);
-        let Some((net, listeners)) = self.voices.spread(from, players, now) else {
+        let Some((speaks, at)) = self.voices.say(from, now) else {
             return;
         };
-        let mut voice = Voice {
+        let speech = Speech {
             player: self.numbers.unwrap_or(0) + from,
-            net,
-            by_channel: false,
+            speaks,
+            at,
             packet,
         };
+        self.pass_voice(from, &speech);
+        if self.numbers.is_some() {
+            self.say(Heard::Speech(speech));
+        }
+    }
+
+    /// Send what `from` said to the players here who hear it.
+    fn pass_voice(&mut self, from: u32, speech: &Speech) {
+        let now = self.now();
+        let Speech {
+            player,
+            speaks,
+            at,
+            packet,
+        } = speech;
+        let listeners = self.voices.spread(from, speaks, *at, now);
         for by_channel in [false, true] {
-            voice.by_channel = by_channel;
+            let listeners = listeners.iter().filter(|it| it.by_channel == by_channel);
+            let mut listeners = listeners.peekable();
+            if listeners.peek().is_none() {
+                continue;
+            }
+            let voice = Voice {
+                player: *player,
+                net: speaks.net,
+                by_channel,
+                packet: packet.clone(),
+            };
             let bytes = encode(&Loose::Voice(voice.clone()));
-            for listener in listeners.iter().filter(|it| it.by_channel == by_channel) {
+            for listener in listeners {
                 if listener.player == 0 {
                     self.say(Heard::Voice(voice.clone()));
                 } else {
@@ -629,6 +677,7 @@ impl Delivery {
         self.introduce(tick);
         self.post();
         self.tell_logs();
+        self.tell_states();
         self.times.reliable += lap(&mut since);
         let parts = self.world.encode_parts(rayon::current_num_threads());
         parts.into_par_iter().for_each(EncodePart::run);
@@ -651,6 +700,27 @@ impl Delivery {
                 }
                 player.logs += 1;
             }
+        }
+    }
+
+    /// Tell the players what they have not heard of what plugins simulate.
+    /// Logs go first: a hole in the ground is dug before the water is in it.
+    fn tell_states(&mut self) {
+        let host = &mut self.host;
+        for (id, player) in &mut self.players {
+            if player.lost || player.logs < self.logs.len() {
+                continue;
+            }
+            player.states = self.states.tell(player.states, |message| {
+                if host.queued(*id, Channel::Bulk) > MAX_STATES_QUEUED {
+                    return false;
+                }
+                player.lost = !host.send(*id, Channel::Bulk, message);
+                !player.lost
+            });
+        }
+        if let Some(heard) = self.players.values().map(|player| player.states).min() {
+            self.states.heard(heard);
         }
     }
 

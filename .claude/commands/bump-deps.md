@@ -69,9 +69,6 @@ git -C crates/external/scenedb rev-parse HEAD
 grep -n 'rev = ' crates/renderer/helio/Cargo.toml crates/renderer/helio/crates/helio_dylib/Cargo.toml | grep -i scenedb   # same sha
 ```
 
-(`.agents/COMPONENT_LIFECYCLE_PLAN.md`, "As built (P5b)", is the worked example: SceneDB's
-`Actor`/`ActorRegistry` removal.)
-
 ## Bumping Pulsar-Profiling
 
 The profiler's one home is the public Pulsar-Profiling repository (#1662): `profiling_api` (the shared

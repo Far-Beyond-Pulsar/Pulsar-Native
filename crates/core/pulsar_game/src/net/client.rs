@@ -19,6 +19,7 @@ use super::logs::Waiting;
 use super::protocol::{Call, ClientMessage, ServerMessage};
 use super::remote::Remote;
 use super::shown::Shown;
+use super::states;
 use super::{lanes_of, transform_of, Lanes};
 use crate::scripting::{ArrivedCall, Caller};
 use crate::tick::TickLoop;
@@ -76,6 +77,7 @@ pub(super) struct Client {
     /// When the level the server is in began there.
     since: u32,
     logs: Waiting,
+    states: states::Waiting,
 }
 
 impl Client {
@@ -99,6 +101,7 @@ impl Client {
             held: Vec::new(),
             since: 0,
             logs: Waiting::default(),
+            states: states::Waiting::default(),
         }
     }
 
@@ -255,6 +258,7 @@ impl Client {
                 }
                 ServerMessage::Call(call) => self.call(game, call),
                 ServerMessage::Log { since, piece } => self.logs.add(since, piece),
+                ServerMessage::State { since, piece } => self.states.add(since, piece),
                 ServerMessage::Values { .. } => {}
             }
         }
@@ -614,6 +618,7 @@ impl Client {
                 self.spawn_arrived(game);
                 let mut store = game.scene_store.write_traced();
                 self.logs.take_in(&mut store.world, self.since);
+                self.states.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
                 self.enforce(&mut store.world, now);
                 self.talk(&mut store.world, now);

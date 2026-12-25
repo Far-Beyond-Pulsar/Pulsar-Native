@@ -42,6 +42,7 @@ root = "mykind_plugin"
 
 - `provides`/`requires` are **contracts** (`kind` = `buffer`, `api`, `class` or `trait`), namespaced by the plugin. An optional requirement nobody provides leaves the plugin running on stand-ins.
 - A `ClassSpec::requires` class must be a member of a `class` contract the plugin requires; a use of another plugin's trait needs its `trait` contract; a scene buffer a feature reads needs the provider's `buffer` contract. `plugins/installed/tests/contracts.rs` fails when the descriptor and the Cargo edges disagree.
+- What another plugin may use of yours, and what you use of another's, goes through these contracts and costs the frame nothing extra: see "Using other plugins, and being used" below.
 - Two enabled providers of one contract are a conflict; there is no `replaces =`.
 
 ## Step 2: the root crate
@@ -89,6 +90,16 @@ editor = ["dep:mykind_editor", "dep:ui_level_editor"]
 
 A game links the root without `editor`; the editor links it with.
 
+## Using other plugins, and being used
+
+Read `.agents/PLUGIN_SYSTEM.md`, "Using another plugin", before the first line that reaches another plugin. In short:
+
+- **In a frame, never by name.** `get_component_property`, `set_component_property`, `call_component_method` and `to_json` look names up and build JSON on every call. They are for placing, loading, editors and scripts. For a component of another plugin use the `component_api!` of its api crate; resolve it once a frame, outside the loop over objects. If it offers no api, or not the property you need, add that to **its** api crate, in its repository.
+- **Design your api for ten thousand callers.** Say which properties of your components others need, as a `component_api!` in your `api` crate, with a test that it resolves. For questions, a trait others find in the `World`: plain values in and out, no allocation for each call, lists into a buffer the caller keeps, changes since a cursor instead of everything again, no lock held over a loop.
+- **Do not make two plugins know each other when anything of the sort would do.** What is solid, liquid or loose goes through `pulsar_solids` and `pulsar_liquids`.
+- **Do not copy** another plugin's shapes, defaults or parsing: its api crate has them (`physics_api::collider`).
+- **Prove it:** a case in `plugins/installed/tests/plugin_api_costs.rs` for a new `api` contract (no allocations at 10,000 objects), and `cargo repo-check plugins` with nothing added to `architecture/plugin-access-allowed.txt`.
+
 ## Step 3: wire it into the workspace
 
 1. Add the plugin as a submodule at `plugins/vendor/<dir>` (`.gitmodules`) and create its repository.
@@ -108,7 +119,8 @@ A game links the root without `editor`; the editor links it with.
 cargo check -p mykind_component -p mykind_plugin --tests
 cargo test -p installed_plugins            # installed set, contracts, absent plugins
 cargo test -p one_owner                    # every concept has one owner
-just arch                                  # layer gate
+cargo test --release -p installed_plugins --test plugin_api_costs   # what your api costs others
+just arch                                  # layer, file access and plugin gates
 ```
 
 ## The layer gate
