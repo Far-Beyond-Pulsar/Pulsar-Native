@@ -32,7 +32,7 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | Document | | What it answers |
 |---|---|---|
 | [SCENE_DATA](SCENE_DATA.md) | Ref | How a scene is stored in SceneDB, who writes, who watches, how it reaches the GPU |
-| [ECS](ECS.md) | Ref | SceneDB's `World`: queries, journals, schedule; the lifecycle of components |
+| [ECS](ECS.md) | Ref | SceneDB's `World`: queries, journals, schedule |
 | [REFLECTION](REFLECTION.md) | Ref | Runtime type information, `EngineClass` |
 | [FRAMES](FRAMES.md) | Built | Objects inside objects, sublevels, portals: how positions are resolved |
 | [ASSET_SYSTEM_PLAN](ASSET_SYSTEM_PLAN.md) | Built | Assets as handles: loading, sharing, release |
@@ -40,8 +40,8 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | [LEVEL_STREAMING_PLAN](LEVEL_STREAMING_PLAN.md) | Plan | Objects that leave the world by distance (first phase built) |
 | [COLLISION_SOURCES](COLLISION_SOURCES.md) | Ref | The scene's colliders, as every effect reads them |
 | [PHYSICS_SHARED_ACCESS_PLAN](PHYSICS_SHARED_ACCESS_PLAN.md) | Plan | Physics writing while others read |
-| [COMPONENT_LIFECYCLE_PLAN](COMPONENT_LIFECYCLE_PLAN.md) | Built | The lifecycle in depth: order of calls, script actors, live instances |
-| [COMPONENT_EVENT_SOURCES_PLAN](COMPONENT_EVENT_SOURCES_PLAN.md) | Built | Events a component offers because of the assets it names |
+| [COMPONENT_LIFECYCLE](COMPONENT_LIFECYCLE.md) | Ref | `begin_play`, `tick` and `end_play`: when they run, one frame of the game, what it costs |
+| [COMPONENT_EVENTS](COMPONENT_EVENTS.md) | Ref | Events a component raises, from its code or from the assets it names |
 
 ## Game code, scripts and gameplay
 
@@ -117,7 +117,7 @@ The renderer's own documents are in Helio: its
 | [MEMORY](MEMORY.md) | Ref | How memory is held and bounded; the Memory Explorer |
 | [VRAM](VRAM.md) | Ref | Who owns video memory; the VRAM Map window |
 | [RAM_ATTRIBUTION](RAM_ATTRIBUTION.md) | Record | Where the process's memory is, and how to look |
-| [TEXTURE_STREAMING_PLAN](TEXTURE_STREAMING_PLAN.md), [NEXT](TEXTURE_STREAMING_NEXT_PLAN.md), [FOLLOWUP](TEXTURE_STREAMING_FOLLOWUP_PLAN.md) | Built | Texture streaming: budget, demand, tiles |
+| [TEXTURE_STREAMING](TEXTURE_STREAMING.md) | Ref | How much of each texture is in video memory: budget, demand, tiles |
 
 ### Meshes, plants and terrain
 
@@ -165,8 +165,7 @@ The renderer's own documents are in Helio: its
 | [UI_ELEMENT_INVENTORY](UI_ELEMENT_INVENTORY.md) | Plan | The elements that refactor converts |
 | [UI_TEST_BASELINE](UI_TEST_BASELINE.md) | Record | Test results before it |
 
-## Finished plans
+## Finished plan
 
-Kept until what is still true in them has moved to the documents above.
-[COMPONENT_RUNTIME_GAPS](COMPONENT_RUNTIME_GAPS.md),
+Kept until what is still true in it has moved to the documents above:
 [PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md).

@@ -67,7 +67,7 @@ views (see [Observers](#observers)).
   `ClassSpec::actor`) on the live typed value, in the session's scope
   (`SessionScope`: kind, level settings, resources). SceneDB itself has no actor or
   lifecycle: the registry is `pulsar_component_lifecycle` and `tick_live_components`
-  (`pulsar_world_registry`) drives it. See `COMPONENT_LIFECYCLE_PLAN.md`.
+  (`pulsar_world_registry`) drives it. See `COMPONENT_LIFECYCLE.md`.
 
 ## JSON
 

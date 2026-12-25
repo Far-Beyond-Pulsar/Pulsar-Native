@@ -6,4 +6,4 @@ The game runtime: tick loop, scripting, native script actors, possession, camera
 - Entry points: `tick::TickLoop`, `lifecycle::{Actor, WorldActor, NativeActor}`, modules `possession`, `scripting`, `standalone`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/ECS.md`](../../../.agents/ECS.md), [`.agents/COMPONENT_LIFECYCLE_PLAN.md`](../../../.agents/COMPONENT_LIFECYCLE_PLAN.md).
+- See: [`.agents/ECS.md`](../../../.agents/ECS.md), [`.agents/COMPONENT_LIFECYCLE.md`](../../../.agents/COMPONENT_LIFECYCLE.md).

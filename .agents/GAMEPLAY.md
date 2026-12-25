@@ -3,7 +3,7 @@
 How the editor's Build & Run packages and launches a game, how a level's gameplay roles become
 actors and what their scripts hear, the default player character, and what is known to be missing.
 The trait and role machinery is `.agents/TRAITS.md` ("What runs when a level plays"); the component
-lifecycle is `.agents/COMPONENT_LIFECYCLE_PLAN.md`; the MCP tools that drive and observe all of it are
+lifecycle is `.agents/COMPONENT_LIFECYCLE.md`; the MCP tools that drive and observe all of it are
 `.agents/MCP.md`.
 
 ## Build & Run, as built

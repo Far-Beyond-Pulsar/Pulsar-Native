@@ -101,7 +101,7 @@ A load does a few things per object; any of them that scans the world makes it q
   parent to children map from a query.
 - Both follow the journals through `journal_follower::JournalFollower`. Use it for anything else derived from components: it
   hands back the entities written since the last look, or says to scan when a journal lost entries.
-- The component tick follows the journals too (`COMPONENT_LIFECYCLE_PLAN.md`, "Live instances").
+- The component tick follows the journals too (`COMPONENT_LIFECYCLE.md`, "What it costs").
 - The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
 
 Per-frame code must follow changes, not instances: a load changes the world every frame, so "recompute when the world changed"
