@@ -266,7 +266,8 @@ impl HelioRenderer {
                     || input.pan_delta_x != 0.0
                     || input.pan_delta_y != 0.0
                     || input.zoom_delta != 0.0
-                    || input.pad.is_active(),
+                    || input.pad.is_active()
+                    || self.travel.is_some(),
                 input.needs_resize,
             )
         };

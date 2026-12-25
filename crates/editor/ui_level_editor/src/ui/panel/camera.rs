@@ -87,12 +87,10 @@ impl LevelEditorPanel {
         }
     }
 
-    pub(super) fn apply_editor_camera_state(&mut self, camera: Option<&LevelEditorCameraState>) {
-        let Some(camera) = camera else {
-            return;
-        };
+    /// Fly the viewport's camera to `camera` (Focus): one sees where it goes.
+    pub(super) fn fly_editor_camera_to(&self, camera: &LevelEditorCameraState) {
         if let Some(mailbox) = &self.helio_mailbox {
-            mailbox.queue_camera(EditorCameraState {
+            mailbox.fly_camera_to(EditorCameraState {
                 position: camera.position,
                 yaw: camera.yaw,
                 pitch: camera.pitch,

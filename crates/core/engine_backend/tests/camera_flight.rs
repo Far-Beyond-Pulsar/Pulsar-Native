@@ -109,6 +109,14 @@ fn a_flight_measures_its_path_and_puts_the_viewport_back() {
         Ok(FlightEvent::Finished(Err(_)))
     ));
 
+    // Nor does the camera leave the path for a pose asked for meanwhile.
+    let elsewhere = EditorCameraState {
+        position: [500.0, 90.0, 0.0],
+        yaw: 1.0,
+        pitch: 0.0,
+    };
+    viewport.renderer.editor_mailbox().fly_camera_to(elsewhere);
+
     let mut pictures = Vec::new();
     let mut report: Option<FlightReport> = None;
     for _ in 0..3000 {

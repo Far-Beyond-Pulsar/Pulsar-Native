@@ -25,7 +25,8 @@
 //! viewport draws every frame at its output's pace
 //! ([`FrameKind::Measured`](crate::services::render_runtimes::FrameKind)),
 //! without the editor's grid, gizmo and overlay lines, and the user's camera
-//! input is ignored. The camera returns to where it was.
+//! input is ignored, a flight to a pose (Focus) included. The camera returns to
+//! where it was.
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Weak};

@@ -51,9 +51,12 @@ impl HelioRenderer {
                 return;
             }
             // Under the mailbox's lock: whoever asks where the camera is finds the pose queued or shown.
-            self.place_camera(queued.state);
+            match queued.how {
+                CameraMove::Flight => self.travel_to(queued.state),
+                CameraMove::Jump | CameraMove::Step => self.place_camera(queued.state),
+            }
             self.view_changed = true;
-            self.reset_taa_next_frame |= queued.jump;
+            self.reset_taa_next_frame |= queued.how == CameraMove::Jump;
         }
     }
 

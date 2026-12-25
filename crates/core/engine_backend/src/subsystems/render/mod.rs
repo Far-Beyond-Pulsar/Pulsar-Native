@@ -14,12 +14,12 @@ pub use helio_core::shader::{BuildMonitor, BuildSnapshot};
 pub use helio_frame_api::editor_markers::EditorMarker;
 pub use helio_renderer::camera_flight;
 pub use helio_renderer::{
-    altitude_speed_scale, AnimatedContentRegistration, CameraGround, CameraInput, CameraSync,
-    CaptureView, DeviceOwner, DrawnFieldOfView, DrawnResolution, EditorCameraState, EditorLines,
-    EditorLinesRegistration, EyeView, FlyCamera, FrameCrop, FrameProjection, FrameView,
-    GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox, HelioRenderer, PadAction,
-    PadInput, PendingPointerEvent, PipelineBuildMode, PlainLens, PreparedFrame, RayAction,
-    RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
+    altitude_speed_scale, flight_freedom, AnimatedContentRegistration, CameraGround, CameraInput,
+    CameraSync, CaptureView, DeviceOwner, DrawnFieldOfView, DrawnResolution, EditorCameraState,
+    EditorLines, EditorLinesRegistration, EyeView, FlyCamera, FrameCrop, FrameProjection,
+    FrameView, GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox, HelioRenderer,
+    PadAction, PadInput, PendingPointerEvent, PipelineBuildMode, PlainLens, PreparedFrame,
+    RayAction, RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
     SceneRendererOptions, StaticDragWarning, ToolRay, ViewFieldOfViewRegistration, ViewKind,
     ViewOverscanRegistration, ViewPayload, ViewWindow, ViewportDebugLegend, ViewportDebugView,
     ViewportEdit, CAMERA_PIVOT_DISTANCE,
