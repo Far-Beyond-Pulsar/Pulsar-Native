@@ -6,4 +6,4 @@ Game project generation: the one owner of every file the engine generates in a g
 - Entry points: modules `descriptor`, `sdk`, `model`, `render`, `apply`, `sync` (`sync`, `SyncOptions`).
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates. Build & Run, Play and packaging call `sync` before Cargo runs.
-- See: [`.agents/GAME_BUILD.md`](../../../.agents/GAME_BUILD.md).
+- See: [`docs/public/docs/engine-dev/building/game-build.md`](../../../docs/public/docs/engine-dev/building/game-build.md).

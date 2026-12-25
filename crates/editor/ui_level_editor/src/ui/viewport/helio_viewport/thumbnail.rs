@@ -136,7 +136,7 @@ fn capture_viewport_tile(
     // (`render_runtimes::in_flight`). Submitted back to back they all were (90 for the temporal resolve):
     // each holds its command encoders until the GPU finishes it, so one capture put about a thousand
     // encoders in flight, and wgpu keeps every encoder it made, with the driver's command memory (about
-    // 10 GB of system RAM measured, `.agents/RAM_ATTRIBUTION.md`). Waiting costs nothing: the GPU is the
+    // 10 GB of system RAM measured, `docs/public/docs/engine-dev/memory/process-memory.md`). Waiting costs nothing: the GPU is the
     // bottleneck of a capture either way.
     const SETTLING_FRAMES_IN_FLIGHT: usize = 2;
     let mut in_flight = std::collections::VecDeque::with_capacity(SETTLING_FRAMES_IN_FLIGHT + 1);

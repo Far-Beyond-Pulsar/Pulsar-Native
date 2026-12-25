@@ -3,31 +3,41 @@
 A Rust game engine. The editor is the program that runs the game while you make it.
 
 New here? Read [`ARCHITECTURE.md`](ARCHITECTURE.md) first: one page on how the engine, the renderer and the plugins fit
-together. Then find your topic in [`.agents/INDEX.md`](.agents/INDEX.md), which lists every document once and says
-whether it describes what exists, a plan, or a measurement.
+together. Then find your topic in [`docs/public/docs/engine-dev/index.md`](docs/public/docs/engine-dev/index.md), the front page of the engine documentation. Each
+topic folder beside it has an `index.md` that says what its pages answer.
+
+## The documentation
+
+The engine documentation is the [docs repository](https://github.com/Far-Beyond-Pulsar/docs), mounted as the
+`docs` submodule. Developers read it on the website and agents read it here, so they are the same pages. A link
+between pages that reads `/docs/engine-dev/<folder>/<page>` is the file
+`docs/public/docs/engine-dev/<folder>/<page>.md`. If `docs/`
+is empty, run `just submodule-init`.
 
 ## Read before you change
 
 | Before you | Read |
 |---|---|
-| add or move a crate, move a submodule pin | `.agents/CRATES.md` |
-| add a plugin, or use one plugin from another | `.agents/PLUGIN_SYSTEM.md` |
-| read or write scene data | `.agents/SCENE_DATA.md`, `.agents/ECS.md` |
+| add or move a crate, move a submodule pin | `docs/public/docs/engine-dev/foundations/crates.md` |
+| add a plugin, or use one plugin from another | `docs/public/docs/engine-dev/foundations/plugin-system.md` |
+| read or write scene data | `docs/public/docs/engine-dev/scene-data/scene-data.md`, `docs/public/docs/engine-dev/scene-data/ecs.md` |
 | touch anything that renders | the `helio-architecture` skill ("Required for rendering work" below) |
-| create, draw or present a renderer | `.agents/RENDER_RUNTIMES.md` |
-| spawn a thread, a task or any background job | `.agents/EDITOR_TASKS.md` |
-| load an asset, a level or a sublevel | `.agents/LEVEL_LOADING.md` |
-| write anything to disk | `.agents/DISK_USAGE.md` |
-| derive data from an asset | `.agents/ASSET_PREPARATION.md` |
-| change linking, features or a CI build | `.agents/BUILD_LESSONS.md`, `.agents/CI.md` |
-| touch Build, Play, packaging or game code | `.agents/GAME_BUILD.md` |
-| change how the engine calls class functions | `.agents/HOT_RELOAD.md` |
-| add a scripting language | `.agents/SCRIPT_LANGUAGES.md` |
-| add a setting | `.agents/SETTINGS.md` |
-| start the editor from a script | `.agents/QUIET_LAUNCH.md` |
+| create, draw or present a renderer | `docs/public/docs/engine-dev/rendering/render-runtimes.md` |
+| spawn a thread, a task or any background job | `docs/public/docs/engine-dev/foundations/editor-tasks.md` |
+| load an asset, a level or a sublevel | `docs/public/docs/engine-dev/scene-data/level-loading.md` |
+| write anything to disk | `docs/public/docs/engine-dev/foundations/disk-usage.md` |
+| derive data from an asset | `docs/public/docs/engine-dev/rendering/asset-preparation.md` |
+| change linking, features or a CI build | `docs/public/docs/engine-dev/building/build-lessons.md`, `docs/public/docs/engine-dev/building/ci.md` |
+| touch Build, Play, packaging or game code | `docs/public/docs/engine-dev/building/game-build.md` |
+| change how the engine calls class functions | `docs/public/docs/engine-dev/building/hot-reload.md` |
+| add a scripting language | `docs/public/docs/engine-dev/gameplay/script-languages.md` |
+| add a setting | `docs/public/docs/engine-dev/foundations/settings.md` |
+| start the editor from a script | `docs/public/docs/engine-dev/building/quiet-launch.md` |
 
-A document that disagrees with the code is a bug: fix it in the change that made it wrong. A new document gets one line
-in `.agents/INDEX.md`; a finished plan becomes a description of what exists, or is deleted.
+A page that disagrees with the code is a bug: fix it with the change that made it wrong. Pages live in the docs
+repository, so commit there first and then move the `docs` pin here, like any other submodule. Write them as
+documentation, in full sentences, not as notes or work logs. A new page is linked from its folder's `index.md`; do
+not add plan or status documents to this repository.
 
 ## Skills (`.claude/commands/`)
 
@@ -47,13 +57,13 @@ in `.agents/INDEX.md`; a finished plan becomes a description of what exists, or 
 |---|---|
 | `.pulsar/import_db.json` | Linked source imports: source, hash, native asset, importer, and for a rigged model the other files it made (`asset_import`) |
 | `.pulsar/cache/posedb/` | Derived Pose Search indexes, keyed by settings and source-content hash (never written beside the source); gitignored |
-| `.pulsar/keybindings.json` | The project's keybinding overrides over the defaults (`ui_keybindings`, see `.agents/KEYBINDINGS.md`) |
-| `.pulsar/dismissed_findings.txt` | Findings the project dismissed in the Problems panel, one item id per line (`ui_problems::utils::dismissed`, see `.agents/PROBLEMS.md`) |
-| `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `.agents/LAYOUT.md`); gitignored |
+| `.pulsar/keybindings.json` | The project's keybinding overrides over the defaults (`ui_keybindings`, see `docs/public/docs/engine-dev/editor/keybindings.md`) |
+| `.pulsar/dismissed_findings.txt` | Findings the project dismissed in the Problems panel, one item id per line (`ui_problems::utils::dismissed`, see `docs/public/docs/engine-dev/foundations/problems.md`) |
+| `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `docs/public/docs/engine-dev/editor/layout.md`); gitignored |
 | `.pulsar/import_presets.json` | Import presets per format: named ones, the last settings, and those new files get without asking (`asset_import::presets`) |
 | `.pulsar/import_options.json` | Legacy import options; linked entries migrate into `.pulsar/import_db.json`, while convert-in-place entries remain a fallback |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
-| `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `.agents/SAVE_GAMES.md`); a packaged game keeps its saves in the player's data folder |
+| `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); a packaged game keeps its saves in the player's data folder |
 
 ## Workspace
 
@@ -68,10 +78,10 @@ input, UI, Blueprints, ...) are their own repositories (`Plugin_<Kind>`),
 git submodules whose crates are members of this workspace. Each plugin's
 root crate (the package at its directory, `<kind>_plugin`) is the one place
 it registers what it contributes; hosts reach a plugin only through its root
-(`.agents/PLUGIN_SYSTEM.md`); Helio is the
+(`docs/public/docs/engine-dev/foundations/plugin-system.md`); Helio is the
 `crates/renderer/helio` submodule. Clone with `--recursive` (or run
 `just submodule-init`): cargo cannot load the workspace without them. The
-table of plugins and their repositories is in `.agents/CRATES.md`
+table of plugins and their repositories is in `docs/public/docs/engine-dev/foundations/crates.md`
 ("plugins/vendor/ — Plugins").
 
 Core and editor know no kind, subsystem or tool: the layer gate (`just arch`,
@@ -80,9 +90,9 @@ Core and editor know no kind, subsystem or tool: the layer gate (`just arch`,
 dependencies included, or names a plugin's kind beyond the shrink-only
 `architecture/kind-names.txt`. Plugins use each other only through contracts
 they require, and never by name in a frame: the plugin gate (`cargo repo-check
-plugins`, part of `just arch`; `.agents/PLUGIN_SYSTEM.md`, "Using another
+plugins`, part of `just arch`; `docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another
 plugin"). A test that needs plugins belongs to
-`plugins/installed/tests` (`.agents/CRATES.md`, "The layers").
+`plugins/installed/tests` (`docs/public/docs/engine-dev/foundations/crates.md`, "The layers").
 
 ## Key commands
 
@@ -95,18 +105,18 @@ just arch         the gates: core and editor depend on no plugin or tool and nam
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs
-just run-linked --project-path <dir>   build and run that editor from the repository root (`.agents/PLUGIN_SYSTEM.md`, "Linked mode")
+just run-linked --project-path <dir>   build and run that editor from the repository root (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Linked mode")
 just check-submodule-pins   every submodule pinned to a commit on its upstream main
 ```
 
 Submodule changes merge dependency-first: merge the dependency PR into its
 main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
-"Submodule pins" in `.agents/CRATES.md`).
+"Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`).
 
 ## Everything written to disk has a limit
 
 Before adding a cache, log, database, recording or any folder under `.pulsar/`
-or the app data, read [`.agents/DISK_USAGE.md`](.agents/DISK_USAGE.md): declare
+or the app data, read [`docs/public/docs/engine-dev/foundations/disk-usage.md`](docs/public/docs/engine-dev/foundations/disk-usage.md): declare
 the folder with its limit (`engine_fs::disk_budget`), write logs through
 `CappedLog`, cap SQLite write-ahead logs, and do not log per file or per loop
 pass. The gate `engine_fs/tests/disk_budget_gate.rs` fails otherwise; do not
@@ -117,7 +127,7 @@ add to its allow list to get past it.
 A debug build of this workspace is tens of GB per distinct build shape (measured: one test binary's closure is
 27 GB; a long-lived target directory reached 450 GB in `debug/deps` alone, 90% of it older copies of crates that
 the newest build no longer uses). Cargo never removes those. Rules, with the numbers in
-`.agents/BUILD_LESSONS.md` section 10:
+`docs/public/docs/engine-dev/building/build-lessons.md` section 10:
 
 - **One shared target directory, never one per task.** Agents and worktrees set the same `CARGO_TARGET_DIR`
   (for example `D:\cargo-target\pulsar`; `debug` and `release` live side by side in it). Do not create `tb_*`,
@@ -126,7 +136,7 @@ the newest build no longer uses). Cargo never removes those. Rules, with the num
   named by slot, not by task. Cargo's file lock makes concurrent builds in one directory wait; that is cheaper
   than a second 30 GB copy.
 - **Do not vary what hashes the build.** A different `-p` set, `--features`, `RUSTFLAGS`, `CARGO_PROFILE_*` or
-  `--config profile...` gives the shared crates a new hash and a second full copy (`.agents/BUILD_LESSONS.md`
+  `--config profile...` gives the shared crates a new hash and a second full copy (`docs/public/docs/engine-dev/building/build-lessons.md`
   section 2). Use the repository's profiles (`Cargo.toml`) and the recipes in `justfile`; for an experiment on
   debug info, use the environment override once on a scratch directory and delete it.
 - **Prune.** `just disk` reports where a target directory's space goes; `just clean-stale` (dry run) lists and

@@ -359,7 +359,7 @@ pub fn run(root: &Path) -> Result<bool> {
         println!("error: {file}");
     }
     if !missing.is_empty() {
-        println!("List them in the root Cargo.toml, [workspace.metadata.pulsar] sdk-files: without them no game compiles (.agents/GAME_BUILD.md, \"Known problems\").");
+        println!("List them in the root Cargo.toml, [workspace.metadata.pulsar] sdk-files: without them no game compiles (docs/public/docs/engine-dev/building/game-build.md, \"Known problems\").");
     }
     Ok(missing.is_empty())
 }

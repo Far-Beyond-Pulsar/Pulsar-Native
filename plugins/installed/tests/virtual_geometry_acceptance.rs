@@ -1,5 +1,5 @@
 //! Virtual geometry end to end, headless (plan
-//! `.agents/plans/virtual-geometry.md`, T10): a dense mesh with
+//! `docs/public/docs/engine-dev/geometry/virtual-geometry.md`, T10): a dense mesh with
 //! `virtual_geometry` on is built into a `.vgeo` in the background,
 //! streamed in, and then drawn by the cluster pipeline instead of the classic
 //! mesh path, through the editor's real `HelioRenderer`.

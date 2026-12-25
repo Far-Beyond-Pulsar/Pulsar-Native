@@ -9,7 +9,7 @@
 //! just live [--build "<cargo build arguments>"] [-- <the editor's arguments>]
 //! ```
 //!
-//! `.agents/LIVE_EDIT.md` has the whole of it. Nothing of this is in the editor:
+//! `docs/public/docs/engine-dev/building/live-edit.md` has the whole of it. Nothing of this is in the editor:
 //! this program changes its memory from outside, as a debugger does.
 
 #[cfg(not(all(

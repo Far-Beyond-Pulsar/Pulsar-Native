@@ -54,7 +54,7 @@ that git source to the path, so those revs must equal the submodule's commit (He
 **commit it first**: Helio PR merged to Helio main, then re-pin the submodule, then the Pulsar-Native PR).
 
 A generated game gets the same SceneDB: `pulsar_project` copies the engine's crates into the project and
-writes its manifest from the engine's own (`.agents/GAME_BUILD.md`). Nothing in the game tooling names a
+writes its manifest from the engine's own (`docs/public/docs/engine-dev/building/game-build.md`). Nothing in the game tooling names a
 SceneDB rev.
 
 The old and new commits cannot coexist, so a SceneDB bump and the code it needs go in one

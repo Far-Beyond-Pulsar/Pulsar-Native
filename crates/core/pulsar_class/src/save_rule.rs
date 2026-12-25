@@ -4,7 +4,7 @@
 //! written: `true` saves everything that changed since the level loaded
 //! except what opts out, `false` saves only what opts in. A
 //! [`SaveGameComponent`] on an object (or in a class) says otherwise for that
-//! object and everything beneath it. See `.agents/SAVE_GAMES.md`.
+//! object and everything beneath it. See `docs/public/docs/engine-dev/gameplay/save-games.md`.
 
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;

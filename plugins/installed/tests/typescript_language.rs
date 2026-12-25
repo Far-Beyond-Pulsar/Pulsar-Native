@@ -1,5 +1,5 @@
 //! The TypeScript plugin's language support as the editor assembles it
-//! (see `.agents/SCRIPT_LANGUAGES.md`): the real plugin set, the
+//! (see `docs/public/docs/engine-dev/gameplay/script-languages.md`): the real plugin set, the
 //! `LanguageServers` service, both diagnostic sources.
 //!
 //! * disabling `pulsar.typescript` clears both sources (the server's and the

@@ -102,7 +102,7 @@ pub fn new_id_namespace_owner() -> u64 {
 
 /// Prefix every object id `world` generates from now on with `prefix`. A
 /// shared editing session sets it to the participant's own, so two editors
-/// never mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
+/// never mint the same id (`docs/public/docs/engine-dev/multiplayer/shared-editing.md`, section 15).
 /// It belongs to the world, so sessions on other worlds do not change it, and
 /// a session that is still closing does not override a newer `owner`.
 pub fn set_id_namespace(world: &World, owner: u64, prefix: &str) {

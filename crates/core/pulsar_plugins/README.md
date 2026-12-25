@@ -6,4 +6,4 @@ Which plugins a project has: descriptors, enablement, contract resolution, and t
 - Entry points: `PluginDescriptor`, `PluginBuilder`, `resolve`, `activate_project`, `registered::<T>()`, `export_library!`, `installed!`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: any specific plugin or kind.
-- See: [`.agents/PLUGIN_SYSTEM.md`](../../../.agents/PLUGIN_SYSTEM.md).
+- See: [`docs/public/docs/engine-dev/foundations/plugin-system.md`](../../../docs/public/docs/engine-dev/foundations/plugin-system.md).

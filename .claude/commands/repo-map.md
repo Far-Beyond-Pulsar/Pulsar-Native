@@ -3,10 +3,10 @@
 Where things are in Pulsar-Native and the repositories it pulls in. This skill only points to the documents that own
 that knowledge; don't copy it here.
 
-1. Read [`ARCHITECTURE.md`](../../ARCHITECTURE.md): the picture, the repositories and where each is mounted, the
+1. Read [`ARCHITECTURE.md`](../../docs/public/docs/engine-dev/architecture.md): the picture, the repositories and where each is mounted, the
    layers, and which crate owns each part.
-2. Look up the crate or plugin in [`.agents/CRATES.md`](../../.agents/CRATES.md).
-3. Look up the topic in [`.agents/INDEX.md`](../../.agents/INDEX.md) and read that document before changing code.
+2. Look up the crate or plugin in [`docs/public/docs/engine-dev/foundations/crates.md`](../../docs/public/docs/engine-dev/foundations/crates.md).
+3. Look up the topic in [`docs/public/docs/engine-dev/index.md`](../../docs/public/docs/engine-dev/index.md) and read that document before changing code.
 
 | You want to | Open |
 |---|---|

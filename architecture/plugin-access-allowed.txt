@@ -1,7 +1,7 @@
 # Where a plugin uses another around what the other offers (tools/repo_check,
 # `cargo repo-check plugins`), and why it may. This list may only shrink. Do not
 # add to it for what runs in a frame: the owner declares a `component_api!` in
-# its api crate (.agents/PLUGIN_SYSTEM.md, "Using another plugin").
+# its api crate (docs/public/docs/engine-dev/foundations/plugin-system.md, "Using another plugin").
 #
 # rule | what | reason
 

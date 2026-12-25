@@ -1,6 +1,6 @@
 # Add a Component
 
-How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE.md` `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
+How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `docs/public/docs/engine-dev/scene-data/component-lifecycle.md` `docs/public/docs/engine-dev/scene-data/ecs.md`, `docs/public/docs/engine-dev/foundations/plugin-system.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
 
 ---
 
@@ -45,11 +45,11 @@ p.components().class::<MyComponent>(ClassSpec {
 - **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run while the class is registered. Physics' `STEP` is the model (`registrations.rs`).
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
-- **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`.agents/LEVEL_STREAMING_PLAN.md`); leave it out for a class with state or behaviour that goes on unseen.
-- **one_server**: when several dedicated servers share a world, only one of them has its objects (`.agents/MULTIPLAYER_GAME.md`).
+- **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`docs/public/docs/engine-dev/scene-data/level-streaming.md`); leave it out for a class with state or behaviour that goes on unseen.
+- **one_server**: when several dedicated servers share a world, only one of them has its objects (`docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`).
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
 
-Another plugin that reads or writes the component every frame does it through a `component_api!` in this plugin's `api` crate (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin"), not by name: declare the properties others need there, and test that it resolves.
+Another plugin that reads or writes the component every frame does it through a `component_api!` in this plugin's `api` crate (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"), not by name: declare the properties others need there, and test that it resolves.
 
 A disabled plugin's instances load as `UnresolvedComponent`s with their data kept.
 
@@ -134,7 +134,7 @@ A class declares its events and offers them to scripts with a class-scoped, link
 
 ## 7. Profiler scopes
 
-Work a lifecycle callback or system starts is recorded with `profiling::profile_scope!("<Plugin>::<Phase>")` at its top (physics: `"Physics::Tick"`, `"Physics::Frame"`, `"Physics::Publish"`); a service thread names itself with `profiling::set_thread_name("Pulsar-<Plugin>")` and is registered in the engine's thread registry (`.agents/EDITOR_TASKS.md`).
+Work a lifecycle callback or system starts is recorded with `profiling::profile_scope!("<Plugin>::<Phase>")` at its top (physics: `"Physics::Tick"`, `"Physics::Frame"`, `"Physics::Publish"`); a service thread names itself with `profiling::set_thread_name("Pulsar-<Plugin>")` and is registered in the engine's thread registry (`docs/public/docs/engine-dev/foundations/editor-tasks.md`).
 
 ## 8. Tests
 

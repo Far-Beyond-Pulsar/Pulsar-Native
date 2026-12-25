@@ -1,6 +1,6 @@
 # Add a Plugin
 
-How a project plugin is created: a directory under `plugins/vendor/<dir>` with a descriptor and a root crate. Every object kind, physics, animation, input and the editor tools ship this way. Reference: `.agents/PLUGIN_SYSTEM.md` ("Project plugins"); the small worked example is `plugins/vendor/fog`.
+How a project plugin is created: a directory under `plugins/vendor/<dir>` with a descriptor and a root crate. Every object kind, physics, animation, input and the editor tools ship this way. Reference: `docs/public/docs/engine-dev/foundations/plugin-system.md` ("Project plugins"); the small worked example is `plugins/vendor/fog`.
 
 Dynamic `cdylib` editor plugins are a different mechanism (same file, "Dynamic editor plugins"). Component classes: `/add-component`.
 
@@ -17,7 +17,7 @@ plugins/vendor/<dir>/                 its own repository (Plugin_<Kind>), a git 
 ├── component/  <kind>_component      SceneDB components, methods, runtime, file formats
 ├── feature/    helio-pass-*          the Helio feature and passes
 ├── editor/     <kind>_editor         level editor UI, tools
-├── locales/    (optional)            the text it shows, translated (`.agents/PLUGIN_SYSTEM.md`)
+├── locales/    (optional)            the text it shows, translated (`docs/public/docs/engine-dev/foundations/plugin-system.md`)
 ├── examples/, tests/, ledger.toml, README.md, AGENTS.md
 ```
 
@@ -103,20 +103,20 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
 }
 ```
 
-A server that would link drawing code fails `plugins/installed/tests/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`.agents/PLUGIN_SYSTEM.md`, "What a dedicated server leaves out").
+A server that would link drawing code fails `plugins/installed/tests/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "What a dedicated server leaves out").
 
 Rules (checked by `plugins/installed/tests/plugin_contracts/installed_set.rs`):
 
 - **Every** registration goes through `p.add(..)` or `p.components()` with `origin: p.origin()`; `add` refuses another origin. The origin is how a disabled plugin's classes, features, settings and editors vanish.
 - A build only adds; it never reads a registry.
-- A registration linked at compile time (`inventory::submit!` in a plugin crate) instead of added by `build` fails the test, except type attachments that name no origin (reflection method tables, SceneDB GPU mirrors; `.agents/PLUGIN_SYSTEM.md`, "The root crate").
+- A registration linked at compile time (`inventory::submit!` in a plugin crate) instead of added by `build` fails the test, except type attachments that name no origin (reflection method tables, SceneDB GPU mirrors; `docs/public/docs/engine-dev/foundations/plugin-system.md`, "The root crate").
 - Name catalog ids kind-prefixed (`fog.rows`, `pulsar.physics.step`).
 
 `editor.rs` (the `editor` feature): the plugin's editor registrations (`CreateEntry`, `EnvironmentListing`, `WorldSettingField`, `PluginEditorProvider`, `StarterContent`, ...).
 
 ## Using other plugins, and being used
 
-Read `.agents/PLUGIN_SYSTEM.md`, "Using another plugin", before the first line that reaches another plugin. In short:
+Read `docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin", before the first line that reaches another plugin. In short:
 
 - **In a frame, never by name.** `get_component_property`, `set_component_property`, `call_component_method` and `to_json` look names up and build JSON on every call. They are for placing, loading, editors and scripts. For a component of another plugin use the `component_api!` of its api crate; resolve it once a frame, outside the loop over objects. If it offers no api, or not the property you need, add that to **its** api crate, in its repository.
 - **Design your api for ten thousand callers.** Say which properties of your components others need, as a `component_api!` in your `api` crate, with a test that it resolves. For questions, a trait others find in the `World`: plain values in and out, no allocation for each call, lists into a buffer the caller keeps, changes since a cursor instead of everything again, no lock held over a loop.
@@ -149,7 +149,7 @@ just arch                                  # layer, file access and plugin gates
 
 ## The layer gate
 
-`just arch` (`architecture/layers.toml`) fails when a kernel crate (`crates/core`, `crates/editor`, `crates/subsystems`) depends on a plugin or a tool, dev dependencies included, or names a plugin's kind beyond the shrink-only `architecture/kind-names.txt`. Core and editor know no kind: what a kind needs from the kernel is a registration type its root submits (`.agents/PLUGIN_SYSTEM.md`, "Where a plugin meets the kernel"). Do not add to `kind-names.txt`.
+`just arch` (`architecture/layers.toml`) fails when a kernel crate (`crates/core`, `crates/editor`, `crates/subsystems`) depends on a plugin or a tool, dev dependencies included, or names a plugin's kind beyond the shrink-only `architecture/kind-names.txt`. Core and editor know no kind: what a kind needs from the kernel is a registration type its root submits (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Where a plugin meets the kernel"). Do not add to `kind-names.txt`.
 
 ## Rendering work
 

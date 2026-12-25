@@ -435,7 +435,7 @@ codegen-units = 16
 # repeats the debug info of everything linked into it: 10.2 GB of 27.6 GB for one test binary). Line tables
 # keep what a backtrace, the profiler and the allocation tracker read (function names and, for this
 # workspace, file:line); dependencies keep function names but lose file:line (see `[profile.dev.package]`).
-# Measured in .agents/BUILD_LESSONS.md section 10. For a debugger session that needs more, build once with
+# Measured in docs/public/docs/engine-dev/building/build-lessons.md section 10. For a debugger session that needs more, build once with
 # CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
 debug = "line-tables-only"
 split-debuginfo = "unpacked"

@@ -6,4 +6,4 @@ The filesystem library every file in the engine, the editor and the plugins goes
 - Entry points: `virtual_fs::read_file`, `write_file`, `write_file_atomically`, `open_read`, `manifest`; modules `providers`, `events`, `file_index`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: GPUI, plugins, tools or host crates. Elsewhere in the workspace `std::fs` is a disallowed method (root `clippy.toml`), so callers use this crate.
-- See: [`.agents/FILESYSTEM.md`](../../../.agents/FILESYSTEM.md).
+- See: [`docs/public/docs/engine-dev/foundations/filesystem.md`](../../../docs/public/docs/engine-dev/foundations/filesystem.md).

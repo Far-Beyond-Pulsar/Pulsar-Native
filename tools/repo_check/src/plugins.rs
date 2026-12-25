@@ -322,7 +322,7 @@ pub fn run(root: &Path) -> Result<bool> {
         println!("error: {error}");
     }
     if !errors.is_empty() {
-        println!("How a plugin uses another: .agents/PLUGIN_SYSTEM.md, \"Using another plugin\".");
+        println!("How a plugin uses another: docs/public/docs/engine-dev/foundations/plugin-system.md, \"Using another plugin\".");
     }
     Ok(errors.is_empty())
 }

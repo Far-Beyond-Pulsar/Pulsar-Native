@@ -43,7 +43,7 @@ jobs:
                 `- [ ] **Builds and lints clean:** \`just check\` and \`just clippy\` pass with no new warnings, and code is formatted (\`cargo fmt\`).\n` +
                 `- [ ] **Focused scope:** the PR does one thing; unrelated changes, stray debug code, and commented-out code are removed.\n` +
                 `- [ ] **Description is clear:** explains what changed and why, and links related issues.\n` +
-                `- [ ] **Docs updated:** relevant \`.agents/\` docs or README files reflect my changes.\n` +
+                `- [ ] **Docs updated:** the matching pages in the \`docs\` submodule, or README files, reflect my changes.\n` +
                 `- [ ] **Submodules:** if I touched a submodule, its PR is merged first and this PR re-pins to a commit on its upstream \`main\` (\`just check-submodule-pins\`).\n` +
                 `- [ ] **No secrets or large binaries** are committed, and new dependencies and assets have compatible licenses.\n` +
                 `- [ ] **Rendering changes:** if I touched Helio or rendering code, I followed the \`helio-architecture\` skill.\n` +

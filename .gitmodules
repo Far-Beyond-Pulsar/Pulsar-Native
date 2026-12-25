@@ -192,3 +192,7 @@
 [submodule "plugins/vendor/vehicles"]
 	path = plugins/vendor/vehicles
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles
+[submodule "docs"]
+	path = docs
+	url = https://github.com/Far-Beyond-Pulsar/docs.git
+	branch = main
