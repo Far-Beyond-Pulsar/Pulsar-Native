@@ -7,10 +7,12 @@
 //! game links and fails when one embeds a file that is in neither.
 //!
 //! Which packages those are follows Cargo's features over `cargo metadata --no-deps`, from the
-//! game's crate and the installed plugins: nothing is fetched. Workspaces of their own (Helio) are
-//! not followed. Tests, benches and examples are not read: a game does not build them.
+//! game's crate and the installed plugins, into the workspaces they depend on (Helio): nothing is
+//! fetched. What a game does not build is not read: tests, benches, examples, and the items and
+//! modules of a feature that is off in a game (`#[cfg(feature = "editor")]`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use regex::Regex;
@@ -39,9 +41,45 @@ fn turn_on<'a>(linked: &mut Linked<'a>, dependency: &'a Dependency, feature: Opt
     on.extend(feature);
 }
 
+/// The packages of the workspace in `root`, then those of the other workspaces its packages depend
+/// on by path.
+fn local_packages(root: &Path) -> Result<Vec<Package>> {
+    let mut packages = metadata::members(root)?.packages;
+    let mut seen: BTreeSet<PathBuf> = packages.iter().map(|p| p.directory().into()).collect();
+    let mut next = 0;
+    while next < packages.len() {
+        let paths = packages[next]
+            .dependencies
+            .iter()
+            .filter_map(|d| d.path.clone());
+        for path in Vec::from_iter(paths) {
+            if !seen.contains(&path) && disk::exists(&path.join("Cargo.toml")) {
+                let others = metadata::members(&path)?.packages;
+                packages.extend(
+                    others
+                        .into_iter()
+                        .filter(|p| seen.insert(p.directory().into())),
+                );
+                // A package its workspace does not list is not asked for again.
+                seen.insert(path);
+            }
+        }
+        next += 1;
+    }
+    Ok(packages)
+}
+
+/// `packages` by name. Of two with one name, the first: a workspace's own come before another's.
+fn by_name(packages: &[Package]) -> BTreeMap<&str, &Package> {
+    let mut by_name = BTreeMap::new();
+    for package in packages {
+        by_name.entry(package.name.as_str()).or_insert(package);
+    }
+    by_name
+}
+
 /// The packages a game links. Cargo's rules, with one feature set a package.
-fn linked<'a>(packages: &'a [Package], roots: &[&'a str]) -> Linked<'a> {
-    let by_name: BTreeMap<&str, &Package> = packages.iter().map(|p| (p.name.as_str(), p)).collect();
+fn linked<'a>(by_name: &BTreeMap<&'a str, &'a Package>, roots: &[&'a str]) -> Linked<'a> {
     let mut linked: Linked = roots
         .iter()
         .map(|root| (*root, BTreeSet::from([DEFAULT])))
@@ -101,46 +139,113 @@ fn resolved(path: &Path) -> PathBuf {
     out
 }
 
-/// The files that `text`, a source file at `file` of the package at `package`, embeds. A path that
-/// is only partly spelled out (`concat!` in a macro) counts as the directory it starts with, one
-/// that starts with something else (`OUT_DIR`) not at all.
-fn embedded(text: &str, file: &Path, package: &Path, include: &Regex) -> Result<Vec<PathBuf>> {
-    let code = code::code_of(text);
-    let tests = code::test_items(&code)?;
-    let strings: Vec<_> = code::strings(text).collect();
-    let mut found = Vec::new();
-    for call in include.find_iter(&code) {
-        if tests.iter().any(|t| t.contains(&call.start())) {
-            continue;
+/// A source file of a package, and what of it a game does not build.
+struct Source {
+    file: PathBuf,
+    text: String,
+    /// Comments and literals blanked.
+    code: String,
+    off: Vec<Range<usize>>,
+}
+
+struct Patterns {
+    include: Regex,
+    /// The text before the feature's name in `#[cfg(feature = "..")]`.
+    feature: Regex,
+    module: Regex,
+}
+
+impl Patterns {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            include: Regex::new(r"\binclude(?:_str|_bytes)?!\s*\(")?,
+            feature: Regex::new(r"#\s*!?\s*\[\s*cfg\s*\(\s*(?:all\s*\(\s*)?feature\s*=\s*$")?,
+            module: Regex::new(r"\bmod\s+(\w+)\s*$")?,
+        })
+    }
+}
+
+impl Source {
+    fn of(file: PathBuf, text: String, on: &BTreeSet<&str>, patterns: &Patterns) -> Result<Self> {
+        let code = code::code_of(&text);
+        let mut off = code::test_items(&code)?;
+        for (at, name) in code::strings(&text) {
+            let line = code[..at].rfind('#').unwrap_or(at);
+            if on.contains(name) || !patterns.feature.is_match(&code[line..at]) {
+                continue;
+            }
+            let inner = code[line + 1..].trim_start().starts_with('!');
+            off.push(if inner {
+                0..code.len()
+            } else {
+                line..code::attributed_end(&code, line)
+            });
         }
-        let arguments = call.end() - 1..code::group_end(&code, call.end() - 1);
-        let mut base = file.parent().unwrap_or(file);
-        let (mut path, mut at) = (String::new(), arguments.start);
-        let mut whole = true;
-        for (start, string) in strings.iter().filter(|(at, _)| arguments.contains(at)) {
-            let between = &code[at..*start];
-            at = start + string.len() + 2;
-            if between.trim_end().ends_with("env!(") {
-                if *string != "CARGO_MANIFEST_DIR" {
+        Ok(Self {
+            file,
+            text,
+            code,
+            off,
+        })
+    }
+
+    /// The modules in files of their own that a game does not build, each as the path of its file
+    /// without `.rs`, which is also its directory.
+    fn modules_off<'a>(&'a self, patterns: &'a Patterns) -> impl Iterator<Item = PathBuf> + 'a {
+        let stem = self.file.file_stem().unwrap_or_default();
+        let directory = if ["lib", "main", "mod"].iter().any(|root| stem == *root) {
+            self.file.with_file_name("")
+        } else {
+            self.file.with_extension("")
+        };
+        self.off
+            .iter()
+            .filter_map(|item| patterns.module.captures(&self.code[item.clone()]))
+            .map(move |module| directory.join(&module[1]))
+    }
+
+    /// The files it embeds, for the package at `package`. A path that is only partly spelled out
+    /// (`concat!` in a macro) counts as the directory it starts with, one that starts with
+    /// something else (`OUT_DIR`) not at all.
+    fn embedded(&self, package: &Path, patterns: &Patterns) -> Vec<PathBuf> {
+        let Self {
+            file, text, code, ..
+        } = self;
+        let strings: Vec<_> = code::strings(text).collect();
+        let mut found = Vec::new();
+        for call in patterns.include.find_iter(code) {
+            if self.off.iter().any(|item| item.contains(&call.start())) {
+                continue;
+            }
+            let arguments = call.end() - 1..code::group_end(code, call.end() - 1);
+            let mut base = file.parent().unwrap_or(file);
+            let (mut path, mut at) = (String::new(), arguments.start);
+            let mut whole = true;
+            for (start, string) in strings.iter().filter(|(at, _)| arguments.contains(at)) {
+                let between = &code[at..*start];
+                at = start + string.len() + 2;
+                if between.trim_end().ends_with("env!(") {
+                    if *string != "CARGO_MANIFEST_DIR" {
+                        whole = false;
+                        break;
+                    }
+                    base = package;
+                } else if between.contains('$') {
                     whole = false;
                     break;
+                } else {
+                    path.push_str(string);
                 }
-                base = package;
-            } else if between.contains('$') {
-                whole = false;
-                break;
-            } else {
-                path.push_str(string);
+            }
+            if !whole {
+                path.truncate(path.rfind('/').map_or(0, |slash| slash + 1));
+            }
+            if !path.is_empty() {
+                found.push(resolved(&base.join(path.trim_start_matches('/'))));
             }
         }
-        if !whole {
-            path.truncate(path.rfind('/').map_or(0, |slash| slash + 1));
-        }
-        if !path.is_empty() {
-            found.push(resolved(&base.join(path.trim_start_matches('/'))));
-        }
+        found
     }
-    Ok(found)
 }
 
 /// Whether the SDK's copy of the package at `directory` has `file`.
@@ -165,52 +270,64 @@ fn sdk_files(root: &Path) -> Result<Vec<PathBuf>> {
         .collect())
 }
 
-/// The sources of `package` that a game builds. `others` are packages too, some inside this one.
-fn sources(package: &Package, others: &BTreeSet<&Path>) -> Result<Vec<PathBuf>> {
+/// The sources of `package` that a game builds with the features `on`. `others` are packages too,
+/// some inside this one.
+fn sources(
+    package: &Package,
+    on: &BTreeSet<&str>,
+    others: &BTreeSet<&Path>,
+    patterns: &Patterns,
+) -> Result<Vec<Source>> {
     let top = package.directory();
     let enter = |d: &Path| {
         let name = d.file_name().unwrap_or_default().to_string_lossy();
         !name.starts_with('.') && copied(top, d) && !others.contains(d)
     };
-    let mut files = disk::files(top, &enter)?;
-    files.retain(|file| {
-        // `mod tests;` of a `#[cfg(test)]` module.
-        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-        file.extension().is_some_and(|e| e == "rs") && !stem.ends_with("tests")
+    let mut sources = (disk::files(top, &enter)?.into_iter())
+        .filter(|file| file.extension().is_some_and(|e| e == "rs"))
+        .map(|file| {
+            let text = disk::read(&file)?;
+            Source::of(file, text, on, patterns)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let off: Vec<PathBuf> = (sources.iter())
+        .flat_map(|source| source.modules_off(patterns))
+        .collect();
+    sources.retain(|source| {
+        let module = source.file.with_extension("");
+        !off.iter().any(|off| module.starts_with(off))
     });
-    Ok(files)
+    Ok(sources)
 }
 
 pub fn run(root: &Path) -> Result<bool> {
-    let packages = metadata::members(root)?.packages;
-    let installed = packages
-        .iter()
-        .find(|p| p.name == INSTALLED)
+    let packages = local_packages(root)?;
+    let by_name = by_name(&packages);
+    let installed = by_name
+        .get(INSTALLED)
         .ok_or_else(|| format!("no `{INSTALLED}` package: not an engine checkout"))?;
     let plugins = installed.dependencies.iter().filter(|d| d.kind.is_none());
     let mut roots = GAME.to_vec();
     roots.extend(plugins.map(|d| d.name.as_str()));
 
-    let linked = linked(&packages, &roots);
-    let linked: Vec<&Package> = packages
-        .iter()
-        .filter(|p| linked.contains_key(p.name.as_str()))
+    let linked: Vec<(&Package, BTreeSet<&str>)> = linked(&by_name, &roots)
+        .into_iter()
+        .filter_map(|(name, on)| Some((*by_name.get(name)?, on)))
         .collect();
     let directories = packages.iter().map(Package::directory).collect();
     let listed = sdk_files(root)?;
-    let include = Regex::new(r"\binclude(?:_str|_bytes)?!\s*\(")?;
+    let patterns = Patterns::new()?;
     let mut missing = BTreeSet::new();
-    for package in &linked {
-        for source in sources(package, &directories)? {
-            let text = disk::read(&source)?;
-            for file in embedded(&text, &source, package.directory(), &include)? {
+    for (package, on) in &linked {
+        for source in sources(package, on, &directories, &patterns)? {
+            for file in source.embedded(package.directory(), &patterns) {
                 let has = listed.iter().any(|entry| file.starts_with(entry))
-                    || linked.iter().any(|p| copied(p.directory(), &file));
+                    || linked.iter().any(|(p, _)| copied(p.directory(), &file));
                 if !has {
                     let name = |path: &Path| {
                         disk::relative(path, root).unwrap_or_else(|| path.display().to_string())
                     };
-                    missing.insert(format!("{} (in {})", name(&file), name(&source)));
+                    missing.insert(format!("{} (in {})", name(&file), name(&source.file)));
                 }
             }
         }

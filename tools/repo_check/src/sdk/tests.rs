@@ -1,13 +1,24 @@
 use super::*;
 
-fn files(text: &str) -> Vec<String> {
-    let include = Regex::new(r"\binclude(?:_str|_bytes)?!\s*\(").expect("valid");
-    let (file, package) = ("/repo/plugins/voxel/src/presets.rs", "/repo/plugins/voxel");
-    let found = embedded(text, Path::new(file), Path::new(package), &include).expect("valid");
-    found
-        .iter()
-        .map(|path| disk::relative(path, Path::new("/repo")).expect("inside"))
+const PACKAGE: &str = "/repo/plugins/voxel";
+
+/// `src/<file>` of a package whose `gpu` feature is on.
+fn source(file: &str, text: &str) -> Source {
+    let file = Path::new(PACKAGE).join("src").join(file);
+    let patterns = Patterns::new().expect("valid");
+    Source::of(file, text.into(), &BTreeSet::from(["gpu"]), &patterns).expect("valid")
+}
+
+fn below_repo(paths: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(|path| disk::relative(&path, Path::new("/repo")).expect("inside"))
         .collect()
+}
+
+fn files(text: &str) -> Vec<String> {
+    let patterns = Patterns::new().expect("valid");
+    below_repo(source("presets.rs", text).embedded(Path::new(PACKAGE), &patterns))
 }
 
 #[test]
@@ -27,6 +38,45 @@ fn finds_what_a_source_embeds() {
     assert_eq!(
         files(text),
         ["assets/a.level", "plugins/b.bin", "plugins/voxel/meshes"]
+    );
+}
+
+#[test]
+fn leaves_out_what_a_game_does_not_build() {
+    let text = r#"
+        #[cfg(feature = "editor")]
+        const A: &str = include_str!("../../../assets/editor.txt");
+        #[cfg(feature = "gpu")]
+        const B: &str = include_str!("../../../assets/gpu.txt");
+    "#;
+    assert_eq!(files(text), ["assets/gpu.txt"]);
+    let whole = "#![cfg(feature = \"editor\")]\nconst A: &str = include_str!(\"../../../a.txt\");";
+    assert!(files(whole).is_empty());
+
+    let text = r#"
+        #[cfg(feature = "editor")]
+        mod editor;
+        #[cfg(feature = "gpu")]
+        mod drawing;
+        #[cfg(test)]
+        mod tests;
+    "#;
+    let patterns = Patterns::new().expect("valid");
+    let off = |file| {
+        let mut off = below_repo(source(file, text).modules_off(&patterns));
+        off.sort();
+        off
+    };
+    assert_eq!(
+        off("lib.rs"),
+        ["plugins/voxel/src/editor", "plugins/voxel/src/tests"]
+    );
+    assert_eq!(
+        off("panel.rs"),
+        [
+            "plugins/voxel/src/panel/editor",
+            "plugins/voxel/src/panel/tests"
+        ]
     );
 }
 
@@ -86,7 +136,7 @@ fn a_game_links_what_its_features_turn_on() {
             vec![dependency("widgets", true)],
         ),
     ];
-    let linked = linked(&packages, &["plugin"]);
+    let linked = linked(&by_name(&packages), &["plugin"]);
     assert_eq!(
         linked.keys().copied().collect::<Vec<_>>(),
         ["component", "drawing", "plugin"]
