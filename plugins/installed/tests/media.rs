@@ -497,10 +497,13 @@ fn what_lights_the_media() {
         ("smoke", glowing_smoke),
     ] {
         for albedo in [0.9, 0.3] {
-            for (lights, sky) in [("sun", vec![]), ("sun_and_sky", vec![clear_sky()])] {
+            let lit = [
+                ("sun", vec![sun(12.0)]),
+                ("sun_and_sky", vec![sun(4.0), clear_sky()]),
+            ];
+            for (lights, mut objects) in lit {
                 let name = format!("{medium}_{albedo}_{lights}");
-                let mut objects = vec![sun(12.0), pale(make([0.0, 3.0, 0.0]), albedo)];
-                objects.extend(sky);
+                objects.push(pale(make([0.0, 3.0, 0.0]), albedo));
                 let [drawn, reference] = drawn_and_reference(&screen, &name, objects, LIT_CAMERA);
                 for part in parts {
                     let [drawn, reference] = [&drawn, &reference].map(|image| mean(image, part));
