@@ -263,11 +263,10 @@ pub fn learn(image: &mut Image, library: &Library<'_>) -> Result<()> {
         }
         for reference in references(image, library, section)? {
             match reference {
-                Reference::Named(name, thing) if image.get(name).is_none() => {
+                Reference::Named(name, thing, of) => {
                     image.add(name, thing);
-                    open.extend(Seen::named(image, library, name));
+                    open.extend(of);
                 }
-                Reference::Named(..) => {}
                 Reference::Nameless(section) => open.push(section),
             }
         }
@@ -283,7 +282,11 @@ struct Seen {
 
 impl Seen {
     fn named(image: &Image, library: &Library<'_>, name: &str) -> Option<Self> {
-        let (place, thing) = (library.place(name)?, image.get(name)?);
+        Self::at(image, library.place(name)?, image.get(name)?)
+    }
+
+    /// The section of `place`, when that is `thing`.
+    fn at(image: &Image, place: Place, thing: Thing) -> Option<Self> {
         let distance = thing.address.checked_sub(image.start)?;
         (thing.what != What::ThreadLocal).then_some(Self {
             section: place.section,
@@ -293,7 +296,8 @@ impl Seen {
 }
 
 enum Reference<'a> {
-    Named(&'a str, Thing),
+    /// With its section: units can have a copy each of one name.
+    Named(&'a str, Thing, Option<Seen>),
     Nameless(Seen),
 }
 
@@ -328,14 +332,12 @@ fn references<'a>(
                 if let Target::Named(name) = target {
                     let (address, what) = (u64::from(value as u32), What::ThreadLocal);
                     let size = 0;
-                    found.push(Reference::Named(
-                        name,
-                        Thing {
-                            address,
-                            size,
-                            what,
-                        },
-                    ));
+                    let thing = Thing {
+                        address,
+                        size,
+                        what,
+                    };
+                    found.push(Reference::Named(name, thing, None));
                 }
                 continue;
             }
@@ -352,12 +354,15 @@ fn references<'a>(
         }
         match target {
             // Another library's name is for a jump to it, or for where its address is.
-            Target::Named(name) if library.place(name).is_some() => {
-                let is_function = library.functions.contains_key(name);
-                let thing = linked.thing(image.start, distance, is_function);
-                found.push(Reference::Named(name, thing));
+            Target::Named(name) => {
+                let very_one = library.definition(seen.section.object, &relocation)?;
+                if let Some(place) = very_one.or_else(|| library.place(name)) {
+                    let is_function = library.functions.contains_key(name);
+                    let thing = linked.thing(image.start, distance, is_function);
+                    let of = Seen::at(image, place, thing);
+                    found.push(Reference::Named(name, thing, of));
+                }
             }
-            Target::Named(_) => {}
             Target::Nameless(place) => {
                 let is_code = library.section(place.section)?.kind() == SectionKind::Text;
                 if let (false, Some(distance)) = (is_code, distance.checked_sub(place.offset)) {

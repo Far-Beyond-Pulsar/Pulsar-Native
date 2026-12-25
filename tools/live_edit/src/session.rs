@@ -225,7 +225,7 @@ impl Session {
         for image in &mut self.images {
             let mut names = old.functions.keys().filter(|name| name.contains(&own));
             if names.any(|name| image.get(name).is_some())
-                && self.learned.insert((path.clone(), image.path.clone()))
+                && !self.learned.contains(&(path.clone(), image.path.clone()))
             {
                 // The very code the program was linked from.
                 let built = map(&path)?;
@@ -236,6 +236,7 @@ impl Session {
                     let agreed = built.agreed.iter();
                     image.agreed.extend(agreed.map(|name| (*name).to_owned()));
                 }
+                self.learned.insert((path.clone(), image.path.clone()));
                 debug!(took = ?started.elapsed(), image = image.name(), "found its things");
             }
         }
