@@ -284,7 +284,7 @@ fn fly(arguments: &str) -> Result<serde_json::Value, String> {
     let camera = arguments
         .relative
         .then(|| {
-            super::tools::inspect::query_camera(&state, CAMERA_ANSWER).map_err(|e| e.to_string())
+            super::tools::query_camera(&state, CAMERA_ANSWER).map_err(|e| e.to_string())
         })
         .transpose()?;
     let plan = arguments.plan(camera)?;
