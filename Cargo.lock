@@ -5092,7 +5092,6 @@ dependencies = [
 name = "fluids_component"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
  "editor_task_queue",
  "engine_class_derive",
  "fluids_sim",
@@ -5133,7 +5132,6 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
- "serde",
  "serde_json",
  "ui_level_editor",
 ]
@@ -17384,7 +17382,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17395,12 +17393,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "quasar-core",
 ]
@@ -17408,12 +17406,12 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 
 [[package]]
 name = "quasar-voice"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "opus1",
  "quasar-audio",
