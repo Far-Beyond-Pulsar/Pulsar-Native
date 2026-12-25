@@ -47,6 +47,50 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr/src/lib.rs"
 name = "air_light"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
 
+[[test]]
+name = "pipeline_status"
+path = "../../crates/renderer/helio/crates/helio/tests/pipeline_status.rs"
+
+[[test]]
+name = "status_screen"
+path = "../../crates/renderer/helio/crates/helio/tests/status_screen.rs"
+
+[[test]]
+name = "dynamic_attachment_pipeline_demo"
+path = "../../crates/renderer/helio/crates/helio-core/tests/dynamic_attachment_pipeline_demo.rs"
+
+[[test]]
+name = "graphics_compute_order"
+path = "../../crates/renderer/helio/crates/helio-core/tests/graphics_compute_order.rs"
+
+[[test]]
+name = "leased_buffers"
+path = "../../crates/renderer/helio/crates/helio-core/tests/leased_buffers.rs"
+
+[[test]]
+name = "parallel_order_independence"
+path = "../../crates/renderer/helio/crates/helio-core/tests/parallel_order_independence.rs"
+
+[[test]]
+name = "pass_recipe"
+path = "../../crates/renderer/helio/crates/helio-core/tests/pass_recipe.rs"
+
+[[test]]
+name = "port_bindings"
+path = "../../crates/renderer/helio/crates/helio-core/tests/port_bindings.rs"
+
+[[test]]
+name = "render_graph_resize_contract"
+path = "../../crates/renderer/helio/crates/helio-core/tests/render_graph_resize_contract.rs"
+
+[[test]]
+name = "views"
+path = "../../crates/renderer/helio/crates/helio-core/tests/views.rs"
+
+[[test]]
+name = "far_occlusion_port"
+path = "../../crates/renderer/helio/crates/helio-frame-api/tests/far_occlusion_port.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
@@ -69,6 +113,7 @@ helio-pass-tsr = { workspace = true }
 helio-presets = { workspace = true }
 helio-spine = { workspace = true }
 helio-settings = { workspace = true }
+image = { workspace = true, features = ["png"] }
 pollster = "0.4"
 profiling = { workspace = true }
 pulsar_scenedb = { workspace = true }
@@ -77,3 +122,4 @@ wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true
+

@@ -285,3 +285,5 @@ Sprite.Timeline.OnionAfter: Danach %{count}
 Sprite.Timeline.PlaysTag: Spielt Tag „%{name}“
 Sprite.Timeline.PlaysAll: Spielt alle Frames
 Sprite.Timeline.Duration: "%{ms} ms, gesamt %{total} ms"
+
+

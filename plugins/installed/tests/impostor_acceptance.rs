@@ -1031,6 +1031,68 @@ fn traced_casters_leave_the_sun_faces_and_come_back() {
     assert_eq!(differing, 0, "the faces do not hold the caster as before");
 }
 
+/// The caster over an unbounded sea below it, whose planar reflection is a capture.
+fn sea_scene() -> LevelEditorState {
+    let mut state = shadowed_scene(false);
+    let mut below = ui_level_editor::scene_edit::Transform::default();
+    below.position = [0.0, -f64::from(RADIUS) * 1.5, 0.0];
+    let sea = add_object_at(&mut state, "sea", below);
+    assert!(
+        ui_level_editor::commands::execute_command(
+            &mut state,
+            ui_level_editor::commands::SceneCommand::AddComponent {
+                id: sea,
+                class_name: "WaterVolumeComponent".into(),
+                value: None,
+            },
+        )
+        .changed
+    );
+    state
+}
+
+/// The bytes of tracer images the frame reports once the caster is traced:
+/// the main view's, and a reflection capture's where it traces too.
+fn traced_image_bytes(harness: &Harness, state: &LevelEditorState) -> u64 {
+    let far = camera(6.0);
+    let mut renderer = harness.renderer(state, far);
+    harness.until_resident(&mut renderer, far);
+    until_traced(harness, &mut renderer, far);
+    let mut most = 0;
+    for _ in 0..SETTLE {
+        harness.frames(&mut renderer, far, 2);
+        most = most.max(stat(&renderer, "impostors.traced_image_bytes"));
+    }
+    assert_eq!(stat(&renderer, "impostors.traced_unavailable"), 0);
+    most
+}
+
+/// `impostors.traced_shadows_in_reflections`: a capture's graph traces too, so
+/// the frame holds its images beside the main view's; off, only the main view's.
+#[test]
+fn a_reflection_capture_traces_the_casters_when_asked() {
+    let Some((harness, _project, _held)) = setup("impostor-traced-capture") else {
+        return;
+    };
+    if !harness
+        .device
+        .features()
+        .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        || !helio_core::texture_table_uses_binding_arrays(harness.device.features())
+    {
+        eprintln!("skipping: the tracer needs a GPU draw count and binding arrays");
+        return;
+    }
+    let _traced = traced_shadows(true);
+    let state = sea_scene();
+    let without = traced_image_bytes(&harness, &state);
+    let _reflections = ImpostorSetting::set("traced_shadows_in_reflections", true, false);
+    let with = traced_image_bytes(&harness, &state);
+    println!("tracer images: {without} bytes, {with} with the reflection's");
+    assert!(without > 0, "the main view never traced");
+    assert!(with > without, "the capture never traced");
+}
+
 /// Every debug view the impostors register paints the baked mesh, in a frame of
 /// the engine's own: none is empty, and none shows the shaded surface instead.
 #[test]

@@ -34,6 +34,15 @@
 //! square frame; the hand-over depends on the height only), CLADE_AB_SETTLE (12), CLADE_AB_STILL (32),
 //! CLADE_AB_QUICK=1 (8 azimuths, 7 distances, no turn: an iteration run), CLADE_AB_SWITCH_PIXELS (320),
 //! CLADE_AB_FOV (60), CLADE_AB_VIEW_SCALE (0.75: the graph's view height over the frame's), CLADE_AB_DISSOLVE.
+//!
+//! CLADE_AB_CASE=band: the lighting step at the hand-over (Plugin_Meshes#48). At the middle of the dissolve
+//! band, hand-over / (1 + CLADE_AB_DISSOLVE / 2), level, up and down at every azimuth: Clade against the
+//! impostor must differ no more (mean colour over the plant, plus CLADE_AB_BAND_SLACK, default 0) than the
+//! impostor differs from the full geometry. The settings differ per picture and are set before the renderer
+//! is made, so each is a process of its own with one CLADE_AB_OUT: CLADE_AB_BAND=background, full (classic
+//! mesh, impostors off), impostor (everything narrower than 4096 px), clade (impostors off), then score.
+//! CLADE_AB_SWITCH_PIXELS must be the project's switch size in render pixels, or the distance is not the
+//! band's.
 
 use installed_plugins as _;
 use std::collections::BTreeMap;
@@ -732,6 +741,115 @@ fn read_rgb(path: &Path) -> Vec<u8> {
         .into_raw()
 }
 
+/// The middle of the dissolve band: where the hand-over's two sides are compared.
+fn band_distance(p: &Plant, size: u32) -> f64 {
+    handover(p, size) / (1.0 + numf("CLADE_AB_DISSOLVE", 0.25) / 2.0)
+}
+
+fn band_poses(p: &Plant, d: f64, azimuths: u32) -> Vec<Pose> {
+    let mut list = poses(p, d, azimuths);
+    list.retain(|q| q.el != "top");
+    list
+}
+
+fn band_file(out: &Path, picture: &str, species: &str, el: &str, a: u32) -> PathBuf {
+    out.join("band")
+        .join(picture)
+        .join(format!("{species}_{el}_a{a}.png"))
+}
+
+/// Mean brightness of the pixels `img` has over the background `bg`.
+fn plant_brightness(img: &[u8], bg: &[u8]) -> f64 {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for i in 0..img.len() / 3 {
+        if d3(img, bg, i) > MASK {
+            sum += img[i * 3..i * 3 + 3]
+                .iter()
+                .map(|&v| u64::from(v))
+                .sum::<u64>();
+            n += 1;
+        }
+    }
+    sum as f64 / (3 * n.max(1)) as f64
+}
+
+/// Scores the four pictures of the band (`band.json`): the species that fail the gate.
+fn score_band(out: &Path, plants: &[Plant], size: u32, azimuths: u32, slack: f64) -> Vec<String> {
+    let mut failed = Vec::new();
+    let mut report = Vec::new();
+    for p in plants {
+        let (mut clade_step, mut impostor_step, mut bright, mut n) = (0.0, 0.0, [0.0f64; 3], 0u32);
+        // The distance does not change which poses there are, only where their cameras stand.
+        for q in band_poses(p, 1.0, azimuths) {
+            let [bg, full, imp, clade] = ["background", "full", "impostor", "clade"]
+                .map(|picture| read_rgb(&band_file(out, picture, p.name, q.el, q.a)));
+            let near = compare(&imp, &clade, &bg, size as usize);
+            let far = compare(&full, &imp, &bg, size as usize);
+            if near.cov_a <= 1e-4 || far.cov_a <= 1e-4 {
+                continue;
+            }
+            clade_step += near.colour;
+            impostor_step += far.colour;
+            for (sum, img) in bright.iter_mut().zip([&full, &imp, &clade]) {
+                *sum += plant_brightness(img, &bg);
+            }
+            n += 1;
+        }
+        assert!(
+            n > 0,
+            "{}: no band pose shows the plant in both the full and the impostor picture",
+            p.name
+        );
+        let k = f64::from(n);
+        let (clade_step, impostor_step) = (clade_step / k, impostor_step / k);
+        let [full, imp, clade] = bright.map(|b| b / k);
+        // Identical pictures mean the settings did not apply: not a measurement.
+        let ok = impostor_step > 0.0 && clade_step <= impostor_step + slack;
+        println!(
+            "BAND {}: Clade vs impostor {clade_step:.2}, impostor vs full {impostor_step:.2}; brightness full {full:.1} impostor {imp:.1} Clade {clade:.1}; {n} poses: {}",
+            p.name,
+            if ok { "PASS" } else { "FAIL" }
+        );
+        report.push(json!({"species": p.name, "clade_vs_impostor": clade_step, "impostor_vs_full": impostor_step,
+            "brightness": {"full": full, "impostor": imp, "clade": clade}, "poses": n, "pass": ok}));
+        if !ok {
+            failed.push(p.name.to_owned());
+        }
+    }
+    std::fs::write(
+        out.join("band").join("band.json"),
+        serde_json::to_vec_pretty(&Value::Array(report)).unwrap(),
+    )
+    .unwrap();
+    failed
+}
+
+/// The gate passes a Clade step no larger than the impostor's own, and fails a larger one.
+#[test]
+fn the_band_gate_compares_clade_to_the_impostors_own_step() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("band_gate");
+    let plant = Plant {
+        name: "square",
+        at: [0.0; 3],
+        height: 8.0,
+        radius: 3.0,
+    };
+    let write = |picture: &str, grey: u8| {
+        for q in band_poses(&plant, 1.0, 1) {
+            let path = band_file(&out, picture, plant.name, q.el, q.a);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            image::save_buffer(&path, &[grey; 8 * 8 * 3], 8, 8, image::ColorType::Rgb8).unwrap();
+        }
+    };
+    write("background", 0);
+    write("full", 100);
+    write("impostor", 120);
+    write("clade", 130);
+    assert!(score_band(&out, &[plant], 8, 1, 0.0).is_empty());
+    write("clade", 160);
+    assert_eq!(score_band(&out, &[plant], 8, 1, 0.0), ["square"]);
+}
+
 /// Split mode, one process per mode (CLADE_AB_SPLIT=C, A, B or A2): the layer is put in its mode once, before
 /// the first frame, and never switched, so no toggle can block a measurement. Every pose's frame goes to
 /// frames/<mode>/ (PNG), the still poses' per-pixel deviation (f32), and per moving sequence the motion bits
@@ -1162,6 +1280,22 @@ fn clade_ab() {
         score_split(&out, &plants, size);
         return;
     }
+    let band = (var("CLADE_AB_CASE").as_deref() == Some("band")).then(|| must("CLADE_AB_BAND"));
+    if band.as_deref() == Some("score") {
+        let failed = score_band(
+            &out,
+            &plants,
+            size,
+            azimuths,
+            numf("CLADE_AB_BAND_SLACK", 0.0),
+        );
+        println!("CLADE_AB_DONE band score");
+        assert!(
+            failed.is_empty(),
+            "Clade steps more than the impostor does at the band: {failed:?}"
+        );
+        return;
+    }
 
     engine_state::EngineContext::new().set_global();
     // The editor's order (ui_core publish_project_path): register the settings, activate the project, load its
@@ -1176,7 +1310,18 @@ fn clade_ab() {
     }
     // CLADE_AB_SET="owner.key=value,...": project settings over the loaded ones (a fix check without a
     // rebuild, e.g. clade.temporal=false). Values: true/false, a number, else text.
-    let overrides = var("CLADE_AB_SET").unwrap_or_default();
+    let mut overrides = var("CLADE_AB_SET").unwrap_or_default();
+    // The band case's own settings, after CLADE_AB_SET so that they hold.
+    match band.as_deref() {
+        None | Some("background") => {}
+        Some("full" | "clade") => overrides.push_str(",impostors.enabled=false"),
+        Some("impostor") => overrides.push_str(
+            ",impostors.enabled=true,impostors.switch_size=4096,impostors.dissolve_band=0",
+        ),
+        Some(other) => {
+            panic!("CLADE_AB_BAND is background, full, impostor, clade or score, not {other}")
+        }
+    }
     for item in overrides.split(',').filter(|s| !s.trim().is_empty()) {
         let (path, value) = item
             .split_once('=')
@@ -1475,6 +1620,40 @@ fn clade_ab() {
             failed, 0,
             "Clade's plant did not reach the visibility buffer at {failed} poses"
         );
+        return;
+    }
+
+    if let Some(picture) = band.as_deref() {
+        let mode = match picture {
+            "background" => Mode::C,
+            "clade" => Mode::B,
+            _ => Mode::A,
+        };
+        if picture == "impostor" {
+            assert!(
+                ready >= want,
+                "the impostor picture needs every atlas: {ready} of {want}"
+            );
+        }
+        for p in &plants {
+            NEAR.with(|n| n.set(Some(near_cam(p))));
+            let d = band_distance(p, size);
+            let list = band_poses(p, d, azimuths);
+            set_mode(&gpu, &state, &mut rd, mode, list[0].cam);
+            settle(&gpu, &mut rd, list[0].cam, 120);
+            for q in &list {
+                settle(&gpu, &mut rd, q.cam, settle_n.max(32));
+                let path = band_file(&out, picture, p.name, q.el, q.a);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                image::save_buffer(&path, &gpu.read(), size, size, image::ColorType::Rgb8).unwrap();
+            }
+            println!(
+                "BAND {picture} {}: {} poses at {d:.1} m ({settings_line})",
+                p.name,
+                list.len()
+            );
+        }
+        println!("CLADE_AB_DONE band {picture}");
         return;
     }
 

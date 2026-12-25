@@ -85,14 +85,134 @@ fn importer_of(source: &Path) -> Result<&'static dyn Importer, String> {
         .ok_or_else(|| format!("{} is not an importable format", source.display()))
 }
 
+/// What to import, and how. The files share one format's options.
+#[derive(Clone, Debug)]
+pub struct ImportRequest {
+    pub project_root: PathBuf,
+    /// Project files of importable formats.
+    pub sources: Vec<PathBuf>,
+    pub mode: ImportMode,
+    /// Option values by key, as [`Importer::serialize_options`] writes them.
+    pub options: serde_json::Value,
+    /// The import companions to run once each asset is written (ids from
+    /// [`crate::offers_for`]).
+    pub companions: Vec<String>,
+}
+
+/// How the import of one source ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportOutcome {
+    pub source: PathBuf,
+    /// The files written, project-relative, the main asset first.
+    pub result: Result<Vec<String>, ImportError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportError {
+    /// Stopped before it wrote anything.
+    Cancelled,
+    /// The importer's own message.
+    Failed(String),
+}
+
+impl From<String> for ImportError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+/// The stage (`TaskSnapshot::detail`) of an import whose turn has not come.
+/// Until then it can be cancelled.
+pub const STAGE_WAITING: &str = "Waiting";
+
+/// Says once how the import of a source ended: also when its task is dropped,
+/// which is what happens to one cancelled while it is queued.
+struct Report {
+    source: PathBuf,
+    done: Option<Arc<dyn Fn(ImportOutcome) + Send + Sync>>,
+}
+
+impl Report {
+    fn send(&mut self, result: Result<Vec<String>, ImportError>) {
+        if let Some(done) = self.done.take() {
+            done(ImportOutcome {
+                source: self.source.clone(),
+                result,
+            });
+        }
+    }
+}
+
+impl Drop for Report {
+    fn drop(&mut self) {
+        let error = if std::thread::panicking() {
+            ImportError::Failed("the import stopped unexpectedly; its task's log says why".into())
+        } else {
+            ImportError::Cancelled
+        };
+        self.send(Err(error));
+    }
+}
+
+/// Import `request`, one task per source, in the order of its sources. The
+/// sources of a request convert one at a time. `done` hears how each ended,
+/// on the task's thread.
+pub fn submit(
+    request: ImportRequest,
+    done: Arc<dyn Fn(ImportOutcome) + Send + Sync>,
+) -> Vec<TaskId> {
+    let turn = Arc::new(Mutex::new(()));
+    let request = Arc::new(request);
+    let verb = match request.mode {
+        ImportMode::ConvertInPlace => "Convert",
+        ImportMode::Link => "Import",
+    };
+    request
+        .sources
+        .iter()
+        .map(|source| {
+            let description = TaskDescription::new(
+                format!("{verb} {}", file_title(source)),
+                TASK_CATEGORY,
+                TaskDuration::Long,
+            );
+            let (request, turn) = (Arc::clone(&request), Arc::clone(&turn));
+            let mut report = Report {
+                source: source.clone(),
+                done: Some(Arc::clone(&done)),
+            };
+            editor_task_queue::global().submit(description, move |task| {
+                task.report_progress(0.0, STAGE_WAITING);
+                let _turn = turn.lock();
+                let result = convert(&request, &report.source, &task);
+                let status = match &result {
+                    Ok(_) => Ok(()),
+                    Err(ImportError::Cancelled) => Err("cancelled".into()),
+                    Err(ImportError::Failed(error)) => Err(error.clone()),
+                };
+                report.send(result);
+                status
+            })
+        })
+        .collect()
+}
+
+/// Import one source. Returns the files written, project-relative, the main
+/// asset first.
 fn convert(
-    project_root: &Path,
+    request: &ImportRequest,
     source: &Path,
-    mode: ImportMode,
-    options: &Mutex<OptionValues>,
-    companions: &[String],
     task: &TaskContext,
-) -> Result<(), String> {
+) -> Result<Vec<String>, ImportError> {
+    let ImportRequest {
+        project_root,
+        mode,
+        companions,
+        ..
+    } = request;
+    if task.is_cancelled() {
+        return Err(ImportError::Cancelled);
+    }
     let importer = importer_of(source)?;
     let dir = source.parent().unwrap_or(project_root);
     let asset = importer.asset_path(dir, source);
@@ -100,8 +220,9 @@ fn convert(
 
     task.report_progress(0.1, "Reading source");
     let (source_hash, source_size) = hash_file(source).map_err(|error| format!("{error:#}"))?;
+    // The last chance to stop: from here on, assets are written.
     if task.is_cancelled() {
-        return Err("cancelled".into());
+        return Err(ImportError::Cancelled);
     }
 
     task.report_progress(0.3, "Converting");
@@ -110,18 +231,18 @@ fn convert(
         .find_source(&key)
         .map(|record| record.outputs.clone())
         .unwrap_or_default();
-    let chosen_options = options.lock();
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let options = importer.stored_options(&asset, ext, Some(&request.options));
     let mut imported = importer.import(
         source,
         &asset,
-        &chosen_options,
+        &options,
         &Previous {
             project_root,
             outputs: &earlier,
         },
     )?;
-    let stored_options = importer.serialize_options(&chosen_options);
-    drop(chosen_options);
+    let stored_options = importer.serialize_options(&options);
     run_companions(
         project_root,
         importer,
@@ -132,6 +253,7 @@ fn convert(
     );
 
     task.report_progress(0.9, "Recording");
+    let written = files_written(project_root, &imported);
     match mode {
         ImportMode::Link => with_db(project_root, |db| {
             db.upsert(ImportRecord {
@@ -144,7 +266,7 @@ fn convert(
                 outputs: imported.outputs,
                 companions: companions.to_vec(),
             })
-        }),
+        })?,
         ImportMode::ConvertInPlace => {
             // The asset is written; only now is the source expendable. It goes
             // to the trash rather than away. The conversion has succeeded
@@ -165,9 +287,25 @@ fn convert(
                     task.report_progress(0.95, "Converted; source left in place");
                 }
             }
-            with_db(project_root, |db| db.remove_source(&key))
+            with_db(project_root, |db| db.remove_source(&key))?
         }
     }
+    Ok(written)
+}
+
+/// The files of an import, project-relative, the main asset first.
+fn files_written(project_root: &Path, imported: &Imported) -> Vec<String> {
+    let mut files = vec![relative_key(project_root, &imported.asset)];
+    let parts = imported.parts.iter();
+    let others = parts
+        .map(|part| relative_key(project_root, &part.asset))
+        .chain(imported.outputs.iter().map(|output| output.path.clone()));
+    for file in others {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
 }
 
 /// Run the import companions the user accepted, now that the native asset
@@ -260,8 +398,8 @@ fn part_assignments(part: &ImportedPart, assignments: &[(u32, String)]) -> Vec<(
         .collect()
 }
 
-/// Convert `sources` (project files of importable formats), one task each,
-/// with the shared `options` the configurator produced for their format.
+/// [`submit`] for a caller that has decoded options and does not need to hear
+/// how it ended.
 pub fn submit_import(
     project_root: PathBuf,
     sources: Vec<PathBuf>,
@@ -271,8 +409,7 @@ pub fn submit_import(
     submit_import_with_companions(project_root, sources, mode, options, Vec::new())
 }
 
-/// [`submit_import`], also running the import companions named in
-/// `companions` (ids from [`crate::offers_for`]) once each asset is written.
+/// [`submit_import`], also running `companions`.
 pub fn submit_import_with_companions(
     project_root: PathBuf,
     sources: Vec<PathBuf>,
@@ -280,25 +417,20 @@ pub fn submit_import_with_companions(
     options: Arc<Mutex<OptionValues>>,
     companions: Vec<String>,
 ) -> Vec<TaskId> {
-    sources
-        .into_iter()
-        .map(|source| {
-            let verb = match mode {
-                ImportMode::ConvertInPlace => "Convert",
-                ImportMode::Link => "Import",
-            };
-            let description = TaskDescription::new(
-                format!("{verb} {}", file_title(&source)),
-                TASK_CATEGORY,
-                TaskDuration::Long,
-            );
-            let (root, options) = (project_root.clone(), Arc::clone(&options));
-            let companions = companions.clone();
-            editor_task_queue::global().submit(description, move |task| {
-                convert(&root, &source, mode, &options, &companions, &task)
-            })
-        })
-        .collect()
+    let importer = sources.first().and_then(|source| importer_of(source).ok());
+    let options = importer.map_or(serde_json::Value::Null, |importer| {
+        importer.serialize_options(&options.lock())
+    });
+    submit(
+        ImportRequest {
+            project_root,
+            sources,
+            mode,
+            options,
+            companions,
+        },
+        Arc::new(|_| {}),
+    )
 }
 
 /// Scan `project_root` for importable sources as a task, so it shows in the
@@ -397,4 +529,56 @@ pub fn unignore_sources(project_root: &Path, sources: &[PathBuf]) -> Result<(), 
             db.unignore(&relative_key(project_root, source));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    fn request(root: &Path, names: &[&str]) -> ImportRequest {
+        ImportRequest {
+            project_root: root.to_path_buf(),
+            sources: names.iter().map(|name| root.join(name)).collect(),
+            mode: ImportMode::Link,
+            options: serde_json::Value::Null,
+            companions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_source_says_how_it_ended_and_a_failure_stops_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.fbx"), b"a").unwrap();
+        std::fs::write(root.join("c.fbx"), b"c").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tasks = submit(
+            request(root, &["a.fbx", "missing.fbx", "c.fbx"]),
+            Arc::new(move |outcome| tx.send(outcome).unwrap()),
+        );
+        assert_eq!(tasks.len(), 3);
+        let mut outcomes: Vec<_> = (0..3)
+            .map(|_| rx.recv_timeout(Duration::from_secs(30)).unwrap())
+            .collect();
+        outcomes.sort_by(|a, b| a.source.cmp(&b.source));
+        assert_eq!(outcomes[0].result, Ok(vec!["a.mesh".to_owned()]));
+        assert_eq!(outcomes[1].result, Ok(vec!["c.mesh".to_owned()]));
+        assert!(matches!(outcomes[2].result, Err(ImportError::Failed(_))));
+        assert_eq!(ImportDb::load(root).records.len(), 2);
+    }
+
+    #[test]
+    fn a_task_dropped_before_it_ran_reports_a_cancelled_import() {
+        let (tx, rx) = mpsc::channel();
+        drop(Report {
+            source: "a.fbx".into(),
+            done: Some(Arc::new(move |outcome| tx.send(outcome).unwrap())),
+        });
+        let outcome: ImportOutcome = rx.try_recv().unwrap();
+        assert_eq!(outcome.result, Err(ImportError::Cancelled));
+        assert!(rx.try_recv().is_err(), "it is said once");
+    }
 }

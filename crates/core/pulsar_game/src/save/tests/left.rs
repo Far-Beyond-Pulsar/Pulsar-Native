@@ -357,3 +357,40 @@ fn the_player_enters_a_level_new_and_its_game_mode_goes_on() {
         1
     );
 }
+
+#[test]
+fn the_checkpoint_and_the_match_come_back_with_their_level() {
+    use crate::save::format::RulesState;
+
+    let project = project();
+    let root = project.path();
+    write_other_level(root);
+    let rules = RulesState {
+        checkpoint: Some([4.0, 5.0, 6.0]),
+        // No game mode in this level, so there is no match clock.
+        match_seconds: None,
+        won: Some(true),
+        own_checkpoint: Some([7.0, 8.0, 9.0]),
+    };
+    let held = |game: &TickLoop| {
+        let store = game.scene_store.read();
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        driver.rules_state(&store.world)
+    };
+
+    let mut game = play(root);
+    {
+        let mut store = game.scene_store.write();
+        let mut driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        driver.restore_rules(&mut store.world, &rules);
+    }
+    let saved = save(&mut game, "rules");
+    assert_eq!(saved.rules, Some(rules));
+    assert_eq!(held(&load(root, "rules")), Some(rules));
+
+    // Another level has its own; going back finds this one's again.
+    enter(&mut game, "other.level");
+    assert_eq!(held(&game), None);
+    enter(&mut game, "test.level");
+    assert_eq!(held(&game), Some(rules));
+}

@@ -120,7 +120,11 @@ pub(super) fn handle_mouse_move(
                     );
                 }
             }
-            return;
+            // A tool that only follows the pointer takes nothing from the editor: the
+            // move still reaches the gizmo's hover highlight.
+            if kind != crate::tool_modes::PointerKind::Hover {
+                return;
+            }
         }
         crate::tool_modes::ToolPointerResult::PassThrough => {}
     }
@@ -158,6 +162,10 @@ fn take_pointer(
     locked_cursor_screen_y: &AtomicI32,
     input_state: &InputState,
 ) -> bool {
+    // One button holds the camera at a time: a second press neither moves the lock nor takes over.
+    if ViewportCursorCapture::load(mouse_right_captured, mouse_middle_captured).is_active() {
+        return false;
+    }
     let locked = capture::lock(window, event.position);
     let window_x: f32 = event.position.x.into();
     let window_y: f32 = event.position.y.into();
@@ -191,6 +199,13 @@ fn take_pointer(
     input_state.mouse_x.store(x, Ordering::Relaxed);
     input_state.mouse_y.store(y, Ordering::Relaxed);
     true
+}
+
+/// Whether the capture in progress was started by a button other than `released`. Nothing captured
+/// (a lock that failed) is nobody's: the release still puts the cursor back.
+fn held_by_the_other(right: &AtomicBool, middle: &AtomicBool, released: capture::Button) -> bool {
+    let held = ViewportCursorCapture::load(right, middle).held_button();
+    held.is_some() && !capture::released_ends(held, released)
 }
 
 pub(super) fn handle_right_mouse_down(
@@ -241,7 +256,14 @@ pub(super) fn handle_right_mouse_up(
     mouse_middle_captured: Arc<AtomicBool>,
     locked_cursor_screen_x: Arc<AtomicI32>,
     locked_cursor_screen_y: Arc<AtomicI32>,
-) {
+) -> bool {
+    if held_by_the_other(
+        &mouse_right_captured,
+        &mouse_middle_captured,
+        capture::Button::Right,
+    ) {
+        return false;
+    }
     let restore_x = locked_cursor_screen_x.load(Ordering::Relaxed);
     let restore_y = locked_cursor_screen_y.load(Ordering::Relaxed);
     last_mouse_x.store(0, Ordering::Relaxed);
@@ -255,6 +277,7 @@ pub(super) fn handle_right_mouse_up(
     capture::release(
         (restore_x != i32::MIN && restore_y != i32::MIN).then_some((restore_x, restore_y)),
     );
+    true
 }
 
 pub(super) fn handle_middle_mouse_down(
@@ -302,6 +325,13 @@ pub(super) fn handle_middle_mouse_up(
     locked_cursor_screen_x: Arc<AtomicI32>,
     locked_cursor_screen_y: Arc<AtomicI32>,
 ) {
+    if held_by_the_other(
+        &mouse_right_captured,
+        &mouse_middle_captured,
+        capture::Button::Middle,
+    ) {
+        return;
+    }
     let restore_x = locked_cursor_screen_x.load(Ordering::Relaxed);
     let restore_y = locked_cursor_screen_y.load(Ordering::Relaxed);
     last_mouse_x.store(0, Ordering::Relaxed);

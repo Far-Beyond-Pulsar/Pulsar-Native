@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use engine_fs::virtual_fs;
+use engine_fs::virtual_fs::{self, is_plugin_examples_path};
 use serde_json::Value;
 
 use crate::component::ClassInstance;
@@ -303,17 +303,6 @@ pub fn find_class_dirs(project_root: &Path) -> Vec<PathBuf> {
     found.sort();
     found.dedup();
     found
-}
-
-fn is_plugin_examples_path(project_root: &Path, path: &Path) -> bool {
-    let Ok(relative) = path.strip_prefix(project_root) else {
-        return false;
-    };
-    let mut components = relative.components();
-    if components.next().and_then(|part| part.as_os_str().to_str()) != Some("plugins") {
-        return false;
-    }
-    components.any(|part| part.as_os_str().to_str() == Some("examples"))
 }
 
 /// The project a class directory belongs to: `<project>` for

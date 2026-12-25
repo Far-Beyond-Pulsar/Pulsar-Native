@@ -337,6 +337,7 @@ dependencies = [
  "agent_provider_vertex_ai",
  "plugin_editor_api",
  "pulsar_plugins",
+ "rust-i18n",
 ]
 
 [[package]]
@@ -1161,6 +1162,7 @@ dependencies = [
 name = "audio_component"
 version = "0.1.0"
 dependencies = [
+ "alsa",
  "audio_api",
  "bytemuck",
  "cpal",
@@ -1175,6 +1177,8 @@ dependencies = [
  "jni 0.21.1",
  "ndk-context",
  "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
  "physics_api",
  "profiling_api",
  "pulsar_class",
@@ -1188,6 +1192,7 @@ dependencies = [
  "pulsar_solids",
  "pulsar_world_registry",
  "quasar-audio",
+ "quasar-dsp",
  "quasar-space",
  "quasar-voice",
  "scenedb_api",
@@ -1245,6 +1250,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "tempfile",
  "ui",
@@ -3645,6 +3651,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "tempfile",
@@ -4489,6 +4496,7 @@ name = "engine_class_derive"
 version = "0.1.0"
 dependencies = [
  "gpui-ce",
+ "helio-core",
  "pollster 1.0.1",
  "proc-macro2",
  "pulsar_reflection",
@@ -5223,8 +5231,12 @@ dependencies = [
 name = "fog_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "fog_component",
+ "glam 0.33.5",
+ "helio",
  "rust-i18n",
+ "scenedb_api",
  "ui_level_editor",
 ]
 
@@ -5249,6 +5261,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
  "wgpu",
@@ -5336,6 +5349,7 @@ dependencies = [
  "gpui-ce",
  "parking_lot 0.12.5",
  "rust-i18n",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
@@ -5369,6 +5383,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "ui_level_editor",
@@ -5728,6 +5743,7 @@ dependencies = [
  "glam 0.33.5",
  "helio_component",
  "inventory",
+ "physics_api",
  "plugin_editor_api",
  "pulsar_class",
  "pulsar_events",
@@ -6215,8 +6231,8 @@ dependencies = [
  "futures-concurrency",
  "getrandom 0.4.3",
  "gpui-macros",
+ "gpui_ce_http_client",
  "gpui_collections",
- "gpui_http_client",
  "gpui_refineable",
  "gpui_sum_tree",
  "gpui_util",
@@ -6287,6 +6303,24 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "gpui_ce_http_client"
+version = "0.2.2"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "derive_more 2.1.1",
+ "futures",
+ "http",
+ "http-body",
+ "log",
+ "parking_lot 0.12.5",
+ "serde",
+ "serde_json",
+ "url",
+ "zed-reqwest",
 ]
 
 [[package]]
@@ -6888,6 +6922,7 @@ dependencies = [
 name = "helio-clade-format"
 version = "0.1.0"
 dependencies = [
+ "helio-core",
  "pollster 0.4.0",
  "wgpu",
 ]
@@ -8726,6 +8761,7 @@ dependencies = [
  "helio-presets",
  "helio-settings",
  "helio-spine",
+ "image",
  "pollster 0.4.0",
  "profiling_api",
  "scenedb_api",
@@ -10076,6 +10112,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_common",
  "wgpu",
@@ -10233,6 +10270,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -10351,6 +10389,7 @@ dependencies = [
  "pulsar_script_object_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "tempfile",
@@ -10417,6 +10456,14 @@ name = "litrs"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
+
+[[package]]
+name = "live_edit_link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "load_tester"
@@ -10862,6 +10909,7 @@ dependencies = [
  "profiling_api",
  "psgc",
  "pulsar_reflection",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "tracing",
@@ -10954,6 +11002,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "tempfile",
@@ -11262,6 +11311,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "skeletal_assets",
@@ -11443,6 +11493,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
 ]
 
 [[package]]
@@ -11965,6 +12016,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
  "wgpu",
@@ -12329,6 +12381,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
 ]
@@ -13793,6 +13846,7 @@ dependencies = [
  "particles_component",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_plugins",
  "pulsar_reflection",
  "rust-i18n",
  "serde_json",
@@ -14400,6 +14454,8 @@ dependencies = [
  "engine_state",
  "pulsar_content",
  "pulsar_platforms",
+ "pulsar_plugins",
+ "rust-i18n",
  "serde",
  "serde_json",
  "smol",
@@ -14432,6 +14488,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
  "serde_json",
  "smol",
 ]
@@ -14465,6 +14522,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
  "smol",
  "tempfile",
 ]
@@ -14481,6 +14539,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
  "tempfile",
  "toml 1.1.4+spec-1.1.0",
  "zip 9.5.0",
@@ -14499,11 +14558,13 @@ dependencies = [
 name = "platform_windows_plugin"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
  "engine_state",
  "plugin_editor_api",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
  "smol",
  "tempfile",
  "tracing",
@@ -14676,6 +14737,7 @@ dependencies = [
  "pulsar_script_ts",
  "pulsar_script_vm",
  "pulsar_settings",
+ "rust-i18n",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
@@ -14857,6 +14919,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
  "wgpu",
@@ -14953,6 +15016,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_plugins",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
  "wgpu",
@@ -15316,6 +15380,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "rust-i18n",
  "smol",
  "tempfile",
 ]
@@ -15606,6 +15671,7 @@ dependencies = [
  "ui_fab_search",
  "ui_flamegraph",
  "ui_git_manager",
+ "ui_live_edit",
  "ui_loading_screen",
  "ui_log_viewer",
  "ui_mcp",
@@ -17276,6 +17342,7 @@ dependencies = [
 name = "pulsar_world_store"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "futures-util",
  "rusqlite",
  "sqlx",
@@ -17322,7 +17389,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17333,12 +17400,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "quasar-core",
 ]
@@ -17346,12 +17413,12 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 
 [[package]]
 name = "quasar-voice"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97#337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97"
 dependencies = [
  "opus1",
  "quasar-audio",
@@ -18451,6 +18518,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_project",
  "pulsar_settings",
+ "rust-i18n",
  "serde_json",
  "sha2 0.11.0",
  "tar",
@@ -19514,6 +19582,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar-config",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
  "rust-i18n",
@@ -19603,6 +19672,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -20141,6 +20211,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_world_registry",
+ "rust-i18n",
  "sprite_component",
  "sprite_editor",
  "sprite_format",
@@ -20255,6 +20326,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "sprites_component",
  "sprites_editor",
@@ -22853,6 +22925,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui_live_edit"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_state",
+ "gpui-ce",
+ "inventory",
+ "live_edit_link",
+ "pulsar_findings",
+ "pulsar_plugins",
+ "rust-i18n",
+ "tracing",
+ "ui",
+ "ui_shell",
+]
+
+[[package]]
 name = "ui_loading_screen"
 version = "0.1.0"
 dependencies = [
@@ -23619,6 +23708,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "vehicles_assets",
  "vehicles_component",
  "vehicles_editor",
@@ -23740,6 +23830,7 @@ dependencies = [
  "image",
  "parking_lot 0.12.5",
  "profiling_api",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_world_registry",
  "rust-i18n",
@@ -24027,6 +24118,7 @@ dependencies = [
 name = "water_editor"
 version = "0.1.0"
 dependencies = [
+ "pulsar_plugins",
  "rust-i18n",
  "ui_level_editor",
  "water_component",
