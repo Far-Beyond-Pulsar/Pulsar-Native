@@ -99,6 +99,8 @@ impl ScriptDriver {
     ) {
         self.players.remote.retain(|other| *other != player);
         self.players.pending.remove(&player);
+        // Numbers may be given again: a newcomer must not inherit it.
+        self.player_spawn_points.remove(&player);
         self.end_possession_of(world, player, report);
         let record = self.begin_record(world, player);
         if let Some(state) = self.role_entity(GAME_STATE_ROLE) {

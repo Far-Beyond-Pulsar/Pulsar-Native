@@ -44,6 +44,10 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub fn holds_same_content(&self, _indexed: &Path, _on_disk: &Path) -> bool {
+        false
+    }
+
     pub fn move_path(&self, _from: &Path, _to: &Path) -> Result<()> {
         match self.never {}
     }

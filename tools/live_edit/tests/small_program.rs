@@ -2,10 +2,13 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
+
+use live_edit_link::{EditResult, Phase, State, ToEditor, ToTool, VERSION, receive, send};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -179,6 +182,9 @@ use std::time::Duration;
 
 fn main() {
     println!("goes on from {:?}", std::env::var("PULSAR_CONTINUE_FROM").ok());
+    if let Ok(link) = std::env::var("PULSAR_LIVE_EDIT") {
+        std::fs::write("link", link).unwrap();
+    }
     std::thread::spawn(serve);
     std::panic::set_hook(Box::new(|_| ()));
     std::thread::spawn(|| loop {
@@ -455,4 +461,118 @@ fn a_program_takes_edits_while_it_runs() {
 #[test]
 fn an_optimised_program_takes_edits_while_it_runs() {
     takes_edits(&["-p", "program", "--release"]);
+}
+
+/// The test in the editor's place: what its Reload Code button says and hears.
+struct Button {
+    to: TcpStream,
+    from: BufReader<TcpStream>,
+}
+
+impl Button {
+    fn connect(run: &Run) -> Self {
+        let link = std::fs::read_to_string(run.path("link")).unwrap();
+        let (address, token) = link.split_once(' ').unwrap();
+        let mut to = TcpStream::connect(address).unwrap();
+        to.set_read_timeout(Some(PATIENCE)).unwrap();
+        let hello = ToTool::Hello {
+            token: token.to_owned(),
+            version: VERSION,
+        };
+        send(&mut to, &hello).unwrap();
+        let from = BufReader::new(to.try_clone().unwrap());
+        Self { to, from }
+    }
+
+    fn says(&mut self, message: &ToTool) {
+        send(&mut self.to, message).unwrap();
+    }
+
+    #[track_caller]
+    fn hears(&mut self, wanted: impl Fn(&ToEditor) -> bool) -> ToEditor {
+        loop {
+            let message = receive(&mut self.from).unwrap().expect("the tool is gone");
+            if wanted(&message) {
+                return message;
+            }
+        }
+    }
+
+    #[track_caller]
+    fn state(&mut self, wanted: impl Fn(&State) -> bool) {
+        self.hears(|message| matches!(message, ToEditor::State(state) if wanted(state)));
+    }
+}
+
+fn result<'a>(state: &'a State, package: &str) -> Option<&'a EditResult> {
+    let found = state.results.iter().find(|one| one.package == package);
+    found.map(|one| &one.result)
+}
+
+#[test]
+fn a_program_takes_edits_when_its_button_asks() {
+    let run = Run::new(&["-p", "program"]);
+    run.says("Ready");
+    run.says("opened front 80 wide, brass rings 5");
+    let mut button = Button::connect(&run);
+    button.state(|state| state.phase == Phase::Ready && state.on_save);
+    button.says(&ToTool::OnSave(false));
+    button.state(|state| !state.on_save);
+
+    // A save waits, and two go in at once.
+    run.edit("handle/src/lib.rs", "\"brass\"", "\"a steel one\"");
+    run.edit("door/src/lib.rs", "WIDTH: u32 = 80", "WIDTH: u32 = 95");
+    button.state(|state| state.waiting == ["door", "handle"] && state.results.is_empty());
+    button.says(&ToTool::Apply);
+    button.state(|state| {
+        state.waiting.is_empty()
+            && matches!(result(state, "door"), Some(EditResult::Live { .. }))
+            && matches!(result(state, "handle"), Some(EditResult::Live { .. }))
+    });
+    run.says("opened front 95 wide, a steel one rings 5");
+
+    // What does not compile stays, and goes in once it is right.
+    run.edit("door/src/lib.rs", "    WIDTH\n", "    \"WIDTH\"\n");
+    button.state(|state| state.waiting == ["door"]);
+    button.says(&ToTool::Apply);
+    button.state(|state| {
+        let Some(EditResult::Errors { errors, .. }) = result(state, "door") else {
+            return false;
+        };
+        let named = errors[0].file.as_ref().is_some_and(|file| file.is_file());
+        state.waiting == ["door"] && named && errors[0].line > 0
+    });
+    run.edit("door/src/lib.rs", "    \"WIDTH\"\n", "    WIDTH + 1\n");
+    button.says(&ToTool::Apply);
+    button.state(|state| state.waiting.is_empty());
+    run.says("opened front 96 wide");
+
+    // A function that is new in one crate is not there for another's edit.
+    run.edit(
+        "handle/src/lib.rs",
+        "pub fn turned",
+        "pub fn shade() -> u32 { 1 }\n\npub fn turned",
+    );
+    run.edit("door/src/lib.rs", "WIDTH + 1", "WIDTH + handle::shade()");
+    button.says(&ToTool::Apply);
+    button.state(|state| {
+        matches!(
+            result(state, "door"),
+            Some(EditResult::Errors { hint: Some(hint), .. }) if hint.contains("handle")
+        )
+    });
+
+    // A new start: refused, then taken.
+    write(&run.path("busy"), "");
+    button.says(&ToTool::Restart);
+    button.hears(
+        |message| matches!(message, ToEditor::RestartRefused(why) if why.contains("Hero.class")),
+    );
+    std::fs::remove_file(run.path("busy")).unwrap();
+    button.says(&ToTool::Restart);
+    run.says("goes on from Some");
+    run.says("Ready");
+    // The next editor hears that edits are still held.
+    let mut button = Button::connect(&run);
+    button.state(|state| state.phase == Phase::Ready && !state.on_save && state.waiting.is_empty());
 }

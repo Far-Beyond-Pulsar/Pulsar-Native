@@ -33,23 +33,26 @@ mod machine;
 mod packages;
 mod plan;
 mod process;
+mod remote;
 mod session;
 mod snapshot;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitCode};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Parser;
+use live_edit_link::{EditResult, PackageResult, Phase, State};
 use notify::{RecursiveMode, Watcher as _};
 use tracing::{error, info, warn};
 
 use editor::Work;
 use packages::Packages;
 use process::Process;
+use remote::Remote;
 use session::{Outcome, Session};
 use snapshot::Snapshot;
 
@@ -97,7 +100,8 @@ fn main() -> ExitCode {
 fn run(arguments: &Arguments) -> Result<()> {
     let repository = std::env::current_dir()?;
     let packages = Packages::read(&repository)?;
-    let events = watch(&packages)?;
+    let (send, events) = watch(&packages)?;
+    let mut board = Board::new();
     let build: Vec<String> = arguments
         .build
         .split_whitespace()
@@ -122,7 +126,16 @@ fn run(arguments: &Arguments) -> Result<()> {
         let started = Instant::now();
         let name = format!("{}{}", arguments.program, std::env::consts::EXE_SUFFIX);
         let program = built.folder.join(name);
-        let mut child = editor::start(&program, &repository, &arguments.editor, work.as_ref())?;
+        let remote = Remote::listen(send.clone(), board.on_save)?;
+        // What was saved before this build is in it.
+        board.forget();
+        let mut child = editor::start(
+            &program,
+            &repository,
+            &arguments.editor,
+            work.as_ref(),
+            &remote.link,
+        )?;
         let left = built.folder.join("live_edit_work");
         let serve = || {
             // The editor loads meanwhile.
@@ -143,6 +156,8 @@ fn run(arguments: &Arguments) -> Result<()> {
                 &mut session,
                 &mut child,
                 &events,
+                &remote,
+                &mut board,
                 &left.join((start % 2).to_string()),
                 again,
             )
@@ -163,41 +178,137 @@ fn run(arguments: &Arguments) -> Result<()> {
 }
 
 /// Something the person did.
-enum Event {
+pub enum Event {
     /// Saved a source file of this package.
     Saved(String),
     /// Asked for a new start.
     Again,
+    /// Asked for what waits to go in.
+    Apply,
+    /// Asked for edits to go in on every save, or only when asked.
+    OnSave(bool),
 }
 
-/// Bring every edit in until the editor ends. With work when it is to start again:
+/// What the editor's Reload Code button shows. Kept by this program, which
+/// outlives the editor.
+struct Board {
+    /// Stays over a new start.
+    on_save: bool,
+    /// Packages with saved edits that did not go in.
+    waiting: BTreeSet<String>,
+    results: BTreeMap<String, PackageResult>,
+    /// Packages saved since the editor was built.
+    edited: BTreeSet<String>,
+    number: u64,
+}
+
+impl Board {
+    fn new() -> Self {
+        Self {
+            on_save: true,
+            waiting: BTreeSet::new(),
+            results: BTreeMap::new(),
+            edited: BTreeSet::new(),
+            number: 0,
+        }
+    }
+
+    /// The editor is new: it has every edit.
+    fn forget(&mut self) {
+        self.waiting.clear();
+        self.results.clear();
+        self.edited.clear();
+    }
+
+    fn state(&self, phase: Phase) -> State {
+        State {
+            phase,
+            on_save: self.on_save,
+            waiting: self.waiting.iter().cloned().collect(),
+            results: self.results.values().cloned().collect(),
+        }
+    }
+
+    /// Note what became of `package`: `None` when nothing is different.
+    fn note(&mut self, package: &str, result: Option<EditResult>) {
+        let went_in = matches!(
+            result,
+            None | Some(EditResult::Live { .. } | EditResult::Unused)
+        );
+        if went_in {
+            self.waiting.remove(package);
+        }
+        let Some(result) = result else {
+            self.results.remove(package);
+            return;
+        };
+        self.number += 1;
+        let result = PackageResult {
+            package: package.to_owned(),
+            number: self.number,
+            result,
+        };
+        self.results.insert(package.to_owned(), result);
+    }
+}
+
+/// Bring edits in until the editor ends. With work when it is to start again:
 /// it leaves that in `folder`. `build` says whether the editor builds.
+#[allow(clippy::too_many_arguments)]
 fn follow(
     session: &mut Session,
     child: &mut Child,
     events: &Receiver<Event>,
+    remote: &Remote,
+    board: &mut Board,
     folder: &Path,
     build: impl Fn() -> Result<bool>,
 ) -> Result<Option<Work>> {
-    let mut waiting = BTreeSet::new();
+    // What goes in at the next rest. A package that did not go in waits, and is
+    // only tried again once it is saved or asked for.
+    let mut due = BTreeSet::new();
+    remote.show(board.state(Phase::Ready));
     loop {
-        match events.recv_timeout(if waiting.is_empty() { LOOK } else { REST }) {
+        match events.recv_timeout(if due.is_empty() { LOOK } else { REST }) {
             Ok(Event::Saved(package)) => {
-                waiting.insert(package);
+                board.edited.insert(package.clone());
+                let new = board.waiting.insert(package.clone());
+                if board.on_save {
+                    due.insert(package);
+                } else if new {
+                    remote.show(board.state(Phase::Ready));
+                }
                 continue;
             }
+            Ok(Event::Apply) => due.extend(board.waiting.iter().cloned()),
+            Ok(Event::OnSave(on)) => {
+                board.on_save = on;
+                if on {
+                    due.extend(board.waiting.iter().cloned());
+                } else {
+                    due.clear();
+                }
+                remote.show(board.state(Phase::Ready));
+            }
             Ok(Event::Again) => {
+                remote.show(board.state(Phase::Building));
                 // Windows lets nobody replace the files of a running program. Where
                 // it can be, the editor goes on until the next one is there.
                 if !cfg!(windows) && !build()? {
-                    warn!("The editor goes on: the new one does not build");
-                    continue;
+                    let why = "the new one does not build";
+                    warn!("The editor goes on: {why}");
+                    remote.refused(why.to_owned());
+                } else {
+                    disk::remove(folder)?;
+                    match editor::hand_over(child, folder) {
+                        Ok(work) => return Ok(Some(work)),
+                        Err(error) => {
+                            warn!("The editor goes on: {error:#}");
+                            remote.refused(format!("{error:#}"));
+                        }
+                    }
                 }
-                disk::remove(folder)?;
-                match editor::hand_over(child, folder) {
-                    Ok(work) => return Ok(Some(work)),
-                    Err(error) => warn!("The editor goes on: {error:#}"),
-                }
+                remote.show(board.state(Phase::Ready));
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => bail!("the source is not watched any more"),
@@ -205,19 +316,40 @@ fn follow(
         if child.try_wait()?.is_some() || !session.is_running() {
             return Ok(None);
         }
-        for package in std::mem::take(&mut waiting) {
-            edit(session, child.id(), &package);
+        if due.is_empty() {
+            continue;
         }
+        for package in std::mem::take(&mut due) {
+            remote.show(board.state(Phase::Applying {
+                package: package.clone(),
+            }));
+            let result = edit(session, child.id(), &package, &board.edited);
+            board.note(&package, result);
+        }
+        remote.show(board.state(Phase::Ready));
     }
 }
 
-fn edit(session: &mut Session, id: u32, package: &str) {
-    match session.edit(package) {
-        Ok(Outcome::Nothing) => info!("{package}: nothing the running editor uses changed"),
-        Ok(Outcome::Absent) => warn!(
-            "{package}: the running editor has no such function to replace. Either nothing uses it \
-             yet, or it is a part of the functions that do, and then needs a new start (press Enter)"
-        ),
+/// Bring the edits of `package` in, and say what became of them.
+fn edit(
+    session: &mut Session,
+    id: u32,
+    package: &str,
+    edited: &BTreeSet<String>,
+) -> Option<EditResult> {
+    Some(match session.edit(package) {
+        Ok(Outcome::Nothing) => {
+            info!("{package}: nothing the running editor uses changed");
+            return None;
+        }
+        Ok(Outcome::Absent) => {
+            warn!(
+                "{package}: the running editor has no such function to replace. Either nothing \
+                 uses it yet, or it is a part of the functions that do, and then needs a new start \
+                 (press Enter)"
+            );
+            EditResult::Unused
+        }
         Ok(Outcome::Live(live)) => {
             info!(
                 compiled = ?live.compiled,
@@ -230,15 +362,41 @@ fn edit(session: &mut Session, id: u32, package: &str) {
             if let Err(error) = editor::redraw(id) {
                 warn!("the edit shows when the editor draws next: {error:#}");
             }
+            EditResult::Live {
+                compiled_ms: live.compiled.as_millis() as u64,
+                applied_ms: live.applied.as_millis() as u64,
+            }
         }
-        Ok(Outcome::Errors(words)) => error!("{package} does not compile\n{words}"),
-        Ok(Outcome::Restart(why)) => warn!("{package} needs a new start (press Enter): {why}"),
-        Err(error) => error!("{package}: {error:#}"),
-    }
+        Ok(Outcome::Errors(errors)) => {
+            let words: String = errors.iter().map(|error| error.rendered.as_str()).collect();
+            error!("{package} does not compile\n{words}");
+            let newer = session.edited_dependencies(package, edited);
+            let hint = (!newer.is_empty()).then(|| {
+                format!(
+                    "It may use something new in {}, which it only sees after a new start",
+                    newer.join(", ")
+                )
+            });
+            if let Some(hint) = &hint {
+                warn!("{package}: {hint}");
+            }
+            EditResult::Errors { errors, hint }
+        }
+        Ok(Outcome::Restart(why)) => {
+            warn!("{package} needs a new start (press Enter): {why}");
+            EditResult::NewStart { why }
+        }
+        Err(error) => {
+            error!("{package}: {error:#}");
+            EditResult::Failed {
+                why: format!("{error:#}"),
+            }
+        }
+    })
 }
 
 /// Tell of every source file that is saved, and of Enter, from now on.
-fn watch(packages: &Packages) -> Result<Receiver<Event>> {
+fn watch(packages: &Packages) -> Result<(Sender<Event>, Receiver<Event>)> {
     let folders: Vec<(PathBuf, String)> = packages
         .iter()
         .map(|(name, package)| (package.source.clone(), name.to_owned()))
@@ -263,17 +421,18 @@ fn watch(packages: &Packages) -> Result<Receiver<Event>> {
             .watch(folder, RecursiveMode::Recursive)
             .with_context(|| folder.display().to_string())?;
     }
+    let enter = send.clone();
     std::thread::spawn(move || {
         // Ends where there is nobody to press it.
         for _ in std::io::stdin().lines().map_while(Result::ok) {
-            if send.send(Event::Again).is_err() {
+            if enter.send(Event::Again).is_err() {
                 break;
             }
         }
     });
     // It watches for as long as this program runs.
     std::mem::forget(watcher);
-    Ok(receive)
+    Ok((send, receive))
 }
 
 fn is_rust(path: &Path) -> bool {

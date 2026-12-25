@@ -11,8 +11,20 @@ use notify::{Event, EventKind, RecursiveMode, Watcher};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::file_index::ProjectFileIndex;
+
+/// How long a removal, or the old name of a rename, waits for what completes it:
+/// the new name (a later burst on Windows, and in another folder a plain
+/// `Create`), or the move the engine itself
+/// records after its rename has returned.
+const REMOVAL_GRACE: Duration = Duration::from_millis(500);
+
+/// With more paths than this held, a move that also renamed is not looked for:
+/// that is a bulk change (a checkout), where every creation would be compared
+/// with every removal.
+const MAX_GUESSED: usize = 32;
 
 static FILE_INDEX_WATCHERS: OnceLock<parking_lot::Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
@@ -61,18 +73,24 @@ pub fn start_file_index_watcher(
         move |ctx| {
             let _watcher = watcher;
             let mut changes = files::Pending::default();
+            let mut removals = Removals::default();
             loop {
                 ctx.set_idle(true);
-                let Some(events) = changes.receive(&rx) else {
+                let Some(events) = changes.receive(&rx, removals.due()) else {
                     return;
                 };
                 ctx.set_idle(false);
                 changes.note(&events);
                 ctx.set_phase("Reloading watched files");
                 changes.flush();
-                if !events.is_empty() {
+                let now = Instant::now();
+                let mut ops = coalesce(removals.join(events, now, |from, to| {
+                    file_index.holds_same_content(from, to)
+                }));
+                ops.extend(removals.expired(now));
+                if !ops.is_empty() {
                     ctx.set_phase("Applying file changes");
-                    apply_events(&file_index, coalesce(events));
+                    apply_events(&file_index, ops);
                 }
                 ctx.heartbeat();
             }
@@ -138,6 +156,184 @@ impl IndexOp {
     }
 }
 
+/// How a held path left, which says what can complete it.
+#[derive(Clone, Copy)]
+enum Left {
+    /// A removal: a creation in another folder can be its new place.
+    Removed,
+    /// The old name of a rename, with the number Linux gives both ends.
+    Renamed(Option<usize>),
+    /// One end of a macOS rename, which says nothing of the other.
+    Unpaired,
+}
+
+/// Removals and old names of renames held back for [`REMOVAL_GRACE`]. Removing
+/// a path drops its stable asset id for good, and Windows reports a rename as two
+/// events (`From`, then `To`) that only together say where the id goes, and a
+/// move to another folder as a removal and a creation (Pulsar-Native#2674).
+#[derive(Default)]
+struct Removals {
+    /// The path, how it left, and when it is due.
+    held: Vec<(PathBuf, Left, Instant)>,
+    /// The rename joined last, which Linux then reports once more as `Both`.
+    joined: Option<(PathBuf, PathBuf)>,
+}
+
+impl Removals {
+    /// The events to apply now: removals are held, a `To` joins the `From` of
+    /// its folder into one `Both`, and so does a creation
+    /// that [`Self::moved_from`] pairs with a removal.
+    fn join(
+        &mut self,
+        events: Vec<Event>,
+        now: Instant,
+        moved: impl Fn(&Path, &Path) -> bool,
+    ) -> Vec<Event> {
+        let mut out = Vec::with_capacity(events.len());
+        // What this burst takes away, wherever in it that is said.
+        let leaving: Vec<PathBuf> = events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+                )
+            })
+            .filter_map(|event| event.paths.first().cloned())
+            .collect();
+        for mut event in events {
+            match event.kind {
+                EventKind::Remove(_) => self.hold(event.paths, Left::Removed, now),
+                EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+                    let tracker = event.tracker();
+                    self.hold(event.paths, Left::Renamed(tracker), now);
+                }
+                // macOS names either end of a rename this way.
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any))
+                    if !event
+                        .paths
+                        .iter()
+                        .any(|path| crate::virtual_fs::exists(path).unwrap_or(false)) =>
+                {
+                    self.hold(event.paths, Left::Unpaired, now);
+                }
+                EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
+                    // Linux's numbers tell a rename from a file moved out
+                    // of the project and another moved in.
+                    let tracker = event.tracker();
+                    let from = event.paths.first().and_then(|to| {
+                        self.held.iter().rposition(|(path, left, _)| {
+                            matches!(left, Left::Renamed(number) if *number == tracker)
+                                && path.parent() == to.parent()
+                        })
+                    });
+                    if let Some(at) = from {
+                        let (from, ..) = self.held.remove(at);
+                        self.joined = Some((from.clone(), event.paths[0].clone()));
+                        event.kind = EventKind::Modify(ModifyKind::Name(RenameMode::Both));
+                        event.paths.insert(0, from);
+                    }
+                    out.push(event);
+                }
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if event.paths.len() >= 2 => {
+                    let pair = (event.paths[0].clone(), event.paths[1].clone());
+                    self.held.retain(|(path, ..)| *path != pair.0);
+                    if self.joined.take() != Some(pair) {
+                        out.push(event);
+                    }
+                }
+                EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::Any)) => {
+                    let from = event
+                        .paths
+                        .first()
+                        .and_then(|to| self.moved_from(to, &moved));
+                    if let Some(at) = from {
+                        let (from, ..) = self.held.remove(at);
+                        event.kind = EventKind::Modify(ModifyKind::Name(RenameMode::Both));
+                        event.paths.insert(0, from);
+                    }
+                    out.push(event);
+                }
+                // Windows reports the folder a file left as modified, and
+                // refreshing that folder now would drop the held file's ids.
+                EventKind::Modify(_) => {
+                    event.paths.retain(|folder| {
+                        !self
+                            .held
+                            .iter()
+                            .map(|(path, ..)| path)
+                            .chain(&leaving)
+                            .any(|path| path != folder && path.starts_with(folder))
+                    });
+                    if !event.paths.is_empty() {
+                        out.push(event);
+                    }
+                }
+                _ => out.push(event),
+            }
+        }
+        out
+    }
+
+    /// The held path that the creation of `to` completes: a removal in another
+    /// folder (or an end of a macOS rename) whose content `moved` finds at
+    /// `to`, of the same file name, or, for a move that also renamed, of the
+    /// same extension. Two such are not told apart, so neither is taken.
+    fn moved_from(&self, to: &Path, moved: &impl Fn(&Path, &Path) -> bool) -> Option<usize> {
+        let may = |path: &Path, left: Left| match left {
+            Left::Removed => path.parent() != to.parent(),
+            Left::Unpaired => path != to,
+            Left::Renamed(_) => false,
+        };
+        self.only(|path, left| {
+            may(path, left) && path.file_name() == to.file_name() && moved(path, to)
+        })
+        .or_else(|| {
+            if self.held.len() > MAX_GUESSED {
+                return None;
+            }
+            self.only(|path, left| {
+                may(path, left) && path.extension() == to.extension() && moved(path, to)
+            })
+        })
+    }
+
+    /// Where the one held path that `is` what is asked for stands.
+    fn only(&self, mut is: impl FnMut(&Path, Left) -> bool) -> Option<usize> {
+        let mut found = self
+            .held
+            .iter()
+            .enumerate()
+            .filter(|(_, (path, left, _))| is(path, *left));
+        let (at, _) = found.next()?;
+        found.next().is_none().then_some(at)
+    }
+
+    fn hold(&mut self, paths: Vec<PathBuf>, left: Left, now: Instant) {
+        let due = now + REMOVAL_GRACE;
+        self.held
+            .extend(paths.into_iter().map(|path| (path, left, due)));
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.held.iter().map(|(.., due)| *due).min()
+    }
+
+    /// What waited long enough. Refreshed rather than removed: a path that has a
+    /// file again (a save that replaced it) keeps its ids.
+    fn expired(&mut self, now: Instant) -> Vec<IndexOp> {
+        let mut ops = Vec::new();
+        self.held.retain(|(path, _, due)| {
+            if *due > now {
+                return true;
+            }
+            ops.push(IndexOp::Refresh(path.clone()));
+            false
+        });
+        ops
+    }
+}
+
 /// The burst's events as index operations, each path once: its last
 /// operation wins. A move is a barrier (operations are not merged across
 /// it), so a rename between two writes keeps its order.
@@ -180,17 +376,18 @@ fn coalesce(events: Vec<Event>) -> Vec<IndexOp> {
 fn apply_events(file_index: &ProjectFileIndex, ops: Vec<IndexOp>) {
     for op in ops {
         match op {
-            IndexOp::Move(from, to) => {
-                if let Err(error) = file_index.move_path(&from, &to) {
-                    tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
-                }
-            }
+            IndexOp::Move(from, to) => apply_move(file_index, &from, &to),
             IndexOp::Remove(path) => {
                 if let Err(error) = file_index.remove_path(&path) {
                     tracing::warn!(%error, path = %path.display(), "Could not update project file index from filesystem event");
                 }
             }
             IndexOp::Changed(path) => {
+                // Written and then renamed or removed within the burst: the
+                // event that says so decides what happens to its ids.
+                if !crate::virtual_fs::exists(&path).unwrap_or(true) {
+                    continue;
+                }
                 if let Err(error) = file_index.refresh_path(&path) {
                     tracing::warn!(%error, path = %path.display(), "Could not update project file index from filesystem event");
                 }
@@ -203,6 +400,40 @@ fn apply_events(file_index: &ProjectFileIndex, ops: Vec<IndexOp>) {
             }
         }
     }
+}
+
+/// A rename on disk, which the engine may have recorded already (its own
+/// renames call `move_path`), or which may be one step of a save.
+fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
+    let case_only = from
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&to.to_string_lossy());
+    let has_ids = |path: &Path| {
+        file_index
+            .asset_ids_for_path(path)
+            .is_ok_and(|ids| !ids.is_empty())
+    };
+    // A file at the old name again (the original renamed to a backup, then
+    // written anew), or a temporary file renamed over an asset: the ids stay
+    // where they are.
+    let replaced = !case_only && crate::virtual_fs::exists(from).unwrap_or(false);
+    let saved_over = !has_ids(from) && has_ids(to);
+    if replaced || saved_over {
+        if let Err(error) = file_index.refresh_path(from) {
+            tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
+        }
+    } else if let Err(error) = file_index.move_path(from, to) {
+        tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
+    }
+    // Refreshing a path with nothing at it drops its ids. A file renamed again
+    // within the burst takes them on with the next move; one removed again is
+    // held like any removal.
+    if crate::virtual_fs::exists(to).unwrap_or(false) {
+        if let Err(error) = file_index.refresh_path(to) {
+            tracing::warn!(%error, path = %to.display(), "Could not update project file index from filesystem event");
+        }
+    }
+    publish_asset_update(to);
 }
 
 /// What kind of asset update a changed file is, for the plugins whose files
@@ -338,6 +569,306 @@ mod tests {
                 IndexOp::Changed(PathBuf::from("/p/b")),
             ]
         );
+    }
+
+    fn rename(mode: RenameMode, paths: &[&str]) -> Event {
+        event(EventKind::Modify(ModifyKind::Name(mode)), paths)
+    }
+
+    #[test]
+    fn the_two_ends_of_a_rename_are_one_move_even_in_separate_bursts() {
+        let mut removals = Removals::default();
+        let now = Instant::now();
+        assert!(removals
+            .join(vec![rename(RenameMode::From, &["/p/a"])], now, |_, _| false)
+            .is_empty());
+        assert!(removals.expired(now).is_empty());
+        let joined = removals.join(vec![rename(RenameMode::To, &["/p/b"])], now, |_, _| false);
+        assert_eq!(
+            coalesce(joined),
+            vec![IndexOp::Move(PathBuf::from("/p/a"), PathBuf::from("/p/b"))]
+        );
+        // Linux's third event for the same rename.
+        assert!(removals
+            .join(
+                vec![rename(RenameMode::Both, &["/p/a", "/p/b"])],
+                now,
+                |_, _| false
+            )
+            .is_empty());
+        assert_eq!(removals.due(), None);
+    }
+
+    #[test]
+    fn a_removal_without_a_new_name_applies_after_the_grace() {
+        let mut removals = Removals::default();
+        let now = Instant::now();
+        let burst = vec![
+            rename(RenameMode::From, &["/p/a"]),
+            event(EventKind::Remove(RemoveKind::File), &["/p/b"]),
+            // Another folder: not the new name of `a`.
+            rename(RenameMode::To, &["/p/sub/c"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, now, |_, _| false)),
+            vec![IndexOp::Changed(PathBuf::from("/p/sub/c"))]
+        );
+        assert_eq!(removals.due(), Some(now + REMOVAL_GRACE));
+        assert_eq!(
+            removals.expired(now + REMOVAL_GRACE),
+            vec![
+                IndexOp::Refresh(PathBuf::from("/p/a")),
+                IndexOp::Refresh(PathBuf::from("/p/b")),
+            ]
+        );
+        assert_eq!(removals.due(), None);
+    }
+
+    #[test]
+    fn a_removal_and_a_creation_of_the_same_file_elsewhere_are_one_move() {
+        let mut removals = Removals::default();
+        let now = Instant::now();
+        let burst = vec![
+            event(EventKind::Remove(RemoveKind::Any), &["/p/a/x"]),
+            event(EventKind::Modify(ModifyKind::Any), &["/p/a"]),
+            event(EventKind::Create(CreateKind::Any), &["/p/b/x"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, now, |_, _| true)),
+            vec![IndexOp::Move(
+                PathBuf::from("/p/a/x"),
+                PathBuf::from("/p/b/x")
+            )]
+        );
+        assert_eq!(removals.due(), None);
+    }
+
+    #[test]
+    fn a_move_to_another_folder_that_also_renames_is_one_move() {
+        let mut removals = Removals::default();
+        let burst = vec![
+            event(EventKind::Remove(RemoveKind::Any), &["/p/a/x.ext"]),
+            event(EventKind::Create(CreateKind::Any), &["/p/b/y.ext"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, Instant::now(), |_, _| true)),
+            vec![IndexOp::Move(
+                PathBuf::from("/p/a/x.ext"),
+                PathBuf::from("/p/b/y.ext")
+            )]
+        );
+        assert_eq!(removals.due(), None);
+    }
+
+    #[test]
+    fn a_renamed_move_that_two_removals_could_be_is_not_guessed() {
+        let mut removals = Removals::default();
+        let burst = vec![
+            event(EventKind::Remove(RemoveKind::Any), &["/p/a/x.ext"]),
+            event(EventKind::Remove(RemoveKind::Any), &["/p/a/z.ext"]),
+            event(EventKind::Create(CreateKind::Any), &["/p/b/y.ext"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, Instant::now(), |_, _| true)),
+            vec![IndexOp::Changed(PathBuf::from("/p/b/y.ext"))]
+        );
+        assert_eq!(removals.held.len(), 2);
+    }
+
+    #[test]
+    fn linux_ends_of_different_renames_are_not_joined() {
+        let mut removals = Removals::default();
+        let out = removals.join(
+            vec![
+                rename(RenameMode::From, &["/p/a"]).set_tracker(1),
+                // Another file, moved in from outside the project.
+                rename(RenameMode::To, &["/p/b"]).set_tracker(2),
+            ],
+            Instant::now(),
+            |_, _| false,
+        );
+        assert_eq!(coalesce(out), vec![IndexOp::Changed(PathBuf::from("/p/b"))]);
+        assert_eq!(removals.held.len(), 1);
+    }
+
+    #[test]
+    fn two_removals_of_the_same_name_are_not_guessed_between() {
+        let mut removals = Removals::default();
+        let burst = vec![
+            event(EventKind::Remove(RemoveKind::Any), &["/p/a/x"]),
+            event(EventKind::Remove(RemoveKind::Any), &["/p/c/x"]),
+            event(EventKind::Create(CreateKind::Any), &["/p/b/x"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, Instant::now(), |_, _| true)),
+            vec![IndexOp::Changed(PathBuf::from("/p/b/x"))]
+        );
+        assert_eq!(removals.held.len(), 2);
+    }
+
+    #[test]
+    fn a_folder_change_before_a_rename_in_it_is_not_refreshed() {
+        let mut removals = Removals::default();
+        let burst = vec![
+            event(EventKind::Modify(ModifyKind::Any), &["/p/d"]),
+            rename(RenameMode::From, &["/p/d/a"]),
+            rename(RenameMode::To, &["/p/d/b"]),
+        ];
+        assert_eq!(
+            coalesce(removals.join(burst, Instant::now(), |_, _| false)),
+            vec![IndexOp::Move(
+                PathBuf::from("/p/d/a"),
+                PathBuf::from("/p/d/b")
+            )]
+        );
+    }
+
+    /// macOS reports a rename as the same event for both names.
+    #[test]
+    fn a_rename_with_unnamed_ends_is_one_move() {
+        let directory = tempfile::tempdir().unwrap();
+        let (from, to) = (directory.path().join("a"), directory.path().join("b"));
+        std::fs::write(&to, b"asset").unwrap();
+        let end = |path: &Path| {
+            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Any)))
+                .add_path(path.to_path_buf())
+        };
+        let mut removals = Removals::default();
+        let out = removals.join(vec![end(&from), end(&to)], Instant::now(), |_, _| true);
+        assert_eq!(coalesce(out), vec![IndexOp::Move(from, to)]);
+        assert_eq!(removals.due(), None);
+    }
+
+    #[test]
+    fn a_write_before_a_rename_keeps_the_asset_id() {
+        renamed_on_disk_keeps_its_asset_id("b.ext", |from, to| {
+            vec![IndexOp::Changed(from.clone()), IndexOp::Move(from, to)]
+        });
+    }
+
+    #[test]
+    fn a_rename_of_only_the_case_keeps_the_asset_id() {
+        renamed_on_disk_keeps_its_asset_id("A.ext", |from, to| vec![IndexOp::Move(from, to)]);
+    }
+
+    fn renamed_on_disk_keeps_its_asset_id(
+        new_name: &str,
+        ops: impl FnOnce(PathBuf, PathBuf) -> Vec<IndexOp>,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = crate::file_index::normalize_absolute_path(
+            crate::virtual_fs::canonicalize(directory.path()).unwrap(),
+        );
+        let (from, to) = (root.join("a.ext"), root.join(new_name));
+        std::fs::write(&from, b"asset").unwrap();
+        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let id = index.ensure_typed_asset_id("test", &from).unwrap();
+        std::fs::rename(&from, &to).unwrap();
+
+        apply_events(&index, ops(from, to.clone()));
+
+        let paths = index.paths_for_asset_id(&id).unwrap();
+        assert_eq!(paths, vec![to.clone()]);
+        assert_eq!(index.ensure_typed_asset_id("test", &to).unwrap(), id);
+    }
+
+    /// The events this system's watcher sends for a rename of a real file keep
+    /// its id, whether the engine records the same rename (`move_path`) after
+    /// the watcher has applied it or before.
+    #[test]
+    fn a_renamed_file_keeps_its_asset_id() {
+        keeps_its_asset_id("b.ext", false);
+        keeps_its_asset_id("b.ext", true);
+    }
+
+    #[test]
+    fn a_file_moved_to_another_folder_keeps_its_asset_id() {
+        keeps_its_asset_id("sub/a.ext", false);
+        keeps_its_asset_id("sub/a.ext", true);
+    }
+
+    #[test]
+    fn a_file_moved_to_another_folder_and_renamed_keeps_its_asset_id() {
+        keeps_its_asset_id("sub/b.ext", false);
+        keeps_its_asset_id("sub/b.ext", true);
+    }
+
+    fn keeps_its_asset_id(new_name: &str, engine_first: bool) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = crate::file_index::normalize_absolute_path(
+            crate::virtual_fs::canonicalize(directory.path()).unwrap(),
+        );
+        let (from, to) = (root.join("a.ext"), root.join(new_name));
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(&from, b"asset").unwrap();
+        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let id = index.ensure_typed_asset_id("test", &from).unwrap();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let filter_root = root.clone();
+        let mut watcher = notify::recommended_watcher(move |res: Result<Event, _>| {
+            if let Some(event) = res.ok().and_then(|event| wanted(&filter_root, event)) {
+                let _ = tx.send(event);
+            }
+        })
+        .unwrap();
+        watcher.watch(&root, RecursiveMode::Recursive).unwrap();
+        std::fs::rename(&from, &to).unwrap();
+        if engine_first {
+            index.move_path(&from, &to).unwrap();
+        }
+
+        let mut removals = Removals::default();
+        while let Ok(first) = rx.recv_timeout(Duration::from_secs(1)) {
+            let events = std::iter::once(first).chain(rx.try_iter()).collect();
+            let joined = removals.join(events, Instant::now(), |from, to| {
+                index.holds_same_content(from, to)
+            });
+            apply_events(&index, coalesce(joined));
+        }
+        apply_events(&index, removals.expired(Instant::now() + REMOVAL_GRACE));
+        if !engine_first {
+            index.move_path(&from, &to).unwrap();
+        }
+
+        assert_eq!(index.paths_for_asset_id(&id).unwrap(), vec![to.clone()]);
+        // And in the manifest, which a new index reads the ids from.
+        assert_eq!(index.ensure_typed_asset_id("test", &to).unwrap(), id);
+    }
+
+    #[test]
+    fn empty_files_are_not_taken_for_one_another() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = crate::file_index::normalize_absolute_path(
+            crate::virtual_fs::canonicalize(directory.path()).unwrap(),
+        );
+        let (old, new) = (root.join("a.ext"), root.join("b.ext"));
+        std::fs::write(&old, b"").unwrap();
+        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        index.ensure_typed_asset_id("test", &old).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        assert!(!index.holds_same_content(&old, &new));
+    }
+
+    /// Both renames are on disk before the first is applied.
+    #[test]
+    fn a_file_renamed_twice_in_one_burst_keeps_its_asset_id() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = crate::file_index::normalize_absolute_path(
+            crate::virtual_fs::canonicalize(directory.path()).unwrap(),
+        );
+        let [a, b, c] = ["a.ext", "b.ext", "c.ext"].map(|name| root.join(name));
+        std::fs::write(&a, b"asset").unwrap();
+        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let id = index.ensure_typed_asset_id("test", &a).unwrap();
+        std::fs::rename(&a, &c).unwrap();
+
+        apply_events(
+            &index,
+            vec![IndexOp::Move(a, b.clone()), IndexOp::Move(b, c.clone())],
+        );
+
+        assert_eq!(index.paths_for_asset_id(&id).unwrap(), vec![c]);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 
+use engine_backend::scene::classes::CarriedSlots;
 use engine_backend::scene::SceneWorldExt;
 use pulsar_scenedb::World;
 
@@ -33,6 +34,9 @@ pub struct SceneHistorySnapshot {
     /// captured; a restore rebuilds them from the class as it is then, so
     /// undo never brings back an older class definition.
     class_instances: HashMap<ObjectId, pulsar_class::ClassInstance>,
+    /// What those roots' components and their generated children's hold
+    /// beyond their data (unsaved edits), for a root a restore brings back.
+    class_held: HashMap<ObjectId, CarriedSlots>,
 }
 
 /// The before/after state of only the objects touched by one command.
@@ -87,6 +91,7 @@ pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
         objects,
         components,
         class_instances: HashMap::new(),
+        class_held: HashMap::new(),
     }
 }
 
@@ -125,6 +130,7 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         }
     }
     let mut class_instances = HashMap::new();
+    let mut class_held = HashMap::new();
     if !class_roots.is_empty() {
         let registry = super::classes::project_registry();
         for root in class_roots {
@@ -133,6 +139,10 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
             };
             if let Some(instance) = super::classes::folded_class_instance(world, id, &registry) {
                 class_instances.insert(id.to_string(), instance);
+            }
+            let held = CarriedSlots::of(world, root);
+            if !held.is_empty() {
+                class_held.insert(id.to_string(), held);
             }
         }
     }
@@ -149,6 +159,7 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         objects,
         components,
         class_instances,
+        class_held,
     }
 }
 
@@ -184,6 +195,14 @@ pub fn restore_history_delta(
             super::objects::remove_object(world, id);
         }
     }
+
+    // A placed class that is brought back takes what it held when captured; one
+    // still here holds newer state, which its rebuild keeps.
+    let brought_back: Vec<_> = snapshot
+        .class_held
+        .iter()
+        .filter(|(id, _)| world.entity_for(id).is_none())
+        .collect();
 
     // The caller supplies a snapshot containing every affected object. Objects
     // absent from it are removed by the delta wrapper before this function.
@@ -222,6 +241,14 @@ pub fn restore_history_delta(
                 );
             }
         }
+    }
+    for (id, held) in brought_back {
+        let Some(root) = world.entity_for(id) else {
+            continue;
+        };
+        let mut objects = vec![root];
+        objects.extend(pulsar_class::world::generated_children(world, root));
+        held.carry_into(world, &objects);
     }
     Ok(())
 }

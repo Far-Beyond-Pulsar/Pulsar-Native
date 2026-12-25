@@ -9,7 +9,7 @@
 //! selection the gizmo acts on the proxy, and the object stays selected everywhere else.
 //! [`sync_instance_proxy`] is the one owner of its lifetime: whoever changes the selection, the
 //! sub-object selection or the sub-objects calls it.
-use super::{describe_sub_object, sub_objects_of};
+use super::{describe_sub_object, sub_object_numbering, sub_objects_of, PickRegistration};
 use crate::scene::hierarchy_transform::{from_matrix, local_for_world, to_matrix, world_matrix_of};
 use crate::scene::{
     InstanceSelection, SceneWorldExt, Transform, TransformValue, Transient, Visibility,
@@ -48,6 +48,54 @@ pub enum InstanceEdit {
 pub enum EditError {
     /// The kind does not edit its sub-objects (yet).
     Unsupported,
+    /// The handles the edit holds were counted over something the object no longer holds
+    /// ([`super::SubObjectFns::numbering`]): they name other sub-objects now.
+    Renumbered,
+}
+
+/// [`commit_instance_edit`] of an edit kept from earlier (an undo step), refused when the object's
+/// handles were numbered anew since `numbering` ([`super::sub_object_numbering`]) was taken.
+pub fn commit_numbered_edit(
+    world: &mut World,
+    object: Entity,
+    edit: &InstanceEdit,
+    numbering: u64,
+) -> Result<InstanceEdit, EditError> {
+    if sub_object_numbering(world, object) != numbering {
+        return Err(EditError::Renumbered);
+    }
+    commit_instance_edit(world, object, edit)
+}
+
+/// Selects `set` inside `object`, stamped with what its handles are counted over now.
+pub fn select_sub_objects(world: &mut World, object: Entity, set: HandleSet, truncated: bool) {
+    let numbering = sub_object_numbering(world, object);
+    world.insert(
+        object,
+        InstanceSelection {
+            set,
+            truncated,
+            numbering,
+        },
+    );
+}
+
+/// The sub-object selection of `object`, while its handles still name what was selected.
+pub fn live_instance_selection(world: &World, object: Entity) -> Option<&InstanceSelection> {
+    world
+        .get::<InstanceSelection>(object)
+        .filter(|selection| selection.numbering == sub_object_numbering(world, object))
+}
+
+/// Removes `object`'s sub-object selection when its handles were numbered anew since it was made;
+/// whether it did.
+pub fn drop_stale_instance_selection(world: &mut World, object: Entity) -> bool {
+    let stale = world.get::<InstanceSelection>(object).is_some()
+        && live_instance_selection(world, object).is_none();
+    if stale {
+        world.remove::<InstanceSelection>(object);
+    }
+    stale
 }
 
 /// Applies `edit` to `object`'s sub-objects through the kind that holds them and returns the edit
@@ -57,23 +105,25 @@ pub fn commit_instance_edit(
     object: Entity,
     edit: &InstanceEdit,
 ) -> Result<InstanceEdit, EditError> {
-    let apply = sub_objects_of(world, object)
-        .and_then(|fns| fns.apply)
-        .ok_or(EditError::Unsupported)?;
-    let inverse = apply(world, object, edit)?;
+    let inverse = match sub_objects_of(world, object).and_then(|fns| fns.apply) {
+        Some(apply) => apply(world, object, edit)?,
+        // With every sub-object deleted the object counts none, so no kind claims it: each
+        // kind that edits is asked to bring them back.
+        None if matches!(edit, InstanceEdit::Restore { .. }) => {
+            pulsar_plugins::registered::<PickRegistration>()
+                .filter_map(|registration| registration.sub_objects?.apply)
+                .find_map(|apply| apply(world, object, edit).ok())
+                .ok_or(EditError::Unsupported)?
+        }
+        None => return Err(EditError::Unsupported),
+    };
     match &inverse {
         // What was moved, or brought back, is selected under its new handles.
         InstanceEdit::Transform { set, .. } | InstanceEdit::Delete { set } => {
             let truncated = world
                 .get::<InstanceSelection>(object)
                 .is_some_and(|selection| selection.truncated);
-            world.insert(
-                object,
-                InstanceSelection {
-                    set: set.clone(),
-                    truncated,
-                },
-            );
+            select_sub_objects(world, object, set.clone(), truncated);
         }
         // What was removed is no longer selected.
         InstanceEdit::Restore { .. } => {
@@ -84,13 +134,15 @@ pub fn commit_instance_edit(
 }
 
 /// The edit a move of `proxy` from `before` (its world pose then) to where it is now stands for,
-/// and the object it edits; `None` when `proxy` is no proxy or did not move.
+/// and the object it edits; `None` when `proxy` is no proxy, did not move, or stands for handles
+/// numbered anew since they were selected.
 pub fn proxy_move(
     world: &World,
     proxy: Entity,
     before: TransformValue,
 ) -> Option<(Entity, InstanceEdit)> {
     let marker = world.get::<InstanceProxy>(proxy)?;
+    live_instance_selection(world, marker.layer)?;
     let now = world.get::<Transform>(proxy)?.load();
     (now != before).then(|| {
         let edit = InstanceEdit::Transform {
@@ -105,7 +157,7 @@ pub fn proxy_move(
 /// The proxy that stands for what is selected inside `layer` now, if there is one.
 #[cfg(feature = "render")]
 pub(crate) fn proxy_of(world: &World, layer: Entity) -> Option<Entity> {
-    let selection = world.get::<InstanceSelection>(layer)?;
+    let selection = live_instance_selection(world, layer)?;
     holders::<InstanceProxy>(world).into_iter().find(|&entity| {
         world
             .get::<InstanceProxy>(entity)
@@ -135,9 +187,9 @@ pub fn clear_instance_selection(world: &mut World) {
 }
 
 /// An unlisted entity at the pose of the first selected sub-object of `layer` (its
-/// [`InstanceSelection`]), holding the selection; `None` without one.
+/// [`InstanceSelection`]), holding the selection; `None` without one, or with a stale one.
 pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> {
-    let set = world.get::<InstanceSelection>(layer)?.set.clone();
+    let set = live_instance_selection(world, layer)?.set.clone();
     let info = describe_sub_object(world, layer, set.iter().next()?)?;
     let local = TransformValue {
         position: info.position,

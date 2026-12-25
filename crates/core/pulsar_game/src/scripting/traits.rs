@@ -91,6 +91,60 @@ impl TraitView {
 }
 
 thread_local! {
+    /// The reply of the trait call being dispatched on this thread:
+    /// `Some(None)` while one is wanted and nobody answered.
+    static REPLY: RefCell<Option<Option<Value>>> = const { RefCell::new(None) };
+}
+
+/// Run `call` collecting what its implementers reply (`trait::reply_*`, or a
+/// component method's return value). The first reply counts.
+pub(super) fn with_reply<T>(call: impl FnOnce() -> T) -> (T, Option<Value>) {
+    let previous = REPLY.with(|r| r.borrow_mut().replace(None));
+    let out = call();
+    let reply = REPLY.with(|r| std::mem::replace(&mut *r.borrow_mut(), previous));
+    (out, reply.flatten())
+}
+
+/// Answer the trait call running on this thread, if it wants an answer and has
+/// none yet.
+fn offer_reply(value: Value) {
+    REPLY.with(|r| {
+        if let Some(reply @ None) = r.borrow_mut().as_mut() {
+            *reply = Some(value);
+        }
+    });
+}
+
+macro_rules! reply_native {
+    ($native:literal, $label:literal, $type:ty, $value:expr) => {
+        inventory::submit! {
+            NativeRegistration {
+                build: || {
+                    NativeFn::builder($native)
+                        .doc(
+                            concat!(
+                            "In a trait method's event: answer the object that called it, ",
+                            "which hears On TraitReplied. The first answer counts.",
+                        ),
+                        )
+                        .attr("category", "Traits")
+                        .attr("display_name", $label)
+                        .params(["value"])
+                        .build(|_: &mut Host<'_>, value: $type| offer_reply($value(value)))
+                },
+            }
+        }
+    };
+}
+
+reply_native!("trait::reply_number", "Reply Number", f64, Value::Float);
+reply_native!("trait::reply_flag", "Reply Bool", bool, Value::Bool);
+reply_native!("trait::reply_object", "Reply Object", Entity, Value::Entity);
+reply_native!("trait::reply_text", "Reply Text", String, |text: String| {
+    Value::Str(text.into())
+});
+
+thread_local! {
     /// The view of the driver frame running on this thread.
     static VIEW: RefCell<Option<Arc<TraitView>>> = const { RefCell::new(None) };
 }
@@ -120,7 +174,7 @@ fn trait_call_native() -> Vec<PolyNative> {
             ("method", Type::Str),
         ],
         Type::Unit,
-        |_: &mut Host<'_>, args: &mut [Value]| {
+        |host: &mut Host<'_>, args: &mut [Value]| {
             let (Some(Value::Entity(target)), Some(trait_ref), Some(method)) = (
                 args.first().cloned(),
                 args.get(1).and_then(Value::as_str),
@@ -131,6 +185,7 @@ fn trait_call_native() -> Vec<PolyNative> {
                 ));
             };
             let command = WorldCommand::CallTrait {
+                caller: host.entity,
                 target,
                 trait_ref: trait_ref.to_owned(),
                 method: method.to_owned(),
@@ -584,7 +639,12 @@ impl RuntimeTraits {
                 continue;
             };
             match call_component_method(world, target.entity, class, *index, bound, args) {
-                Ok(()) => called = true,
+                Ok(reply) => {
+                    if let Some(reply) = reply {
+                        offer_reply(reply);
+                    }
+                    called = true;
+                }
                 Err(error) => {
                     let message = format!(
                         "component '{class}' implements {trait_ref} but `{bound}` failed: {error}"
@@ -626,7 +686,7 @@ fn call_component_method(
     index: u32,
     method: &str,
     args: &[pulsar_script_vm::Value],
-) -> Result<(), String> {
+) -> Result<Option<pulsar_script_vm::Value>, String> {
     let meta = pulsar_reflection::REGISTRY
         .get_method(class, method)
         .ok_or_else(|| format!("no method `{method}` is registered"))?;
@@ -642,7 +702,36 @@ fn call_component_method(
                 .from_value(value)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    pulsar_world_registry::invoke_component_method(world, entity, class, index, method, boxed)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let returned =
+        pulsar_world_registry::invoke_component_method(world, entity, class, index, method, boxed)
+            .map_err(|error| error.to_string())?;
+    Ok(returned.and_then(|value| reply_value(&*value)))
+}
+
+/// What a component method's return value replies. A method returning nothing
+/// (hand-written metadata may box `()`) replies nothing, so it does not take the
+/// reply from an implementer that answers.
+fn reply_value(returned: &dyn std::any::Any) -> Option<pulsar_script_vm::Value> {
+    let binding = pulsar_script_vm::TypeRegistry::global().binding(returned.type_id())?;
+    Some(binding.to_value(returned)).filter(|value| !matches!(value, pulsar_script_vm::Value::Unit))
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_return_leaves_the_reply_for_a_later_implementer() {
+        let ((), reply) = with_reply(|| {
+            for returned in [
+                Box::new(()) as Box<dyn std::any::Any>,
+                Box::new(7_i32) as Box<dyn std::any::Any>,
+            ] {
+                if let Some(value) = reply_value(&*returned) {
+                    offer_reply(value);
+                }
+            }
+        });
+        assert!(matches!(reply, Some(pulsar_script_vm::Value::Int(7))));
+    }
 }

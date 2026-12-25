@@ -42,6 +42,71 @@ impl InstanceProbe {}
 
 const CLASS: &str = "InstanceProbe";
 
+/// A class that holds something its data does not.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct CarryProbe {
+    #[property]
+    pub value: f32,
+    #[serde(skip)]
+    pub unsaved: u32,
+}
+
+#[register_world_component(carry_over = keep_unsaved)]
+impl CarryProbe {}
+
+/// Unconditional on purpose: run a second time, from the freshly decoded
+/// value, it would put the zero back.
+fn keep_unsaved(previous: &CarryProbe, next: &mut CarryProbe) {
+    next.unsaved = previous.unsaved;
+}
+
+#[test]
+fn replaced_records_carry_over_to_the_instance_of_the_same_id() {
+    let mut world = World::new();
+    let object = world.spawn();
+    let attach = |world: &mut World, value: f32, unsaved: u32| {
+        pulsar_world_registry::attach_component(
+            world,
+            object,
+            NewInstance::new("CarryProbe"),
+            ComponentPayload::Value(Box::new(CarryProbe { value, unsaved })),
+        )
+        .unwrap()
+    };
+    attach(&mut world, 1.0, 10);
+    attach(&mut world, 2.0, 20);
+    let mut records = pulsar_world_registry::component_records(&world, object);
+    // Reordered and edited: what is carried follows the id, not the position.
+    records.reverse();
+    records[0].data["value"] = serde_json::json!(3.0);
+    let replaced = pulsar_world_registry::replace_records(&mut world, object, &records).unwrap();
+    let held: Vec<(f32, u32)> = replaced
+        .iter()
+        .map(|instance| {
+            let probe = world.get::<CarryProbe>(*instance).unwrap();
+            (probe.value, probe.unsaved)
+        })
+        .collect();
+    assert_eq!(held, vec![(3.0, 20), (1.0, 10)]);
+
+    // A record without an id is a new instance and takes nothing.
+    let mut fresh = pulsar_world_registry::component_records(&world, object);
+    for record in &mut fresh {
+        record.data.as_object_mut().unwrap().remove("__instance_id");
+    }
+    for instance in pulsar_world_registry::replace_records(&mut world, object, &fresh).unwrap() {
+        assert_eq!(world.get::<CarryProbe>(instance).unwrap().unsaved, 0);
+    }
+}
+
 fn probe(value: f32) -> InstanceProbe {
     InstanceProbe {
         value,
@@ -327,7 +392,7 @@ fn a_refused_attach_writes_nothing() {
 
 #[test]
 fn a_mirror_attached_after_population_sees_every_instance() {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
         eprintln!("skipping: no GPU adapter available");
         return;

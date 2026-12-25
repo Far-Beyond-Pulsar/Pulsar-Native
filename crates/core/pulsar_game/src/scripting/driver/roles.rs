@@ -74,13 +74,16 @@ pub(super) const LOCAL_PLAYER: i64 = crate::view_target::LOCAL_PLAYER;
 /// Where a role's entity spawns: the player's character at the level's
 /// `player_start` (`world_settings.player_start`, `[x, y, z]` in metres), every
 /// other role at the origin (they are not in the world's space). A level that sets
-/// none spawns the character at the origin. The key is a plain level setting, so a
-/// level file carries it untouched; the editor has no field for it yet.
+/// none spawns the character at the origin. World Settings has the field
+/// ("Player Start"), so the key is `pulsar_traits::roles::PLAYER_START_KEY`.
 pub(super) fn player_start(roles: &pulsar_traits::WorldRoles, role: &str) -> [f64; 3] {
     if role != PLAYER_CHARACTER_ROLE {
         return [0.0; 3];
     }
-    let Some(values) = roles.setting("player_start").and_then(|v| v.as_array()) else {
+    let Some(values) = roles
+        .setting(pulsar_traits::roles::PLAYER_START_KEY)
+        .and_then(|v| v.as_array())
+    else {
         return [0.0; 3];
     };
     let mut at = [0.0; 3];
@@ -234,6 +237,11 @@ impl ScriptDriver {
             if world.get::<MatchClock>(mode).is_none() {
                 world.insert(mode, MatchClock::new(self.runtime.time()));
             }
+        }
+        // A level that comes back has its match and checkpoint again before
+        // anything of it begins.
+        self.restore_saved_rules(world);
+        if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
             self.queue_hook(mode, GAME_MODE_TRAIT_ID, "on_game_start", vec![]);
         }
         if let Some(state) = self.role_entity(GAME_STATE_ROLE) {
@@ -462,6 +470,7 @@ impl ScriptDriver {
     pub(super) fn despawn_role_entities(&mut self, world: &mut World) {
         self.role_hooks.clear();
         self.spawn_point = None;
+        self.player_spawn_points.clear();
         self.match_result = None;
         self.forget_players();
         for owned in std::mem::take(&mut self.role_entities) {
@@ -569,5 +578,27 @@ impl ScriptDriver {
         self.drop_lost_pawns(world, report);
         self.controller_input(world, report);
         self.advance_possession(world, report);
+    }
+}
+
+#[cfg(test)]
+mod player_start_tests {
+    use super::{player_start, PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE};
+    use pulsar_traits::roles::PLAYER_START_KEY;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_character_starts_at_the_levels_player_start() {
+        let roles = pulsar_traits::WorldRoles::default()
+            .with_settings(json!({ (PLAYER_START_KEY): [1.0, 2.5, -3.0] }));
+        assert_eq!(
+            player_start(&roles, PLAYER_CHARACTER_ROLE),
+            [1.0, 2.5, -3.0]
+        );
+        assert_eq!(player_start(&roles, PLAYER_CONTROLLER_ROLE), [0.0; 3]);
+        assert_eq!(
+            player_start(&pulsar_traits::WorldRoles::default(), PLAYER_CHARACTER_ROLE),
+            [0.0; 3]
+        );
     }
 }

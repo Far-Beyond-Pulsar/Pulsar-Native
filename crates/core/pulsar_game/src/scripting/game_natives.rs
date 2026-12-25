@@ -188,6 +188,14 @@ impl MatchClock {
         }
     }
 
+    /// A clock that had run `seconds` at `now`, ended with `won` if it had.
+    pub fn resumed(now: f64, seconds: f64, won: Option<bool>) -> Self {
+        Self {
+            started: now - seconds,
+            ended: won.map(|won| (seconds, won)),
+        }
+    }
+
     /// The first end counts.
     pub fn end(&mut self, now: f64, won: bool) {
         if self.ended.is_none() {
@@ -267,6 +275,37 @@ inventory::submit! {
                         );
                     } else {
                         tracing::warn!("game::set_spawn_point: the position is not finite; unchanged");
+                    }
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_player_spawn_point")
+                .doc(
+                    "Where one player's character spawns from now on in this level (their own \
+                     checkpoint), in metres. It comes before Set Spawn Point. The server decides \
+                     this. Loading a level forgets it.",
+                )
+                .attr("category", "Players")
+                .attr("display_name", "Set Player Spawn Point")
+                .params(["player", "x", "y", "z"])
+                .build(|player: i64, x: f64, y: f64, z: f64| {
+                    if [x, y, z].iter().all(|v| v.is_finite()) {
+                        command(
+                            "game::set_player_spawn_point",
+                            WorldCommand::SetPlayerSpawnPoint {
+                                player,
+                                position: [x, y, z],
+                            },
+                        );
+                    } else {
+                        tracing::warn!(
+                            "game::set_player_spawn_point: the position is not finite; unchanged"
+                        );
                     }
                 })
         },
