@@ -28,7 +28,7 @@ system packages (written for Ubuntu 24.04).
 | `just build` | build `pulsar_engine` |
 | `just test` | `cargo test --workspace` |
 | `just clippy` | clippy over the workspace with `-D warnings` |
-| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt` |
+| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin") |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
@@ -71,17 +71,18 @@ Details: "Submodule pins" in `.agents/CRATES.md`.
 
 ## `scripts/` and `tools/`
 
-- `scripts/`: shell scripts for CI and setup. `fmt-check.sh` (rustfmt over
+- `scripts/`: shell scripts for CI and setup, among them `fmt-check.sh` (rustfmt over
   non-submodule crates), `submodule-pins.sh` (the pin check),
   `no-pulsar-native-git-deps.sh` (no manifest may take a git dependency on
   this repo), `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
-- `tools/`: developer utilities that are not part of the build. Rust tools
-  (`todo_check`, the CI TODO check; `repo_check`, the layer, file access and
-  format checks, run as `cargo repo-check`; `set-logo`, run as `cargo set-logo
-  <png>`), and PowerShell/shell helpers: `pre-release-check.*` (mirrors the
-  release pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`,
-  `check_helio_scene_api_boundary.ps1`, `setup/init_mac.sh`.
+- `tools/`: developer utilities that are not part of the build. Among the Rust tools
+  are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and
+  format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
+  <png>`). `plugin_builder`, `hot_reload`, `live_edit`, `net_bots` and
+  `render_regress` have their own documents in `.agents/`. There are also
+  PowerShell and shell helpers: `pre-release-check.*` (mirrors the release
+  pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`, `setup/init_mac.sh`.
 
 ## Configuration files
 
@@ -90,7 +91,7 @@ The tracked `.env` holds only the public GitHub OAuth client ID; see
 
 ## Conventions (enforced as a ratchet)
 
-From `.agents/READABILITY_REPORT.md`. `just style` measures them and fails when
+`just style` measures these and fails when
 a file gets worse than `architecture/style-baseline.json` (shrink-only, like
 `just arch`); fix existing violations and run `just style --update` to lock the
 gain in. The rules, the limits and how to fix each are in

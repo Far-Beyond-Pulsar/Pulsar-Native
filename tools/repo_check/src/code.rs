@@ -1,31 +1,74 @@
 //! Just enough of Rust's syntax: comments and literals blanked, and where brackets and items end.
 
+use std::ops::Range;
+
+use regex::Regex;
+
+use crate::Result;
+
+/// Where the comments and the string and character literals of a text are.
+fn tokens(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        while i < bytes.len() {
+            let start = i;
+            i = if bytes[i..].starts_with(b"/*") {
+                block_comment_end(bytes, i)
+            } else if starts_token(bytes, i) {
+                // A lifetime, or an unfinished literal: one character of code.
+                token_end(text, i).unwrap_or(i + 1)
+            } else {
+                i + 1
+            };
+            if i > start + 1 {
+                return Some((start, i));
+            }
+        }
+        None
+    })
+}
+
+fn blank(out: &mut [u8]) {
+    for byte in out {
+        if *byte != b'\n' {
+            *byte = b' ';
+        }
+    }
+}
+
 /// The text with comments, strings and character literals blanked; every other byte keeps its
 /// place, newlines included.
 pub fn code_of(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = bytes.to_vec();
-    let mut i = 0;
-    while i < bytes.len() {
-        let end = if bytes[i..].starts_with(b"/*") {
-            block_comment_end(bytes, i)
-        } else if starts_token(bytes, i) {
-            // A lifetime, or an unfinished literal: one character of code.
-            token_end(text, i).unwrap_or(i + 1)
-        } else {
-            i + 1
-        };
-        if end > i + 1 {
-            for byte in &mut out[i..end] {
-                if *byte != b'\n' {
-                    *byte = b' ';
-                }
-            }
-        }
-        i = end;
+    let mut out = text.as_bytes().to_vec();
+    for (start, end) in tokens(text) {
+        blank(&mut out[start..end]);
     }
     // Whole literals and comments were blanked, so no character is left half written.
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The plain string literals of a text: where each is, and what is between its quotes.
+pub fn strings(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    tokens(text)
+        .filter(|&(start, _)| text.as_bytes()[start] == b'"')
+        .map(|(start, end)| (start, &text[start + 1..end - 1]))
+}
+
+/// Where the `#[cfg(test)]` items of `code` ([`code_of`]) are.
+pub fn test_items(code: &str) -> Result<Vec<Range<usize>>> {
+    let test = Regex::new(r"#\s*\[\s*cfg\s*\(\s*(?:test\b|all\s*\(\s*test\b)")?;
+    let (mut items, mut from) = (Vec::new(), 0);
+    while let Some(found) = test.find_at(code, from) {
+        let mut at = found.start();
+        while code[at..].starts_with('#') {
+            at = group_end(code, at + code[at..].find('[').unwrap_or(0));
+            at = code.len() - code[at..].trim_start().len();
+        }
+        from = item_end(code, at).max(found.end());
+        items.push(found.start()..from);
+    }
+    Ok(items)
 }
 
 fn word_byte(byte: u8) -> bool {

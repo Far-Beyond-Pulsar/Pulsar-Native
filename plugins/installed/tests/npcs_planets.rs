@@ -9,7 +9,7 @@ use glam::{DQuat, DVec3, EulerRot};
 use installed_plugins::{npcs_plugin, voxel_plugin};
 use npcs_plugin::npcs_component::agent::{self, Goal, Status};
 use npcs_plugin::npcs_component::build::{self, needs_steps, NavmeshBuilder};
-use npcs_plugin::npcs_component::{navigation, senses};
+use npcs_plugin::npcs_component::{budget, navigation, senses};
 use npcs_plugin::npcs_component::{
     NavAgentComponent, NavAreaComponent, NavmeshComponent, NoticeableComponent, SensesComponent,
 };
@@ -177,6 +177,8 @@ impl Play {
 
 #[test]
 fn a_planet_has_ground_where_people_are_and_what_stands_on_it_is_walked_round() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let mut level = Level::new();
     let (from, to, middle) = (spot(-7.0, -0.4), spot(7.0, 0.4), spot(0.0, 0.0));
     level.npc("npc", from);
@@ -274,6 +276,8 @@ fn a_planet_has_ground_where_people_are_and_what_stands_on_it_is_walked_round() 
 
 #[test]
 fn people_walk_round_a_planet_that_goes_and_turns_past_each_other() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let mut level = Level::new();
     let mut people = Vec::new();
     for n in 0..6 {
@@ -329,6 +333,8 @@ fn people_walk_round_a_planet_that_goes_and_turns_past_each_other() {
 
 #[test]
 fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let mut level = Level::new();
     let mut play = Play::new();
     let out = DVec3::new(0.2, -0.3, 1.0).normalize();
@@ -369,6 +375,8 @@ fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
 /// Ground comes as it walks: no more than a part of its way is there at once.
 #[test]
 fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let mut level = Level::new();
     let mut play = Play::new();
     let (from, to) = (spot(-650.0, 0.0), spot(650.0, 100.0));
@@ -426,6 +434,8 @@ pulsar_plugins::inventory::submit! {
 /// A character walks by itself: it is told which way in the world.
 #[test]
 fn a_character_is_led_round_a_ball() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let mut world = World::new();
     world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
     let mut object = |name: &str, position: DVec3| {
