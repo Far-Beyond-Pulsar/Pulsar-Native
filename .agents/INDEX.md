@@ -127,9 +127,9 @@ The renderer's own documents are in Helio: its
 | [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Ref | How far a simplified mesh may differ, measured |
 | [MESH_INSTANCE_SETS](MESH_INSTANCE_SETS.md) | Ref | One mesh, millions of placements |
 | [MESH_INSTANCE_STREAMING_PLAN](MESH_INSTANCE_STREAMING_PLAN.md) | Plan | Streaming those by distance |
-| [TERRAIN_CULLING_PLAN](TERRAIN_CULLING_PLAN.md) | Built | Culling large meshes in tiles |
+| [MESH_TILING](MESH_TILING.md) | Built | Culling large meshes in tiles |
 | [MESH_IMPOSTOR_PLAN](MESH_IMPOSTOR_PLAN.md) | Built | Meshes as pictures, far away |
-| [IMPOSTOR_HULL_PLAN](IMPOSTOR_HULL_PLAN.md) | Built | Drawing fewer pixels for one (off by default) |
+| [IMPOSTOR_HULL_PLAN](IMPOSTOR_HULL_PLAN.md) | Built | Making the pixels that miss cheap (on), and a tighter outline (off by default) |
 | [INSTANCE_PICKING_PLAN](INSTANCE_PICKING_PLAN.md) | Built | Picking one plant or piece among millions |
 | [FOLIAGE_VOLUME_PLAN](FOLIAGE_VOLUME_PLAN.md) | Built | The foliage component |
 | [FOLIAGE_STORED_PLAN](FOLIAGE_STORED_PLAN.md) | Built | The foliage file format and how it draws |
