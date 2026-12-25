@@ -92,6 +92,16 @@ hour after it was written.
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
 
+## Driver pipeline cache
+
+Helio keeps what the driver compiled in the file `PULSAR_PIPELINE_CACHE` names, one per graphics API
+(`pipeline_cache.dx12.bin`, `.vulkan.bin`): the editor's in `<target>/pulsar/` or the user cache folder, a game run
+from its project in `.pulsar/cache/`, a packaged game in the player's cache folder. Each file is rewritten in place
+(a `*.tmp` and a rename) after a build that changed it, and is never larger than 384 MiB
+(`helio_core` `MAX_CACHE_FILE_BYTES`): a larger one is removed and the cache starts again. Staging files a killed
+process left are removed at the next save once an hour old. The editor's two folders are outside the two roots the
+gate reads.
+
 ## Level copies
 
 `<level>.bak`, beside the level: the level as it was before the first editor save that put a class older editors

@@ -554,6 +554,7 @@ fn a_program_takes_edits_when_its_button_asks() {
         "pub fn shade() -> u32 { 1 }\n\npub fn turned",
     );
     run.edit("door/src/lib.rs", "WIDTH + 1", "WIDTH + handle::shade()");
+    button.state(|state| state.waiting == ["door"]);
     button.says(&ToTool::Apply);
     button.state(|state| {
         matches!(
@@ -575,4 +576,60 @@ fn a_program_takes_edits_when_its_button_asks() {
     // The next editor hears that edits are still held.
     let mut button = Button::connect(&run);
     button.state(|state| state.phase == Phase::Ready && !state.on_save && state.waiting.is_empty());
+}
+
+#[test]
+fn a_held_edit_waits_only_while_it_is_one_and_somebody_can_ask() {
+    let run = Run::new(&["-p", "program"]);
+    run.says("Ready");
+    let mut button = Button::connect(&run);
+    // Longer than the tool waits for a greeting: it still listens.
+    std::thread::sleep(Duration::from_secs(3));
+    button.says(&ToTool::OnSave(false));
+    button.state(|state| !state.on_save);
+
+    // Taken back, or no code: it does not wait. The handle tells that the door was
+    // looked at.
+    run.edit("door/src/lib.rs", "WIDTH: u32 = 80", "WIDTH: u32 = 95");
+    button.state(|state| state.waiting == ["door"]);
+    run.edit("door/src/lib.rs", "WIDTH: u32 = 95", "WIDTH: u32 = 80");
+    button.state(|state| state.waiting.is_empty());
+    run.edit("door/src/lib.rs", "fn wide()", "// How wide.\nfn wide()");
+    run.edit("handle/src/lib.rs", "\"brass\"", "\"a steel one\"");
+    button.state(|state| state.waiting == ["handle"]);
+
+    // What needs a new start does not keep the other from going in.
+    run.edit(
+        "door/src/lib.rs",
+        "pub name: String,",
+        "pub name: String,\n    pub old: bool,",
+    );
+    run.edit(
+        "door/src/lib.rs",
+        "name: name.to_owned(),",
+        "name: name.to_owned(),\n            old: true,",
+    );
+    button.state(|state| state.waiting == ["door", "handle"]);
+    button.says(&ToTool::Apply);
+    button.state(|state| {
+        state.phase == Phase::Ready
+            && state.waiting == ["door"]
+            && matches!(result(state, "door"), Some(EditResult::NewStart { .. }))
+            && matches!(result(state, "handle"), Some(EditResult::Live { .. }))
+    });
+    run.says("a steel one rings 5");
+
+    // Another edit of it was not tried yet.
+    run.edit("door/src/lib.rs", "\n    pub old: bool,", "");
+    button.state(|state| state.waiting == ["door"] && result(state, "door").is_none());
+    run.edit("door/src/lib.rs", "\n            old: true,", "");
+    button.state(|state| state.waiting.is_empty());
+
+    // With the button gone nobody could ask: what waits goes in, and what comes.
+    run.edit("door/src/lib.rs", "WIDTH: u32 = 80", "WIDTH: u32 = 96");
+    button.state(|state| state.waiting == ["door"]);
+    drop(button);
+    run.says("opened front 96 wide");
+    run.edit("door/src/lib.rs", "WIDTH: u32 = 96", "WIDTH: u32 = 97");
+    run.says("opened front 97 wide");
 }
