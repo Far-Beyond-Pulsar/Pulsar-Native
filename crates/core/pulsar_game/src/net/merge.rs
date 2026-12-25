@@ -29,7 +29,7 @@ use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
 use super::grid::{self, widen};
-use super::orders::{Heard, Made, News, Order, Placed, Publication, To};
+use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
 use crate::zones::Zone;
@@ -315,6 +315,7 @@ impl Merge {
             }
         }
         self.take_players(zone, news.views, news.stood);
+        self.take_speaks(zone, news.speaks);
         for mut call in news.calls {
             let to = call.to.map(|player| self.here(player));
             let (Some(net), Some(to)) = (

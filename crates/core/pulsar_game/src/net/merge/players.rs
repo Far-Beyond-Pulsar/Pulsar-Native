@@ -67,6 +67,8 @@ impl Merge {
             }
             // What zones say to each other.
             Heard::Met(_) | Heard::Lost(_) | Heard::Near(..) => {}
+            // Nobody plays on the machine of a gateway.
+            Heard::Voice(_) => {}
         }
     }
 
@@ -103,6 +105,25 @@ impl Merge {
                 stood.turn = player.turn;
                 self.next.stood.retain(|(other, _)| *other != here);
                 self.next.stood.push((here, stood));
+            }
+        }
+    }
+
+    /// Who may hear the players here, which the zone their character is in
+    /// says.
+    pub(super) fn take_speaks(&mut self, zone: Zone, speaks: Vec<(u32, Option<Speaks>)>) {
+        for (player, speaks) in speaks {
+            let Some(here) = self.here(player) else {
+                continue;
+            };
+            let is_there = self.players[&here].at.is_some_and(|(at, _)| at == zone);
+            let speaks = speaks.map(|speaks| Speaks {
+                net: self.number(zone, speaks.net).unwrap_or(0),
+                ..speaks
+            });
+            if is_there {
+                self.next.speaks.retain(|(other, _)| *other != here);
+                self.next.speaks.push((here, speaks));
             }
         }
     }
