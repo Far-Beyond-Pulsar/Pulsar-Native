@@ -143,6 +143,22 @@ impl LoadedTexture {
         .is_ok_and(|answer| answer == [1])
     }
 
+    /// The alpha of the finest level the GPU may hold, before compression: a
+    /// byte a texel, [`Self::width`] by [`Self::height`]. For what decides by
+    /// a texture's alpha ahead of sampling it. Decodes the file: for a loader
+    /// thread.
+    pub fn alpha(&self) -> Result<Vec<u8>, String> {
+        let (width, height, rgba) =
+            decode_rgba(&self.held.source, self.held.cap, TextureUse::Color)?;
+        if (width, height) != (self.width, self.height) {
+            return Err(format!(
+                "'{}' is not the size it was loaded at",
+                self.held.source.display()
+            ));
+        }
+        Ok(rgba.chunks_exact(4).map(|texel| texel[3]).collect())
+    }
+
     /// The format to cook for a request of `format`: BC7 needs a width and
     /// height divisible by 4, so other sizes are cooked uncompressed.
     fn effective_format(&self, format: CookFormat) -> CookFormat {
@@ -2270,6 +2286,44 @@ impl BoundRegistry {
 fn bound_registry() -> &'static std::sync::Mutex<BoundRegistry> {
     static BOUND: std::sync::OnceLock<std::sync::Mutex<BoundRegistry>> = std::sync::OnceLock::new();
     BOUND.get_or_init(Default::default)
+}
+
+/// The image a texture handle names now ([`bound_image`]).
+pub struct BoundTextureImage {
+    pub image: LoadedTexture,
+    pub asset: AssetId,
+    /// Changes with the image's texels: another version of the file, or the
+    /// full size after the coarse first one.
+    pub version: u64,
+    /// Whether this is the texture at its full size, not the coarse version
+    /// shown while that loads ([`coarse_texture_size`]).
+    pub full: bool,
+}
+
+/// The image `handle` (a texture handle a material row holds) shows in
+/// `mirror`'s texture store. `None` for a handle nothing holds any more and
+/// for a texture held tiled.
+pub fn bound_image(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    handle: u32,
+) -> Option<BoundTextureImage> {
+    let address = store_address(&mirror.texture_store()?);
+    let registry = bound_registry().lock().ok()?;
+    let id = pulsar_scenedb::gpu::texture_entry::handle_id(handle);
+    let key = registry.stores.get(&address)?.ids.get(&id)?;
+    let entry = registry.entries.get(key).filter(|e| e.handle == handle)?;
+    Some(BoundTextureImage {
+        image: entry.handle(),
+        asset: entry.id,
+        version: entry.version,
+        full: entry.cap == entry.values.max_size,
+    })
+}
+
+/// Counts the images bound since the process started: while it stands still,
+/// [`bound_image`] answers as before.
+pub fn images_bound() -> u32 {
+    bound_registry().lock().map_or(0, |registry| registry.binds)
 }
 
 fn store_address(store: &Arc<std::sync::RwLock<pulsar_scenedb::gpu::TextureStore>>) -> usize {
