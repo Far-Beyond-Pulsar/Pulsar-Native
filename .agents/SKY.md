@@ -99,11 +99,11 @@ scattering and absorption of this air only (`sky_aerial_air`): the sky, the
 sun's colour and the ambient light keep the authored air, at no added cost.
 Large values make distant land differ from the sky at the horizon. The row
 stores it less one, so a zeroed row is unchanged.
-`aerial_perspective_start_m` (default 100 m, `AERIAL_START_KM`) is where the
+`aerial_haze_start_m` (default 100 m, `AERIAL_START_KM`) is where the
 haze begins: the volume is sunlit air and knows no shadow but the clouds', so
 the air in a room or a shaded street is left clear instead of glowing with a
-sun that does not reach it. A saved level that authors 0 keeps the old haze
-from the camera on.
+sun that does not reach it. Levels saved while the setting was called
+`aerial_perspective_start_m` (default 0) take the default.
 
 ## Stars and shooting stars
 
