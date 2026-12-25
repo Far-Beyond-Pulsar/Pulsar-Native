@@ -84,6 +84,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     ),
     // What a session sync replaced or deleted. `trash` as a whole is the user's.
     at("trash/sync", Policy::Capped(crate::sync::TRASH_BUDGET)),
+    // The originals of render graphs converted to a newer format on load.
+    at("trash/rendergraph-v1", capped(32 * MIB, 256, 0, HOUR)),
     at("thumbnails", capped(256 * MIB, 20_000, 0, HOUR)),
     at("crash-reports", capped(64 * MIB, 50, 5, HOUR)),
     at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),
