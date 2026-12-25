@@ -637,7 +637,8 @@ text below:
   `serverStatus` -> Ready, progress wording, quick fixes in `data.fixes`, the four extension
   requests as commands), `edit` (`WorkspaceEdit` parse and apply, planned before committed,
   open buffers edited through `BufferEdits` as one undo group per edit step, and told of
-  renames and deletes), `diagnostics`
+  renames and deletes; the file drawer tells them of its own through
+  `ui_file_manager::utils::open_tabs`), `diagnostics`
   (`DiagnosticsStore`; sources `Server(ServerId)` and `Compiler(language)`; `Play` was
   dropped, see section 8), `service` (`LanguageServers`). `AnalyzerStatus` is `ServerStatus`,
   `AnalyzerEvent` is `ServerEvent`, the aggregate `Diagnostics` event is gone.
