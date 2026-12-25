@@ -2,8 +2,15 @@ Status: in progress (as of 2026-11-22) - approved; T1 and T2 done per its own te
 
 # Virtual Geometry (cluster DAG + GCBVH + raster by triangle size) — architecture plan
 
-> 2026-12-22: Tier 3 (the dense tier: tiled depth peel and ray-query path) was removed; every
-> mention of it below is history. "Tight bounds" at the end says what replaced its purpose.
+> **Read this first (2026-12-25).** This is the design as it was approved, with the log of what was built after it. For how
+> things are now, read section 3, "Tight bounds", "Upkeep" and "Plants and meshes" at the end, then
+> `VG_SHAPE_FIDELITY.md`. What differs from sections 0 to 12:
+>
+> - The crates are in the meshes plugin: `plugins/vendor/meshes/vg/{build,format,stream}` and `feature/vg*`, not in Helio.
+> - Tier 3 (the dense tier: tiled depth peel and ray-query path) was removed on 2026-12-22, with its crate
+>   `helio-pass-vg-dense`. "Tight bounds" says what replaced its purpose.
+> - The modes are `Auto`, `ForceHwRaster` and `Off` (`component/src/vg_settings.rs`).
+> - `.agents/VIRTUAL_GEOMETRY.md` was never written; this file is the document.
 
 Status: **APPROVED (with the LOD precedence amendment below). D1–D6 resolved to the recommended options.**
 Replaces `helio-pass-virtual-geometry` (clean slate, nothing is carried over).

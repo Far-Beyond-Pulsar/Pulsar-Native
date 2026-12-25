@@ -135,7 +135,7 @@ reported in the expansion rather than silently read.
   callback-based on the UI thread; they need a reply bridge like `buffer_tools`).
 - Syntax highlighting of the replaced lines in a review hunk (plain text now).
 - A floating "Ask / Edit" affordance on selection (`SelectionChanged` exists).
-- Passing the selection / active file to the chat panel automatically.
+- Passing the selection to the chat panel automatically (the active file is passed).
 
 ## Changing Mockaco
 

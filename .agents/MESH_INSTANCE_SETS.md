@@ -223,23 +223,6 @@ Clusters have no limit of their own: `virtual_geometry.max_visible_clusters` hol
 - A file written again on disk is read when the level is loaded again.
 - Rays: 4,096 instances by default, and an emissive section lights only what a ray hits it from.
 
-## Overlap with the virtual geometry pull requests (Plugin_Meshes 89, Pulsar-Native 2454)
-
-Files both change; here each is a hook of a few lines:
-
-| File (`plugins/vendor/meshes/`) | This change |
-|---|---|
-| `vg/format/src/run.rs` | the run `SETS`. Its `dense` field goes when 89 removes it |
-| `feature/vg/src/lib.rs` | the run in the lists of runs, its nodes |
-| `feature/vg-cull/src/pass.rs` | the run's instance buffers and gate |
-| `vg/format/src/lib.rs`, `vg/format/shaders/vg_format.wgsl` | the instance flag `INST_REVERSED_FACES` (bit 11) |
-| `feature/vg-raster/src/pass.rs` | the row dissolve's shader constant |
-| `feature/vg-shade/shaders/{vg_common,vg_shade}.wgsl` | the variation key and the reversed faces read from a set's row |
-| `component/src/host_part.rs` | the host beside the others; 89 changes only `virtual_geometry_runtime_settings` |
-| `ledger.toml`, `AGENTS.md`, `README.md` | rows and crate lists |
-
-In Pulsar-Native: `Cargo.toml` (a member, a dependency), `Cargo.lock`, the submodule pin.
-
 ## As built
 
 | Part | Where |

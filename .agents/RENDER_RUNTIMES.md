@@ -193,8 +193,10 @@ Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` ar
 standalone tools (examples) that own their device as any host does; the editor's
 asset thumbnails use its CPU `render_preview`. The materials graph editor's
 preview, the SKM editor's viewport and Matter's canvas draw with their own wgpu
-code on the window's device (see the p23 section of
-`.agents/PLUGIN_API_REFACTOR_PLAN.md` for what moves next).
+code on the window's device. The first two draw editor-only content (a graph's preview program
+over a backdrop; bones, onion skins, gizmos); to be runtimes they need those overlays as Helio
+content and a transient material from an unsaved graph. Matter's canvas is a 2D painting surface,
+not a scene, and stays its own.
 
 ## Camera captures (`live:` textures)
 
@@ -222,7 +224,7 @@ and no second frame. As built (#2465):
   reflections.
 - **Not built.** Choosing which objects a capture draws, a transparent
   background, a reduced pipeline of its own, the frame's exposure and tone curve
-  (a fixed filmic curve is used), voxel worlds in the picture, `live:` names in
+  (a fixed filmic curve is used), `live:` names in
   the editor's texture pickers and material preview, and sharp shadows for a
   camera far from the view (the cascades fit the view).
 

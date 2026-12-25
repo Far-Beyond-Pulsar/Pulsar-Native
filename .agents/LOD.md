@@ -19,8 +19,8 @@ Authored object LOD and renderer-internal geometric LOD are separate layers.
 LOD levels are ordered authored mesh references with increasing world-space
 distance thresholds. Positive `lod_bias` scales those thresholds by
 `2^-bias`, selecting coarser levels sooner. The component writes a compact,
-growable GPU source table keyed by its component-instance entity. The engine
-installs `AuthoredLodSelection` after the camera-independent scene join. It
+growable GPU source table keyed by its component-instance entity. The meshes
+plugin installs `AuthoredLodSelection` after the camera-independent scene join. It
 uses the active view camera, owner generation, visibility, and authored
 thresholds to choose an asset. The selector remains view-scoped and does not
 scan the CPU world.
