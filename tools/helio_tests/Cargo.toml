@@ -109,6 +109,7 @@ helio-pass-light-tree = { workspace = true }
 helio-pass-media-composite = { workspace = true }
 helio-pass-reference = { workspace = true }
 helio-pass-ssr = { workspace = true }
+helio-pass-status-screen = { workspace = true }
 helio-pass-tsr = { workspace = true }
 helio-presets = { workspace = true }
 helio-spine = { workspace = true }

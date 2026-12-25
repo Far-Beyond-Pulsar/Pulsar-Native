@@ -8654,6 +8654,7 @@ dependencies = [
  "helio-pass-media-composite",
  "helio-pass-reference",
  "helio-pass-ssr",
+ "helio-pass-status-screen",
  "helio-pass-tsr",
  "helio-presets",
  "helio-settings",
