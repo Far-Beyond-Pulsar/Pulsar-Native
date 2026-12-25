@@ -894,16 +894,29 @@ microphone -> Talker (Opus) -> talk::say -> client -> server -> who may hear it 
 - **Limits**: 60 packets a second from a player and 512 bytes each. What is over is dropped before anything reads it.
   What is in a packet the server does not look at.
 - **Packets are loose**: lost ones are not sent again. Each carries enough of the one before to fill one gap (Opus FEC).
-- **With zones** the gateway passes them on, by what the zone of the speaker says. Players connected to the same gateway
-  hear each other across borders.
+- **What a packet costs** goes by how many hear it, not by how many players there are: the network thread keeps the
+  listeners in cells of 32 m and the speakers of each channel by its name. Measured (one core of a cloud machine, players
+  20 m apart, a tenth of them talking, 26 listeners a packet): 3.7 us a packet with 5,000 players, where looking at every
+  player took 335 us; 20,000 players with 2,000 talking take 37% of a core, without the sending.
+- **With zones** the gateway passes them on, by what the zone of the speaker says.
+- **With several gateways** the speaker's one checks what they may send, passes it to its own listeners, and hands it on
+  with who may hear it and from where (`orders::Speech`). Gateways do not know each other, so the zone the speaker is in
+  relays it (`net/post.rs`, on its network thread, never through the game); while that zone is gone, another does. Each
+  gateway then finds the listeners among its own players, and the eight at once are counted there, whichever gateway
+  they speak through. What is said within one step of a gateway goes as one message. A zone tells the gateways whether
+  there are others, so with one gateway nothing is sent.
 - **A dedicated server** opens no device and links no codec.
 
-**The gates**: `net/voices.rs` (distance, channels, the crowd, the flood), `net/voice_tests.rs` (server, clients and the
-player who hosts), `gateway` merging (`who_hears_a_player_is_said_by_the_zone_they_are_in`), and
+**The gates**: `net/voices.rs` (distance, channels, the crowd, the flood, cells against a look at everybody),
+`net/voice_tests.rs` (server, clients and the player who hosts), `gateway` merging
+(`who_hears_a_player_is_said_by_the_zone_they_are_in`, `what_a_player_says_goes_to_the_other_gateways_through_a_zone`),
+`save/tests/gateway.rs` (`players_hear_who_came_through_another_gateway`: two gateways, three zones, across a border,
+over a channel, and with the speaker's zone gone), and
 `plugins/installed/tests/multiplayer.rs`: a packaged game, a dedicated server and four players over 100 ms and 5% loss
 hear exactly whom they should.
 
-**Not built**: with several gateways, players on different ones do not hear each other.
+**Not built**: every other gateway gets every packet that is said, also one that has no listener for it. Speech is about
+4 KB/s for each player who talks.
 
 ## 27. Logs: what a component keeps that only grows, as built (2026-12-24)
 

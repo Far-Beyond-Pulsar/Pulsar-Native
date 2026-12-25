@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bincode::{Decode, Encode};
 
 use super::delivery::MAX_DESTROYED;
-use super::orders::{Made, News, Order, Placed, Said, Speaks};
+use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech};
 use super::protocol::{Call, ServerMessage};
 
 /// What the server of a zone says to a gateway.
@@ -30,6 +30,10 @@ pub(super) enum ZoneSays {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Whether the world has other gateways than the one that hears it.
+    Others(bool),
+    /// What players at another gateway say.
+    Speech(Vec<(u16, Speech)>),
 }
 
 /// What a gateway says to the server of a zone.
@@ -54,6 +58,10 @@ pub(super) enum GatewaySays {
         /// `protocol::write_asks`' bytes.
         asks: Vec<u8>,
     },
+    /// What its players say, for the other gateways: each with the zone that
+    /// numbers their character. Gateways do not know each other, and a zone
+    /// knows them all.
+    Speech(Vec<(u16, Speech)>),
 }
 
 /// What is so of one object.
@@ -85,7 +93,7 @@ impl Feed {
     pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
         Some(match order {
             // Not for them.
-            Order::Near(..) | Order::Servers(_) | Order::Say(_) => return None,
+            Order::Near(..) | Order::Servers(_) | Order::Say(_) | Order::Speech(_) => return None,
             // They have players' connections, and certificates of their own.
             #[cfg(not(target_arch = "wasm32"))]
             Order::Browsers(_) => return None,

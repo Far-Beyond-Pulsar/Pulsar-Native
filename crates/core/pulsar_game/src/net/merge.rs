@@ -29,7 +29,7 @@ use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
 use super::grid::{self, widen};
-use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, To};
+use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
 use crate::zones::Zone;
@@ -67,6 +67,8 @@ enum Seen {
 struct ZoneState {
     /// It says something: it is there, and its level is this one.
     speaks: bool,
+    /// It has other gateways than this one.
+    others: bool,
     start: bool,
     /// The number here of what it numbers.
     numbers: HashMap<u32, u32>,
@@ -109,6 +111,8 @@ pub(super) struct Merge {
     patience: u64,
     /// To be said to the zones.
     say: Vec<(Zone, GatewaySays)>,
+    /// What players here said, by the zone that passes it on.
+    speech: BTreeMap<Zone, Vec<(u16, Speech)>>,
 }
 
 impl Merge {
@@ -133,6 +137,7 @@ impl Merge {
             waits: None,
             patience: settings.send_interval_us / 2,
             say: Vec::new(),
+            speech: BTreeMap::new(),
         }
     }
 
@@ -170,6 +175,9 @@ impl Merge {
 
     /// What there is to say to the zones.
     pub fn take_says(&mut self) -> Vec<(Zone, GatewaySays)> {
+        let speech = std::mem::take(&mut self.speech).into_iter();
+        let speech = speech.map(|(zone, speech)| (zone, GatewaySays::Speech(speech)));
+        self.say.extend(speech);
         std::mem::take(&mut self.say)
     }
 
@@ -182,7 +190,7 @@ impl Merge {
     /// The server of `zone` is not there any more.
     pub fn lost(&mut self, zone: Zone) {
         if let Some(zone) = self.zones.get_mut(&zone) {
-            zone.speaks = false;
+            (zone.speaks, zone.others) = (false, false);
         }
     }
 
@@ -194,6 +202,11 @@ impl Merge {
     pub fn hear_zone(&mut self, zone: Zone, says: ZoneSays, now: u64) {
         match says {
             ZoneSays::Begin { level, start } => self.begin(zone, level, start, now),
+            ZoneSays::Others(others) => {
+                if let Some(zone) = self.zones.get_mut(&zone) {
+                    zone.others = others;
+                }
+            }
             _ if !self.zones.get(&zone).is_some_and(|zone| zone.speaks) => {}
             ZoneSays::News { slot, news } => {
                 self.waits.get_or_insert(now);
@@ -202,6 +215,7 @@ impl Merge {
                 }
                 self.take(zone, *news, now);
             }
+            ZoneSays::Speech(speech) => self.take_speech(speech),
             ZoneSays::Destroyed { stable_id } => {
                 let known = self.ids.get(&stable_id).copied();
                 let object = known.and_then(|net| self.objects.get(&net));

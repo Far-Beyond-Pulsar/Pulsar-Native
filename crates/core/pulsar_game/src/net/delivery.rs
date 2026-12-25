@@ -16,7 +16,7 @@ use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Vi
 use rayon::prelude::*;
 
 use super::allowance::Allowance;
-use super::orders::{Heard, Made, Order, Passed, Publication};
+use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
     MAX_CALL, PROTOCOL,
@@ -55,8 +55,6 @@ struct Player {
     /// Who it is, once it proved that.
     identity: Option<String>,
     viewer: Viewer,
-    /// Where it looks from.
-    at: [f64; 3],
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
     /// The game says where it looks from, not the player.
@@ -84,8 +82,6 @@ pub(super) struct Delivery {
     layout: u64,
     players: BTreeMap<u32, Player>,
     voices: Voices,
-    /// Where the one who plays on this machine is.
-    here: Option<[f64; 3]>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
@@ -140,7 +136,6 @@ impl Delivery {
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             voices: Voices::default(),
-            here: None,
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
@@ -232,7 +227,7 @@ impl Delivery {
                 self.gone.clear();
                 self.world.clear_values();
                 self.voices.clear();
-                self.here = None;
+                self.voices.listen(0, None);
                 for player in self.players.values_mut() {
                     player.viewer.reset();
                     player.logs = 0;
@@ -251,6 +246,11 @@ impl Delivery {
             Order::Say(packets) => {
                 for packet in packets {
                     self.spread(0, packet);
+                }
+            }
+            Order::Speech(speech) => {
+                for speech in speech {
+                    self.pass_voice(speech.player, &speech);
                 }
             }
             Order::Destroyed { stable_id } => {
@@ -294,17 +294,18 @@ impl Delivery {
         for player in self.players.values_mut() {
             player.placed = false;
         }
-        self.here = None;
-        for (player, place) in news.views {
-            if player == 0 {
-                self.here = Some(place);
-            } else if let Some(player) = self.players.get_mut(&player) {
+        let mut here = None;
+        for (id, place) in news.views {
+            if id == 0 {
+                here = Some(place);
+            } else if let Some(player) = self.players.get_mut(&id) {
                 player.viewer.look_from(place);
-                player.at = place;
                 player.placed = true;
                 player.looks = true;
+                self.voices.listen(id, Some(place));
             }
         }
+        self.voices.listen(0, here);
         let now = self.now();
         for (player, speaks) in news.speaks {
             if player == 0 || self.players.contains_key(&player) {
@@ -431,7 +432,6 @@ impl Delivery {
             Player {
                 identity: None,
                 viewer: Viewer::new([0.0; 3], id),
-                at: [0.0; 3],
                 looks: false,
                 placed: false,
                 lost: false,
@@ -495,8 +495,8 @@ impl Delivery {
                     player.viewer.acknowledge(report.ack, self.tick);
                     if !player.placed {
                         player.viewer.look_from(report.view);
-                        player.at = report.view;
                         player.looks = true;
+                        self.voices.listen(id, Some(report.view));
                     }
                 }
             }
@@ -534,22 +534,45 @@ impl Delivery {
             return;
         }
         let now = self.now();
-        let there = self.players.iter().filter(|(_, player)| player.looks);
-        let there = there.map(|(id, player)| (*id, player.at));
-        let players = self.here.iter().map(|at| (0, *at)).chain(there);
-        let Some((net, listeners)) = self.voices.spread(from, players, now) else {
+        let Some((speaks, at)) = self.voices.say(from, now) else {
             return;
         };
-        let mut voice = Voice {
+        let speech = Speech {
             player: self.numbers.unwrap_or(0) + from,
-            net,
-            by_channel: false,
+            speaks,
+            at,
             packet,
         };
+        self.pass_voice(from, &speech);
+        if self.numbers.is_some() {
+            self.say(Heard::Speech(speech));
+        }
+    }
+
+    /// Send what `from` said to the players here who hear it.
+    fn pass_voice(&mut self, from: u32, speech: &Speech) {
+        let now = self.now();
+        let Speech {
+            player,
+            speaks,
+            at,
+            packet,
+        } = speech;
+        let listeners = self.voices.spread(from, speaks, *at, now);
         for by_channel in [false, true] {
-            voice.by_channel = by_channel;
+            let listeners = listeners.iter().filter(|it| it.by_channel == by_channel);
+            let mut listeners = listeners.peekable();
+            if listeners.peek().is_none() {
+                continue;
+            }
+            let voice = Voice {
+                player: *player,
+                net: speaks.net,
+                by_channel,
+                packet: packet.clone(),
+            };
             let bytes = encode(&Loose::Voice(voice.clone()));
-            for listener in listeners.iter().filter(|it| it.by_channel == by_channel) {
+            for listener in listeners {
                 if listener.player == 0 {
                     self.say(Heard::Voice(voice.clone()));
                 } else {
