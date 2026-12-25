@@ -654,7 +654,9 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
@@ -684,9 +686,9 @@ platform_windows_plugin            = { path = "plugins/vendor/platform_windows" 
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Quasar, the audio engine (its repository: Quasar): playback, and how sound gets through a level.
-quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
-quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
-quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
+quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
+quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }

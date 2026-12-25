@@ -38,6 +38,8 @@ const PATIENCE: f32 = 0.25;
 /// Two stands this near are one, in metres and metres per second.
 const SAME_PLACE: f32 = 0.01;
 const SAME_SPEED: f32 = 0.1;
+/// Two stances are one when their product is more than this: within a degree.
+const SAME_TURN: f32 = 0.999_96;
 
 /// What a player asks of their character for one step, rounded as it is sent.
 /// Whatever bytes it is read from, it is one a player could make.
@@ -74,7 +76,8 @@ impl Ask {
     pub const BYTES: usize = 9;
 
     /// Walk along `direction` (over the ground, at most 1 long), looking
-    /// along `yaw` and `pitch` (degrees).
+    /// along `yaw` and `pitch` (degrees), all as if it stood level
+    /// ([`Stance`](crate::motion::Stance)).
     pub fn new(direction: [f32; 3], yaw: f32, pitch: f32, held: Held) -> Self {
         Self {
             direction: [direction[0], direction[2]].map(|axis| round(axis, 1.0)),
@@ -155,11 +158,15 @@ impl Ask {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Step {
     pub number: u32,
-    /// Where it goes over the ground, x and z, at most 1 long.
+    /// Where it goes over the ground, x and z as if it stood level, at most 1
+    /// long.
     pub direction: [f32; 2],
     /// Metres per second in full, standing and crouched.
     pub speed: f32,
     pub crouched_speed: f32,
+    /// Where it goes where it swims, metres per second: x, up and z as if it
+    /// stood level.
+    pub swim: [f32; 3],
     /// How fast it gets to that speed, metres per second squared.
     pub acceleration: f32,
     /// The upward speed it jumps with if it stands on something; 0 for none.
@@ -170,15 +177,23 @@ pub struct Step {
     pub standing_height: f32,
 }
 
+/// How something goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gait {
+    Walks,
+    Crouches,
+    Swims,
+}
+
 impl Step {
     /// Its speed over the ground after the step, `now` before.
-    pub fn velocity(&self, now: [f32; 2], crouched: bool) -> [f32; 2] {
-        let speed = if crouched {
-            self.crouched_speed
-        } else {
-            self.speed
+    pub fn velocity(&self, now: [f32; 2], gait: Gait) -> [f32; 2] {
+        let over_ground = |speed: f32| self.direction.map(|axis| axis * speed);
+        let wanted = match gait {
+            Gait::Walks => over_ground(self.speed),
+            Gait::Crouches => over_ground(self.crouched_speed),
+            Gait::Swims => [self.swim[0], self.swim[2]],
         };
-        let wanted = self.direction.map(|axis| axis * speed);
         speed_toward(now, wanted, self.acceleration * STEP_SECONDS)
     }
 }
@@ -197,9 +212,11 @@ pub fn speed_toward(current: [f32; 2], target: [f32; 2], max_step: f32) -> [f32;
 /// How a character's controller stands after a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stand {
-    /// In the simulation's numbers, which both machines compute alike.
-    pub position: [f32; 3],
-    /// Its speed over the ground, x and z, metres per second.
+    pub position: [f64; 3],
+    /// Its [`Stance`](crate::motion::Stance), x, y, z and w; none: level.
+    pub stance: Option<[f32; 4]>,
+    /// Its speed over the ground, x and z as if it stood level, metres per
+    /// second.
     pub velocity: [f32; 2],
     /// Upward speed, metres per second.
     pub vertical: f32,
@@ -212,11 +229,19 @@ impl Stand {
     /// Whether going on from `other` leads to the same place.
     fn is_as(&self, other: &Self) -> bool {
         let near = |a: f32, b: f32, by: f32| (a - b).abs() <= by;
-        (0..3).all(|axis| near(self.position[axis], other.position[axis], SAME_PLACE))
+        let apart = |axis: usize| (self.position[axis] - other.position[axis]) as f32;
+        (0..3).all(|axis| near(apart(axis), 0.0, SAME_PLACE))
+            && self.is_turned_as(other)
             && (0..2).all(|axis| near(self.velocity[axis], other.velocity[axis], SAME_SPEED))
             && near(self.vertical, other.vertical, SAME_SPEED)
             && near(self.height, other.height, SAME_PLACE)
             && self.grounded == other.grounded
+    }
+
+    fn is_turned_as(&self, other: &Self) -> bool {
+        let turn = |stand: &Self| stand.stance.unwrap_or([0.0, 0.0, 0.0, 1.0]);
+        let dot: f32 = turn(self).iter().zip(turn(other)).map(|(a, b)| a * b).sum();
+        dot.abs() > SAME_TURN
     }
 }
 
@@ -480,9 +505,9 @@ mod tests {
             let orders = piloted.take_orders();
             self.at = orders.back_to.unwrap_or(self.at);
             let stood = orders.steps.iter().map(|step| {
-                self.at.velocity = step.velocity(self.at.velocity, false);
-                self.at.position[0] += self.at.velocity[0] * STEP_SECONDS;
-                self.at.position[2] += self.at.velocity[1] * STEP_SECONDS;
+                self.at.velocity = step.velocity(self.at.velocity, Gait::Walks);
+                self.at.position[0] += f64::from(self.at.velocity[0] * STEP_SECONDS);
+                self.at.position[2] += f64::from(self.at.velocity[1] * STEP_SECONDS);
                 self.at.position[0] = self.at.position[0].min(5.0);
                 (step.number, self.at)
             });
@@ -595,7 +620,7 @@ mod tests {
         }
         let distance = -ground.at.position[0];
         assert!(
-            distance < 4.0 * 10.0 * PACE + 4.0 * MAX_CREDIT,
+            distance < f64::from(4.0 * 10.0 * PACE + 4.0 * MAX_CREDIT),
             "{distance}"
         );
         assert!(distance > 39.0, "{distance}");
