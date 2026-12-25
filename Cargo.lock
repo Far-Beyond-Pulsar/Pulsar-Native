@@ -12235,6 +12235,7 @@ dependencies = [
  "profiling_api",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
