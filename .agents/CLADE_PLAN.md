@@ -1716,7 +1716,7 @@ viewport's feed restarts after a setting rebuilds the graph and 8 s was too shor
 | 0. Which GPU stage bounds the near cost (render scale 100/50%, alpha mode, depth-only; section 5) | **Measured (M2.E): per triangle**, about 11 G triangles/s, flat across a 4x change in pixels per plant; alpha mode not measured. So the triangle budget is the right unit, and step 4 (compute raster of tiny triangles through the VG assembly route below) is the GPU design |
 | 1. Stochastic pruning (Cook, Halstead, Planck, Ryu, SIGGRAPH 2007) with a per-frame rotating subset, twigs pruned with width kept | **Built and measured** (M2.B): the temporal subset is what passes the floor. Contrast preservation of survivors (the paper's colour correction) was not built: with the rotating subset the resolved colour mean and p99 are already below the floor at every camera (beech 4.55 against 4.93 at the hand-over), so it has nothing measurable to fix here; it returns if a static subset is ever needed (shadows) |
 | 2. Merging a branch's leaves and twigs before simplifying coarse levels (van Antwerpen et al., Proc. ACM CGIT 2026) | **Measured and rejected for the hand-over.** `m2_merged_levels`: beech's merged branch prototypes need 3.2 k / 8.3 k / 2.7 k triangles at the 0.5 px error of the hand-over (61 / 16 / 64 mm), against about 410 triangles a branch with pruned pieces (348 k / 742 branches + trunk). Merging pays only where pieces cannot be pruned (none in beech) |
-| 3. Voxel aggregate levels inside branch prototypes | **Not built: waits for the user's decision.** Data layout designed below |
+| 3. Voxel aggregate levels inside branch prototypes | **Not built.** Measured on the CPU (research sections 8 and 9): cells look right only at a pixel or less, where they need many times the triangles of the levels. Data layout designed below |
 | 4. Clade clusters through the VG compute raster, visibility buffer and dense tiles | Chosen by step 0; designed below, not built |
 
 **Step 3, data layout only (design; nothing built):** a brick level inside a branch prototype's chain, never a
@@ -2879,6 +2879,14 @@ Written, not built or run. The step 2 and step 3 designs above are replaced by t
   one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
   take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
   built: both need the cull and raster to draw two levels with complementary keys.
+  **Built 2026-12-25 for levels of the cut** (not for proxy and placements): `virtual_geometry.level_fade_band`
+  ("Level Cross-fade", 0 = off, the default). While a group's error is within the band above tau, a cluster keeps
+  the dither values in `[share of its own error, share of its parent's)` (`level_share`; CPU twin
+  `reference::cut_fade`), so along any leaf-to-root path every pixel has exactly one level. The share is projected
+  error, not time, and there is one dither value per pixel and instance (the hand-over's). It replaces the
+  hysteresis while on. The fade word sits after the entries of the cull's `visible` buffer, allocated only while
+  the band is on; all five raster tiers test it. Not measured: GPU cost and the slow-dolly gate. The cut's other
+  consumers (the shadow proxies, the stored-foliage compose) do not read the word.
 
 #### Item 4: each material's own cull mode in Clade (read, not built, 2026-12-11)
 
@@ -2923,6 +2931,11 @@ against the code:
 | A mirrored piece inside a prototype | Was open: the composed cook kept the source's winding and turned the normals inward, so a one-sided mirrored leaf showed from its other side. Fixed |
 | The tile tier | Handled: `vg_tri_setup` culls with the same flags |
 | The dense tier (`tier3`, off by default) | Open: the opaque peel (`peel.wgsl`, `setup_tri`) draws both windings. Cut-out leaves never reach it |
+
+**Sidedness through the tiers (2026-12-25, run on an RTX 4090).** `gpu_composed_masked` (hardware, atomic and tiled
+rasters, plain and composed, mirrored or not) passes on DX12 and Vulkan: a one-sided back face covers 0 pixels. DX12
+clears the `R32Uint` visibility target to 0, not `VIS_EMPTY`, so that test keeps its cluster off row 0 and a reader
+decides by depth. The coverage ratio looking up (`clade_ab`) has not been measured since.
 
 The composed cook also gave every vertex any perpendicular of its normal as tangent, so normal maps lay at an
 arbitrary angle on each leaf; it now runs the importer's MikkTSpace over each level (`corner_tangents`).

@@ -405,7 +405,11 @@ fn foliage_brush_rules_are_saved_with_the_volume() {
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].mesh, rule.mesh);
     assert_eq!(
-        (rules[0].per_100_m2, rules[0].scale_min, rules[0].align_to_normal),
+        (
+            rules[0].per_100_m2,
+            rules[0].scale_min,
+            rules[0].align_to_normal
+        ),
         (27.0, 0.7, true)
     );
 }
