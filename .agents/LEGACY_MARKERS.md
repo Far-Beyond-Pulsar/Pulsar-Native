@@ -7,7 +7,7 @@ marker is, whether the old path still has callers, and what to do with it.
 How it was made: a search over first-party Rust (the same scope as
 `architecture/STYLE.md`) for `legacy`, `deprecated`, `back-compat` and
 `compat` used as a marker found 249 lines in about 80 files, grouped into the
-rows below. (The broader pattern in `READABILITY_REPORT.md` also catches
+rows below. (A broader pattern also catches
 `compatible` / `compatibility` in the ordinary sense, 358 lines; those are
 listed in the last section.) "Callers" were checked by `grep` over `crates/`
 and `plugins/installed/` (and `plugins/vendor/` where noted); a name reached

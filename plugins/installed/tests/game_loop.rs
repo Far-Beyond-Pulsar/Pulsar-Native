@@ -1,5 +1,5 @@
 //! A whole game loop from Blueprints alone, packaged and run headless
-//! (`.agents/GAMEPLAY_FRAMEWORK_PLAN.md`): the game mode damages the player,
+//! (`.agents/GAMEPLAY_FRAMEWORK.md`): the game mode damages the player,
 //! their `HealthComponent` reports it, they die, the mode scores it and
 //! respawns them at a checkpoint, they die again, the match is lost and the
 //! level restarts with the score and the health back to where they began.

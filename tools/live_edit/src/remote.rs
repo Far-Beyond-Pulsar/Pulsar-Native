@@ -23,6 +23,8 @@ struct Shared {
     stream: Option<TcpStream>,
     /// What an editor that connects is told first.
     state: State,
+    /// The editor was there and went, or is not understood.
+    is_lost: bool,
 }
 
 pub struct Remote {
@@ -60,6 +62,12 @@ impl Remote {
         tell(&mut shared, &ToEditor::State(state));
     }
 
+    /// Whether nobody can ask for what waits any more. An editor that did not
+    /// connect yet still can.
+    pub fn is_lost(&self) -> bool {
+        lock(&self.shared).is_lost
+    }
+
     pub fn refused(&self, why: String) {
         tell(&mut lock(&self.shared), &ToEditor::RestartRefused(why));
     }
@@ -76,6 +84,7 @@ fn tell(shared: &mut Shared, message: &ToEditor) {
     if let Err(error) = send(stream, message) {
         warn!("the editor's Reload Code button is not told any more: {error}");
         shared.stream = None;
+        shared.is_lost = true;
     }
 }
 
@@ -99,9 +108,11 @@ fn serve(listener: &TcpListener, token: &str, shared: &Mutex<Shared>, events: &S
                             "The editor's Reload Code button speaks version {version}, this tool \
                          {VERSION}: start `just live` again. The terminal goes on working"
                         );
+                        lock(shared).is_lost = true;
                         return None;
                     }
-                    stream.set_read_timeout(None).ok()?;
+                    // Of the one that reads: on Windows each clone has its own limit.
+                    from.get_ref().set_read_timeout(None).ok()?;
                     Some((stream, from))
                 }
                 _ => None,
@@ -127,4 +138,7 @@ fn serve(listener: &TcpListener, token: &str, shared: &Mutex<Shared>, events: &S
             break;
         }
     }
+    let mut shared = lock(shared);
+    shared.stream = None;
+    shared.is_lost = true;
 }
