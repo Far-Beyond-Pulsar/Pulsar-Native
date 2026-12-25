@@ -10,6 +10,7 @@ use super::across::Near;
 use super::id_of;
 use super::logs::Piece;
 use super::protocol::{Call, ServerMessage, Stood, Voice};
+use super::states;
 use crate::zones::Zone;
 
 /// What the game tells, in order.
@@ -70,6 +71,8 @@ pub(super) struct News {
     pub views: Vec<(u32, [f64; 3])>,
     /// What is new in the logs of components.
     pub logs: Vec<Piece>,
+    /// What is new in what plugins simulate.
+    pub states: states::News,
     /// Who may hear the players that are named; `None`: nobody.
     pub speaks: Vec<(u32, Option<Speaks>)>,
 }

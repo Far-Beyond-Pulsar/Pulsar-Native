@@ -106,7 +106,9 @@ pub(super) struct Server {
     pub(super) owners: Option<ChangeCursor>,
     /// What was told of the components' logs.
     pub(super) logs: Told,
-    /// It was said that a zone does not tell of them.
+    /// The players were told of what plugins simulate.
+    pub(super) told_states: bool,
+    /// It was said that a zone tells of neither.
     pub(super) said_no_logs: bool,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
@@ -218,6 +220,7 @@ impl Server {
             watch: PropertyWatch::new(),
             owners: None,
             logs: Told::default(),
+            told_states: false,
             said_no_logs: false,
             players: BTreeMap::new(),
             turned_away: Vec::new(),
@@ -288,6 +291,7 @@ impl Server {
         self.numbers.clear();
         self.rules = None;
         self.logs = Told::default();
+        self.told_states = false;
         self.start_over = true;
         if let Some(across) = &mut self.across {
             across.start_over();

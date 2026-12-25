@@ -936,3 +936,25 @@ pieces of at most 48 KB, `hear` takes a piece in on a player's machine. What is 
 
 **Not built**: zones (a server of one zone sends none and says so once), prediction of a player's own edit, keeping only
 what is near a player.
+
+## 28. States: what a plugin simulates for the whole level, as built (2026-12-25)
+
+A fluid is in no component, and most of it has changed again before every player heard of it. A plugin registers it as a
+state (`pulsar_class::replication::ReplicatedStateRegistration`): `news` says what changed, each part with a key of 64
+bits and at most 48 KB, and `hear` takes the newest of a key in on a player's machine. No bytes: that part is gone.
+
+- **The newest only**: the network thread keeps one message a key, in the order they were said (`net/states.rs`,
+  `Row`), and the place each player heard up to. A newer one takes the older one's place at the end, so a slow player
+  skips what was overtaken, and who joins late is told what is there now and nothing that was.
+- **Not too much on the way**: a player has at most 128 KB of it queued, for what is queued cannot be overtaken any more.
+  It goes on the bulk channel after the logs: a hole in the ground is there before the water that runs into it.
+- **Nobody plays, nothing is asked.** With the first player everything is said anew (`anew`).
+- **The plugin says how much**: `news` is asked at every send and knows best what is worth a byte. The fluids say what is
+  new or at rest at once, and what goes on moving within 64 KB a second.
+- **Client**: what no plugin takes in yet, because the level just loaded, waits, the newest of each key.
+- **Log or state**: a log for what must be heard in full and in order, a state for what is only ever now.
+
+**The gates**: `net/states.rs`, the fluids' `online.rs`, and `plugins/installed/tests/fluids_online.rs`: a dam breaks on a
+server with two players, one of whom joins during the flood.
+
+**Not built**: zones, as with logs, and telling a player only of what is near.
