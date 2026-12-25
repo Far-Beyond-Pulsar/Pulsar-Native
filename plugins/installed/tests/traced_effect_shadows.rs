@@ -148,7 +148,6 @@ impl RenderPass for Stage {
                 tile_light_counts: self.grid.clone(),
                 num_tiles_x: 0,
                 num_tiles_y: 0,
-                tile_shift: 4,
             },
         );
         ports.publish_buffer(self.io.zbin_data, &self.grid);
@@ -274,11 +273,11 @@ impl RenderPass for Sum {
     }
 }
 
-/// An effect: its feature's node, the image it writes, its rows, the sun it
-/// is lit by and the frames until a change shows whole.
+/// An effect: its feature's nodes in frame order, the image the last one
+/// writes, its rows, the sun it is lit by and the frames until a change shows
+/// whole.
 struct Effect {
     feature: fn(&mut FeatureSet),
-    /// The nodes its feature draws it with, in the order of the frame.
     nodes: &'static [&'static str],
     image: Image,
     rows: Vec<(&'static str, Vec<u8>)>,
@@ -425,14 +424,14 @@ impl Rig {
         for prepare in registry.preparers().to_vec() {
             prepare(&mut env);
         }
-        for name in effect.nodes {
-            let node = registry.get(name).expect("the effect's node");
+        for id in effect.nodes {
+            let node = registry.get(id).expect("the effect's node");
             let params = node.effective_params(&Default::default());
             node.run(&mut NodeBuild {
                 graph: &mut graph,
                 env: &mut env,
                 params: &params,
-                node_id: "effect",
+                node_id: id,
             })
             .expect("the node builds");
         }
