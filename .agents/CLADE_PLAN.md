@@ -2879,6 +2879,14 @@ Written, not built or run. The step 2 and step 3 designs above are replaced by t
   one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
   take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
   built: both need the cull and raster to draw two levels with complementary keys.
+  **Built 2026-12-25 for levels of the cut** (not for proxy and placements): `virtual_geometry.level_fade_band`
+  ("Level Cross-fade", 0 = off, the default). While a group's error is within the band above tau, a cluster keeps
+  the dither values in `[share of its own error, share of its parent's)` (`level_share`; CPU twin
+  `reference::cut_fade`), so along any leaf-to-root path every pixel has exactly one level. The share is projected
+  error, not time, and there is one dither value per pixel and instance (the hand-over's). It replaces the
+  hysteresis while on. The fade word sits after the entries of the cull's `visible` buffer, allocated only while
+  the band is on; all five raster tiers test it. Not measured: GPU cost and the slow-dolly gate. The cut's other
+  consumers (the shadow proxies, the stored-foliage compose) do not read the word.
 
 #### Item 4: each material's own cull mode in Clade (read, not built, 2026-12-11)
 
