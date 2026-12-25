@@ -424,9 +424,10 @@ graph's toward zero).
   pose by `set_physics_blend_weight` (default 1; `physics_blend_weight()` reads it).
   `clear_physics_pose` returns ownership; the animation is already where it should be.
   The skinned mesh (`meshes_component::SkeletalMeshComponent`) is the only writer of
-  its palette (`bone_palette`, set through `set_palette`), written under the scene
-  write lock; the GPU mirror (`gpu_bone_palettes`) holds the current palette then the
-  previous pose's. The meshes' skin cache (`meshes_component::skin_cache`) blends both
+  its palette (`bone_palette`, set through `set_palette`, the pose before it kept in
+  `previous_palette`), written under the scene write lock and nowhere on the GPU: the
+  skin cache uploads the palettes of what a frame poses in one write. The meshes' skin
+  cache (`meshes_component::skin_cache`) blends both
   into the instance's posed vertices once a frame, only when the palette changed and the
   instance is in view, traced or casts into a live shadow face (the shadow cull's answer,
   `SKIN_SHADOW_REACH`, read back a few frames late; a full cache keeps what is in view and
@@ -436,7 +437,11 @@ graph's toward zero).
 - **Crowds** (`component/src/share.rs`): characters under a twentieth of the view's height,
   and past 400 larger ones the smallest of those, show one pose together. Their clocks run
   as always (state machines, Montages, notifies, Pose Searches); what is left out is
-  sampling the pose. `AnimInstance::look` says what a pose is made of (which clips, where in
+  sampling the pose. Where frames are shorter than the 1/30 s of a clip one pose stands for
+  (1/15 s under a fiftieth of the view's height), a character's clocks move once a pose by the
+  whole of it, each in its turn (`clocks_due`), so its notifies and state changes come at most
+  that late; one that plays a Montage, has root motion or shows its own pose moves every frame.
+  `AnimInstance::look` says what a pose is made of (which clips, where in
   them in steps of 1/30 s, how much of each, in quarters), and every character with the same
   answer shows the same `helio_component::skinning::SharedPose`. The first to need one
   makes it with its own graph; it is kept while shown and about ten seconds after. Nothing

@@ -4,6 +4,8 @@ A small arena that exercises the real physics components of the physics
 plugin (`plugins/vendor/physics_plugin`): `RigidBodyComponent`,
 `ColliderComponent` (the hitbox), `JointComponent` and `ForceFieldComponent`,
 with the level's gravity and `physics_enabled` set in its `world_settings`.
+Whatever moves has an `ImpactSoundComponent` too, so crates, balls and the
+door sound of the surface their physics material names when they hit something.
 Nothing is mocked; every component property in the level has an explicit value.
 
 ## Run it

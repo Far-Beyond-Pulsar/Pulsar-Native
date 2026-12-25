@@ -56,8 +56,8 @@ def check_registry(packages):
         if name.startswith("wgpu") and package["source"] != registry:
             raise SystemExit(f"Expected registry {name}, found {package['source']}")
     versions = [p["version"] for p in packages if p["name"] == "wgpu"]
-    if not versions or any(not v.startswith("30.") for v in versions):
-        raise SystemExit(f"Expected standalone wgpu 30, found {versions}")
+    if not versions or any(not v.startswith("31.") for v in versions):
+        raise SystemExit(f"Expected standalone wgpu 31, found {versions}")
     print(f"SceneDB standalone GPU dependency: registry wgpu {', '.join(versions)}")
 
 

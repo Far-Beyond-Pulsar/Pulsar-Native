@@ -146,7 +146,7 @@ pub struct MouseWheel {
 /// Later fields are added at the end, so a handler of the first ones keeps
 /// working.
 #[pulsar_event(dynamic, name = "Hit", crate = gamma)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hit {
     pub entity: u64,
     pub other: u64,
@@ -160,6 +160,13 @@ pub struct Hit {
     pub normal_x: f64,
     pub normal_y: f64,
     pub normal_z: f64,
+    /// Metres per second at which they came together, along the normal.
+    pub speed: f64,
+    /// The surface that the physics material of `entity`'s shape names
+    /// (`wood`); empty when the simulation has no such names.
+    pub surface: String,
+    /// That of `other`'s.
+    pub other_surface: String,
 }
 
 /// `entity` started overlapping `other`. Published on `entity`'s channel.
@@ -364,7 +371,10 @@ mod tests {
                 ("point_z".to_owned(), FieldType::F64),
                 ("normal_x".to_owned(), FieldType::F64),
                 ("normal_y".to_owned(), FieldType::F64),
-                ("normal_z".to_owned(), FieldType::F64)
+                ("normal_z".to_owned(), FieldType::F64),
+                ("speed".to_owned(), FieldType::F64),
+                ("surface".to_owned(), FieldType::Str),
+                ("other_surface".to_owned(), FieldType::Str)
             ]
         );
         let names: std::collections::HashSet<_> = events.iter().map(|(d, _)| &d.name).collect();
