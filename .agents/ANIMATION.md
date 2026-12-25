@@ -1,12 +1,12 @@
-# Animation assets, references, compatibility, runtime and editors (Phases 1–4)
+# Animation
 
-How the animation family of assets is stored, linked and checked (Phase 1), how
-they run (Phase 2: the compiled graph, per-component instance state, state
-machines, Montages, IK, retargeting, Pose Search and the engine integration) and
-how notifies, events, root motion and physics ownership behave (Phase 3, the last
-section).
-Plan: `docs/animation-system-implementation-plan.md`; audit:
-`docs/animation-phase0-audit.md`.
+How animation assets are stored, linked and checked; how they run (compiled graphs, state machines, Montages, IK,
+retargeting, Pose Search); how notifies, events, root motion and physics ownership behave; and the editors.
+
+All of it is the plugin `pulsar.skm_editor` (`plugins/vendor/skm_editor`): `skeletal_assets` (formats and runtime),
+`component` (`AnimationComponent` and the frame's animation phase) and `editor`. The mesh that is posed is
+`SkeletalMeshComponent` of the meshes plugin. An object with an animation has both. The plugin's own `docs/` folder has the
+first plan and audit.
 
 ## Decisions in force
 
@@ -170,7 +170,7 @@ share one id space inside an asset (the Blueprint descriptor
 ## Animation graph model (the Graphy profile's data)
 
 `anim_graph/catalogue.rs` is the node and pin catalogue the profile renders from
-and the Phase 2 compiler lowers: 48 node types, each with pins, typed
+and the compiler lowers: 48 node types, each with pins, typed
 properties (`PropKind`), the graph kinds it may appear in, and an
 `EvalContract` (evaluation summary, root-motion flow, curve flow, notify source,
 statefulness, skeleton need). Pin types (`AnimPinType`): `Pose`,
@@ -227,7 +227,7 @@ unreachable states, bad endpoints), parameters, skeleton requirement.
   the validator the editors and CI use.
 - `picker` is the data side of asset pickers: `describe` an asset file,
   `filter` candidates by kind and the owner's skeleton (hide or flag
-  incompatible). The picker UI is Phase 4.
+  incompatible). The pickers show it.
 
 ### The index (`engine_fs::ProjectFileIndex`)
 
@@ -241,11 +241,11 @@ high-level asset editor opens or saves; `ProjectAssetSource` resolves
 `(kind, id)` through the index for the validators (missing / ambiguous /
 wrong-extension are distinct results).
 
-## Runtime (Phase 2)
+## Runtime
 
 `skeletal_assets::runtime` turns validated assets into poses. It is pure,
 headless and deterministic (no wall clock, no hash-map iteration order in any
-result). The component (`helio_component::SkeletalMeshComponent`) owns the only
+result). The component (`AnimationComponent`) owns the only
 mutable state.
 
 | Module | What |
@@ -259,8 +259,8 @@ mutable state.
 | `montage` | `CompiledMontage` and `MontageSet`: play/stop/pause/rate/priority/jump/set-next-section, blend in/out, group interruption policy, deterministic one-shot results |
 | `graph` | `compile` (validate → resolve assets → immutable `Program`s), `instance` (update/evaluate passes, sync groups), `machine` (state machines) |
 | `anim_instance` | `AnimInstance`: parameters, Montages, evaluated and previous pose, fixed/variable stepping, scrubbing, hot-reload adoption |
-| `playback` | `NotifyTracker`: one playback instance per Sequence Player, Blend Space sample, Pose Search cursor, Montage segment and Montage timeline; notifies and notify-state begin/tick/end (Phase 3) |
-| `rootmotion` | `RootMotionMode`, `RootMotionPolicy` and the owner transform math (Phase 3) |
+| `playback` | `NotifyTracker`: one playback instance per Sequence Player, Blend Space sample, Pose Search cursor, Montage segment and Montage timeline; notifies and notify-state begin/tick/end |
+| `rootmotion` | `RootMotionMode`, `RootMotionPolicy` and the owner transform math |
 | `memory` | `MemorySource`: an in-memory `AssetSource` for tests, tools and hosts that already hold their assets |
 
 ### Ownership
@@ -268,7 +268,7 @@ mutable state.
 - **Immutable and shared:** `CompiledGraph`, its `Program`s, `CompiledClip`,
   `CompiledBlendSpace`, `CompiledIkRig`, `RetargetPlan`, `CompiledPoseDb`,
   `CompiledMontage`. Two components playing the same graph hold the same `Arc`.
-- **Per component:** `AnimInstance` inside `SkeletalMeshComponent` (never
+- **Per component:** `AnimInstance` inside `AnimationComponent` (never
   serialized, never cloned: a duplicated component starts its own playback) —
   parameters, node state (clocks, cross-fades, state machine states, Pose Search
   cursor and query history), `MontageSet`, evaluated pose, previous pose, curves,
@@ -296,7 +296,7 @@ that would feed both skeletons is `graph.mixed_skeleton`. Dependency checks
 (`dependencies::extract`) treat those edges as `Unconstrained` for the same
 reason (`validate::retarget_source_nodes`).
 
-`ProjectAnimSource` (`helio_component::anim_source`) is the project-backed
+`ProjectAnimSource` (the plugin's `component` crate) is the project-backed
 `AssetSource`: ids resolve through the file index and files are read with each
 asset's own codec. The derived Pose Search index is stored at
 `.pulsar/cache/posedb/<db id>-<hash16>.bin` keyed by the database's settings and
@@ -392,7 +392,7 @@ graph's toward zero).
 
 ### Component and engine integration
 
-- `SkeletalMeshComponent.animation_graph` is the one authored animation source.
+- `AnimationComponent.animation_graph` is the one authored animation source.
   The old direct `animation` + `looping` keys are **compatibility for one
   release** (D9): they decode into the internal single-sequence player — a
   compiled one-node graph (`single_sequence_graph`) inside the same
@@ -408,7 +408,7 @@ graph's toward zero).
   skinned mesh draws with the material its slot names in the `.skmesh` (by id, else by
   path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
-  phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
+  phase** (`run_animation_phase`, a hook the plugin registers) → ECS schedule (physics reads
   `bone_world_pose`) → component lifecycle tick (an animator has none; the system
   `pulsar.animation.notify_events` registers what the live ones can raise, each asset
   once per session) → actors → physics-pose writeback
@@ -489,49 +489,31 @@ graph's toward zero).
 - Notifies: every playback the instance reports (graph players, blend space
   samples, Pose Search, Montage segment clips and Montage timelines) goes through the
   component's `NotifyTracker`; notifies and notify-state phases are published with
-  the owning asset's canonical descriptor (see Phase 3 below).
+  the owning asset's canonical descriptor (see "Notifies, events, root motion and physics").
   Blueprint discovery (`component_animation_notify_events`) resolves the
   component's graph closure through the asset index — Sequence Players, blend
   space samples, pose database sources, linked graphs and the sequences of
   Montages that have a track on one of the graph's Slots — without a project walk.
 
-## Not yet built
+## Not built
 
-- (Built in Phase 4, see *Production editors*: the animation Graphy profile and the
-  purpose-built editors; the interim form editor is gone.)
 - Bone/curve LOD (a crowd shares poses instead, see "Crowds").
 
 ## Tests
 
-`cargo test -p skeletal_assets` (codecs, migration, validators, dependency
-closure, fixtures in `skeletal_assets/tests/fixtures`; `REGEN_FIXTURES=1`
-rewrites the generated `v2/` files; and the runtime: `runtime::` unit tests for
-pose math, clips and root motion, blend spaces, IK, IK Rig, retarget, Pose Search,
-Montages, and `runtime::graph::tests` for every node family, state machines,
-slots over Montages, sync groups, fixed stepping, scrubbing, hot reload, linked
-graphs and layers, diagnostics, the typed parameter API and instance
-independence), `cargo test -p engine_fs --lib asset_dep`,
-`cargo test -p pulsar_reflection --lib animation_kind`,
-`cargo test -p skeletal_animation_editor --lib` (registration),
-`cargo test -p helio_component --lib components::skeletal` (component links, the
-notify path, D9 migration, graph components, Montages through the component,
-teardown), `cargo test -p pulsar_game --lib animation_phase_order` (the
-animation phase runs before the schedule). Phase 3: `cargo test -p skeletal_assets --lib`
-(`runtime::playback` tracker and Montage-driven notifies, reverse graph players and
-Montages, root motion modes), `cargo test -p helio_component --lib components::skeletal`
-(`skeletal_phase3_tests.rs`: Montage events through the component, two components with
-shared assets, teardown, hot reload from disk, Blueprint discovery and nodes, root
-motion across loop seams, bone-level physics ownership), `cargo test -p blueprint_compiler
---test compile`, the plugin's `animation_event_tests` and `cargo test -p engine_fs --lib
-animation_update`.
+- `cargo test -p skeletal_assets`: codecs, migration, validators, the dependency closure, and the whole runtime.
+  `REGEN_FIXTURES=1` rewrites the generated `v2/` fixtures.
+- The plugin's `component` crate: component links, notifies, Montages through the component, teardown, hot reload from disk.
+- `cargo test -p engine_fs --lib asset_dep`, `cargo test -p pulsar_reflection --lib animation_kind`.
+- `plugins/installed/tests/node_animations.rs`: the component in a world with every plugin.
 
-## Notify, event, root-motion and physics semantics (Phase 3)
+## Notifies, events, root motion and physics
 
 Everything here is headless and deterministic; `skeletal_assets::runtime::playback`
-and `::rootmotion` are pure, `helio_component::SkeletalMeshComponent` wires them to
+and `::rootmotion` are pure, `AnimationComponent` wires them to
 the engine.
 
-### Decisions in force (Phase 3)
+### Decisions in force
 
 | # | Decision |
 |---|---|
@@ -582,7 +564,7 @@ own events plus those of the clips it plays.
 
 **Delivery** goes through the owning component only (no global publication):
 
-- `SkeletalMeshComponent.animation_notify` (`AnimationNotifyEvent`): every notify and
+- `AnimationComponent.animation_notify` (`AnimationNotifyEvent`): every notify and
   every state phase, with `sequence_id` (the owning asset's id whatever its kind),
   `source_kind` (`animseq`/`montage`), `notify_id`, `notify_name`, `clip_time`,
   `playback_time`, `cycle`, `generation`, `playback_instance`, `notify_phase`
@@ -591,7 +573,7 @@ own events plus those of the clips it plays.
   class variable the notify names): `animseq::<sequence id>.<notify or state id>` and
   `montage::<montage id>.<id>`; fields are the common ones above (with `entity` and
   `source` first: target and owner) followed by the authored typed payload.
-- Montage lifecycle, both as component events `SkeletalMeshComponent.montage_started`,
+- Montage lifecycle, both as component events `AnimationComponent.montage_started`,
   `montage_blended_in`, `montage_section_changed`, `montage_blending_out`,
   `montage_ended`, `montage_interrupted` (`MontageLifecycleEvent`: `montage_id`,
   `instance`, `section_from/to`, `result` = completed|interrupted|stopped|cancelled,
@@ -612,7 +594,7 @@ the asset index on every call (no per-open cache): Sequence notifies **and state
 every sequence the graph can play, and for each Montage with a track on one of the
 graph's Slots its own notifies, states and six lifecycle events. The compiler and
 palette treat `animseq::...` and `montage::...` identically: a node is bound to one
-`SkeletalMeshComponent` reference through `component_ref`, filtered to its asset by its
+`AnimationComponent` reference through `component_ref`, filtered to its asset by its
 canonical name, and never a global broadcast. The graph asset itself raises no events of
 its own (state machines are traced, not evented).
 
@@ -689,12 +671,8 @@ replication) but the pose still animates. Montage-owned root motion is the same:
 separated and the Montage playback it came from is named so the server can start the same
 Montage at the same position.
 
-**Missing dependency (not implemented):** the engine has no gameplay networking layer. The
-only networking crates are editor-session replication (`pulsar-multiplayer-core`, whose
-`Replicator` carries UI element state) and the multi-user editing path; there are no net
-roles on SceneDB entities, no entity-transform replication or client prediction/correction,
-and no RPC for "play this Montage at that position". Until one exists nothing sends the
-moves between processes; the contract above is the data they will carry.
+**Not connected.** A networked game replicates transforms, values and calls ([MULTIPLAYER_GAME.md](MULTIPLAYER_GAME.md)), but
+nothing sends these moves or starts a Montage on another machine. The moves above are the data such a connection would carry.
 
 ### Physics authority
 
@@ -724,7 +702,7 @@ one starts instead). An immediate transition gives all four in one update, in th
 started, entered, exited, completed. Quiet updates (preview scrub, refresh) raise none and a
 machine first started by one reports its entry at the first real update; hot-reload adoption
 raises no entry. Delivery is component-scoped, like Montage lifecycle events:
-`SkeletalMeshComponent.anim_state_entered`, `anim_state_exited`, `anim_transition_started`,
+`AnimationComponent.anim_state_entered`, `anim_state_exited`, `anim_transition_started`,
 `anim_transition_completed` (`AnimStateEvent`: `graph_id`, `machine`, `state`, `from_state`,
 `to_state`, `transition`, `generation`) and canonical `animgraph::<graph id>.state_<entered|exited|
 transition_started|transition_completed>` on the owner's entity channel. Blueprint discovery
@@ -741,7 +719,7 @@ the file index starts, `engine_fs::watchers`, on any create or modify of an exis
 `runtime::animation_change`). The editor's own saves publish nothing, so the watcher is the
 only publisher and a save reloads once. `engine_backend::scene::reload_updated_asset` reloads the graph/sequence a
 component holds directly through SceneDB and calls
-`helio_component::reload_animation_dependencies`: every component whose compiled
+the plugin's `reload_animation_dependencies`: every component whose compiled
 graph's `dependencies` (resolved to canonical paths when the graph loads) include the
 file gets its graph anew from disk, compiled once for all of them, and swaps it in place
 (`set_graph` adoption keeps clocks, state machine states and parameter values of surviving nodes); active notify
@@ -829,9 +807,9 @@ focus, where a ray that reaches the bounds is tested against the posed triangles
   begin and end per cycle as authored. A segment can opt out (`restart_states_on_loop`, the
   inspector toggle *Notify states on loop*) to end and begin every state each cycle. An
   instant notify at exactly the cycle start is still not re-fired at the restart.
-- Root motion between processes: see Networked root motion (no gameplay networking exists).
+- Root motion between processes: see "Networked root motion".
 
-## Production editors (Phase 4)
+## Editors
 
 All ten animation editors live in `plugins/vendor/skm_editor/editor/src/` and are built into the
 editor. They were rebuilt in 2026-12 on one shared framework, the **animation studio**: the same
@@ -875,7 +853,7 @@ the open issues are in the plugin's `docs/STUDIO.md`; the approved look is `docs
 - **Skeleton** (`.skeleton`): bones, sockets and masks. **Skeletal Mesh** (`.skmesh`): materials,
   numbers, the skin a bone holds, detail levels, and the colliders of its physics rig.
 - **Component details** (level editor and Blueprint component details; shared, not Blueprint
-  code): `SkeletalMeshComponent` exposes `mesh`, `animation_graph`, `playing`, `playback_rate`,
+  code): `SkeletalMeshComponent` exposes `mesh`; `AnimationComponent` exposes `animation_graph`, `playing`, `playback_rate`,
   `root_motion_mode`, `root_motion_rotation`, `root_motion_vertical` with `#[property]`.
   `ui_common::asset_ref_editor` registers the pickers for `Option<AssetRef<SkeletalMesh>>` and
   `Option<AssetRef<AnimationGraph>>`; the mesh row also shows the Skeleton resolved from the mesh
@@ -906,5 +884,5 @@ index per database. Channel weights, cost biases and search settings are not in 
   renderer (GPU tests skip without an adapter).
 - `editor/examples/studio.rs` opens one asset in a window of its own and plays a script
   (`STUDIO_SCRIPT`: click, drag, type, take a picture), for looking at a change without the editor.
-- `cargo test -p ui_level_editor --test skeletal_component_property_editors`: the component's
+- `cargo test -p installed_plugins --test plugin_contracts skeletal_component_property_editors`: the component's
   property editors and optional refs.

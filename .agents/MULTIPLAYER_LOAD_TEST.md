@@ -35,7 +35,7 @@ just net-bots --out <folder>                     also write report.md and report
   are first hellos, a third have a cookie nobody gave, and a third bring their cookie back and go no further.
 - With `--npcs` the objects are NPCs of the `pulsar.npcs` plugin with its own behaviors, in a town of houses with a navmesh: one in four
   is a guard that walks its round, the others wander, and each player has somebody in the world whom guards see and chase.
-- With `--zones` the world is on that many servers (`MULTIPLAYER_GAME_PLAN.md`, section 22), each a process with a store
+- With `--zones` the world is on that many servers (`MULTIPLAYER_GAME.md`, "One world on several servers"), each a process with a store
   of its own, and the players join a gateway in another one. Objects walk from zone to zone all the time. At the end
   every object must be in exactly one zone, too.
 - With `--servers` a director splits and joins the zones (section 24 there), on that many servers with the command line of
@@ -90,7 +90,7 @@ ran slower in that cloud session than for the table above, so only the memory ca
 
 About 16 to 19 MB less than with the renderer linked.
 
-With SceneDB's cells (2026-12-24, `MULTIPLAYER_GAME_PLAN.md`, section 14), which send the bytes that changed and not
+With SceneDB's cells (2026-12-24, `MULTIPLAYER_GAME.md`, "Replication for many players"), which send the bytes that changed and not
 packed bits. Before and after ran one after the other on the same machine, 10 to 12 s each:
 
 | Players | Objects | Capture, ms: before | after | Send, ms: before | after | 99% of sends, ms: before | after | kB/s per player: before | after |
@@ -118,7 +118,7 @@ the same machine and day (main 4dd7ef40):
 | 250 | 10,000 | 1,161.4 | 0.9 | 3.6 | 554 |
 
 In the last one 116 connections broke. That server sent each object in sight as often as the budget let it; now far
-objects are sent less often (`MULTIPLAYER_GAME_PLAN.md`, section 14), which is part of why fewer bytes are needed.
+objects are sent less often (`MULTIPLAYER_GAME.md`, "Replication for many players"), which is part of why fewer bytes are needed.
 
 Runs in the lighter cases differ by about 10%, in the heavier ones by more. Compare a change with a run on the same
 machine on the same day.
@@ -131,7 +131,7 @@ machine on the same day.
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 100 | 17.2 | 25.7 | 13.8 | 3.5 | 3.4 | 30.0 | 33.5 | 211 | 1.06 |
 | 250 | 22.8 | 32.5 | 18.5 | 4.0 | 8.9 | 29.9 | 50.0 | 227 | 1.45 |
-| 250, before "Many NPCs on a server" (`NPCS_PLAN.md`) | 54.5 | 72.5 | not kept | not kept | not kept | 18 | not kept | not kept | not kept |
+| 250, before "Many NPCs on a server" (`NPCS.md`) | 54.5 | 72.5 | not kept | not kept | not kept | 18 | not kept | not kept | not kept |
 
 A tick has 33.3 ms. With 250 players in this world nearly every NPC is near one of them, so this is a crowded case. All players
 joined, none was lost and each ended with exactly the server's objects.
@@ -172,7 +172,7 @@ What the one tick of 330 ms does was not looked into; the times a zone has no se
 
 ## Slow links and fake joins (2026-12-23)
 
-With the transport of `MULTIPLAYER_GAME_PLAN.md`, section 18. The same machine, 5% loss, everything moves.
+With the transport of `MULTIPLAYER_GAME.md`, "The transport". The same machine, 5% loss, everything moves.
 
 100 players and 2,000 objects, each player behind a link that is too narrow for them. "Without" is the same build with
 the congestion control's lowest rate set so high that it never acts. How old an object is counts from the newest send
@@ -225,7 +225,7 @@ differ by more than about 8 ms get that too, and nothing worse.
 
 ## One world with a director, 10,000 players (2026-12-24)
 
-Zones that split and join (`MULTIPLAYER_GAME_PLAN.md`, section 24), for 15 minutes. A crowd wanders through the world
+Zones that split and join (`MULTIPLAYER_GAME.md`, "Zones that split and join with the load"), for 15 minutes. A crowd wanders through the world
 four times, a server is killed every 15 s and the director with every fifth:
 
 ```
@@ -259,7 +259,7 @@ machines, and was not tried.
 
 ## A player in a browser (2026-12-24)
 
-What one costs the server's network thread next to a desktop player (`MULTIPLAYER_GAME_PLAN.md`, section 25), for a state
+What one costs the server's network thread next to a desktop player (`MULTIPLAYER_GAME.md`, "Players in a browser"), for a state
 of 1,000 bytes. Release build, `cargo test --release -p pulsar_net what_a_page_costs -- --ignored --nocapture`:
 
 | | Desktop | Browser |
@@ -272,7 +272,7 @@ It is sealed twice, by us and by QUIC. `net_bots` has no browser players.
 
 ## What it leaves out
 
-- Players send where they look from and nothing else: the server takes no gameplay input yet.
+- Players send where they look from and nothing else: these players give no gameplay input (a real game's do).
 - No physics, scripts or animation run on the server. Without `--npcs` this is the cost of the network session alone.
 - Loss is independent per datagram, not in bursts, and order is kept.
 - The players share the machine with the server.

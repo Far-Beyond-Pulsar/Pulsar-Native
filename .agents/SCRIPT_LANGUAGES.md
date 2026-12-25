@@ -1,8 +1,7 @@
 # Script languages
 
 How a text (or visual) language becomes a scripting language of the engine, as built.
-The plan and its history are `.agents/LANGUAGE_PLUGINS_PLAN.md`; the plugin mechanism is
-`.agents/PLUGIN_SYSTEM.md`; the step-by-step is the skill `/add-language`.
+The plugin mechanism is `.agents/PLUGIN_SYSTEM.md`; the step-by-step is the skill `/add-language`.
 
 The engine knows no language. A language is **one plugin** whose root `build` registers one
 `Language`. It compiles a class's source to `pulsar_script_vm` bytecode (a `Module`), and may
@@ -132,6 +131,20 @@ Rust plugin's `glancer.rs` (rust-glancer, experimental) is the example.
 Its own settings are a `PluginSettings { origin, id: "", schema }` (the TypeScript plugin's is
 `compiler_diagnostics`), read through `pulsar_settings::plugin::handle(origin, "")`. Disabling the
 plugin withdraws the group.
+
+### What the editor does with a server
+
+- An answer to a completion request is used while the caret is still in the word it was asked for. One request is in
+  flight at a time; typing narrows the shown list at once and asks again when the answer arrives.
+- Completion starts by itself on `.`, `::` and the server's registered characters except whitespace, never on a number.
+- Signature help opens on `(` and `,` and follows the caret.
+- A `WorkspaceEdit` is planned before anything is written. Open buffers are edited as one undo step each, files that are
+  not open are written, and open tabs follow a rename or a delete.
+- A server that says it can't do its whole job is shown as "Limited". One that exits after serving is started again
+  after 2 s, at most 3 times in 5 minutes.
+- The Rust server generates the project's crates before it starts, so a project that was never played has completion.
+
+Not built: semantic tokens, inlay hints, document highlight, rename preview, Tab stops between snippet placeholders.
 
 ## Diagnostics sources
 

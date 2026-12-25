@@ -445,6 +445,7 @@ fn registration_impls(
                 get_as_engine_class: #get_fn_name,
                 get_as_engine_class_mut: #get_mut_fn_name,
                 property_written: #property_written_fn_name,
+                properties: pulsar_world_registry::PropertyAccess::of::<#self_ty>(),
                 carry_over: #carry_over_ref,
                 requires: &[],
                 presentation: pulsar_world_registry::Presentation::Component,
