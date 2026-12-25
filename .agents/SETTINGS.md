@@ -416,13 +416,11 @@ near / medium / far / farthest; instant / instant / short / smooth. The names th
 follow are `helio_mesh_api::quality` (the consumer's contract): without the foliage plugin the meshes'
 settings have their own values.
 
-**Sizes on screen are display pixels**, so the upscaler's quality moves no hand-over. One place converts
-them, the graph's build: `FeatureSettings::insert_scaled` takes a function of the render scale and
-`BuildEnv::with_feature_settings` calls it for the frame, so every node of a graph (the geometry cull, the
-impostor cull, the G-buffer's dissolve) reads the same render pixels. That is why a changed render scale
-also rebuilds the graph (`Renderer::apply_render_scale`). Two readers are not graph settings: the VG
-runtime is shared by renderers, so its graphs multiply its error (`VgSettings::render_scale`), and the
-Clade table is written by the meshes' host part (`CladeSettings::at_scale`).
+**Sizes on screen are display pixels**, so the upscaler's quality moves no hand-over. A setting's size is a
+`helio_core::DisplayPixels`, and that is what the graph's settings and the passes hold (`ImpostorSwitch::size`,
+`StoredLiveValues`, `VgCullDynamic::tau`). A pass converts it with its frame's scale where it uses it
+(`size.at(ctx.render_scale())`), so a new render scale draws in the next frame, in the same graph. The Clade table is
+not a pass's: the meshes' host part writes it for the scale the renderer last drew at (`CladeSettings::at_scale`).
 
 | Was (render pixels) | Is (display pixels) | Default was | is | Render pixels at 100 % / 75 % (default) / 67 % / 50 % |
 |---|---|---|---|---|

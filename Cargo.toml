@@ -838,6 +838,7 @@ helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
 helio-pass-buffer-view = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view" }
 helio-pass-reference = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-reference" }
+helio-pass-status-screen = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-status-screen" }
 helio-pass-light-tree = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree" }
 helio-core = { path = "crates/renderer/helio/crates/helio-core" }
 helio-mesh-api = { path = "plugins/vendor/meshes/api" }
@@ -901,6 +902,8 @@ helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
 helio-pass-fxaa = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-fxaa" }
+helio-pass-ssr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-ssr" }
+helio-spine = { path = "crates/renderer/helio/crates/helio-spine" }
 helio-wasm = { path = "crates/renderer/helio/crates/helio-wasm" }
 glam                  = { version = "0.33", features = ["bytemuck"] }
 
