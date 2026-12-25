@@ -32,6 +32,8 @@ pub(super) enum Order {
     Destroyed { stable_id: String },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
+    /// What players at the other gateways of the world say.
+    Speech(Vec<Speech>),
     /// Players in a browser may join, and are shown this.
     #[cfg(not(target_arch = "wasm32"))]
     Browsers(Box<(super::browsers::Shown, pulsar_net::game::Identity)>),
@@ -83,6 +85,19 @@ pub(super) struct Speaks {
     pub net: u32,
     pub reach: f32,
     pub channel: String,
+}
+
+/// What a player said, for those who hear it at another gateway of a world in
+/// zones.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Speech {
+    /// Their number in the world.
+    pub player: u32,
+    /// Who may hear it.
+    pub speaks: Speaks,
+    /// Where they are; `None`: nowhere, and their channel alone hears them.
+    pub at: Option<[f64; 3]>,
+    pub packet: Vec<u8>,
 }
 
 impl News {
@@ -181,4 +196,6 @@ pub(super) enum Heard {
     },
     /// Another player says something to the one on this machine.
     Voice(Voice),
+    /// A player of this gateway says something, which some at others may hear.
+    Speech(Speech),
 }
