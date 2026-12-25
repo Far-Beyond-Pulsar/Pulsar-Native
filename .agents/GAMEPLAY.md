@@ -258,7 +258,7 @@ Starting script instances (begin_play) instances=3   (then 1 for the character)
 
 - **Where the character spawns**: `world_settings.player_start` (`[x, y, z]`, metres; the other roles
   are not in the world's space and spawn at the origin). No key: the origin. The key is a plain level
-  setting that a level file carries untouched; the editor has no field for it yet.
+  setting; World Settings has a field for it (`ui_level_editor/src/ui/world_settings/player_fields.rs`).
 - **Session scopes**: packaged and headless games, and Play-in-Editor, all run `start_roles` in the
   first script phase after a level is in the world, once per level (see "The game instance and level
   switching"); the editor's own edit mode spawns no roles (a level in the editor is
@@ -1172,14 +1172,10 @@ loads (the checkout's `target/release/plugins/editor` held libraries from 22 Nov
 
 ### Generated games and SceneDB
 
-SceneDB is the submodule `crates/external/scenedb`, used by path. A game's manifest is baked by
-`engine_backend/build.rs` from the root `Cargo.toml` (the workspace dependency with its path made absolute, and
-the whole `[patch]` table), so a game resolves the engine checkout's SceneDB, and Helio's git SceneDB source is
-redirected to the same path by the baked patch. Nothing in the game tooling names a SceneDB rev. Build & Run failed
-with "multiple versions of crate `pulsar_scenedb`" only because the engine binary running it was built before the
-manifest change and still wrote a git SceneDB into every game; `build.rs` re-runs when the root manifest changes, so
-rebuilding the engine fixed it (verified: Build & Run packs, builds and launches, the game's manifest carries the
-path entries).
+SceneDB is the submodule `crates/external/scenedb`, used by path. `pulsar_project` writes a
+game's manifest from the engine's own (`PROJECT_GENERATION_PLAN.md`), so a game uses the engine's SceneDB and nothing in
+the game tooling names a revision. "Multiple versions of crate `pulsar_scenedb`" in a game build means the engine that
+wrote the manifest is older than the sources: rebuild the engine.
 
 ### Packaged game versus the editor (measured, partly)
 
@@ -1222,12 +1218,26 @@ above were measured before this fix.
 - **The game's file watcher floods the game log** ("Applying file changes" for the asset cache folder,
   thousands of lines a second at start-up, `editor_task_queue::shared`): it pushes real lines out of the
   20000-line live log buffer. Filter with `exclude_text` for now.
-- **Player start has no editor field**: `world_settings.player_start` is read by the runtime and has to be
-  typed into the level file (World Settings > a registered `WorldSettingField` is the place).
 - **The class compile takes 10 s or more per Blueprint** in the pack step (the world-generation class of
   the project); it blocks the build's first minute.
 - **Camera possession is still the single-player view target** (`pulsar_game::view_target`,
   `camera_selection`): `ViewTargets` keyed by player, no per-output ownership, no blend, no script nodes.
   The redesign (a renderer-owned possession resource keyed by output with blend and priority rules,
   Set View Target With Blend and Get Active Camera nodes) is **not built**.
-- **Viewport tools for MCP** (camera get/set, focus, screenshot as an image) are not built (`MCP.md`).
+- **No MCP tool to focus an object** in the viewport. Camera and screenshot tools exist (`MCP.md`).
+
+Found while making a small game with Blueprints only (2026-11-26). **Not checked again since:** some may be fixed.
+
+- Play in Editor crashed with `HLSL: MissingValue("STAT_BATCHES")` while building the Deferred pipeline (seen once). The
+  packaged game built the same pipeline.
+- `entity::despawn` leaves the object's script running, and it fails every tick. `world::destroy` is right.
+- `Send <Event> to Class` goes nowhere, with no warning, unless a handler has the `class` scope.
+- Two MCP tools with one name: the later one silently replaces the first (`plugin_manager/src/tool_bridge.rs`).
+- Over MCP you can't create a class, add variables, events or event nodes, compile one class, or send input to the game.
+- The packer may leave out assets referenced by id or by type: skeletal meshes, animation graphs, sky and cable
+  textures, input mappings.
+- The `SM_Torus` shape is about 100 times too large.
+- A reflected property write of the wrong type is ignored and reports success.
+- Every build opens another Build Dashboard window.
+- The saved layout holds absolute paths, so a copied project can open files of the original.
+- A Blueprint graph stays blank until the mouse moves over it.

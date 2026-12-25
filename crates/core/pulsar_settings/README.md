@@ -6,4 +6,4 @@ The registry of all built-in engine and project settings.
 - Entry points: `register_all_settings`; modules `editor`, `project`, `plugin`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/plans/settings-rebuild/README.md`](../../../.agents/plans/settings-rebuild/README.md).
+- See: [`.agents/SETTINGS.md`](../../../.agents/SETTINGS.md).

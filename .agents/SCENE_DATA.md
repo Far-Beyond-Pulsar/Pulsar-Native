@@ -123,7 +123,7 @@ keep only their own flag (`Visibility`); the rule is applied in one place,
   scene and environment joins. `ensure_gpu_mirror` attaches a mirror late;
   SceneDB replays existing rows on attach.
 - Helio has no renderer-owned scene registry; the legacy `Scene`/`SceneActor`
-  API is gone ([HELIO_SCENE_API_MIGRATION.md](HELIO_SCENE_API_MIGRATION.md)).
+  API is gone.
 - The editor viewport, the standalone game and the Play-in-Editor viewport
   render through one construction, `helio_renderer::SceneRenderer`: the
   joins, the graph with its voxel passes, the project's settings (TSR preset
