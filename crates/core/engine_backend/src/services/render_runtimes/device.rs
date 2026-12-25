@@ -42,9 +42,7 @@ pub fn request_engine_device(
     host: &wgpu::DeviceDescriptor<'_>,
     policy: &engine_state::settings::DevicePolicy,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
-    // With calibrated GPU timestamps where the adapter has them, so profiler
-    // recordings place GPU passes instead of estimating.
-    crate::services::gpu_clock::request_device(
+    crate::services::device_extensions::request_device(
         adapter,
         &engine_device_descriptor(adapter, host, policy),
     )
