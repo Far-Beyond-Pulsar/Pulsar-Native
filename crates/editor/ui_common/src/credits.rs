@@ -66,15 +66,11 @@ impl Credits {
     /// What they say beside their logos and names.
     pub fn texts(&self, color: Hsla) -> Div {
         let texts = self.0.iter().map(|(credit, _)| &credit.text);
-        v_flex()
-            .gap_1()
-            .text_center()
-            .children(texts.filter(|text| !text.is_empty()).map(|text| {
-                div()
-                    .text_xs()
-                    .text_color(color)
-                    .child(text.clone())
-            }))
+        v_flex().gap_1().text_center().children(
+            texts
+                .filter(|text| !text.is_empty())
+                .map(|text| div().text_xs().text_color(color).child(text.clone())),
+        )
     }
 }
 
