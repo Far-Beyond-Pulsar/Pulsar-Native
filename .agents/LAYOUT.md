@@ -89,7 +89,12 @@ are last-writer-wins per slot (no cross-process lock).
 - The first level panel loads the level the saved layout shows
   (`layout/saved_level.rs`), else the project's `default_map`, else
   `scene/default.level` (`ui_level_editor` `ui/panel/startup_level.rs`), so the
-  restore gives that panel to the matching tab.
+  restore gives that panel to the matching tab. The panel chooses a frame after
+  the window's first, and the restore can run before that (plugins loaded on the
+  splash screen): the restore tells the panel which level it will be
+  (`LevelEditorPanel::expect_level`) before it looks for it.
+- A file has one tab per saved tree: of a file saved twice, the tab in front
+  stays, else the first (`layout/repeats.rs`).
 
 ## Save
 
@@ -128,7 +133,8 @@ Runs once, deferred until the window and plugin manager are up
    A saved tab resolves in this order (`resolve_in_order`):
    1. `ephemeral` -> skipped;
    2. a live singleton with the same `panel_name` (agent chat, level editor, ...),
-      claimed by entity id (main-window roots only; pop-outs never claim);
+      claimed by entity id (main-window roots only; pop-outs never claim), unless
+      it shows a file that another saved tab names (`may_claim`);
    3. a restorer registered for its restore `kind`;
    4. a file editor through the plugin manager (`create_editor_for_file`).
 2. **Validate** (`resolve_layout`). The centre must hold a panel of the anchor

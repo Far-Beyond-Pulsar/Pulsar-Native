@@ -6,28 +6,45 @@ use std::path::{Path, PathBuf};
 
 use ui::dock::{PanelInfo, PanelState};
 
+use super::format::SavedWindowLayout;
 use super::store::{LayoutStore, PRIMARY};
 
 pub(in crate::app) fn saved_level(root: &Path) -> Option<PathBuf> {
     let mut layout = LayoutStore::global().read_slot(root, PRIMARY)?;
     layout.absolutize(root);
+    shown_level(&layout, is_there)
+}
+
+/// Whether a saved level can be opened. Asks the file system.
+pub(super) fn is_there(level: &Path) -> bool {
+    engine_fs::virtual_fs::is_file(level)
+}
+
+/// The level `layout` (its paths absolute) shows, of those that are `there`.
+pub(super) fn shown_level(
+    layout: &SavedWindowLayout,
+    there: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     std::iter::once(&layout.dock.center)
         .chain(layout.popouts.iter().map(|popout| &popout.dock))
-        .find_map(level_in)
+        .find_map(|tree| level_in(tree, &there))
         .map(PathBuf::from)
 }
 
-/// The file of the first level editor tab under `state`, the shown tab of a
-/// group before its others.
-fn level_in(state: &PanelState) -> Option<&str> {
+/// The file of the first level editor tab under `state` whose level is `there`,
+/// the shown tab of a group before its others.
+fn level_in<'a>(state: &'a PanelState, there: &dyn Fn(&Path) -> bool) -> Option<&'a str> {
     if state.panel_name == "Level Editor" {
-        return state.file();
+        return state.file().filter(|file| there(Path::new(file)));
     }
     let shown = match state.info {
         PanelInfo::Tabs { active_index } => state.children.get(active_index),
         _ => None,
     };
-    shown.into_iter().chain(&state.children).find_map(level_in)
+    shown
+        .into_iter()
+        .chain(&state.children)
+        .find_map(|child| level_in(child, there))
 }
 
 #[cfg(test)]
@@ -59,9 +76,14 @@ mod tests {
                 tab("Level Editor", "two.level"),
             ]
         };
-        assert_eq!(level_in(&group(2, tabs())), Some("two.level"));
+        let all = |_: &Path| true;
+        assert_eq!(level_in(&group(2, tabs()), &all), Some("two.level"));
         // Another kind of tab is shown: the first level.
-        assert_eq!(level_in(&group(0, tabs())), Some("one.level"));
-        assert_eq!(level_in(&group(0, vec![tab("Editor", "a.rs")])), None);
+        assert_eq!(level_in(&group(0, tabs()), &all), Some("one.level"));
+        let code = group(0, vec![tab("Editor", "a.rs")]);
+        assert_eq!(level_in(&code, &all), None);
+        // The shown level was deleted: another saved one, not one that has no tab.
+        let one = |level: &Path| level == Path::new("one.level");
+        assert_eq!(level_in(&group(2, tabs()), &one), Some("one.level"));
     }
 }
