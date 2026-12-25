@@ -193,6 +193,7 @@ impl ObjectTypeFieldsSection {
             .get_class_names()
             .into_iter()
             .filter(|name| *name != pulsar_class::CLASS_INSTANCE)
+            .filter(|name| !pulsar_world_registry::is_internal(name))
             .map(|s| s.to_string())
             .collect();
 

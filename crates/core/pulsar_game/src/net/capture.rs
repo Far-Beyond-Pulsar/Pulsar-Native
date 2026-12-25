@@ -21,7 +21,7 @@ use super::fields::{self, Fields};
 use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
 use super::protocol::{Call, ServerMessage, Stood};
 use super::server::{away, Object, Seat, Seen, Server};
-use super::{lanes_of, Replicated};
+use super::{lanes_of, states, Replicated};
 use crate::roles::RoleEntity;
 use crate::scripting::remote::CallTo;
 use crate::scripting::ScriptDriver;
@@ -68,12 +68,20 @@ impl Server {
         self.read_places(world, &mut news);
         self.read_fields(world, driver.as_deref(), &mut news);
         news.logs = self.logs.news(world);
-        if self.zone && !news.logs.is_empty() {
+        if self.counts().0 > 0 {
+            let anew = !std::mem::replace(&mut self.told_states, true);
+            news.states = states::news(world, anew);
+        } else {
+            self.told_states = false;
+        }
+        if self.zone && !(news.logs.is_empty() && news.states.pieces.is_empty()) {
             // The other zones would not have it, nor who comes from them.
             news.logs.clear();
+            news.states.pieces.clear();
             if !std::mem::replace(&mut self.said_no_logs, true) {
                 tracing::error!(
-                    "Players of a world in zones do not see what its terrain is changed to"
+                    "Players of a world in zones do not see what its terrain is changed to, \
+                     nor what else is simulated for all of it"
                 );
             }
         }

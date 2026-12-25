@@ -135,6 +135,8 @@ editor = [
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
+# Water by the litre (tests/fluids_online.rs).
+fluids_sim = { workspace = true }
 toml = { workspace = true }
 # What a microphone sends (tests/multiplayer.rs).
 quasar-voice = { workspace = true }
