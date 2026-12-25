@@ -47,10 +47,16 @@ impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state_arc = self.state.clone();
         let state = state_arc.read();
-        let writer = std::thread::spawn({
-            let state = state_arc.clone();
-            move || state.try_write_for(PATIENCE).is_some()
-        });
+        let writer = editor_task_queue::spawn_named(
+            editor_task_queue::ThreadSpec::new(
+                "state lock writer",
+                editor_task_queue::ThreadRole::Io,
+            ),
+            {
+                let state = state_arc.clone();
+                move || state.try_write_for(PATIENCE).is_some()
+            },
+        );
         // A waiting writer turns new readers away.
         while state_arc.try_read().is_some() {
             std::thread::yield_now();

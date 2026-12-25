@@ -304,8 +304,8 @@ impl DevicePolicy {
     /// The `wgpu` backends this policy asks for. `Auto` prefers Vulkan wherever
     /// an adapter exposes it (the renderer is developed and validated on it, and
     /// the same GPU through DX12 compiles every pipeline again through
-    /// Direct3D's shader compiler); without a Vulkan adapter every backend is
-    /// available.
+    /// Direct3D's shader compiler); without a Vulkan adapter
+    /// [`any_backends`] is available.
     #[cfg(feature = "gpu")]
     pub fn backends(self) -> wgpu::Backends {
         match self.backend {
@@ -334,7 +334,7 @@ impl DevicePolicy {
                     }
                 );
                 if vulkan.is_empty() {
-                    wgpu::Backends::all()
+                    any_backends()
                 } else {
                     wgpu::Backends::VULKAN
                 }
@@ -345,6 +345,20 @@ impl DevicePolicy {
     #[cfg(feature = "gpu")]
     pub fn power_preference(self) -> wgpu::PowerPreference {
         self.gpu.power()
+    }
+}
+
+/// The backends to make an instance with when no particular one is asked for.
+///
+/// Not OpenGL on Windows: the engine cannot render with it, and making a GL
+/// instance there can deadlock NVIDIA's driver while another thread creates a
+/// Vulkan device (`helio_core::wgpu_instance_descriptor` says how).
+#[cfg(feature = "gpu")]
+pub fn any_backends() -> wgpu::Backends {
+    if cfg!(windows) {
+        wgpu::Backends::PRIMARY
+    } else {
+        wgpu::Backends::all()
     }
 }
 

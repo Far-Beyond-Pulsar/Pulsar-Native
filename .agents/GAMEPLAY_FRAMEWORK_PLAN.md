@@ -114,22 +114,47 @@ shutting down) discards trait calls made in it too, as it does spawns.
 `plugins/installed/tests/gameplay_framework.rs`). The UI and gameplay plugins know nothing of each
 other: the Blueprint joins them.
 
-**Open question, not decided (#1176).** Should a widget parameter be bindable to a gameplay value
-with no Blueprint ("this text shows that object's score")? It needs what #1176 asks: whether there
-is a neutral catalog of typed values that widgets bind to (questions 1, 3, 10 and 14 there), how a
-binding names its source object (the owner, the local player, the game state) and who stores it
-(the widget asset or the component on the object).
+**Declarative widget binding: decided against (#1176).** A widget showing a game value with no
+script is not wanted. Values reach widgets through a script, as above; #1176's other half (a
+widget's exposed parameters and functions as typed Blueprint nodes) is that issue's work.
+
+## Phase 6, part: the match and checkpoint in saves (built)
+
+Written 2026-12-25; not yet verified by a build or run.
+
+A save, a level left and entered again, and a kept world hold the level's checkpoint
+(`game::set_spawn_point`), the match clock and the match result (`SaveData::rules`). They are set
+before anything of the level begins and again after `begin_play`, so `begin_play` setting a new game
+up does not undo them (its `set_spawn_point` is dropped when the save has a checkpoint).
+`MatchEnded` is not announced again: a HUD that shows the result reads `Is Match Over` / `Was Match
+Won` in `begin_play` or on `GameLoaded`. A kept world writes the clock in 10 second steps.
+
+Test: `pulsar_game/src/save/tests/left.rs`
+(`the_checkpoint_and_the_match_come_back_with_their_level`).
+
+## Phase 7: talking to objects, protection, sight, players (built)
+
+Written 2026-12-25; not yet verified by a build or run.
+
+| Piece | What |
+|---|---|
+| Player Start | A World Settings field (`ui_level_editor`, `world_settings.player_start`, `pulsar_traits::roles::PLAYER_START_KEY`) |
+| Respawn protection | `HealthComponent.spawn_protection` (seconds, 0 is off): no damage for that long after `begin_play` and `revive`; `protect` and `is_protected` methods |
+| Line of sight | `InteractorComponent.blocked_by_walls` (off by default): a solid collider between hides the object, by the physics plugin's `raycast_all` (`gameplay/src/sight.rs`; an optional dependency) |
+| Another object's variables | `object::get_bool` / `get_int` / `get_float` / `get_string` / `get_entity` / `has_variable` (`Objects` category). A read sees the value as of the scripts' start in this frame; the driver copies variables only while a loaded class imports one (`scripting/object_natives.rs`) |
+| Trait replies | In a trait method's event, `trait::reply_number` / `flag` / `text` / `object`; a component's method return value counts too. The caller hears `TraitReplied` (from, method, value) on its own channel; the first reply counts. It is an event, not a value pin: the call runs at the end of the script phase |
+| Players | `game::set_player_spawn_point` (a player's own checkpoint, before the level's; only the local player's is saved), `game::player_count`, `game::player_at` |
+
+Per-player respawn is `game::respawn`; per-player state is on their controller (it outlives a
+respawn), found with `game::controller_of`.
 
 ## Next, largest gap first
 
-- **P3, finding things that already work**: publish `BeginOverlap` / `EndOverlap` / `Hit` from
-  physics (#924) or take them off the palette; a `player_start` field in World Settings; a
-  template project (or a shipped example) that is a whole loop with a HUD.
-- **P4, object to object**: running a trait method's default body when a class places no node;
-  return values from a trait call; reading another object's Blueprint variables.
-- **P5, interaction**: walls blocking the line of sight (needs a physics query); `Interactor` and an
-  Interact action on the default character; a ready-made prompt widget.
-- **P6, state**: a declarative widget binding (the open question above); a match phase; keeping the match
-  result, clock and checkpoint in saves (a loaded save starts the clock again); respawn
-  protection; a multiplayer client gets no match clock or result.
-- **P7, several players**: per-player respawn and state, with `MULTIPLAYER_GAME_PLAN.md`.
+- **P3, finding things that already work**: a template project (or a shipped example) that is a whole
+  loop with a HUD.
+- **P4, object to object**: running a trait method's default body when a class places no node; a
+  trait return value as a pin of the call node (needs the VM to call into another instance).
+- **P5, interaction**: `Interactor` and an Interact action on the default character; a ready-made
+  prompt widget.
+- **P6, state**: a match phase; a multiplayer client gets no match clock or result.
+- **P7, several players**: other players' own checkpoints in saves.

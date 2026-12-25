@@ -14,9 +14,10 @@ autoexamples = false
 dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
 # The `.sprite` editor and its file type. A game links the root without it, so
 # it takes no editor dependency.
-editor = ["dep:sprite_editor", "dep:plugin_manager", "sprite_component/editor"]
+editor = ["dep:sprite_editor", "dep:plugin_manager", "sprite_component/editor", "dep:rust-i18n"]
 
 [dependencies]
+rust-i18n = { workspace = true, optional = true }
 # The plugin library's editor plugin entry point (feature `dll`).
 plugin_editor_api = { workspace = true, optional = true }
 # The plugin gate and the registrations' collection.

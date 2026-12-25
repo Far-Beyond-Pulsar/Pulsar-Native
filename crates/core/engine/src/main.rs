@@ -59,6 +59,7 @@ use pulsar_package as _;
 use ui_fab_search as _;
 use ui_flamegraph as _;
 use ui_git_manager as _;
+use ui_live_edit as _;
 use ui_scene_inspector as _;
 use ui_vram_map as _;
 

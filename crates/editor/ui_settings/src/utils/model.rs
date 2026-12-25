@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use engine_state::settings::FieldType;
 use engine_state::{global_config, SettingInfo, NS_EDITOR, NS_PROJECT};
 use pulsar_settings::plugin::NS as NS_PLUGIN;
 
@@ -209,6 +210,49 @@ fn owner_pages(ns: &str, keep: impl Fn(&str) -> bool, id_prefix: &str) -> Vec<Pa
     pages
 }
 
+/// The root of the plugin that registered `owner`, `None` for the engine's.
+fn owner_origin(ns: &str, owner: &str) -> Option<&'static str> {
+    if ns == NS_PROJECT {
+        return pulsar_settings::project::owner_origin(owner);
+    }
+    let plugin = owner.split('/').next()?;
+    pulsar_plugins::descriptor(plugin).map(|descriptor| descriptor.root.as_str())
+}
+
+/// `english` as the plugin at `origin` translates it (the engine's own text
+/// is shown as registered).
+fn translated(origin: Option<&str>, english: &str) -> String {
+    match origin {
+        Some(origin) => pulsar_plugins::translated_by(origin, english),
+        None => english.to_string(),
+    }
+}
+
+/// A plugin's setting with the text its window shows in the current language.
+/// Keys and dropdown values stay as registered.
+fn localize(origin: Option<&str>, info: &mut SettingInfo) {
+    if origin.is_none() {
+        return;
+    }
+    let shown = |text: &mut String| *text = translated(origin, text);
+    shown(&mut info.description);
+    if let Some(label) = info.label.as_mut() {
+        shown(label);
+    }
+    match info.field_type.as_mut() {
+        Some(FieldType::Dropdown { options }) => {
+            options
+                .iter_mut()
+                .for_each(|option| shown(&mut option.label));
+        }
+        Some(FieldType::TextInput {
+            placeholder: Some(placeholder),
+            ..
+        }) => shown(placeholder),
+        _ => {}
+    }
+}
+
 /// The display name and description `owner` registered with.
 fn owner_title(ns: &str, owner: &str) -> (String, Option<String>) {
     match global_config().owner_info(ns, owner) {
@@ -218,7 +262,11 @@ fn owner_title(ns: &str, owner: &str) -> (String, Option<String>) {
             } else {
                 title
             };
-            (title, (!description.is_empty()).then_some(description))
+            let origin = owner_origin(ns, owner);
+            (
+                translated(origin, &title),
+                (!description.is_empty()).then(|| translated(origin, &description)),
+            )
         }
         None => (humanize(owner), None),
     }
@@ -261,7 +309,8 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
         };
         settings.sort_by_key(|info| info.order);
         let (owner_name, _) = owner_title(ns, owner);
-        for info in settings
+        let origin = owner_origin(ns, owner);
+        for mut info in settings
             .into_iter()
             .filter(|info| info.field_type.is_some())
         {
@@ -269,6 +318,8 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
             let page = page.rsplit(" / ").next().unwrap_or(&page).to_string();
             let advanced = is_advanced(&info);
             let key = format!("{ns}/{owner}#{page}#{advanced}");
+            let page = translated(origin, &page);
+            localize(origin, &mut info);
             match sections.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, section)) => section.settings.push(info),
                 None => sections.push((

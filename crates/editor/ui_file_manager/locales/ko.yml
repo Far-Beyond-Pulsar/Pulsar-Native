@@ -17,6 +17,7 @@ FileManager.Refresh: "새로 고침"
 # Context Menu Items
 FileManager.NewFile: "새 파일"
 FileManager.NewFolder: "새 폴더"
+FileManager.NewItem: "새로 만들기"
 FileManager.Open: "열기"
 FileManager.OpenWith: "연결 프로그램"
 FileManager.Rename: "이름 바꾸기"

@@ -442,6 +442,7 @@ impl Keeper {
         let about = SaveData {
             viewed_from: save.viewed_from.clone(),
             spawn_serial: save.spawn_serial,
+            rules: save.rules,
             ..SaveData::default()
         };
         write(self, format!("{prefix}about"), &about)?;
@@ -513,6 +514,7 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
             let about: SaveData = parse(key, &json)?;
             save.viewed_from = about.viewed_from;
             save.spawn_serial = about.spawn_serial;
+            save.rules = about.rules;
         }
         "object" => {
             save.objects.insert(id, parse(key, &json)?);

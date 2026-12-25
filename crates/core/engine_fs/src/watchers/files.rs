@@ -70,9 +70,14 @@ impl Drop for FileWatch {
 pub(super) struct Pending(BTreeMap<PathBuf, Instant>);
 
 impl Pending {
-    /// Wake only for index events or the next subscribed file's deadline.
-    pub(super) fn receive(&self, rx: &mpsc::Receiver<Event>) -> Option<Vec<Event>> {
-        let first = match self.0.values().min() {
+    /// Wake only for index events, the next subscribed file's deadline, or
+    /// `due` (a removal the index is holding back).
+    pub(super) fn receive(
+        &self,
+        rx: &mpsc::Receiver<Event>,
+        due: Option<Instant>,
+    ) -> Option<Vec<Event>> {
+        let first = match self.0.values().copied().chain(due).min() {
             None => rx.recv().ok()?,
             Some(deadline) => {
                 match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -178,7 +183,7 @@ mod tests {
         }
         while !pending.0.is_empty() {
             assert!(Instant::now() < end, "file never settled");
-            let events = pending.receive(&rx).unwrap();
+            let events = pending.receive(&rx, None).unwrap();
             pending.note(&events);
             pending.flush();
         }
