@@ -11233,6 +11233,7 @@ dependencies = [
  "helio-clade-format",
  "helio-core",
  "helio-feature-api",
+ "helio-frame-api",
  "helio-graph-asset",
  "helio-mats",
  "helio-mesh-api",
