@@ -1,10 +1,11 @@
 //! The game's end.
 
-use std::io::BufReader;
 use std::net::TcpStream;
 use std::sync::mpsc::Receiver;
 
-use crate::{receive, send, FromGame, JumpTable, ToGame, LINK};
+use pulsar_game_link::{receive, send, Link};
+
+use crate::{FromGame, JumpTable, ToGame, LINK};
 
 /// The game's connection to the editor that started it.
 pub struct Editor {
@@ -33,17 +34,14 @@ impl Editor {
     }
 
     fn connect_to(link: &str) -> std::io::Result<Self> {
-        let (address, token) = link
-            .split_once(' ')
-            .ok_or_else(|| std::io::Error::other(format!("{LINK} is not `address token`")))?;
-        let mut stream = TcpStream::connect(address)?;
-        stream.set_nodelay(true)?;
-        let hello = FromGame::Hello {
-            token: token.to_owned(),
+        let mut link = Link::connect(link)?;
+        link.say(&FromGame::Hello {
             main: subsecond::aslr_reference() as u64,
-        };
-        send(&mut stream, &hello)?;
-        let mut incoming = BufReader::new(stream.try_clone()?);
+        })?;
+        let Link {
+            outgoing,
+            mut incoming,
+        } = link;
         let (sender, messages) = std::sync::mpsc::channel();
         editor_task_queue::spawn_thread(
             editor_task_queue::ThreadSpec::new(
@@ -66,7 +64,10 @@ impl Editor {
                 }
             },
         )?;
-        Ok(Self { stream, messages })
+        Ok(Self {
+            stream: outgoing,
+            messages,
+        })
     }
 
     /// The next thing the editor asks for, if there is one.
