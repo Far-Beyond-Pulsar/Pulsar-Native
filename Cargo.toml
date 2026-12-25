@@ -128,6 +128,7 @@ members = [
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
+    "plugins/vendor/sprites/api",
     "plugins/vendor/sprites/component",
     "plugins/vendor/sprites/feature/batch",
     "plugins/vendor/sprites/feature/cull",
@@ -166,6 +167,7 @@ members = [
     # way; water and foliage also have an api crate (contracts other
     # plugins read: the terrain seam and hitbox rows, the wind rows).
     "plugins/vendor/character",
+    "plugins/vendor/character/api",
     "plugins/vendor/gameplay",
     "plugins/vendor/npcs",
     "plugins/vendor/npcs/behavior",
@@ -545,6 +547,7 @@ voxel_editor                       = { path = "plugins/vendor/voxel/editor" }
 particles_component                = { path = "plugins/vendor/particles/component" }
 particles_editor                   = { path = "plugins/vendor/particles/editor" }
 particles_plugin                   = { path = "plugins/vendor/particles" }
+sprites_api                        = { path = "plugins/vendor/sprites/api" }
 sprites_component                  = { path = "plugins/vendor/sprites/component" }
 sprites_plugin                     = { path = "plugins/vendor/sprites" }
 sprites_editor                     = { path = "plugins/vendor/sprites/editor" }
@@ -566,6 +569,7 @@ cables_feature                    = { package = "helio-pass-cables", path = "plu
 # The media and placement kinds' plugins, the same way.
 fog_component                      = { path = "plugins/vendor/fog/component" }
 character_plugin                   = { path = "plugins/vendor/character" }
+character_api                      = { path = "plugins/vendor/character/api" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }
 npcs_behavior                      = { path = "plugins/vendor/npcs/behavior" }
 npcs_plugin                        = { path = "plugins/vendor/npcs" }
@@ -689,9 +693,10 @@ platform_windows_plugin            = { path = "plugins/vendor/platform_windows" 
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Quasar, the audio engine (its repository: Quasar): playback, and how sound gets through a level.
-quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
-quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
-quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97" }
+quasar-dsp                         = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97" }
+quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97" }
+quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "337e9903a4a3c19ea0c7cc1ade5f1018d6d1ca97" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
@@ -837,6 +842,7 @@ helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
 helio-pass-buffer-view = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view" }
 helio-pass-reference = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-reference" }
+helio-pass-status-screen = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-status-screen" }
 helio-pass-light-tree = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree" }
 helio-core = { path = "crates/renderer/helio/crates/helio-core" }
 helio-mesh-api = { path = "plugins/vendor/meshes/api" }
@@ -900,6 +906,8 @@ helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
 helio-pass-fxaa = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-fxaa" }
+helio-pass-ssr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-ssr" }
+helio-spine = { path = "crates/renderer/helio/crates/helio-spine" }
 helio-wasm = { path = "crates/renderer/helio/crates/helio-wasm" }
 glam                  = { version = "0.33", features = ["bytemuck"] }
 

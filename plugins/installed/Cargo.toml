@@ -135,6 +135,8 @@ editor = [
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
+# Water by the litre (tests/fluids_online.rs).
+fluids_sim = { workspace = true }
 toml = { workspace = true }
 # What a microphone sends (tests/multiplayer.rs).
 quasar-voice = { workspace = true }
@@ -228,8 +230,10 @@ pulsar_game = { workspace = true }
 pulsar_gravity = { workspace = true }
 # The bad network of the multiplayer test (tests/multiplayer.rs).
 pulsar_net = { path = "../../crates/core/pulsar_net" }
-# The simulated scene a test stands in for.
+# The simulated scene a test stands in for, and what the apis cost (tests/plugin_api_costs.rs).
 physics_api = { workspace = true }
+character_api = { workspace = true }
+sprites_api = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }

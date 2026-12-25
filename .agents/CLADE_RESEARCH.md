@@ -124,7 +124,7 @@ leaves and twigs whose coverage matters).
 **T2 Assemblies.** Already our structure (`.plantsrc` prototypes and placements). What the published method adds:
 the part transform is composed while traversing the cluster hierarchy, so a part's clusters exist once on disk
 and in memory. Maps to plan 3.4's composed instance fetch and two-level cull (branch then part). Our choice of
-classic drawer for parts vs routing parts as VG instances (smart parts' unbuilt GPU port,
+classic drawer for parts vs routing parts as VG instances (as smart parts, since removed, intended;
 `VG_SHAPE_FIDELITY.md`) should go the VG way if T7 is adopted: the VG cull already traverses clusters per
 instance. The documented wind path uses a bone hierarchy (skinning) so cluster bounds stay tight; our plan 3.6's
 branch-node wind is the same idea and should compute cluster bounds from the branch transforms, not from a
@@ -410,7 +410,7 @@ Yes. Every load-bearing piece of the published approach to dense real-geometry f
 | Software raster of pixel-sized triangles into a visibility buffer, shaded once a pixel (T7, T8) | built |
 | Pruning by rank with the area kept (T4) | built |
 | Merging instances before simplifying, for coarse levels (T10) | built in revisions 7 and 8: a branch is one mesh down to 15 to 48 triangles, then the plant is |
-| An aggregate (voxel or volume) for leaves below a pixel (T1, T3) | tried on the CPU, looks worse: section 8 |
+| An aggregate (voxel or volume) for leaves below a pixel (T1, T3) | tried on the CPU, costs more for the same look: sections 8 and 9 |
 
 - **What the merge changed.** Separate pieces could not get cheaper than their count. beech_B at 150 m went from 408 k
   triangles to 125 k, aspen_B from 54 k to 6.9 k.
@@ -442,6 +442,38 @@ would. Compared with the full plant, by `fidelity`'s cover (1 is identical):
 - Against the test: aspen's cells cover 1.7 to 1.8 times too much, which counts against them. Hazel's area is right and it
   loses as clearly.
 - Not measured: GPU cost, motion, shadows.
+
+## 9. Why the cells looked worse, and what is left (2026-12-25)
+
+Section 8's picture had two causes. Code: meshes branch `clade-voxel-stage`; still CPU only.
+
+1. **A slanted view was counted up to 1.7 times over.** A cell added its three axes' depths by `|d|`. It now stops
+   light by the area seen along `d` (the normals' ellipsoid its look already holds, `Voxels::depth_along`). At 2.5 to
+   2.9 px cells a beech branch drew 1.15 to 1.17 times its area with the old rule (1.30 to 1.42 without the area
+   calibration), and 1.09 with the new one.
+2. **The cells were 1.5 to 3.4 px**, because they were as many as today's triangles.
+
+With both fixed, frames averaged, beech branch (colour is the mean error, cover 1 is identical):
+
+| Distance | Triangle level | 1 px cells | 0.5 px cells |
+|---|---|---|---|
+| 10 m: pieces / cover / colour | 1,965 / 0.88 / 7.5 | 13,895 / 0.79 to 0.81 / 8.6 to 9.3 | 52,966 / 0.85 to 0.87 / 5.8 to 6.7 |
+| 25 m | 512 / 0.82 / 7.8 | 2,590 / 0.71 / 10.9 | 9,124 / 0.78 to 0.80 / 7.2 to 8.2 |
+| 60 m | 264 / 0.74 / 8.9 | 567 / 0.58 to 0.61 / 12.0 to 13.7 | 1,900 / 0.70 to 0.73 / 10.3 to 11.0 |
+
+So cells match the triangle levels at about half a pixel, where a branch at 10 m needs as many cells as the original has
+triangles (52 k), 27 times today's level.
+
+The cook's rule (take cells where their error is below the triangles') was checked against the acceptance floor on the
+first two prototypes of beech_B, aspen_B and hazel_B (`voxels_against_triangles`). Up to a pixel size of about 0.04
+units, every cell level has 1.1 to 150 times as many cells as the triangle level passing at the same size. Cells are
+fewer (0.17 to 0.92 of the triangles) only in coarse levels of at most 144 cells, a branch under about 20 pixels across,
+where a whole plant is near the hand-over to its impostor; one of hazel_B's two prototypes has no such level.
+
+- **No GPU stage is built.** It would need cell rows, a cull and raster path, shading and shadows, and on these plants
+  would either never be chosen or draw many more pieces for the same picture.
+- Not measured: a ray march through bricks, whose cost goes with pixels rather than cells; GPU time; motion; shadows.
+  The calibration of cell density still compares with uncut triangles, which matters for cut-out materials.
 
 ## Report (helio-architecture)
 

@@ -7,7 +7,7 @@ marker is, whether the old path still has callers, and what to do with it.
 How it was made: a search over first-party Rust (the same scope as
 `architecture/STYLE.md`) for `legacy`, `deprecated`, `back-compat` and
 `compat` used as a marker found 249 lines in about 80 files, grouped into the
-rows below. (The broader pattern in `READABILITY_REPORT.md` also catches
+rows below. (A broader pattern also catches
 `compatible` / `compatibility` in the ordinary sense, 358 lines; those are
 listed in the last section.) "Callers" were checked by `grep` over `crates/`
 and `plugins/installed/` (and `plugins/vendor/` where noted); a name reached
@@ -16,6 +16,8 @@ through a macro or reflection would be missed.
 Suggested action: **remove** (dead, or only a stale comment), **migrate**
 (real work to retire it), **keep** (a reader of data that exists on disk;
 remove when the old data cannot occur any more).
+
+Line numbers are from when the list was made (2026-11); search for the name.
 
 Not verified: about 25 of the 249 lines (rows marked "not traced"). The rest
 are covered by a row.
@@ -31,7 +33,7 @@ are covered by a row.
 | `crates/editor/ui_level_editor/src/workspace/panels/properties.rs:40-42` | `editing_property` / `property_input` fields "DEPRECATED: Old manual property editing (will be removed)" | only constructed, then passed to `ui/properties/mod.rs:33-34` as `_editing_property` / `_property_input` (unused) | remove the fields and the two parameters |
 | `crates/core/engine/src/init/graph.rs:121-123` | commented-out `window_tx` / `window_rx` "legacy channel fields (unused)" | none (comment) | remove the comment |
 | `crates/editor/ui_level_editor/src/ui/properties/object_type_fields/mod.rs:13` | doc says the legacy "Object Type" card "has been removed" | n/a (history) | remove the sentence |
-| `crates/core/pulsar_game/src/lib.rs:50` | `// Legacy tick loop` above `pub mod tick` | `pulsar_game::tick::TickLoop` is the live loop (`core_project_builder/templates.rs:20`, `embed`) | fix the comment; nothing to remove |
+| `crates/core/pulsar_game/src/lib.rs:50` | `// Legacy tick loop` above `pub mod tick` | `pulsar_game::tick::TickLoop` is the live loop (`standalone`, `embed`) | fix the comment; nothing to remove |
 | `crates/core/engine_backend/src/services/pie_host.rs:215` | `scene_path` "kept for logging/legacy guests" | v1 guests are rejected by the version gate (`pulsar_pie_abi/src/lib.rs:225`) | reword: advisory, for logging |
 | `crates/core/engine/src/assets.rs:96` | `pub use CombinedAssets as Assets` "for backward compatibility" | `crate::Assets` is the live name (`startup.rs:50`, `main.rs:71`) | keep the alias; drop the comment or rename `CombinedAssets` |
 | `crates/core/pulsar_content/src/pak/writer.rs:22,321-327` | `LEGACY_PAK_FILE = "game.pak"`, removed from the output directory when a pack is written | used only inside this file | keep for one more release, then remove |
@@ -94,9 +96,7 @@ audit), and `pulsar_package/src/cook.rs:5,200`.
 Matched by the pattern but not legacy code: `agent_provider_openai` ("OpenAI compatible"
 endpoints), `plugin_editor_api` / `plugin_manager` version compatibility, `pulsar-relay`
 ("post-quantum disabled for Windows compatibility", NAT candidate compatibility),
-`core_project_builder.rs` dependency pins (`pin_compatible_dependencies`, "deprecated Linux
-`ENOATTR`"), `pulsar_lsp/src/capabilities.rs` (LSP `deprecated` tag), `ui_keybindings`
+`pulsar_lsp/src/capabilities.rs` (LSP `deprecated` tag), `ui_keybindings`
 (`deprecated_actions_to_preferred_actions` is a GPUI API), `ui_loading_screen/src/compatibility.rs`
-(the version compatibility notice), `engine/src/dxc.rs:98` ("legacy shader compiler" = FXC),
-`engine_backend/build.rs:5` (`helio-asset-compat` is a crate name), `engine/src/assets.rs:60,69`
+(the version compatibility notice), `engine/src/dxc.rs:98` ("legacy shader compiler" = FXC), `engine/src/assets.rs:60,69`
 ("RustEmbed-compatible").

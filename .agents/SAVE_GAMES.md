@@ -7,7 +7,8 @@ player left. Nothing has to be marked, and nothing has to be written per class.
 
 Code: `crates/core/pulsar_game/src/save/` (the save itself), `tick/saves.rs` and `tick/levels.rs` (when it
 runs), `tick/saves/left.rs` (levels left earlier), `scripting/driver/restore.rs` (script variables), `crates/core/pulsar_class/src/save_rule.rs` (what
-is kept). No plugin takes part: components are saved through reflection and serde, like in a level file.
+is kept). A plugin takes no part: components are saved through reflection and serde, like in a level file. One
+that keeps state elsewhere brings its components up to date first (`BeforeSaveRegistration`, below).
 
 ## Using it
 
@@ -51,7 +52,7 @@ and game state** are the level's: their variables are as they were left.
 
 The server's save holds every player, those who left too. A player who comes back, in the same run or after a
 load, finds their controller and character with what it carries, where they were, and the variables of its
-scripts. They are known by their identity (`MULTIPLAYER_GAME_PLAN.md`, section 19), and nobody else gets it.
+scripts. They are known by their identity (`MULTIPLAYER_GAME.md`, "Who a player is"), and nobody else gets it.
 
 - **On Player Joined** also comes for a player who returned. Ask **Has Played Before** before giving them what
   everyone starts with.
@@ -74,6 +75,9 @@ Never saved: objects marked `Transient`, those of a level instance made in play 
 instance's own objects. The variables of the game instance and of global scripts are saved.
 
 ## Design
+
+**The rules' state is saved too**: the checkpoint (`game::set_spawn_point`), the match clock and the
+match result (`GAMEPLAY_FRAMEWORK.md`). Added 2026-12-25, not yet verified by a run.
 
 **A save is a patch of the level file, keyed by StableId.** It says which of the level's objects are gone,
 which are new and what they are made from, and which values differ. Loading a save loads the level, patches
@@ -109,6 +113,19 @@ it, and lets the ordinary level load do the rest. So:
 4. In the first script frame the variables are put back, `begin_play` runs, and they are put back again
    with the values: `begin_play` sets up a new game, and must not undo the saved one. What it asked to
    spawn is dropped when the save has it already. Then `GameLoaded` is sent.
+
+### State that is not in a component
+
+A plugin with a simulation of its own registers a `BeforeSaveRegistration` (`engine_backend::scene::game_hooks`,
+beside `LevelEndRegistration`). It runs on the tick right before a capture: for a save, for a level that is left,
+and for each cut of a kept world. The plugin writes its state into components, on its own objects if need be
+(with a StableId, and not `Transient`), and reads it from them when its components begin play. It should write
+only what changed since the last time, for a kept world asks every few seconds, and copy and not encode, for the
+components are encoded on the worker. Not called in a zone of several (`MULTIPLAYER_GAME.md`, "One world on several servers"): objects
+go from one server to another there, and what a simulation knows of its whole world is no such object.
+
+`pulsar.fluids` is the one there is (`plugins/vendor/fluids/component/src/kept.rs`): 11 us on the tick for each
+16 m square of moving water.
 
 ### Levels that stream
 
@@ -183,7 +200,7 @@ the two after each; `PULSAR_NEWS_ROUNDS=500` is about 12,500 comparisons. Run it
 `news.rs`, `encode.rs` or `track.rs`: every mistake it found took several rare events in a row.
 
 Keys: `session`, `level/<n>/about`, `level/<n>/object/<id>`, `.../gone/<id>`, `.../script/<id>`, `.../sublevel/<id>`,
-and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME_PLAN.md`, section 22) also has `zone/...`: what is on
+and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME.md`, "One world on several servers") also has `zone/...`: what is on
 its way to the other zones, how far it is with each, and who and what is gone (`save/keep.rs`). A level that starts over gets a new number. A world of a newer format is refused and left
 alone.
 
@@ -200,7 +217,7 @@ warning. A file of a newer format is refused and left alone.
 | Play in the editor, `cargo run` | `<project>/.pulsar/saves/` (declared in `engine_fs::disk_budget`) |
 
 Player saves are never deleted by the engine. The declared limit of `.pulsar/saves` only warns.
-`player.key` beside them is who the player is to servers (`MULTIPLAYER_GAME_PLAN.md`, section 19).
+`player.key` beside them is who the player is to servers (`MULTIPLAYER_GAME.md`, "Who a player is").
 
 ## Cost
 
@@ -284,6 +301,8 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
   and a falling physics body; and one that leaves a level and comes back to its sublevel, from a save too.
+- `plugins/installed/tests/fluids_saved.rs`: a flood on its way, whose state is not in a component: saved and
+  loaded, in a level that was left, and in a kept world.
 - `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost, and
   `what_a_cut_costs` that of a kept world.
 
@@ -291,5 +310,4 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 
 - Saves of a multiplayer client's game.
 - A "don't save" tick box per script variable.
-- A hook for a plugin whose state is not in its component. No plugin needs one yet: dug voxel terrain is a
-  component field and is saved.
+- State that is not in a component, on servers of several zones.

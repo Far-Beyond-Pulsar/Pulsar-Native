@@ -24,7 +24,7 @@ Short paths used below:
 3. **Forward draws only static and skeletal object meshes** (read). Every drawer placed in `Phase::GBuffer` is absent: foliage, virtual geometry, mesh instance sets, impostors, decals, voxel terrain, portals. Nothing tells the user.
 4. **Forward has no ambient or indirect light** (read). The engine's ambient light has intensity 0 (`hr/scene_renderer.rs:370-375`), so sides facing away from every light are black.
 5. **Switching gives almost no feedback** (inferred). The old picture keeps drawing while the new graph builds, with no lasting indication.
-6. **A rebuild can keep the wrong camera-jitter flag** (read in the code path; visual effect inferred). Turning upscaling on or off rebuilds the same pipeline, and that path never recomputes `enable_jitter`.
+6. **Fixed (2026-12-25).** A rebuild could keep the wrong camera-jitter flag; `install_replacement_graph` now sets `enable_jitter` from the new graph.
 7. **No regression case uses Forward** (read: no `plug/*/regression/cases.toml` mentions it).
 8. **Three of the five example pipelines do not do what they claim** (inferred): they contain no pass that draws meshes.
 

@@ -534,6 +534,96 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     );
 }
 
+/// The upscaling preset for as long as this lives; dropping it restores the
+/// shipped one (the settings are the process's).
+struct Upscaling;
+
+impl Upscaling {
+    fn set(&self, preset: &str) {
+        pulsar_settings::register_all_settings(engine_state::global_config());
+        engine_state::global_config()
+            .owner_handle(engine_state::settings::NS_PROJECT, "rendering")
+            .expect("the rendering settings")
+            .set("tsr_quality", preset)
+            .expect("set");
+    }
+}
+
+impl Drop for Upscaling {
+    fn drop(&mut self) {
+        self.set("auto");
+    }
+}
+
+/// A size on screen is the display's: just inside the switch size the impostor
+/// draws, just outside the triangles, at every render scale. A new scale is the
+/// next frame's, in the graph that already drew, and its picture is the one of
+/// a renderer made at it.
+#[test]
+fn a_new_render_scale_moves_no_hand_over_and_needs_no_new_graph() {
+    let Some((harness, _project, _held)) = setup("impostor-render-scale") else {
+        return;
+    };
+    // Where the bounds are as wide on the display as the switch: in radii from
+    // the mesh, as `camera` takes it (45 degrees, up a third of the way).
+    let shipped = helio_mesh_api::ImpostorSwitch {
+        size: helio_core::DisplayPixels(680.0),
+        ..Default::default()
+    };
+    let projection = 1.0 / 22.5f32.to_radians().tan();
+    let width = helio_mesh_api::impostor_switch_width(RADIUS, shipped);
+    let at_switch = projection * SIZE as f32 / width / (1.0f32 + 1.0 / 9.0).sqrt();
+    let [near, far] = [0.85, 1.15].map(|side| camera(at_switch * side));
+
+    // Any atlas shows which one draws: a small one is baked sooner.
+    let _baking = [
+        ("bake_views", 4.0, 12.0),
+        ("bake_resolution", 64.0, 256.0),
+        ("bake_texel_cm", 0.0, 5.5),
+        ("bake_supersample", 1.0, 3.0),
+        ("bake_occlusion_rays", 0.0, 6.0),
+        ("bake_visibility_rays", 0.0, 12.0),
+    ]
+    .map(|(key, value, shipped)| ImpostorSetting::set(key, value, shipped));
+    let upscaling = Upscaling;
+    upscaling.set("performance");
+    let state = scene(lumpy_mesh(true));
+    let mut renderer = harness.unjittered(&state, far);
+    harness.until_resident(&mut renderer, far);
+    let built = renderer.graph_revision();
+    let mut widths = Vec::new();
+    for preset in ["performance", "native", "quality"] {
+        upscaling.set(preset);
+        harness.frames(&mut renderer, near, 1);
+        let drawn = renderer.drawn_resolution().expect("a frame was drawn");
+        widths.push(drawn.internal[0]);
+        for (view, camera, impostors) in [("near", near, 0), ("far", far, 1)] {
+            // The count is read back some frames later.
+            harness.frames(&mut renderer, camera, 12);
+            assert_eq!(
+                stat(&renderer, helio_mesh_api::stats::IMPOSTOR_INSTANCES),
+                impostors,
+                "{preset}: impostors drawn {view} of the switch"
+            );
+        }
+        println!("{preset}: the hand-over is where it was");
+    }
+    assert_eq!(widths, [SIZE / 2, SIZE, SIZE * 3 / 4]);
+    assert_eq!(renderer.graph_revision(), built, "a scale built a graph");
+
+    harness.frames(&mut renderer, far, SETTLE);
+    let stepped = harness.sequence(&mut renderer, far);
+    drop(renderer);
+    let mut made = harness.unjittered(&state, far);
+    harness.until_resident(&mut made, far);
+    let difference = against_all(&stepped, &harness.sequence(&mut made, far));
+    println!("stepped to a scale against made at it: {difference:?}");
+    assert!(
+        difference.coverage_error < 0.02 && difference.color_error < 1.0,
+        "{difference:?}"
+    );
+}
+
 #[test]
 fn a_textured_cut_out_mesh_is_baked_with_its_materials() {
     let Some((harness, project, _held)) = setup("impostor-textured") else {
@@ -939,6 +1029,68 @@ fn traced_casters_leave_the_sun_faces_and_come_back() {
         .map(|(a, b)| a.iter().zip(b).filter(|(a, b)| a != b).count())
         .sum();
     assert_eq!(differing, 0, "the faces do not hold the caster as before");
+}
+
+/// The caster over an unbounded sea below it, whose planar reflection is a capture.
+fn sea_scene() -> LevelEditorState {
+    let mut state = shadowed_scene(false);
+    let mut below = ui_level_editor::scene_edit::Transform::default();
+    below.position = [0.0, -f64::from(RADIUS) * 1.5, 0.0];
+    let sea = add_object_at(&mut state, "sea", below);
+    assert!(
+        ui_level_editor::commands::execute_command(
+            &mut state,
+            ui_level_editor::commands::SceneCommand::AddComponent {
+                id: sea,
+                class_name: "WaterVolumeComponent".into(),
+                value: None,
+            },
+        )
+        .changed
+    );
+    state
+}
+
+/// The bytes of tracer images the frame reports once the caster is traced:
+/// the main view's, and a reflection capture's where it traces too.
+fn traced_image_bytes(harness: &Harness, state: &LevelEditorState) -> u64 {
+    let far = camera(6.0);
+    let mut renderer = harness.renderer(state, far);
+    harness.until_resident(&mut renderer, far);
+    until_traced(harness, &mut renderer, far);
+    let mut most = 0;
+    for _ in 0..SETTLE {
+        harness.frames(&mut renderer, far, 2);
+        most = most.max(stat(&renderer, "impostors.traced_image_bytes"));
+    }
+    assert_eq!(stat(&renderer, "impostors.traced_unavailable"), 0);
+    most
+}
+
+/// `impostors.traced_shadows_in_reflections`: a capture's graph traces too, so
+/// the frame holds its images beside the main view's; off, only the main view's.
+#[test]
+fn a_reflection_capture_traces_the_casters_when_asked() {
+    let Some((harness, _project, _held)) = setup("impostor-traced-capture") else {
+        return;
+    };
+    if !harness
+        .device
+        .features()
+        .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+        || !helio_core::texture_table_uses_binding_arrays(harness.device.features())
+    {
+        eprintln!("skipping: the tracer needs a GPU draw count and binding arrays");
+        return;
+    }
+    let _traced = traced_shadows(true);
+    let state = sea_scene();
+    let without = traced_image_bytes(&harness, &state);
+    let _reflections = ImpostorSetting::set("traced_shadows_in_reflections", true, false);
+    let with = traced_image_bytes(&harness, &state);
+    println!("tracer images: {without} bytes, {with} with the reflection's");
+    assert!(without > 0, "the main view never traced");
+    assert!(with > without, "the capture never traced");
 }
 
 /// Every debug view the impostors register paints the baked mesh, in a frame of

@@ -100,7 +100,7 @@ pub struct SceneDomain {
     /// The editor's `construct` pump: an editing session over this scene,
     /// run once per viewport frame (`engine_backend::scene::construct_pump`).
     /// Suspended while a Play-in-Editor game owns the world (the world's one
-    /// owner at a time, `.agents/COMPONENT_LIFECYCLE_PLAN.md` 2.4) and resumed
+    /// owner at a time, `.agents/COMPONENT_LIFECYCLE.md`, "The session") and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
     /// The shared editing session over this scene, while one is open
@@ -136,6 +136,9 @@ impl UndoEntry for SceneEdit {
     }
 }
 
+const STALE_SELECTION_NOTICE: &str = "The selection inside this object was dropped: what it \
+    held has been replaced since (its file changed). Nothing was changed; select again.";
+
 /// The undo step of an edit of sub-objects (a move, a delete): the edit that takes it back, and after an undo the
 /// edit that does it again. The handles in them are the kind's, as each apply left them.
 #[derive(Debug)]
@@ -143,6 +146,8 @@ struct InstanceUndo {
     /// The locale key of the step's name.
     label: &'static str,
     object_id: String,
+    /// What the handles were counted over (`sub_object_numbering`) when the step was made.
+    numbering: u64,
     inverse: engine_backend::scene::pick::InstanceEdit,
     redo: Option<engine_backend::scene::pick::InstanceEdit>,
 }
@@ -154,13 +159,24 @@ impl InstanceUndo {
         scene: &mut SceneDomain,
         edit: &engine_backend::scene::pick::InstanceEdit,
     ) -> Option<engine_backend::scene::pick::InstanceEdit> {
-        use engine_backend::scene::pick::{commit_instance_edit, sync_instance_proxy};
+        use engine_backend::scene::pick::{commit_numbered_edit, sync_instance_proxy, EditError};
         use engine_backend::scene::SceneWorldExt;
-        let mut world = scene.world_mut();
-        let object = world.entity_for(&self.object_id)?;
-        let back = commit_instance_edit(&mut world, object, edit).ok()?;
-        sync_instance_proxy(&mut world);
-        Some(back)
+        let applied = {
+            let mut world = scene.world_mut();
+            let object = world.entity_for(&self.object_id)?;
+            let applied = commit_numbered_edit(&mut world, object, edit, self.numbering);
+            sync_instance_proxy(&mut world);
+            applied
+        };
+        if applied == Err(EditError::Renumbered) {
+            tracing::warn!("a sub-object step is not applied: the object was renumbered since");
+            scene.pending_notice = Some(
+                "This step was not applied: what it edited has been replaced since (its file \
+                 changed), so it would have changed other things. The step was dropped."
+                    .to_string(),
+            );
+        }
+        applied.ok()
     }
 }
 
@@ -521,11 +537,22 @@ impl SceneDomain {
         proxy: Entity,
         before: engine_backend::scene::TransformValue,
     ) -> bool {
-        use engine_backend::scene::pick::{commit_instance_edit, proxy_move, sync_instance_proxy};
+        use engine_backend::scene::pick::{
+            commit_instance_edit, drop_stale_instance_selection, proxy_move, sub_object_numbering,
+            sync_instance_proxy,
+        };
         let shared = self.collab.is_some();
         let applied = {
             let mut world = self.world_mut();
             let Some((layer, edit)) = proxy_move(&world, proxy, before) else {
+                let layer = world
+                    .get::<engine_backend::scene::pick::InstanceProxy>(proxy)
+                    .map(|marker| marker.layer);
+                if layer.is_some_and(|layer| drop_stale_instance_selection(&mut world, layer)) {
+                    sync_instance_proxy(&mut world);
+                    drop(world);
+                    self.pending_notice = Some(STALE_SELECTION_NOTICE.to_string());
+                }
                 return false;
             };
             let id = world.stable_id_of(layer).map(str::to_string);
@@ -535,7 +562,7 @@ impl SceneDomain {
                     None
                 }
                 Some(id) => match commit_instance_edit(&mut world, layer, &edit) {
-                    Ok(inverse) => Some((id, inverse)),
+                    Ok(inverse) => Some((id, sub_object_numbering(&world, layer), inverse)),
                     Err(error) => {
                         tracing::warn!("the move was not applied: {error:?}");
                         None
@@ -546,12 +573,13 @@ impl SceneDomain {
             sync_instance_proxy(&mut world);
             applied
         };
-        let Some((object_id, inverse)) = applied else {
+        let Some((object_id, numbering, inverse)) = applied else {
             return false;
         };
         self.commit_extension_edit(Box::new(InstanceUndo {
             label: "LevelEditor.Undo.Move",
             object_id,
+            numbering,
             inverse,
             redo: None,
         }));
@@ -564,8 +592,7 @@ impl SceneDomain {
     fn live_sub_selection(&self) -> Option<(Entity, &'static str)> {
         let world = self.world();
         let object = world.selection().into_iter().find(|&object| {
-            world
-                .get::<engine_backend::scene::InstanceSelection>(object)
+            engine_backend::scene::pick::live_instance_selection(&world, object)
                 .is_some_and(|selection| !selection.set.is_empty())
         })?;
         let noun = engine_backend::scene::pick::sub_object_summary(&world, object)
@@ -573,19 +600,43 @@ impl SceneDomain {
         Some((object, noun))
     }
 
+    /// Drops the sub-object selections of the selected objects whose handles were numbered anew
+    /// since, and says so in [`Self::pending_notice`]; whether there was one. A command meant
+    /// for those sub-objects must then do nothing, not fall through to the whole object.
+    fn drop_stale_sub_selections(&mut self) -> bool {
+        use engine_backend::scene::pick::{drop_stale_instance_selection, sync_instance_proxy};
+        use engine_backend::scene::SceneWorldExt;
+        let mut dropped = false;
+        {
+            let mut world = self.world_mut();
+            for object in world.selection() {
+                dropped |= drop_stale_instance_selection(&mut world, object);
+            }
+            if dropped {
+                sync_instance_proxy(&mut world);
+            }
+        }
+        if dropped {
+            self.pending_notice = Some(STALE_SELECTION_NOTICE.to_string());
+        }
+        dropped
+    }
+
     /// Delete on a selection holding sub-objects: their kind deletes them, as one undo step, or
     /// nothing happens and [`Self::pending_notice`] says why. `None` without such a selection
     /// (the command is for the objects); otherwise whether anything was deleted.
     pub fn delete_selected_sub_objects(&mut self) -> Option<bool> {
         use engine_backend::scene::pick::{
-            commit_instance_edit, sync_instance_proxy, InstanceEdit,
+            commit_instance_edit, sub_object_numbering, sync_instance_proxy, InstanceEdit,
         };
+        if self.drop_stale_sub_selections() {
+            return Some(false);
+        }
         let (object, noun) = self.live_sub_selection()?;
         let shared = self.collab.is_some();
         let applied = {
             let mut world = self.world_mut();
-            let set = world
-                .get::<engine_backend::scene::InstanceSelection>(object)?
+            let set = engine_backend::scene::pick::live_instance_selection(&world, object)?
                 .set
                 .clone();
             let id = world.stable_id_of(object).map(str::to_string);
@@ -593,14 +644,14 @@ impl SceneDomain {
                 Some(id) if !shared => {
                     commit_instance_edit(&mut world, object, &InstanceEdit::Delete { set })
                         .ok()
-                        .map(|inverse| (id, inverse))
+                        .map(|inverse| (id, sub_object_numbering(&world, object), inverse))
                 }
                 _ => None,
             };
             sync_instance_proxy(&mut world);
             applied
         };
-        let Some((object_id, inverse)) = applied else {
+        let Some((object_id, numbering, inverse)) = applied else {
             self.pending_notice = Some(format!(
                 "The selected {noun} cannot be deleted yet, so nothing was deleted. To delete \
                  the whole object, click it in the hierarchy, then delete it."
@@ -610,6 +661,7 @@ impl SceneDomain {
         self.commit_extension_edit(Box::new(InstanceUndo {
             label: "LevelEditor.Undo.Delete",
             object_id,
+            numbering,
             inverse,
             redo: None,
         }));
@@ -620,6 +672,9 @@ impl SceneDomain {
     /// Duplicate would copy the whole object, so with sub-objects selected it is refused (none
     /// can be duplicated yet) and [`Self::pending_notice`] says why. Whether it was refused.
     pub fn refuse_duplicate_of_sub_objects(&mut self) -> bool {
+        if self.drop_stale_sub_selections() {
+            return true;
+        }
         let Some((_, noun)) = self.live_sub_selection() else {
             return false;
         };
@@ -635,7 +690,7 @@ impl SceneDomain {
     pub fn sub_object_selection(&self) -> Option<(u64, bool)> {
         let world = self.world();
         let entity = world.selected_entity()?;
-        let selection = world.get::<engine_backend::scene::InstanceSelection>(entity)?;
+        let selection = engine_backend::scene::pick::live_instance_selection(&world, entity)?;
         Some((selection.set.len(), selection.truncated))
     }
 

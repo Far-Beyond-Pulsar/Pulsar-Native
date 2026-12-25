@@ -15,9 +15,7 @@ yet.**
 | macOS | entry, `.app`, signing, notarisation, launch, logs | none; never built on a Mac | all verification |
 | iOS | entry, `.app`, signing settings, install, launch, console | none; never built on a Mac | all verification; touch; lifecycle |
 | Meta Quest | the Android APK under Quest's name; with the OpenXR loader, a VR app (section 6) | none | never compiled or run in VR; no in-headset UI |
-| Web | refuses the build before Cargo | none | the engine does not run in a browser |
-| Meta Quest | the Android APK under Quest's name | none | it is not a VR app |
-| Web | requirements report the build tools, then refuses the build; content provider | none | the engine does not run in a browser |
+| Web | reports the build tools it needs, then refuses the build before Cargo; content provider | none | the engine does not run in a browser |
 
 The launch and log contract compiled and ran in the user's build of 2026-12-05. Written after that
 build, so not compiled: the Windows runtime, console and signing work, the Linux link flags, the macOS
@@ -82,7 +80,9 @@ Estimate: 2-4 days for 1-3, depending on what fails after setup; about a week fo
 1. Build & Run to this machine; check the package folder, the dashboard log, Stop, multiplayer copies.
 2. Copy the folder to a machine without Rust or Visual Studio and start it: confirms the carried C++
    runtime. Check that a release build opens no console, and sign with a test certificate.
-3. Icon and version resource.
+3. Icon and version resource: written, not yet run. `platform_windows`'s `resources.rs` writes them into
+   the packaged program before signing (the version from `Pulsar.toml`, the `.ico` from the project
+   setting `project.windows.icon`, empty: no icon). `pulsar package` (the CLI) does not add them.
 
 Done when: the copied folder starts on a clean machine. Estimate: 2-3 days.
 
@@ -160,7 +160,7 @@ To try on a headset, in order (stop at the first failure and read its log):
 ## 7. Web
 
 The game without its renderer (`pulsar_game` without the feature `client`) builds for `wasm32` and runs in Chromium
-and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME_PLAN.md`, section 25). With the
+and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME.md`, "Players in a browser"). With the
 renderer it does not build yet, and the platform plugin still refuses the build. Sound waits for that too: the
 engine's audio needs the client, and its mixer needs a clock that browsers have (`std::time::Instant` panics there). The goal is a standalone
 game, not the editor.

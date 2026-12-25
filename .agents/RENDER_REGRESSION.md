@@ -1,14 +1,14 @@
 # The render regression suite
 
 A fixed set of rendering cases with stored references and numbers, run in every
-rendering phase's gate (Helio `docs/architecture/rendering.md`, section 6), so a
+rendering phase's gate (Helio `docs/architecture/rendering.md`, section 7), so a
 rendering fault shows the day it is introduced. The tool is `tools/render_regress`;
 the cases belong to the plugins.
 
 ## Where things are
 
 - **The cases:** each plugin's `regression/cases.toml`, beside its `pulsar-plugin.toml`
-  (today `plugins/vendor/fog`, `gi`, `lights`, `meshes`, `particles` and `voxel`). A case names an executable the
+  (today `plugins/vendor/fog`, `gi`, `lights`, `materials`, `meshes`, `particles`, `sky` and `voxel`). A case names an executable the
   workspace builds (a bin or an example of a package), its arguments and environment
   (`{out}` the run's folder, `{cache}` a persistent working folder, `{repo}`, `{plugin}`),
   folders copied fresh before it runs, the frames it writes and the metrics taken from
@@ -16,7 +16,7 @@ the cases belong to the plugins.
 - **The stored references:** `regression/refs/<case>/` in the same plugin: `expect.toml`
   (every value's reference, noise floor, tolerance and the bless runs' values) and each
   image metric's mean, box-reduced to at most 320 pixels wide, as a 16-bit PNG (about
-  0.2-0.3 MB each; a plugin repository holds at most about 2 MB of them).
+  0.2-0.3 MB each; keep a plugin's set to a few MB, voxel's is the largest at 3.4 MB).
 - **A run's output:** `<target>/render_regress/run-<time>/`: `report.md`, and a folder a
   case with its `log.txt`, `mean_<id>.png` (the frames' mean at full resolution) and
   `difference_<id>.png` (against the stored reference, reduced, times 16). The captured
@@ -43,7 +43,7 @@ executables, so the recipe builds it first and then runs the build `render_regre
 this selection gives them (`plugin_builder::implementation_arguments`, the list's owner).
 `just render-regress <args>` runs the built tool.
 A run without names runs the gate cases; a case marked `gate = false` (the cathedral's two:
-their spread follows the machine's timing, rendering.md section 6) or `reference_only` (the
+their spread follows the machine's timing, rendering.md section 7) or `reference_only` (the
 path tracer's image) runs only when named. Name cases to run some (`run voxel_craft` runs
 every case starting with it; pass `--exact` to match case names exactly without prefix-matching
 sibling variants or `*_reference`/`*_path_traced` cases). `--target-dir`

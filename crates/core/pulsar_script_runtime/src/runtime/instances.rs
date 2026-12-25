@@ -181,6 +181,21 @@ impl ScriptRuntime {
         program.var(&instance.state, program.variable(name)?)
     }
 
+    /// Every variable of an instance, as `(name, value)` in slot order; empty
+    /// for an unknown instance.
+    pub fn variables(&self, object_id: &str) -> impl Iterator<Item = (&str, &Value)> {
+        let found = self.instances.get(object_id).and_then(|instance| {
+            let program = &self.classes.get(&instance.class)?.program;
+            Some((program, &instance.state))
+        });
+        found.into_iter().flat_map(|(program, state)| {
+            let declared = program.module().variables.iter().enumerate();
+            declared.filter_map(move |(index, variable)| {
+                Some((variable.name.as_str(), program.var(state, index)?))
+            })
+        })
+    }
+
     pub fn set_variable(
         &mut self,
         object_id: &str,

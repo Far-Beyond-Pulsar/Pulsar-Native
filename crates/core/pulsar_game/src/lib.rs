@@ -40,7 +40,7 @@ pub(crate) mod clock {
 }
 
 // The component lifecycle traits and the native script actors that run
-// through it (P5a of the component lifecycle plan).
+// through it (`.agents/COMPONENT_LIFECYCLE.md`).
 pub mod class;
 pub mod frame_pacer;
 #[cfg(feature = "client")]

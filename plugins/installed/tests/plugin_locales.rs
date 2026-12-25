@@ -1,7 +1,9 @@
 //! Plugin translations (`.agents/PLUGIN_SYSTEM.md`, "Translations"): every key
 //! a plugin crate uses exists in its English file, the other locales only
-//! translate keys English has, with the same placeholders, and a plugin
-//! library links the shared libraries, where the current locale lives.
+//! translate keys English has, with the same placeholders, every locales
+//! folder has every language, the text a plugin's settings register as plain
+//! English has a translation, and a plugin library links the shared libraries,
+//! where the current locale lives.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,6 +47,42 @@ fn rust_sources(dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// The languages beside English that every locales folder has.
+const LANGUAGES: [&str; 6] = ["de", "es", "fr", "ja", "pt-BR", "zh-CN"];
+
+/// Locales folders that do not have every language or key yet. Only shrinks.
+const INCOMPLETE: [&str; 0] = [];
+
+/// Plugins with settings text that has no translation yet. Only shrinks.
+const UNTRANSLATED_SETTINGS: [&str; 0] = [];
+
+/// Settings text that is the same in every language.
+const NAMES: [&str; 12] = [
+    "Android",
+    "Quest",
+    "Rust",
+    "Steam",
+    "Terminal",
+    "TypeScript",
+    "VR",
+    "Windows",
+    "cargo check",
+    "cargo clippy",
+    "iOS",
+    "macOS",
+];
+
+/// Settings files whose labels also go through helper functions: every text
+/// in them that reads as a sentence or title has a translation.
+const CHECKED_WHOLE: [&str; 3] = [
+    "mocap/editor/src/settings.rs",
+    "materials/component/src/sampler.rs",
+    "npcs/component/src/budget.rs",
+];
+
+/// A wgpu label in one of [`CHECKED_WHOLE`], not shown in the settings.
+const NOT_SHOWN: [&str; 1] = ["Scene Material Sampler"];
+
 /// A locale file: flat `Key: text` lines.
 fn locale_file(path: &Path) -> BTreeMap<String, String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -62,14 +100,130 @@ fn locale_file(path: &Path) -> BTreeMap<String, String> {
             "{}: locale files are flat `Key: text` lines: {line}",
             path.display()
         );
+        // A key that is English text is quoted.
+        let (key, value) = match line.strip_prefix('"') {
+            Some(_) => {
+                let (key, rest) = string_literal(line)
+                    .unwrap_or_else(|| panic!("{}: open quote: {line}", path.display()));
+                let value = rest
+                    .strip_prefix(':')
+                    .unwrap_or_else(|| panic!("{}: no `:` after the key: {line}", path.display()));
+                (key, value)
+            }
+            None => (key.to_owned(), value),
+        };
         assert!(
-            keys.insert(key.to_owned(), value.trim().to_owned())
-                .is_none(),
+            keys.insert(key.clone(), value.trim().to_owned()).is_none(),
             "{}: `{key}` is there twice",
             path.display()
         );
     }
     keys
+}
+
+/// The string literal `source` starts with, unescaped, and what follows it.
+fn string_literal(source: &str) -> Option<(String, &str)> {
+    let mut rest = source.strip_prefix('"')?;
+    let mut text = String::new();
+    loop {
+        let mut chars = rest.chars();
+        match chars.next()? {
+            '"' => return Some((text, chars.as_str())),
+            '\\' => match chars.next()? {
+                // A line continuation also drops the next line's indent.
+                '\n' => {
+                    rest = chars.as_str().trim_start();
+                    continue;
+                }
+                'n' => text.push('\n'),
+                other => text.push(other),
+            },
+            c => text.push(c),
+        }
+        rest = chars.as_str();
+    }
+}
+
+/// The plain string literals `source` registers as settings text.
+fn settings_literals(source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for call in [
+        ".label(",
+        ".page(",
+        "DropdownOption::new(",
+        "SchemaEntry::new(",
+        "NamespaceSchema::new(",
+    ] {
+        for (at, _) in source.match_indices(call) {
+            let Some((text, rest)) = string_literal(source[at + call.len()..].trim_start()) else {
+                continue;
+            };
+            found.push(text);
+            // A namespace's second argument is its description.
+            if call == "NamespaceSchema::new(" {
+                let rest = rest.trim_start().strip_prefix(',').map(str::trim_start);
+                found.extend(rest.and_then(string_literal).map(|(text, _)| text));
+            }
+        }
+    }
+    found.retain(|text| text.chars().filter(|c| c.is_alphabetic()).count() > 1);
+    found
+}
+
+/// Every literal of `source` that reads as a sentence or title.
+fn prose_literals(mut source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    while let Some(at) = source.find('"') {
+        let Some((text, rest)) = string_literal(&source[at..]) else {
+            break;
+        };
+        source = rest;
+        if text.starts_with(|c: char| c.is_uppercase()) && text.contains(' ') && !text.contains('{')
+        {
+            found.push(text);
+        }
+    }
+    found
+}
+
+/// `path` under the vendor folder, with `/`.
+fn relative(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    path.rsplit_once("../vendor/")
+        .map_or(path.clone(), |(_, rest)| rest.to_owned())
+}
+
+/// The `.rs` files under `dir` that are not tests.
+fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            source_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs")
+            && path.file_name().is_some_and(|n| n != "tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// `path` without comment lines and without its test modules, which stand last.
+fn shipped_code(path: &Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut code = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let next = lines.peek().map_or("", |next| next.trim_start());
+        if line.trim() == "#[cfg(test)]"
+            && (next.starts_with("mod ") || next.starts_with("pub mod "))
+        {
+            break;
+        }
+        if !line.trim_start().starts_with("//") {
+            code.push(line);
+        }
+    }
+    code.join("\n")
 }
 
 fn placeholders(text: &str) -> BTreeSet<&str> {
@@ -172,6 +326,103 @@ fn every_key_a_plugin_uses_exists_in_english() {
         }
     }
     assert!(translated > 0, "no plugin crate with locales/ was found");
+    problems.sort();
+    problems.dedup();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn every_locales_folder_has_every_language() {
+    let mut crates = Vec::new();
+    crates_under(&vendor(), &mut crates);
+    let mut problems = Vec::new();
+    let mut incomplete = BTreeSet::new();
+    for locales in crates.iter().map(|dir| dir.join("locales")) {
+        if !locales.is_dir() {
+            continue;
+        }
+        let name = relative(&locales);
+        let english = locale_file(&locales.join("en.yml"));
+        for language in LANGUAGES {
+            let translated = locale_file(&locales.join(format!("{language}.yml")));
+            let missing = english
+                .keys()
+                .filter(|key| !translated.contains_key(*key))
+                .count();
+            if missing == 0 {
+                continue;
+            }
+            if INCOMPLETE.contains(&name.as_str()) {
+                incomplete.insert(name.clone());
+            } else {
+                problems.push(format!("{name}/{language}.yml: {missing} keys missing"));
+            }
+        }
+    }
+    for name in INCOMPLETE {
+        if !incomplete.contains(name) {
+            problems.push(format!("{name} is complete: take it out of INCOMPLETE"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Settings registered as plain English are looked up where they are shown,
+/// in the `translations!` of the plugin that registered them.
+#[test]
+fn plain_english_settings_text_has_a_translation() {
+    let mut problems = Vec::new();
+    let mut untranslated = BTreeSet::new();
+    for plugin in std::fs::read_dir(vendor()).unwrap().flatten() {
+        let name = plugin.file_name().to_string_lossy().into_owned();
+        let mut crates = Vec::new();
+        crates_under(&plugin.path(), &mut crates);
+        let mut translated = BTreeSet::new();
+        let mut used = Vec::new();
+        for dir in &crates {
+            let mut files = Vec::new();
+            source_files(&dir.join("src"), &mut files);
+            let mut registers = false;
+            for file in files {
+                let code = shipped_code(&file);
+                registers |= code.contains("translations!(");
+                let path = relative(&file);
+                if CHECKED_WHOLE.contains(&path.as_str()) {
+                    used.extend(prose_literals(&code).into_iter().map(|t| (path.clone(), t)));
+                }
+                if code.contains("SchemaEntry") {
+                    used.extend(
+                        settings_literals(&code)
+                            .into_iter()
+                            .map(|t| (path.clone(), t)),
+                    );
+                }
+            }
+            if registers {
+                translated.extend(locale_file(&dir.join("locales/en.yml")).into_keys());
+            }
+        }
+        for (path, text) in used {
+            if translated.contains(&text)
+                || NAMES.contains(&text.as_str())
+                || NOT_SHOWN.contains(&text.as_str())
+            {
+                continue;
+            }
+            if UNTRANSLATED_SETTINGS.contains(&name.as_str()) {
+                untranslated.insert(name.clone());
+            } else {
+                problems.push(format!("{path}: `{text}` has no translation"));
+            }
+        }
+    }
+    for name in UNTRANSLATED_SETTINGS {
+        if !untranslated.contains(name) {
+            problems.push(format!(
+                "{name} is translated: take it out of UNTRANSLATED_SETTINGS"
+            ));
+        }
+    }
     problems.sort();
     problems.dedup();
     assert!(problems.is_empty(), "{}", problems.join("\n"));

@@ -280,8 +280,20 @@ impl PulsarApp {
                             .map(|btn| btn.into_any_element()),
                     )
                     .child(render_status_bar_indicator(cx))
-                    .child(self.project_switcher_button(cx)),
+                    .child(self.project_switcher_button(cx))
+                    // The editor tools' items (the Reload Code button).
+                    .children(self.status_bar_items(cx)),
             )
+    }
+
+    fn status_bar_items(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyView> {
+        let items = self.state.chrome.status_bar_items.get_or_init(|| {
+            ui_common::editor_tools::status_bar_items()
+                .into_iter()
+                .map(|item| (item.build)(cx))
+                .collect()
+        });
+        items.clone()
     }
 
     /// The footer's left group: the problem, type and multiplayer toggles,

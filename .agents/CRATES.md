@@ -11,7 +11,6 @@ crates/
   subsystems/        Integration crates — physics, rendering, scene graph
   agent-providers/   AI provider backends — one crate per LLM provider
   ui/                Vendored GPUI repos (submodules with path deps)
-  graphics/          Graphics-related docs and integration notes
   third-party/       Vendored smaller deps (graphy, pulsar-config)
   external/          Shared Far-Beyond-Pulsar crates Helio and SceneDB also pin
                      by git (submodules, patched onto by the root manifest):
@@ -24,7 +23,7 @@ crates/
 Core and editor know no kind, subsystem or tool (Pulsar-Native#1605). Every crate
 has a layer by directory: **kernel** (`crates/core`, `crates/editor`,
 `crates/subsystems`, and the chat's `agent_chat_core` /
-`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`,
+`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`, `ui_live_edit`,
 `ui_flamegraph`, `ui_log_viewer`, `ui_fab_search`), **plugin**
 (`plugins/vendor`), **host** (the `engine` binary, `plugins/installed`, `plugins/linked` (what the editor links: `render_bps`, and every installed plugin with `--features link-plugins`),
 `pulsar_package`, `level_migrate`, `scene_inventory`) and **foundation** (UI,
@@ -60,13 +59,14 @@ The heart of the engine.
 | `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `pulsar_docs` | Doc generation from reflected types |
 | `pulsar_events` | Event bus |
-| `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets, the network session (`net`), a dedicated server (`server`) and a world on several of them (`zones`, `MULTIPLAYER_GAME_PLAN.md`, section 22) |
+| `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets, the network session (`net`), a dedicated server (`server`) and a world on several of them (`zones`, `MULTIPLAYER_GAME.md`, "One world on several servers") |
 | `pulsar_world_store` | Where a dedicated server keeps its world: the trait `Store` (keys and values, batches written whole, one writer), a SQLite file and, with the feature `postgres`, a Postgres database. Knows nothing of the engine; what is in the values is `pulsar_game::save`'s (`.agents/SAVE_GAMES.md`, "A server that keeps its world") |
 | `pulsar_hot_code` | The replaced functions of a game whose code changed while it runs, and `current(function)`, which every engine call of game code goes through (`.agents/HOT_RELOAD.md`) |
 | `pulsar_game_link` | The connection between the editor and a game it started: loopback TCP, a token in the game's environment, one JSON value a line. Hot reload and `engine_backend::services::game_line` (what the editor asks a game) talk over it |
 | `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
-| `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/LANGUAGE_PLUGINS_PLAN.md`) |
-| `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/LANGUAGE_PLUGINS_PLAN.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
+| `live_edit_link` | The messages between `tools/live_edit` and the editor it started (the Reload Code button); `.agents/LIVE_EDIT.md` |
+| `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/SCRIPT_LANGUAGES.md`) |
+| `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/SCRIPT_LANGUAGES.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
 | `pulsar_macros` | Various derive macros |
 | `pulsar_reflection` | Runtime type system — `Reflectable`, `RuntimeTypeInfo`, `EngineClass` |
 | `pulsar_reflection_derive` | `#[derive(Reflectable)]` proc macro |
@@ -113,13 +113,26 @@ them. `asset_import` handles them:
 - `scan`: importable sources with no record, linked sources whose file changed,
   and records whose source is gone. The file manager runs it as a task when a
   drawer opens and again (debounced) when an importable file changes. Each
-  source is offered to the user once per session.
+  source is offered to the user once per session, whether a scan found it or it
+  was dropped in (`OfferedOnce::mark`). Plugins' samples
+  (`engine_fs::virtual_fs::is_plugin_examples_path`) are not offered.
 - `db`: the import database, `.pulsar/import_db.json`. One record per *linked*
   source: its project-relative path, content hash and size, the native asset
   it produced and the importer id. Sources the user declined are listed as
   ignored.
 - `importer`: the per-format conversion, chosen by extension.
-- `service`: every conversion runs as an `editor_task_queue` task. In
+- `options`: what a format's importer lets the user set, as plain data
+  (`ImportField`: group, label, help, kind, default). `ImportField::check` is
+  the one place a value is checked and brought into its stored form; the
+  import window and the MCP tools both use it. An importer lists only options
+  it acts on.
+- `presets`: settings kept per format in `.pulsar/import_presets.json`: named
+  ones, those of the last import, and those that new files get without asking.
+  `ImportPresets::split_automatic` decides what is imported without asking:
+  always linked, never over an existing asset.
+- `service`: every conversion runs as an `editor_task_queue` task. `submit`
+  takes an `ImportRequest` and tells its caller how each source ended
+  (`ImportOutcome`: the files written, failed, or cancelled). In
   `ImportMode::Link` the source stays and gets a record, so later edits are
   detected and reimported with the same options. In
   `ImportMode::ConvertInPlace` the native asset replaces the source, which
@@ -129,6 +142,16 @@ Linked imports store their importer options on the corresponding record in
 `.pulsar/import_db.json`. Existing linked records migrate options from the
 legacy `.pulsar/import_options.json` on load. Legacy entries for convert-in-place
 assets remain available as a fallback because those assets have no link record.
+
+The import window (`ui_file_manager`'s configurator) opens when files are dropped in or from the Assets menu; opening a
+project only shows a message. Known limits: presets are not shared in an editing session, the MCP tools know no presets,
+and a mesh's Up axis, Import animations and Max texture size are not offered because they have no effect yet (#2662).
+
+The window is `ui_file_manager::configurator`: one per project, for all
+formats, with a checkbox per file, the settings of each format, and then the
+results. Files that a scan finds are announced in a message
+(`utils::import_scan::announce_new_files`), whose button opens the window;
+files that are dropped in or picked open it directly.
 
 **Mesh default materials.** A native `.mesh` carries one `MeshMaterialSlot`
 per material slot (`helio_component::mesh_cache`). `material_asset` is the
@@ -201,6 +224,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_flamegraph` | The profiler (a tool): recorder, session screen, MCP tools; `.agents/PROFILER.md` |
 | `ui_friends` | Friends list |
 | `ui_git_manager` | Git integration (a tool: status-bar button, title-bar sync state, Git Settings, hook sync on load) |
+| `ui_live_edit` | The Reload Code button for `just live` (a tool: status-bar item) |
 | `ui_level_editor` | Level / scene editor |
 | `ui_helio_viewport` | Shared Helio frame pacing and publish-driven repaint pump |
 | `ui_loading_screen` | Splash + loading progress |
@@ -314,22 +338,21 @@ cargo cannot load the workspace without them.
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
 | `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
-| `vehicles` | none yet: ordinary files of this repository, not a submodule | `pulsar.vehicles`: tires, suspension, engine and gearbox of cars, trucks and trailers, over physics, meshes, audio and input (interfaces only so far) |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |
 | `vehicles` | [Plugin_Vehicles](https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles) | `pulsar.vehicles`: vehicles on the physics seams, wheel, engine and hull assets, editors |
 | `foliage` | [Plugin_Foliage](https://github.com/Far-Beyond-Pulsar/Plugin_Foliage) | `pulsar.foliage`: foliage and the level's wind |
-| `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
+| `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (its `docs/voxel-system.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
 | `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particles (Corona): effect files (`.particles`), their editor and the emitter component that plays them |
 | `view_icons` | [Plugin_ViewIcons](https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons) | `pulsar.view_icons`: the editor viewport's icons, drawn for any plugin that registers an image |
-| `sprites` | [Plugin_Sprites](https://github.com/Far-Beyond-Pulsar/Plugin_Sprites) | `pulsar.sprites`: 2D sprites over the scene |
+| `sprites` | [Plugin_Sprites](https://github.com/Far-Beyond-Pulsar/Plugin_Sprites) | `pulsar.sprites`: 2D sprites over the scene; `api` (`sprites_api`) is the picture a sprite shows, for plugins that play one |
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |
 | `splines` | [Plugin_Splines](https://github.com/Far-Beyond-Pulsar/Plugin_Splines) | `pulsar.splines`: authored curves and their editor lines |
-| `physics_plugin` | [Plugin_Physics](https://github.com/Far-Beyond-Pulsar/Plugin_Physics) | `pulsar.physics`: physics components and the Rapier simulation, the first model's components (`legacy`), the `.physasset` schema (`api`, `physics_api`) |
-| `physics2d_plugin` | [Plugin_Physics2D](https://github.com/Far-Beyond-Pulsar/Plugin_Physics2D) | `pulsar.physics2d`: 2D rigid body and collider components and their Rapier 2D simulation; no render pass (`.agents/2D_PLAN.md`) |
+| `physics_plugin` | [Plugin_Physics](https://github.com/Far-Beyond-Pulsar/Plugin_Physics) | `pulsar.physics`: physics components and the Rapier simulation, the first model's components (`legacy`), what others use of it (`api`, `physics_api`: the simulated scene, collider shapes, driving bodies and character controllers) and the `.physasset` schema |
+| `physics2d_plugin` | [Plugin_Physics2D](https://github.com/Far-Beyond-Pulsar/Plugin_Physics2D) | `pulsar.physics2d`: 2D rigid body and collider components and their Rapier 2D simulation; no render pass (`.agents/2D.md`) |
 | `plant_species_plugin` | `Plugin_PlantSpecies` (`plugins/vendor/plant_species`) | `pulsar.plant_species`: editor only; the species panel over the plant generator, saving Clade plant sources (`.agents/CLADE_PLAN.md`, M1.C) |
 | `light2d_plugin` | [Plugin_Light2D](https://github.com/Far-Beyond-Pulsar/Plugin_Light2D) | `pulsar.light2d`: 2D light and occluder components, their rows, and the radiance cascades pass (`feature/radiance-cascades-2d`, moved from sprites) |
 | `skm_editor` | [Plugin_SKM](https://github.com/Far-Beyond-Pulsar/Plugin_SKM) | Animation: skeletal assets, the animator (`animation_component`) and its editors (`.agents/ANIMATION.md`) |
@@ -342,7 +365,7 @@ cargo cannot load the workspace without them.
 | `table_editor` | [Plugin_DBTable](https://github.com/Far-Beyond-Pulsar/Plugin_DBTable) | Database table editor |
 | `matter_editor` | [Plugin_Matter](https://github.com/Far-Beyond-Pulsar/Plugin_Matter) | Texture painting in the Pulsar Image Format (`.pif`) |
 | `asset_viewer` | [Plugin_AssetViewer](https://github.com/Far-Beyond-Pulsar/Plugin_AssetViewer) | Viewers for model files, meshes and images |
-| `character` | [Plugin_Character](https://github.com/Far-Beyond-Pulsar/Plugin_Character) | `pulsar.character`: a character as one component (a facade) over a skeletal mesh, its animator, a character controller and the player's input, with its movement system |
+| `character` | [Plugin_Character](https://github.com/Far-Beyond-Pulsar/Plugin_Character) | `pulsar.character`: a character as one component (a facade) over a skeletal mesh, its animator, a character controller and the player's input, with its movement system; `api` (`character_api`) is how others make one walk |
 | `gameplay` | [Plugin_Gameplay](https://github.com/Far-Beyond-Pulsar/Plugin_Gameplay) | `pulsar.gameplay`: the four gameplay roles as scene defaults, and a mounted read-only default player character class (`PlayerCharacter.class`, selectable in World Settings) with the IA_/IMC_ input assets its Blueprint handles; requires the input and character class contracts |
 | `default_pipelines` | [Plugin_DefaultPipelines](https://github.com/Far-Beyond-Pulsar/Plugin_DefaultPipelines) | `pulsar.default_pipelines`: the render pipelines the engine ships, as `.rendergraph` assets in its folder, made for the enabled plugins (`.agents/RENDER_GRAPH.md`) |
 | `render_bps` | [Plugin_RenderGraph](https://github.com/Far-Beyond-Pulsar/Plugin_RenderGraph) | Render graph editor (`.rendergraph`) on the Graphy canvas, no Blueprint code (`.agents/RENDER_GRAPH.md`) |

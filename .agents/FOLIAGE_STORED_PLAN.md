@@ -3439,3 +3439,24 @@ which gives irradiance independent of the material.
   still reads dark.
 - New hero: grass macro (85 mm, f/1.4, auto focus, 0.5 m above the clearing). The softer flare settings remove the
   hard ghost (`sheet_v7_heroes.jpg`).
+
+## Expand stage timings (2026-12-24, built, not run)
+
+`StoredExpandPass` records the GPU scopes `Stored expand: count` (args, measure, policy, count),
+`Stored expand: layout` and `Stored expand: fill` (list, finish) while GPU timing is on, as three compute
+passes (one without it). The cull is its own pass (`StoredFoliageCull`). The stages run only on frames
+whose list or inputs changed, so read them with the camera moving.
+
+## Unsaved plant edits and re-made component values (2026-12-25, not compiled)
+
+A component's data never holds the plant edits, so a value made again from data or from an older
+snapshot would drop them. `WorldComponentRegistration::carry_over` (`#[world_component(carry_over = ..)]`)
+hands them from the value being replaced: in the erased insert (undo and redo, the assistant's tools,
+remote writes, play restore), in `replace_records` and in a class instance rebuild (undo on a placed
+class). The edits held now win over a snapshot's, since plants have their own undo steps. A value naming
+another file takes that file, with a warning; undoing the change brings the edits back. A paint or erase
+undo step is refused once its volume numbers another file.
+
+Not covered: a viewport delete or move step of plants (the engine's sub-object step) is not refused after
+the file changed on disk, and a placed class whose volume is on a child object loses its edits when the
+class is deleted and the deletion undone.

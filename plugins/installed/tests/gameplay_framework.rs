@@ -1,4 +1,4 @@
-//! The script nodes of the gameplay framework (`.agents/GAMEPLAY_FRAMEWORK_PLAN.md`),
+//! The script nodes of the gameplay framework (`.agents/GAMEPLAY_FRAMEWORK.md`),
 //! each compiled from a Blueprint, packaged and run headless.
 
 use std::collections::HashMap;
@@ -795,4 +795,141 @@ fn the_score_and_the_clock_reach_a_widgets_parameters() {
         panic!("{seen:?}");
     };
     assert!(time > 0.0, "{time}");
+}
+
+#[test]
+fn another_objects_blueprint_variables_can_be_read() {
+    // The game mode reads the game state's variables by name.
+    let mut mode = mode_graph();
+    value_node(&mut mode, "board", "game::state", &[], "entity");
+    let reads = [
+        ("count", "object::get_int", "gained", "i64"),
+        ("ratio", "object::get_float", "gained", "f64"),
+        ("none", "object::has_variable", "nothing", "bool"),
+        ("some", "object::has_variable", "gained", "bool"),
+    ];
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    let mut from = ("third".to_owned(), "True".to_owned());
+    for (id, native, name, ty) in reads {
+        value_node(
+            &mut mode,
+            id,
+            native,
+            &[("target", "entity"), ("name", "String")],
+            ty,
+        );
+        mode.property(id, "name", json!(name));
+        mode.wire("board", "result", id, "target");
+        let kept = format!("{id}_kept");
+        mode.set(&kept, id, ty, json!({}));
+        mode.wire(id, "result", &kept, "value");
+        mode.then(&from.0, &from.1, &kept);
+        from = (kept, "exec_out".to_owned());
+    }
+
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("count", "i64", "0"),
+                        ("ratio", "f64", "0.0"),
+                        ("none", "bool", "true"),
+                        ("some", "bool", "false"),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([]),
+            },
+            Class {
+                name: "Board",
+                graph: state_graph().blueprint(&[("gained", "i64", "7")], &["pulsar.GameState"]),
+                components: json!([]),
+            },
+        ],
+        vec![],
+        json!({}),
+        json!({ "game_mode_blueprint": SETTINGS_MODE, "game_state_blueprint": SETTINGS_STATE }),
+        8,
+        &[
+            (GAME_MODE_ROLE, "count"),
+            (GAME_MODE_ROLE, "ratio"),
+            (GAME_MODE_ROLE, "none"),
+            (GAME_MODE_ROLE, "some"),
+        ],
+    );
+    let get = |name: &str| seen.get(&(GAME_MODE_ROLE, name.to_owned())).cloned();
+    assert_eq!(get("count"), Some(Script::Int(7)), "{seen:?}");
+    assert_eq!(get("ratio"), Some(Script::Float(7.0)), "{seen:?}");
+    assert_eq!(get("none"), Some(Script::Bool(false)), "{seen:?}");
+    assert_eq!(get("some"), Some(Script::Bool(true)), "{seen:?}");
+}
+
+#[test]
+fn a_trait_call_hears_what_the_object_replied() {
+    let mut mode = mode_graph();
+    value_node(&mut mode, "board", "game::state", &[], "entity");
+    call_player_added(&mut mode, "ask", 1);
+    mode.wire("board", "result", "ask", "target");
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    mode.then("third", "True", "ask");
+    // Self-scoped: the caller's own channel.
+    mode.event(
+        "replied",
+        "event::on::TraitReplied",
+        &[("number", "f64"), ("method", "String")],
+    );
+    mode.set("kept", "answer", "f64", json!({}));
+    mode.wire("replied", "number", "kept", "value");
+    mode.then("replied", "Body", "kept");
+    mode.set("named", "asked", "String", json!({}));
+    mode.wire("replied", "method", "named", "value");
+    mode.then("kept", "exec_out", "named");
+
+    let mut state = state_graph();
+    state.native(
+        "reply",
+        "trait::reply_number",
+        json!({ "value": 42.0 }),
+        &[("value", "f64")],
+    );
+    state.then("added", "Body", "reply");
+
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("answer", "f64", "0.0"),
+                        ("asked", "String", ""),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([]),
+            },
+            Class {
+                name: "Board",
+                graph: state.blueprint(&[], &["pulsar.GameState"]),
+                components: json!([]),
+            },
+        ],
+        vec![],
+        json!({}),
+        json!({ "game_mode_blueprint": SETTINGS_MODE, "game_state_blueprint": SETTINGS_STATE }),
+        10,
+        &[(GAME_MODE_ROLE, "answer"), (GAME_MODE_ROLE, "asked")],
+    );
+    let get = |name: &str| seen.get(&(GAME_MODE_ROLE, name.to_owned())).cloned();
+    assert_eq!(get("answer"), Some(Script::Float(42.0)), "{seen:?}");
+    assert_eq!(
+        get("asked"),
+        Some(Script::Str("on_player_added".into())),
+        "{seen:?}"
+    );
 }

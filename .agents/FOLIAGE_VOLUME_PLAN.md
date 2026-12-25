@@ -1,6 +1,7 @@
 # Foliage volume plan: one component for all foliage
 
-Phase V1 is built (see "As built" at the end); the rest is design. Decision (user, 2026-12-09): the old foliage component and the stored
+Phases V1 to V4 are built (see "As built" at the end, which also says what is not and what has not been run); the text
+before it is the design. Decision (user, 2026-12-09): the old foliage component and the stored
 foliage layer become ONE component, a foliage volume, that is editable, holds millions of plants as packed
 cell records, and draws meshes, blades and more. No old component stays. Virtual geometry is opt-in per
 volume (`virtual_geometry`, default off) with `smart_parts` (default off) under it; a volume's settings apply
@@ -60,7 +61,7 @@ levels store one object per tree: no parent/children/props, exactly one `StaticM
 `component/examples/convert_level.rs` rewrites such a level (162,055 plants converted, 1.6 km; 3 km and 10 km
 levels are slice 6, not done). Voxel meadows create `FoliageComponent` by class-name string
 (`voxel/component/src/others.rs:19`, `presets.rs:118-121`, six components on a Meadow object per
-`docs/voxel-system.md:122`).
+the voxel plugin's `docs/voxel-system.md`).
 
 ### Editor today
 
@@ -84,7 +85,7 @@ editor and goes with it.
 - Host tests: `plugins/installed/tests/{render_acceptance (lines 1124-1150, 2404-2420, 2516-2621, 4299-4324),
   absent_plugins, level_editor, zz_stored_bench}.rs`; `crates/editor/ui_level_editor/src/core/scene_edit/tests/level_rules.rs`
   (WindComponent only).
-- Docs: `.agents/FOLIAGE_STORED_PLAN.md`, `docs/voxel-system.md:122,178-182`, the plugin's `AGENTS.md`/`README.md`.
+- Docs: `.agents/FOLIAGE_STORED_PLAN.md`, the voxel plugin's `docs/voxel-system.md`, the plugin's `AGENTS.md`/`README.md`.
 - The SceneDB closure ledger rows in `plugins/vendor/foliage/ledger.toml` (`FoliageComponent`,
   `WindComponent`, schema `FoliageComponentGpuMirror`) and a row for any new class (checked by `cargo test -p scene_inventory`).
 
@@ -263,7 +264,7 @@ Other repositories / Pulsar-Native:
 - voxel: `component/src/others.rs:19`, `presets.rs:118-121`, `tests/{meadow_foliage,presets,voxel_example_levels}.rs`,
   `tools/voxel_editor_harness.rs`, `examples/water_world.rs` (uses `host_rows::FoliageTypeComponent`, check).
 - `plugins/installed/tests/render_acceptance.rs` (four foliage tests), `absent_plugins.rs`, `level_editor.rs`,
-  `zz_stored_bench.rs` (queries `StoredFoliageComponent`), `docs/voxel-system.md:122,178-182`.
+  `zz_stored_bench.rs` (queries `StoredFoliageComponent`), its `docs/voxel-system.md`.
 
 `WindComponent` stays: it is the level's wind, read by water, and not foliage data. It keeps its crate and
 registration. (If the user wants it folded into the volume, the water plugin loses its source: not proposed.)
@@ -452,8 +453,60 @@ still recommendations.
 - Not added, because nothing would read them yet: `plants[]`, `bounds`, `render` (beyond the flat
   `virtual_geometry`) and `wind`. Each is added with the phase that reads it.
 
-### Not built: grass in the volume
+### V2, grass in the volume (2026-12-25, type-checked, not run)
 
-`FoliageComponent` (blades and blocks) is still its own class. Folding it into `FoliageVolume` is phase V2
-here: `plants[]`, several type rows per component in the scene join, and the voxel plugin's meadows and tests,
-which name `FoliageComponent`. Until then grass and stored plants are two components.
+- `FoliageComponent` is gone. `FoliageVolume.plants` holds up to `FOLIAGE_VOLUME_PLANT_TYPES` (8) procedural
+  `PlantType`s: a `kind` (a registered `PlantKindRegistration`: `blades`, `blocks`; `mesh` is the stored plants)
+  and the old class's `general`, `placement`, `tufts`, `wind`, `interaction` and `rendering` sub-properties.
+  Wind and placement stay per type, not per volume.
+- The source row is one column of 8 type records on the volume (`FoliageSourceRow`, `derived_row!`); the Helio
+  row join reads several records from one row (`RowTable::records`), so the tables behind it did not change.
+- No alias: a `FoliageComponent` record is unresolved and draws nothing. The example voxel levels are rewritten.
+- `GpuFoliageType.mesh_or_impostor_id` keeps its place in the row and is unused; the unused `Card` and `Mesh`
+  values of `FoliageKind` are gone.
+
+### V3, the brush's palette (2026-12-25, type-checked, not run)
+
+The level-wide `foliage_sets` palette, its editor-data key and `brush.rs` are gone (a level that saved one
+keeps the entry and nothing reads it). The brush puts down the meshes the volumes' files hold; how each is
+scattered is `FoliageVolume.brush_rules` (mesh, density per 100 m², scale range, random yaw, align, ground
+offset), saved with the volume and edited in its inspector. The panel holds only the tool, its size and which
+meshes a stroke leaves out. Sets (named groups of meshes) have no successor.
+
+### V4, editing (2026-12-25, not yet compiled or run)
+
+- `helio_foliage_api::stored_edit`: `PlantEdits` over a base layer (removed, moved and added plants;
+  `remove`/`restore`/`place`/`add`) and `apply_mapped`, which packs again only the squares an edit reaches,
+  copies every other cell's records and says where each plant stands. A plant has a number no edit changes
+  (`PlantNumbers`); it is the sub-object handle, so selections and undo steps survive edits and saves.
+  At most `MAX_EDITED_PLANTS` placements are held.
+- `foliage_component::stored::edit`: the volume's edits. The arrays get a content key of their own (the
+  file's again once nothing is changed). `SubObjectFns.apply` is set, so the existing Delete key, gizmo
+  and undo history edit stored plants. `save_edits` is the level's save hook (`foliage.plants`), writing
+  through `virtual_fs::write_file_atomically`. A file that changes on disk drops unsaved edits with a
+  warning. Two volumes of one file edited apart: only one is written, with a warning.
+- The Foliage mode's erase tool removes plants under the brush (radius and erase density); a stroke is one
+  undo step (`foliage.stroke` interaction).
+- Undo memory: a step holds handle ranges, not plants, and the history keeps 32 steps.
+- Upload: an edit leaves every other cell's records in place (`StoredFoliage::keep_places`; a cell that
+  outgrows its place goes to the end) and the instance and cell columns are `#[gpu(patch)]`, so SceneDB
+  writes the 1 KiB blocks that differ (`InternedVarLenPool::set_patchable`). The first edit of a file
+  several volumes draw, and growth past a column's room, upload the column whole. Saving packs again.
+- Region select is the viewport's box select (`SubObjectFns.pick_volume`); the gizmo moves, turns and scales
+  the selected plants as one group.
+- Not built: embedded storage, autosave of edits, sharing edits in a collaboration session.
+
+### V4, painting and converting (2026-12-25, not yet compiled or run)
+
+- Ground: `engine_backend::scene::pick::Surfaces`, kind-agnostic: the pick contracts of the shown objects
+  (coarse hits do not count) and components' `ground_altitude`. The brush ignores objects with a volume.
+- Tools (`stored/edit/paint.rs`): paint fills a jittered lattice fixed to the volume up to the mesh's brush
+  rule density, so a held stroke does not stack; scatter drops plants at random once a click; replace
+  turns the plants under the brush into the selected mesh's type; erase as above. A stroke is one undo
+  step. A green ring shows the brush.
+- Limits: a volume takes only the types its file already has (matched by mesh path), so a volume with no
+  file cannot be painted. `align_to_normal` and slope are ignored, the ground is looked for along world
+  Y, and the content under the brush is collected again for every sample (not measured on a large level).
+- Convert: the panel's button turns the selected plant objects (all, with none selected) into one file and
+  one volume per category, with the rules and sizes of `convert_level`, as one undo step. It runs on the
+  UI thread and the files stay when it is undone.

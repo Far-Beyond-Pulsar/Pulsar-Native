@@ -25,7 +25,7 @@ pub use utils::{DockFileManagerEvent, FileSelected, FolderNode, PopoutFileManage
 pub fn init(cx: &mut gpui::App) {
     ui_common::file_picker::install(picker::open, cx);
     picker::install_path_prompt(cx);
-    use crate::utils::actions::{Copy, Cut, Paste, SelectAll};
+    use crate::utils::actions::{CloseImportWindow, Copy, Cut, Paste, SelectAll, StartImport};
     const CTX: Option<&str> = Some("FileManagerDrawer");
     cx.bind_keys([
         gpui::KeyBinding::new("ctrl-c", Copy, CTX),
@@ -36,6 +36,8 @@ pub fn init(cx: &mut gpui::App) {
         gpui::KeyBinding::new("cmd-v", Paste, CTX),
         gpui::KeyBinding::new("ctrl-a", SelectAll, CTX),
         gpui::KeyBinding::new("cmd-a", SelectAll, CTX),
+        gpui::KeyBinding::new("escape", CloseImportWindow, Some(configurator::KEY_CONTEXT)),
+        gpui::KeyBinding::new("enter", StartImport, Some(configurator::KEY_CONTEXT)),
     ]);
 }
 

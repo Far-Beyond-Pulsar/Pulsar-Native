@@ -72,7 +72,9 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
              impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: trimmed by the \
              Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
-             transfers (removed when unused for a week); stale *.tmp files: the sweep",
+             transfers (removed when unused for a week); pipeline_cache.<api>.bin: Helio's driver \
+             cache, one file a graphics API, rewritten in place and at most 384 MiB; stale *.tmp \
+             files: the sweep",
         ),
     ),
     at(
@@ -180,6 +182,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     record("asset_ids.json"),
     record("import_db.json"),
     record("import_options.json"),
+    // Import presets a person names, and one last-used and one automatic set per format.
+    settings("import_presets.json"),
     record("trait_index.json"),
     record("dismissed_findings.txt"),
 ];

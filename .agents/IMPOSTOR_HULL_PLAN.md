@@ -1,4 +1,4 @@
-# Impostor coverage hull plan (2026-12-11, measured on the CPU; hull built, off by default, not yet timed)
+# Impostor coverage: early-out and near hull (measured on the CPU 2026-12-11; not yet timed on a GPU)
 
 Question: how many `ImpostorGBuffer` fragments would a proxy tighter than the mesh box save? Answer, measured on the
 forest's own atlases: **the per-view silhouette hull that was proposed saves 11 to 21% of the box's fragments, under the
@@ -11,7 +11,7 @@ The numbers below are area arithmetic on real atlases, plus estimates marked as 
 
 ## As built: the occupancy early-out (Plugin_Meshes #63)
 
-The early-out this plan recommends first is in `pulsar.meshes` and on by default; the hull is not built.
+The early-out this plan recommends first is in `pulsar.meshes` and on by default.
 
 - **What.** 32 x 32 tiles a view a level, one bit each, and per tile row a depth range for every 8 columns
   (`impostor_tiles.wgsl`, `tiles.rs`). Built once per resident atlas on the GPU from the texture the sampler reads, so no
@@ -57,7 +57,9 @@ the pass is bound by vertices (many small near instances). Only the GPU A/B belo
   Nothing is allocated with the setting off. Not counted in the atlas budget.
 - **Proof.** `helio-pass-impostor` `tests/gbuffer_proxy.rs` `the_near_hull_draws_what_the_box_draws`: every G-buffer
   target and the depth byte for byte against the box, near to far, placed and mirrored instances, both mappings, two
-  atlas resolutions, an orthographic camera.
+  atlas resolutions, an orthographic camera. And `the_hull_holds_every_hit_of_the_reference_march`: random rays
+  (10^6 on one atlas of the test crown, 250 k on two more), every hit of `helio_impostor_bake::reference` inside the
+  polytope of its level and block. Written 2026-12-25, not yet run; not made for the forest's atlases.
 - **Trade-offs.** 36 vertices an instance each project up to 48 points (the box projects one). A block of views is
   larger than the exact set of picked views, so it saves less than the plan's DOP rows. The polygon is flat at the
   nearest depth, so early depth may reject differently from the box's faces.
@@ -150,39 +152,6 @@ from the pass's own counters). Far bands 37% fewer rectangle fragments on a chea
 Low end if the pass is partly bound by the raster and depth write and not by the march. The silhouette hull would give a
 third to a half of that.
 
-## Design (if the DOP polytope is built)
-
-1. **Atlas format.** In the block form (`impostor_blocks.rs`), after the `FrameBounds`, an optional trailing section:
-   `u32 HULL_VERSION`, then per (view cell, ring r = 0, 1, 2) a polytope in mesh space: vertex count `u8`, triangle count
-   `u8`, vertices as three `f16` rounded outward (6 B), triangle indices as `u8`. The measured polytope has 47 vertices
-   (max 48), so about 92 triangles: 0.56 KB; 144 cells x 3 rings = **about 240 KB a mesh** against atlases of 6 to 89 MB.
-   Rings: the instance's cone half angle `asin(R_box / D)` against the cell spacing picks r (0: 3 views, 1: 7, 2: 19).
-   `BLOCKS_VERSION` stays 1 and a file without the section is valid; `FORMAT_VERSION` (4) and `Identity.shape` are
-   untouched, so no stored atlas goes stale and nothing is rebaked.
-2. **Bake step.** From the same level-0 depth and coverage the march reads (decoded BC5 for a stored file, the raw texels
-   straight after a bake): per view, the covered texels' shell as 4x4 block corners, 96 extreme points, margin corners; per
-   (cell, ring) the 13-direction bounds of the union in mesh space, the polytope's vertices by intersecting plane triples
-   and its triangles. About 0.3 s of CPU for the largest atlas (1.3 G dot products, estimated from the tool's per-view
-   cost), against 1.2 s or more of GPU bake.
-3. **AssetPreparer product.** Not a new preparer: a second job in `impostor_prepare::jobs` that the same preparer declares
-   when the stored file lacks the section or has another `HULL_VERSION`. Key: the atlas `shape` plus `HULL_VERSION`. It
-   reads the stored file, derives, rewrites it (atomic replace) and takes no GPU. Packaging runs it before the cook like
-   every job (`.agents/ASSET_PREPARATION.md`); a game prepares nothing, takes the section when shipped and draws the box
-   otherwise (reported once, as a missing atlas is). Disk: +0.24 MB a mesh inside the impostor store's declared cap
-   (`.agents/DISK_USAGE.md`); check that the cap counts it.
-4. **Shader and host.** `impostor_march.wgsl` stays as is. A new `vs_hull` beside `vs_main` and `vs_far`: binding 7 of
-   group 1 (`impostor_hulls`, `array<u32>`; only the entries that read it need it in their layout), picks the cell and ring
-   from the eye in mesh space (as `impostor_pick_view` does), reads the triangle list, **pads to a fixed 96 triangles so
-   the indirect draw argument stays one constant** (276 vertices an instance against 36: 10 k near instances is 2.8 M
-   vertex invocations, 0.05 to 0.1 ms, estimated), mirrors the winding as `impostor_corner` does, and pushes each vertex
-   outward by the level's margin minus the baked one. Near bands use it back-face culled; far bands keep the rectangle
-   unless the same polytope's eye-facing 12-gon wins (it is 0.78 against the rectangle's 1.23 at 30 R). The conservative
-   depth rule holds: every hit lies behind the polytope's front face because the polytope contains the shell.
-   An atlas without the section uses `vs_main`.
-5. **Bit identity.** The hull is a superset of the covered texels with 1 texel for the bilinear read, `2 * 2^level` for the
-   level marched, and 0.03 radius of depth (the march's own pads), so a pixel's march meets the same surface. The ray does
-   not depend on the proxy (step 0, as built below), so the G-buffer is byte identical between box and hull.
-
 ## As built: step 0, the ray from the pixel (2026-12-22, Plugin_Meshes#64)
 
 `impostor_ray(inst, pixel, key)` (`impostor_ray.wgsl`) makes origin and direction from the camera and the pixel centre, in
@@ -196,33 +165,7 @@ is checked against one worked out in double precision for perspective, jittered,
 a turned, unevenly scaled and mirrored instance. Shadow casters still march from the box's interpolated point
 (`impostor_shadow.wgsl`): their seed is the light-plane texel of that point.
 
-## Verification plan
-
-- **Superset test (CPU, per atlas, gate).** For each stored atlas and 10^6 random rays through its box (random picks, all
-  levels the march reads), whenever `helio_impostor_bake::reference` reports a hit, the ray meets the ring polytope of its
-  cell and ring (after the vertex rounding). Exact, no tolerance. Run on the 16 forest atlases as a test that skips when
-  the project is absent, and on the synthetic torus of `tests/impostor_prepare.rs`.
-- **G-buffer byte identity (GPU, 4090 smoke, per `RENDER_REGRESSION.md`).** Same camera and frame index, hull on against
-  off, three forest views (walk, canopy, aerial) and the VR mirror view: G-buffer and depth read back, equal bytes after
-  step 0. If step 0 is not taken: the differing pixels, which must be under the noise floor in the suite's case file.
-- **Cost.** Interleaved A/B, pipelined GPU time of `ImpostorGBuffer` over at least 20 alternations on the same three views
-  at 3440x1440, plus the pass's fragment and step counters (the figures above: fragments, hits, steps), through the MCP
-  stats, not the Tasks panel. Report fragments and GPU time together; a fragment saving that does not move the GPU time
-  is the answer, not a failure.
-- **Failure checks.** An atlas without the section draws the box; a damaged section is refused, not uploaded; a mirrored
-  instance and an instance in a rotated coordinate space show the same pixels as the box.
-
-## Risks
-
-- The saving is fragments, and the pass may be partly raster bound. The estimate range is wide.
-- The vertex pull is per instance and fixed at 276 vertices; if near instance counts grow to 100 k it is 28 M vertices.
-  A coarser DOP (9 directions, about 24 vertices) halves it and costs a few points of area (not measured).
-- Rings are a few points worse than the exact cone set; the margin grows with level.
-- Small meshes (frames of 64 texels or less) get nothing; they can opt out per atlas by a flag in the section.
-- The step 0 change is one more reference refresh.
-- Two shadow paths draw proxies too and are not covered here.
-
-## Design (AAA comparison, as `helio-architecture` asks)
+## Prior art
 
 How others solve it: impostors that are cut out as tight polygons or billboard clouds (Decoret et al., "Billboard Clouds
 for Extreme Model Simplification", SIGGRAPH 2003) fit planes to the surface and drop everything outside them; relief
@@ -234,12 +177,3 @@ to cut fill; the same idea here, with views in place of one image. (Citations fr
 Where each breaks: tight polygons per view assume one view; a stochastic view pick makes the union the proxy, which is
 why the per-view silhouette gains so little. Hierarchical depth skips empty space per ray and needs no proxy, at a fetch
 per fragment.
-
-Why this: the DOP is a convex superset with a stored size of 0.24 MB, exact enough that the result is bit identical, and
-generic (an atlas of any plugin that stores the section gets it). Per-frame cost is per visible near instance. The
-alternative that scales better is the early-out: 55 to 67% of launched fragments are provably misses (rows "ideal mask"),
-and a coarse per-view occupancy grid with min/max depth tested by a short DDA would reject them with a fetch or two
-instead of 7.9 steps. It is the better lever and is not measured here beyond that bound.
-
-Deleted: nothing yet. If built, `vs_far`'s rectangle goes where the hull's 12-gon replaces it.
-Verified: area arithmetic only, on 16 real atlases and two real species layers (this document). Nothing on a GPU.

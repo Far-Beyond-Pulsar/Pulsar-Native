@@ -122,10 +122,11 @@ against 0.62 in `wgpu-hal`) and the broken lock was pushed.
 
 ## 5. Shared library file names carry a hash when the source is not a workspace path
 
-Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. `scenedb_api`
-comes from a git dependency, so a plugin DLL imports `scenedb_api-<hash>.dll`, while Cargo reports (and the
-build tool installed) only the plain `scenedb_api.dll`. Launched by `cargo run`, `deps/` is on `PATH` and it
-loads; launched directly, Windows error 126 (module not found) for all 34 plugins.
+Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. When `scenedb_api`
+came from a git dependency (it is the submodule `crates/external/scenedb` now, by path), a plugin DLL imported
+`scenedb_api-<hash>.dll`, while Cargo reported (and the build tool installed) only the plain `scenedb_api.dll`.
+Launched by `cargo run`, `deps/` is on `PATH` and it loads; launched directly, Windows error 126 (module not found)
+for every plugin.
 
 - Install a shared library under every name something imports: the tool now also installs
   `deps/<name>-<hash>.<ext>` when its content equals the plain file.
@@ -144,8 +145,8 @@ hash (the workspace hack puts every library in every other's closure), and every
 build produced. The symbols inside were the same: byte-patching only the import name in a copy of each plugin
 (same length, 16 hex digits) loaded all 34 and rendered the scene. Two consequences:
 
-- A version bump of any shared library renames `scenedb_api-<hash>.dll`. Bump them together and rebuild plugins,
-  or make SceneDB a workspace member so its file name is stable.
+- A version bump of any shared library renames a hash-named one. Bump them together and rebuild plugins, and
+  keep shared libraries path dependencies so their names are stable.
 - The engine carries a fuzzy renamer for the meantime (`plugin_manager::imports::compat_copy`): it reads a
   plugin's import table, and for a hash-named library it does not have, loads a copy whose import names the one
   it linked itself (Windows; cached under the app-data `plugin_compat`; the integrity manifest still checks the
@@ -153,6 +154,22 @@ build produced. The symbols inside were the same: byte-patching only the import 
   plugin API version is the gate for that.
 - Two file names for one library are two copies in the process (split statics). Never make both names exist beside
   the engine; rename the plugin's import, not the library.
+
+### The other side: a path dylib's name has no hash, so builds overwrite each other
+
+`wgpui_dylib.dll`, `ui_dylib.dll` and `reflection_dylib.dll` keep one name for every feature set and every worktree
+that shares the target directory. A build without `-p pulsar_workspace_hack` can give a crate inside them another hash
+(measured: `getrandom` 0.2 gets `["std"]` instead of the pinned features, so `ring` is a second copy) and writes its
+library over the one the pinned builds use. Cargo can still count the pinned library as fresh. The next link then
+fails with unresolved symbols of a crate the library holds, referenced from an rlib that is linked statically (seen:
+`ring` from `librcgen`, in `pulsar_game`'s `latency_chain` tests and `fog_plugin.dll`). No source change causes it.
+
+- Check: `dumpbin /exports deps/wgpui_dylib.dll` shows the `ring` hash it holds (`Cs..._4ring`);
+  `llvm-nm -u` on the `librcgen` rlib shows the one that was wanted.
+- Pass the hack to every `cargo build` and `cargo test` in a shared target directory (`just test-crate`), crate
+  tests included.
+- Recover: delete that library's `.dll` and `.dll.lib` from `deps/`, or `cargo clean -p` it, with no other build
+  running; cargo then builds it again.
 
 ## 6. Prebuilt crates (Cargo SDK): what an SDK must contain
 

@@ -7,7 +7,7 @@
 //! the one place every frame's writes (a gizmo drag, an inspector slider,
 //! undo) have landed and that runs once per frame whatever the number of
 //! writes. The pump reads its own change-journal cursors
-//! (`.agents/SCENEDB_MIGRATION.md`, "Observers").
+//! (`.agents/SCENE_DATA.md`, "Observers").
 //!
 //! # World ownership (doc 2.4)
 //!

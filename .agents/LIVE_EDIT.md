@@ -5,8 +5,8 @@ of this checkout: core, editor, plugins, Helio. Save a file, and the running edi
 its project, camera and selection where they were. Only the edited crate is compiled, and only the functions that
 changed are replaced.
 
-It is a developer's tool (`tools/live_edit`). Nothing of it is in the editor or in a packaged game: it
-changes the editor's memory from outside, as a debugger does. Shader edits need none of this; the editor
+It is a developer's tool (`tools/live_edit`). Nothing that patches is in the editor or in a packaged game: the
+tool changes the editor's memory from outside, as a debugger does. Shader edits need none of this; the editor
 reloads WGSL by itself. A game's own Rust code has its own way (`.agents/HOT_RELOAD.md`).
 
 ## What happens to an edit
@@ -28,6 +28,30 @@ What stays as it is after a live edit:
   event handler of a panel is made each time the panel draws, so it changes with the next frame.
 - Statics and thread locals keep their values.
 - What ran at start (registrations, constructors) does not run again.
+
+## The Reload Code button
+
+At the right end of the status bar (`crates/editor/ui_live_edit`, a tool crate registered through
+`StatusBarItemRegistration`). It shows how many crates wait, applies them, switches between applying on every
+save (the default) and only when asked, and offers the new start. Compile errors are in the Problems panel
+(source `Live edits`). Its action, `live_edit::ReloadCode`, has no default shortcut. In an editor `just live` did
+not start it is muted in a source build (`DevContext`, which only knows a target folder named `target`) and
+absent otherwise.
+
+The tool owns the state, as it outlives the editor. It listens on loopback and hands the editor
+`PULSAR_LIVE_EDIT="<address> <token>"`; the messages are `crates/core/live_edit_link`. One connection is taken
+for each editor started. Enter and the terminal work as before.
+
+An edit that is held waits while its code is other than what the editor runs: comments, formatting and an edit
+that was taken back do not wait. One that needs a new start does not keep the others from going in; the button
+offers the new start once nothing else waits, and the menu applies at any time. When the connection ends while
+edits are held, nobody could ask for them any more: what waits goes in, and then every save.
+
+A crate is compiled against the others as they were built, so an edit cannot use what another edit added to a
+dependency; the errors then say to start again.
+
+Not built: opening an error goes to the file, not the line (the row shows line and column); a Dev menu entry; a
+window for a failed build of a new start on Windows.
 
 ## A new start
 
@@ -95,7 +119,9 @@ which takes about twice as long:
 | Edits in one session, all applied | 22 | 28 |
 | New start, from Enter until the next edit can go in | 2 min (the old editor runs for the first 1.5) | 2 min |
 
-Not tried on the real editor: a debug build on Windows, a crate under `plugins/vendor`.
+A plugin (`plugins/vendor/physics_plugin`), Windows, release: 17 s, 43 s for the first edit.
+
+Not tried on the real editor: a debug build on Windows.
 
 ## Limits
 

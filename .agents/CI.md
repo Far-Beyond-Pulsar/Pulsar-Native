@@ -2,7 +2,7 @@
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), clippy + guards + nextest on **Linux**, packaging smoke test, pin checks |
+| `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), clippy + guards + nextest on **Linux**, packaging smoke test, and the gates: layers (`just arch`), no git dependency on Pulsar-Native, submodule pins on upstream main |
 | `workflow-lint.yml` | PR, push to `main`, nightly, manual | workflow lint (`jactionlint` over workflows, actions and Dependabot config) |
 | `live-edit.yml` | PRs that touch `tools/live_edit` or `source_changes` (drafts too), manual | clippy and tests of the live edit tool on Linux and Windows, on a small program of its own; a few minutes |
 | `ci.yml` (`cross-platform`, smoke on macOS/Windows) | `main`, nightly, `gh workflow run CI -f full=true` | Windows/macOS compile check and packaging smoke test; never per PR |
@@ -10,7 +10,8 @@
 | `release.yml` | push to `main` with a version bump | full release gate, then `package-engine.yml`, signing, publishing (stays a draft without the Windows x64 editor) |
 | `package-engine.yml` | called by `release.yml`; `gh workflow run "Package engine"` to try it | builds and packages the editor for every platform, and the relay (see "Release packages") |
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
-| `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
+| `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from the plugin repositories |
+| `welcome.yml` | a first issue or PR | greets a new contributor |
 
 Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
 65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's
@@ -46,11 +47,15 @@ The Hub and the update check follow Latest.
 
 ## Tests below 1.0.0
 
-While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests run: `ci.yml` skips its
+While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests but one run: `ci.yml` skips its
 test steps (the SceneDB test gates, both nextest steps) and the packaging smoke test job, and
 `release.yml` skips the unit tests. Formatting, clippy, the guards, the compile checks, the lockfile
 check and the audit run and block as always, and `package-engine.yml` still checks that the packaged
 editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
+
+One test runs already, in a job of its own (`plugin-costs`): `plugins/installed/tests/plugin_api_costs.rs`, which
+fails when a call from one plugin to another allocates (`PLUGIN_SYSTEM.md`, "Using another plugin"). It builds the
+plugins as a game links them, unoptimized, so it checks no times.
 
 Clippy in `ci.yml` uses `release.yml`'s allow list (`-A warnings` and a few named lints), so warnings
 are reported but do not fail the run; errors and deny-level lints do. `just clippy` still denies warnings,

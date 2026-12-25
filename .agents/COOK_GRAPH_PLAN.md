@@ -3,7 +3,7 @@ Status: proposed (as of 2026-11-20) - Phase 0 design; no ReferenceExtractor or c
 # The cook reference graph: plan
 
 **Status: Phase 0 — design. No code changes.** Read against `main` at
-`36b00eff6`. Part of the build pipeline work (`.agents/QUICK_BUILD_PLAN.md`):
+`36b00eff6`. Part of the build pipeline work (`.agents/GAME_BUILD.md`):
 the graph decides what the pack step cooks and packs.
 
 The goal: a build ships exactly what its levels can reach (their placed
@@ -192,7 +192,7 @@ game.
 - **C3 — the report and the editor.** `graph.json`, the dashboard summary,
   "Why is this in my build?", extractors filling `asset_deps`.
 - **C4 — incremental cook.** Cook output cached per node by its source hash
-  and its extractor's version (QUICK_BUILD_PLAN 4, "Incremental cook"): with
+  and its extractor's version (a cook cache, `GAME_BUILD.md` "Not built"): with
   the graph, a quick build re-cooks only changed nodes and their dependents.
 
 ## 6. Issues log
