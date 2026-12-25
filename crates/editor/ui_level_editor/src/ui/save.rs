@@ -194,6 +194,17 @@ fn save_blocking(
     number: u64,
 ) -> Result<SaveOutcome, String> {
     profiling::profile_scope!("level_editor::save");
+    let snapshot = snapshot(state, path, editor_camera, kind)?;
+    write_coalesced(path, snapshot, number)
+}
+
+/// What a save writes: the level as it is now.
+pub(crate) fn snapshot(
+    state: &StateArc,
+    path: &std::path::Path,
+    editor_camera: Option<LevelEditorCameraState>,
+    kind: SaveKind,
+) -> Result<level_io::LevelSnapshot, String> {
     // Disk scan: no lock held.
     let registry = classes::project_registry();
 
@@ -223,15 +234,10 @@ fn save_blocking(
     if kind == SaveKind::Level {
         crate::extend::run_save_hooks(&scene, path);
     }
-    let snapshot = {
-        let scene = scene.read_traced();
-        let mut snapshot =
-            level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
-        snapshot.editor_data = Some(editor_data);
-        snapshot
-    };
-
-    write_coalesced(path, snapshot, number)
+    let scene = scene.read_traced();
+    let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
+    snapshot.editor_data = Some(editor_data);
+    Ok(snapshot)
 }
 
 type Waiter = std::sync::mpsc::Sender<Result<(), String>>;

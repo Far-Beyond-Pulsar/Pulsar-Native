@@ -186,7 +186,8 @@ provides a piece of the GPUI-based editor UI shell.
 
 | Crate | Panel / Feature |
 |---|---|
-| `hot_patch` | Hot reload of a running game, the editor's end without UI: patch or new start (`changes`), building a patch (`Program`), following a game (`Session`); `.agents/HOT_RELOAD.md` |
+| `hot_patch` | Hot reload of a running game, the editor's end without UI: patch or new start (`changes`, from `source_changes`), building a patch (`Program`), following a game (`Session`); `.agents/HOT_RELOAD.md` |
+| `source_changes` | Compares two versions of Rust source and says whether a running program can take the edit; for `hot_patch` and `tools/live_edit`. Depends on nothing of the engine |
 | `ui_about` | About / credits dialog |
 | `ui_common` | Shared widgets, i18n, styling primitives; the generic asset picker and typed asset-reference editor; the editor tools' seams (`editor_tools`) |
 | `ui_core` | Editor shell — tab management, plugin wiring, statusbar (the tools' buttons from `ui_common::editor_tools`); layout persistence (`app/layout/`, `app/chrome.rs`, see `LAYOUT.md`) |

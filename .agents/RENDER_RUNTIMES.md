@@ -130,7 +130,7 @@ loop).
 `RenderRuntimes::offer_device` (the first `SurfaceTarget` offers the window's
 device) and `RenderRuntimes::device` (the offered one, else one made for the
 process, headless) are the one device for GPU work with no output of its own:
-the render-graph pin probe and thumbnails. Nothing else creates a device.
+thumbnails and tools. Nothing else creates a device.
 
 Every device is made by `render_runtimes::request_engine_device`, which takes a
 `engine_state::settings::DevicePolicy` (graphics backend, adapter preference,

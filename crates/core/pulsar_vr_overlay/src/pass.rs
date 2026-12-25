@@ -4,13 +4,30 @@
 use std::sync::Arc;
 
 use crate::{OverlayFrame, VR_OVERLAY};
+use helio_core::graph::ports::{Io, Port, PortDecl, Ports, Texture};
 use helio_core::{
-    graph::ResourceBuilder, PassContext, PrepareContext, RenderPass, Result as HelioResult,
+    DescriptorContext, PassContext, PortReads, PrepareContext, RenderPass, Result as HelioResult,
 };
 
 use crate::geometry::{Geometry, Vertex};
 
+/// The final image, which the overlay draws over.
+#[derive(Clone, Copy)]
+pub struct VrOverlayPorts {
+    target: Port<Texture>,
+}
+
+impl Ports for VrOverlayPorts {
+    fn declare(io: &mut Io) -> Self {
+        Self {
+            target: io.host_target("target", helio_core::host::TARGET),
+        }
+    }
+}
+
 pub struct VrOverlayPass {
+    decls: Vec<PortDecl>,
+    io: VrOverlayPorts,
     pipeline: wgpu::RenderPipeline,
     cameras_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
@@ -166,7 +183,10 @@ impl VrOverlayPass {
             })
             .create_view(&Default::default());
         let blank = texture_bind_group(device, &texture_layout, &sampler, &blank_view);
+        let (decls, io) = VrOverlayPorts::declared(Vec::new());
         Self {
+            decls,
+            io,
             pipeline,
             cameras_layout,
             texture_layout,
@@ -188,8 +208,6 @@ impl RenderPass for VrOverlayPass {
     fn name(&self) -> &'static str {
         "VrOverlay"
     }
-
-    fn declare_resources(&self, _builder: &mut ResourceBuilder) {}
 
     fn set_editor_mode(&mut self, enabled: bool) {
         self.editor = enabled;
@@ -272,16 +290,19 @@ impl RenderPass for VrOverlayPass {
         Ok(())
     }
 
-    fn render_pass_descriptor_with_storage<'a>(
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
+    }
+
+    fn render_pass_descriptor<'a>(
         &'a self,
-        target: &'a wgpu::TextureView,
-        _depth: &'a wgpu::TextureView,
-        _resources: &'a helio_core::ResourceRegistry<'a>,
+        ctx: &DescriptorContext<'a>,
         storage: &'a mut helio_core::RenderFrameStorage,
     ) -> Option<wgpu::RenderPassDescriptor<'a>> {
         if !self.editor || self.vertex_count == 0 {
             return None;
         }
+        let target = ctx.ports.view(self.io.target);
         let color_attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>] = storage
             .retain_boxed_slice(Box::new([Some(wgpu::RenderPassColorAttachment {
                 view: target,
