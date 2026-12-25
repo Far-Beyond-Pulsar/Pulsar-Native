@@ -66,14 +66,11 @@ pub fn register_preview_pipeline(
     );
     let asset = Arc::new(asset);
     let nodes = Arc::new(graph_node_registry());
-    // The graph's secondary views (a reflection, a portal) are the frame's
-    // members for the view, as the preset composes them.
-    let views = helio_presets::view_graphs_for(&asset);
     let factory: PipelineFactory = Arc::new(move || {
-        Box::new(
-            helio_graph_asset::GraphAssetPipeline::new(Arc::clone(&asset), Arc::clone(&nodes))
-                .with_views(Arc::clone(&views)),
-        ) as Box<dyn IntoGraph>
+        Box::new(helio_graph_asset::GraphAssetPipeline::new(
+            Arc::clone(&asset),
+            Arc::clone(&nodes),
+        )) as Box<dyn IntoGraph>
     });
     if let Ok(mut registry) = registry().write() {
         if let Some(old) = replacing {
@@ -207,27 +204,6 @@ pub fn create_pipeline(requested: Option<&str>) -> Option<Box<dyn IntoGraph>> {
     registry().read().ok().and_then(|r| r.create(id))
 }
 
-/// Says once per build which pipeline its routing findings belong to. Helio
-/// logs each finding as it builds the graph (`helio::routing`, an error when no
-/// pass writes the final output, a black frame, a warning for the rest) but
-/// does not know pipeline ids; this adds the id and the counts.
-pub fn log_routing(pipeline: &str, issues: &[helio::RoutingIssue]) {
-    let errors = issues
-        .iter()
-        .filter(|issue| issue.severity == helio::RoutingSeverity::Error)
-        .count();
-    let warnings = issues.len() - errors;
-    if errors > 0 {
-        tracing::error!(
-            "render pipeline `{pipeline}`: {errors} routing error(s), {warnings} warning(s); the final output may stay black (see `helio::routing`)"
-        );
-    } else if warnings > 0 {
-        tracing::warn!(
-            "render pipeline `{pipeline}`: {warnings} routing warning(s) (see `helio::routing`)"
-        );
-    }
-}
-
 /// Offers a project-authored pipeline under `id` (its asset path).
 /// Re-registering the same id replaces it, so a saved asset takes effect on
 /// the next renderer rebuild.
@@ -261,27 +237,27 @@ fn register_entry(
     }
 }
 
-/// The node registry of one plugin set, with the pins a probe found for it.
+/// The node registry of one plugin set.
 struct NodeSet {
     /// [`pulsar_plugins::generation`] the registry was made for.
     generation: Option<u64>,
     registry: helio_graph_asset::NodeRegistry,
-    /// Whether the probe of `generation` has been applied.
-    pins_applied: bool,
 }
 
-/// The node registry, made again when the project's plugin set changes: the
-/// core nodes, Helio's, and every enabled plugin's features' nodes
-/// ([`super::render_features::plugin_features`]), with the nodes of disabled
-/// plugins recorded as absent so a graph naming one says why it is missing.
-fn node_set() -> std::sync::MutexGuard<'static, NodeSet> {
+/// The node types render-graph assets can use: the core resource nodes,
+/// Helio's stages and every enabled plugin's features' nodes
+/// ([`super::render_features::plugin_features`]), each with the ports its
+/// passes declare. Made again when the project's plugin set changes; a
+/// disabled plugin's nodes are recorded as absent, so a graph naming one says
+/// why it is missing. A snapshot, so the editor and the compiler see one
+/// consistent set. Needs no device.
+pub fn graph_node_registry() -> helio_graph_asset::NodeRegistry {
     // Static for the same reason as `REGISTRY`: no `EngineContext` outside the editor.
-    static NODES: OnceLock<std::sync::Mutex<NodeSet>> = OnceLock::new();
+    static NODES: OnceLock<Mutex<NodeSet>> = OnceLock::new();
     let cell = NODES.get_or_init(|| {
-        std::sync::Mutex::new(NodeSet {
+        Mutex::new(NodeSet {
             generation: None,
             registry: Default::default(),
-            pins_applied: false,
         })
     });
     let mut set = cell.lock().unwrap_or_else(|e| e.into_inner());
@@ -294,180 +270,6 @@ fn node_set() -> std::sync::MutexGuard<'static, NodeSet> {
         }
         set.registry = registry;
         set.generation = Some(generation);
-        set.pins_applied = false;
-    }
-    set
-}
-
-/// Builds the default graph on `device` (without locking it) and returns the
-/// pins its passes declare, and the SceneDB buffers the mirror registers.
-fn probe_on(
-    device: Arc<wgpu::Device>,
-    queue: Arc<wgpu::Queue>,
-) -> Result<helio_graph_asset::Probe, String> {
-    let mut scene = pulsar_scenedb::SceneDb::new();
-    let scene_db = crate::scene::ensure_gpu_mirror(&mut scene, device.clone(), queue.clone());
-
-    let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size,
-            usage,
-            mapped_at_creation: false,
-        })
-    };
-    let camera = buffer(
-        "Probe Camera",
-        (std::mem::size_of::<helio_core::GpuCameraUniforms>() * 2) as u64,
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-    );
-    let debug_camera = buffer(
-        "Probe Debug Camera",
-        64,
-        wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-    );
-    let stats = helio::FrameStats::new(&device);
-
-    let mut env = helio_graph_asset::build_env(&helio::PassBuildContext {
-        device: &device,
-        queue: &queue,
-        // With the plugins' settings, so a node that builds nothing without its
-        // feature's settings (the voxel terrain's) is probed as the pass it adds.
-        config: super::render_features::configure(helio::RendererConfig::new(
-            64,
-            64,
-            wgpu::TextureFormat::Bgra8UnormSrgb,
-        )),
-        debug_state: Arc::new(std::sync::Mutex::new(helio::DebugDrawState::default())),
-        camera_buffer: &camera,
-        debug_camera_buffer: &debug_camera,
-        stats: &stats,
-        owns_device: false,
-        scene_db,
-    });
-    // The registry as it is now: its pin table is shared, so the nodes it holds
-    // get their pins when the result is applied.
-    let registry = node_set().registry.clone();
-    helio_presets::graphs::probe_pins(&registry, &mut env)
-}
-
-/// The probe, on the engine's device (the editor's window's, else one made
-/// for the process: `render_runtimes::RenderRuntimes::device`).
-fn probe_run() -> Result<helio_graph_asset::Probe, String> {
-    let (device, queue) = crate::services::render_runtimes::global()
-        .device()
-        .ok_or_else(|| "no GPU device".to_string())?;
-    probe_on(Arc::new(device), Arc::new(queue))
-}
-
-/// Why [`graph_pin_probe`] found nothing, once it has tried and failed.
-pub fn graph_pin_probe_error() -> Option<String> {
-    probe_cache().1.clone()
-}
-
-/// The probe of one plugin set: what its passes declare, or why there is none.
-type ProbeResult = (u64, Option<Arc<helio_graph_asset::Probe>>, Option<String>);
-
-// Static: the process-wide probe, made again when the plugin set changes (the
-// nodes of a disabled plugin are not probed, an enabled one's are).
-static PROBE: std::sync::Mutex<Option<ProbeResult>> = std::sync::Mutex::new(None);
-
-/// The probe for the current plugin set, run when there is none yet (a second
-/// or two; see [`start_graph_pin_probe`]).
-fn probe_cache() -> (Option<Arc<helio_graph_asset::Probe>>, Option<String>, u64) {
-    let mut cached = PROBE.lock().unwrap_or_else(|e| e.into_inner());
-    let generation = pulsar_plugins::generation();
-    if cached.as_ref().map(|(g, ..)| *g) != Some(generation) {
-        let result = std::panic::catch_unwind(probe_run)
-            .unwrap_or_else(|_| Err("building the passes panicked".to_string()));
-        *cached = Some(match result {
-            Ok(probe) => (generation, Some(Arc::new(probe)), None),
-            Err(error) => {
-                tracing::warn!("Render graph nodes have no resource pins: {error}");
-                (generation, None, Some(error))
-            }
-        });
-    }
-    let (generation, probe, error) = cached.clone().expect("just set");
-    (probe, error, generation)
-}
-
-/// What the passes declare, found by building the default graph on a device.
-/// `None` when no GPU is available: stage nodes then have flow pins only.
-pub fn graph_pin_probe() -> Option<Arc<helio_graph_asset::Probe>> {
-    probe_cache().0
-}
-
-/// Starts [`graph_pin_probe`] on a background thread, once per plugin set, so
-/// the pins are ready when an editor first asks for the node registry. When it
-/// is done, the open project's render graphs are registered again: one wired to
-/// pins the probe had not found yet validates now.
-pub fn start_graph_pin_probe() {
-    static STARTED: Mutex<Option<u64>> = Mutex::new(None);
-    {
-        let generation = pulsar_plugins::generation();
-        let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
-        if *started == Some(generation) {
-            return;
-        }
-        *started = Some(generation);
-    }
-    editor_task_queue::spawn_thread(
-        editor_task_queue::ThreadSpec::new(
-            "render-graph-pin-probe",
-            editor_task_queue::ThreadRole::Other,
-        )
-        .owner("engine_backend"),
-        || {
-            let _ = graph_node_registry();
-            let root = registered_project()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .0
-                .clone();
-            if let Some(root) = root {
-                log_report(&refresh_project_pipelines(&root));
-            }
-        },
-    )
-    .ok();
-}
-
-/// The node registry as it is now: the probed pins when the probe has run,
-/// flow pins only before. Registering a pipeline never waits for the probe (a
-/// second or more on a cold driver: every pass builds once); a graph wired to
-/// pins that are not known yet is registered when the probe finishes
-/// ([`start_graph_pin_probe`]).
-pub fn current_node_registry() -> helio_graph_asset::NodeRegistry {
-    // `try_lock`: while the probe runs it holds the lock, and this must not wait.
-    let probed = PROBE.try_lock().ok().and_then(|cached| {
-        cached
-            .as_ref()
-            .and_then(|(generation, probe, _)| probe.clone().map(|probe| (*generation, probe)))
-    });
-    let mut set = node_set();
-    if let Some((generation, probe)) = probed {
-        if !set.pins_applied && set.generation == Some(generation) {
-            helio_presets::graphs::apply_probe(&mut set.registry, &probe);
-            set.pins_applied = true;
-        }
-    }
-    set.registry.clone()
-}
-
-/// The node types render-graph assets can use: the core resource nodes,
-/// Helio's stages and every enabled plugin's nodes with the pins their passes
-/// declare (waits for the probe). A snapshot, so the editor and the compiler
-/// see one consistent set. A plugin that is disabled has no nodes here; a
-/// graph that names one is reported as missing it, with the plugin.
-pub fn graph_node_registry() -> helio_graph_asset::NodeRegistry {
-    let (probe, _, probed_for) = probe_cache();
-    let mut set = node_set();
-    if let Some(probe) = probe {
-        if !set.pins_applied && set.generation == Some(probed_for) {
-            helio_presets::graphs::apply_probe(&mut set.registry, &probe);
-            set.pins_applied = true;
-        }
     }
     set.registry.clone()
 }
@@ -477,15 +279,66 @@ pub fn graph_node_registry() -> helio_graph_asset::NodeRegistry {
 /// a game does not have. `None` when it has none and ships as it is.
 pub fn pipeline_for_game(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let text = std::str::from_utf8(bytes).map_err(|e| format!("invalid render graph: {e}"))?;
-    let asset = helio_graph_asset::GraphAsset::from_json(text)?;
-    // The asset records the pins its wires were made from, so this need not
-    // wait for the pin probe.
-    helio_graph_asset::without_editor_only(&asset, &current_node_registry())
-        .map(|shipped| shipped.map(|shipped| (shipped.to_json() + "\n").into_bytes()))
-        .map_err(|diagnostics| {
+    let registry = graph_node_registry();
+    // A game ships the current format only.
+    let converted = helio_graph_asset::GraphAsset::from_json(text).is_err();
+    let (asset, _) = helio_graph_asset::migrate_v1(text, &registry)?;
+    let shipped =
+        helio_graph_asset::without_editor_only(&asset, &registry).map_err(|diagnostics| {
             let reasons: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
             reasons.join("; ")
-        })
+        })?;
+    Ok(shipped
+        .or_else(|| converted.then_some(asset))
+        .map(|shipped| (shipped.to_json() + "\n").into_bytes()))
+}
+
+/// Where the originals of converted render graphs are kept, under the
+/// project's root (`engine_fs::disk_budget` bounds it).
+const CONVERTED_TRASH: &str = ".pulsar/trash/rendergraph-v1";
+
+/// The graph at `path` in the current format. An older file is converted and
+/// written back, its original kept in [`CONVERTED_TRASH`]; a file that cannot
+/// be written is converted in memory only, and one naming a node that is not
+/// available is left as it is.
+fn load_graph(
+    project_root: &std::path::Path,
+    path: &std::path::Path,
+    id: &str,
+    nodes: &helio_graph_asset::NodeRegistry,
+) -> Result<helio_graph_asset::GraphAsset, String> {
+    let bytes = engine_fs::virtual_fs::read_file(path).map_err(|e| format!("{e:#}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    if let Ok(asset) = helio_graph_asset::GraphAsset::from_json(&text) {
+        return Ok(asset);
+    }
+    let (asset, findings) = helio_graph_asset::migrate_v1(&text, nodes)?;
+    for finding in findings {
+        tracing::warn!("Render graph {id}: {finding}");
+    }
+    let trash = project_root.join(CONVERTED_TRASH);
+    let kept = trash.join(id.replace('/', "__"));
+    let mut kept_original = false;
+    let written = engine_fs::virtual_fs::create_dir_all(&trash)
+        .and_then(|()| engine_fs::virtual_fs::write_file_atomically(&kept, &bytes))
+        .and_then(|()| {
+            kept_original = true;
+            let text = asset.to_json() + "\n";
+            engine_fs::virtual_fs::write_file_atomically(path, text.as_bytes())
+        });
+    match written {
+        Ok(()) => tracing::info!(
+            "Render graph {id} converted to the current format; the original is in {CONVERTED_TRASH}"
+        ),
+        Err(error) => {
+            // The file is as it was: there is no original to keep.
+            if kept_original {
+                let _ = engine_fs::virtual_fs::delete_path(&kept);
+            }
+            tracing::warn!("Render graph {id} is converted in memory only: {error:#}")
+        }
+    }
+    Ok(asset)
 }
 
 /// What loading a project's render graphs found.
@@ -497,12 +350,18 @@ pub struct ProjectGraphReport {
     pub failed: Vec<(String, String)>,
 }
 
+/// Whether `path` (relative to the project's root) is the engine's own data,
+/// under `.pulsar/`: kept originals and caches are no graphs of the project.
+fn is_project_data(path: &std::path::Path) -> bool {
+    path.components().any(|part| part.as_os_str() == ".pulsar")
+}
+
 /// Registers every `.rendergraph` under `project_root` as a project pipeline
 /// whose id is its project-relative path, replacing the previous set. A graph
 /// with errors is reported in `failed` and not offered; one with only warnings
 /// is offered. Call when a project opens and when a `.rendergraph` changes.
 pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraphReport {
-    let nodes = Arc::new(current_node_registry());
+    let nodes = Arc::new(graph_node_registry());
     // The new set, swapped in at once below: a renderer asking meanwhile
     // finds the old set or the new one, never none.
     let mut entries: Vec<(PipelineInfo, PipelineFactory)> = Vec::new();
@@ -517,13 +376,11 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
             .strip_prefix(project_root)
             .unwrap_or(&path)
             .to_path_buf();
+        if is_project_data(&relative) {
+            continue;
+        }
         let id = relative.to_string_lossy().replace('\\', "/");
-        let loaded = engine_fs::virtual_fs::read_file(&path)
-            .map_err(|e| format!("{e:#}"))
-            .and_then(|bytes| {
-                helio_graph_asset::GraphAsset::from_json(&String::from_utf8_lossy(&bytes))
-            });
-        let asset = match loaded {
+        let asset = match load_graph(project_root, &path, &id, &nodes) {
             Ok(asset) => asset,
             Err(error) => {
                 failed_now.insert(id.clone(), error.clone());
@@ -565,20 +422,12 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
                 label,
                 description,
             },
-            {
-                // Secondary views compose the frame's members for the view
-                // (`helio_presets::view_graphs_for`), lit as the graph is.
-                let views = helio_presets::view_graphs_for(&asset);
-                Arc::new(move || {
-                    Box::new(
-                        helio_graph_asset::GraphAssetPipeline::new(
-                            Arc::clone(&asset),
-                            Arc::clone(&nodes),
-                        )
-                        .with_views(Arc::clone(&views)),
-                    ) as Box<dyn IntoGraph>
-                })
-            },
+            Arc::new(move || {
+                Box::new(helio_graph_asset::GraphAssetPipeline::new(
+                    Arc::clone(&asset),
+                    Arc::clone(&nodes),
+                )) as Box<dyn IntoGraph>
+            }),
         ));
         if changed {
             bumped.push(id.clone());
@@ -637,7 +486,7 @@ pub fn ensure_project_pipelines() {
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         return;
     };
-    let needs_pins = {
+    {
         // Held while registering, so a renderer asking meanwhile waits for the
         // project's pipelines instead of finding none.
         let mut project = registered_project()
@@ -659,14 +508,6 @@ pub fn ensure_project_pipelines() {
         }
         let report = refresh_project_pipelines(&root);
         log_report(&report);
-        !report.failed.is_empty()
-    };
-    // A graph that did not validate may be wired to pins the probe has not
-    // found yet: the probe registers it again when it is done. Nothing else
-    // waits for it (it builds every pass once, which competes with the first
-    // frames' own pipeline compiles).
-    if needs_pins {
-        start_graph_pin_probe();
     }
 }
 
@@ -704,7 +545,13 @@ fn watch_project_pipelines() {
                 .unwrap_or_else(|e| e.into_inner())
                 .0
                 .clone();
-            let Some(root) = root.filter(|root| is_graph && event.path.starts_with(root)) else {
+            let Some(root) = root.filter(|root| {
+                is_graph
+                    && event
+                        .path
+                        .strip_prefix(root)
+                        .is_ok_and(|relative| !is_project_data(relative))
+            }) else {
                 continue;
             };
             ctx.set_idle(false);
@@ -966,6 +813,42 @@ mod tests {
         ));
         clear_project_pipelines();
         assert!(!list_pipelines().iter().any(|p| p.id == "a/x.rendergraph"));
+    }
+
+    #[test]
+    fn graphs_under_the_projects_data_folder_are_not_converted_or_registered() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        let project = tempfile::tempdir().expect("a project folder");
+        let old = r#"{"format_version":1,"name":"old","nodes":[],"connections":[]}"#;
+        let trash = project.path().join(CONVERTED_TRASH);
+        let graphs = project.path().join("graphs");
+        std::fs::create_dir_all(&trash).expect("trash");
+        std::fs::create_dir_all(&graphs).expect("graphs");
+        std::fs::write(trash.join("kept.rendergraph"), old).expect("a kept original");
+        std::fs::write(graphs.join("a.rendergraph"), old).expect("a graph");
+
+        for _ in 0..2 {
+            let report = refresh_project_pipelines(project.path());
+            let seen: Vec<&str> = report
+                .registered
+                .iter()
+                .map(String::as_str)
+                .chain(report.failed.iter().map(|(id, _)| id.as_str()))
+                .collect();
+            assert_eq!(seen, ["graphs/a.rendergraph"]);
+        }
+        clear_project_pipelines();
+
+        let mut kept: Vec<String> = std::fs::read_dir(&trash)
+            .expect("trash")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["graphs__a.rendergraph", "kept.rendergraph"]);
+        assert_eq!(
+            std::fs::read_to_string(trash.join("kept.rendergraph")).expect("kept"),
+            old
+        );
     }
 
     #[test]

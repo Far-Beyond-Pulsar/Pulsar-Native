@@ -18,6 +18,9 @@
 //! One test: the plugin set is process-wide. Needs a GPU adapter for the
 //! render part (skipped without one).
 
+#[path = "common/graph_passes.rs"]
+mod graph_passes;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -377,9 +380,9 @@ fn preset_passes(
                 scene_db: scene_db.clone(),
             });
             let passes = graph
-                .build_order_declarations()
+                .pass_identities()
                 .into_iter()
-                .map(|(pass, _)| pass.pass)
+                .map(|pass| pass.name)
                 .collect();
             (preset.name().to_string(), passes)
         })
@@ -551,9 +554,9 @@ fn render_with_stand_ins(scene: &SharedScene) {
             scene_db: scene_db.clone(),
         });
         let passes: Vec<_> = graph
-            .build_order_declarations()
+            .pass_identities()
             .into_iter()
-            .map(|(pass, _)| pass.pass)
+            .map(|pass| pass.name)
             .collect();
         for name in [
             "ShadowMatrix",
@@ -576,9 +579,9 @@ fn render_with_stand_ins(scene: &SharedScene) {
             preset.name()
         );
         assert!(
-            !graph
-                .external_input_names()
-                .contains(&helio_mats::MATERIAL_TEXTURES),
+            !graph_passes::inputs(&graph)
+                .iter()
+                .any(|input| input == helio_mats::MATERIAL_TEXTURES),
             "{}: the material texture table is an input",
             preset.name()
         );

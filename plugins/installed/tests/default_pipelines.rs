@@ -223,9 +223,9 @@ fn passes(
         })
         .expect("the pipeline builds");
     graph
-        .build_order_declarations()
+        .pass_identities()
         .into_iter()
-        .map(|(pass, _)| pass.pass.to_string())
+        .map(|pass| pass.name.to_string())
         .collect()
 }
 
@@ -350,46 +350,40 @@ fn the_editor_renderer_builds_and_draws_on_every_backend() {
     }
 }
 
-/// The node registry a game has: every enabled plugin's nodes, no probe.
-fn unprobed_registry() -> helio_graph_asset::NodeRegistry {
-    helio_presets::graphs::registry_with(&render_features::plugin_features())
-}
-
-/// Once the engine's probe has found the pins, the shipped Deferred is the
-/// readable form: every pass wired to what supplies it, in lanes and sections,
-/// with the pins it was wired from recorded. It is the pipeline without errors,
-/// routing included; a game, which runs no probe, validates it from its record;
-/// it builds what the chain form builds (one build key, so the engine does not
-/// rebuild a renderer for the swap); and the render graph editor loads it.
+/// The shipped Deferred is the readable form: the columns its passes share,
+/// each node's ports bound to them, laid out in sections. Making and reading it
+/// needs no device; it is the pipeline without errors, it builds what the
+/// preset's own asset builds (one build key, so the engine does not rebuild a
+/// renderer for the swap), and the render graph editor loads it.
 #[test]
-fn the_shipped_deferred_is_wired_once_probed_and_a_game_reads_it() {
+fn the_shipped_deferred_is_wired_and_loads() {
     let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
     let project = open_project("# a test project\n");
-    if device().is_none() {
-        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: wired shipped pipelines");
-        return;
-    }
-    // What the render graph editor waits for before it reads a graph.
-    let probed = pipelines::graph_node_registry();
-    assert!(probed.has_generated_pins(), "the probe ran");
+    let registry = pipelines::graph_node_registry();
 
     let text = engine_fs::virtual_fs::read_to_string(&project.path().join(DEFERRED))
         .expect("the plugin serves the file");
     let wired = helio_graph_asset::GraphAsset::from_json(&text).unwrap();
-    assert!(!wired.pins.is_empty(), "the file records its pins");
+    assert!(!wired.columns.is_empty(), "the file records its columns");
     assert!(!wired.sections.is_empty(), "laid out in sections");
-    let data_wires = wired
-        .connections
+    let bound: usize = wired
+        .nodes
         .iter()
-        .chain(wired.sections.iter().flat_map(|s| s.connections.iter()))
-        .filter(|c| c.from.pin != "out" || c.to.pin != "in")
-        .count();
+        .chain(wired.sections.iter().flat_map(|s| s.nodes.iter()))
+        .map(|node| node.inputs.len() + node.outputs.len())
+        .sum();
+    assert!(bound > 50, "every pass bound to its columns: {bound}");
+    for kind in node_kinds(&text) {
+        assert_ne!(kind, "helio.pass.unlit", "a lighting model is installed");
+    }
     assert!(
-        data_wires > 50,
-        "every pass wired to its inputs: {data_wires}"
+        node_kinds(&text)
+            .iter()
+            .any(|kind| kind == "helio.pass.voxel_capture"),
+        "the voxel terrain's capture pass ships"
     );
 
-    let validation = helio_graph_asset::validate(&wired, &probed);
+    let validation = helio_graph_asset::validate(&wired, &registry);
     let errors: Vec<String> = validation.errors().map(|e| e.to_string()).collect();
     assert!(errors.is_empty(), "{errors:#?}");
     for warning in validation
@@ -400,30 +394,19 @@ fn the_shipped_deferred_is_wired_once_probed_and_a_game_reads_it() {
         eprintln!("DEFERRED_WARNING {warning}");
     }
 
-    // A game: no probe, the file's record.
-    let game = unprobed_registry();
-    assert!(!game.has_generated_pins());
-    let in_game = helio_graph_asset::validate(&wired, &game);
-    let errors: Vec<String> = in_game.errors().map(|e| e.to_string()).collect();
-    assert!(
-        errors.is_empty(),
-        "a game validates the wired file: {errors:#?}"
-    );
-
-    // The chain form builds the same pipeline.
-    let chain = helio_presets::graphs::graph_asset(Preset::Deferred, &game);
-    assert!(chain.pins.is_empty());
+    // The preset's own asset builds the same pipeline.
+    let preset = helio_presets::graphs::graph_asset(Preset::Deferred, &registry);
     assert_eq!(
-        helio_graph_asset::validate(&chain, &game).build_key(&game),
-        validation.build_key(&probed),
-        "the wired and the chain form build the same passes"
+        helio_graph_asset::validate(&preset, &registry).build_key(&registry),
+        validation.build_key(&registry),
+        "the file and the preset build the same passes"
     );
 
     // The render graph editor loads it and would build what it saves.
-    let document =
-        render_bps_plugin::document::decode(&text, &probed).expect("the editor loads it");
-    let reloaded = document.as_ref().buildable_asset(&probed);
-    assert!(!helio_graph_asset::validate(&reloaded, &probed).has_errors());
+    let reloaded = render_bps_plugin::document::parse(&text, &registry)
+        .expect("the editor loads it")
+        .asset;
+    assert!(!helio_graph_asset::validate(&reloaded, &registry).has_errors());
 }
 
 /// A project makes its own pipeline from a shipped one: the shipped file is
@@ -451,11 +434,10 @@ fn a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline() {
     );
 
     // Opened in the editor and saved as a copy.
-    let document = render_bps_plugin::document::decode(&text, &registry).unwrap();
-    let copy = render_bps_plugin::document::save_copy_to_project(
-        &shipped,
-        document.as_ref().to_asset(&registry),
-    )
+    let mut document = render_bps_plugin::document::parse(&text, &registry)
+        .unwrap()
+        .asset;
+    let copy = render_bps_plugin::document::save_copy_to_project(&shipped, &mut document)
     .expect("the copy is written");
     assert_eq!(
         copy,
@@ -467,11 +449,8 @@ fn a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline() {
         "the project's own"
     );
     // A second copy gets a name of its own.
-    let second = render_bps_plugin::document::save_copy_to_project(
-        &shipped,
-        document.as_ref().to_asset(&registry),
-    )
-    .unwrap();
+    let second =
+        render_bps_plugin::document::save_copy_to_project(&shipped, &mut document).unwrap();
     assert_eq!(
         second,
         project.path().join("render_graphs/Deferred2.rendergraph")
