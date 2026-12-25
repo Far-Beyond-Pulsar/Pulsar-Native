@@ -392,7 +392,12 @@ impl Render for ToolbarView {
             });
         }
         let _panel_scope = gpui::render_stats::scope("toolbar: panel element build");
-        self.toolbar
-            .render(&state, self.state.clone(), self.gpu_engine.clone(), cx)
+        self.toolbar.render(
+            &state,
+            self.state.clone(),
+            self.gpu_engine.clone(),
+            self.helio_mailbox.clone(),
+            cx,
+        )
     }
 }

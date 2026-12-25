@@ -1,0 +1,2 @@
+# Pulsar project: Red desert: a cold, dusty voxel planet.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_red_desert

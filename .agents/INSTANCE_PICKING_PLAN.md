@@ -590,6 +590,8 @@ Items marked "for user review" are the ones most likely to be overruled.
 - The per-kind M0 picking tests of the last two kinds: sprites (`sprites/tests/picking.rs`: picked by its quad, a ray beside it misses, a hidden sprite and a disabled component are not picked) and light2d (`light2d/tests/picking.rs`: a light by its small box, an occluder by the box around its shape, a ray beside each misses, a hidden light is not picked).
 - M0 tests (engine_backend `interaction/tests.rs`): a box with no ray test (native now; it was the legacy adapter''s `TestBox`), a box refined by a ray test, triangles only (not picked, triangles visited), an icon alone, an object with an icon and content (the icon wins, recorded), a native sphere; meshes (`meshes/tests/picking.rs`) and lights (`lights/tests/icon_picking.rs`) as before.
 
+- A ray test gets a `PickRay`: the ray in the object's local space, and the same ray in the world in f64, as it was cast. A voxel planet (`voxel.terrain`, registered by the editor's part of the plugin) needs the second: at its ground its local space is half a metre coarse in f32. Its test is `Planet::long_ray` off the frame (`RayTest::Deferred`), so a click reaches a planet from any distance and never waits for forest nobody was near. Test: `plugins/vendor/voxel/tests/picking.rs`.
+
 ### P2: the layer's plants as sub-objects (done; no editing, no box select)
 
 - Contract (`engine_backend`, `interaction/pick.rs`): `PickRegistration.sub_objects: Option<&'static SubObjectFns>` with `noun`, `pick_ray`, `resolve`, `count`; `PickHit`, `InstanceInfo`, `sub_object_summary`, `describe_sub_object`; `SceneInteraction::pick_sub_object(world, origin, direction, id)`. `pick_volume` and `apply` came with P4 and P5 below.

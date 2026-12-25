@@ -8,6 +8,7 @@ use std::time::Duration;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins::{physics_plugin, voxel_plugin};
+use physics_api::world::{Filter, Ray};
 use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
@@ -165,6 +166,35 @@ fn bodies_and_characters_stand_on_voxel_ground_until_it_is_dug() {
     }
 }
 
+/// A shot across the level ends on the terrain, hundreds of metres from
+/// anything that moves, on the block that is there after a dig.
+#[test]
+fn a_far_ray_ends_on_voxel_ground() {
+    let mut level = Level::new(VoxelSurface::Blocks, std::iter::empty());
+    let cube = level.cube(DVec3::new(0.0, 5.0, 0.0));
+    level.play(1.0);
+    let ray = |level: &Level, from: DVec3, to: DVec3| {
+        let physics = physics_api::world::of(&level.world).expect("it plays");
+        let way = (to - from).normalize().as_vec3();
+        physics.raycast(&Ray::new(from, way, 1_000.0), &Filter::default())
+    };
+    let (from, to) = (DVec3::new(-200.0, 32.0, 0.05), DVec3::new(100.0, 2.0, 0.05));
+    let hit = ray(&level, from, to).expect("the ground");
+    assert!(hit.point.distance(to) < 0.01, "{hit:?}");
+    assert!(hit.object.is_some_and(|object| object != cube));
+    assert!(hit.normal.y > 0.99, "{hit:?}");
+
+    // Into a pit two metres deep it goes on.
+    level.dig(to, 2.0);
+    level.play(0.1);
+    let hit = ray(&level, from, to).expect("the pit's side or floor");
+    assert!(hit.point.y < 1.9 && hit.point.x > to.x, "{hit:?}");
+    // The box is met first where it lies in the way.
+    let rests = level.at(cube);
+    let hit = ray(&level, rests + DVec3::new(-150.0, 1.0, 0.0), rests).expect("the box");
+    assert_eq!(hit.object, Some(cube));
+}
+
 /// The ground under a body is a collider too, and what simulates on solid
 /// ground (water) hears of it from the terrain alone.
 #[test]
@@ -244,6 +274,51 @@ fn a_hundred_thousand_edits_hold_what_falls_on_them() {
         let at = level.at(cube);
         assert!((1.4..3.6).contains(&at.y), "a box is at {at}");
         assert!((at - was).length() < 0.05, "a box moved from {was} to {at}");
+    }
+}
+
+/// What a dig leaves hanging falls to the ground, in a level with no physics
+/// component, and lies there as the ground's shape has it.
+#[test]
+fn a_block_whose_stem_is_dug_falls_to_the_ground() {
+    let add = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // 2 m wide, 4 m up, on a stem that is not under its middle: whole, it
+        // leans and still holds.
+        let edits = [add([0.6, 4.0, 0.0], 2.0), add([0.0, 7.0, 0.0], 1.0)];
+        let mut level = Level::new(surface, edits.into_iter());
+        level.play(0.5);
+        level.dig(DVec3::new(0.0, 4.0, 0.0), 2.0);
+        // Looked for, found, and the ground without it.
+        for _ in 0..100 {
+            level.play(0.1);
+            level.settle();
+            let runtime = VoxelTerrainRuntime::of(&level.world, level.terrain).unwrap();
+            if !runtime.fallen().is_empty() {
+                break;
+            }
+        }
+        let mut last = Vec::new();
+        for _ in 0..30 {
+            level.play(1.0);
+            let terrain = level.world.get::<VoxelTerrainComponent>(level.terrain);
+            last = terrain.unwrap().fallen.clone();
+            if !last.is_empty() && last.iter().all(|piece| piece.rests) {
+                break;
+            }
+        }
+        assert!(
+            last.iter().all(|piece| piece.rests),
+            "{surface:?}: {last:?}"
+        );
+        assert!(!last.is_empty(), "{surface:?}: nothing fell");
     }
 }
 

@@ -654,7 +654,9 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
@@ -1084,7 +1086,7 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 # Helio's wgpu: the upstream v31.0.1 tag plus Helio's patches, on our fork's
 # helio/v31.0.1 branch (acceleration-structure refit, sizes and safe
 # compaction; overlapping compute dispatches; allocation owners; the encoder
-# pool trim; pipeline constants by name). Patches only
+# pool trim; pipeline constants by name; opacity micromaps). Patches only
 # apply from the root manifest, so this mirrors Helio's own
 # `[patch.crates-io]`; patching the whole wgpu workspace keeps naga and
 # wgpu-types a single version. Change it together with Helio's.

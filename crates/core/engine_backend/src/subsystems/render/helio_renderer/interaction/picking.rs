@@ -6,8 +6,8 @@ use super::registrations::view_icon;
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pick::{
-    local_bounds, local_hits, nearest_sub_object, sub_objects_of, DeferredRayTest, RayTest,
-    SelectionVolume, VolumeHits,
+    local_bounds, local_hits, nearest_sub_object, sub_objects_of, DeferredRayTest, PickRay,
+    RayTest, SelectionVolume, VolumeHits,
 };
 use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
@@ -130,7 +130,7 @@ impl SceneInteraction {
         if direction == Vec3::ZERO {
             return PickQuery::default();
         }
-        let origin = self.view.relative(origin.to_array());
+        let ray = Cast::new(self.view, origin, direction);
         let selected = world.selected_entity();
         let candidates = world
             .query::<&StableId>()
@@ -143,7 +143,7 @@ impl SceneInteraction {
                     // An object with an editor icon (a light's billboard) picks
                     // by its icon, not by a box around nothing.
                     Some(size) => {
-                        let at = icon_hit(self.view, transform, size, origin, direction)?;
+                        let at = icon_hit(self.view, transform, size, ray.origin, direction)?;
                         Candidate {
                             id: String::new(),
                             yields: true,
@@ -155,9 +155,7 @@ impl SceneInteraction {
                     // Otherwise by what it draws: an object without content (an
                     // empty, a folder, a mesh not loaded yet) is picked in the
                     // hierarchy.
-                    None => {
-                        content_candidate(world, entity, transform, self.view, origin, direction)?
-                    }
+                    None => content_candidate(world, entity, transform, self.view, &ray)?,
                 };
                 candidate.id = id.0.clone();
                 candidate.yields = Some(entity) != selected;
@@ -217,7 +215,7 @@ impl SceneInteraction {
         if direction == Vec3::ZERO {
             return PickQuery::default();
         }
-        let relative_origin = self.view.relative(origin.to_array());
+        let ray = Cast::new(self.view, origin, direction);
         let candidates = world
             .query::<&StableId>()
             .filter_map(|(entity, _id)| {
@@ -237,17 +235,28 @@ impl SceneInteraction {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
-                content_candidate(
-                    world,
-                    entity,
-                    transform,
-                    self.view,
-                    relative_origin,
-                    direction,
-                )
+                content_candidate(world, entity, transform, self.view, &ray)
             })
             .collect();
         PickQuery { candidates }
+    }
+}
+
+/// A ray of unit `direction`, from its origin in the view's coordinates and in
+/// the world.
+struct Cast {
+    origin: Vec3,
+    direction: Vec3,
+    world_origin: DVec3,
+}
+
+impl Cast {
+    fn new(view: View, world_origin: DVec3, direction: Vec3) -> Self {
+        Self {
+            origin: view.relative(world_origin.to_array()),
+            direction,
+            world_origin,
+        }
     }
 }
 
@@ -258,12 +267,11 @@ fn content_candidate(
     entity: Entity,
     transform: TransformValue,
     view: View,
-    origin: Vec3,
-    direction: Vec3,
+    ray: &Cast,
 ) -> Option<Candidate> {
     let (min, max) = object_bounds(world, entity, transform, view)?;
-    let bounds = ray_aabb(origin, direction, min, max)?;
-    let content = test_content(world, entity, transform, view, origin, direction);
+    let bounds = ray_aabb(ray.origin, ray.direction, min, max)?;
+    let content = test_content(world, entity, transform, view, ray);
     let hit = if content.any {
         content.hit
     } else {
@@ -316,13 +324,18 @@ fn test_content(
     entity: Entity,
     transform: TransformValue,
     view: View,
-    origin: Vec3,
-    direction: Vec3,
+    ray: &Cast,
 ) -> ContentTest {
-    let local = local_ray(transform, view, origin, direction);
-    let (local_origin, local_direction) = local.unwrap_or((Vec3::ZERO, Vec3::Z));
+    let local = local_ray(transform, view, ray.origin, ray.direction);
+    let (origin, direction) = local.unwrap_or((Vec3::ZERO, Vec3::Z));
+    let ray = PickRay {
+        origin,
+        direction,
+        world_origin: ray.world_origin,
+        world_direction: ray.direction.as_dvec3().normalize(),
+    };
     let mut content = ContentTest::default();
-    local_hits(world, entity, local_origin, local_direction, |test| {
+    local_hits(world, entity, &ray, |test| {
         content.any = true;
         // Nothing of a degenerate object can be hit.
         if local.is_none() {
