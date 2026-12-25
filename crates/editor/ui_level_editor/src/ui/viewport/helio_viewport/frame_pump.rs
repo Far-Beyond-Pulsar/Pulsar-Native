@@ -24,31 +24,34 @@ impl HelioViewport {
                 .set_presence(ui_helio_viewport::presence_of(window));
 
             // The loading overlay shows while the runtime builds its renderer
-            // (the first build, the level's pipeline, a swap): a build compiles
-            // pipelines and the view shows its last frame meanwhile. It ends
-            // when the build is done or failed (the runtime's task says why).
-            match (this.runtime.is_building(), this.initial_load.is_some()) {
-                (true, false) => {
-                    let loading = this
-                        .shared_state
+            // and while the renderer builds a pipeline (the first, the level's,
+            // a swap, with the one before it still drawing). Its bar is the
+            // build's own counts. It ends when the build is done or failed
+            // (the runtime's task says why).
+            let build = this
+                .build_monitor
+                .as_ref()
+                .and_then(|monitor| monitor.snapshot());
+            let building = build.is_some() || this.runtime.is_building();
+            if building && this.initial_load.is_none() {
+                this.initial_load = Some(
+                    this.shared_state
                         .read()
                         .editor_loading
-                        .begin("Building the render pipeline…");
-                    loading.set_progress(0.05);
-                    this.initial_load = Some(loading);
-                }
-                (false, true)
-                    if this.runtime.frames() > 0
-                        || matches!(
-                            this.runtime.state(),
-                            engine_backend::services::render_runtimes::RuntimeState::Failed(_)
-                        ) =>
-                {
-                    if let Some(loading) = this.initial_load.take() {
-                        loading.set_progress(1.0);
-                    }
-                }
-                _ => {}
+                        .begin("Preparing the renderer\u{2026}"),
+                );
+            }
+            if let Some(loading) = &this.initial_load {
+                loading.set_build(build);
+            }
+            if !building
+                && (this.runtime.frames() > 0
+                    || matches!(
+                        this.runtime.state(),
+                        engine_backend::services::render_runtimes::RuntimeState::Failed(_)
+                    ))
+            {
+                this.initial_load = None;
             }
 
             let loading = this.shared_state.read().editor_loading.snapshot();

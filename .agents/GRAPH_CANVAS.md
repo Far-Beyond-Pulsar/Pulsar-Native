@@ -1,7 +1,7 @@
 # Graph canvas (Graphy render + interaction)
 
 The shared node-graph canvas lives in the Graphy submodule
-(`crates/third-party/graphy`). The Blueprint (Phase 4), Render Graph (Phase 5) and Shader
+(`crates/third-party/graphy`). The Blueprint (Phase 4) and Shader
 (Phase 6) editors use it, each below. No editor owns a renderer, layout, hit-testing, spatial
 index or input handling of its own.
 
@@ -110,32 +110,10 @@ hit-testing or input code of its own.
   Layered Blend per Bone (`editors/graph/masks.rs`), live preview controls.
 - The profile's `render_slot` must not read the canvas entity (see the note under *Shared picker*).
 
-## Render Graph (Phase 5): the second consumer
+## Render Graph (Phase 5): replaced
 
-`plugins/vendor/render_bps` has its own editor on the canvas and shares no code or
-registry with the Blueprint editor (the `EditorProfile` contract and its global registry
-were deleted; a profile is the `Arc<dyn GpuiProfile>` the editor passes to the canvas).
-
-- **One document.** Each graph of a `.rendergraph` (the main graph and one per section) is a
-  `graphy::GraphDescription` owned by its `GraphCanvas`. There is no second editable copy:
-  `document::decode` builds the graphs from the asset at load, `document::encode` writes the
-  asset from them at save, and validation, Compile and the preview read the same graphs
-  through a borrowed `DocRef`. Helio's `validate` and compiler take a `GraphAsset`, so those
-  paths ask the `DocRef` for a `buildable_asset` (reroutes joined, sections kept): a derived,
-  read-only projection, never edited and never kept.
-- **Nothing is lost at the boundary**: node ids and authoring order, params exactly as loaded
-  (a param equal to its default stays if the file had it; Helio reads `buffer` raw), params of
-  node kinds this build does not know, the wires of such nodes (pins are made from them),
-  reroutes (saved with their `type`), comments, section ports (the pins of the section graph's
-  entry and exit nodes), `format_version`, name and description.
-- `profile::RenderProfile` is the `GraphProfile`/`Presenter`: catalogue and node factory,
-  pin styles (shape by kind, ring when persistent), exact-type-string connection rule, section
-  nodes opening their graph, protected entry/exit nodes, and `pin_commands` (Graphy hook) for
-  dynamic Helio pins: a resource node's pin is named after the resource, so a parameter edit
-  returns the commands that move the wires to the renamed pin.
-- Render-only chrome stays in the plugin: toolbar (Save, Compile, Comment, Auto Layout), graph
-  tabs, node picker, context-menu entries (Collapse to Section, Expand Section), comment title
-  editor, the Sections, Buffers and Properties panels and the pipeline preview.
+The render graph editor (`plugins/vendor/render_bps`) no longer uses the canvas: it shows the
+graph as a table of passes by wired columns (`.agents/RENDER_GRAPH.md`, "Editor").
 
 ## Shader (Phase 6): the third consumer
 

@@ -20,13 +20,13 @@ reason instead of substituting another pipeline.
 | Layer | Where | What |
 |---|---|---|
 | `IntoGraph`, `RenderPipelineRegistry` | `helio` (`renderer/pipeline.rs`) | The extension seam. `RendererBuilder::with_graph(impl IntoGraph)` / `with_boxed_graph`. |
-| Graph asset + compiler | `helio-graph-asset` | `GraphAsset` (`.rendergraph` JSON), `NodeRegistry`, `validate`, `compile`, `GraphAssetPipeline` (an `IntoGraph`), `probe`. Knows no pass. |
-| Pass nodes | each pass crate's feature, `helio-spine`, `helio-presets` (`features.rs`) | One node per pass, registered by the feature that owns the pass (`registrar.node`); pins generated. |
+| Graph asset + compiler | `helio-graph-asset` | `GraphAsset` (`.rendergraph` JSON), `NodeRegistry`, `validate`, `compile`, `GraphAssetPipeline` (an `IntoGraph`). Knows no pass. Format v2: the columns passes share and each node's bindings (`crates/renderer/helio/docs/architecture/typed-bindings.md`). |
+| Pass nodes | each pass crate's feature, `helio-spine`, `helio-presets` (`features.rs`) | One node per pass, registered by the feature that owns the pass (`registrar.node`); pins declared (`with_ports`). |
 | Presets, default graphs | `helio-presets` (`presets.rs`, `graphs.rs`) | `Preset::nodes`: the frame's structure as node lists over its slots and phases, the same for every renderer config (the anti-aliasing node follows the project's TSR setting when the graph builds). `graph_asset` / `deferred_graph_asset`: the same list as a laid-out, sectioned `GraphAsset`. Helio registers no pipeline and has no default. |
 | Shipped pipelines | `plugins/vendor/default_pipelines` (`pulsar.default_pipelines`) | The pipelines the engine ships, as `.rendergraph` files in the plugin's folder, made from the presets for the enabled plugins; the migration of Helio's old built-in ids to them. |
-| Engine registry | `engine_backend::…::helio_renderer::pipelines` | Process-wide pipeline and node registries; the pin probe (on the engine's device); the open project's `.rendergraph` registration (plugin folders included) and its watcher; the hidden `preview:N` pipelines; `PipelineIdMigration`. |
+| Engine registry | `engine_backend::…::helio_renderer::pipelines` | Process-wide pipeline and node registries (no device needed); conversion of format v1 files on load (the original kept in `.pulsar/trash/rendergraph-v1/`); the open project's `.rendergraph` registration (plugin folders included) and its watcher; the hidden `preview:N` pipelines; `PipelineIdMigration`. |
 | Selection | level `world_settings.render_pipeline` (+ `pipeline_version`) | An asset picked in World Settings: a project-relative `.rendergraph` path (a plugin's folder included); `None` is no pipeline. Editor: poller pushes it to every viewport mailbox, which rebuilds the renderer at a frame boundary (also when the asset is saved again: `pipelines::PipelineState::Assigned.revision`). Game: `load_level` records it, `game_renderer` builds from it. |
-| Editor | `plugins/vendor/render_bps` | The render graph editor on the Graphy canvas (`.agents/GRAPH_CANVAS.md`), plus a live preview. |
+| Editor | `plugins/vendor/render_bps` | The render graph table editor, plus a live preview. |
 | Trait | `pulsar_traits::builtin` | `pulsar.IntoGraph`, provided into every project at `plugins/pulsar/traits/into_graph.trait.json` (the engine's mount). |
 
 ## Pass nodes
@@ -48,9 +48,8 @@ state, and a node errors by name when what it needs has not been built
   resolution follows the project's TSR setting, so use the TSR node with TSR on.
 - **Performance markers are not nodes.** A pass registered `with_marker_after()`
   gets the profiler's marker from the compiler, using the registry's marker.
-- **Host inputs** (`host.<name>`) declare what the renderer supplies each frame.
-  **SceneDB buffers** (`scenedb.<key>`, titled `SceneDB::GPU::<key>`) are one node
-  per buffer. A pass that consumes one has an input for it.
+- **Columns** carry data: what the host supplies, a scene (SceneDB) buffer and what a
+  pass publishes are each a column of the graph, identified by name and type.
 
 ## Editor-only nodes
 
@@ -74,16 +73,14 @@ A plugin's pass is a node of its feature, not a registry call of its own. The
 plugin's root submits `RenderFeatureRegistration` (`origin: pulsar_plugins::origin!()`,
 `features`, `configure`); the feature's `Feature::register` calls `registrar.node(
 NodeDescriptor)` with kind `helio.pass.<name>` (`pass_node` shape: `enabled`
-parameter, `with_generated_pins`, `.in_slot(..)` or `.drawer(Phase, order)`).
+parameter, `with_ports`, `.in_slot(..)` or `.drawer(Phase, order)`).
 `engine_backend::..::pipelines::graph_node_registry()` is the core nodes, Helio's
 default features and `plugin_features()` (`pulsar_plugins::registered`, so only
 enabled plugins). It is made again when `pulsar_plugins::generation()` changes
-(the project's plugin set), as are the default pipelines plugin's files and the pin
-probe.
+(the project's plugin set), as are the default pipelines plugin's files.
 
-- The probe builds nodes with `render_features::configure(config)`, the plugins'
-  settings, so a node that builds nothing without its feature's settings has the
-  pins of the pass it adds.
+- A node's pins are the ports its feature declares (`NodeDescriptor::ports(&params)`):
+  they need no device and no settings.
 - A disabled plugin's nodes are unregistered and recorded absent
   (`NodeRegistry::mark_absent`, `render_features::disabled_feature_nodes`): a graph
   naming one fails validation with `missing node `<kind>` (plugin <id> disabled)`,
@@ -92,10 +89,10 @@ probe.
   and the registry's finishers (voxel offers its ground to foliage placement that way),
   not `find_pass`.
 - Test: `plugins/vendor/voxel/tests/graph_node.rs`. Every plugin below has the same
-  `tests/graph_node.rs`: each node registered with its feature, generated pins and
+  `tests/graph_node.rs`: each node registered with its feature, declared ports and
   `enabled`, the plugin's node kinds in the default pipeline's order (`Preset::nodes`),
   the compiled graph's passes in order (and none with every node `enabled` off), the
-  probed pins, and the `missing node ... (plugin <id> disabled)` message. The GPU
+  ports its passes declare, and the `missing node ... (plugin <id> disabled)` message. The GPU
   parts skip with no adapter.
 
 Lights, sky, fog, water, foliage and particles (`<kind>` is `helio.pass.<name>`; slots
@@ -133,9 +130,9 @@ configured view phases and is submitted before the `WaterSim` execution timestam
 
 Every pass the default deferred pipeline can hold from these plugins is a node of its
 feature (`pass_node`, kind `helio.pass.<name>`), each with an `enabled` parameter and
-generated pins. Tests: `plugins/vendor/{meshes,decals,sprites,materials}/tests/graph_node.rs`
+declared ports. Tests: `plugins/vendor/{meshes,decals,sprites,materials}/tests/graph_node.rs`
 (registered with the feature as owner, default placement order, a graph asset builds them
-and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
+and `enabled` off bypasses them, declared ports, disabled plugin => absent).
 
 | Plugin | Node kind | Title | Placement |
 |---|---|---|---|
@@ -158,9 +155,7 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 The virtual geometry node builds the whole chain (stream begin, BVH, inputs, early and
 late cull and raster, stream end, shade) as one unit, because the passes hand
 each other runtime state and buffers; it builds only for a `VgSettings` runtime and where the
-device supports it. The probe's config has no host part, so the meshes' `configure_renderer`
-gives a config without `VgSettings` an idle placeholder runtime (a renderer's config has the
-host part's before it runs), and the node gets the pins of the chain. The sprite overlay is
+device supports it. The node declares the ports of the whole chain. The sprite overlay is
 likewise one node for its cull and batch passes. `SpriteSimulatePass` and the 2D radiance
 cascade passes (`helio-pass-sprite-simulate`, `helio-pass-radiance-cascades-2d`) have no
 node: they are built by examples around buffers the host owns (slot velocities, occupancy
@@ -285,40 +280,19 @@ editor, session or participant.
 Voxel is one `ChunkPass` (residency, generation, G-buffer, the cut ray streams walk, sun pages are inside
 it), so it is one node. The debug overlay node takes the host's `DebugOverlayState` as the
 `DebugOverlayHost` setting (`RendererConfig::with_feature`); with none it owns a hidden state,
-reached through the built pass (`find_pass_mut::<DebugOverlayPass>()`); its `visible`
+reached through the handle the pass offers (`renderer.offered(DEBUG_OVERLAY)`); its `visible`
 parameter shows it. Not nodes by design: the performance analyzers (markers the compiler
 adds), `BakeInjectPass` (a persistent pass the host installs after a bake) and the status
 screen's overlay (the renderer's own graph when no pipeline builds).
 
-## Pins are generated
+## Pins are declared
 
-No node lists its resources by hand. `RenderPass::scene_buffers` (SceneDB keys a
-pass consumes) joins `reads()` / `writes()` / `declare_resources` as what a pass
-declares, and `helio_graph_asset::probe` builds the registered passes on a device
-and derives each node's pins:
-
-- outputs: everything its passes write, typed by how the pass declares it
-  (`write_buffer` is a buffer, colour and group writes are textures, depth is depth);
-- inputs: everything its passes read, by who supplies it:
-  - written by an earlier node: an ordinary input;
-  - written only by a *later* node: a **history** input (last frame's value; Hi-Z
-    reads `depth`). Its wire does not order the graph, so feedback is not a cycle;
-  - supplied by the host: a Scene input;
-  - written by no node: an **optional** input (the pass binds a fallback);
-- SceneDB: a Buffer input `scenedb.<key>` per consumed key.
-
-The result goes into the registry's pin table, shared by every descriptor, so
-registering order does not matter and nothing re-registers when a probe finishes. A graph
-asset keeps the pins its generated nodes had when it was written (`GraphAsset::pins`, see
-"Pin records and rebuilds"), so it validates where nothing probes.
-`engine_backend` runs the probe once per plugin set, on demand (the render graph editor
-opening, or a project graph that did not validate without pins), on the engine's one device
-(`render_runtimes::global().device()`: the window's, a headless one only where no window
-offered one). `graph_node_registry` waits for it; `current_node_registry` never does
-(registering a pipeline must not wait). With no GPU the nodes have flow pins only (graphs
-still build). `Compile` reports why when it failed.
-
-The pin type of a SceneDB buffer is the buffer kind, not its row type.
+A pass declares typed ports (`Ports::declare`), and its feature declares the node's
+(`NodeDescriptor::with_ports`, or `ports(&params)`), so the pins need no device and no
+probe. A port names the column it wires to by default and has a type; the file records
+what each port is bound to, and a port it leaves out is wired by default ("" keeps it
+disconnected). A node's bindings apply to every pass it adds. The design is
+`crates/renderer/helio/docs/architecture/typed-bindings.md`.
 
 ## Pins
 
@@ -334,13 +308,6 @@ kind, persistence and resource name match, because Helio binds resources by name
 | Buffer | square | second outline |
 | Scene (host input) | hexagon | – |
 | Frame (the presented image) | screen (rounded rectangle) | – |
-
-**Frame.** `PinKind::Frame` is the frame buffer (`ctx.target`), not a named resource and no
-buffer (no Get/Set). The probe gives a node a `out_frame` output when one of its passes
-declares `writes_target`; the Output has an optional `frame` input. The generated graphs
-wire the last such node to it, and routing validation takes that wire as "this node writes
-the final output" (a graph with no frame wire still uses the flow wire into the Output).
-Execution says what runs when; the frame wire says where the image goes.
 
 ## Execution and data
 
@@ -370,13 +337,8 @@ command buffers ahead of the graphics ones.
 ## The default deferred graph
 
 `deferred_graph_asset(registry)` is On Frame Start, every pass in execution order,
-then the Output, chained by flow wires, and laid out. With probed pins it is also
-wired producer to consumer: an input to the last earlier pass that writes the
-resource, a history input to the last pass that writes it in the frame. Host and
-SceneDB inputs get a source node **per pass that reads them**, placed beside that
-pass (like a property node in a shader graph), so no wire crosses the graph to reach
-its source. With no pins it is just the chain, which builds the same pipeline; the
-shipped `Deferred.rendergraph` uses that form, so it needs no probe.
+then the Output, chained by flow wires, and laid out, with the columns the passes
+share and each node's ports bound to them (by name and type; no device needed).
 
 The graph **is** the preset: both are `Preset::nodes` (`graph_asset(preset, registry)`
 takes the instances with their parameters), so the nodes features placed at the
@@ -436,16 +398,8 @@ The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `H
   has never heard of joins the shipped pipelines by placing its nodes, and the frame's
   structure has one owner (the spine's presets). A hand-authored file could drop an absent
   kind's nodes but never pick up a new one's, and would be a second copy of the structure.
-  (Unity's URP frame is code with Renderer Features injected at events; UE's is code with
-  SceneViewExtensions; neither ships a hand-expanded frame asset.)
-- **Wired, readable form.** With the pins the engine's probe found
-  (`pipelines::current_node_registry`), a file is every pass wired to what supplies its
-  inputs (Get/Set buffer nodes beside each pass), laid out in lanes and sections, with the
-  pins it was wired from recorded in it (`GraphAsset::pins`). Before the probe has run it is
-  the chain form (On Frame Start, every node on one execution chain, the Output), which
-  builds the same pipeline. The render graph editor waits for the probe before it reads a
-  file, so it always shows the wired form. The swap from one form to the other rebuilds no
-  renderer (see "Rebuilds" below).
+- **Wired, readable form.** A file records the columns its passes share and each node's
+  bindings, laid out in lanes and sections. Making one needs no device.
 - **Read-only; make your own from a copy.** Like every plugin folder the files cannot be
   written (`engine_fs::virtual_fs::mount_of`, `ReadOnlyMount`). The render graph editor
   opens them read-only, says which plugin serves them, and its toolbar's **Save a copy to
@@ -461,26 +415,16 @@ The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `H
 - **Packaged games** ship the packager's snapshot of the folder (`InGame::Snapshot`).
 - Tests: `plugins/vendor/default_pipelines/tests/` (the files for a registry);
   `plugins/installed/tests/default_pipelines.rs` (as the editor and a game read them: wired
-  once probed, valid with routing and in a game from the pin record, the chain form's build
-  key, the render graph editor's loader; a copy saved, edited, selected and built; the editor
+  and valid, the preset asset's build key, the render graph editor's loader; a copy saved, edited, selected and built; the editor
   renderer on Vulkan and D3D12; old ids).
 - Repository: [Plugin_DefaultPipelines](https://github.com/Far-Beyond-Pulsar/Plugin_DefaultPipelines),
   vendored at `plugins/vendor/default_pipelines`.
 
-## Pin records and rebuilds
-
-**Pin records.** A generated node's pins come from what its passes declare, which takes a
-device to find. A graph asset records the pins of the generated node kinds it uses
-(`GraphAsset::pins`, written by `GraphAsset::cache_pins`: `graph_asset` and the render graph
-editor's save do it), as UE's graphs serialise each node's pins and reconcile them with the
-live signature on load. Validation and compile read the registry through
-`NodeRegistry::with_pin_fallback(&asset.pins)`: a kind no probe has given pins takes the
-record's, so a wired graph validates and builds where nothing probes (a game, a tool);
-probed pins win, so a wire the passes no longer declare is an error, not trusted.
+## Rebuilds
 
 **Rebuilds.** The engine bumps a registered graph's revision, which rebuilds the renderers
 running it, only when its build key changes (`Validation::build_key`: the executing nodes in
-build order with their ids and parameters). Moving nodes, comments, sections, the pin record
+build order with their ids and parameters). Moving nodes, comments, sections
 and wires that keep the order change nothing a renderer builds.
 
 **Hot-reload swap policy.** Each feature declares which of its pass types shader hot reload
@@ -495,7 +439,7 @@ a shader built with `device.create_shader_module` instead of `helio_core::shader
 
 ## Layout
 
-`helio_graph_asset::auto_layout` (also the editor's Auto Layout button) is a layered
+`helio_graph_asset::auto_layout` is a layered
 layout for execution graphs: executing nodes are ranked by a stable topological sort
 of the flow and data wires and run left to right; a data-only node is placed in a
 column directly left of the first node that uses it; runs of one palette category
@@ -507,54 +451,20 @@ comments (ids starting `lane:`) and keeps the author's.
 Node titles read `Group: Action` (`Shadows: Render Atlas`, `Culling: Depth Pyramid
 (Hi-Z)`) so a node says what it is and sorts with its group in the palette.
 
-## Buffers (variables)
+## Columns
 
-A buffer is a variable: a name for a texture, depth target or buffer that exists
-only to keep the graph tidy. Wires between passes are not drawn; a pass reads a
-buffer through a **Get** node on its left (`core.buffer_get`, param `buffer` =
-`<tag>:<name>`) and writes one through a **Set** node on its right
-(`core.buffer_set`). Any number of Get and Set nodes can name the same buffer.
+The data a graph carries is its column table (`GraphAsset::columns`) and each node's
+bindings (`NodeInstance::inputs` / `outputs`); flow wires only order the nodes. Format 1
+files (buffer Get/Set nodes, data wires, pin records) are converted on load
+(`helio_graph_asset::migrate_v1`).
 
-`helio_graph_asset::buffers::flatten` removes them before validation and
-compile: each Get is wired to the latest Set that runs before the node using it
-(by execution rank); a Get with no earlier Set is a history read (last frame) or
-a host input. The compiled graph is exactly what direct wires would give.
+## Sections (groups)
 
-- Node titles read `Get <name>` / `Set <name>` (`buffers::title_of`, and
-  `RenderPresenter` titles the node).
-- The editor's left **Buffers** panel (`render_bps/src/buffers_panel.rs`) lists
-  every buffer the generated nodes read or write (`buffers::known_buffers`),
-  searchable, grouped by kind, each with Get and Set buttons that add a node.
-- Auto layout puts a pass's Gets left and Sets right of it; host inputs that are
-  declared but unused form a "Host Inputs" group.
-- Nodes and lanes collapse into sections (see Sections below).
-
-## Sections (collapsed nodes)
-
-The default graph is grouped into **sections**: one named node per stage of the
-frame (Scene Prep, Geometry, Lighting, ...), each holding its passes and their
-Get/Set buffer nodes. The main graph is then short: On Frame Start, the sections
-in execution order, Output.
-
-- A section is `GraphAsset::sections` (`GraphSection`: id, name, ports, nodes,
-  connections) placed by a node of kind `section:<id>`. Inside, the pseudo nodes
-  `$entry` / `$exit` stand for its ports (`SECTION_ENTRY` / `SECTION_EXIT`).
-- It is organisation only: `sections::expand` puts the nodes back in place and
-  joins the wires across the ports before the buffers are flattened, validated and
-  built. A section is placed once (its nodes keep their ids).
-- In the editor a section is a graph of its own (a `GraphCanvas` per section, document
-  node type `section:<id>` as in the asset) placed by one node that opens it (double-click,
-  or the left **Sections** tab). The context menu has **Collapse to Section** (selection to a
-  new section, the crossing wires becoming ports) and **Expand Section** (`render_bps::collapse`,
-  tested to give back the same pipeline as `sections::expand`). An expanded section stays in
-  the list so undo can find it. Section ports are the pins of the section graph's entry and
-  exit nodes; comments inside a section are not part of the format and are not saved.
-- `sections::sectionize` makes the sections from the lane groups of
-  `auto_layout`; On Frame Start and Output stay outside. Auto Layout on a graph
-  with sections lays out each inside and the main graph as a row.
-- The left panel has two tabs: **Sections** (open any section) and **Buffers**.
-- Compile and Save check the whole document (main graph and every section) and apply it to
-  the preview.
+`GraphAsset::sections` (`GraphSection`: id, name, flow ports, nodes, connections), each placed by a
+node of kind `section:<id>` in the flow chain, with the pseudo nodes `$entry` / `$exit` inside. It is
+organisation only: `sections::expand` puts the nodes back before validation and compile. The render
+graph editor shows each as a named, collapsible group of passes (nested sections are flattened into
+their outer group when the order is written).
 
 ## Resource nodes
 
@@ -575,32 +485,38 @@ and publish it by name (`write_texture_binding` / `write_buffer_binding`).
   pipeline replaces it.
 - New passes register a node with `NodeRegistry::register` (`pass_node` shows the
   shape). `helio-graph-asset` must stay free of pass types.
-- A pass that fetches a SceneDB buffer lists it in `RenderPass::scene_buffers`.
-  Files with several `RenderPass` impls were declared by hand where the key is used.
 
 ## Editor
 
 `render_bps` is a built-in editor, registered at link time like the Blueprint editor
-(`pulsar_engine` feature `render-graph`, on by default; it no longer needs `blueprint`).
-It has its own editor on the shared Graphy canvas (`.agents/GRAPH_CANVAS.md`, "Render Graph
-(Phase 5)") and links nothing of the Blueprint editor.
+(`pulsar_engine` feature `render-graph`, on by default).
+
+It shows the graph as a table: passes in run order down the side, grouped into collapsible
+groups (sections), one column per `(name, type)` the passes are wired to, and a mark where a
+pass writes, reads, both, reads last frame, or reads something nothing writes. A cell the pass
+has no port for is hatched and inert; an empty plain cell connects on click. Pins and params
+come from each node's declaration (`NodeDescriptor::ports`); the wiring the table shows is what
+Helio's `from_records`, `bind_defaults`, `check` and `run_set` give. Edits write column bindings
+and the flow chain (format 2); wiring left to default is written with the first edit, so a later
+edit cannot rewire it. A format 1 file is migrated on open, rewritten when writable with the
+original kept under `.pulsar/trash/rendergraph-v1/`; plugin folder graphs are never written.
 
 | File | What |
 |---|---|
-| `model.rs` | Domain rules, pure: registry, pin type strings and styles, catalogue and node factory, params, dynamic-pin commands, auto layout, checks |
-| `document.rs` | `.rendergraph` <-> Graphy graphs (`RenderDocument`, borrowed `DocRef`), the buildable projection |
-| `collapse.rs` | Collapse to / expand a section, as graph commands |
-| `profile.rs` | `RenderProfile`: `GraphProfile` + `Presenter` for the canvas |
-| `editor.rs`, `view.rs` | The editor entity (tabs, undo, save, Compile, picker) and its views |
-| `sections_panel.rs`, `buffers_panel.rs`, `preview.rs` | Sections and Buffers lists, the preview |
+| `model.rs` | The order, groups, resolved table and edits, pure over `GraphAsset` |
+| `layout.rs` | Row and column geometry, line spans and marks, computed once per edit |
+| `table.rs` | The virtualized table: only rows and columns in view are built; cells, lines and pegs are one canvas; hit testing is arithmetic; one hatch quad |
+| `panels.rs`, `dialogs.rs` | Toolbar, docks, status bar; menus, search, Add pass, column picker, Reorder (lists are `uniform_list`) |
+| `editor.rs`, `editor/sharing.rs` | State, undo (keyed JSON diffs), save, compile, GPU times; multi-user model |
+| `document.rs` | Load, migrate, save, copy |
+| `seam.rs` | The Helio API still being converted to typed bindings, in one place |
+| `preview.rs` | The pipeline preview |
 
-The **preview** above Properties is a Helio renderer on the editor's shared device,
-drawing a private test scene through the graph; Compile and Save apply the graph (a
-graph with errors is reported, not applied). It uses the shared frame pacer and
-publish-driven repaint pump from `ui_helio_viewport`; scene setup, camera controls,
-surface lifecycle, and preview status remain local to this panel. The level editor
-keeps its more involved surface lifecycle and frame pump policy local because they
-coordinate level loading, thumbnails, and viewport input (issue 1419).
+The **preview** in the right dock is a Helio renderer on the editor's shared device, drawing a
+private test scene through the graph; Compile and Save apply the graph (a graph with errors is
+reported, not applied). Its measured GPU times fill the table's GPU column, matched to a node by
+pass name (`helio.pass.<name>`); Helio has no node-to-pass mapping, so a node whose pass is
+named otherwise shows no time.
 
 ## Lighting models and the unlit stand-in
 
@@ -616,36 +532,13 @@ without the lights is an unlit G-buffer pipeline. The fallback is not silent:
 takes it. Helio `docs/architecture/plugin-migration.md` (lighting models) has
 the design; `graph_parity` pins it.
 
-## Routing validation
+## Wiring checks
 
-A pipeline once rendered black: a pass's result never reached the output, and
-because Helio resolves a read by resource name against earlier passes, the graph
-built, locked and ran. Routing validation says so, from declarations only (no
-GPU work, no per-frame readback).
-
-One engine, `helio_core::check_routing` (`graph/routing.rs`), takes an ordered
-list of units (reads, writes, whether it produces the presented target) and the
-host-supplied inputs. Two front ends feed it:
-
-- **The asset** (`helio_graph_asset::routing`): one unit per node from its pins,
-  in the compiler's order; `Scene` pins and `scenedb.*` buffers are the host's,
-  history and optional inputs need no writer, and the node whose flow wire enters
-  the Output writes the final output. `validate` appends the findings, so the
-  render graph editor's **Compile** shows them (`render_bps` lists warnings in its
-  status, errors stop the compile). A graph with no executing node reports nothing.
-- **The built graph** (`RenderGraph::routing_issues`): one unit per pass from
-  `PassDeclaration`. `Renderer::construct` logs it for every graph, graph asset or
-  legacy builder (`helio::routing`: error for a missing output, warn for the
-  rest), and `engine_backend` adds one line with the pipeline id.
-
-Findings: a resource written and never read (or overwritten before any read), a
-read nothing writes (not host, history or optional), a unit whose writes cannot
-lead to the output, a final output **no pass writes** (error), and a later output
-writer that ignores the earlier one. A pass that draws the frame's image into
-`ctx.target` says so with `RenderPass::writes_target` (FXAA, TSR unless
-intermediate, PostProcess); the target is not a named resource, so this is
-declared, not derived. Overlays do not declare it. Pass-level reads carry no
-optionality, so a read a pass can do without shows as a warning there.
+Wiring is checked from the declared ports when a graph is validated and when it is bound
+(`helio_core::graph::ports::check`, `RenderGraph::bind_errors`): a type that does not
+match, an ambiguous or unknown column, or two attachments that disagree stop the build and
+the pipeline reports `PipelineStatus::Invalid`. An input nothing produces is not an error:
+the pass reads its type's blank, or is off for the frame.
 
 ## Migration of implicit pipelines
 
@@ -662,9 +555,6 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 
 ## Known gaps
 
-- The shipped files are wired only once the engine's probe has run in the process (the
-  render graph editor runs it; a renderer does not). A packaged game snapshots the folder as
-  the packager's process had it.
 - Plugin passes declare no hot-reload swap policy yet (`FeatureRegistrar::swappable`): a
   shader edit in one replaces the graph whole (its unedited pipelines are taken over), so the
   passes lose their history for a moment.
@@ -676,9 +566,6 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
   opens (the engine's `graph_node_registry` does).
 - Forward and simple pipelines are still legacy builders; their passes are not
   all nodes yet (`forward_lit` is).
-- Pass construction still hands buffers between passes through `find_pass`. Making
-  them resources the graph owns and sizes from the pins is the next step.
-- The probe builds every registered pass once: a second or two at first use.
 - The preview has no sky, no gizmos or picking, simple pacing.
 - Project render graphs (plugin folders included) are compiled and registered by the
   engine the first time a renderer or the picker asks for a pipeline of the open project

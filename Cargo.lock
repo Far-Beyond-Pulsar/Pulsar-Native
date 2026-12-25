@@ -7855,7 +7855,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8022,7 +8021,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8056,7 +8054,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
- "helio-pass-debug-overlay",
  "wgpu",
 ]
 
@@ -8148,7 +8145,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8276,6 +8272,7 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
+ "helio-water-api",
  "image",
  "miniz_oxide",
  "naga",
@@ -8575,7 +8572,9 @@ name = "helio-water-api"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "helio-core",
  "scenedb_api",
+ "wgpu",
 ]
 
 [[package]]
@@ -8779,11 +8778,9 @@ dependencies = [
  "engine_fs",
  "object 0.39.1",
  "pdb",
- "proc-macro2",
  "pulsar_hot_reload",
- "quote",
  "serde_json",
- "syn 2.0.119",
+ "source_changes",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
@@ -12281,6 +12278,7 @@ dependencies = [
 name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -17238,7 +17236,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17249,12 +17247,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
 dependencies = [
  "quasar-core",
 ]
@@ -17262,7 +17260,7 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=e238a3550252363e619896c3a3c149a60a10d57e#e238a3550252363e619896c3a3c149a60a10d57e"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
 
 [[package]]
 name = "quick-error"
@@ -17858,9 +17856,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "gpui-ce",
- "graphy",
- "graphy-gpui",
- "graphy-render",
+ "helio-core",
  "helio-graph-asset",
  "helio-presets",
  "log",
@@ -17869,12 +17865,12 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "rust-i18n",
+ "serde",
  "serde_json",
  "tracing",
  "ui",
  "ui_common",
  "ui_helio_viewport",
- "uuid 1.25.0",
  "wgpu",
 ]
 
@@ -19799,6 +19795,15 @@ dependencies = [
  "solid-rs",
  "thiserror 2.0.20",
  "zip 9.5.0",
+]
+
+[[package]]
+name = "source_changes"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
