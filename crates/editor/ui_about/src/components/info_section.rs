@@ -72,6 +72,6 @@ pub fn render_credits(credits: &Credits, theme: &ui::Theme) -> impl IntoElement 
         .w_full()
         .items_center()
         .gap_3()
-        .child(credits.logos(36.0, theme.foreground))
+        .child(credits.logos(72.0, theme.foreground))
         .child(credits.texts(theme.muted_foreground))
 }

@@ -209,11 +209,18 @@ impl Render for LoadingScreen {
             .child(vignette_overlay())
             .child(top_tint())
             .children(self.credits.as_ref().map(|credits| {
+                let color = gpui::white().opacity(0.75);
                 div()
                     .absolute()
                     .top(px(24.0))
                     .right(px(32.0))
-                    .child(credits.logos(28.0, gpui::white().opacity(0.75)))
+                    .w(px(340.0))
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(12.0))
+                    .child(credits.logos(64.0, color))
+                    .child(credits.texts(color).text_right())
             }))
             .child(
                 div()

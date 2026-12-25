@@ -40,13 +40,14 @@ impl Credits {
         self.0.is_empty()
     }
 
-    /// The logos in a row, `height` px high; a name where there is none.
+    /// The logos in a row, `height` px high, as their files have them: ground and
+    /// clear space are the owner's to give. A name where there is none.
     pub fn logos(&self, height: f32, color: Hsla) -> impl IntoElement {
         div()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(height * 0.6))
+            .gap(px(height * 0.3))
             .children(self.0.iter().map(|(credit, logo)| {
                 match logo {
                     Some(logo) => img(logo.clone())
@@ -63,14 +64,14 @@ impl Credits {
     }
 
     /// What they say beside their logos and names.
-    pub fn texts(&self, color: Hsla) -> impl IntoElement {
+    pub fn texts(&self, color: Hsla) -> Div {
         let texts = self.0.iter().map(|(credit, _)| &credit.text);
         v_flex()
             .gap_1()
+            .text_center()
             .children(texts.filter(|text| !text.is_empty()).map(|text| {
                 div()
                     .text_xs()
-                    .text_center()
                     .text_color(color)
                     .child(text.clone())
             }))
