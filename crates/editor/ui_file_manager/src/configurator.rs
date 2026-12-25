@@ -21,10 +21,14 @@ use window_manager::{default_window_options, PulsarWindow};
 use crate::utils::actions::{CloseImportWindow, StartImport};
 
 mod files;
+mod presets;
 mod results;
 mod settings;
 
 use files::SourceFile;
+pub(crate) use presets::save_presets;
+use presets::NewPreset;
+pub(crate) use results::tell_host;
 use results::Results;
 use settings::{FieldInput, Format};
 
@@ -58,7 +62,7 @@ pub fn offer_import(
     host: AnyWindowHandle,
     cx: &mut App,
 ) {
-    offer(project_root, by_ext, false, host, cx);
+    offer(project_root, by_ext, Offer::Asked, host, cx);
 }
 
 /// [`offer_import`] for files a scan found a while ago: those that are gone,
@@ -69,13 +73,35 @@ pub(crate) fn offer_found_files(
     host: AnyWindowHandle,
     cx: &mut App,
 ) {
-    offer(project_root, by_ext, true, host, cx);
+    offer(project_root, by_ext, Offer::Found, host, cx);
+}
+
+/// [`offer_found_files`], imported at once with the settings of the last
+/// import. The window shows how that goes, or what stands in the way: it
+/// does not start when an asset would be replaced.
+pub(crate) fn import_with_last_settings(
+    project_root: PathBuf,
+    by_ext: FilesByFormat,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
+    offer(project_root, by_ext, Offer::FoundWithLast, host, cx);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Offer {
+    /// The user picked the files.
+    Asked,
+    /// A scan found them, a while ago.
+    Found,
+    /// As [`Self::Found`], and the import starts with the last settings.
+    FoundWithLast,
 }
 
 fn offer(
     project_root: PathBuf,
     mut by_ext: FilesByFormat,
-    only_unlinked: bool,
+    how: Offer,
     host: AnyWindowHandle,
     cx: &mut App,
 ) {
@@ -105,12 +131,16 @@ fn offer(
             editor_task_queue::TaskDuration::Short,
         ),
         move |_| {
-            if only_unlinked {
+            if how != Offer::Asked {
                 by_ext = asset_import::still_unlinked(&root, by_ext);
             }
+            let mut presets = asset_import::ImportPresets::load(&root).formats;
             let formats: Vec<Format> = by_ext
                 .into_iter()
-                .filter_map(|(ext, sources)| Format::read(&root, ext, &sources))
+                .filter_map(|(ext, sources)| {
+                    let presets = presets.remove(&ext).unwrap_or_default();
+                    Format::read(&root, ext, &sources, presets)
+                })
                 .collect();
             let _ = tx.send_blocking(formats);
             Ok::<(), String>(())
@@ -119,14 +149,22 @@ fn offer(
     cx.spawn(async move |cx| {
         // A closed channel means the task failed; its log says why.
         if let Ok(formats) = rx.recv().await {
-            cx.update(|cx| show(project_root, formats, host, cx));
+            let start = how == Offer::FoundWithLast;
+            cx.update(|cx| show(project_root, formats, start, host, cx));
         }
     })
     .detach();
 }
 
-/// Show `formats` in the project's import window.
-fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: &mut App) {
+/// Show `formats` in the project's import window. With `start`, a new window
+/// starts the import with the last settings.
+fn show(
+    project_root: PathBuf,
+    formats: Vec<Format>,
+    start: bool,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
     use ui_common::PulsarWindowExt as _;
     if formats.is_empty() {
         let message = t!("FileManager.Import.NothingLeft").to_string();
@@ -140,6 +178,7 @@ fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: 
             ImportConfiguratorParams {
                 project_root,
                 formats,
+                start,
                 host,
             },
             cx,
@@ -148,6 +187,10 @@ fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: 
     };
     if view.read(cx).results.is_some() {
         // It shows an import that runs. These files wait in the message.
+        let with_last = formats
+            .iter()
+            .filter(|format| format.presets.last.is_some());
+        let with_last = with_last.map(|format| format.ext.clone()).collect();
         let by_ext = formats
             .into_iter()
             .map(|format| {
@@ -155,7 +198,7 @@ fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: 
                 (format.ext, files.collect())
             })
             .collect();
-        crate::utils::import_scan::announce_new_files(project_root, by_ext, host, cx);
+        crate::utils::import_scan::announce_new_files(project_root, by_ext, with_last, host, cx);
         return;
     }
     view.update(cx, |view, cx| view.add(formats, cx));
@@ -166,6 +209,8 @@ fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: 
 pub struct ImportConfiguratorParams {
     project_root: PathBuf,
     formats: Vec<Format>,
+    /// Import at once, with the last settings.
+    start: bool,
     host: AnyWindowHandle,
 }
 
@@ -189,6 +234,8 @@ pub struct ImportConfigurator {
     rows: Vec<Row>,
     /// Assets that two or more checked files would write.
     contested: HashSet<PathBuf>,
+    /// The preset that is given a name, if one is.
+    new_preset: Option<NewPreset>,
     /// How the import goes, once it started.
     results: Option<Results>,
     focus_handle: FocusHandle,
@@ -205,11 +252,20 @@ impl ImportConfigurator {
             mode: ImportMode::Link,
             rows: Vec::new(),
             contested: HashSet::new(),
+            new_preset: None,
             results: None,
             focus_handle: cx.focus_handle(),
             host: params.host,
         };
         this.files_changed(cx);
+        if params.start {
+            this.apply_last(cx);
+            // What would be replaced is for the user to see first.
+            let mut files = this.formats.iter().flat_map(|format| &format.files);
+            if !files.any(|file| file.replaces) {
+                this.start_import(cx);
+            }
+        }
         this
     }
 
@@ -256,6 +312,7 @@ impl ImportConfigurator {
         if !self.can_import() {
             return;
         }
+        self.remember_last(cx);
         let requests = self
             .formats
             .iter()
@@ -463,7 +520,11 @@ impl Render for ImportConfigurator {
         v_flex()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, _: &CloseImportWindow, window, _| window.remove_window()))
+            .on_action(cx.listener(|this, _: &CloseImportWindow, window, cx| {
+                if !this.stop_naming(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .on_action(cx.listener(|this, _: &StartImport, window, cx| {
                 // Enter belongs to what has focus: a number field takes its
                 // value, a button is pressed.

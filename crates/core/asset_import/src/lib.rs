@@ -10,6 +10,7 @@
 //! - [`importer`] is the per-format conversion, selected by extension: each
 //!   format's importer is a plugin's registration (the meshes' models).
 //! - [`options`] are the import options an importer offers a configurator.
+//! - [`presets`] are import settings kept for the next time.
 //! - [`service`] runs conversions as tasks in the editor task queue, in one of
 //!   two modes: [`service::ImportMode::ConvertInPlace`] (the source is replaced
 //!   by the native asset and no record is kept) or [`service::ImportMode::Link`]
@@ -21,6 +22,7 @@ pub mod companion;
 pub mod db;
 pub mod importer;
 pub mod options;
+pub mod presets;
 pub mod scan;
 pub mod service;
 pub mod state;
@@ -32,6 +34,7 @@ pub use importer::{
     OptionValues, Previous,
 };
 pub use options::{Choice, FieldKind, ImportField, OptionsSchema};
+pub use presets::{FormatPresets, ImportPresets, ImportSettings};
 pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanReport};
 pub use service::{
     ignore_sources, submit, submit_import, submit_import_with_companions, submit_reimport,

@@ -397,7 +397,7 @@ fn written_text(files: &[String]) -> String {
 }
 
 /// Say in the editor window how an import ended whose window was closed.
-fn tell_host(host: AnyWindowHandle, imported: usize, failed: usize, cx: &mut App) {
+pub(crate) fn tell_host(host: AnyWindowHandle, imported: usize, failed: usize, cx: &mut App) {
     let notification = if failed > 0 {
         let text = t!("FileManager.Import.EndedWithFailures", count = failed).to_string();
         Notification::error(text).autohide(false)

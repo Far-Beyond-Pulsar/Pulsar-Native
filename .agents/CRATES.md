@@ -123,6 +123,10 @@ them. `asset_import` handles them:
   the one place a value is checked and brought into its stored form; the
   import window and the MCP tools both use it. An importer lists only options
   it acts on.
+- `presets`: settings kept per format in `.pulsar/import_presets.json`: named
+  ones, those of the last import, and those that new files get without asking.
+  `ImportPresets::split_automatic` decides what is imported without asking:
+  always linked, never over an existing asset.
 - `service`: every conversion runs as an `editor_task_queue` task. `submit`
   takes an `ImportRequest` and tells its caller how each source ended
   (`ImportOutcome`: the files written, failed, or cancelled). In

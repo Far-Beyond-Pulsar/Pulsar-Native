@@ -180,6 +180,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     record("asset_ids.json"),
     record("import_db.json"),
     record("import_options.json"),
+    // Import presets a person names, and one last-used and one automatic set per format.
+    settings("import_presets.json"),
     record("trait_index.json"),
     record("dismissed_findings.txt"),
 ];

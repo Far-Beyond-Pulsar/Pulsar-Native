@@ -1,7 +1,7 @@
 //! The settings of a format: what its importer offers, what the user chose,
 //! and the controls on the right of the import window.
 
-use asset_import::{CompanionOffer, FieldKind, ImportField};
+use asset_import::{CompanionOffer, FieldKind, FormatPresets, ImportField};
 use serde_json::Value;
 use ui::checkbox::Checkbox;
 use ui::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, TextInput};
@@ -18,11 +18,12 @@ pub(super) struct Format {
     /// Lower-case, without a dot.
     pub ext: String,
     pub files: Vec<SourceFile>,
-    fields: Vec<ImportField>,
+    pub fields: Vec<ImportField>,
     /// What the user set to something else than the default, by field key.
-    changed: HashMap<String, Value>,
+    pub changed: HashMap<String, Value>,
     /// Extra work plugins offer for these files, each with whether it is on.
-    companions: Vec<(CompanionOffer, bool)>,
+    pub companions: Vec<(CompanionOffer, bool)>,
+    pub presets: FormatPresets,
 }
 
 /// The text box of a setting.
@@ -36,7 +37,12 @@ pub(super) struct FieldInput {
 impl Format {
     /// `sources` of the format `ext`; `None` when nothing imports it. Reads
     /// the disk.
-    pub fn read(project_root: &Path, ext: String, sources: &[PathBuf]) -> Option<Self> {
+    pub fn read(
+        project_root: &Path,
+        ext: String,
+        sources: &[PathBuf],
+        presets: FormatPresets,
+    ) -> Option<Self> {
         let importer = asset_import::importer_for(&ext)?;
         let fields = importer
             .options_schema(&ext)
@@ -58,6 +64,7 @@ impl Format {
             fields,
             changed: HashMap::new(),
             companions,
+            presets,
         })
     }
 
@@ -88,7 +95,7 @@ impl Format {
         self.files.iter().filter(|file| file.checked)
     }
 
-    fn value(&self, field: &ImportField) -> Value {
+    pub fn value(&self, field: &ImportField) -> Value {
         let changed = self.changed.get(&field.key);
         changed.unwrap_or(&field.default).clone()
     }
@@ -106,11 +113,7 @@ impl Format {
 
     /// Every option with its value, as an import takes them.
     pub fn options(&self) -> Value {
-        let values = self.fields.iter();
-        values
-            .map(|field| (field.key.clone(), self.value(field)))
-            .collect::<serde_json::Map<_, _>>()
-            .into()
+        self.settings().options.into()
     }
 
     pub fn enabled_companions(&self) -> Vec<String> {
@@ -122,7 +125,7 @@ impl Format {
     }
 
     /// Whether anything differs from the defaults.
-    fn is_changed(&self) -> bool {
+    pub fn is_changed(&self) -> bool {
         !self.changed.is_empty()
             || self
                 .companions
@@ -214,9 +217,7 @@ impl ImportConfigurator {
     ) -> impl IntoElement {
         let index = self.selected;
         let mut rows = Vec::new();
-        let (mut name, mut changed) = (String::new(), false);
         if let Some(format) = self.formats.get(index) {
-            (name, changed) = (format.name(), format.is_changed());
             let fields = format.fields.clone();
             if fields.is_empty() && format.companions.is_empty() {
                 let text = t!("FileManager.Import.NoSettings").to_string();
@@ -233,28 +234,8 @@ impl ImportConfigurator {
             }
             rows.extend(self.render_companions(cx));
         }
-        let header = h_flex()
-            .flex_none()
-            .items_center()
-            .px_4()
-            .pt_4()
-            .child(
-                div()
-                    .flex_1()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t!("FileManager.Import.SettingsFor", format = name).to_string()),
-            )
-            .child(
-                Button::new("import-reset")
-                    .label(t!("FileManager.Import.Reset").to_string())
-                    .tooltip(t!("FileManager.Import.ResetHelp").to_string())
-                    .outline()
-                    .small()
-                    .disabled(!changed)
-                    .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
-            );
-        v_flex().flex_1().min_w_0().h_full().child(header).child(
+        let heading = self.render_heading(cx);
+        v_flex().flex_1().min_w_0().h_full().child(heading).child(
             v_flex()
                 // Scrolling keeps its offset by id, here one per format.
                 .id(("import-settings", index))
@@ -269,7 +250,7 @@ impl ImportConfigurator {
     }
 
     /// Put the shown format back to its defaults.
-    fn reset(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reset(&mut self, cx: &mut Context<Self>) {
         if let Some(format) = self.formats.get_mut(self.selected) {
             format.changed.clear();
             // They come back with the default as they are drawn.
@@ -283,7 +264,7 @@ impl ImportConfigurator {
 
     /// The format `ext`. A text box reports its last edit when it loses focus,
     /// which can be because another format was selected.
-    fn format_mut(&mut self, ext: &str) -> Option<&mut Format> {
+    pub(super) fn format_mut(&mut self, ext: &str) -> Option<&mut Format> {
         self.formats.iter_mut().find(|format| format.ext == ext)
     }
 
