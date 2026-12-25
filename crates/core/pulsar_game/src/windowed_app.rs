@@ -225,7 +225,7 @@ impl GameWindow {
         // Its GPU work belongs to the "Game" frames marked below.
         renderer.set_profiler_stream("Game");
         // The game's device is the engine's: GPU work with no window of its own
-        // (the render graph pin probe) uses it, not a second one.
+        // (a tool's thumbnails) uses it, not a second one.
         engine_backend::services::render_runtimes::global()
             .offer_device((*device).clone(), (*queue).clone());
         let runtime = engine_backend::services::render_runtimes::DrivenRuntime::register(
