@@ -15,8 +15,10 @@ use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
 mod log;
+mod state;
 
 pub use log::{logs, ReplicatedLogRegistration, Told, MAX_PIECE};
+pub use state::{states, ReplicatedStateRegistration};
 
 /// Which players have an object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Reflectable)]
