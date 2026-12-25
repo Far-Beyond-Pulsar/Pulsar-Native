@@ -20,7 +20,7 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | [ROADMAP](ROADMAP.md) | Ref | What Pulsar is for, and the principles behind it |
 | [CRATES](CRATES.md) | Ref | What every crate and plugin does; layers; submodule pins |
 | [ENGINE_LIFECYCLE](ENGINE_LIFECYCLE.md) | Ref | How the editor starts; `EngineContext` and shared state |
-| [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md) | Ref | Plugins: descriptor, root crate, registrations, libraries or linked in, a project's own plugins |
+| [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md) | Ref | Plugins: descriptor, root crate, registrations, using another plugin (`component_api!`, contracts, the gate, the cost test), libraries or linked in, a project's own plugins |
 | [FILESYSTEM](FILESYSTEM.md) | Ref | `engine_fs::virtual_fs`: local, remote and peer projects, plugin folders, the ban on `std::fs` |
 | [DISK_USAGE](DISK_USAGE.md) | Ref | The limit of everything written to disk. Read before adding a cache, log or database |
 | [EDITOR_TASKS](EDITOR_TASKS.md) | Ref | Background work: tasks, threads and services. Read before spawning anything |

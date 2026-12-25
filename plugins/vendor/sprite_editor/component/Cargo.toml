@@ -17,6 +17,8 @@ editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 sprite_format = { workspace = true }
+# The sprite it animates.
+sprites_api = { workspace = true }
 engine_class_derive = { workspace = true }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }

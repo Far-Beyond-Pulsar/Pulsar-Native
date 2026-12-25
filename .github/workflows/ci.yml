@@ -598,6 +598,11 @@ jobs:
       - name: File access gate
         run: cargo repo-check fs
 
+      # A plugin uses another only through what the other offers, never by
+      # name in a frame (architecture/plugin-access-allowed.txt).
+      - name: Plugin gate
+        run: cargo repo-check plugins
+
   # No manifest may take Pulsar-Native as a git source (#1662): cargo would
   # fetch the whole engine with its submodules, some private, so a generated
   # game or a plugin would not build without access to them.
