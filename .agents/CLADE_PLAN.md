@@ -797,7 +797,7 @@ default (off).
 | **M9** Mesh objects and the VG skeleton | a `StaticMeshComponent` with a cooked Clade draws through the object batch's near path (the object batch offers its plant instances as a `CladeSource`); `virtual_geometry` on a volume or object uses VG for the skeleton only | `smart_parts` (volume setting and plan text), the VG run's leaf handling for Clade assets; the memory note "VG breaks on trees" is answered for Clade assets (the user decides to close it) | render_acceptance: a mesh object with a Clade draws, disabled restores classic; VG skeleton harness IoU >= 0.989 (the VG finding) |
 | **M10** Forest gate | defaults review against measurements; `switch_pixels` default change only if gate (b) holds | the old classic near path's per-section-only branch if Clade covers every case it covered (else it stays as the fallback, which it is) | the whole forest at 2560x1440 on the 4090 <= 8.3 ms at every station (the user's run); image difference at the six stations no worse than v7 of the fourth pass, better where the species changed |
 
-#### M9 as built: mesh objects (Plugin_Meshes#60, PR not merged; type-checked and shader tests only, not run)
+#### M9 as built: mesh objects (Plugin_Meshes#60; type-checked and shader tests only, not run)
 
 - **Setting** `clade.mesh_objects` (default off: a mesh object draws its mesh). Needs `clade.enabled`.
 - **Which objects:** a `StaticMeshComponent` whose mesh has an authored `.plantsrc` beside it, or a derived one
