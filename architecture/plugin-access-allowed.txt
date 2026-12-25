@@ -18,7 +18,6 @@ by-name | plugins/vendor/voxel/component/src/world.rs | the settings a world is 
 # Classes named without a contract. Each goes when its owner's descriptor has a
 # `class` contract and the user's requires it.
 class | pulsar.animation -> SkeletalMeshComponent | requires pulsar.meshes.api but not .classes
-class | pulsar.foliage -> StaticMeshComponent | requires pulsar.meshes.api but not .classes
 class | pulsar.lights -> AtmosphereComponent | the sky has no `class` contract yet
 class | pulsar.meshes -> FoliageVolume | the foliage has no `class` contract yet
 class | pulsar.post -> CameraLensComponent | the lens has no `class` contract yet
