@@ -1,4 +1,6 @@
-Status: proposed (as of 2026-11-27) - audit and design only; no code. Governed by the rule in section R. Main path: hardware texture formats (section 3). Decisions are in section 11.
+Status: proposed (as of 2026-11-27) - audit and design only; no code. Since then (2026-12-25): textures live in SceneDB
+(`ASSET_SYSTEM.md`) and stream by mip (`TEXTURE_STREAMING.md`), so those two decisions of section 11 are done; BC5 for normal maps is an
+opt-in of a texture group, by the user's choice. Still unbuilt: compression declared on a component's field, and neural compression. Governed by the rule in section R. Main path: hardware texture formats (section 3). Decisions are in section 11.
 
 # Compression in SceneDB, and neural texture compression: plan
 
@@ -248,7 +250,7 @@ Pulsar configures the tiers with no materializations, and a search of
 caller of `touch_tier` or `release_tier`; `TextureStore` takes no part in the
 tier budget. `MEMORY.md` calls `streaming.texture_stream_pool_mb` that
 engine's VRAM budget; from this reading it does not bound texture VRAM
-(follow-up, 11.) Update 2026-12-01: verified, and the setting is removed (`TEXTURE_STREAMING_PLAN.md`, phase 1); `streaming.texture_vram_budget_mb` is the texture limit.
+(follow-up, 11.) Update 2026-12-01: verified, and the setting is removed (`TEXTURE_STREAMING.md`); `streaming.texture_vram_budget_mb` is the texture limit.
 
 ## 2. "OS-allocator-style" transparent compression
 

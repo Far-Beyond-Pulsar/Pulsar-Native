@@ -1,12 +1,11 @@
 # third-party
 
-Vendored third-party dependency repos. Some are used as path deps, others
-as git deps with local reference copies.
+Vendored smaller dependencies, all used by path.
 
-| Submodule | Path dep? | Purpose |
-|---|---|---|
-| `graphy/` | Yes | General graph data model and compiler infra |
-| `toolbelt/` | No (git) | Tool registry and macros (has its own workspace) |
-| `psgc/` | No (git) | Pulsar Shader Graph Compiler (has its own workspace) |
-| `pulsar-config/` | Yes | High-performance config management |
+| Folder | Purpose |
+|---|---|
+| `graphy/` | General graph data model and compiler infra |
+| `toolbelt/` | Tool registry and macros (has its own workspace) |
+| `psgc/` | Pulsar Shader Graph Compiler (has its own workspace) |
+| `pulsar-config/` | High-performance config management |
 

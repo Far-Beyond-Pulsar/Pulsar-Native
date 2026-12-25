@@ -386,9 +386,9 @@ pub fn holder_of(world: &World, entity: Entity, id: ComponentId) -> Option<Entit
     if world.has_component(entity, id) {
         return Some(entity);
     }
-    instances(world, entity)
-        .into_iter()
-        .find(|instance| world.has_component(*instance, id))
+    let attached = world.get::<ComponentAttachments>(entity)?;
+    let mut instances = attached.0.iter().copied();
+    instances.find(|instance| world.has_component(*instance, id))
 }
 
 /// The object `entity` belongs to: its owner when it is a component

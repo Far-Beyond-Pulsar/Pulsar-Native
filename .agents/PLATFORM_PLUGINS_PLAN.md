@@ -162,7 +162,7 @@ To try on a headset, in order (stop at the first failure and read its log):
 ## 7. Web
 
 The game without its renderer (`pulsar_game` without the feature `client`) builds for `wasm32` and runs in Chromium
-and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME_PLAN.md`, section 25). With the
+and Firefox: `tools/page_player` joins a server with it (`MULTIPLAYER_GAME.md`, "Players in a browser"). With the
 renderer it does not build yet, and the platform plugin still refuses the build. Sound waits for that too: the
 engine's audio needs the client, and its mixer needs a clock that browsers have (`std::time::Instant` panics there). The goal is a standalone
 game, not the editor.

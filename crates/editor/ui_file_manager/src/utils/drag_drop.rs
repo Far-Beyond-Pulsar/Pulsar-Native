@@ -1,13 +1,32 @@
 use gpui::prelude::*;
 use gpui::*;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use ui::notification::Notification;
 use ui::ContextModal;
 
 use crate::components::FileManagerDrawer;
+use crate::utils::open_tabs;
 use crate::utils::operations::FileOperations;
 
 impl FileManagerDrawer {
+    /// Move `paths` into `target`, and the open tabs of what was moved along:
+    /// also of those before one that could not be.
+    fn move_with_tabs(&self, paths: &[PathBuf], target: &Path, cx: &mut App) -> anyhow::Result<()> {
+        for path in paths {
+            let moved = target.join(path.file_name().unwrap_or_default());
+            if open_tabs::hold_name(&moved, cx) {
+                anyhow::bail!("{} is still open in an editor", moved.display());
+            }
+        }
+        let mut moved = Vec::new();
+        let result = self.operations.move_items(paths, target, &mut moved);
+        for (from, to) in &moved {
+            open_tabs::renamed(from, to, cx);
+        }
+        result
+    }
+
     pub fn handle_drop_on_folder_new(
         &mut self,
         target: &Path,
@@ -23,7 +42,7 @@ impl FileManagerDrawer {
             tracing::warn!("Invalid drop target");
             return;
         }
-        match self.operations.move_items(&s, &t) {
+        match self.move_with_tabs(&s, &t, cx) {
             Ok(_) => {
                 self.selected_items.clear();
                 self.refresh_folder_tree(cx);
@@ -64,8 +83,7 @@ impl FileManagerDrawer {
     /// Assets menu's Import uses it.
     ///
     /// A file already in the project is not copied; if it is a source model
-    /// it is offered for import where it is. A file whose name is taken in
-    /// the folder is skipped rather than overwriting what is there.
+    /// it is offered for import where it is.
     pub fn import_files(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self
             .selected_folder
@@ -83,21 +101,6 @@ impl FileManagerDrawer {
             .iter()
             .cloned()
             .partition(|path| in_project(path.as_path()));
-        let (taken, outside): (Vec<PathBuf>, Vec<PathBuf>) =
-            outside.into_iter().partition(|path| {
-                path.file_name().is_some_and(|name| {
-                    engine_fs::virtual_fs::exists(&target.join(name)).unwrap_or(false)
-                })
-            });
-        for path in &taken {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-            w.push_notification(
-                Notification::warning(format!(
-                    "\"{name}\" was not imported: the folder already has a file with that name"
-                )),
-                cx,
-            );
-        }
         let models: std::collections::BTreeMap<String, Vec<PathBuf>> = inside
             .into_iter()
             .filter_map(|path| {
@@ -120,7 +123,8 @@ impl FileManagerDrawer {
     }
 
     /// Bring `paths` into `target`: other files moved (`move_others`) or
-    /// copied, source models copied and offered for import.
+    /// copied, source models copied and offered for import. One whose name is
+    /// taken there is skipped rather than overwriting what is there.
     fn bring_external_files_in(
         &mut self,
         target: &Path,
@@ -131,10 +135,26 @@ impl FileManagerDrawer {
     ) {
         self.breadcrumb_hover_timer = None;
         self.breadcrumb_hover_path = None;
-        let t = target.to_path_buf();
-        let s = paths.to_vec();
-        if s.is_empty() {
+        if paths.is_empty() {
             return;
+        }
+        let t = target.to_path_buf();
+        // Two of them can have the same name, from different folders.
+        let mut names = HashSet::new();
+        let (taken, s): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| {
+            path.file_name().is_some_and(|name| {
+                let to = t.join(name);
+                open_tabs::is_taken(&to, cx) || !names.insert(pulsar_lsp::path_key(&to))
+            })
+        });
+        for path in &taken {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+            w.push_notification(
+                Notification::warning(format!(
+                    "\"{name}\" was not imported: the folder already has a file with that name"
+                )),
+                cx,
+            );
         }
         // Model files are converted to engine-native `.mesh` assets in the target
         // folder — the source model itself is NOT brought into the project. Other
@@ -151,7 +171,7 @@ impl FileManagerDrawer {
         // Bring non-model files in unchanged.
         if !others.is_empty() {
             let r = if move_others {
-                match self.operations.move_items(&others, &t) {
+                match self.move_with_tabs(&others, &t, cx) {
                     Ok(_) => Ok(()),
                     Err(e) => {
                         tracing::warn!("External move failed: {}, fallback copy", e);

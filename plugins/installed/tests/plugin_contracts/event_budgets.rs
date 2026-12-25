@@ -7,7 +7,7 @@
 //! the best of several runs; an unoptimized one is given [`UNOPTIMIZED`] times as
 //! much, so there the check only finds a change of kind (a file read where there
 //! was none). The lines the plan has a budget for may not be written above it
-//! (`.agents/COMPONENT_EVENT_SOURCES_PLAN.md`, section 5). The measured table is
+//! (`.agents/COMPONENT_EVENTS.md`, "Budgets"). The measured table is
 //! printed:
 //!
 //! ```text

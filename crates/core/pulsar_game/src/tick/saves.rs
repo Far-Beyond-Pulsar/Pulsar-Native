@@ -438,10 +438,28 @@ impl TickLoop {
         }
     }
 
+    /// Let plugins write what they keep elsewhere into their components
+    /// (`BeforeSaveRegistration`), before those are captured.
+    fn write_components(&mut self) {
+        if self.zoned.is_some() || self.saves.tracker.is_none() {
+            return;
+        }
+        let hooks = engine_backend::scene::game_hooks::before_save_hooks();
+        if hooks.is_empty() {
+            return;
+        }
+        profiling::profile_scope!("TickLoop::write_components");
+        let mut store = self.scene_store.write_traced();
+        for hook in hooks {
+            (hook.before_save)(&mut store.world, self.component_runtime.scope_mut());
+        }
+    }
+
     /// Clone what changed in the level being played; `None` with none.
     /// `leaving`: the player goes to another level.
     fn capture_level(&mut self, leaving: bool) -> Option<Capture> {
         profiling::profile_scope!("TickLoop::capture_level");
+        self.write_components();
         let tracker = self.saves.tracker.as_mut()?;
         let started = crate::clock::Instant::now();
         let scene = self.scene_store.read_traced();

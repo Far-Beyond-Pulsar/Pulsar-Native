@@ -193,8 +193,10 @@ Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` ar
 standalone tools (examples) that own their device as any host does; the editor's
 asset thumbnails use its CPU `render_preview`. The materials graph editor's
 preview, the SKM editor's viewport and Matter's canvas draw with their own wgpu
-code on the window's device (see the p23 section of
-`.agents/PLUGIN_API_REFACTOR_PLAN.md` for what moves next).
+code on the window's device. The first two draw editor-only content (a graph's preview program
+over a backdrop; bones, onion skins, gizmos); to be runtimes they need those overlays as Helio
+content and a transient material from an unsaved graph. Matter's canvas is a 2D painting surface,
+not a scene, and stays its own.
 
 ## Camera captures (`live:` textures)
 
@@ -222,7 +224,7 @@ and no second frame. As built (#2465):
   reflections.
 - **Not built.** Choosing which objects a capture draws, a transparent
   background, a reduced pipeline of its own, the frame's exposure and tone curve
-  (a fixed filmic curve is used), voxel worlds in the picture, `live:` names in
+  (a fixed filmic curve is used), `live:` names in
   the editor's texture pickers and material preview, and sharp shadows for a
   camera far from the view (the cascades fit the view).
 
@@ -313,7 +315,7 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     over and over (superseded each time), or neither (never ran or never ended).
   - One source of superseded rebuilds is gone: under "Automatic" TSR a capture tile chose the preset from its own
     size, so each capture asked for a rebuild and the viewport's next frame asked for one back. "Automatic" is one
-    preset now, on any scene and at any size (`helio::tsr_quality`). Whether the 2026-12-10 forest run hit this is
+    preset now, on any scene and at any size (`helio::TsrQuality::of`). Whether the 2026-12-10 forest run hit this is
     not known.
   - Tests: `a_graph_setting_applies_to_a_viewport_at_rest` (the renderer) and
     `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),

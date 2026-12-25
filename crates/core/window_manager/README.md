@@ -50,7 +50,7 @@ That's it. Your window is now in the registry and can be opened from anywhere.
 | Method | Size | Use for |
 |---|---|---|
 | `WindowConfig::editor()` | 1600×900 | Main editor window |
-| `WindowConfig::entry()` | 1100×700 | Entry / project-selection screen |
+| `WindowConfig::entry()` | 1450×850 | Entry / project-selection screen |
 | `WindowConfig::dialog(w, h)` | custom | Settings, About, Docs, any dialog |
 
 `default_window_options(w, h)` is an alias for `WindowConfig::dialog(w, h)`.

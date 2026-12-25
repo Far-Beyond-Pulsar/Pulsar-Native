@@ -220,14 +220,18 @@ impl HelioRenderer {
             .draw_gizmo(&mut inner.scene.renderer, &store.world);
     }
 
-    /// Reset TSR history when a capture tile or a camera jump asked for it.
+    /// Reset the upscaler's history when a capture tile or a camera jump asked for it.
     pub(super) fn reset_taa_history_if_requested(&mut self, inner: &mut HelioInner, capture: bool) {
         if capture {
             self.reset_taa_next_frame = true;
         }
         if self.reset_taa_next_frame {
-            if let Some(tsr) = inner.scene.renderer.offered(helio_pass_tsr::CONTROL) {
-                tsr.reset_history();
+            if let Some(upscaler) = inner
+                .scene
+                .renderer
+                .offered(helio_frame_api::upscale::CONTROL)
+            {
+                upscaler.reset_history();
             }
             self.reset_taa_next_frame = false;
         }
