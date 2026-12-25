@@ -234,7 +234,8 @@ impl Setup {
             let tasks = editor_task_queue::global().snapshots();
             tasks
                 .iter()
-                .all(|task| task.category != "import" || task.status.is_finished())
+                .filter(|task| task.category.eq_ignore_ascii_case("import"))
+                .all(|task| task.status.is_finished())
                 .then_some(())
         });
         cx.executor().advance_clock(Duration::from_secs(10));

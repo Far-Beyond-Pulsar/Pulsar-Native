@@ -101,7 +101,8 @@ mod tests {
         WindowBounds, WindowOptions,
     };
 
-    use crate::{utils::types::ViewMode, FileManagerDrawer};
+    use crate::utils::{sync_badge::SyncBadge, types::ViewMode};
+    use crate::FileManagerDrawer;
 
     /// The tests below drive the process-wide status store: one at a time.
     static STORE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -257,9 +258,16 @@ mod tests {
         // The project root's own badge is not in the grid.
         assert_eq!(repaints(&cx), before);
 
-        store().set_state(&root.join("cached.lua"), FileState::Conflict);
+        let changed = root.join("cached.lua");
+        let drawn = |cx: &VisualTestContext| {
+            drawer.read_with(cx, |drawer, _| drawer.sync_badges.drawn_badge(&changed))
+        };
+        assert_eq!(drawn(&cx), Some(SyncBadge::Synced));
+        store().set_state(&changed, FileState::Conflict);
         tick(&mut cx);
-        assert_eq!(repaints(&cx), before + 1);
+        assert_eq!(drawn(&cx), Some(SyncBadge::Conflict));
+        // None when another repaint came first and drew it.
+        assert!(repaints(&cx) <= before + 1);
 
         store().end();
         tick(&mut cx);

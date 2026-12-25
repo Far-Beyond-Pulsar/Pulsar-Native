@@ -254,6 +254,13 @@ impl SyncBadges {
             .count()
     }
 
+    /// The badge the last frame drew for `path`.
+    #[cfg(test)]
+    pub(crate) fn drawn_badge(&self, path: &Path) -> Option<SyncBadge> {
+        let shown = self.shown.borrow();
+        shown.get(path)?.1.as_ref().map(|badge| badge.sync)
+    }
+
     /// How often a changed badge repainted the view. Its other repaints (a
     /// listing or an import state that arrives) are not counted.
     #[cfg(test)]
