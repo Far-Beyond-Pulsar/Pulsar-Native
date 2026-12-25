@@ -101,7 +101,8 @@ fn serve(listener: &TcpListener, token: &str, shared: &Mutex<Shared>, events: &S
                         );
                         return None;
                     }
-                    stream.set_read_timeout(None).ok()?;
+                    // Of the one that reads: on Windows each clone has its own limit.
+                    from.get_ref().set_read_timeout(None).ok()?;
                     Some((stream, from))
                 }
                 _ => None,
