@@ -82,6 +82,16 @@ pub fn is_to_beginning(relocation: &Relocation, from: &Section<'_, '_>) -> bool 
     }
 }
 
+/// Whether the field at `at` is where a call or a jump goes, not an address that is
+/// kept or handed on.
+pub fn is_branch(code: &[u8], at: usize) -> bool {
+    match code[..at] {
+        [.., 0xe8 | 0xe9] => true,
+        [.., 0x0f, condition] => condition & 0xf0 == 0x80,
+        _ => false,
+    }
+}
+
 /// Whether a section has the first values of thread locals.
 pub fn is_thread_local(section: &Section<'_, '_>) -> bool {
     match section.kind() {
@@ -90,6 +100,18 @@ pub fn is_thread_local(section: &Section<'_, '_>) -> bool {
         SectionKind::Data => section.name().is_ok_and(|name| name.starts_with(".tls")),
         _ => false,
     }
+}
+
+/// Whether a section holds data the program works with, not what is said about its
+/// code.
+pub fn is_data(section: &Section<'_, '_>) -> bool {
+    const ABOUT_CODE: [&str; 4] = [".eh_frame", ".gcc_except_table", ".pdata", ".xdata"];
+    matches!(
+        section.kind(),
+        SectionKind::Data | SectionKind::ReadOnlyData | SectionKind::ReadOnlyDataWithRel
+    ) && section
+        .name()
+        .is_ok_and(|name| !ABOUT_CODE.iter().any(|about| name.starts_with(about)))
 }
 
 /// Whether a section holds constants the linker may put together, so that its

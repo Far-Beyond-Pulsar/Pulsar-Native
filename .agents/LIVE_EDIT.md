@@ -58,7 +58,9 @@ holds the last two.
 4. The crate is compiled from a copy of its folder, by itself, with the recorded arguments (`compile.rs`).
 5. The old and the new library are compared function by function (`library.rs`), and `plan.rs` decides for each
    function: **redirect** (a jump at the start of the old one leads to the new one) or **replace** (the old one
-   stays for whoever has it, and its users are brought in again).
+   stays for whoever has it, and its users are brought in again). In an optimised build the compiler gives a function
+   that only its own crate calls other arguments than the source says, and not the same in every build. Such a
+   function is never redirected, and new code never calls the old one (`Library::agreed`).
 6. `link.rs` puts the new functions together for an address near the program or library they are of. What they use is
    taken from the running editor. What the linker had left out of the editor is taken from the crate that has it.
 7. `process.rs` writes them into the editor's memory, stops its threads, writes the jumps, and lets it go on.
@@ -66,7 +68,7 @@ holds the last two.
 | | Linux (`elf.rs`, `process/linux.rs`) | Windows (`coff.rs`, `process/windows.rs`) |
 |---|---|---|
 | Names of functions | The program's own list | Its debug file (`.pdb`) for what crates share; what is private to a crate is found by following references in the program's code |
-| A static that is not found | It is not in the program | It may be, so the edit needs a new start |
+| A static that is not found | It is not in the program (debug), or the optimiser took it apart and the edit needs a new start (optimised) | It may be, so the edit needs a new start |
 | Stopping the threads | `ptrace` | `SuspendThread`, given up after 60 ms and tried again |
 | Unwind tables | `__register_frame` | `RtlAddFunctionTable` |
 
@@ -75,8 +77,8 @@ The tool is a workspace of its own: as a member it would load, and hold, librari
 
 ## Tests
 
-`cargo test` in `tools/live_edit` runs the whole tool on a small program of three crates, in dev and release:
-functions, statics, thread locals, closures, panics through new code, constants, compile errors, a changed struct, and a new start (the small program answers as the editor's tool server does).
+`cargo test` in `tools/live_edit` runs the whole tool on a small program of three crates, in dev and release
+(divided into many parts, as the compiler does with a large crate): functions, statics, thread locals, closures, panics through new code, constants, compile errors, a changed struct, and a new start (the small program answers as the editor's tool server does).
 `.github/workflows/live-edit.yml` does so on Linux and Windows.
 
 ## Limits

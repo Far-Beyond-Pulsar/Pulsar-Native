@@ -229,7 +229,7 @@ fn copy_entry(
                 placed + place.offset
             }
             Some(Target::Named(name)) => {
-                let own = linker.new.place(name);
+                let own = linker.new.definition(from.object, relocation)?;
                 let placed =
                     own.and_then(|place| Some(linker.placed.get(&place.section)? + place.offset));
                 match placed {

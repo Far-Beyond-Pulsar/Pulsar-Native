@@ -10,6 +10,9 @@
 //!   compiler has a name for (`async`, `-> impl Trait`), was called by code
 //!   compiled for the old one.
 //!
+//! - The optimiser gave a function that only its own crate calls other arguments
+//!   than it was written with ([`Library::agreed`]).
+//!
 //! Those are **replaced**: the old one stays as it is for whoever has it, and the
 //! new code uses the new one. What uses a replaced function is itself brought in
 //! again, up to functions that can be redirected.
@@ -113,7 +116,13 @@ impl Versions<'_> {
             }
             // A jump there would redirect every function the linker found alike.
             let shared = entries.iter().any(|entry| image.is_shared(entry.address));
-            if known && !shared && !self.has_new_shape(&words, changes.names.contains(name)) {
+            // Who calls the old one goes by what the optimiser made of it.
+            let agreed = self.new.agreed.contains(name) || image.agreed.contains(name);
+            if known
+                && !shared
+                && !agreed
+                && !self.has_new_shape(&words, changes.names.contains(name))
+            {
                 // An optimised caller can hold a copy of a short function.
                 if self.optimised && entries.iter().all(|entry| entry.size < SHORT) {
                     open.extend(uses.get(name).into_iter().flatten());
@@ -133,7 +142,8 @@ impl Versions<'_> {
             }
         }
         self.data(&mut plan)?;
-        if !system::NAMES_ALL {
+        // The optimiser can also take a static apart.
+        if !system::NAMES_ALL || self.optimised {
             for (name, place) in &self.old.data {
                 let kind = self.old.section(place.section)?.kind();
                 let is_state = matches!(kind, SectionKind::Data | SectionKind::UninitializedData);

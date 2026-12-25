@@ -1,6 +1,6 @@
 //! The files a running program is made of, and where everything in them is now.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// What a name stands for.
@@ -35,6 +35,9 @@ pub struct Image {
     /// The file, by which more is found out about it.
     #[cfg(windows)]
     pub linked: Option<crate::coff::Linked>,
+    /// The functions that cannot be called by what their source says: see
+    /// [`Library::agreed`](crate::library::Library::agreed).
+    pub agreed: HashSet<String>,
     /// Where what a patch brought in place of something is.
     moved: HashMap<String, Thing>,
     /// How many different names each address has.
@@ -51,6 +54,7 @@ impl Image {
             things: HashMap::new(),
             #[cfg(windows)]
             linked: None,
+            agreed: HashSet::new(),
             moved: HashMap::new(),
             names: HashMap::new(),
         }

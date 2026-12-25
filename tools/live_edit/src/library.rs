@@ -52,6 +52,15 @@ pub struct Library<'a> {
     pub shared: HashSet<&'a str>,
     /// What crates it uses have, by name, once they were [added](Self::supply).
     pub supplied: HashMap<&'a str, Place>,
+    /// What an optimised crate uses in other objects than the one it is of, by what
+    /// the compiler calls it in this build.
+    passed_on: HashMap<&'a str, Place>,
+    /// What every other crate can use, by a name that is the same in every build.
+    outer: HashSet<Section>,
+    /// Those of them the optimiser may have given other arguments than they were
+    /// written with, once they were [looked for](Self::look_for_agreed). It does so
+    /// when it knows all callers, and each time it can decide otherwise.
+    pub agreed: HashSet<&'a str>,
 }
 
 /// The compiler gives a private function another name when it lets other units
@@ -87,6 +96,9 @@ impl<'a> Library<'a> {
             thread_locals: HashSet::new(),
             shared: HashSet::new(),
             supplied: HashMap::new(),
+            passed_on: HashMap::new(),
+            outer: HashSet::new(),
+            agreed: HashSet::new(),
         };
         for file in files(bytes)? {
             library.add(file)?;
@@ -102,10 +114,11 @@ impl<'a> Library<'a> {
                 let (Some(index), name) = (symbol.section_index(), symbol_name(&symbol)) else {
                     continue;
                 };
+                let place = place(object, &file, index, &symbol)?;
+                self.note(&symbol, place);
                 if is_nameless(name) {
                     continue;
                 }
-                let place = place(object, &file, index, &symbol)?;
                 // One of its own can have the name of another crate's.
                 if symbol.is_global() {
                     self.supplied.insert(name, place);
@@ -131,12 +144,15 @@ impl<'a> Library<'a> {
                 continue;
             };
             let name = symbol_name(&symbol);
-            if matches!(symbol.kind(), SymbolKind::Section | SymbolKind::File) || is_nameless(name)
-            {
+            if matches!(symbol.kind(), SymbolKind::Section | SymbolKind::File) {
                 continue;
             }
             let section = file.section_by_index(index)?;
             let place = place(object, &file, index, &symbol)?;
+            self.note(&symbol, place);
+            if is_nameless(name) {
+                continue;
+            }
             if symbol.is_global() {
                 self.shared.insert(name);
             }
@@ -146,7 +162,14 @@ impl<'a> Library<'a> {
             }
             // A label inside a function is not one.
             if section.kind() == SectionKind::Text && place.offset == 0 {
-                self.functions.entry(name).or_default().push(place);
+                let places = self.functions.entry(name).or_default();
+                // First the one that other objects mean by the name.
+                let at = if self.outer.contains(&place.section) {
+                    0
+                } else {
+                    places.len()
+                };
+                places.insert(at, place);
             } else {
                 self.data.entry(name).or_insert(place);
             }
@@ -159,6 +182,69 @@ impl<'a> Library<'a> {
         }
         self.objects.push(file);
         Ok(())
+    }
+
+    fn note(&mut self, symbol: &object::Symbol<'a, '_>, place: Place) {
+        let name = symbol.name().unwrap_or("");
+        if !symbol.is_global() {
+            return;
+        }
+        if plain_name(name) != name || is_nameless(name) {
+            self.passed_on.insert(name, place);
+        } else if place.offset == 0 {
+            self.outer.insert(place.section);
+        }
+    }
+
+    /// Fill in [`agreed`](Self::agreed). One whose address is anywhere but in a
+    /// call has callers the optimiser does not know, and is as it was written.
+    pub fn look_for_agreed(&mut self) -> Result<()> {
+        let objects: Vec<usize> = (0..self.objects.len()).collect();
+        let known = in_parallel(&objects, |object| self.addresses(*object))?;
+        let known: HashSet<Section> = known.into_iter().flatten().collect();
+        let agreed = self.beginnings.iter().filter(|(section, _)| {
+            !self.outer.contains(section)
+                && !known.contains(section)
+                && self
+                    .section(**section)
+                    .is_ok_and(|section| section.kind() == SectionKind::Text)
+        });
+        self.agreed = agreed.map(|(_, name)| *name).collect();
+        Ok(())
+    }
+
+    /// The sections whose address an object has in its code or data.
+    fn addresses(&self, object: usize) -> Result<Vec<Section>> {
+        let mut found = Vec::new();
+        for section in self.objects[object].sections() {
+            let is_code = section.kind() == SectionKind::Text;
+            if !is_code && !machine::is_data(&section) {
+                continue;
+            }
+            let bytes = section.data()?;
+            for (offset, relocation) in section.relocations() {
+                let at = machine::field(&relocation, offset)?.start;
+                if is_code && machine::is_branch(bytes, at) {
+                    continue;
+                }
+                let place = self.definition(object, &relocation)?;
+                found.extend(place.map(|place| place.section));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Where what a relocation of an object names is defined, when it is that very
+    /// one: in the same object, or passed on by another.
+    pub fn definition(&self, object: usize, relocation: &Relocation) -> Result<Option<Place>> {
+        let RelocationTarget::Symbol(index) = relocation.target() else {
+            return Ok(None);
+        };
+        let symbol = self.symbol(object, index)?;
+        match symbol.section_index() {
+            Some(index) => place(object, &self.objects[object], index, &symbol).map(Some),
+            None => Ok(self.passed_on.get(symbol.name()?).copied()),
+        }
     }
 
     /// Where `name` is defined.
@@ -187,13 +273,8 @@ impl<'a> Library<'a> {
         if symbol.kind() != SymbolKind::Section && !is_nameless(name) {
             return Ok(Some(Target::Named(name)));
         }
-        let index = symbol.section_index();
-        let index = index.with_context(|| format!("`{name}` is nowhere"))?;
-        let section = Section {
-            object,
-            index: index.0,
-        };
-        let offset = symbol.address() - self.section(section)?.address();
+        let place = self.definition(object, relocation)?;
+        let Place { section, offset } = place.with_context(|| format!("`{name}` is nowhere"))?;
         // The assembler names the section for what only this object uses.
         if let Some(name) = self.beginnings.get(&section)
             && offset == 0

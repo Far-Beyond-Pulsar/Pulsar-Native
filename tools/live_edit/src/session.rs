@@ -190,7 +190,11 @@ impl Session {
         let started = Instant::now();
 
         let (old_bytes, new_bytes) = (map(&unit.library)?, map(&new_path)?);
-        let (old, new) = (Library::read(&old_bytes)?, Library::read(&new_bytes)?);
+        let (old, mut new) = (Library::read(&old_bytes)?, Library::read(&new_bytes)?);
+        let optimised = unit.workshop.compiles_differently();
+        if optimised {
+            new.look_for_agreed()?;
+        }
         debug!(took = ?started.elapsed(), "read both versions");
         let nameless = if edited.functions.iter().any(|function| function.new_shape) {
             source_changes::nameless_functions(now)
@@ -203,7 +207,7 @@ impl Session {
             new: &new,
             edited,
             nameless: &nameless,
-            optimised: unit.workshop.compiles_differently(),
+            optimised,
         };
         let own = own_name(&unit.call);
         let built = self.snapshot.dependents(&unit.call);
@@ -225,7 +229,13 @@ impl Session {
             {
                 // The very code the program was linked from.
                 let built = map(&path)?;
-                system::learn(image, &Library::read(&built)?)?;
+                let mut built = Library::read(&built)?;
+                system::learn(image, &built)?;
+                if optimised {
+                    built.look_for_agreed()?;
+                    let agreed = built.agreed.iter();
+                    image.agreed.extend(agreed.map(|name| (*name).to_owned()));
+                }
                 debug!(took = ?started.elapsed(), image = image.name(), "found its things");
             }
         }
@@ -248,7 +258,7 @@ impl Session {
             return Ok(Outcome::Absent);
         }
         // What cannot be tied to the program needs a new start as well.
-        let patches = match self.link(&new_bytes, &plans) {
+        let patches = match self.link(&new_bytes, &plans, optimised) {
             Ok(patches) => patches,
             Err(error) => return Ok(Outcome::Restart(format!("{error:#}"))),
         };
@@ -259,12 +269,16 @@ impl Session {
             applied: started.elapsed(),
             pause,
             redirected: patches.iter().map(|patch| patch.redirects.len()).sum(),
-            replaced: patches.iter().map(|patch| patch.replaced.len()).sum(),
+            replaced: patches
+                .iter()
+                .map(|patch| patch.replaced.len() + patch.agreed.len())
+                .sum(),
         };
         for ((home, ..), patch) in plans.into_iter().zip(patches) {
             for (name, thing) in patch.replaced {
                 self.images[home].moved(name, thing);
             }
+            self.images[home].agreed.extend(patch.agreed);
             for (name, thing) in patch.new {
                 self.images[home].add(&name, thing);
             }
@@ -276,12 +290,20 @@ impl Session {
 
     /// Make the patches, each for an image and an address. What they use and the
     /// program lacks is taken from the crates that have it.
-    fn link(&self, new: &[u8], plans: &[(usize, Plan, u64)]) -> Result<Vec<Patch>> {
+    fn link(
+        &self,
+        new: &[u8],
+        plans: &[(usize, Plan, u64)],
+        optimised: bool,
+    ) -> Result<Vec<Patch>> {
         let mut suppliers: BTreeMap<PathBuf, Mmap> = BTreeMap::new();
         loop {
             let mut library = Library::read(new)?;
             for supplier in suppliers.values() {
                 library.supply(supplier)?;
+            }
+            if optimised {
+                library.look_for_agreed()?;
             }
             let patches: Result<Vec<Patch>> = plans
                 .iter()

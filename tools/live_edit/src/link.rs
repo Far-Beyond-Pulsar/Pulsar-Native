@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use anyhow::{Context as _, Result, bail};
-use object::{Object as _, ObjectSection as _, ObjectSymbol as _, SectionKind};
+use object::{Object as _, ObjectSection as _, ObjectSymbol as _, Relocation, SectionKind};
 
 use crate::image::{Image, Thing, What};
 use crate::library::{Library, Place, Section, Target};
@@ -39,6 +39,8 @@ pub struct Patch {
     pub redirects: Vec<(u64, u64)>,
     /// What the patch has in place of the program's.
     pub replaced: Vec<(String, Thing)>,
+    /// As well, but only code of this patch can call it.
+    pub agreed: Vec<String>,
     /// What the patch has that the program did not.
     pub new: Vec<(String, Thing)>,
 }
@@ -125,7 +127,11 @@ impl<'a> Linker<'a> {
             }
         }
         let mut replaced = Vec::new();
-        for name in &plan.replaced {
+        let (agreed, others): (Vec<&String>, Vec<&String>) = plan
+            .replaced
+            .iter()
+            .partition(|name| new.agreed.contains(name.as_str()));
+        for name in others {
             let place = new.place(name).context("a replaced function is gone")?;
             let thing = Thing {
                 address: linker.place(place)?,
@@ -148,6 +154,7 @@ impl<'a> Linker<'a> {
             unwind,
             redirects,
             replaced,
+            agreed: agreed.into_iter().cloned().collect(),
             new: linker.brought()?,
             bytes: linker.bytes,
         })
@@ -166,7 +173,10 @@ impl<'a> Linker<'a> {
             let Some(address) = self.placed.get(&place.section) else {
                 continue;
             };
-            if self.plan.replaced.contains(*name) || self.home.get(name).is_some() {
+            if self.plan.replaced.contains(*name)
+                || self.new.agreed.contains(name)
+                || self.home.get(name).is_some()
+            {
                 continue;
             }
             let section = self.new.section(place.section)?;
@@ -211,14 +221,17 @@ impl<'a> Linker<'a> {
     }
 
     /// Where the patch has `name` of its own, whatever the program calls so: a
-    /// label inside a function that is in the patch, or a function as the unwind
-    /// table in `from` describes it.
-    fn own(&mut self, from: Section, name: &str) -> Result<Option<u64>> {
-        let Some(place) = self.new.place(name) else {
+    /// label inside a function that is in the patch, a function as the unwind table
+    /// in `from` describes it, or one that only code compiled with it can call.
+    fn own(&mut self, from: Section, relocation: &Relocation, name: &str) -> Result<Option<u64>> {
+        let Some(place) = self.new.definition(from.object, relocation)? else {
             return Ok(None);
         };
         let is_label = place.offset != 0 && self.placed.contains_key(&place.section);
-        if is_label || system::describes_code(&self.new.section(from)?) {
+        if is_label
+            || self.new.agreed.contains(name)
+            || system::describes_code(&self.new.section(from)?)
+        {
             return self.place(place).map(Some);
         }
         Ok(None)
@@ -229,6 +242,7 @@ impl<'a> Linker<'a> {
         if let Some(address) = system::made_by_linker(self, name)? {
             return Ok(Found::At(address));
         }
+        let place = self.new.place(name);
         if !self.plan.replaced.contains(name) {
             let elsewhere = || {
                 self.images
@@ -236,10 +250,11 @@ impl<'a> Linker<'a> {
                     .find_map(|image| Some((image, image.get(name)?)))
             };
             let own = self.home.get(name).map(|thing| (self.home, thing));
+            let own = own.filter(|_| !self.home.agreed.contains(name) || place.is_none());
             // What the crate defines and this image lacks is taken from it, not
             // from another image that has a copy.
             let known = match own {
-                None if self.new.place(name).is_some() => None,
+                None if place.is_some() => None,
                 own => own.or_else(elsewhere),
             };
             if let Some((image, thing)) = known {
@@ -258,7 +273,6 @@ impl<'a> Linker<'a> {
         if self.plan.lost.contains(name) {
             bail!("the program's `{}` was not found", readable(name));
         }
-        let place = self.new.place(name);
         let place = place.or_else(|| self.new.supplied.get(name).copied());
         let Some(place) = place else {
             let has = |name: &str| self.images.iter().any(|image| image.get(name).is_some());
@@ -310,7 +324,7 @@ impl<'a> Linker<'a> {
         for (offset, relocation) in relocations {
             let target = match self.new.target(section, &relocation)? {
                 Some(Target::Nameless(place)) => Found::At(self.place(place)?),
-                Some(Target::Named(name)) => match self.own(section, name)? {
+                Some(Target::Named(name)) => match self.own(section, &relocation, name)? {
                     Some(address) => Found::At(address),
                     None => self.find(name)?,
                 },

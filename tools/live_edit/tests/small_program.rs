@@ -16,6 +16,10 @@ const FILES: [(&str, &str); 8] = [
 [workspace]
 members = ["program", "door", "handle"]
 resolver = "3"
+
+# Has the compiler divide even a small crate, as it does a large one.
+[profile.release]
+incremental = true
 "#,
     ),
     (
@@ -109,6 +113,24 @@ fn wide() -> u32 {
     WIDTH
 }
 
+mod sign {
+    struct Material {
+        name: &'static str,
+    }
+
+    const MATERIALS: &[Material; 2] = &[Material { name: "wood" }, Material { name: "tin" }];
+
+    pub fn told(times: usize) -> String {
+        format!("the sign is {}", MATERIALS[times % 2].name)
+    }
+}
+
+/// Optimised, it has a copy of `told`, and a constant from another object.
+#[inline(never)]
+pub fn told(times: usize) -> String {
+    sign::told(times) + "!"
+}
+
 /// Whether a panic still finds its way out.
 pub fn stuck() -> String {
     let result = std::panic::catch_unwind(|| {
@@ -167,6 +189,7 @@ fn main() {
     loop {
         turned = handle::turned(turned);
         println!("{}", door.open());
+        println!("{}", door::told(1));
         println!("{} and new: {}", door::stuck(), (door::Door::new("new").on_open)("x"));
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -225,6 +248,7 @@ impl Run {
             .arg(arguments.join(" "))
             .current_dir(folder.path())
             .env_remove("CARGO_TARGET_DIR")
+            .env_remove("CARGO_INCREMENTAL")
             .env("RUST_LOG", "debug")
             .env("NO_COLOR", "1")
             .env(
@@ -318,6 +342,7 @@ fn builds_nothing_again(folder: &Path, arguments: &[&str]) {
         .args(arguments)
         .current_dir(folder)
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_INCREMENTAL")
         .output()
         .unwrap();
     let words = String::from_utf8_lossy(&output.stderr);
@@ -355,6 +380,11 @@ fn takes_edits(arguments: &[&str]) {
     run.says("door: live");
     run.says("stuck: after 3 and new: x sings NEW");
     run.says("is open: front 80 wide, a steel one rings 5");
+
+    run.says("the sign is tin!");
+    run.edit("door/src/lib.rs", "+ \"!\"", "+ \"?\"");
+    run.says("door: live");
+    run.says("the sign is tin?");
 
     // A panic passes through new code, and what it holds is let go.
     run.edit(
