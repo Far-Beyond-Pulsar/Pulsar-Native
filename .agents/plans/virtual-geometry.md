@@ -470,4 +470,5 @@ As built (phase 3 of the review):
 - **The traversal does not spin on a queue slot.** Jobs were offered to other workgroups before they
   were written, and one that took such a slot read it in a loop until its writer had run, which a GPU
   does not promise. They are now offered once written; a workgroup that still meets an unwritten slot
-  goes on with its other jobs and asks again a wave later. This is the likely cause of the 2 s frames above.
+  goes on with its other jobs and asks again a wave later. It did not end
+  the 2 s frames above: an RTX Spark laptop has them with and without it.
