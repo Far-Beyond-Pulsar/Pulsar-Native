@@ -445,7 +445,7 @@ impl GameWindow {
         self.stats.mark(crate::frame_stats::PREPARE);
         {
             profiling::profile_scope!("Game::render");
-            if let Err(e) = self.renderer.render(&frame.camera, &self.scene_target.view) {
+            if let Err(e) = self.renderer.render(frame, &self.scene_target.view) {
                 tracing::error!(window = self.handle.id(), "Render error: {:?}", e);
             }
         }

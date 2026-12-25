@@ -1,7 +1,8 @@
 //! Sounds in a packaged game, end to end with every installed plugin: a
 //! Blueprint plays one with the `Play Sound` node and stops it by its
 //! handle, a level's audio sources play with it, one of them a sound graph, all
-//! out of the pak, and a paused game holds them. A wall of the level's colliders is heard, by what
+//! out of the pak, and a paused game holds them. Music tells a Blueprint its
+//! bars, and a sound that the Blueprint plays waits for the beat. A wall of the level's colliders is heard, by what
 //! its physics material says it is made of, and a portal lets it through.
 
 use std::collections::BTreeSet;
@@ -14,6 +15,14 @@ use installed_plugins::audio_plugin::audio_component::{live, system};
 use installed_plugins::npcs_plugin::npcs_component::senses::{self, Noise};
 use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
 use installed_plugins::physics_plugin::assets::Asset;
+use installed_plugins::voxel_plugin::voxel_component::data::{
+    VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
+};
+use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
+use installed_plugins::voxel_plugin::voxel_component::world::material;
+use installed_plugins::voxel_plugin::voxel_component::{
+    VoxelTerrainComponent, VoxelTerrainLayersComponent,
+};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -181,6 +190,115 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     assert_eq!(seen[30], (3, true), "held as it is paused: {seen:?}");
     assert_eq!(seen[31].1, false, "the next tick lets them go on: {seen:?}");
     assert_eq!(seen.last(), Some(&(2, false)), "one was stopped: {seen:?}");
+}
+
+/// Plays a sound on the beat, once the music on its own object is in its
+/// second bar.
+fn drummer_graph() -> Value {
+    let mut g = Graph::default();
+    g.node(
+        "bar",
+        "event::on_component::MusicComponent.bar",
+        json!({ "component_type": "MusicComponent" }),
+        &[],
+        &[("Body", "exec"), ("bar", "i64"), ("section", "String")],
+    );
+    g.set("now", "at", "i64", json!({}));
+    g.wire("bar", "bar", "now", "value");
+    g.then("bar", "Body", "now");
+    g.when_equals("second", "at", 2);
+    g.then("now", "exec_out", "second");
+    g.native(
+        "play",
+        "audio::play_sound_in_time",
+        json!({ "sound": "assets/hum.wav", "on": "Beat" }),
+        &[("sound", "String"), ("on", "String")],
+    );
+    g.then("second", "True", "play");
+    g.blueprint(&[("at", "i64", "0")], &[])
+}
+
+#[test]
+fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_beat() {
+    let _project = one_at_a_time();
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Music\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &root.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level", "levels": [] }"#,
+    );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
+    // Named by the piece and by nothing else.
+    std::fs::write(root.join("assets/drums.wav"), hum()).unwrap();
+    let piece = json!({ "tempo": 200, "beats": 2, "sections": [
+        { "name": "Fight", "bars": 40, "layers": [{ "files": ["assets/drums.wav"] }] },
+    ]});
+    write(&root.join("assets/fight.music"), &piece.to_string());
+    write_class(
+        root,
+        "Drummer",
+        "9c000000-0000-4000-8000-000000000002",
+        &drummer_graph(),
+        json!([]),
+    );
+    let on_stage = json!([
+        component(
+            "MusicComponent",
+            json!({ "sound_asset": "assets/fight.music" })
+        ),
+        component(
+            "ClassInstance",
+            json!({ "class": "", "class_name": "Drummer" })
+        ),
+    ]);
+    write(
+        &root.join("scene/a.level"),
+        &level(
+            vec![object("band", 0.0)],
+            json!({ "band": on_stage }),
+            json!({}),
+        ),
+    );
+    let out = tempfile::tempdir().unwrap();
+    package_loose(root, out.path());
+    let content = out.path().join("Content");
+    assert!(
+        content.join("assets/drums.wav").is_file(),
+        "what a piece plays"
+    );
+    let content = ContentRoot::open(content).unwrap();
+    content.install();
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    // How many sounds play after each tick.
+    let seen: Arc<Mutex<Vec<usize>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        160,
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                let stats = system::stats(game.session().scope());
+                sink.lock().unwrap().push(stats.map_or(0, |s| s.playing));
+                // The music runs on the clock, the test's ticks do not.
+                std::thread::sleep(Duration::from_millis(10));
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let mut seen = seen.lock().unwrap().clone();
+    seen.dedup();
+    // Nothing plays while the file is read.
+    assert_eq!(seen, [0, 1, 2], "the music, then the sound with it");
 }
 
 /// Adds a component to an object and sets its `properties`.
@@ -385,6 +503,51 @@ fn a_falling_crate_and_a_walking_character_sound_of_what_they_meet() {
     give(&mut game.world, walker, "FootstepComponent", json!({}));
     let steps = ["step_grass", "step_gravel"];
     let mut heard = game.until_heard(&steps);
+    heard.retain(|bank| bank.starts_with("step_"));
+    assert_eq!(heard.len(), 2, "{heard:?}");
+}
+
+/// On voxel ground it is what the voxels there are: turf, what is painted and
+/// what is built. The terrain knows no sound, and sound no terrain.
+#[test]
+fn a_falling_crate_and_a_walking_character_sound_of_the_voxels_they_meet() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let ground = put(&mut game.world, "land", [0.0; 3], WALL, solid([0.01; 3]));
+    let edit = |center: [f64; 3], radius, op, material| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op,
+        material,
+        height: 0.0,
+    };
+    let mut land = VoxelTerrainComponent::plane(512.0);
+    for edit in [
+        edit([3.0, 0.5, 6.0], 3.0, VoxelBrushOp::Paint, material::SNOW),
+        edit([-6.0, 0.5, 0.0], 1.0, VoxelBrushOp::Add, material::PLANKS),
+    ] {
+        land.edits.push(0, edit);
+    }
+    pulsar_world_registry::attach_value(&mut game.world, ground, land).unwrap();
+    let layers = VoxelTerrainLayersComponent::flat(0.5);
+    pulsar_world_registry::attach_value(&mut game.world, ground, layers).unwrap();
+    assert!(wait_for_voxel_worlds(
+        &mut game.world,
+        Duration::from_secs(120)
+    ));
+
+    let falling = game.made_of("crate", SurfaceType::Metal, [-6.0, 4.0, 0.0], [0.25; 3]);
+    give(&mut game.world, falling, "RigidBodyComponent", json!({}));
+    give(&mut game.world, falling, "ImpactSoundComponent", json!({}));
+    let heard = game.until_heard(&["hit_metal", "hit_wood"]);
+    assert_eq!(heard.len(), 2, "{heard:?}");
+
+    let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+    let walk = "CharacterControllerComponent";
+    let walker = put(&mut game.world, "walker", [-4.0, 1.6, 6.0], walk, speed);
+    give(&mut game.world, walker, "FootstepComponent", json!({}));
+    let mut heard = game.until_heard(&["step_grass", "step_snow"]);
     heard.retain(|bank| bank.starts_with("step_"));
     assert_eq!(heard.len(), 2, "{heard:?}");
 }
@@ -606,10 +769,7 @@ impl Guard {
     /// Where the guard hears a noise that carries `reach` metres: nowhere, when
     /// they have not within a second.
     fn hears(&mut self, at: [f64; 3], reach: f32) -> Option<[f64; 3]> {
-        // What they heard before is forgotten.
-        for _ in 0..90 {
-            self.step();
-        }
+        self.forget();
         let (at, by) = (at.into(), None);
         senses::noise(&mut self.game.world, Noise { at, reach, by });
         // Those who are near enough listen.
@@ -621,12 +781,32 @@ impl Guard {
         for _ in 0..40 {
             self.step();
             std::thread::sleep(Duration::from_millis(100));
-            let known = senses::known(&self.game.world, self.guard);
-            if let Some(heard) = known.heard {
-                return Some(heard.to_array());
+            if let Some(heard) = self.heard() {
+                return Some(heard);
             }
         }
         None
+    }
+
+    fn heard(&self) -> Option<[f64; 3]> {
+        let known = senses::known(&self.game.world, self.guard);
+        known.heard.map(|at| at.to_array())
+    }
+
+    /// What they hear next, of what happens in some seconds of the game.
+    fn until_heard(&mut self, seconds: f32) -> Option<[f64; 3]> {
+        (0..(seconds * 60.0) as u32).find_map(|_| {
+            self.step();
+            std::thread::sleep(Duration::from_millis(16));
+            self.heard()
+        })
+    }
+
+    /// Let them forget what they heard before.
+    fn forget(&mut self) {
+        for _ in 0..150 {
+            self.step();
+        }
     }
 }
 
@@ -646,6 +826,58 @@ fn a_character_hears_a_step_through_the_open_door_and_a_shot_through_the_shut_on
     assert_eq!(guard.hears(ahead, 100.0), Some(ahead), "a shot");
     move_to(&mut guard.game.world, door, open);
     assert_eq!(guard.hears(ahead, 10.0), Some(ahead), "it is open again");
+}
+
+/// Nobody calls a function for it: a guard hears the player's steps behind
+/// their back, a crate that falls, and an alarm until it is switched off. A
+/// friend's steps are not minded.
+#[test]
+fn a_character_hears_steps_falls_and_alarms_by_themselves() {
+    let _project = one_at_a_time();
+    let mut guard = Guard::at([0.0, 0.0, 6.0]);
+    let team = |team: &str| json!({ "team": team });
+    give(
+        &mut guard.game.world,
+        guard.guard,
+        "NoticeableComponent",
+        team("guards"),
+    );
+    let mut walks = |name: &str, side: &str, z: f64| {
+        let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+        let world = &mut guard.game.world;
+        let walk = "CharacterControllerComponent";
+        let walker = put(world, name, [-4.0, 1.05, z], walk, speed);
+        give(world, walker, "FootstepComponent", json!({}));
+        give(world, walker, "NoticeableComponent", team(side));
+        let heard = guard.until_heard(3.0);
+        guard.game.world.despawn_tree(walker);
+        guard.forget();
+        heard
+    };
+    // The guard looks along -z.
+    assert_eq!(walks("friend", "guards", 9.0), None);
+    let heard = walks("thief", "thieves", 9.0).expect("steps");
+    assert!((heard[2] - 9.0).abs() < 0.2 && heard[1] < 0.2, "{heard:?}");
+
+    let falls = [4.0, 2.5, 9.0];
+    let half = json!({ "half_extents": [0.25, 0.25, 0.25] });
+    let falling = put(&mut guard.game.world, "crate", falls, WALL, half);
+    let world = &mut guard.game.world;
+    give(world, falling, "RigidBodyComponent", json!({}));
+    give(world, falling, "ImpactSoundComponent", json!({}));
+    let heard = guard.until_heard(3.0).expect("the crate");
+    assert!((heard[0] - 4.0).abs() < 0.5, "{heard:?}");
+    guard.forget();
+
+    let at = [-6.0, 1.0, 9.0];
+    let alarm = json!({ "sound_asset": "alarm.wav", "looping": true, "noise_reach": 30.0 });
+    let alarm = put(&mut guard.game.world, "alarm", at, SOUND, alarm);
+    assert_eq!(guard.until_heard(3.0), Some(at));
+    guard.forget();
+    assert_eq!(guard.until_heard(3.0), Some(at), "it still rings");
+    guard.game.world.despawn_tree(alarm);
+    guard.forget();
+    assert_eq!(guard.until_heard(1.5), None);
 }
 
 #[test]

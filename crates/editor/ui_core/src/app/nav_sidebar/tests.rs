@@ -817,10 +817,14 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
         !ed.nav.read_with(&ed.cx, |nav, cx| nav.can_paste(cx)),
         "a cut is pasted once"
     );
-    ed.nav.update(&mut ed.cx, |nav, cx| {
-        nav.delete_path(materials.join("Duel.level"), cx)
+    ed.nav.update_in(&mut ed.cx, |nav, window, cx| {
+        nav.delete_path(materials.join("Duel.level"), window, cx)
     });
     assert!(!materials.join("Duel.level").exists());
+    // Its notification, which offers to undo the delete, hides itself.
+    ed.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(30));
     ed.draw();
 
     // A pane whose rows overflow it scrolls on its own, with a scrollbar.

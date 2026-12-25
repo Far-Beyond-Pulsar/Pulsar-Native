@@ -533,7 +533,10 @@ Everyone who has senses looks and listens on all cores (`component/src/senses/lo
   it asked for, one search off the frame serves all of them, and they hear it at their next turn, 0.1 to 0.3 s after it
   was made. It comes around corners, by doors that are open and through walls by what they are made of; one that comes
   out of a portal is looked for at the portal. Where nobody answers (no audio plugin, more than 64 noises asked about at
-  once, or half a second gone by) it goes straight, and through something solid half as far.
+  once, or half a second gone by) it goes straight, and through something solid half as far. The audio plugin also tells
+  which noises the level itself makes (`Noises::take_made`): steps, hits, and Audio Sources that carry. Steps and hits
+  count as those of the character they are of, and one who is on no team makes none that are minded: passers-by would go
+  and look for each other.
 - **Tried and dropped.** Asking the voxel world for each ray: 15 to 23 microseconds where bricks are loaded, and it loads
   those that are not. A question of its own to physics that ends at any hit: a tenth faster than `raycast` on four cores.
 

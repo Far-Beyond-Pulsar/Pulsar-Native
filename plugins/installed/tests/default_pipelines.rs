@@ -657,7 +657,7 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
             for _ in 0..6 {
                 renderer.step_scene(&mut scene.write());
                 let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-                renderer.render(&frame.camera, &view).expect("render");
+                renderer.render(frame, &view).expect("render");
                 device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             }
             assert!(
@@ -794,7 +794,7 @@ fn every_debug_view_id_is_one_view() {
         for _ in 0..3 {
             renderer.step_scene(&mut scene.write());
             let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-            renderer.render(&frame.camera, &view).expect("render");
+            renderer.render(frame, &view).expect("render");
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         }
         for found in renderer.renderer.available_debug_views() {
