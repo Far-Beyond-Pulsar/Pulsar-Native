@@ -495,7 +495,14 @@ that pass; the decisions that need a person are under "Trade-offs needing confir
   measurements are wrong until each takes `BuildEnv::setting::<helio_mats::FeedbackLayout>()` (`fragment_constants_for`,
   `viewport_for`, `note_drawn_at`, `skips`: four calls, as in the meshes' drawers). They are other engineers' files.
 - **H-2: no feedback in a multiview (two-layer depth) frame.** Skipped, still; see M-1 to M-4 below for what a VR session really does (each eye is a renderer of its own and measures) and what a single-pass stereo frame still lacks.
-- **H-3: the cadence spike is not spread.** `period_frames` > 1 runs the whole pass on the renders it runs in
+- **H-3 (resolved 2026-12-25 for the batched meshes by `share`): the pass's cost is spread.** Each run draws one in
+  `share` (4, live setting, 1 to 16) of the visible instances: `GBufferFeedbackDraws`
+  (`meshes/feature/gbuffer/src/feedback_draws.rs`) copies the culled indirect records with their instance ranges thinned
+  to the run's part (`helio_mats::feedback::FeedbackSlice`), the material segments and GPU counts holding as they are.
+  A record of thousands gives each run an even part; records of one instance take turns by where their instances lie. The
+  clock moves the part on each run, over a cycle without a factor in common with the sweep of texels and eyes, so every instance is measured at every
+  texel within `5 * 17` = 85 runs by default. Culled drawers of other kinds and the portal occurrences
+  still draw everything each run. What was: `period_frames` > 1 runs the whole pass on the renders it runs in
   (+0.556 ms every second frame in the 2.1 million triangle case, bench below). Flat cost at a period of N needs the
   pass to draw 1/N of the geometry each render: a GPU pass that copies each segment's indirect records with their
   instance range thinned by the phase (a new pass per kind and an indirect buffer), or a coarse proxy (virtual
