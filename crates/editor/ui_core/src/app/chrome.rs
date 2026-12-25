@@ -58,6 +58,8 @@ pub struct ChromeState {
     /// The editor tools whose windows were opened from the status bar (their
     /// buttons are lit), by `editor_tools::EditorToolRegistration::id`.
     pub open_tools: std::collections::BTreeSet<&'static str>,
+    /// The tools' items at the end of the status bar, made at the first draw.
+    pub status_bar_items: std::cell::OnceCell<Vec<gpui::AnyView>>,
 }
 
 impl Default for ChromeState {
@@ -72,6 +74,7 @@ impl Default for ChromeState {
             drawer_resize_start_height: DEFAULT_DRAWER_HEIGHT,
             suppress_drawer_for_drag: false,
             open_tools: Default::default(),
+            status_bar_items: Default::default(),
         }
     }
 }

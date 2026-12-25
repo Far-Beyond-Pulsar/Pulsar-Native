@@ -370,6 +370,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "live_edit_link",
  "memchr",
  "memmap2",
  "nix",
@@ -385,6 +386,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "live_edit_link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
