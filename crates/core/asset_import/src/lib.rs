@@ -28,8 +28,8 @@ pub mod state;
 pub use companion::{nearby_images, offers_for, CompanionOffer, ImportCompanionRegistration};
 pub use db::{ImportDb, ImportOutput, ImportRecord, LinkStatus};
 pub use importer::{
-    importer_by_id, importer_for, Imported, ImportedPart, Importer, ImporterRegistration,
-    OptionValues, Previous,
+    importer_by_id, importer_for, replaced_file, Imported, ImportedPart, Importer,
+    ImporterRegistration, OptionValues, Previous,
 };
 pub use options::{Choice, FieldKind, ImportField, OptionsSchema};
 pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanReport};

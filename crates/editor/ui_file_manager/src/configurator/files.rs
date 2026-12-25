@@ -17,8 +17,8 @@ pub(super) struct SourceFile {
     pub size: u64,
     /// The asset it becomes.
     pub asset: PathBuf,
-    /// Whether that asset is there already.
-    pub replaces: bool,
+    /// A file the import would write over.
+    pub replaces: Option<PathBuf>,
     pub checked: bool,
 }
 
@@ -33,7 +33,7 @@ impl SourceFile {
             name,
             folder,
             size: virtual_fs::metadata(source).map_or(0, |meta| meta.size),
-            replaces: virtual_fs::exists(&asset).unwrap_or(false),
+            replaces: asset_import::replaced_file(importer, &asset),
             asset,
             checked: true,
         }
@@ -172,8 +172,9 @@ impl ImportConfigurator {
         let details = if file.checked && self.contested.contains(&file.asset) {
             let text = t!("FileManager.Import.SameAsset", asset = file.asset_name());
             help_text(text.to_string(), cx).text_color(cx.theme().warning)
-        } else if file.replaces {
-            let text = t!("FileManager.Import.Replaces", asset = file.asset_name());
+        } else if let Some(replaced) = &file.replaces {
+            let name = replaced.file_name().unwrap_or_default().to_string_lossy();
+            let text = t!("FileManager.Import.Replaces", asset = name);
             help_text(format!("{size} · {text}"), cx)
         } else if file.folder.is_empty() {
             help_text(size, cx)
