@@ -7,16 +7,11 @@ use std::sync::Arc;
 use engine_class_derive::{engine_class, world_component};
 use pulsar_component_lifecycle::{ActorCx, WorldActor};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::dispatch::{get_component_property, set_component_property};
-use pulsar_world_registry::instances::resolve_instance;
-use serde_json::json;
 use sprite_format::{Sprite, io::SheetLayout, playback};
+use sprites_api::Sprite as Shown;
 
 /// The class name scripts and level files use.
 pub const ANIMATOR_CLASS_NAME: &str = "SpriteAnimatorComponent";
-
-/// The class this component drives (`pulsar.sprites`), reached by name.
-const SPRITE_CLASS: &str = "SpriteComponent";
 
 pulsar_world_registry::asset_path_type! {
     /// A `.sprite` file, project-relative.
@@ -34,6 +29,8 @@ pub struct AnimatorState {
     pub elapsed_ms: f64,
     /// The tag the clock runs for.
     pub clock_tag: String,
+    /// How sprites are reached; `None` until it first shows a frame.
+    pub sprites: Option<Shown>,
     /// The sheet and grid are set on the sprite renderer.
     pub bound: bool,
     /// The last frame written.
@@ -174,16 +171,6 @@ impl SpriteAnimatorComponent {
     }
 }
 
-/// Writes `value` to the sibling sprite's property unless it already holds it.
-fn put(world: &mut World, owner: Entity, property: &str, value: serde_json::Value) {
-    let same = get_component_property(world, owner, SPRITE_CLASS, 0, property)
-        .map(|current| current == value)
-        .unwrap_or(false);
-    if !same {
-        let _ = set_component_property(world, owner, SPRITE_CLASS, 0, property, value);
-    }
-}
-
 impl WorldActor for SpriteAnimatorComponent {
     fn enabled(&self) -> bool {
         self.enabled
@@ -209,22 +196,30 @@ impl WorldActor for SpriteAnimatorComponent {
         let need_bind = !a.state.bound;
         let changed = a.state.frame != frame as i32 || need_bind;
         a.state.frame = frame as i32;
-        let sheet = sheet_asset(&a.sprite.0);
-        drop(a);
         if !changed {
             return;
         }
-        let owner = cx.entity;
+        if a.state.sprites.is_none() {
+            a.state.sprites = Shown::resolve();
+        }
+        let (sprites, sheet) = (a.state.sprites, need_bind.then(|| sheet_asset(&a.sprite.0)));
+        drop(a);
         // No sibling sprite: nothing to animate.
-        if resolve_instance(world, owner, SPRITE_CLASS, 0).is_none() {
+        let Some((sprites, sprite)) = sprites.and_then(|of| Some((of, of.on(world, cx.entity)?)))
+        else {
+            return;
+        };
+        if let Some(sheet) = sheet {
+            sprites.texture.set(world, sprite, sheet.into());
+            sprites
+                .atlas_columns
+                .set(world, sprite, layout.columns as i32);
+            sprites.atlas_rows.set(world, sprite, layout.rows as i32);
+        }
+        sprites.atlas_frame.set(world, sprite, frame as i32);
+        if !need_bind {
             return;
         }
-        if need_bind {
-            put(world, owner, "texture", json!(sheet));
-            put(world, owner, "atlas_columns", json!(layout.columns));
-            put(world, owner, "atlas_rows", json!(layout.rows));
-        }
-        put(world, owner, "atlas_frame", json!(frame));
         if let Some(mut a) = world.get_mut::<Self>(instance) {
             a.state.bound = true;
         }

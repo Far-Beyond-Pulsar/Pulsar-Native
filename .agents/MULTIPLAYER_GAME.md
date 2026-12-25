@@ -1,8 +1,8 @@
-# Multiplayer in a game: plan
+# Multiplayer in a game
 
-Status: design; M1 (transport for games), M2 (the server build), M3 and the replication for many players are
-built, and so are M4, M5 and the transport for many players: see "As built" (sections 13 to 22). Everything else
-is not built unless "What exists" says so (surveyed 2026-12-17).
+How a networked game works: who decides what, what is sent, joining, the dedicated server, and what is measured. Measurements
+at scale are in [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md). Several people in one *editor* session is
+[PROJECT_SESSION_PLAN.md](PROJECT_SESSION_PLAN.md).
 
 Two ways to run a networked game, one netcode:
 
@@ -13,26 +13,21 @@ Two ways to run a networked game, one netcode:
 Both are server authoritative. A listen server is a dedicated server with a local player and a renderer added, so
 every rule is written once.
 
-## 1. What exists
+**Built**: everything below, unless it says otherwise. **Not built**: the editor's play panel (only its number of instances does
+anything), join codes and a relay for games, host migration, and predicting anything but the player's own character. See
+"Not built".
 
-| Piece | Where | State |
-|---|---|---|
-| Replication to many players: segments per grid cell, byte diffs made once, acked baselines, interest, byte budgets | `pulsar_scenedb::cells` | built, used by the game (section 14) |
-| Interpolation by tick | `pulsar_state_sync::TickInterp` | built, used by the game's client |
-| Prediction and reconciliation | `pulsar_state_sync::Predictor` | built, **not wired into anything** |
-| Fixed-step tick loop, headless run of a game | `pulsar_game` (`tick.rs`, `standalone.rs --headless --frames N`) | built |
-| Session kinds (`Editor`, `PlayInEditor`, `Standalone`, `Headless`), session roles | `pulsar_component_lifecycle`, `ScriptDriver::start_roles` | built, no network role |
-| Play settings: Standalone / ListenServer / DedicatedServer / Client, players, tick rate, latency, loss | `engine_state::playback::MultiplayerSettings`, toolbar panel | UI and file only; **only the instance count is used** |
-| Launching N copies of a game | `pulsar_platforms::local` (`PULSAR_INSTANCE_INDEX`, `PULSAR_INSTANCE_COUNT`) | built |
-| Encrypted, authenticated TCP and UDP lanes | `ui_level_editor::core::collab::{secure, udp, tcp}` | built, in an **editor** crate, so a game cannot use it |
-| Relay, NAT punch | `pulsar-relay` | built for editor sessions; game use unverified |
-| `pulsar-multiplayer-core` (`Replicator` sends JSON state) | core | wrong shape for a game; do not build on it |
+## Where the code is
 
-Not there at all when this was surveyed: a network role in the game, entity identity across machines, a way to say
-what replicates, remote calls, a connection handshake for games, a server executable, and a build of `pulsar_game`
-without the renderer. "As built" says which of them are there now.
+| Part | Where |
+|---|---|
+| Diffs, segments, interest and budgets, without a socket or a clock | SceneDB, `pulsar_scenedb::cells` |
+| Sockets, encryption, channels, congestion | `crates/core/pulsar_net` (the editor's sessions use its `secure`, `udp` and `stream`) |
+| The game's side: roles, spawning, values, calls, zones | `crates/core/pulsar_game/src/net` |
+| Taking a remote step for a character | `pulsar_scene_model::piloted`, and the character and physics plugins |
+| The server program | `pulsar_game::server`, built by `pulsar_package` |
 
-## 2. Roles
+## Roles
 
 A session resource, `NetRole`, next to `SessionKind`: `Standalone`, `ListenServer`, `DedicatedServer`, `Client`.
 Code asks it two questions only: `has_authority()` (server or standalone) and `has_local_player()`.
@@ -46,9 +41,9 @@ Code asks it two questions only: `has_authority()` (server or standalone) and `h
 
 **Listen server world**: one world. The host's player is read and drawn straight from the authoritative state, with
 no prediction and no loopback connection. This costs nothing extra, and its risk is bugs that only remote clients
-see; the gate against that is that multi-process tests always include a remote client (section 9).
+see; the gate against that is that multi-process tests always include a remote client.
 
-## 3. Saying what replicates
+## Saying what replicates
 
 Off by default. A field, a component or a class variable opts in; nothing else costs a byte or a cycle.
 
@@ -73,7 +68,7 @@ aim_yaw: f32,
 - **Spawn and despawn** are server only and reliable. A client spawning a replicated class is an error it is told
   about. Level-placed objects are matched by stable id; spawned ones get a server-assigned `u32` net id.
 
-## 4. One server tick
+## One server tick
 
 1. Read datagrams; queue each player's inputs by tick.
 2. Run the simulation (scripts, component ticks, physics) at the fixed rate.
@@ -84,264 +79,44 @@ aim_yaw: f32,
 A client: send inputs (repeated until acknowledged), predict its own pawn, reconcile on the server state, and show
 everyone else about two ticks in the past (`TickInterp`).
 
-The net thread does no simulation and takes no world write lock. Applying remote state uses SceneDB shared writes;
-`Transform` and physics still need the shared-read migration in `PHYSICS_SHARED_ACCESS_PLAN.md`.
+The net thread does no simulation and takes no world write lock.
 
-### 4.1 Prediction modes
+### Prediction
 
-Chosen per replicated class, with a project default. A class pays only for the mode it uses.
+Built: a client predicts the character its player controls and corrects it from the server's answer ("Players, calls and control").
+Everything else is shown a little in the past. Predicting the bodies a character touches, or a whole class of bodies, is not built.
 
-| Mode | The client | Feels | Costs | Phase |
-|---|---|---|---|---|
-| Interpolate | shows the server’s state a little in the past | one round trip late | least | M3 |
-| Predict owned (default) | simulates what its player controls and reconciles | own movement instant | replaying unacknowledged inputs | M5 |
-| Predict on touch | also simulates bodies its pawn touches, then blends back to the server | pushing is instant | a small local physics island; visible corrections when two players push one body | M8 |
-| Predict island | simulates every body of the class and resimulates from the server tick | everything instant | physics stepped again for each tick of latency; needs client and server physics to agree closely (unverified) | M8, after a determinism spike |
+## Interest: what each player is told about
 
-## 5. Interest: what each player is told about
+A player gets whole cells of the grid around its camera (enter radius, exit margin, most objects), near
+ones more often than far ones, the most overdue first within a byte budget ("Replication for many players"). An object can be for everyone or for its owner only. Not built: a cull distance per
+class.
 
-Built: a player gets whole cells of the grid around its camera (enter radius, exit margin, most objects), near
-ones more often than far ones, the most overdue first within a byte budget (section 14). To add:
-
-- a viewer per player, taken from the camera the server knows about;
-- per-class policy (always relevant, owner only, cull distance);
-- the client keeps level objects it lost interest in, frozen; spawned ones are removed.
-
-## 6. Transport and joining
-
-- Move `secure` and `udp` out of the editor into a core crate (`pulsar_net`), used by both the editor session and
-  games. One handshake, one framing.
-- UDP only for games: unreliable for state and inputs, a small reliable ordered channel (spawns, remote calls,
-  level change) on top of it, so a lost packet never stalls state.
-- Join: direct `address:port`; then a join code through `pulsar-relay` (punch first, relay as fallback).
-- The handshake carries protocol version, content hash and level. A mismatch is refused with a reason.
-- Who a player is lasts from one session to the next without an account (section 19). Accounts and matchmaking are a plugin's job (`publisher_steam` is the natural first one), not the engine's.
-
-## 7. Building the dedicated server
-
-A second entry kind in `pulsar_platforms`, next to the game's: the same generated project modules (`engine_main`,
-`plugins`, `classes`) compiled into `<project>-server`, whose `pmain.rs` calls
-`pulsar_game::server::run(engine_main::setup)`. A build configuration chooses `client`, `server` or both.
-
-What makes it a real server and not a game with the window closed:
-
-| Change | Detail |
-|---|---|
-| `pulsar_game` gets a `client` feature (default) | `helio`, `winit`, `wgpu`, window, camera and pointer code move behind it |
-| `engine_backend` is taken without `render` | it is already a feature; hydration code that assumes the GPU mirror has to stop assuming it |
-| Plugins get a `client` feature | rendering passes and audio output behind it; components, scripts and physics stay. Every plugin repository changes, one at a time |
-| Server content | the packer drops textures, shaders and audio; meshes keep only what collision needs |
-| Command line | `--port`, `--level`, `--max-players`, `--tick-rate`, `--password-file`; logs to stdout through a capped log |
-| Gate | a test fails if the server binary's dependency tree contains `helio`, `wgpu` or `winit` |
-
-The server is its own feature selection, so it is a second copy of the shared crates on disk (see
-`BUILD_LESSONS.md` section 2). It gets one stable target directory, never one per run.
-
-Linux is the normal server target. `platform_linux` exists; building a server from Windows for Linux is unverified.
-
-## 8. In the editor
-
-The play panel's settings start meaning something:
-
-- **Listen server**: instance 0 hosts, the rest connect to `127.0.0.1`.
-- **Dedicated server**: the server is built and started first, then every player as a client.
-- **Latency and loss** are applied in `pulsar_net`, both directions.
-- Server and each client log to the build task, prefixed, as instances already do.
-
-Play-in-Editor on the editor's own world stays single player at first. Multiplayer play runs separate processes,
-which is also what ships.
-
-## 9. Phases
-
-Each ends with a gate that runs without a person.
-
-| Phase | Work | Gate |
-|---|---|---|
-| M1 | `pulsar_net`: move transport out of the editor, reliable channel, handshake | editor collaboration tests still pass; two processes connect on loopback under simulated loss |
-| M2 | Server build: `client` feature split, server entry, packer option | a server binary of a template project runs 1,000 ticks; the dependency gate passes |
-| M3 | `NetRole`, net ids, spawn/despawn, transforms, interest | two headless clients see the server move 100 objects, within the quantisation step |
-| M4 | Replicated fields and remote calls, Rust then Blueprint | a probe game (like `role_game`) counts changes and calls on server and both clients |
-| M5 | Possession, inputs, prediction, reconciliation | at 100 ms and 5% loss the predicted pawn's error converges to zero; a forged input cannot move another player's pawn |
-| M6 | Listen server, play panel, latency simulation | Build & Run with 1 host and 3 clients, windows |
-| M7 | Join codes and NAT through the relay | two machines on different networks |
-| M8 | Scale: ~~interest grid, bot benchmark~~ (built), lag compensation, predict on touch and island | stated tick time and bytes per player: `MULTIPLAYER_LOAD_TEST.md` |
-
-M2 can run beside M1. It is the largest and riskiest piece, because it touches every plugin.
-
-| M9 | Host migration: successor choice, authority handover, state the clients must keep | kill the host of 4 headless players; the others carry on with the same scores and objects |
-
-Out of scope until asked: rollback netcode and replays. One world on several servers is sections 22 and 24, players in a
-browser section 25.
-
-## 10. Project settings
-
-A **Multiplayer** page tree in Project Settings, registered as in `SETTINGS.md`. Each setting is read through one
-typed `NetSettings` value; a setting that changes the wire format is part of the handshake hash. The server's values
-win, and clients are told them on joining. A setting appears in the window only once its phase has built what it
-controls. Defaults are proposals. Command-line options override them on a dedicated server, and most can be changed
-from script while a session runs.
-
-Per class (not project wide): prediction mode, relevance (always, owner only, radius), send priority, send rate.
-
-### Session
-
-| Setting | Default | Phase |
-|---|---|---|
-| Max players | 16 | M3 |
-| Min players to start | 1 | M6 |
-| Join in progress | on | M6 |
-| Spectators allowed, max | off, 4 | M8 |
-| Password required | off | M1 |
-| Reconnect grace (s); keep the character meanwhile | 30; on | M6 |
-| Idle kick (s), 0 never | 0 | M6 |
-| Default level for a server; level rotation | startup level; none | M2 |
-
-### Host leaving
-
-| Setting | Default | Phase |
-|---|---|---|
-| When the host leaves: end, wait, migrate | end | M6/M7/M9 |
-| Wait for the host (s) | 60 | M7 |
-| Successor: lowest latency, longest connected, chosen by script | lowest latency | M9 |
-| Pause the game while migrating | on | M9 |
-
-### Simulation and send rates
-
-| Setting | Default | Phase |
-|---|---|---|
-| Server tick rate (Hz) | 30 | M3 |
-| Snapshot send rate (Hz) | tick rate | M3 |
-| Client input send rate (Hz) | tick rate | M5 |
-| Inputs repeated per datagram | 3 | M5 |
-| Server tick when nobody is connected (Hz) | 5 | M2 |
-
-### Bandwidth
-
-| Setting | Default | Phase |
-|---|---|---|
-| Per player downstream budget (kB/s), burst (kB) | 64, 16 | M3 |
-| Per player upstream budget (kB/s) | 16 | M3 |
-| Server total upstream cap (kB/s), 0 none | 0 | M8 |
-| Datagram size (bytes) | 1200 | M1 |
-
-### Interest
-
-| Setting | Default | Phase |
-|---|---|---|
-| Relevance radius (m), exit margin (m) | 150, 20 | M3 |
-| Most entities per player, 0 none | 0 | M3 |
-| Interest update rate (Hz) | 10 | M3 |
-| Distance priority falloff; owner boost | on; 2x | M3 |
-| Cell size (m) | 50 | built |
-
-### Smoothing and prediction
-
-| Setting | Default | Phase |
-|---|---|---|
-| Default prediction mode | predict owned | M5 |
-| Interpolation delay (ticks) | 2 | M3 |
-| Longest extrapolation (ticks) | 4 | M3 |
-| Correction half life (ms) | 100 | M5 |
-| Snap distance (m), ignore below (m) | 3, 0.01 | M5 |
-| Lag compensation, longest rewind (ms) | off, 250 | M8 |
-
-### Quantisation
-
-| Setting | Default | Phase |
-|---|---|---|
-| Position step (mm) | 2 | M3 |
-| Rotation step (degrees) | 0.1 | M3 |
-| Scale step | 0.001 | M3 |
-| World bound (km) | 16 | M3 |
-
-### Connection
-
-| Setting | Default | Phase |
-|---|---|---|
-| Port | 7777 | M1 |
-| Timeout (s) | 10 | M1 |
-| Encryption | on | M1 |
-| Protocol and content mismatch: refuse, or allow content | refuse | M1 |
-| Direct connect, relay, or both | both | M7 |
-| Relay address | none | M7 |
-
-### Abuse limits
-
-| Setting | Default | Phase |
-|---|---|---|
-| Remote calls per second per player | 60 | M4 |
-| Largest remote call (bytes) | 4096 | M4 |
-| Connection attempts per second per address | 5 (fixed) | M1 |
-| Longest accepted movement (times the class limit) | 1.2 | M5 |
-
-### Server build
-
-| Setting | Default | Phase |
-|---|---|---|
-| Build targets: client, server, both | client | M2 |
-| Server name suffix | -server | M2 |
-| Server log limit (MB) | 50 | M2 |
-
-### Play in the editor
-
-| Setting | Default | Phase |
-|---|---|---|
-| Mode, players, tick rate, latency, loss, separate windows | as the play panel has them | M6 |
-| Jitter (ms), duplication (%) | 0, 0 | M6 |
-| Show net statistics overlay; draw interest radius; draw server ghosts | off | M6 |
-
-## 11. Decisions to confirm
-
-All confirmed.
-
-| # | Decision | Recommended | The cost | Phase |
-|---|---|---|---|---|
-| 1 | Listen server: one world, or a server world and a client world | **decided 2026-12-17: one world** | host-only code paths can hide client bugs | M3 |
-| 2 | Physics prediction | **decided 2026-12-17: several options**, per class with a project default (section 4.1); default predicts the owned character | each extra mode is more code to test | M5 |
-| 3 | Host leaves a listen server | **decided 2026-12-17: all three, a project setting** (end the session, wait for the host, migrate); default end | migration needs every client able to take over | M6 end, M7 wait, M9 migrate |
-| 4 | Default tick rate | **decided 2026-12-17: 30 Hz**, project setting | slower response and coarser motion than 60 Hz, at about half the server CPU and bytes | M3 |
-| 5 | Encryption for game traffic | **decided 2026-12-17: on by default**, project setting | a handshake and a little CPU per datagram | M1 |
-
-## 12. Unverified
-
-- `pulsar_scenedb::cells` has only met simulated and loopback links with independent loss, not a real network.
-- Client and server physics matching closely enough for prediction.
-- Android and Quest as clients.
-
-## 13. As built (2026-12-19)
-
-**M1, the part games need**: `pulsar_net::reliable` (ordered messages over lossy datagrams) and
-`pulsar_net::game` (`Host`, `Client`: the `secure` handshake over UDP, then sealed datagrams carrying a
-reliable and a state channel). The editor session still uses `stream`; it was not moved onto this.
-
-**M3**: `pulsar_game::net`.
+## Starting a session, and what replicates
 
 - `TickLoop::host` / `connect`, or `--listen [PORT]`, `--connect HOST:PORT`, `--password TEXT`
   (`PULSAR_NET_PASSWORD`) on a built game. Without a password traffic is sealed but anyone may join.
 - `NetRole` (`has_authority()`); a client spawns no game mode.
 - `TickLoop::replicate(entity)` marks an object. Spawn, despawn and the stored transform replicate;
   level objects are matched by stable id. Interest is by distance from the camera the client reports.
-- A client writes the server's transform over its own every tick, about 3 sends in the past (`net::shown`). No
-  prediction yet.
-- Settings: `project.multiplayer` (port, timeout, players, send rate, budget, burst, radius, margin,
-  most objects, cell size, position step). Rotation and scale steps are fixed.
-- Gate: `pulsar_game/tests/multiplayer.rs` (100 objects, two clients and a late joiner, in one process
+- A client writes the server's transform over its own every tick, about 3 sends in the past (`net::shown`),
+  except its own character's.
+- Rotation and scale are sent in fixed steps; the position step is a setting.
+- Gate: `pulsar_game/tests/integration/multiplayer.rs` (100 objects, two clients and a late joiner, in one process
   over loopback; packet loss is covered by the `pulsar_net` tests).
 
 **How much it takes**: `tools/net_bots` measures it ([MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)).
 
-**Limits, for later phases**
+**Limits**
 
-- Scripts still run on clients, including `world::spawn`, which makes a local-only object (section 16:
+- Scripts still run on clients, including `world::spawn`, which makes a local-only object ("Replicated variables and properties":
   `game::has_authority`).
 - A replicated child sends its parent-relative transform; one spawned at run time under a parent arrives
   unparented, and interest measures the local position.
-- The client's camera position is trusted (M5: possession).
 - A plain object spawned from nothing has no mesh on the client: only class instances and level objects look
   right.
-- The play panel does not use `--listen` or the dedicated server (M6).
 
-## 14. Replication for many players, as built (2026-12-24)
+## Replication for many players
 
 Built for servers with hundreds of players: no shared copy of the world, segments per grid cell that no two threads
 share, and a cost per player that depends on what is near it. The core is SceneDB's: `pulsar_scenedb::cells`, which
@@ -381,42 +156,9 @@ send orders (channel)                                          per segment: one 
   level objects remembered for those who join later.
 
 **Not built**: velocity in the blocks (a steadily moving object still changes every send), many datagrams per system
-call. Variables and properties are section 16, the transport section 18, several servers for one world section 22.
+call. Variables and properties are "Replicated variables and properties", the transport "The transport", several servers for one world "One world on several servers".
 
-## 15. The dedicated server, as built (2026-12-23)
-
-`pulsar package --project DIR --out DIR --server` makes `<project>-server`, the libraries it loads and its content.
-
-```text
-<project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
-                 [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
-                 [--browsers | --certificate FILE --certificate-key FILE]
-                 [--zones FILE (--zone NAME | --gateway N | --host ADDRESS | --director)
-                  [--zone-secret-file FILE] [--zone-listen ADDRESS] [--metrics ADDRESS]]
-```
-
-- **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
-  `tick_rate_hz`, 30), no window, no renderer. It stops cleanly on Ctrl+C or a terminate signal. When it falls more
-  than 250 ms behind it drops that time instead of running ticks in a burst, and says so in its status line, once a
-  minute. `--log` writes a file that never takes more than `server_log_limit_mb`.
-- **`NetRole::DedicatedServer`**, from `TickLoop::serve`. Nobody plays on the server: the game mode and game state
-  run, no player controller or character is spawned, and `on_player_joined` is not sent. Nothing sends it for the
-  players who connect either (M5: possession).
-- **How it is built**: `pulsar_platforms::entry::prepare_server` makes a package over the generated game crate
-  without its feature `client`. That feature is what turns on `pulsar_game/client` (the renderer and the window), the
-  plugins' `gpu` and the `client_only` plugins (`PLUGIN_SYSTEM.md`, "What a dedicated server leaves out").
-- **What is left of the renderer in it**: 16 small `helio-*` crates that hold only the values components take their
-  defaults from (`helio-mats`, `helio-settings`, the row types of some passes). They link no GPU code.
-- **Content**: textures, materials, sounds, render pipelines and the files of `client_only` plugins are left out
-  (`pulsar_package::client_only`), and nothing is prepared for drawing. Meshes ship whole, because physics makes
-  colliders from them.
-- **Gate**: `plugins/installed/tests/server_build.rs`. The ignored test builds a project's server and runs 1,000
-  ticks.
-
-**Not built**: a server in the editor's build configurations and play panel (M6), a server for another platform than
-the one that builds it, meshes reduced to what collision needs, and a slower tick when nobody is connected.
-
-## 16. Replicated variables and properties, as built (2026-12-23)
+## Replicated variables and properties
 
 What an object says of itself besides where it is. The core is `pulsar_scenedb::cells` too (`Value`); the game's part is
 `pulsar_game::net::fields` (what is said) and `scripting/driver/mirrored.rs` (what a client does with it).
@@ -454,12 +196,12 @@ refuses the class).
 **How much it takes**: [MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)'s runs gave the same numbers with this in
 place. Its bots' objects say no values.
 
-## 17. Players, calls and control, as built (2026-12-23)
+## Players, calls and control
 
 **Players.** Everyone in a session has a number: 0 is the server's own player and the player of a game without a
 network, the others get theirs when they join. Once a client is ready the server spawns a player controller and a
 character for it, a little apart from the others. They are destroyed when it leaves, and are there again when it comes
-back (section 20). An object is a player's when
+back ("What stays of a player"). An object is a player's when
 it or an object above it has an owner (`pulsar_class::replication::{set_owner, owner_of}`, "Set Owner", "Get Owner",
 "Is Mine"). A client is told only what is its own. A player's controller goes to that player only; the game mode goes
 to nobody. A variable replicated "To its owner" follows the owner: a new one is told, the last one hears no more.
@@ -495,8 +237,8 @@ where the three parts meet that do not know each other:
   character it is for.
 - Speeds are the server's: a client that changes `walk_speed` itself is corrected. A sprint is `sprint` and
   `sprint_speed` on the character for that reason.
-- Input events run on the player's own machine only. This changes the plan, which had the server publish them again: a
-  graph would then run its input twice for one key. What a key does for everyone goes through an event that runs on the
+- Input events run on the player's own machine only. If the server published them again, a
+  graph would run its input twice for one key. What a key does for everyone goes through an event that runs on the
   server, and walking, looking, jumping, crouching and sprinting travel as asks.
 - Everything a server moves carries `pulsar_scene_model::motion::Mirrored` on the players' machines, with the speed it
   is seen to go at. A character controller that has it does not fall or walk there; it only takes its size and says
@@ -528,7 +270,7 @@ in four directions, jumping and crouching.
 - Bodies that physics moves (crates) still run in each machine's physics and are put back where the server has them.
 - Rust and plugins that control something other than a character have `Piloted` but no example.
 
-## 18. The transport, as built (2026-12-23)
+## The transport
 
 `pulsar_net::game` is one UDP socket with sealed datagrams between a `Host` and its `Client`s. It has no threads and
 no clock; its owner polls it. The parts, each in a file of `pulsar_net/src/game`:
@@ -583,10 +325,10 @@ server should raise: `sysctl net.core.rmem_max=8388608`, and `wmem_max` too.
 
 - One system call for many datagrams. Measured on Linux: `sendmmsg` saves less than 10% of a send, and segmentation
   offload (GSO) needs several full datagrams for one player to save more, which a player seldom gets.
-- Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since section 14.
+- Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since "Replication for many players".
 - Finding the largest datagram a link takes: it is 1,200 bytes everywhere (for a browser, what its QUIC found).
 
-## 19. Who a player is, as built (2026-12-23)
+## Who a player is
 
 A player's number is of one session. Their identity stays: 32 letters and digits, `game::player_identity(player)` for
 scripts ("Get Player Identity") and `pulsar_class::replication::identity_of` for Rust. A server that keeps something
@@ -615,16 +357,16 @@ more. It is never part of a synchronised project, and the generated `.gitignore`
 **Not built**: tickets of a platform (Steam and others), which prove an account. They would come from a plugin and
 stand beside this one.
 
-## 20. What stays of a player, as built (2026-12-23)
+## What stays of a player
 
 A player who leaves and comes back finds their character with what it carries, where they left it, and their scripts'
 variables. The server keeps a record of each by identity: in memory while it runs, and in every saved game. How it
 works and what a game's scripts have to know is in [SAVE_GAMES.md](SAVE_GAMES.md) ("Players on other machines",
 "Players who left").
 
-A dedicated server that also keeps them when it stops, or crashes, is section 21.
+A dedicated server that also keeps them when it stops, or crashes, is "A server that keeps its world".
 
-## 21. A server that keeps its world, as built (2026-12-23)
+## A server that keeps its world
 
 `--world FILE`, or `--world postgres://user@host/database#name` (also `PULSAR_WORLD`, because an address may hold a
 password). The world is written there as it is played, and the next server goes on where the last one was: the level,
@@ -675,7 +417,40 @@ The first save of a level is whole, and so is one after a sublevel came or went;
 payment), going back to an earlier state of the world (copy the file, or the database's own backups), and a server that
 the editor plays with a kept world.
 
-## 22. One world on several servers, as built (2026-12-23)
+## The dedicated server
+
+`pulsar package --project DIR --out DIR --server` makes `<project>-server`, the libraries it loads and its content.
+
+```text
+<project>-server [--port N] [--level LEVEL] [--max-players N] [--tick-rate HZ]
+                 [--password-file FILE] [--world WHERE] [--content DIR] [--log FILE] [--ticks N]
+                 [--browsers | --certificate FILE --certificate-key FILE]
+                 [--zones FILE (--zone NAME | --gateway N | --host ADDRESS | --director)
+                  [--zone-secret-file FILE] [--zone-listen ADDRESS] [--metrics ADDRESS]]
+```
+
+- **The program** is `pulsar_game::server`: the game's tick loop at a fixed rate (`project.multiplayer`
+  `tick_rate_hz`, 30), no window, no renderer. It stops cleanly on Ctrl+C or a terminate signal. When it falls more
+  than 250 ms behind it drops that time instead of running ticks in a burst, and says so in its status line, once a
+  minute. `--log` writes a file that never takes more than `server_log_limit_mb`.
+- **`NetRole::DedicatedServer`**, from `TickLoop::serve`. Nobody plays on the server: the game mode and game state
+  run, no player controller or character is spawned. A player who connects gets both, and the game
+  mode hears `on_player_joined`.
+- **How it is built**: `pulsar_platforms::entry::prepare_server` makes a package over the generated game crate
+  without its feature `client`. That feature is what turns on `pulsar_game/client` (the renderer and the window), the
+  plugins' `gpu` and the `client_only` plugins (`PLUGIN_SYSTEM.md`, "What a dedicated server leaves out").
+- **What is left of the renderer in it**: 16 small `helio-*` crates that hold only the values components take their
+  defaults from (`helio-mats`, `helio-settings`, the row types of some passes). They link no GPU code.
+- **Content**: textures, materials, sounds, render pipelines and the files of `client_only` plugins are left out
+  (`pulsar_package::client_only`), and nothing is prepared for drawing. Meshes ship whole, because physics makes
+  colliders from them.
+- **Gate**: `plugins/installed/tests/server_build.rs`. The ignored test builds a project's server and runs 1,000
+  ticks.
+
+**Not built**: a server in the editor's build configurations and play panel, a server for another platform than
+the one that builds it, meshes reduced to what collision needs, and a slower tick when nobody is connected.
+
+## One world on several servers
 
 The world's ground is cut into **zones**, and each zone has a server of its own. Players connect to a **gateway**, which
 shows them all zones as one world. A player who walks from one zone to the next keeps their connection, their
@@ -690,7 +465,7 @@ character and everything they see. The code is `pulsar_game::zones` (the map, th
 
 All three also need the same secret, 16 characters or more: `--zone-secret-file FILE` or `PULSAR_ZONE_SECRET`. The
 file says who has which ground, and is the same for all; `zones/map.rs` describes it. A zone needs `--world`, a store
-of its own (section 21). `--zone-listen` is for a machine whose own address is not the one the others call.
+of its own ("A server that keeps its world"). `--zone-listen` is for a machine whose own address is not the one the others call.
 
 - **What is in a zone** is what one server alone decides: everything with a script, with a ReplicationComponent, with a
   component whose class acts by itself (`ClassSpec::one_server`: NPCs and their groups), or made in play. The rest of a level is scenery and is on every server, as it is on every client. The level is loaded
@@ -735,33 +510,16 @@ of its own (section 21). `--zone-listen` is for a machine whose own address is n
 - Such a world stays in its level: **Open Level** is refused. A sublevel that is shown must not have objects that a
   zone decides.
 - The zones of such a file are fixed. A store knows the ground it was made for and refuses another map. For zones that
-  change with the load, see section 24.
+  change with the load, see "Zones that split and join with the load".
 
 **Not built**: a trade across an edge as one step, one game state for all zones, players or controllers as copies across
 the edge of what everyone sees.
 
-## 23. Kinds that replicate by themselves, and copies, as built (2026-12-23)
-
-- **By kind.** What brings an object to life may say that players near it have it, so that nobody sets it up: it puts
-  `pulsar_class::replication::Replicated` on the object. NPCs do. An object's `ReplicationComponent` has the last word.
-- **Copies.** An object the server makes while playing has a class, which a client has too, or it is a bare object.
-  One that is a copy of an object of the level carries `CopyOf` with that object's id, and `Spawn` says it. The client
-  makes it from the level file, not from the object in its world: play has changed that one, or it is gone
-  (`net::copies`, `LevelPart`). The file is read once more, on a worker, when the first copy comes; a level shown
-  inside the level is read the same way. What is in a copy has the id `copied_child_id(copy, child)` on every machine.
-- A saved game keeps `CopyOf`.
-- **In a world on several servers** an NPC thinks where it is. The copy a neighbour has of it walks as told, and other NPCs
-  see it and step around it. Where its patrol began goes with it, so its round does not move. What it was doing and what
-  it remembered begins again on the next server (`plugins/installed/tests/npcs_zones.rs`).
-
-**Not built**: changes the server made to the level's object before it was copied are not in the copy a client makes,
-except what is replicated.
-
-## 24. Zones that split and join with the load, as built (2026-12-24)
+## Zones that split and join with the load
 
 One more program, the **director**, decides where the borders are. It cuts a zone in two when its server has too much
 to do, lets one with little to do give its ground to those beside it, and gives the zone of a server that ended to
-another. The servers are all alike: each waits until it is given a zone. The rest is as in section 22.
+another. The servers are all alike: each waits until it is given a zone. The rest is as in "One world on several servers".
 
 ```text
 <project>-server --zones world.json --director --metrics 0.0.0.0:9100 --world 'postgres://server@db/game#{zone}'
@@ -781,7 +539,7 @@ machines that is a database. The rules are the defaults and may be left out. Loa
 what its ticks take, or what its network thread takes if that is more.
 
 - **What keeps the world safe is not the director.** A split or a join only changes who has which ground. What stands
-  there then moves as it does when it walks: in parcels that no crash loses or doubles (section 22). Servers may go by
+  there then moves as it does when it walks: in parcels that no crash loses or doubles ("One world on several servers"). Servers may go by
   different borders for a while, and no zone is ever written by two: its store has one writer.
 - **A split** takes a server that waits, gives it an empty zone, and only then half of the ground, cut where both halves
   have about as much to do. A zone is not cut narrower than twice `border`. `spares` servers are always left waiting,
@@ -815,13 +573,30 @@ clock, network or disk), `zones/{office,desk}.rs` (the director's and the server
 **Not built**: starting and ending machines by itself (the numbers are there for whatever does), moving a zone to a
 better machine, more than one level.
 
-## 25. Players in a browser, as built (2026-12-24)
+## Kinds that replicate by themselves, and copies
+
+- **By kind.** What brings an object to life may say that players near it have it, so that nobody sets it up: it puts
+  `pulsar_class::replication::Replicated` on the object. NPCs do. An object's `ReplicationComponent` has the last word.
+- **Copies.** An object the server makes while playing has a class, which a client has too, or it is a bare object.
+  One that is a copy of an object of the level carries `CopyOf` with that object's id, and `Spawn` says it. The client
+  makes it from the level file, not from the object in its world: play has changed that one, or it is gone
+  (`net::copies`, `LevelPart`). The file is read once more, on a worker, when the first copy comes; a level shown
+  inside the level is read the same way. What is in a copy has the id `copied_child_id(copy, child)` on every machine.
+- A saved game keeps `CopyOf`.
+- **In a world on several servers** an NPC thinks where it is. The copy a neighbour has of it walks as told, and other NPCs
+  see it and step around it. Where its patrol began goes with it, so its round does not move. What it was doing and what
+  it remembered begins again on the next server (`plugins/installed/tests/npcs_zones.rs`).
+
+**Not built**: changes the server made to the level's object before it was copied are not in the copy a client makes,
+except what is replicated.
+
+## Players in a browser
 
 A player in a browser joins the same server as everyone else, at the same UDP port, and says and hears the same
 messages. There is no second protocol, no proxy and no second set of limits.
 
 - **How it gets there.** A page may not open a UDP socket. It may open a WebTransport session, which is HTTP/3 over QUIC
-  and has datagrams. Each of those carries one of the sealed datagrams of section 18, byte for byte, so joining, channels,
+  and has datagrams. Each of those carries one of the sealed datagrams of "The transport", byte for byte, so joining, channels,
   loss, congestion and identity are the same code on both sides. QUIC's own streams are not used.
 - **One port.** A datagram that is neither of a connection of ours nor the start of one goes to QUIC (`game/browser.rs`).
   That is `quinn-proto`, which has no threads and no sockets and is polled like the rest; `wtransport-proto` reads and
@@ -845,7 +620,7 @@ messages. There is no second protocol, no proxy and no second set of limits.
 Without either, browsers are not answered. With zones the gateways take them (`Gateway::admit_browsers`), and the zones'
 servers refuse the options.
 
-**In the page** a game calls `TickLoop::connect("host:port#hash")` as it does anywhere. The key of section 19 is in the
+**In the page** a game calls `TickLoop::connect("host:port#hash")` as it does anywhere. The key of "Who a player is" is in the
 page's `localStorage` (`pulsar.player`, one entry of fixed size), so two tabs of one browser are the same player, and
 the later one takes over. A page cannot host.
 
@@ -872,7 +647,7 @@ What a browser player costs the server is in [MULTIPLAYER_LOAD_TEST.md](MULTIPLA
 - Joining by code through the relay: a page needs an address.
 - A server whose address a page finds by itself, and handing the hash of a certificate made here to pages.
 
-## 26. Voice chat, as built (2026-12-25)
+## Voice chat
 
 Players talk to each other through the game's server. The audio plugin has the microphone and the ears
 (`plugins/vendor/audio/README.md`, "Voice chat"); the session has the network and knows nothing of sound. They meet in
@@ -918,7 +693,7 @@ hear exactly whom they should.
 **Not built**: every other gateway gets every packet that is said, also one that has no listener for it. Speech is about
 4 KB/s for each player who talks.
 
-## 27. Logs: what a component keeps that only grows, as built (2026-12-24)
+## Logs: what a component keeps that only grows
 
 The edits of a voxel terrain are too many to send again as a property whenever there is one more. A component's crate
 registers its log (`pulsar_class::replication::ReplicatedLogRegistration`): `news` hands over what was not told yet as
@@ -937,7 +712,7 @@ pieces of at most 48 KB, `hear` takes a piece in on a player's machine. What is 
 **Not built**: zones (a server of one zone sends none and says so once), prediction of a player's own edit, keeping only
 what is near a player.
 
-## 28. States: what a plugin simulates for the whole level, as built (2026-12-25)
+## States: what a plugin simulates for the whole level
 
 A fluid is in no component, and most of it has changed again before every player heard of it. A plugin registers it as a
 state (`pulsar_class::replication::ReplicatedStateRegistration`): `news` says what changed, each part with a key of 64
@@ -958,3 +733,33 @@ bits and at most 48 KB, and `hear` takes the newest of a key in on a player's ma
 server with two players, one of whom joins during the flood.
 
 **Not built**: zones, as with logs, and telling a player only of what is near.
+
+## Project settings
+
+Project Settings, **Multiplayer** (`project.multiplayer`, `pulsar_settings/src/project/multiplayer.rs`). The server's values win,
+and clients are told the ones that matter when they join. A dedicated server's command line can override some of them.
+
+| Page | Setting | Default |
+|---|---|---|
+| Connection | port; timeout | 7777; 10 s |
+| Session | most players; how often a kept world is written; server log limit | 16; 5 s; 50 MB |
+| Rates | sends a second; server ticks a second | 30; 30 |
+| Bandwidth | budget and burst per player | 64 kB/s; 16 kB |
+| Interest | radius; exit margin; cell size; most objects per player | 150 m; 20 m; 50 m; no limit |
+| Quantisation | position step | 2 mm |
+
+## Not built
+
+| What | Note |
+|---|---|
+| The play panel's listen server, dedicated server, latency and loss | multiplayer play runs separate processes, as what ships does. Play in Editor stays single player |
+| Join codes and NAT traversal | through `pulsar-relay`: punch first, relay as a fallback |
+| Host migration | the owner chose all three endings for a host that leaves, as a project setting: end the session (the default), wait, migrate |
+| Lag compensation | the server doesn't go back to what a player saw when they shot |
+| Predicting touched bodies, or a class of bodies | needs client and server physics to agree closely, which is unverified |
+| Rollback netcode, replays | out of scope until asked |
+
+**Never tried**: a real network with correlated loss, and Android or Quest as clients.
+
+Decided by the owner on 2026-12-17: a listen server has one world, the default rate is 30 ticks a second, game traffic is encrypted
+by default, and a physics prediction mode is chosen per class.

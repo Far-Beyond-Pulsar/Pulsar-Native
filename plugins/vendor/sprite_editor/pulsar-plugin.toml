@@ -10,9 +10,10 @@ enabled_by_default = true
 provides = [
   { id = "pulsar.sprite_editor.classes", kind = "class", members = ["SpriteAnimatorComponent"], version = 1 },
 ]
-# The animator drives the sprites' `SpriteComponent` by class name when the
-# object has one: nothing is required of that plugin.
-requires = []
+# The animator drives the sprites' `SpriteComponent` when the object has one.
+requires = [
+  { id = "pulsar.sprites.api", optional = true },
+]
 
 # The plugin's root crate (the package in this directory): the one place it
 # registers everything it contributes. A game links it without its `editor`

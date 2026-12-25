@@ -1,50 +1,172 @@
-# .agents - Pulsar-Native documentation
+# Documentation index
 
-New to the project? Read [`../ARCHITECTURE.md`](../ARCHITECTURE.md) first: it is a
-short tour of the layers, the plugin model, startup, scene data and one traced
-editor action, and it links back here for depth.
+Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md): one page on how the parts of the engine fit together. This
+index lists every document by topic, once. Find your topic here before you read code or start a change.
 
-This directory holds the reference documentation for each major subsystem. The
-list of reference documents, with a line on what each covers, is the quick index
-in the root [`AGENTS.md`](../AGENTS.md); it is not repeated here. Reference files
-are written from the source code and describe how the systems work today.
+The mark says what kind of document it is:
 
-Plan-like documents (audits, designs, specs, dispatch notes) sit in the same
-directory. They are records of intent and may be ahead of, or behind, the code.
-Each starts with a `Status:` line; the table below lists them.
+- **Ref**: how it works today. If the code disagrees, the document is wrong: fix it in the same change.
+- **Built**: written as a plan, now also the description of what was built. Read its "As built" part first.
+- **Plan**: not built, or only partly. The document's first lines say what is.
+- **Record**: measurements, research or an audit of a given day. Not kept up to date.
 
-## Plans and status
+Adding a document: check that no document here already covers the topic, start it with what is true today, and add one
+line below. When a plan is finished, move what is still true into a Ref and delete the plan. Git keeps the history.
 
-Status values: `proposed` (designed, not built), `in progress` (partly built),
-`as built` (built; the text is now a record), `abandoned`, `unknown - needs
-owner review`. Dates are when the status was last checked.
+## The engine's foundations
 
-| Document | Status (2026-11-20) | Note |
+| Document | | What it answers |
 |---|---|---|
-| [BACKLOG_DISPATCH_PLAN.md](BACKLOG_DISPATCH_PLAN.md) | in progress | waves partly done; V1, K2, B5-B7 open |
-| [COMPONENT_EVENT_SOURCES_PLAN.md](COMPONENT_EVENT_SOURCES_PLAN.md) | as built | P1-P6 built and committed |
-| [COMPONENT_LIFECYCLE_PLAN.md](COMPONENT_LIFECYCLE_PLAN.md) | as built | P1-P6 built |
-| [COMPONENT_RUNTIME_GAPS.md](COMPONENT_RUNTIME_GAPS.md) | as built | implemented; gap tables are historical |
-| [COOK_GRAPH_PLAN.md](COOK_GRAPH_PLAN.md) | proposed | no cook graph in the code |
-| [HELIO_SCENE_API_MIGRATION.md](HELIO_SCENE_API_MIGRATION.md) | as built | historical audit |
-| [HIERARCHY_PERF_PLAN.md](HIERARCHY_PERF_PLAN.md) | in progress | waves 0-2 landed, 3-5 not started |
-| [LANGUAGE_PLUGINS_PLAN.md](LANGUAGE_PLUGINS_PLAN.md) | in progress | P2-P6 built, cleanup pass open |
-| [LEVEL_STREAMING_PLAN.md](LEVEL_STREAMING_PLAN.md) | in progress | phase 1 built (cells in the game loop, meshes and lights declare); colliders, changed objects, multiplayer open |
-| [MULTIUSER_EDITING_PLAN.md](MULTIUSER_EDITING_PLAN.md) | UI repo and level editor session built (section 16 lists the gaps) | multiuser plan and status: state-level `replicate` policy, `DocumentAdapter`, optimistic replica, Loro text, `ui::collab` binding, undo, demo (as built in section 14); revises the spec |
-| [MULTIUSER_EDITING_SPEC.md](MULTIUSER_EDITING_SPEC.md) | proposed | protocol, identity and security detail; partly present in code, not verified; the plan wins where they differ |
-| [PLUGIN_API_REFACTOR_PLAN.md](PLUGIN_API_REFACTOR_PLAN.md) | in progress | phases 1-5 built; binary plugin bundling open |
-| [PROJECT_GENERATION_PLAN.md](PROJECT_GENERATION_PLAN.md) | in progress | `pulsar_project` built, no callers yet |
-| [QUICK_BUILD_PLAN.md](QUICK_BUILD_PLAN.md) | in progress | pack step built; quick build not verified |
-| [SCRIPTING_EPIC.md](SCRIPTING_EPIC.md) | as built | agents A-F complete; some details superseded |
-| [SCRIPT_VM_PLAN.md](SCRIPT_VM_PLAN.md) | as built | a few "Not yet" items remain |
-| [VG_DIAGNOSIS.md](VG_DIAGNOSIS.md) | proposed | diagnosis only; rework awaits an owner decision |
-| [VOXEL_STREAMING.md](VOXEL_STREAMING.md) | proposed | spec, nothing built |
-| [plans/issue-705-mesh-bounds-viewport-picking.md](plans/issue-705-mesh-bounds-viewport-picking.md) | as built | PMSH v5 bounds and BVH picking |
-| [plans/issue-reusable-helio-viewport.md](plans/issue-reusable-helio-viewport.md) | as built | `ui_helio_viewport` exists |
-| [plans/virtual-geometry.md](plans/virtual-geometry.md) | in progress | approved; first tasks done |
-| [plans/flamegraph-viewer/PLAN.md](plans/flamegraph-viewer/PLAN.md) | unknown - needs owner review | only phase 1 is traceable |
-| [plans/layout-persistence/PLAN.md](plans/layout-persistence/PLAN.md) | as built | see [LAYOUT.md](LAYOUT.md) |
-| [plans/settings-rebuild/README.md](plans/settings-rebuild/README.md) | in progress | steps 2-7 present, step 8 not verified |
+| [ROADMAP](ROADMAP.md) | Ref | What Pulsar is for, and the principles behind it |
+| [CRATES](CRATES.md) | Ref | What every crate and plugin does; layers; submodule pins |
+| [ENGINE_LIFECYCLE](ENGINE_LIFECYCLE.md) | Ref | How the editor starts; `EngineContext` and shared state |
+| [PLUGIN_SYSTEM](PLUGIN_SYSTEM.md) | Ref | Plugins: descriptor, root crate, registrations, using another plugin (`component_api!`, contracts, the gate, the cost test), libraries or linked in, a project's own plugins |
+| [FILESYSTEM](FILESYSTEM.md) | Ref | `engine_fs::virtual_fs`: local, remote and peer projects, plugin folders, the ban on `std::fs` |
+| [DISK_USAGE](DISK_USAGE.md) | Ref | The limit of everything written to disk. Read before adding a cache, log or database |
+| [EDITOR_TASKS](EDITOR_TASKS.md) | Ref | Background work: tasks, threads and services. Read before spawning anything |
+| [SETTINGS](SETTINGS.md) | Ref | Declaring and reading settings; the settings windows |
+| [PROBLEMS](PROBLEMS.md) | Ref | The Problems panel and how to report a finding |
 
-Not in the table: [READABILITY_REPORT.md](READABILITY_REPORT.md) is a one-off
-report with its own fix plan, not a subsystem plan.
+## Scene data and types
+
+| Document | | What it answers |
+|---|---|---|
+| [SCENE_DATA](SCENE_DATA.md) | Ref | How a scene is stored in SceneDB, who writes, who watches, how it reaches the GPU |
+| [ECS](ECS.md) | Ref | SceneDB's `World`: queries, journals, schedule |
+| [REFLECTION](REFLECTION.md) | Ref | Runtime type information, `EngineClass` |
+| [FRAMES](FRAMES.md) | Built | Objects inside objects, sublevels, portals: how positions are resolved |
+| [ASSET_SYSTEM_PLAN](ASSET_SYSTEM_PLAN.md) | Built | Assets as handles: loading, sharing, release |
+| [LEVEL_LOADING](LEVEL_LOADING.md) | Ref | Loading a level without blocking. Read before adding any load |
+| [LEVEL_STREAMING_PLAN](LEVEL_STREAMING_PLAN.md) | Plan | Objects that leave the world by distance (first phase built) |
+| [COLLISION_SOURCES](COLLISION_SOURCES.md) | Ref | The scene's colliders, as every effect reads them |
+| [PHYSICS_SHARED_ACCESS_PLAN](PHYSICS_SHARED_ACCESS_PLAN.md) | Plan | Physics writing while others read |
+| [COMPONENT_LIFECYCLE](COMPONENT_LIFECYCLE.md) | Ref | `begin_play`, `tick` and `end_play`: when they run, one frame of the game, what it costs |
+| [COMPONENT_EVENTS](COMPONENT_EVENTS.md) | Ref | Events a component raises, from its code or from the assets it names |
+
+## Game code, scripts and gameplay
+
+| Document | | What it answers |
+|---|---|---|
+| [docs/rust-game-code](../docs/rust-game-code.md) | Ref | For game developers: writing a game in Rust |
+| [SCRIPT_LANGUAGES](SCRIPT_LANGUAGES.md) | Ref | How a language becomes a scripting language of the engine; language servers |
+| [TRAITS](TRAITS.md) | Ref | Traits and gameplay roles: what a class can be in a level |
+| [GAMEPLAY](GAMEPLAY.md) | Ref | Build & Run, roles becoming actors, the player character, input latency |
+| [GAME_PERFORMANCE_LOG](GAME_PERFORMANCE_LOG.md) | Record | The built game measured: what was slow, what fixed it, what stayed open |
+| [GAMEPLAY_FRAMEWORK](GAMEPLAY_FRAMEWORK.md) | Ref | The game loop for Blueprint-only projects: health, score, win, lose, interaction |
+| [SAVE_GAMES](SAVE_GAMES.md) | Ref | Saved games, and what a server keeps |
+| [NPCS](NPCS.md) | Ref | NPCs: behavior trees, navmesh, senses |
+| [ANIMATION](ANIMATION.md) | Ref | Animation assets, graphs, montages, retargeting, runtime |
+| [MOCAP](MOCAP.md) | Ref | Motion capture |
+| [2D](2D.md) | Ref | 2D levels, sprites and the 2D pipeline (tilemaps are not built) |
+| [SPRITE_EDITOR](SPRITE_EDITOR.md) | Ref | The sprite editor |
+
+Audio, vehicles, characters, input, particles and the other plugins without a line here are documented in their own
+repositories; [CRATES](CRATES.md) links each.
+
+## Multiplayer and editing together
+
+| Document | | What it answers |
+|---|---|---|
+| [MULTIPLAYER_GAME](MULTIPLAYER_GAME.md) | Ref | Multiplayer in a game: replication, prediction, dedicated servers, zones, browsers, voice |
+| [MULTIPLAYER_LOAD_TEST](MULTIPLAYER_LOAD_TEST.md) | Record | Many players on one server, measured |
+| [PROJECT_SESSION_PLAN](PROJECT_SESSION_PLAN.md) | Built | Several people in one project in the editor. Section 7.3 is the session today |
+| [MULTIUSER_EDITING_PLAN](MULTIUSER_EDITING_PLAN.md) | Built | The mechanism under it: shared documents, text, undo, state sync (sections 14 to 18) |
+
+## Building, running and shipping
+
+| Document | | What it answers |
+|---|---|---|
+| [BUILD_LESSONS](BUILD_LESSONS.md) | Ref | Why builds broke and what not to do. Read before changing linking, features or CI |
+| [CI](CI.md) | Ref | The workflows, what they cost, how to run everything |
+| [GAME_CODE_AND_BUILD_PLAN](GAME_CODE_AND_BUILD_PLAN.md) | Built | What the engine generates for a game, and how it builds. Section 8 is what exists |
+| [PROJECT_GENERATION_PLAN](PROJECT_GENERATION_PLAN.md) | Built | Who owns which generated file; the SDK copy |
+| [QUICK_BUILD_PLAN](QUICK_BUILD_PLAN.md) | Built | When a build can be skipped or reused |
+| [COOK_GRAPH_PLAN](COOK_GRAPH_PLAN.md) | Plan | Packing only what a level can reach |
+| [PLATFORM_PLUGINS_PLAN](PLATFORM_PLUGINS_PLAN.md) | Plan | Where each target platform stands |
+| [HOT_RELOAD](HOT_RELOAD.md) | Ref | Changing a game's Rust code while it runs |
+| [LIVE_EDIT](LIVE_EDIT.md) | Ref | Changing the engine's own code while the editor runs |
+| [QUIET_LAUNCH](QUIET_LAUNCH.md) | Ref | Starting the editor from a script without taking the focus |
+| [MCP](MCP.md) | Ref | The editor as an MCP server: tools, connecting a client |
+| [DEPENDENCY_REDUCTION](DEPENDENCY_REDUCTION.md) | Plan | Which dependencies could go, measured on one commit |
+| [LEGACY_MARKERS](LEGACY_MARKERS.md) | Record | Code marked legacy, and what to do with it |
+
+## Rendering
+
+The renderer's own documents are in Helio: its
+[README](https://github.com/Far-Beyond-Pulsar/Helio#readme) and
+[`docs/architecture/`](https://github.com/Far-Beyond-Pulsar/Helio/tree/main/docs/architecture). The skill
+`helio-architecture` is required before any rendering change.
+
+| Document | | What it answers |
+|---|---|---|
+| [RENDER_GRAPH](RENDER_GRAPH.md) | Ref | Render pipelines, `.rendergraph` files, the nodes |
+| [RENDER_RUNTIMES](RENDER_RUNTIMES.md) | Ref | Who owns a renderer and when it draws. Read before creating one |
+| [RENDER_REGRESSION](RENDER_REGRESSION.md) | Ref | Comparing frames with stored pictures |
+| [PIPELINE_AUDIT](PIPELINE_AUDIT.md) | Record | What the Forward pipeline lacks (2026-12-24) |
+| [SHADER_LOOP_AUDIT](SHADER_LOOP_AUDIT.md) | Record | Shader loops that can run too long |
+| [SKY](SKY.md) | Ref | Sky pictures under the procedural sky |
+| [LENS](LENS.md) | Ref | The camera lens |
+| [RAY_FOG_PLAN](RAY_FOG_PLAN.md) | Built | Fog seen where light crosses it |
+| [MATERIAL_IMPORT](MATERIAL_IMPORT.md) | Ref | Materials from imported models |
+| [ASSET_PREPARATION](ASSET_PREPARATION.md) | Ref | Data made from assets in advance (impostors, virtual geometry) |
+| [NEURAL_TEXTURE_COMPRESSION_PLAN](NEURAL_TEXTURE_COMPRESSION_PLAN.md) | Record | Why neural texture compression is not built, and rules for packing |
+
+### Memory and textures
+
+| Document | | What it answers |
+|---|---|---|
+| [MEMORY](MEMORY.md) | Ref | How memory is held and bounded; the Memory Explorer |
+| [VRAM](VRAM.md) | Ref | Who owns video memory; the VRAM Map window |
+| [RAM_ATTRIBUTION](RAM_ATTRIBUTION.md) | Record | Where the process's memory is, and how to look |
+| [TEXTURE_STREAMING](TEXTURE_STREAMING.md) | Ref | How much of each texture is in video memory: budget, demand, tiles |
+
+### Meshes, plants and terrain
+
+| Document | | What it answers |
+|---|---|---|
+| [LOD](LOD.md) | Ref | Authored levels of detail |
+| [plans/virtual-geometry](plans/virtual-geometry.md) | Built | Virtual geometry |
+| [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Built | How far a simplified mesh may differ, measured |
+| [MESH_INSTANCE_SETS](MESH_INSTANCE_SETS.md) | Ref | One mesh, millions of placements |
+| [MESH_INSTANCE_STREAMING_PLAN](MESH_INSTANCE_STREAMING_PLAN.md) | Plan | Streaming those by distance |
+| [TERRAIN_CULLING_PLAN](TERRAIN_CULLING_PLAN.md) | Built | Culling large meshes in tiles |
+| [MESH_IMPOSTOR_PLAN](MESH_IMPOSTOR_PLAN.md) | Built | Meshes as pictures, far away |
+| [IMPOSTOR_HULL_PLAN](IMPOSTOR_HULL_PLAN.md) | Built | Drawing fewer pixels for one (off by default) |
+| [INSTANCE_PICKING_PLAN](INSTANCE_PICKING_PLAN.md) | Built | Picking one plant or piece among millions |
+| [FOLIAGE_VOLUME_PLAN](FOLIAGE_VOLUME_PLAN.md) | Built | The foliage component |
+| [FOLIAGE_STORED_PLAN](FOLIAGE_STORED_PLAN.md) | Built | The foliage file format and how it draws |
+| [CLADE_PLAN](CLADE_PLAN.md) | Built | Plants up close, as instanced parts |
+| [CLADE_PERF_PLAN](CLADE_PERF_PLAN.md) | Built | What they cost, and how it is bounded |
+| [CLADE_EDITOR_PLAN](CLADE_EDITOR_PLAN.md) | Ref | The Clade editor |
+| [CLADE_RESEARCH](CLADE_RESEARCH.md) | Record | Published techniques, with sources |
+| [VOXEL](VOXEL.md) | Ref | Voxel worlds: pointer to the plugin's own documents, load-in measurements |
+| [docs/voxel-system](../docs/voxel-system.md) | Ref | The voxel system as the engine sees it |
+
+## The editor
+
+| Document | | What it answers |
+|---|---|---|
+| [UI_CRATES](UI_CRATES.md) | Ref | Conventions for editor UI crates |
+| [LAYOUT](LAYOUT.md) | Ref | Remembering panels and windows |
+| [THEMING](THEMING.md) | Ref | Themes |
+| [PANEL_CANVAS](PANEL_CANVAS.md) | Ref | Panels over the viewport |
+| [INSPECTOR](INSPECTOR.md) | Ref | Properties panels |
+| [KEYBINDINGS](KEYBINDINGS.md) | Ref | Keyboard shortcuts |
+| [GRAPH_CANVAS](GRAPH_CANVAS.md) | Ref | The node-graph canvas every graph editor uses |
+| [VIEWPORT_CONTROLLER](VIEWPORT_CONTROLLER.md) | Ref | A game controller in the viewport |
+| [VR_EDITOR](VR_EDITOR.md) | Ref | VR in the engine and the editors |
+| [PROFILER](PROFILER.md) | Ref | The profiler; Tracy |
+| [SCENE_INSPECTOR](SCENE_INSPECTOR.md) | Ref | The SceneDB Inspector window |
+| [CODE_EDITOR_AI](CODE_EDITOR_AI.md) | Ref | AI in the code editor and what the chat sees |
+| [AGENT_CHAT_COMMANDS](AGENT_CHAT_COMMANDS.md) | Ref | A project's own chat commands |
+| [AGENT_CHAT_PERMISSIONS](AGENT_CHAT_PERMISSIONS.md) | Ref | What the chat may do without asking |
+| [HIERARCHY_PERF_PLAN](HIERARCHY_PERF_PLAN.md) | Plan | A fast outliner (waves 0 to 3 built) |
+| [UI_REFACTOR_PLAN](UI_REFACTOR_PLAN.md) | Plan | A UI frame that costs only what changed |
+| [UI_COMPOSITOR_DESIGN](UI_COMPOSITOR_DESIGN.md) | Plan | The compositor thread (built, off by default) |
+| [UI_ELEMENT_INVENTORY](UI_ELEMENT_INVENTORY.md) | Plan | The elements that refactor converts |
+| [UI_TEST_BASELINE](UI_TEST_BASELINE.md) | Record | Test results before it |
+
+## Finished plan
+
+Kept until what is still true in it has moved to the documents above:
+[PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md).

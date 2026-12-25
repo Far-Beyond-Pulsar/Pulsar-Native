@@ -1,6 +1,6 @@
 # Add a Component
 
-How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE_PLAN.md` (the "As built" paragraphs), `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
+How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE.md` `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
 
 ---
 
@@ -46,6 +46,8 @@ p.components().class::<MyComponent>(ClassSpec {
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`.agents/LEVEL_STREAMING_PLAN.md`); leave it out for a class with state or behaviour that goes on unseen.
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
+
+Another plugin that reads or writes the component every frame does it through a `component_api!` in this plugin's `api` crate (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin"), not by name: declare the properties others need there, and test that it resolves.
 
 A disabled plugin's instances load as `UnresolvedComponent`s with their data kept.
 
