@@ -318,9 +318,11 @@ fn load_graph(
     }
     let trash = project_root.join(CONVERTED_TRASH);
     let kept = trash.join(id.replace('/', "__"));
+    let mut kept_original = false;
     let written = engine_fs::virtual_fs::create_dir_all(&trash)
         .and_then(|()| engine_fs::virtual_fs::write_file_atomically(&kept, &bytes))
         .and_then(|()| {
+            kept_original = true;
             let text = asset.to_json() + "\n";
             engine_fs::virtual_fs::write_file_atomically(path, text.as_bytes())
         });
@@ -329,6 +331,10 @@ fn load_graph(
             "Render graph {id} converted to the current format; the original is in {CONVERTED_TRASH}"
         ),
         Err(error) => {
+            // The file is as it was: there is no original to keep.
+            if kept_original {
+                let _ = engine_fs::virtual_fs::delete_path(&kept);
+            }
             tracing::warn!("Render graph {id} is converted in memory only: {error:#}")
         }
     }
@@ -342,6 +348,12 @@ pub struct ProjectGraphReport {
     pub registered: Vec<String>,
     /// Asset paths that could not be used, with why.
     pub failed: Vec<(String, String)>,
+}
+
+/// Whether `path` (relative to the project's root) is the engine's own data,
+/// under `.pulsar/`: kept originals and caches are no graphs of the project.
+fn is_project_data(path: &std::path::Path) -> bool {
+    path.components().any(|part| part.as_os_str() == ".pulsar")
 }
 
 /// Registers every `.rendergraph` under `project_root` as a project pipeline
@@ -364,6 +376,9 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
             .strip_prefix(project_root)
             .unwrap_or(&path)
             .to_path_buf();
+        if is_project_data(&relative) {
+            continue;
+        }
         let id = relative.to_string_lossy().replace('\\', "/");
         let asset = match load_graph(project_root, &path, &id, &nodes) {
             Ok(asset) => asset,
@@ -530,7 +545,13 @@ fn watch_project_pipelines() {
                 .unwrap_or_else(|e| e.into_inner())
                 .0
                 .clone();
-            let Some(root) = root.filter(|root| is_graph && event.path.starts_with(root)) else {
+            let Some(root) = root.filter(|root| {
+                is_graph
+                    && event
+                        .path
+                        .strip_prefix(root)
+                        .is_ok_and(|relative| !is_project_data(relative))
+            }) else {
                 continue;
             };
             ctx.set_idle(false);
@@ -792,6 +813,42 @@ mod tests {
         ));
         clear_project_pipelines();
         assert!(!list_pipelines().iter().any(|p| p.id == "a/x.rendergraph"));
+    }
+
+    #[test]
+    fn graphs_under_the_projects_data_folder_are_not_converted_or_registered() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        let project = tempfile::tempdir().expect("a project folder");
+        let old = r#"{"format_version":1,"name":"old","nodes":[],"connections":[]}"#;
+        let trash = project.path().join(CONVERTED_TRASH);
+        let graphs = project.path().join("graphs");
+        std::fs::create_dir_all(&trash).expect("trash");
+        std::fs::create_dir_all(&graphs).expect("graphs");
+        std::fs::write(trash.join("kept.rendergraph"), old).expect("a kept original");
+        std::fs::write(graphs.join("a.rendergraph"), old).expect("a graph");
+
+        for _ in 0..2 {
+            let report = refresh_project_pipelines(project.path());
+            let seen: Vec<&str> = report
+                .registered
+                .iter()
+                .map(String::as_str)
+                .chain(report.failed.iter().map(|(id, _)| id.as_str()))
+                .collect();
+            assert_eq!(seen, ["graphs/a.rendergraph"]);
+        }
+        clear_project_pipelines();
+
+        let mut kept: Vec<String> = std::fs::read_dir(&trash)
+            .expect("trash")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["graphs__a.rendergraph", "kept.rendergraph"]);
+        assert_eq!(
+            std::fs::read_to_string(trash.join("kept.rendergraph")).expect("kept"),
+            old
+        );
     }
 
     #[test]
