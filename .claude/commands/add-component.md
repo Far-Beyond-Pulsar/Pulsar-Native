@@ -47,6 +47,8 @@ p.components().class::<MyComponent>(ClassSpec {
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`.agents/LEVEL_STREAMING_PLAN.md`); leave it out for a class with state or behaviour that goes on unseen.
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
 
+Another plugin that reads or writes the component every frame does it through a `component_api!` in this plugin's `api` crate (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin"), not by name: declare the properties others need there, and test that it resolves.
+
 A disabled plugin's instances load as `UnresolvedComponent`s with their data kept.
 
 ## 3. Lifecycle: `Actor` and `WorldActor`

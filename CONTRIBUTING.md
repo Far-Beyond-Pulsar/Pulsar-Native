@@ -28,7 +28,7 @@ system packages (written for Ubuntu 24.04).
 | `just build` | build `pulsar_engine` |
 | `just test` | `cargo test --workspace` |
 | `just clippy` | clippy over the workspace with `-D warnings` |
-| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt` |
+| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin") |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |

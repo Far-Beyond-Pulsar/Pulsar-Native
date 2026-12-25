@@ -92,6 +92,9 @@ pub struct WorldComponentRegistration {
     /// mirror dispatch. Defaults to a no-op (`property_written = path`
     /// overrides it with a `fn(&mut Self, Option<&str>)`).
     pub property_written: fn(&mut dyn EngineClass, Option<&str>),
+    /// Its properties by number, for typed access without names or boxes
+    /// ([`crate::class_access`]).
+    pub properties: crate::PropertyAccess,
     /// Takes over, from the value being replaced, what the class holds that
     /// its data does not: unsaved runtime edits (`carry_over = path`, a
     /// `fn(&Self, &mut Self)`). Run when a value replaces a live value of the

@@ -78,7 +78,10 @@ Core and editor know no kind, subsystem or tool: the layer gate (`just arch`,
 `architecture/layers.toml`) fails when a kernel crate (`crates/core`,
 `crates/editor`, `crates/subsystems`) depends on a plugin or a tool, dev
 dependencies included, or names a plugin's kind beyond the shrink-only
-`architecture/kind-names.txt`. A test that needs plugins belongs to
+`architecture/kind-names.txt`. Plugins use each other only through contracts
+they require, and never by name in a frame: the plugin gate (`cargo repo-check
+plugins`, part of `just arch`; `.agents/PLUGIN_SYSTEM.md`, "Using another
+plugin"). A test that needs plugins belongs to
 `plugins/installed/tests` (`.agents/CRATES.md`, "The layers").
 
 ## Key commands
@@ -88,7 +91,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         cargo test --workspace
 just clippy       cargo clippy --workspace -- -D warnings
-just arch         the layer gate: core and editor depend on no plugin or tool, name no kind
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs

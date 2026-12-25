@@ -128,6 +128,7 @@ members = [
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
+    "plugins/vendor/sprites/api",
     "plugins/vendor/sprites/component",
     "plugins/vendor/sprites/feature/batch",
     "plugins/vendor/sprites/feature/cull",
@@ -166,6 +167,7 @@ members = [
     # way; water and foliage also have an api crate (contracts other
     # plugins read: the terrain seam and hitbox rows, the wind rows).
     "plugins/vendor/character",
+    "plugins/vendor/character/api",
     "plugins/vendor/gameplay",
     "plugins/vendor/npcs",
     "plugins/vendor/npcs/behavior",
@@ -542,6 +544,7 @@ voxel_editor                       = { path = "plugins/vendor/voxel/editor" }
 particles_component                = { path = "plugins/vendor/particles/component" }
 particles_editor                   = { path = "plugins/vendor/particles/editor" }
 particles_plugin                   = { path = "plugins/vendor/particles" }
+sprites_api                        = { path = "plugins/vendor/sprites/api" }
 sprites_component                  = { path = "plugins/vendor/sprites/component" }
 sprites_plugin                     = { path = "plugins/vendor/sprites" }
 sprites_editor                     = { path = "plugins/vendor/sprites/editor" }
@@ -563,6 +566,7 @@ cables_feature                    = { package = "helio-pass-cables", path = "plu
 # The media and placement kinds' plugins, the same way.
 fog_component                      = { path = "plugins/vendor/fog/component" }
 character_plugin                   = { path = "plugins/vendor/character" }
+character_api                      = { path = "plugins/vendor/character/api" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }
 npcs_behavior                      = { path = "plugins/vendor/npcs/behavior" }
 npcs_plugin                        = { path = "plugins/vendor/npcs" }
