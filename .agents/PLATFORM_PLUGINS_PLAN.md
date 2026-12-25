@@ -15,9 +15,7 @@ yet.**
 | macOS | entry, `.app`, signing, notarisation, launch, logs | none; never built on a Mac | all verification |
 | iOS | entry, `.app`, signing settings, install, launch, console | none; never built on a Mac | all verification; touch; lifecycle |
 | Meta Quest | the Android APK under Quest's name; with the OpenXR loader, a VR app (section 6) | none | never compiled or run in VR; no in-headset UI |
-| Web | refuses the build before Cargo | none | the engine does not run in a browser |
-| Meta Quest | the Android APK under Quest's name | none | it is not a VR app |
-| Web | requirements report the build tools, then refuses the build; content provider | none | the engine does not run in a browser |
+| Web | reports the build tools it needs, then refuses the build before Cargo; content provider | none | the engine does not run in a browser |
 
 The launch and log contract compiled and ran in the user's build of 2026-12-05. Written after that
 build, so not compiled: the Windows runtime, console and signing work, the Linux link flags, the macOS

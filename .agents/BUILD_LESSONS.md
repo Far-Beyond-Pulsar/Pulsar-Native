@@ -122,10 +122,11 @@ against 0.62 in `wgpu-hal`) and the broken lock was pushed.
 
 ## 5. Shared library file names carry a hash when the source is not a workspace path
 
-Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. `scenedb_api`
-comes from a git dependency, so a plugin DLL imports `scenedb_api-<hash>.dll`, while Cargo reports (and the
-build tool installed) only the plain `scenedb_api.dll`. Launched by `cargo run`, `deps/` is on `PATH` and it
-loads; launched directly, Windows error 126 (module not found) for all 34 plugins.
+Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. When `scenedb_api`
+came from a git dependency (it is the submodule `crates/external/scenedb` now, by path), a plugin DLL imported
+`scenedb_api-<hash>.dll`, while Cargo reported (and the build tool installed) only the plain `scenedb_api.dll`.
+Launched by `cargo run`, `deps/` is on `PATH` and it loads; launched directly, Windows error 126 (module not found)
+for every plugin.
 
 - Install a shared library under every name something imports: the tool now also installs
   `deps/<name>-<hash>.<ext>` when its content equals the plain file.
@@ -144,8 +145,8 @@ hash (the workspace hack puts every library in every other's closure), and every
 build produced. The symbols inside were the same: byte-patching only the import name in a copy of each plugin
 (same length, 16 hex digits) loaded all 34 and rendered the scene. Two consequences:
 
-- A version bump of any shared library renames `scenedb_api-<hash>.dll`. Bump them together and rebuild plugins,
-  or make SceneDB a workspace member so its file name is stable.
+- A version bump of any shared library renames a hash-named one. Bump them together and rebuild plugins, and
+  keep shared libraries path dependencies so their names are stable.
 - The engine carries a fuzzy renamer for the meantime (`plugin_manager::imports::compat_copy`): it reads a
   plugin's import table, and for a hash-named library it does not have, loads a copy whose import names the one
   it linked itself (Windows; cached under the app-data `plugin_compat`; the integrity manifest still checks the

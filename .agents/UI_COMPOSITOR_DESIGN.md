@@ -1,7 +1,9 @@
 # UI compositor thread (D1, phase P1): design
 
-Status: **steps 0, 1 and 2 built** (inline driver only; see "As built"
-below). 2026-12-19. Implements section 4.5 of
+Status (2026-12-25): **steps 0 to 3 built.** The compositor thread runs when the
+setting `editor.ui.compositor_thread` is on (off by default, needs a restart,
+Windows; `crates/core/engine/src/compositor.rs`). "As built" below describes
+steps 0 to 2. Written 2026-12-19. Implements section 4.5 of
 [`UI_REFACTOR_PLAN.md`](UI_REFACTOR_PLAN.md) over today's scene. The open
 trade-offs in section 12 are **not decided**; each needs its own confirmation.
 
@@ -117,7 +119,7 @@ worktree variant, seed 1, 66 steps: live 0 failures, repeat 0 failures.
 popouts through the core (only the gate example ran on screen); macOS, Linux,
 web; the stress shell's `screen` pass (needs an idle desktop).
 
-**Step 3 needs:** an inbox (`Mutex` + `Condvar`) per core with the pending slot
+**What step 3 needed** (the design, before it was built): an inbox (`Mutex` + `Condvar`) per core with the pending slot
 of `CompositorTarget::post`; `keep_last` on; the credit (`FrameTaken`) so the
 UI builds at most one pending scene; surface wakes (`present_trigger`,
 `refresh_buffers`) sent to the compositor, which redraws its held packet; the

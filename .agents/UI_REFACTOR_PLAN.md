@@ -1,11 +1,12 @@
 # UI framework refactor: a frame costs only what changed
 
-Status: **P0 done, P1 in design.** Written 2026-12-19. D1 (compositor
+Status (2026-12-25): **P0 done; P1's compositor thread is built and off by default**
+(`editor.ui.compositor_thread`, Windows, `UI_COMPOSITOR_DESIGN.md`). Written 2026-12-19. D1 (compositor
 thread) and D4 (convert every custom element) approved 2026-12-19. See "The
 unattended run" below for the others. Continues
 `crates/ui/wgpui/docs/retained-layers.md` ("the retained design"), most of
-whose phases have shipped. Nothing here is approved for implementation until
-the decisions in section 7 are confirmed, one at a time.
+whose phases have shipped. The decisions in section 7 are confirmed one at a
+time; "The unattended run" lists the approved ones.
 
 ## 1. Goal
 
