@@ -70,6 +70,26 @@ fn spinner(project: &Path) {
     );
 }
 
+/// Cargo resolves the generated game.
+fn assert_resolves(project: &Path) {
+    let output = cargo()
+        .args([
+            "metadata",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(project.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo metadata:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
     let f = fixture();
@@ -96,26 +116,44 @@ fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
         .game_manifest()
         .contains("spinner_plugin = { path = \"../../../extensions/spinner\" }"));
     assert!(f.game_plugins().contains("use spinner_plugin as _;"));
-    let output = cargo()
-        .args([
-            "metadata",
-            "--offline",
-            "--format-version",
-            "1",
-            "--manifest-path",
-        ])
-        .arg(f.project.join("Cargo.toml"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "cargo metadata:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_resolves(&f.project);
 
     f.trust.revoke(&f.project).unwrap();
     f.sync();
     assert!(!f.game_manifest().contains("spinner_plugin"));
+}
+
+/// A plugin's editor library feature reaches packages only the engine has, some
+/// by a repository the engine patches. Cargo resolves every feature of a
+/// workspace's member, on or off, and must not go looking for those.
+#[test]
+fn a_plugin_s_editor_library_feature_does_not_reach_outside_the_sdk() {
+    let f = fixture();
+    let manifest = f.engine.root.join("crates/pulsar_game/Cargo.toml");
+    let with_feature = read(&manifest).replace(
+        "[features]\n",
+        "[features]\nshared-libraries = [\"dep:shared_ui\"]\n",
+    );
+    write(
+        &manifest,
+        &format!(
+            "{with_feature}\n[dependencies.shared_ui]\npackage = \"unused_editor\"\n\
+             git = \"https://example.com/upstream\"\noptional = true\n"
+        ),
+    );
+    spinner(&f.project);
+    let plugin = f.project.join("extensions/spinner/Cargo.toml");
+    write(
+        &plugin,
+        &format!(
+            "{}\n[features]\ndll = [\"pulsar_game/shared-libraries\"]\n",
+            read(&plugin)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_resolves(&f.project);
 }
 
 #[test]

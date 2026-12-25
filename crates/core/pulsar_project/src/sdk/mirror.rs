@@ -155,9 +155,12 @@ pub fn mirror(
         let manifest_rel = format!("{}/Cargo.toml", package.dir);
         let normalized = |bytes: Vec<u8>| -> Result<Vec<u8>, String> {
             let text = String::from_utf8(bytes).map_err(|_| "not UTF-8".to_owned())?;
-            normalize::normalize(&text, &package.dir, index.workspace_of(package), &|dir| {
-                index.has_dir(dir)
-            })
+            normalize::normalize(
+                &text,
+                &package.dir,
+                index.workspace_of(package),
+                &|source| index.gives_games(source),
+            )
             .map(String::into_bytes)
         };
         for found in fs::walk_package(&package_dir)? {
