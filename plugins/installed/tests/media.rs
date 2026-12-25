@@ -320,8 +320,8 @@ struct Apart {
 const DIM: f64 = 4.0;
 /// How many times as bright as traced a block of sunlit media may be drawn, or
 /// the other way round. Along a fog bank's edge, which the grid draws a cell
-/// soft, the sky behind it is 1.21 times as bright.
-const LIT_TIMES: f64 = 1.35;
+/// soft, the sky behind it is 1.18 times as bright.
+const LIT_TIMES: f64 = 1.25;
 
 fn apart([a, b]: &[image::RgbaImage; 2]) -> Apart {
     let (mut sum, mut worst, mut blocks) = ([0.0; 3], 0.0_f64, 0.0);
