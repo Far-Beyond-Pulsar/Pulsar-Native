@@ -320,15 +320,28 @@ fn apart([a, b]: &[image::RgbaImage; 2]) -> ([f64; 3], f64) {
     (sum.map(|sum| sum / blocks), worst)
 }
 
-/// The two pictures of `name` are of the same light. What is allowed is what
+/// Every level's two pictures are of the same light. What is allowed is what
 /// the frame's grid of the air costs: a bank of fog stands a cell off its edges
 /// (single blocks), and a layer in it stands at one distance (all of them).
-fn agree(name: &str, pair: &[image::RgbaImage; 2]) {
-    let (bias, worst) = apart(pair);
-    println!("{name}: {bias:.2?}, the farthest block {worst:.1}, of 255");
+/// Every level is measured before any fails the test.
+fn agree(
+    screen: &Screen,
+    camera: EditorCameraState,
+    levels: impl IntoIterator<Item = (&'static str, Vec<Object>)>,
+) {
+    let mut failures = Vec::new();
+    for (name, objects) in levels {
+        let (bias, worst) = apart(&drawn_and_reference(screen, name, objects, camera));
+        let found = format!("{name}: {bias:.2?}, the farthest block {worst:.1}, of 255");
+        println!("{found}");
+        if bias.iter().any(|bias| bias.abs() > 4.0) || worst > 15.0 {
+            failures.push(found);
+        }
+    }
     assert!(
-        bias.iter().all(|bias| bias.abs() <= 4.0) && worst <= 15.0,
-        "{name}: drawn and traced are {bias:.2?} apart, {worst:.1} at the farthest"
+        failures.is_empty(),
+        "drawn and traced are too far apart:\n{}",
+        failures.join("\n")
     );
 }
 
@@ -344,7 +357,7 @@ fn the_media_show_through_each_other_as_light_does() {
         pitch: 0.0,
     };
     let [near, far, half] = [0.0, -9.0, -4.0].map(|z| [0.0, 3.0, z]);
-    for (name, objects) in [
+    let levels = [
         (
             "fog_then_smoke",
             vec![glowing_fog(near), glowing_smoke(far)],
@@ -358,10 +371,8 @@ fn the_media_show_through_each_other_as_light_does() {
             "fog_part_in_smoke",
             vec![glowing_smoke(near), glowing_fog(half)],
         ),
-    ] {
-        let pair = drawn_and_reference(&screen, name, objects, camera);
-        agree(name, &pair);
-    }
+    ];
+    agree(&screen, camera, levels);
 }
 
 /// The clouds as a bank some 40 m thick, 30 m up, and nothing that lights them.
@@ -405,15 +416,14 @@ fn the_clouds_hide_what_lies_behind_them_as_light_does() {
         scale: [scale; 3],
         ..object
     };
-    for (name, object) in [
+    let levels = [
         ("smoke_over_clouds", large(glowing_smoke(above), 6.0)),
         ("smoke_under_clouds", glowing_smoke(below)),
         ("fog_over_clouds", large(glowing_fog(above), 6.0)),
         ("fog_under_clouds", glowing_fog(below)),
-    ] {
-        let pair = drawn_and_reference(&screen, name, vec![low_clouds(), object], camera);
-        agree(name, &pair);
-    }
+    ]
+    .map(|(name, object)| (name, vec![low_clouds(), object]));
+    agree(&screen, camera, levels);
 }
 
 /// Fog and smoke in the light of the sun and the sky, alone and each before
@@ -432,7 +442,7 @@ fn the_media_are_lit_as_light_does() {
         object
     };
     let [near, far] = [0.0, -9.0].map(|z| [0.0, 3.0, z]);
-    for (name, media) in [
+    let levels = [
         ("lit_fog", vec![glowing_fog(near)]),
         ("lit_smoke", vec![glowing_smoke(near)]),
         (
@@ -443,7 +453,8 @@ fn the_media_are_lit_as_light_does() {
             "lit_smoke_then_fog",
             vec![glowing_smoke(near), glowing_fog(far)],
         ),
-    ] {
+    ]
+    .map(|(name, media)| {
         let sun = json!({
             "general": { "light_type": "Directional" },
             "intensity": { "intensity": 1.0 },
@@ -460,9 +471,9 @@ fn the_media_are_lit_as_light_does() {
             ),
         ];
         objects.extend(media.into_iter().map(pale));
-        let pair = drawn_and_reference(&screen, name, objects, camera);
-        agree(name, &pair);
-    }
+        (name, objects)
+    });
+    agree(&screen, camera, levels);
 }
 
 /// What the media cost at 1920x1080, one more of them at a time.
