@@ -549,5 +549,8 @@ mesh as clusters placed by its pose. Classic levels of detail stay for shadows, 
 - Tests: `helio-pass-vg` `skinned` (posed clusters against the mesh posed beforehand, motion vectors included),
   `meshes_plugin` `skinned_virtual_geometry` (from the file to the poses on the GPU) and
   `a_row_says_where_its_object_was_last_frame`.
-- Not built or not measured: the frame time of a crowd on a real card; packaging a character's `.vgeo` when only
-  its mesh is named; a coarser posed copy for shadows and rays while the clusters draw the view.
+- **Shipping.** The skeletal mesh's cook (`skeletal_animation_editor::cook`) ships the file beside the mesh;
+  `skeletal_assets::skmesh::clusters_file` owns its name.
+- Not built or not measured: the frame time of a crowd on a real card; a packaged game with such a character; a
+  coarser posed copy for shadows and rays while the clusters draw the view (worth it only if the crowd's timing
+  says that skinning or the dynamic shadow layer matters).
