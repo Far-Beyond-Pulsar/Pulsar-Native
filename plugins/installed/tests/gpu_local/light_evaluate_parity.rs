@@ -15,14 +15,17 @@ use helio::{
     required_experimental_features, required_wgpu_features, required_wgpu_limits, Camera,
     RendererBuilder, RendererConfig,
 };
+use helio_core::graph::ports::{
+    Access, Buffer, Contract, Io, Layout, Port, PortDecl,
+};
 use helio_core::{
-    gpu_cache::GpuCache, graph::ResourceBuilder, PassContext, PrepareContext, RenderPass,
+    gpu_cache::GpuCache, PassContext, PassIo, PortReads, PrepareContext, RenderPass,
     Result as HelioResult,
 };
 use helio_feature_api::{Feature, FeatureRegistrar, NodeBuild, NodeDescriptor};
 use helio_frame_api::rays::light_samples::{
     self, LightBatch, LightBatchBuffers, LightEvaluation, LightQuery, LightSample,
-    ShaderResourceCounts, QUERY_ANY_SIDE,
+    LightBatchPorts, ShaderResourceCounts, QUERY_ANY_SIDE,
 };
 use helio_frame_api::rays::stream::{self, pack_unit, StreamHeader};
 use helio_frame_api::{sampling::hash, FrameNode, Slot};
@@ -84,9 +87,10 @@ impl Feature for ParityFeature {
                 "Light Evaluate Parity",
                 "Tests",
                 "Tests inline frame_light_evaluate parity against batch light_samples::sample",
-                move |build| add_passes(build, out.clone()),
+                // The passes' ports depend on the evaluation, so the node has
+                // no pins of its own.
+                move |build| build.hidden(|build| add_passes(build, out.clone())),
             )
-            .with_generated_pins()
             .in_slot(Slot::LightingInputs, 90),
         );
     }
@@ -108,10 +112,12 @@ fn add_passes(
     let draw_bufs = Arc::new(LightBatchBuffers::new(build.env.device, &batch_draw));
     let at_bufs = Arc::new(LightBatchBuffers::new(build.env.device, &batch_at));
 
+    let mut io = Io::default();
+    let ports = [batch_draw.declare_owner(&mut io), batch_at.declare_owner(&mut io)];
     build.graph.add_pass(Box::new(SeedQueriesPass {
-        batch_draw,
+        decls: io.into_ports(),
+        ports,
         draw_bufs: draw_bufs.clone(),
-        batch_at,
         at_bufs: at_bufs.clone(),
         frame: 0,
     }));
@@ -124,10 +130,16 @@ fn add_passes(
         at_bufs.clone(),
     )?));
     light_samples::sample(build, &batch_at)?;
+    let mut io = Io::default();
+    let ports = ReadbackPorts {
+        draw: batch_draw.declare_reader(&mut io),
+        at: batch_at.declare_reader(&mut io),
+        outputs: outputs().map(|c| io.read(c.name, c)),
+    };
     build.graph.add_pass(Box::new(ReadbackPass {
-        batch_draw,
+        decls: io.into_ports(),
+        ports,
         draw_bufs,
-        batch_at,
         at_bufs,
         staging,
     }));
@@ -135,9 +147,10 @@ fn add_passes(
 }
 
 struct SeedQueriesPass {
-    batch_draw: LightBatch,
+    decls: Vec<PortDecl>,
+    /// The drawn batch and the batch at the drawn samples.
+    ports: [LightBatchPorts; 2],
     draw_bufs: Arc<LightBatchBuffers>,
-    batch_at: LightBatch,
     at_bufs: Arc<LightBatchBuffers>,
     frame: u32,
 }
@@ -147,14 +160,8 @@ impl RenderPass for SeedQueriesPass {
         "ParitySeed"
     }
 
-    fn writes(&self) -> &'static [&'static str] {
-        helio_frame_api::static_names(&[
-            self.batch_draw.header,
-            self.batch_draw.queries,
-            self.batch_draw.samples,
-            self.batch_at.header,
-            self.batch_at.samples,
-        ])
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) -> HelioResult<()> {
@@ -198,9 +205,9 @@ impl RenderPass for SeedQueriesPass {
         Ok(())
     }
 
-    fn publish<'a>(&self, frame: &mut helio_core::ResourceRegistry<'a>) {
-        self.draw_bufs.publish(&self.batch_draw, frame, self.name());
-        self.at_bufs.publish(&self.batch_at, frame, self.name());
+    fn publish(&self, io: &mut PassIo<'_>) {
+        self.draw_bufs.publish(&self.ports[0], io);
+        self.at_bufs.publish(&self.ports[1], io);
     }
 }
 
@@ -252,28 +259,36 @@ fn parity(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-const INLINE_OUT: &str = "parity_inline_draw";
-const INLINE_AT_OUT: &str = "parity_inline_at";
-const INLINE_DENSITY_OUT: &str = "parity_inline_density";
+/// The inline kernel's outputs: the drawn sample, the sample at the batch's,
+/// and its density.
+fn outputs() -> [Contract<Buffer>; 3] {
+    let rows = |name, id, stride| Contract::buffer(name, Layout { id, stride });
+    [
+        rows("parity_inline_draw", "test.parity.sample", LightSample::BYTES),
+        rows("parity_inline_at", "test.parity.sample", LightSample::BYTES),
+        rows("parity_inline_density", "test.parity.density", 4),
+    ]
+}
 
 struct InlineEvalPass {
+    decls: Vec<PortDecl>,
+    draw: LightBatchPorts,
+    at_queries: Port<Buffer>,
+    outputs: [Port<Buffer>; 3],
     evaluation: LightEvaluation,
     layout: wgpu::BindGroupLayout,
     pipeline: helio_core::shader::DeferredCompute,
-    batch_draw: LightBatch,
     at_bufs: Arc<LightBatchBuffers>,
     inline_draw: wgpu::Buffer,
     inline_at: wgpu::Buffer,
     inline_density: wgpu::Buffer,
     cache: GpuCache,
-    reads: &'static [&'static str],
-    writes: &'static [&'static str],
 }
 
 impl InlineEvalPass {
     fn new(
         device: &wgpu::Device,
-        evaluation: LightEvaluation,
+        mut evaluation: LightEvaluation,
         batch_draw: LightBatch,
         batch_at: LightBatch,
         at_bufs: Arc<LightBatchBuffers>,
@@ -333,12 +348,12 @@ impl InlineEvalPass {
                 mapped_at_creation: false,
             })
         };
-        let mut reads = vec![batch_draw.queries, batch_draw.samples, batch_at.queries];
-        for &r in evaluation.reads() {
-            if !reads.contains(&r) {
-                reads.push(r);
-            }
-        }
+        let mut io = Io::default();
+        evaluation.declare(&mut io);
+        let draw = batch_draw.declare_reader(&mut io);
+        let queries = batch_at.queries_contract();
+        let at_queries = io.modify(queries.name, queries, Access::StorageReadWrite);
+        let outputs = outputs().map(|c| io.publish(c.name, c));
         Ok(Self {
             inline_draw: buf(
                 "Parity inline draw",
@@ -349,16 +364,12 @@ impl InlineEvalPass {
             evaluation,
             layout,
             pipeline,
-            batch_draw,
             at_bufs,
             cache: GpuCache::new(),
-            reads: helio_frame_api::static_names(&reads),
-            writes: helio_frame_api::static_names(&[
-                batch_at.queries,
-                INLINE_OUT,
-                INLINE_AT_OUT,
-                INLINE_DENSITY_OUT,
-            ]),
+            decls: io.into_ports(),
+            draw,
+            at_queries,
+            outputs,
         })
     }
 }
@@ -368,22 +379,8 @@ impl RenderPass for InlineEvalPass {
         "ParityInlineEval"
     }
 
-    fn reads(&self) -> &'static [&'static str] {
-        self.reads
-    }
-
-    fn writes(&self) -> &'static [&'static str] {
-        self.writes
-    }
-
-    fn scene_buffers(&self) -> &'static [&'static str] {
-        self.evaluation.scene_buffers()
-    }
-
-    fn declare_resources(&self, builder: &mut ResourceBuilder) {
-        for &name in self.evaluation.optional_reads() {
-            builder.read_optional(name);
-        }
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) -> HelioResult<()> {
@@ -393,12 +390,11 @@ impl RenderPass for InlineEvalPass {
 
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
         self.cache.end_frame();
-        let (Some(draw_q), Some(draw_s)) = (
-            ctx.registry.buffer_binding(self.batch_draw.queries),
-            ctx.registry.buffer_binding(self.batch_draw.samples),
-        ) else {
-            return Ok(());
-        };
+        let _ = self.at_queries;
+        let (draw_q, draw_s) = (
+            ctx.buffer(self.draw.queries).clone(),
+            ctx.buffer(self.draw.samples).clone(),
+        );
         let group0 = self.cache.bind_group(
             ctx.device,
             &wgpu::BindGroupDescriptor {
@@ -445,17 +441,24 @@ impl RenderPass for InlineEvalPass {
         Ok(())
     }
 
-    fn publish<'a>(&self, frame: &mut helio_core::ResourceRegistry<'a>) {
-        frame.write_buffer_binding(INLINE_OUT, &self.inline_draw, self.name());
-        frame.write_buffer_binding(INLINE_AT_OUT, &self.inline_at, self.name());
-        frame.write_buffer_binding(INLINE_DENSITY_OUT, &self.inline_density, self.name());
+    fn publish(&self, io: &mut PassIo<'_>) {
+        io.publish_buffer(self.outputs[0], &self.inline_draw);
+        io.publish_buffer(self.outputs[1], &self.inline_at);
+        io.publish_buffer(self.outputs[2], &self.inline_density);
     }
 }
 
+#[derive(Clone, Copy)]
+struct ReadbackPorts {
+    draw: LightBatchPorts,
+    at: LightBatchPorts,
+    outputs: [Port<Buffer>; 3],
+}
+
 struct ReadbackPass {
-    batch_draw: LightBatch,
+    decls: Vec<PortDecl>,
+    ports: ReadbackPorts,
     draw_bufs: Arc<LightBatchBuffers>,
-    batch_at: LightBatch,
     at_bufs: Arc<LightBatchBuffers>,
     staging: Staging,
 }
@@ -465,26 +468,16 @@ impl RenderPass for ReadbackPass {
         "ParityReadback"
     }
 
-    fn reads(&self) -> &'static [&'static str] {
-        helio_frame_api::static_names(&[
-            self.batch_draw.samples,
-            self.batch_at.samples,
-            INLINE_OUT,
-            INLINE_AT_OUT,
-            INLINE_DENSITY_OUT,
-        ])
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
 
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
-        let Some(inline_draw) = ctx.registry.buffer_binding(INLINE_OUT) else {
-            return Ok(());
-        };
-        let Some(inline_at) = ctx.registry.buffer_binding(INLINE_AT_OUT) else {
-            return Ok(());
-        };
-        let Some(inline_density) = ctx.registry.buffer_binding(INLINE_DENSITY_OUT) else {
-            return Ok(());
-        };
+        let _ = (self.ports.draw, self.ports.at);
+        let [inline_draw, inline_at, inline_density] = self
+            .ports
+            .outputs
+            .map(|port| ctx.buffer(port).clone());
         let sample_bytes = u64::from(QUERIES) * LightSample::BYTES;
         let density_bytes = u64::from(QUERIES) * 4;
         let mut cmds = ctx.graphics_cmds();
@@ -495,7 +488,7 @@ impl RenderPass for ReadbackPass {
             0,
             sample_bytes,
         );
-        cmds.copy_buffer_to_buffer(inline_draw, 0, &self.staging.inline_draw, 0, sample_bytes);
+        cmds.copy_buffer_to_buffer(&inline_draw, 0, &self.staging.inline_draw, 0, sample_bytes);
         cmds.copy_buffer_to_buffer(
             &self.at_bufs.samples,
             0,
@@ -503,9 +496,9 @@ impl RenderPass for ReadbackPass {
             0,
             sample_bytes,
         );
-        cmds.copy_buffer_to_buffer(inline_at, 0, &self.staging.inline_at, 0, sample_bytes);
+        cmds.copy_buffer_to_buffer(&inline_at, 0, &self.staging.inline_at, 0, sample_bytes);
         cmds.copy_buffer_to_buffer(
-            inline_density,
+            &inline_density,
             0,
             &self.staging.inline_density,
             0,

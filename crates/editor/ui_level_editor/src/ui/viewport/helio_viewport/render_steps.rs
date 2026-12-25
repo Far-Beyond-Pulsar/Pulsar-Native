@@ -90,7 +90,6 @@ impl HelioViewport {
                 .read()
                 .editor_loading
                 .begin("Initializing Helio renderer…");
-            loading.set_progress(0.05);
             self.initial_load = Some(loading);
         }
     }

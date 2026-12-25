@@ -213,6 +213,7 @@ impl HelioRenderer {
                 construct_pump: self.construct_pump.clone(),
                 host_part_setups: self.host_part_setups.clone(),
                 pipeline_build: self.pipeline_build,
+                build_monitor: self.build_monitor.clone(),
             },
         );
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);

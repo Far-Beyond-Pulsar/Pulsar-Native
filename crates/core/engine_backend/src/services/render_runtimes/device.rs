@@ -9,8 +9,8 @@ pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
             label: Some("Pulsar engine device"),
             ..Default::default()
         },
-        // A headless device draws content with no window of its own (the render
-        // graph pin probe, a tool's thumbnails), so it follows the project: its
+        // A headless device draws content with no window of its own (a
+        // tool's thumbnails), so it follows the project: its
         // ray tracing tier and acceleration structures, and the schema defaults
         // in a process that loaded no project settings. The editor's window
         // device is the editor's (`DevicePolicy::editor`); this fallback is

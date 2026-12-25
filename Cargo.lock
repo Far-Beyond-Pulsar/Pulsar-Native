@@ -7867,7 +7867,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8034,7 +8033,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8068,7 +8066,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
- "helio-pass-debug-overlay",
  "wgpu",
 ]
 
@@ -8160,7 +8157,6 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -8288,6 +8284,7 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
+ "helio-water-api",
  "image",
  "miniz_oxide",
  "naga",
@@ -8587,7 +8584,9 @@ name = "helio-water-api"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "helio-core",
  "scenedb_api",
+ "wgpu",
 ]
 
 [[package]]
@@ -17869,9 +17868,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "gpui-ce",
- "graphy",
- "graphy-gpui",
- "graphy-render",
+ "helio-core",
  "helio-graph-asset",
  "helio-presets",
  "log",
@@ -17880,12 +17877,12 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "rust-i18n",
+ "serde",
  "serde_json",
  "tracing",
  "ui",
  "ui_common",
  "ui_helio_viewport",
- "uuid 1.25.0",
  "wgpu",
 ]
 
