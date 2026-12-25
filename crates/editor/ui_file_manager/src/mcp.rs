@@ -5,13 +5,11 @@
 //! offer (`asset_import::offers_for`) and the import service, which runs the
 //! conversion as an editor task. Neither needs the UI thread.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_import::{ImportMode, Importer};
-use parking_lot::Mutex;
+use asset_import::{FieldKind, ImportField, ImportMode, ImportRequest, Importer};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
-use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
 use serde_json::{json, Value};
 
 /// What a call names: the project, the source file in it and its importer.
@@ -65,6 +63,64 @@ fn default_options(source: &Source) -> Value {
     source.importer.serialize_options(&defaults)
 }
 
+/// An option as the tool lists it, with what it may hold.
+fn describe(field: &ImportField) -> Value {
+    let mut described = json!({
+        "key": field.key,
+        "label": field.label,
+        "doc": field.doc,
+        "group": field.group,
+        "default": field.default,
+    });
+    let holds = match &field.kind {
+        FieldKind::Bool => json!({"kind": "bool"}),
+        FieldKind::Int { min, max, .. } => json!({"kind": "int", "min": min, "max": max}),
+        FieldKind::Float { min, max, .. } => json!({"kind": "float", "min": min, "max": max}),
+        FieldKind::Choice(choices) => json!({
+            "kind": "choice",
+            "choices": choices
+                .iter()
+                .map(|choice| json!({"value": choice.value, "label": choice.label}))
+                .collect::<Vec<_>>(),
+        }),
+        FieldKind::Text => json!({"kind": "text"}),
+    };
+    if let (Some(described), Value::Object(holds)) = (described.as_object_mut(), holds) {
+        described.extend(holds);
+    }
+    described
+}
+
+/// The options to import with: `given` over `defaults`, each value checked.
+fn chosen_options(
+    fields: &[ImportField],
+    mut defaults: Value,
+    given: &Value,
+) -> Result<Value, String> {
+    if !defaults.is_object() {
+        defaults = json!({});
+    }
+    let (Some(given), Some(chosen)) = (given.as_object(), defaults.as_object_mut()) else {
+        return Err("`options` is an object of field key to value".into());
+    };
+    for (key, value) in given {
+        let field = fields
+            .iter()
+            .find(|field| field.key == *key)
+            .ok_or_else(|| format!("no import option `{key}`; asset_import_options lists them"))?;
+        chosen.insert(key.clone(), field.check(value)?);
+    }
+    Ok(defaults)
+}
+
+fn fields(source: &Source) -> Vec<ImportField> {
+    source
+        .importer
+        .options_schema(&source.ext)
+        .map(|schema| schema.fields)
+        .unwrap_or_default()
+}
+
 fn offers(source: &Source) -> Vec<asset_import::CompanionOffer> {
     asset_import::offers_for(source.importer.id(), std::slice::from_ref(&source.path))
 }
@@ -78,26 +134,6 @@ fn import_options(arguments: &str) -> ToolResult {
         Ok(source) => source,
         Err(message) => return ToolResult::error(message),
     };
-    let fields: Vec<Value> = source
-        .importer
-        .options_schema(&source.ext)
-        .map(|schema| {
-            schema
-                .fields
-                .iter()
-                .map(|field| {
-                    json!({
-                        "key": field.key,
-                        "label": field.label,
-                        "doc": field.doc,
-                        "default": RUNTIME_TYPE_REGISTRY
-                            .serialize_json_for_any(field.default.as_ref())
-                            .ok(),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let companions: Vec<Value> = offers(&source)
         .into_iter()
         .map(|offer| {
@@ -111,7 +147,7 @@ fn import_options(arguments: &str) -> ToolResult {
         .collect();
     ToolResult::json(&json!({
         "importer": source.importer.id(),
-        "fields": fields,
+        "fields": fields(&source).iter().map(describe).collect::<Vec<_>>(),
         "current": default_options(&source),
         "companions": companions,
     }))
@@ -132,21 +168,10 @@ fn import_source(arguments: &str) -> ToolResult {
     };
     let mut chosen = default_options(&source);
     if let Some(given) = arguments.get("options") {
-        let (Some(given), Some(chosen)) = (given.as_object(), chosen.as_object_mut()) else {
-            return ToolResult::error("`options` is an object of field key to value");
+        chosen = match chosen_options(&fields(&source), chosen, given) {
+            Ok(chosen) => chosen,
+            Err(message) => return ToolResult::error(message),
         };
-        let known = source.importer.options_schema(&source.ext);
-        for (key, value) in given {
-            if !known
-                .as_ref()
-                .is_some_and(|schema| schema.fields.iter().any(|field| field.key == *key))
-            {
-                return ToolResult::error(format!(
-                    "no import option `{key}`; asset_import_options lists them"
-                ));
-            }
-            chosen.insert(key.clone(), value.clone());
-        }
     }
     let offered = offers(&source);
     let companions: Vec<String> = match arguments.get("companions") {
@@ -170,17 +195,15 @@ fn import_source(arguments: &str) -> ToolResult {
             wanted
         }
     };
-    let dir: &Path = source.path.parent().unwrap_or(&source.project);
-    let asset = source.importer.asset_path(dir, &source.path);
-    let options = source
-        .importer
-        .stored_options(&asset, &source.ext, Some(&chosen));
-    let tasks = asset_import::submit_import_with_companions(
-        source.project.clone(),
-        vec![source.path.clone()],
-        mode,
-        Arc::new(Mutex::new(options)),
-        companions.clone(),
+    let tasks = asset_import::submit(
+        ImportRequest {
+            project_root: source.project.clone(),
+            sources: vec![source.path.clone()],
+            mode,
+            options: chosen.clone(),
+            companions: companions.clone(),
+        },
+        Arc::new(|_| {}),
     );
     ToolResult::json(&json!({
         "task_ids": tasks.iter().map(|task| task.get()).collect::<Vec<_>>(),
@@ -194,7 +217,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "asset_import_options",
         title: "Describe how a source file would import",
-        description: "For a source file in the project (a model such as .gltf or .fbx): which importer takes it, its option fields with their defaults, the values it would use now, and the companions plugins offer (such as generating materials). Call before asset_import_source.",
+        description: "For a source file in the project (a model such as .gltf or .fbx): which importer takes it, its option fields with their defaults and what each may hold, the values it would use now, and the companions plugins offer (such as generating materials). Call before asset_import_source.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The source file, absolute or relative to the project."}},"required":["path"]}"#,
         annotations: Annotations::READ_ONLY,
         call: import_options,
@@ -206,9 +229,40 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "asset_import_source",
         title: "Import a source file",
-        description: "Import a source file of the project into native assets, as the import window's Import and link (or Convert in place) button does. Runs as an editor task: poll tasks_list with the returned id, and read its log with logs_query. Overwrites the assets an earlier import of the same source wrote; \"convert\" also moves the source to the project's trash.",
+        description: "Import a source file of the project into native assets, as the import window does. Runs as an editor task: poll tasks_list with the returned id, and read its log with logs_query. Overwrites the assets an earlier import of the same source wrote; \"convert\" also moves the source to the project's trash.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The source file, absolute or relative to the project."},"mode":{"type":"string","enum":["link","convert"],"description":"link (default) keeps the source and reimports when it changes; convert replaces it."},"options":{"type":"object","description":"Option field key to value, over the defaults (asset_import_options)."},"companions":{"type":"array","items":{"type":"string"},"description":"Companion ids to run; omitted, the ones offered on by default; [] runs none."}},"required":["path"]}"#,
         annotations: Annotations::DESTRUCTIVE,
         call: import_source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_are_checked_before_an_import_starts() {
+        let fields = [ImportField {
+            key: "scale".into(),
+            label: "Scale".into(),
+            doc: String::new(),
+            group: "Size".into(),
+            kind: FieldKind::Float {
+                min: Some(0.0001),
+                max: None,
+                step: None,
+            },
+            default: json!(1.0),
+        }];
+        let choose = |given: Value| chosen_options(&fields, json!({"kept": true}), &given);
+        assert_eq!(
+            choose(json!({"scale": 2})),
+            Ok(json!({"kept": true, "scale": 2.0}))
+        );
+        assert!(choose(json!({"scale": 0})).unwrap_err().contains("0.0001"));
+        assert!(choose(json!({"up_axis": "Y"}))
+            .unwrap_err()
+            .contains("up_axis"));
+        assert_eq!(describe(&fields[0])["kind"], "float");
     }
 }

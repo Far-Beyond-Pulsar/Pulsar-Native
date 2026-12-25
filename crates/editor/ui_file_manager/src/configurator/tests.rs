@@ -1,29 +1,132 @@
 //! Tests of the import window.
 
-use std::any::TypeId;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
+use asset_import::{Choice, FieldKind, ImportDb, ImportField, ImportMode, OptionsSchema};
 use gpui::{
-    point, px, size, AnyWindowHandle, AppContext as _, Bounds, Empty, TestAppContext,
+    point, px, size, AnyWindowHandle, AppContext as _, Bounds, Empty, Entity, TestAppContext,
     VisualTestContext, WindowBounds, WindowOptions,
 };
-use pulsar_reflection::{RuntimeTypeInfo, TypeStructure, RUNTIME_TYPE_REGISTRY};
+use serde_json::{json, Value};
 use ui::ContextModal as _;
-use ui_common::PulsarWindowExt as _;
 
 // Not `super::*`: with it comes gpui's `test`, which shadows the built-in one.
 use super::{
-    announce_import, editor_value, name_and_folder, stored_value, ImportConfigurator,
-    ImportConfiguratorParams, ImportField, OptionsSchema, Path, PathBuf,
+    name_and_folder, offer_import, open_window, results::State, ImportConfigurator, Path, PathBuf,
 };
+use crate::utils::import_scan::{announce_new_files, open_new_files};
 
-fn field(key: &str, label: &str, doc: &str) -> ImportField {
-    ImportField {
+/// An importer of `.demo` and `.demo2` files, which writes what the file
+/// holds. A file that says `broken` fails.
+struct DemoFormats;
+
+fn demo_fields() -> Vec<ImportField> {
+    let field = |group: &str, key: &str, label: &str, doc: &str, kind, default| ImportField {
         key: key.into(),
         label: label.into(),
         doc: doc.into(),
-        type_info: RUNTIME_TYPE_REGISTRY.get::<bool>().expect("bool"),
-        default: Box::new(false),
-        constraints: Default::default(),
+        group: group.into(),
+        kind,
+        default,
+    };
+    let choice = |value: &str, label: &str| Choice {
+        value: value.into(),
+        label: label.into(),
+    };
+    let scale = FieldKind::Float {
+        min: Some(0.0001),
+        max: Some(10000.0),
+        step: Some(0.01),
+    };
+    let normals = FieldKind::Choice(vec![
+        choice("opengl", "Green is up (OpenGL)"),
+        choice("directx", "Green is down (DirectX)"),
+    ]);
+    vec![
+        field(
+            "Size",
+            "scale",
+            "Scale",
+            "Multiplies the size. For a file made in centimetres, use 0.01.",
+            scale,
+            json!(1.0),
+        ),
+        field(
+            "Meshes",
+            "combine",
+            "Combine meshes",
+            "Makes one mesh asset of the whole file, with a slot for each material.",
+            FieldKind::Bool,
+            json!(false),
+        ),
+        field(
+            "Materials and textures",
+            "normals",
+            "Normal maps",
+            "Which way green points in them. If dents look like bumps, choose the other one.",
+            normals,
+            // Not the first one, which a default that does not decode shows as.
+            json!("directx"),
+        ),
+    ]
+}
+
+impl asset_import::Importer for DemoFormats {
+    fn id(&self) -> &'static str {
+        "demo"
+    }
+    fn handles(&self, ext: &str) -> bool {
+        matches!(ext, "demo" | "demo2")
+    }
+    fn options_schema(&self, ext: &str) -> Option<OptionsSchema> {
+        (ext == "demo").then(|| OptionsSchema {
+            fields: demo_fields(),
+        })
+    }
+    fn asset_path(&self, dir: &Path, source: &Path) -> PathBuf {
+        dir.join(source.file_stem().unwrap()).with_extension("out")
+    }
+    fn stored_options(
+        &self,
+        _asset: &Path,
+        _ext: &str,
+        saved: Option<&Value>,
+    ) -> asset_import::OptionValues {
+        let saved: Box<dyn std::any::Any + Send> = Box::new(saved.cloned().unwrap_or_default());
+        [("all".to_owned(), saved)].into()
+    }
+    fn serialize_options(&self, options: &asset_import::OptionValues) -> Value {
+        let all = options
+            .get("all")
+            .and_then(|all| all.downcast_ref::<Value>());
+        all.cloned().unwrap_or_default()
+    }
+    fn import(
+        &self,
+        source: &Path,
+        asset: &Path,
+        _options: &asset_import::OptionValues,
+        _previous: &asset_import::Previous,
+    ) -> Result<asset_import::Imported, String> {
+        let content = std::fs::read_to_string(source).unwrap();
+        if content == "broken" {
+            return Err("the file ends too early".into());
+        }
+        std::fs::write(asset, content).unwrap();
+        Ok(asset_import::Imported {
+            asset: asset.to_path_buf(),
+            outputs: Vec::new(),
+            surfaces: Vec::new(),
+            parts: Vec::new(),
+        })
+    }
+}
+
+inventory::submit! {
+    asset_import::ImporterRegistration {
+        origin: concat!("engine:", env!("CARGO_PKG_NAME")),
+        importer: &DemoFormats,
     }
 }
 
@@ -40,171 +143,369 @@ fn a_file_is_named_with_its_folder_in_the_project() {
     );
 }
 
-/// A choice option as an importer declares it: its default is a name.
-fn choice_type() -> &'static RuntimeTypeInfo {
-    static CHOICE: RuntimeTypeInfo = RuntimeTypeInfo {
-        type_id: TypeId::of::<u64>(),
-        type_name: "enum:Normal map convention",
-        size: 8,
-        align: 8,
-        structure: TypeStructure::Enum {
-            variants: &["opengl", "directx"],
-        },
-        color: None,
-    };
-    &CHOICE
+/// A project, and the editor window its imports are offered from.
+struct Setup {
+    dir: tempfile::TempDir,
+    host: AnyWindowHandle,
 }
 
-#[test]
-fn a_choice_is_edited_by_index_and_stored_by_name() {
-    let choice = choice_type();
-    let index = |json: serde_json::Value| {
-        editor_value(choice, json).and_then(|value| value.downcast_ref::<u64>().copied())
-    };
-    assert_eq!(index("opengl".into()), Some(0));
-    assert_eq!(index("directx".into()), Some(1));
-    assert_eq!(index(1.into()), Some(1), "a record that holds an index");
-    assert_eq!(index("unknown".into()), None);
+impl Setup {
+    /// A project with `files` (name and content) in `assets/props`.
+    fn new(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("assets").join("props");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, content) in files {
+            std::fs::write(folder.join(name), content).unwrap();
+        }
+        // The disk is read, and files are imported, on other threads.
+        cx.executor().allow_parking();
+        let host = cx.update(|cx| {
+            cx.set_global(window_manager::WindowManager::new());
+            cx.set_global(window_manager::WindowRegistry::new());
+            ui::init(cx);
+            ui::themes::init(cx);
+            crate::init(cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(400.), px(300.)),
+                ))),
+                ..Default::default()
+            };
+            cx.open_window(options, |window, cx| {
+                let empty = cx.new(|_| Empty);
+                cx.new(|cx| ui::Root::new(empty.into(), window, cx))
+            })
+            .expect("host window")
+            .into()
+        });
+        Self { dir, host }
+    }
 
-    let stored = stored_value(choice, Box::new(1_u64));
-    assert_eq!(stored.downcast_ref::<String>().unwrap(), "directx");
-    // What is not a choice is stored as it is.
-    let bool_type = RUNTIME_TYPE_REGISTRY.get::<bool>().expect("bool");
-    let stored = stored_value(bool_type, Box::new(true));
-    assert_eq!(stored.downcast_ref::<bool>(), Some(&true));
-}
+    fn root(&self) -> PathBuf {
+        self.dir.path().to_path_buf()
+    }
 
-/// The window has a name, Escape closes it, and closing it that way
-/// neither imports the files nor stops offering them.
-#[gpui::test]
-fn escape_closes_the_window_and_leaves_the_files_alone(cx: &mut TestAppContext) {
-    walk(cx, None);
-}
+    fn by_ext(&self, names: &[&str]) -> BTreeMap<String, Vec<PathBuf>> {
+        let mut by_ext: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for name in names {
+            let ext = name.rsplit_once('.').unwrap().1.to_owned();
+            let path = self.dir.path().join("assets").join("props").join(name);
+            by_ext.entry(ext).or_default().push(path);
+        }
+        by_ext
+    }
 
-/// The same steps with real fonts, saving a PNG of the window, when
-/// `PULSAR_IMPORT_SHOTS` names a folder and a GPU adapter is available.
-#[test]
-fn import_window_screenshot() {
-    let Some(dir) = std::env::var_os("PULSAR_IMPORT_SHOTS").map(PathBuf::from) else {
-        return;
-    };
-    let mut cx = TestAppContext::with_real_text_system();
-    walk(&mut cx, Some(dir));
-}
+    fn offer(&self, names: &[&str], cx: &mut TestAppContext) {
+        let (root, files, host) = (self.root(), self.by_ext(names), self.host);
+        cx.update(|cx| offer_import(root, files, host, cx));
+    }
 
-/// Set up the app and open the window an import is offered from.
-fn open_host(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(|cx| {
-        cx.set_global(window_manager::WindowManager::new());
-        cx.set_global(window_manager::WindowRegistry::new());
-        ui::init(cx);
-        ui::themes::init(cx);
-        crate::init(cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(0.), px(0.)),
-                size(px(400.), px(300.)),
-            ))),
-            ..Default::default()
-        };
-        cx.open_window(options, |window, cx| {
-            let empty = cx.new(|_| Empty);
-            cx.new(|cx| ui::Root::new(empty.into(), window, cx))
+    /// The import window, once it shows `count` files.
+    fn window(
+        &self,
+        count: usize,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ImportConfigurator>, AnyWindowHandle) {
+        let root = self.root();
+        wait_for(cx, |cx| {
+            let (view, window) = cx.update(|cx| open_window(&root, cx))?;
+            let shown = view.read_with(cx, |view, _| {
+                view.formats.iter().map(|format| format.files.len()).sum()
+            });
+            (count == shown).then_some((view, window))
         })
-        .expect("host window")
-        .into()
-    })
+    }
+
+    fn messages(&self, cx: &mut TestAppContext) -> usize {
+        self.host
+            .update(cx, |_, window, cx| window.notifications(cx).len())
+            .unwrap()
+    }
+
+    /// Let messages that hide themselves do so: a timer holds them until then.
+    fn finish(self, cx: &mut TestAppContext) {
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+    }
 }
 
-/// The import window closes as an import starts, so the window it was offered
-/// from has to say so.
-#[gpui::test]
-fn the_window_that_offered_the_import_says_it_started(cx: &mut TestAppContext) {
-    let host = open_host(cx);
-    cx.update(|cx| announce_import(host, 3, cx));
-    let shown = host
-        .update(cx, |_, window, cx| window.notifications(cx).len())
-        .unwrap();
-    assert_eq!(shown, 1);
-    // It hides itself, on a timer that holds it until then.
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(10));
+/// Run the app until `check` gives something.
+fn wait_for<T>(
+    cx: &mut TestAppContext,
+    mut check: impl FnMut(&mut TestAppContext) -> Option<T>,
+) -> T {
+    let started = Instant::now();
+    loop {
+        cx.run_until_parked();
+        if let Some(found) = check(cx) {
+            return found;
+        }
+        assert!(started.elapsed().as_secs() < 30, "it did not happen");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn press(window: AnyWindowHandle, keys: &str, cx: &mut TestAppContext) {
+    let mut cx = VisualTestContext::from_window(window, cx);
+    cx.update(|window, cx| window.draw(cx).clear());
+    cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
-fn walk(cx: &mut TestAppContext, shots: Option<PathBuf>) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().to_path_buf();
-    let folder = root.join("assets").join("props");
-    std::fs::create_dir_all(&folder).unwrap();
-    let sources: Vec<PathBuf> = ["banner", "crate", "gate", "lamp", "rock", "tree"]
-        .iter()
-        .map(|name| folder.join(format!("{name}.fbx")))
-        .collect();
-    for source in &sources {
-        std::fs::write(source, b"model").unwrap();
-    }
-    let host = open_host(cx);
-    cx.update(|cx| {
-        ImportConfigurator::open(
-            ImportConfiguratorParams {
-                project_root: root.clone(),
-                sources: sources.clone(),
-                ext: "fbx".into(),
-                schema: OptionsSchema {
-                    fields: vec![
-                        field(
-                            "combine_meshes",
-                            "Combine meshes",
-                            "Write one mesh asset with a material slot per source material, \
-                             instead of one asset per source mesh.",
-                        ),
-                        field("flip_uv_v", "Flip UV (V)", "Flip the vertical coordinate."),
-                        ImportField {
-                            type_info: choice_type(),
-                            // Not the first one: a default that does not decode
-                            // would show as that.
-                            default: Box::new("directx".to_owned()),
-                            ..field(
-                                "normals",
-                                "Normal map convention",
-                                "Which way green points.",
-                            )
-                        },
-                    ],
-                },
-                companions: Vec::new(),
-                host,
-            },
-            cx,
-        )
+/// The names and end states of the results, once all ended.
+fn results(view: &Entity<ImportConfigurator>, cx: &mut TestAppContext) -> Vec<(String, bool)> {
+    wait_for(cx, |cx| {
+        view.read_with(cx, |view, _| {
+            let states = view.result_states();
+            let ended = !states.is_empty()
+                && states
+                    .iter()
+                    .all(|(_, state)| !matches!(state, State::Waiting | State::Running(_)));
+            ended.then(|| {
+                states
+                    .iter()
+                    .map(|(name, state)| ((*name).to_owned(), matches!(state, State::Imported(_))))
+                    .collect()
+            })
+        })
+    })
+}
+
+/// The window has a name, Escape closes it, and closing it that way neither
+/// imports the files nor stops offering them.
+#[gpui::test]
+fn escape_closes_the_window_and_leaves_the_files_alone(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("crate.demo", "a")]);
+    setup.offer(&["crate.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    drop(view);
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
+    assert_eq!(visual.window_title().as_deref(), Some("Import files"));
+    press(window, "escape", cx);
+    assert_eq!(
+        cx.update(|cx| cx.windows().len()),
+        1,
+        "only the host is left"
+    );
+    let db = ImportDb::load(&setup.root());
+    assert!(db.records.is_empty() && db.ignored.is_empty());
+    setup.finish(cx);
+}
+
+/// All formats are in one window, more files join it, and Enter imports the
+/// checked ones with the settings of their format.
+#[gpui::test]
+fn enter_imports_the_checked_files_of_every_format(cx: &mut TestAppContext) {
+    let setup = Setup::new(
+        cx,
+        &[
+            ("a.demo", "a"),
+            ("b.demo", "b"),
+            ("c.demo2", "c"),
+            ("bad.demo2", "broken"),
+        ],
+    );
+    setup.offer(&["a.demo", "b.demo"], cx);
+    let (view, window) = setup.window(2, cx);
+    view.update(cx, |view, cx| {
+        view.formats[0].files[1].checked = false;
+        view.files_changed(cx);
     });
-    let window = cx
-        .update(|cx| cx.windows())
-        .into_iter()
-        .find(|window| window.window_id() != host.window_id())
-        .expect("the import window");
-    if let Some(dir) = &shots {
-        let headless = gpui::headless::HeadlessWindow::attach(window, cx).expect("a GPU");
+    setup.offer(&["c.demo2", "bad.demo2"], cx);
+    setup.window(4, cx);
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2, "no second window");
+    view.read_with(cx, |view, _| assert_eq!(view.checked_count(), 3));
+
+    press(window, "enter", cx);
+    let mut ended = results(&view, cx);
+    ended.sort();
+    let expected = [("a.demo", true), ("bad.demo2", false), ("c.demo2", true)];
+    assert_eq!(ended, expected.map(|(name, ok)| (name.to_owned(), ok)));
+
+    let db = ImportDb::load(&setup.root());
+    let record = db.find_source("assets/props/a.demo").expect("linked");
+    assert_eq!(
+        record.options,
+        Some(json!({"scale": 1.0, "combine": false, "normals": "directx"}))
+    );
+    assert!(db.find_source("assets/props/b.demo").is_none());
+    assert_eq!(db.records.len(), 2);
+
+    // The failed one can be tried again.
+    let folder = setup.dir.path().join("assets").join("props");
+    std::fs::write(folder.join("bad.demo2"), "mended").unwrap();
+    view.update(cx, |view, cx| {
+        let request = asset_import::ImportRequest {
+            project_root: view.project_root.clone(),
+            sources: vec![folder.join("bad.demo2")],
+            mode: ImportMode::Link,
+            options: Value::Null,
+            companions: Vec::new(),
+        };
+        view.run(vec![request], cx)
+    });
+    assert!(results(&view, cx).iter().all(|(_, imported)| *imported));
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// Enter in a number field takes the number; what is not allowed is not
+/// taken, and blocks the import while it stands there.
+#[gpui::test]
+fn enter_in_a_number_field_does_not_import(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a")]);
+    setup.offer(&["a.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
+    visual.update(|window, cx| view.update(cx, |view, cx| view.focus_input("scale", window, cx)));
+    let mut type_text = |text: &str| {
+        visual.simulate_keystrokes("ctrl-a");
+        visual.simulate_input(text);
+        visual.run_until_parked();
+    };
+    type_text("0");
+    view.read_with(cx, |view, _| assert!(!view.can_import()));
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.simulate_keystrokes("ctrl-a");
+    visual.simulate_input("0.01");
+    visual.simulate_keystrokes("enter");
+    visual.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.results.is_none(), "nothing was imported");
+        assert!(view.can_import());
+        assert_eq!(view.formats[0].options()["scale"], json!(0.01));
+    });
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// Two files that become the same asset cannot be imported together.
+#[gpui::test]
+fn files_that_write_the_same_asset_block_the_import(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("a.demo2", "b")]);
+    setup.offer(&["a.demo", "a.demo2"], cx);
+    let (view, window) = setup.window(2, cx);
+    view.update(cx, |view, cx| {
+        assert!(!view.can_import());
+        view.formats[1].files[0].checked = false;
+        view.files_changed(cx);
+        assert!(view.can_import());
+    });
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+#[gpui::test]
+fn dont_offer_again_ignores_only_the_checked_files(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo", "b")]);
+    setup.offer(&["a.demo", "b.demo"], cx);
+    let (view, window) = setup.window(2, cx);
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.formats[0].files[1].checked = false;
+            view.files_changed(cx);
+            view.ignore_checked(window, cx);
+        })
+    });
+    view.read_with(cx, |view, _| assert_eq!(view.formats[0].files.len(), 1));
+    let db = ImportDb::load(&setup.root());
+    assert!(db.is_ignored("assets/props/a.demo"));
+    assert!(!db.is_ignored("assets/props/b.demo"));
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// A scan opens no window: it shows one message, which later files join, and
+/// whose button opens the window with those that can still be imported.
+#[gpui::test]
+fn new_files_are_announced_in_one_message(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo2", "b")]);
+    for name in ["a.demo", "b.demo2", "gone.demo"] {
+        let (root, files, host) = (setup.root(), setup.by_ext(&[name]), setup.host);
+        cx.update(|cx| announce_new_files(root, files, host, cx));
+        cx.run_until_parked();
+        assert_eq!(setup.messages(cx), 1);
+    }
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    let (root, host) = (setup.root(), setup.host);
+    cx.update(|cx| open_new_files(root, host, cx));
+    let (view, window) = setup.window(2, cx);
+    drop(view);
+    press(window, "escape", cx);
+    let _ = setup.host.update(cx, |_, window, cx| {
+        for message in window.notifications(cx).iter() {
+            message.update(cx, |message, cx| message.dismiss(window, cx));
+        }
+    });
+    setup.finish(cx);
+}
+
+/// Closing the window does not stop the import, and the editor window then
+/// says how it ended.
+#[gpui::test]
+fn the_editor_window_hears_how_an_import_ended(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("bad.demo", "broken")]);
+    setup.offer(&["bad.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    view.update(cx, |view, cx| view.start_import(cx));
+    drop(view);
+    press(window, "escape", cx);
+    wait_for(cx, |cx| (setup.messages(cx) == 1).then_some(()));
+    let _ = setup.host.update(cx, |_, window, cx| {
+        for message in window.notifications(cx).iter() {
+            message.update(cx, |message, cx| message.dismiss(window, cx));
+        }
+    });
+    setup.finish(cx);
+}
+
+/// Pictures of the window with real fonts, when `PULSAR_IMPORT_SHOTS` names a
+/// folder and a GPU adapter is available.
+#[test]
+fn import_window_screenshots() {
+    let Some(dir) = std::env::var_os("PULSAR_IMPORT_SHOTS").map(PathBuf::from) else {
+        return;
+    };
+    let cx = &mut TestAppContext::with_real_text_system();
+    let files = [
+        ("banner.demo", "broken"),
+        ("crate.demo", "b"),
+        ("gate.demo", "c"),
+        ("lamp.demo", "d"),
+        ("rock_a.demo2", "e"),
+        ("rock_b.demo2", "f"),
+    ];
+    let setup = Setup::new(cx, &files);
+    setup.offer(&files.map(|(name, _)| name), cx);
+    let (view, window) = setup.window(6, cx);
+    let headless = gpui::headless::HeadlessWindow::attach(window, cx).expect("a GPU");
+    std::fs::create_dir_all(&dir).unwrap();
+    let save = |name: &str, cx: &mut TestAppContext| {
         for _ in 0..3 {
             headless.draw(cx, true);
         }
         let _ = headless.settle(cx);
         let (width, height) = headless.size();
-        std::fs::create_dir_all(dir).unwrap();
         image::RgbaImage::from_raw(width, height, headless.presented())
             .expect("frame size")
-            .save(dir.join("import-window.png"))
+            .save(dir.join(name))
             .unwrap();
-    }
-    let mut cx = VisualTestContext::from_window(window, cx);
-    cx.update(|window, cx| window.draw(cx).clear());
-    assert_eq!(cx.window_title().as_deref(), Some("Import files"));
-
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-    let open = cx.cx.update(|cx| cx.windows().len());
-    assert_eq!(open, 1, "only the host window is left");
-    let db = asset_import::ImportDb::load(&root);
-    assert!(db.records.is_empty() && db.ignored.is_empty());
+    };
+    view.update(cx, |view, cx| view.set_option("scale", json!(0.01), cx));
+    save("import-1-files.png", cx);
+    view.update(cx, |view, cx| view.start_import(cx));
+    results(&view, cx);
+    save("import-2-results.png", cx);
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
 }

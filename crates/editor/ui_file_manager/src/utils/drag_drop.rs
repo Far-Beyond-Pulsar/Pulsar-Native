@@ -177,9 +177,9 @@ impl FileManagerDrawer {
         }
 
         // Source models are copied into the project as-is, then offered for
-        // import like any other importable file the project holds: the
-        // configurator (one per format) lets the user Link or Convert in
-        // place. Nothing is converted behind the user's back.
+        // import like any other importable file the project holds: the import
+        // window lets the user keep or convert them. Nothing is converted
+        // behind the user's back.
         //
         // NOTE: The modal MUST be opened asynchronously (on the next frame)
         // rather than synchronously during the drop handler. Opening a modal

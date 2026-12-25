@@ -115,6 +115,25 @@ impl OfferedOnce {
     }
 }
 
+/// Those of `sources` (grouped by extension) that can still be offered: the
+/// file exists, and was neither linked nor ignored since. Reads the disk.
+pub fn still_unlinked(
+    project_root: &Path,
+    mut sources: BTreeMap<String, Vec<PathBuf>>,
+) -> BTreeMap<String, Vec<PathBuf>> {
+    let db = ImportDb::load(project_root);
+    for files in sources.values_mut() {
+        files.retain(|file| {
+            let key = relative_key(project_root, file);
+            db.find_source(&key).is_none()
+                && !db.is_ignored(&key)
+                && engine_fs::virtual_fs::exists(file).unwrap_or(false)
+        });
+    }
+    sources.retain(|_, files| !files.is_empty());
+    sources
+}
+
 /// Scan `project_root`. Does blocking disk I/O (and hashes linked sources);
 /// call it off the UI thread.
 pub fn scan_project(project_root: &Path) -> ScanReport {
@@ -245,6 +264,26 @@ mod tests {
         offered.mark(root, &[root.join("dropped.fbx")]);
         let report = offered.take_new(root, scan_project(root));
         assert_eq!(report.unlinked["fbx"], [root.join("copied.fbx")]);
+    }
+
+    #[test]
+    fn files_gone_linked_or_ignored_since_are_no_longer_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in ["new.fbx", "no.fbx"] {
+            std::fs::write(root.join(name), b"a").unwrap();
+        }
+        let mut db = ImportDb::default();
+        db.ignore("no.fbx");
+        db.save(root).unwrap();
+        let files = ["new.fbx", "no.fbx", "gone.fbx"].map(|name| root.join(name));
+        let offered = BTreeMap::from([
+            ("fbx".to_owned(), files.to_vec()),
+            ("obj".to_owned(), vec![root.join("gone.obj")]),
+        ]);
+        let left = still_unlinked(root, offered);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left["fbx"], [root.join("new.fbx")]);
     }
 
     #[test]

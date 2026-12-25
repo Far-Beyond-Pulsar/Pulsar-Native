@@ -262,6 +262,11 @@ pub struct RestoreFile {
 #[action(namespace = file_manager, no_json)]
 pub struct CloseImportWindow;
 
+/// Import the files checked in the import window.
+#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager, no_json)]
+pub struct StartImport;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub struct ColorData {
     pub r: u8,

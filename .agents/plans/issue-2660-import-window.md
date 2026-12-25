@@ -1,4 +1,4 @@
-Status: phase 1 built (2026-12-24), the rest is a plan; see "Phase 1 as built".
+Status: phases 1 to 4 built (2026-12-24), phase 5 (presets) is a plan; see "As built".
 Written against `6d595dd61`; the import code is unchanged on `main` at
 `db5a7e31c`, except where section 3 says otherwise. Findings come from reading the code, not from running it.
 
@@ -248,15 +248,27 @@ shows the message, as in phase 1.
 files without asking". They are stored in `.pulsar/import_presets.json`, declared in `disk_budget/locations.rs`. Importing
 without asking always links and never converts, because converting moves the user's files. It reports what it imported.
 
-### Phase 1 as built
+### As built
+
+Phases 2 to 4 follow section 4, except:
+
+- The marker and undo button of a changed setting are drawn by the window itself. `decorate_property_override` keeps its
+  `&'static str` tooltip, so the properties panels are untouched.
+- `submit_import` and `submit_import_with_companions` stay as thin wrappers of `submit`: the mocap plugin and the meshes
+  tests call them.
+- Texts of the options stay in the meshes plugin's code, in English. The window's own texts are translated; the
+  translations were machine-made and not checked by native speakers.
+- Enter imports only while no control has the focus, so that it never presses more than the focused button.
+- An import whose window is closed ends with one message in the editor window, for success as well as for failure.
+- A cancelled import is listed as such, and can be tried again.
+
+Phase 1, on the way there:
+
 
 - 4.1 as described. `OfferedOnce` keys its entries by project and relative path.
-- The window lists its files (five and a half rows, then it scrolls), shows each option's help text, says what each button does,
-  has a title bar and a name, and closes on Escape. "Link" is now "Import and link".
-- "Importing N files" appears in the window the import was offered from.
-- Choices show their default and are stored by name (`editor_value`, `stored_value`); the variants are still code names.
-- The meshes plugin offers only the loader options in `honoured_loader_options`. Labels and groups are
-  unchanged. BVH gets no options.
+- The window got a list of its files, the options' help texts, a line per button, a title bar, a name and Escape. Choices
+  showed their default. All of that is now part of the new window.
+- The meshes plugin offers only options that have an effect. BVH gets none.
 
 ## 6. The issue's points
 
