@@ -39,7 +39,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec2, DVec3, Vec3};
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
 /// The surface of what does not say what it is made of.
 pub const UNNAMED: &str = "";
@@ -340,6 +340,14 @@ pub trait SolidSource: Send + Sync {
     fn block(&self, _id: BlockId) -> Block {
         Block::Open
     }
+
+    /// What its blocks are made of at `point`, on their surface; `out` faces
+    /// out of what is solid there. [`UNNAMED`], as unless a source says
+    /// otherwise, when it does not know. It is asked for each thing that hits
+    /// them, from any thread, and answers in some microseconds.
+    fn surface_at(&self, _point: DVec3, _out: Vec3) -> &'static str {
+        UNNAMED
+    }
 }
 
 /// What a source answers for its [`SolidSource::footing`].
@@ -422,7 +430,17 @@ pub struct PlacedSource {
     /// other's of its registration. When one goes, what it held is no longer
     /// solid.
     pub id: u64,
+    /// Whose it is: whoever hits its blocks, or finds them, is told so. `None`
+    /// when what it holds belongs to many, or to nobody.
+    pub of: Option<Owner>,
     pub source: Arc<dyn SolidSource>,
+}
+
+/// An object, and its component that is something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub object: Entity,
+    pub component: Entity,
 }
 
 /// A plugin's solid things.

@@ -30,6 +30,11 @@ pub struct Impact {
     /// Unit normal of the surface hit, pointing from the other object into
     /// the first.
     pub normal: [f64; 3],
+    /// Metres per second at which they came together, along the normal.
+    pub speed: f64,
+    /// The surfaces that the physics materials of the first and the second
+    /// name; empty where the simulation has no such names.
+    pub surfaces: [&'static str; 2],
 }
 
 /// One pair of shapes starting or stopping to touch. `a` and `b` are the
@@ -174,9 +179,12 @@ impl EventHub {
                 Publish::Hit(a, b, impact) => {
                     let [point_x, point_y, point_z] = impact.point;
                     let into_b = impact.normal.map(|v| -v);
-                    for (entity, other, [normal_x, normal_y, normal_z]) in
-                        [(a, b, impact.normal), (b, a, into_b)]
-                    {
+                    let [of_a, of_b] = impact.surfaces;
+                    for (entity, other, [normal_x, normal_y, normal_z], surfaces) in [
+                        (a, b, impact.normal, [of_a, of_b]),
+                        (b, a, into_b, [of_b, of_a]),
+                    ] {
+                        let [surface, other_surface] = surfaces.map(str::to_owned);
                         self.publish_heard(
                             entity,
                             Hit {
@@ -189,6 +197,9 @@ impl EventHub {
                                 normal_x,
                                 normal_y,
                                 normal_z,
+                                speed: impact.speed,
+                                surface,
+                                other_surface,
                             },
                         );
                     }
