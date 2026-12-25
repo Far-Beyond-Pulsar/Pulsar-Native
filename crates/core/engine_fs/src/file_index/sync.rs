@@ -152,6 +152,13 @@ impl ProjectFileIndex {
             return self.reconcile_one(&entry);
         }
 
+        // Before the folder is listed: a file made and indexed meanwhile is in
+        // the rows but not in the listing, and is not gone.
+        let known = self.query(&FileIndexQuery {
+            folder: Some(entry.path.clone()),
+            include_directories: true,
+            ..Default::default()
+        })?;
         let mut children = Vec::new();
         for mut child in crate::virtual_fs::manifest(path)? {
             child.path = format!("{}/{}", entry.path, normalize_relative_path(&child.path));
@@ -159,26 +166,27 @@ impl ProjectFileIndex {
                 children.push(child);
             }
         }
-        self.reconcile_subtree(&entry, &children)
+        self.reconcile_subtree(&entry, &children, &known)
     }
 
     /// Bring a folder's rows in line with `children`, in one transaction.
     /// Rows of unchanged files are left as they are, with their stable IDs;
-    /// descendants that disappeared are removed.
-    fn reconcile_subtree(&self, folder: &ManifestEntry, children: &[ManifestEntry]) -> Result<()> {
-        // Read and classified before the connection is locked.
-        let existing = self.query(&FileIndexQuery {
-            folder: Some(folder.path.clone()),
-            include_directories: true,
-            ..Default::default()
-        })?;
+    /// descendants that disappeared are removed: those of `known`, the rows from
+    /// before the folder was listed, that `children` leaves out.
+    fn reconcile_subtree(
+        &self,
+        folder: &ManifestEntry,
+        children: &[ManifestEntry],
+        known: &[IndexedFile],
+    ) -> Result<()> {
+        // Classified before the connection is locked.
         let rows: Vec<FileRow> = std::iter::once(folder)
             .chain(children)
             .map(|entry| self.file_row(entry))
             .collect();
         let seen: std::collections::HashSet<&str> =
             rows.iter().map(|row| row.path.as_str()).collect();
-        let stale: Vec<&str> = existing
+        let stale: Vec<&str> = known
             .iter()
             .map(|file| file.path.as_str())
             .filter(|path| !seen.contains(path))
