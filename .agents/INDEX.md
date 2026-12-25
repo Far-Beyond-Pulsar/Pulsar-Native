@@ -137,8 +137,8 @@ The renderer's own documents are in Helio: its
 | [CLADE_PERF_PLAN](CLADE_PERF_PLAN.md) | Built | What they cost, and how it is bounded |
 | [CLADE_EDITOR_PLAN](CLADE_EDITOR_PLAN.md) | Ref | The Clade editor |
 | [CLADE_RESEARCH](CLADE_RESEARCH.md) | Record | Published techniques, with sources |
-| [VOXEL](VOXEL.md) | Ref | Voxel worlds: pointer to the plugin's own documents, load-in measurements |
-| [docs/voxel-system](../docs/voxel-system.md) | Ref | The voxel system as the engine sees it |
+| [Voxel worlds](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel/blob/main/docs/voxel-system.md) | Ref | Voxel worlds in a level: components, edits, editor, scripting (in the voxel plugin) |
+| [Drawing voxels](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel/blob/main/feature/README.md) | Ref | The terrain field, chunks, what a load-in costs (in the voxel plugin) |
 
 ## The editor
 
