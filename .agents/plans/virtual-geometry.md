@@ -1,4 +1,4 @@
-Status: in progress (as of 2026-11-22) - approved; T1 and T2 done per its own text, classic geometry release (#2048) and authoritative proxy bounds (#2047) as built, later tasks and the VG rework (VG_DIAGNOSIS.md) open
+Status: in progress (as of 2026-11-22) - approved; T1 and T2 done per its own text, classic geometry release (#2048) and authoritative proxy bounds (#2047) as built, later tasks open
 
 # Virtual Geometry (cluster DAG + GCBVH + raster by triangle size) — architecture plan
 
@@ -328,7 +328,7 @@ Each task has: owned files (disjoint crates), a WGSL/Rust ABI defined solely by 
 - Open: GPU-side flicker still unverified on screen; the controller's tolerance reaches ~x3.5-4.5 in the dense forest (a measured cost of the 2/px bound); VG-BUG-2/3/5-8 unchanged.
 
 ### Fix log: per-cluster cut, hysteresis, prefetch, per-tile valve (2026-11-09, #1599 folding #1598 and #1417)
-Design decisions (from `.agents/VG_DIAGNOSIS.md` section 4): A2 with A3 as a bounded valve, C1, D1+D2, E2. B (builder) landed after, see "B. Builder, as built".
+Design decisions (of the diagnosis this work started from): A2 with A3 as a bounded valve, C1, D1+D2, E2. B (builder) landed after, see "B. Builder, as built".
 - **A. One LOD driver.** Removed: `cs_density`, the density multiplier in the state buffer, `helio_vg_format::density`, `VisibleFraction`, `selection_triangles_per_pixel`, `selection_sensitivity`, `HELIO_VG_SELECTION_*`. A group is refined when `project(error) > tau_px` (stable setting, default 1 px). Safety valve: `cs_tiles` (one thread per 16x16 tile) integrates last frame's per-tile triangles-per-covered-pixel estimate into a per-tile coarsening scale (up to 4x, x1.2 up / x0.95 down per frame, 25 % dead band around `tile_density_limit`, default 16, 0 = off). Only clusters whose footprint covers a hot tile feel it; a tile in the dense mask is exempt.
 - **C. Hysteresis.** A group refined last frame stays refined until its error is under `tau / 1.25` (the `error <= tau` bound always holds; only the finer side is held); the SW/HW edge test has a 15 % band. The memory is the visibility hash set, salted per decision, keyed by group sphere and error so both sides of a decision agree. Test: `gpu_cull::hysteresis_keeps_the_cut_still_under_jitter_and_releases_it_outside_the_band`, `the_sw_hw_edge_test_has_hysteresis`, `overdraw_valve_coarsens_only_the_hot_tiles_stably`.
 - **D. Dense tier.** Tier 3 stays opt-in. The cull estimates triangles per tile for every emitted cluster (hardware class included) and the classifier reads that (`max(software counters, estimate)`), so classification no longer needs the software raster; `vg_dense_count.wgsl` and the dense bin estimate pass are deleted. `dense_sensitivity` is a `VirtualGeometrySettings` field (was `HELIO_VG_DENSE_SENSITIVITY`). The acceptance suite states its profile through `VirtualGeometrySettings`.

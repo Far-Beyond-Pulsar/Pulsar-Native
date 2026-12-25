@@ -71,7 +71,8 @@ path) cannot deadlock.
 
 `engine_fs::sync_status::store()` says, per project file, whether this machine is the authority for it, has a
 matching copy, lacks it, is transferring it, is ahead or in conflict, and who is working on it. Empty outside a
-session. `ui_file_manager` shows it; `engine_fs::sync` feeds it once a session runs a `Replica` (nothing does yet).
+session. `ui_file_manager` shows it; `engine_fs::sync` feeds it from the session's `Replica`
+(`crates/editor/project_session/src/sync.rs`).
 
 `engine_fs::sync` is the file sync of project-wide editing sessions (`PROJECT_SESSION_PLAN.md`, section 7.2 "Engine
 API"). In a session the VFS adds two things to a write of a shared path: a participant whose copy is not synced is

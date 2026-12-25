@@ -6,8 +6,6 @@ window geometry, pop-outs, and every project window. Code:
 (`PanelState` restore key / ephemeral, `DockAreaState.zoomed`, pop-out registry
 and events) live in the `ui` crate (`crates/ui/wgpui-component`, submodule).
 
-Plan and rationale: `.agents/plans/layout-persistence/PLAN.md`.
-
 ## File
 
 `<project>/.pulsar/layout.json`, per user, written atomically (write beside,
@@ -246,11 +244,10 @@ restored pop-out returns its tabs to the main window's centre anchor group.
 
 ## Git
 
-`layout.json` is per user (window geometry, open tabs), so new projects get
-`.pulsar/layout.json` in the default `.gitignore` written by
-`engine_backend` (`subsystems/networking/git_sync.rs`). Existing projects that
-already track it should add the line themselves; `layout.json.bak` can be ignored
-the same way.
+`layout.json` is per user (window geometry, open tabs), so it should not be
+committed. Nothing does that for you today: the ignore list a project gets
+(`crates/core/pulsar_project/src/paths.rs`) does not name it. Add
+`.pulsar/layout.json` and `.pulsar/layout.json.bak` to the project's `.gitignore`.
 
 ## Not exercised at runtime
 

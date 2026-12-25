@@ -248,7 +248,7 @@ Pulsar configures the tiers with no materializations, and a search of
 caller of `touch_tier` or `release_tier`; `TextureStore` takes no part in the
 tier budget. `MEMORY.md` calls `streaming.texture_stream_pool_mb` that
 engine's VRAM budget; from this reading it does not bound texture VRAM
-(follow-up, 11.) Update 2026-12-01: verified, and the setting is removed (`TEXTURE_STREAMING_PLAN.md`, phase 1); `streaming.texture_vram_budget_mb` is the texture limit.
+(follow-up, 11.) Update 2026-12-01: verified, and the setting is removed (`TEXTURE_STREAMING.md`); `streaming.texture_vram_budget_mb` is the texture limit.
 
 ## 2. "OS-allocator-style" transparent compression
 

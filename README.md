@@ -100,17 +100,10 @@ There are two ways to build the editor. Run all commands from the repository roo
 |---|---|---|
 | Plugins | Every plugin is built into the editor executable | Each plugin is its own library in `plugins/editor/` (`render_bps` stays in the executable) |
 | Use it when | You want to run the editor | You want the editor to load plugins as separate libraries, as the default build does |
-| Platforms | Windows, Linux, macOS | Windows |
 
 ##### Path A: every plugin built into the editor (linked mode)
 
-Build and run in one step:
-
-```bash
-just run-linked
-```
-
-To open a project directly, pass the editor's arguments after the recipe:
+Build and run in one step, with the project to open:
 
 ```bash
 just run-linked --project-path assets/examples/voxel_planet
@@ -136,24 +129,26 @@ Then start the built editor from the repository root:
 .\target\release\pulsar_engine.exe --project-path assets/examples/voxel_planet
 ```
 
-Leave out `--project-path` to start without a project. If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
+`--project-path` is needed: without a project the editor closes (Pulsar Hub opens it with one). If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
 
 Start the executable itself. `just run`, `just example` and `cargo run` rebuild the editor with a different package selection, which the installed plugin libraries may not match. After changing code, run `just plugins` again.
 
-This path does not currently work on Linux or macOS: the plugin builder looks for Rust's standard library under its Windows file name. Use path A there.
+On Linux and macOS the executable is `target/release/pulsar_engine`.
 
 ### Example Projects
 
-The voxel examples are in `assets/examples`:
+The examples are in `assets/examples`:
 
 - `voxel_planet`
 - `voxel_moon`
-- `voxel_desert`
-- `voxel_blocks`
+- `voxel_desert`, `voxel_red_desert`, `voxel_ice`, `voxel_volcanic`, `voxel_islands`
+- `voxel_blocks`, `voxel_building`
 - `voxel_worlds`: Earth with a moon and a desert planet in its sky
 - `voxel_asteroids`: five hundred rocks that turn and can be dug
 - `voxel_falling`: posts, a bridge, a tree and balanced rocks that come down when they are dug while the game plays
 - `voxel_sea`: a small planet with a round sea, a beach and a raft that sails to where you stand on it
+- `physics_playground`
+- `vehicle_yard`
 
 Open one by passing its folder as `--project-path`, using either path above.
 
@@ -174,6 +169,10 @@ Horizon is a related project focused on multiplayer game server infrastructure.
     <img src="https://github.com/user-attachments/assets/54a8e1a6-32ce-42fb-853f-04e38a52ae00" alt="Horizon Game Server" width="360" />
   </a>
 </p>
+
+## How it works
+
+[`ARCHITECTURE.md`](ARCHITECTURE.md) explains on one page how the engine, the renderer and the plugins fit together. [`.agents/INDEX.md`](.agents/INDEX.md) lists every document by topic, and [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, test and send changes.
 
 ## Community & Contributions
 

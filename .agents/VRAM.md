@@ -127,4 +127,4 @@ A window of its own (Tools menu and status bar, "VRAM Map"). A squarified treema
 
 The built game logs the same snapshot with `PULSAR_FRAME_STATS` (`GPU_MEMORY`
 lines: by owner, the largest by owner and label, and the unscoped labels;
-`.agents/GAMEPLAY.md`, round 5).
+`.agents/GAME_PERFORMANCE_LOG.md`, round 5).
