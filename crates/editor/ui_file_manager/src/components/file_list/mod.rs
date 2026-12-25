@@ -83,8 +83,8 @@ pub struct FileManagerDrawer {
     pub(crate) thumbnail_cache_root: std::path::PathBuf,
     pub(crate) show_deleted_files: bool,
     pub(crate) selected_deleted_commit: Option<String>,
-    /// The switch changes made here, for Ctrl+Z.
-    pub(crate) switch_history: plugin_editor_api::History<plugin_editor_api::SwitchEdit>,
+    /// The deletes and switch changes made here, for Ctrl+Z.
+    pub(crate) history: plugin_editor_api::History<crate::utils::history::DrawerEdit>,
     pub(crate) deleted_files: Vec<crate::utils::git_integration::DeletedFileEntry>,
     pub(crate) recent_commits: Vec<crate::utils::git_integration::CommitInfo>,
     pub(crate) commit_picker: gpui::Entity<crate::components::commit_picker::CommitPicker>,
@@ -272,7 +272,7 @@ impl FileManagerDrawer {
                 }),
             show_deleted_files: false,
             selected_deleted_commit: None,
-            switch_history: Default::default(),
+            history: Default::default(),
             deleted_files: Vec::new(),
             recent_commits: Vec::new(),
             commit_picker,
@@ -440,8 +440,8 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, a: &NewFolder, w, cx| {
                 crate::handlers::handle_new_folder(this, a, w, cx)
             }))
-            .on_action(cx.listener(|this, _: &DeleteItem, _w, cx| {
-                crate::handlers::handle_delete_item(this, cx)
+            .on_action(cx.listener(|this, _: &DeleteItem, w, cx| {
+                crate::handlers::handle_delete_item(this, w, cx)
             }))
             .on_action(cx.listener(|this, _: &RenameItem, w, cx| {
                 crate::handlers::handle_rename_item(this, w, cx)
@@ -492,10 +492,10 @@ impl FileManagerDrawer {
                 }),
             )
             .on_action(cx.listener(|this, _: &plugin_editor_api::Undo, w, cx| {
-                crate::utils::asset_switches::handle_undo(this, w, cx)
+                crate::utils::history::handle_undo(this, w, cx)
             }))
             .on_action(cx.listener(|this, _: &plugin_editor_api::Redo, w, cx| {
-                crate::utils::asset_switches::handle_redo(this, w, cx)
+                crate::utils::history::handle_redo(this, w, cx)
             }))
             .on_action(cx.listener(|this, a: &ExportAsset, w, cx| {
                 crate::utils::export::handle_export_asset(this, a, w, cx)

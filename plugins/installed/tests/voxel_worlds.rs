@@ -61,10 +61,7 @@ fn ground(world: &World, from: DVec3, centre: DVec3) -> Option<f64> {
         reach: 40_000.0,
     };
     let met = sources(world).into_iter().filter_map(|(_, placed)| {
-        let ray = placed
-            .source
-            .frame()
-            .map_or(down, |frame| down.seen_from(&frame.at));
+        let ray = placed.source.frame().map_or(down, |at| down.seen_from(&at));
         placed.source.raycast(&ray)
     });
     met.map(|met| met.distance).min_by(f64::total_cmp)

@@ -8,7 +8,7 @@
 //! (at a face's corner they lean, and are about 1.4 times closer together
 //! across one way).
 //!
-//! Everything here is in the ball's own frame ([`crate::Frame`]), its middle
+//! Everything here is in the ball's own frame ([`crate::SolidSource::frame`]), its middle
 //! at zero, so what was made from an answer turns and moves with the ball.
 
 use std::f64::consts::FRAC_PI_4;

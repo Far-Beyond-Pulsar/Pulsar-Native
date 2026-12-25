@@ -798,7 +798,7 @@ impl EmbeddedGame {
             return;
         };
         let _span = self.runtime.task().span().entered();
-        if let Err(e) = self.renderer.render(&frame.camera, &self.out_view) {
+        if let Err(e) = self.renderer.render(frame, &self.out_view) {
             tracing::error!("PiE render error: {:?}", e);
         }
     }

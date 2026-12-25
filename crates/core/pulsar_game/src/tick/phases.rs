@@ -1,7 +1,10 @@
 //! The phases of one [`TickLoop`] tick, in the order `run_tick` runs them.
 //!
 //! Each takes the store's lock for its own short stretch and drops it before
-//! returning, per the locking protocol on [`TickLoop`].
+//! returning, per the locking protocol on [`TickLoop`]. Those that run over all
+//! of a kind (animation, physics, the components, the notifies) take a turn
+//! with the scene for it (`engine_backend::scene::lock`), so a frame that is
+//! reading the scene does not wait for one after the other.
 
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -50,7 +53,7 @@ impl TickLoop {
     /// apply at the next frame's animation phase.
     pub(super) fn run_before_systems(&self, time: GameTime) {
         profiling::profile_scope!("TickLoop::before_systems");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         for phase in engine_backend::scene::game_hooks::tick_phases() {
             if let Some(before_systems) = phase.before_systems {
                 before_systems(&mut store.world, time.delta.as_secs_f32());
@@ -63,7 +66,7 @@ impl TickLoop {
     /// nothing here may hold it across phases.
     pub(super) fn run_schedule(&mut self, time: pulsar_scenedb::GameTime) {
         profiling::profile_scope!("TickLoop::schedule");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         self.schedule.run(&mut store.world, time);
     }
 
@@ -89,7 +92,7 @@ impl TickLoop {
                     .insert_resource(inbox.clone());
             }
         }
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let player = self.view_targets.local();
         // The player flew off and is back in the character, here now.
         if let Some(position) = self.control.take_landing() {
@@ -209,7 +212,7 @@ impl TickLoop {
     /// resolves it from the owner's current script instance.
     pub(super) fn publish_animation_notifies(&self) {
         profiling::profile_scope!("TickLoop::after_scripts");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let driver = self
             .scripts
             .as_ref()

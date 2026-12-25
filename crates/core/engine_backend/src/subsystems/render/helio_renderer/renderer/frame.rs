@@ -385,8 +385,14 @@ impl HelioRenderer {
         phases.mark("prepare");
 
         let t_render = Instant::now();
-        let (submission_index, render_succeeded) =
-            self.submit_frame(inner, req, &camera, activity.realtime, &mut phases);
+        let (submission_index, render_succeeded) = self.submit_frame(
+            inner,
+            req,
+            &camera,
+            frame.turn,
+            activity.realtime,
+            &mut phases,
+        );
         self.gizmo_dirty = false;
         self.view_changed = false;
         inner.has_rendered_frame = true;

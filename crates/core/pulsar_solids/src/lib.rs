@@ -234,7 +234,7 @@ impl SolidColumns {
     }
 }
 
-/// A box, in the world's frame or a source's own ([`Frame`]).
+/// A box, in the world's frame or a source's own ([`SolidSource::frame`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Region {
     pub min: DVec3,
@@ -319,14 +319,6 @@ impl Placement {
             + (back * DVec3::Z * half.z).abs();
         Region::around(self.to_local(world.min + half), reach)
     }
-}
-
-/// The frame of a source's blocks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Frame {
-    pub at: Placement,
-    /// The object it moves with.
-    pub object: Entity,
 }
 
 /// A line from `from` along `way` (of unit length), `reach` metres long.
@@ -445,7 +437,7 @@ pub trait SolidSource: Send + Sync {
 
     /// Where its blocks are now. None, as unless a source says otherwise, when
     /// it has none: its things collide by components of their own.
-    fn frame(&self) -> Option<Frame> {
+    fn frame(&self) -> Option<Placement> {
         None
     }
 
@@ -491,6 +483,15 @@ pub trait SolidSource: Send + Sync {
     /// the source knows nothing yet, and from one that has no blocks.
     fn raycast(&self, _ray: &Ray) -> Option<Met> {
         None
+    }
+
+    /// What its blocks are made of at `point`, on their surface; `out` faces
+    /// out of what is solid there, both in its own frame. [`UNNAMED`], as
+    /// unless a source says otherwise, when it does not know. It is asked for
+    /// each thing that hits them, from any thread, and answers in some
+    /// microseconds.
+    fn surface_at(&self, _point: DVec3, _out: Vec3) -> &'static str {
+        UNNAMED
     }
 }
 
@@ -594,7 +595,18 @@ pub struct PlacedSource {
     /// other's of its registration. When one goes, what it held is no longer
     /// solid.
     pub id: u64,
+    /// Whose it is: whoever hits its blocks, or finds them, is told so, and
+    /// what stands on one that moves goes along with that object. `None` when
+    /// what it holds belongs to many, or to nobody.
+    pub of: Option<Owner>,
     pub source: Arc<dyn SolidSource>,
+}
+
+/// An object, and its component that is something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub object: Entity,
+    pub component: Entity,
 }
 
 /// A plugin's solid things.
