@@ -433,11 +433,11 @@ fn pale(mut object: Object, albedo: f32) -> Object {
     object
 }
 
-/// The sun, as bright as the tests' pictures hold (no tone curve: 1 is white).
-fn sun() -> Object {
+/// The sun. No tone curve is drawn: what it lights must stay below 1, white.
+fn sun(intensity: f64) -> Object {
     let sun = json!({
         "general": { "light_type": "Directional" },
-        "intensity": { "intensity": 4.0 },
+        "intensity": { "intensity": intensity },
     });
     Object {
         rotation: [-40.0, 30.0, 0.0],
@@ -477,7 +477,7 @@ fn the_media_are_lit_as_light_does() {
         ),
     ]
     .map(|(name, media)| {
-        let mut objects = vec![sun(), clear_sky()];
+        let mut objects = vec![sun(4.0), clear_sky()];
         objects.extend(media.into_iter().map(|medium| pale(medium, 0.9)));
         (name, objects)
     });
@@ -496,10 +496,10 @@ fn what_lights_the_media() {
         ("fog", glowing_fog as fn([f64; 3]) -> Object),
         ("smoke", glowing_smoke),
     ] {
-        for albedo in [0.3, 0.9] {
+        for albedo in [0.9, 0.3] {
             for (lights, sky) in [("sun", vec![]), ("sun_and_sky", vec![clear_sky()])] {
                 let name = format!("{medium}_{albedo}_{lights}");
-                let mut objects = vec![sun(), pale(make([0.0, 3.0, 0.0]), albedo)];
+                let mut objects = vec![sun(12.0), pale(make([0.0, 3.0, 0.0]), albedo)];
                 objects.extend(sky);
                 let [drawn, reference] = drawn_and_reference(&screen, &name, objects, LIT_CAMERA);
                 for part in parts {
@@ -553,7 +553,7 @@ fn what_the_clouds_hide() {
         scale: [6.0; 3],
         ..glowing_fog([0.0, 95.0, -20.0])
     };
-    for (scene, lights) in [("dark", vec![]), ("sunlit", vec![sun()])] {
+    for (scene, lights) in [("dark", vec![]), ("sunlit", vec![sun(4.0)])] {
         let mut objects = vec![low_clouds(), far(), scene_light()];
         objects.extend(lights);
         let level = level(&objects);
