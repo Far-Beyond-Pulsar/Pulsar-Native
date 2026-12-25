@@ -22,6 +22,8 @@ pulsar_language = { workspace = true }
 pulsar_class = { workspace = true }
 # Which files the engine generates: the drawer does not show them.
 pulsar_project = { workspace = true }
+# Telling the open editor tabs what was renamed, moved or deleted.
+pulsar_lsp = { workspace = true }
 
 # Reflection system
 pulsar_reflection = { workspace = true }
