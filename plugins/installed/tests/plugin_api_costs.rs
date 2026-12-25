@@ -25,9 +25,10 @@ use engine_fs::virtual_fs;
 use glam::{DVec3, Vec3};
 use installed_plugins::sprites_plugin::sprites_component::SpriteComponent;
 use installed_plugins::{character_plugin, physics_plugin, voxel_plugin};
+use physics_api::body::RigidBody;
 use physics_api::character::CharacterController;
 use physics_api::world::{Filter, Placed, Ray, Shape};
-use physics_plugin::{CharacterControllerComponent, ColliderComponent};
+use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_reflection::EngineClass;
 use pulsar_scenedb::{Component, Entity, World};
@@ -245,6 +246,14 @@ fn a_component_costs_others_what_it_costs_its_plugin() {
         |world, object| controllers.on(world, object),
         controllers.desired_velocity,
         |controller| &mut controller.desired_velocity,
+        [[1.0; 3], [2.0; 3]],
+    );
+    let bodies = RigidBody::resolve().unwrap();
+    hold::<RigidBodyComponent, _>(
+        "rigid body",
+        |world, object| bodies.on(world, object),
+        bodies.linear_velocity,
+        |body| &mut body.linear_velocity,
         [[1.0; 3], [2.0; 3]],
     );
     let characters = Character::resolve().unwrap();
