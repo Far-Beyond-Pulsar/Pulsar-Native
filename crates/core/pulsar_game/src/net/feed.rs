@@ -25,6 +25,7 @@ pub(super) enum ZoneSays {
     News {
         /// Which send it is, as all zones count them.
         slot: u64,
+        /// Boxed: far larger than what else a zone says.
         news: Box<News>,
     },
     /// An object of the level was destroyed.
