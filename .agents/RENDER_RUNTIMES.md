@@ -333,3 +333,17 @@ frames with GPU pass stepping, whatever `gpu_pass_stepping` says
 those frames are slow, and a pass that hangs is named in the log
 (`GPU pass stepping: still running after 500 ms: ...`). A hang that needs two
 passes in flight together does not show this way.
+
+## Very heavy frames (the system's GPU timeout)
+
+`split_gpu_submissions` (Renderer, Advanced, default off; live) sends each
+pass's command buffers in a submission of its own, without waiting
+(`RenderGraph::set_split_submissions`; a fused chain stays whole, and views
+follow their graph). The image and the GPU time are the same; no single piece of
+work is as long, at the cost of a submit a pass on the CPU. It does not split
+one pass: a G-buffer pass over thousands of separate objects is still one piece.
+Already bounded elsewhere: shadow redraws (`updates_per_frame`,
+`update_texels_per_frame`, `static_triangles_per_frame`), BLAS builds (a
+triangle budget a frame), texture uploads (`streaming.texture_upload_budget_*`)
+and the impostor bake (`impostors.bake_batches_per_submission`). Whether
+splitting avoids the resets of #2142 and #2233 has not been measured.

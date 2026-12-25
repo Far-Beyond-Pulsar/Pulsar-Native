@@ -119,6 +119,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.pulsar/keybindings.json` | The project's keybinding overrides over the defaults (`ui_keybindings`, see `.agents/KEYBINDINGS.md`) |
 | `.pulsar/dismissed_findings.txt` | Findings the project dismissed in the Problems panel, one item id per line (`ui_problems::utils::dismissed`, see `.agents/PROBLEMS.md`) |
 | `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `.agents/LAYOUT.md`); gitignored |
+| `.pulsar/import_presets.json` | Import presets per format: named ones, the last settings, and those new files get without asking (`asset_import::presets`) |
 | `.pulsar/import_options.json` | Legacy import options; linked entries migrate into `.pulsar/import_db.json`, while convert-in-place entries remain a fallback |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
 | `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `.agents/SAVE_GAMES.md`); a packaged game keeps its saves in the player's data folder |

@@ -332,6 +332,40 @@ fn a_new_character_is_controlled_again() {
 }
 
 #[test]
+fn a_players_own_spawn_point_moves_only_theirs() {
+    use crate::scripting::WorldCommand;
+    use engine_backend::scene::Transform;
+
+    let project = project();
+    let games = session(project.path());
+    let spawn_of = |game: &TickLoop, player| {
+        let entity = role(game, PLAYER_CHARACTER_ROLE, player).expect("spawned");
+        let store = game.scene_store.read();
+        store
+            .world
+            .get::<Transform>(entity)
+            .expect("placed")
+            .load()
+            .position
+    };
+    let host_at = spawn_of(&games[0], 0);
+    {
+        let mut driver = games[0].scripts.as_ref().expect("scripts").lock();
+        let driver = driver.as_mut().expect("ok");
+        let mut store = games[0].scene_store.write_traced();
+        let command = WorldCommand::SetPlayerSpawnPoint {
+            player: 1,
+            position: [20.0, 0.0, -4.0],
+        };
+        driver.apply_commands(&mut store.world, vec![command], &mut Default::default());
+        driver.respawn_now(&mut store.world, 1);
+        driver.respawn_now(&mut store.world, 0);
+    }
+    assert_eq!(spawn_of(&games[0], 1), [20.0, 0.0, -4.0]);
+    assert_eq!(spawn_of(&games[0], 0), host_at, "the host's is the level's");
+}
+
+#[test]
 fn a_call_runs_where_it_should() {
     let project = project();
     let mut games = session(project.path());

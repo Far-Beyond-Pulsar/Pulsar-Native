@@ -41,7 +41,7 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
         vec![FileTypeDefinition {
             id: FileTypeId::new(sprite_format::EXTENSION),
             extension: sprite_format::EXTENSION.to_owned(),
-            display_name: "Sprite".to_owned(),
+            display_name: "Sprite".to_string(),
             icon: ui::IconName::EditPencil,
             color: gpui::rgb(0xF59E0B).into(),
             structure: FileStructure::Standalone,
@@ -55,7 +55,7 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
     fn editors(&self) -> Vec<EditorMetadata> {
         vec![EditorMetadata {
             id: EditorId::new(EDITOR_ID),
-            display_name: "Sprite Editor".into(),
+            display_name: "Sprite Editor".to_string(),
             supported_file_types: vec![FileTypeId::new(sprite_format::EXTENSION)],
         }]
     }

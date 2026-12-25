@@ -86,6 +86,19 @@ pub fn insert_world_component_value(
     entity: Entity,
     value: Box<dyn Any + Send + Sync>,
 ) -> Result<ComponentId, ComponentValueError> {
+    insert_value(class_name, world, entity, value, true)
+}
+
+/// [`insert_world_component_value`]; `carry` false for a value that has had
+/// its class's `carry_over` run already: running it again, from the value it
+/// replaces, would undo what was carried.
+pub(crate) fn insert_value(
+    class_name: &str,
+    world: &mut World,
+    entity: Entity,
+    mut value: Box<dyn Any + Send + Sync>,
+    carry: bool,
+) -> Result<ComponentId, ComponentValueError> {
     let Some(registration) = crate::find(class_name) else {
         return Err(ComponentValueError::UnknownClass(class_name.to_string()));
     };
@@ -95,6 +108,11 @@ pub fn insert_world_component_value(
             class: class_name.to_string(),
             value,
         });
+    }
+    if let Some(carry_over) = registration.carry_over.filter(|_| carry) {
+        if let Some(previous) = world.get_dyn(entity, expected) {
+            carry_over(previous, &mut *value);
+        }
     }
     world
         .insert_dyn(entity, value)

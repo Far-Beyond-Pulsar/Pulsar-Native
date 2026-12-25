@@ -318,23 +318,25 @@ fn assets_menu(file_types: &[plugin_editor_api::FileTypeDefinition]) -> Menu {
     }
     let make_item = |file_type: &plugin_editor_api::FileTypeDefinition| {
         MenuItem::action(
-            file_type.display_name.clone(),
+            pulsar_plugins::translated(&file_type.display_name),
             NewAsset {
                 file_type_id: file_type.id.as_str().to_string(),
             },
         )
     };
-    top_level.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    top_level.sort_by_cached_key(|file_type| pulsar_plugins::translated(&file_type.display_name));
     let mut new_items = top_level.into_iter().map(make_item).collect::<Vec<_>>();
     for (category, mut types) in categories {
         let mut items = Vec::new();
-        types.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+        types.sort_by_cached_key(|file_type| pulsar_plugins::translated(&file_type.display_name));
         items.extend(types.into_iter().map(make_item));
         for ((_, subcategory), types) in subcategories
             .iter_mut()
             .filter(|((parent, _), _)| *parent == category)
         {
-            types.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+            types.sort_by_cached_key(|file_type| {
+                pulsar_plugins::translated(&file_type.display_name)
+            });
             items.push(MenuItem::Submenu(Menu {
                 name: (*subcategory).into(),
                 items: types.iter().map(|file_type| make_item(file_type)).collect(),

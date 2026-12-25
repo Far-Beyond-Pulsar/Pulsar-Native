@@ -33,6 +33,7 @@ pub(crate) struct RegisterWorldComponentArgs {
     decode: Option<syn::Path>,
     custom_remove: Option<syn::Path>,
     property_written: Option<syn::Path>,
+    carry_over: Option<syn::Path>,
 }
 
 impl syn::parse::Parse for RegisterWorldComponentArgs {
@@ -41,6 +42,7 @@ impl syn::parse::Parse for RegisterWorldComponentArgs {
             decode: None,
             custom_remove: None,
             property_written: None,
+            carry_over: None,
         };
         while !input.is_empty() {
             let key: syn::Ident = input.parse()?;
@@ -49,11 +51,12 @@ impl syn::parse::Parse for RegisterWorldComponentArgs {
                 "decode" => &mut args.decode,
                 "remove" => &mut args.custom_remove,
                 "property_written" => &mut args.property_written,
+                "carry_over" => &mut args.carry_over,
                 other => {
                     return Err(syn::Error::new(
                         key.span(),
                         format!(
-                            "unknown #[register_world_component] option `{other}` (expected `decode`, `remove`, or `property_written`)"
+                            "unknown #[register_world_component] option `{other}` (expected `decode`, `remove`, `property_written`, or `carry_over`)"
                         ),
                     ));
                 }
@@ -85,6 +88,7 @@ struct ComponentFnNames {
     get: syn::Ident,
     get_mut: syn::Ident,
     property_written: syn::Ident,
+    carry_over: syn::Ident,
 }
 
 impl ComponentFnNames {
@@ -97,6 +101,7 @@ impl ComponentFnNames {
             get: quote::format_ident!("__pulsar_world_get_engine_class_{}", class),
             get_mut: quote::format_ident!("__pulsar_world_get_engine_class_mut_{}", class),
             property_written: quote::format_ident!("__pulsar_world_property_written_{}", class),
+            carry_over: quote::format_ident!("__pulsar_world_carry_over_{}", class),
         }
     }
 }
@@ -108,6 +113,8 @@ struct ComponentHooks {
     remove_fn_def: proc_macro2::TokenStream,
     remove_fn_ref: proc_macro2::TokenStream,
     property_written_body: proc_macro2::TokenStream,
+    carry_over_def: proc_macro2::TokenStream,
+    carry_over_ref: proc_macro2::TokenStream,
 }
 
 fn expand_world_component(
@@ -120,6 +127,7 @@ fn expand_world_component(
             decode: None,
             custom_remove: None,
             property_written: None,
+            carry_over: None,
         }
     } else {
         syn::parse::<RegisterWorldComponentArgs>(attr)?
@@ -274,11 +282,35 @@ fn component_hooks(
             let _ = (value, property);
         },
     };
+    let carry_over_fn_name = &names.carry_over;
+    let (carry_over_def, carry_over_ref) = match &args.carry_over {
+        None => (quote! {}, quote! { ::core::option::Option::None }),
+        Some(custom) => (
+            quote! {
+                #[doc(hidden)]
+                #[allow(non_snake_case)]
+                fn #carry_over_fn_name(
+                    previous: &dyn ::std::any::Any,
+                    next: &mut dyn ::std::any::Any,
+                ) {
+                    if let (Some(previous), Some(next)) = (
+                        previous.downcast_ref::<#self_ty>(),
+                        next.downcast_mut::<#self_ty>(),
+                    ) {
+                        #custom(previous, next);
+                    }
+                }
+            },
+            quote! { ::core::option::Option::Some(#carry_over_fn_name) },
+        ),
+    };
     ComponentHooks {
         decode_expr,
         remove_fn_def,
         remove_fn_ref,
         property_written_body,
+        carry_over_def,
+        carry_over_ref,
     }
 }
 
@@ -302,10 +334,13 @@ fn component_functions(
         decode_expr,
         remove_fn_def,
         property_written_body,
+        carry_over_def,
         ..
     } = hooks;
     quote! {
         #remove_fn_def
+
+        #carry_over_def
 
         #[doc(hidden)]
         #[allow(non_snake_case)]
@@ -387,6 +422,7 @@ fn registration_impls(
         ..
     } = names;
     let remove_fn_ref = &hooks.remove_fn_ref;
+    let carry_over_ref = &hooks.carry_over_ref;
     quote! {
         impl #self_ty {
             /// This class's `World` registration (`#[world_component]`):
@@ -409,6 +445,7 @@ fn registration_impls(
                 get_as_engine_class: #get_fn_name,
                 get_as_engine_class_mut: #get_mut_fn_name,
                 property_written: #property_written_fn_name,
+                carry_over: #carry_over_ref,
                 requires: &[],
                 presentation: pulsar_world_registry::Presentation::Component,
             };

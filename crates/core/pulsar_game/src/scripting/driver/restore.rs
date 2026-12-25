@@ -13,13 +13,18 @@ use engine_backend::scene::SceneWorldExt;
 use pulsar_class::save_rule;
 use pulsar_events::builtin::GameLoaded;
 use pulsar_scenedb::{Entity, World};
+use pulsar_traits::builtin::GAME_MODE_ROLE;
 
 use super::world_commands::discard_commands;
 use super::ScriptDriver;
 use crate::save::capture::{Capture, Referred, Savable};
-use crate::save::format::SaveData;
+use crate::save::format::{RulesState, SaveData};
 use crate::save::restore::Restore;
 use crate::scripting::commands::{queue, CommandScope, WorldCommand};
+use crate::scripting::game_natives::MatchClock;
+
+/// The steps a kept world's match clock is written in, seconds.
+const KEPT_CLOCK_STEP: f64 = 10.0;
 
 /// A level that comes back as it was, in the world, and whose scripts have
 /// not begun.
@@ -59,6 +64,64 @@ impl ScriptDriver {
             |entity| savable.is(entity) || savable.is_session(entity) || savable.is_players(entity);
         self.capture_variables(world, bound.chain(globals), &kept, capture);
         capture.spawn_serial = self.spawn_serial;
+        capture.rules = self.rules_state(world);
+    }
+
+    /// The checkpoint and the match as they stand; `None` while nothing of
+    /// them was set.
+    pub(crate) fn rules_state(&self, world: &World) -> Option<RulesState> {
+        let clock = self
+            .role_entity(GAME_MODE_ROLE)
+            .and_then(|mode| world.get::<MatchClock>(mode).map(|clock| *clock));
+        let state = RulesState {
+            checkpoint: self.spawn_point,
+            own_checkpoint: self
+                .player_spawn_points
+                .get(&self.local_player_id())
+                .copied(),
+            match_seconds: clock.map(|clock| clock.elapsed(self.runtime.time())),
+            won: self.match_result,
+        };
+        (state != RulesState::default()).then_some(state)
+    }
+
+    /// [`rules_state`](Self::rules_state) for a server that keeps its world
+    /// as it is played: the clock in steps of [`KEPT_CLOCK_STEP`], so that a
+    /// match where nothing happens is not written again every time.
+    pub(super) fn kept_rules_state(&self, world: &World) -> Option<RulesState> {
+        let mut rules = self.rules_state(world)?;
+        let steps = |seconds: f64| (seconds / KEPT_CLOCK_STEP).floor() * KEPT_CLOCK_STEP;
+        rules.match_seconds = rules.match_seconds.map(steps);
+        Some(rules)
+    }
+
+    /// Set the checkpoint and the match as `rules` has them. Nothing is
+    /// announced: `MatchEnded` was heard when the match ended.
+    pub(crate) fn restore_rules(&mut self, world: &mut World, rules: &RulesState) {
+        self.spawn_point = rules.checkpoint;
+        let me = self.local_player_id();
+        match rules.own_checkpoint {
+            Some(at) => self.player_spawn_points.insert(me, at),
+            None => self.player_spawn_points.remove(&me),
+        };
+        self.match_result = rules.won;
+        let (Some(seconds), Some(mode)) = (rules.match_seconds, self.role_entity(GAME_MODE_ROLE))
+        else {
+            return;
+        };
+        if world.is_alive(mode) {
+            world.insert(
+                mode,
+                MatchClock::resumed(self.runtime.time(), seconds, rules.won),
+            );
+        }
+    }
+
+    /// [`restore_rules`](Self::restore_rules) of the level that comes back.
+    pub(super) fn restore_saved_rules(&mut self, world: &mut World) {
+        if let Some(rules) = self.saved_level.as_ref().and_then(|s| s.save.rules) {
+            self.restore_rules(world, &rules);
+        }
     }
 
     /// The variables of the scripts `ids`. `kept`: whether an object they
@@ -129,6 +192,24 @@ impl ScriptDriver {
             return;
         };
         self.restore_again(world, scope, &save, &|_, _| true);
+        if let Some(rules) = save.rules {
+            // `begin_play` set the game up as new: its match and checkpoint
+            // give way to the saved ones.
+            self.restore_rules(world, &rules);
+            let me = self.local_player_id();
+            for command in scope.take() {
+                let overruled = match command {
+                    WorldCommand::SetSpawnPoint { .. } => rules.checkpoint.is_some(),
+                    WorldCommand::SetPlayerSpawnPoint { player, .. } => {
+                        player == me && rules.own_checkpoint.is_some()
+                    }
+                    _ => false,
+                };
+                if !overruled {
+                    queue(command);
+                }
+            }
+        }
         if let Some(slot) = slot {
             self.publish(
                 pulsar_events::gamma::Channel::Global,

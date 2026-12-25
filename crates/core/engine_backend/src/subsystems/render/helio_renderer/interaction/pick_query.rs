@@ -18,6 +18,9 @@ pub(super) struct Candidate {
     pub bounds: f32,
     /// The nearest hit already known.
     pub hit: Option<f32>,
+    /// The nearest hit of a coarse structure only ([`crate::scene::pick::RayTest::Coarse`]): it
+    /// counts when no object has a surface hit.
+    pub coarse: Option<f32>,
     /// What is still to test, on a thread that may wait.
     pub tests: Vec<DeferredRayTest>,
 }
@@ -43,38 +46,48 @@ impl PickQuery {
     }
 
     /// The nearest object hit; of several at one distance, the one that does
-    /// not yield, then the lowest id.
+    /// not yield, then the lowest id. An object met only by its coarse
+    /// structure is the answer only when no surface is met.
     pub fn resolve(mut self) -> Option<PickedObject> {
         // Nearest bounds first: geometry behind a hit is never read.
         self.candidates
             .sort_by(|a, b| a.bounds.total_cmp(&b.bounds));
-        let mut best: Option<(f32, bool, String)> = None;
+        // (coarse, distance, yields, id): a surface hit sorts before any coarse one.
+        let mut best: Option<(bool, f32, bool, String)> = None;
         for candidate in self.candidates {
-            if best.as_ref().is_some_and(|(at, ..)| candidate.bounds > *at) {
+            if best
+                .as_ref()
+                .is_some_and(|(coarse, at, ..)| !coarse && candidate.bounds > *at)
+            {
                 break;
             }
-            let hit = candidate
+            let valid = |at: &f32| at.is_finite() && *at >= 0.0;
+            let surface = candidate
                 .tests
                 .into_iter()
                 .filter_map(|test| test())
                 .chain(candidate.hit)
-                .filter(|at| at.is_finite() && *at >= 0.0)
+                .filter(valid)
                 .min_by(f32::total_cmp);
-            let Some(at) = hit else { continue };
-            let found = (at, candidate.yields, candidate.id);
+            let found = match (surface, candidate.coarse.filter(valid)) {
+                (Some(at), _) => (false, at, candidate.yields, candidate.id),
+                (None, Some(at)) => (true, at, candidate.yields, candidate.id),
+                (None, None) => continue,
+            };
             let nearer = best.as_ref().is_none_or(|best| {
                 found
                     .0
-                    .total_cmp(&best.0)
-                    .then_with(|| found.1.cmp(&best.1))
+                    .cmp(&best.0)
+                    .then_with(|| found.1.total_cmp(&best.1))
                     .then_with(|| found.2.cmp(&best.2))
+                    .then_with(|| found.3.cmp(&best.3))
                     .is_lt()
             });
             if nearer {
                 best = Some(found);
             }
         }
-        best.map(|(distance, _, id)| PickedObject { id, distance })
+        best.map(|(_, distance, _, id)| PickedObject { id, distance })
     }
 
     /// Answers without keeping the calling thread from its frame: at once when
@@ -151,6 +164,7 @@ mod tests {
             yields: true,
             bounds,
             hit,
+            coarse: None,
             tests: Vec::new(),
         }
     }
@@ -200,6 +214,22 @@ mod tests {
         };
         assert_eq!(tied([("a", true), ("b", false)]), "b");
         assert_eq!(tied([("b", true), ("a", true)]), "a");
+    }
+
+    #[test]
+    fn a_surface_wins_over_a_coarse_hit_however_near_and_coarse_alone_is_taken() {
+        let coarse = |id: &str, at: f32| Candidate {
+            coarse: Some(at),
+            ..candidate(id, at, None)
+        };
+        let query = PickQuery {
+            candidates: vec![coarse("forest", 0.0), candidate("house", 40.0, Some(45.0))],
+        };
+        assert_eq!(query.resolve().unwrap().id, "house");
+        let query = PickQuery {
+            candidates: vec![coarse("far", 9.0), coarse("near", 2.0)],
+        };
+        assert_eq!(query.resolve().unwrap().id, "near");
     }
 
     #[test]

@@ -97,6 +97,10 @@ pub fn role(id: &str) -> Option<&'static RoleRegistration> {
     pulsar_plugins::registered::<RoleRegistration>().find(|role| role.id == id)
 }
 
+/// Key in the level's `world_settings` of where the player's character starts,
+/// `[x, y, z]` in metres. World Settings edits it and the runtime reads it.
+pub const PLAYER_START_KEY: &str = "player_start";
+
 /// The implementers a level selected, by role id, before any checking.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RoleSelection {
