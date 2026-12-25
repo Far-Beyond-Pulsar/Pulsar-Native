@@ -50,6 +50,8 @@ implements what it has:
   latest text wins), on open, edit and save, and publishes the result under
   `DiagnosticSource::Compiler(<language id>)` with source name `Pulsar`, beside the server's.
   A file that is not one of the language's compiled sources yields nothing.
+  The result of a check that still runs when its file is closed is dropped; opened again, the
+  file gets its own check, so the two can overlap.
   `live_check_enabled()` lets the language gate it on its own plugin setting.
 - `compile_target(class_dir)`: `Some("rust")` when a class asks to be generated into the game
   crate as well. The default is "runs as a script".

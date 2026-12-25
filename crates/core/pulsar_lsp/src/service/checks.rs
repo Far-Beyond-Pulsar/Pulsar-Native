@@ -44,11 +44,12 @@ struct FileCheck {
     path: PathBuf,
     language: &'static Language,
     text: Arc<str>,
-    /// Bumped by every request; the latest wins.
+    /// New with every request ([`Checks::next_version`]); the latest wins.
     version: u64,
     /// The debounce for `version` has elapsed.
     due: bool,
-    running: bool,
+    /// The version being checked now.
+    running: Option<u64>,
     /// The version whose result was published (or dropped as superseded).
     done: u64,
     /// The entries were removed because the language's setting turned the
@@ -62,9 +63,18 @@ pub(super) struct Checks {
     files: HashMap<String, FileCheck>,
     compilers: HashMap<&'static str, Arc<dyn ScriptLanguage>>,
     debounce: Option<Duration>,
+    last_version: u64,
 }
 
 impl Checks {
+    /// A version no file has had. A file that is closed and opened again gets a
+    /// new entry while the old one's check may still run: were versions counted
+    /// per entry, that check could pass for one of the new text.
+    fn next_version(&mut self) -> u64 {
+        self.last_version += 1;
+        self.last_version
+    }
+
     fn debounce(&self) -> Duration {
         self.debounce.unwrap_or(DEBOUNCE)
     }
@@ -112,6 +122,7 @@ impl LanguageServers {
         let key = path_key(path);
         let enabled = compiler.live_check_enabled();
         let debounce = self.checks.debounce();
+        let version = self.checks.next_version();
         let file = self
             .checks
             .files
@@ -122,7 +133,7 @@ impl LanguageServers {
                 text: Arc::from(""),
                 version: 0,
                 due: false,
-                running: false,
+                running: None,
                 done: 0,
                 suspended: false,
                 _timer: None,
@@ -130,14 +141,13 @@ impl LanguageServers {
         // The latest text is kept even while the check is off, so turning it on
         // checks what is there now.
         file.text = Arc::from(text);
-        file.version += 1;
+        file.version = version;
         file.due = false;
         if !enabled {
             self.suspend_file(&key, path, language, cx);
             return;
         }
         file.suspended = false;
-        let version = file.version;
         file._timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(debounce).await;
             let _ = this.update(cx, |this, cx| {
@@ -192,10 +202,11 @@ impl LanguageServers {
         language: &'static Language,
         cx: &mut Context<Self>,
     ) {
+        let version = self.checks.next_version();
         if let Some(file) = self.checks.files.get_mut(key) {
             file.suspended = true;
             file._timer = None;
-            file.version += 1;
+            file.version = version;
         }
         self.set_compiler_diagnostics(language, path, Vec::new(), cx);
     }
@@ -208,14 +219,14 @@ impl LanguageServers {
         let Some(file) = self.checks.files.get(key) else {
             return;
         };
-        if file.running || !file.due || file.done == file.version || file.suspended {
+        if file.running.is_some() || !file.due || file.done == file.version || file.suspended {
             return;
         }
         let Some(compiler) = self.checks.compiler(file.language) else {
             return;
         };
         let file = self.checks.files.get_mut(key).expect("looked up above");
-        file.running = true;
+        file.running = Some(file.version);
         let (version, text, path, language) = (
             file.version,
             file.text.clone(),
@@ -275,7 +286,11 @@ impl LanguageServers {
         let Some(file) = self.checks.files.get_mut(key) else {
             return;
         };
-        file.running = false;
+        if file.running != Some(version) {
+            // From before the file was closed and opened again.
+            return;
+        }
+        file.running = None;
         file.done = version;
         let current = file.version == version && !file.suspended;
         if current {
@@ -327,9 +342,10 @@ impl LanguageServers {
             self.suspend_file(&key, &path, language, cx);
         }
         for key in resume {
+            let version = self.checks.next_version();
             if let Some(file) = self.checks.files.get_mut(&key) {
                 file.suspended = false;
-                file.version += 1;
+                file.version = version;
                 file.due = true;
                 file.done = 0;
             }
@@ -376,7 +392,7 @@ impl LanguageServers {
         self.checks
             .files
             .values()
-            .map(|file| (file.path.clone(), file.version, file.running))
+            .map(|file| (file.path.clone(), file.version, file.running.is_some()))
             .collect()
     }
 }
