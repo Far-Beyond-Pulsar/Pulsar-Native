@@ -225,8 +225,18 @@ impl Setup {
             .unwrap()
     }
 
-    /// Let messages that hide themselves do so: a timer holds them until then.
+    /// Let the tasks end while the project is there: one that still saves the
+    /// presets would fail without its folder, and say so in the host. Then let
+    /// messages that hide themselves do so: a timer holds them until then.
     fn finish(self, cx: &mut TestAppContext) {
+        wait_for(cx, |_| {
+            // Also those of tests that run at the same time: they end too.
+            let tasks = editor_task_queue::global().snapshots();
+            tasks
+                .iter()
+                .all(|task| task.category != "import" || task.status.is_finished())
+                .then_some(())
+        });
         cx.executor().advance_clock(Duration::from_secs(10));
         cx.run_until_parked();
     }
