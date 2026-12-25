@@ -262,9 +262,32 @@ pub fn altitude_speed_scale(ground: &CameraGround) -> f64 {
         .map_or(1.0, |h| (h / 20.0).clamp(1.0, 1.0e6))
 }
 
+/// Whether a camera's forward is where it looks (1) or level with the ground
+/// (0) over `ground`: level near the ground, as one walks; high over it, where
+/// level would only ever circle the planet, one flies to what one looks at,
+/// another planet too.
+pub fn flight_freedom(ground: &CameraGround) -> f32 {
+    const LEVEL_M: f64 = 500.0;
+    const FREE_M: f64 = 5_000.0;
+    ground.altitude.map_or(0.0, |altitude| {
+        let t = ((altitude - LEVEL_M) / (FREE_M - LEVEL_M)).clamp(0.0, 1.0);
+        (t * t * (3.0 - 2.0 * t)) as f32
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_is_level_near_the_ground_and_free_high_over_it() {
+        let at = |altitude| flight_freedom(&CameraGround { up: None, altitude });
+        assert_eq!(at(None), 0.0);
+        assert_eq!(at(Some(300.0)), 0.0);
+        assert_eq!(at(Some(400_000.0)), 1.0);
+        let between = [600.0, 1_000.0, 2_000.0, 4_000.0].map(|h| at(Some(h)));
+        assert!(between.is_sorted() && between[0] > 0.0 && between[3] < 1.0);
+    }
 
     #[test]
     fn a_scene_without_ground_content_has_nobody_to_ask() {

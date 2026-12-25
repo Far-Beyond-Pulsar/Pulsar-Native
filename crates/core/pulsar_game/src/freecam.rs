@@ -29,7 +29,7 @@
 //! as the game pushes its own camera.
 
 use engine_backend::subsystems::render::{
-    altitude_speed_scale, CameraGround, FlyCamera, SceneRenderer,
+    altitude_speed_scale, flight_freedom, CameraGround, FlyCamera, SceneRenderer,
 };
 use glam::{DVec3, Vec3};
 use winit::keyboard::KeyCode;
@@ -232,14 +232,15 @@ impl FreeCam {
     /// vertical becomes the camera's up, its height the speed.
     pub fn follow_ground(&mut self, ground: CameraGround) {
         if ground.up.is_some() || self.coordinate_space.is_none() {
-            self.pose.follow_ground(ground.up, self.seconds);
+            self.pose
+                .follow_ground(ground.up, flight_freedom(&ground), self.seconds);
         }
         self.ground = ground;
     }
 
     /// Advance the camera by `dt` seconds according to currently-held keys:
-    /// level within the camera frame (no pitch for movement — FPS style),
-    /// up and down along the local vertical.
+    /// level within the camera frame (no pitch for movement — FPS style), high
+    /// over the ground where it looks, up and down along the local vertical.
     pub fn update(&mut self, dt: f32) {
         self.seconds = dt;
         if self.suspended {
