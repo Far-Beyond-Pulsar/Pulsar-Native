@@ -426,21 +426,43 @@ fn the_clouds_hide_what_lies_behind_them_as_light_does() {
     agree(&screen, camera, levels);
 }
 
+/// `object` with no glow of its own, that scatters `albedo` of the light it takes.
+fn pale(mut object: Object, albedo: f32) -> Object {
+    object.properties["albedo"] = json!([albedo, albedo, albedo]);
+    object.properties["emission"] = json!([0.0, 0.0, 0.0]);
+    object
+}
+
+/// The sun, as bright as the tests' pictures hold (no tone curve: 1 is white).
+fn sun() -> Object {
+    let sun = json!({
+        "general": { "light_type": "Directional" },
+        "intensity": { "intensity": 4.0 },
+    });
+    Object {
+        rotation: [-40.0, 30.0, 0.0],
+        ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
+    }
+}
+
+/// A sky without clouds.
+fn clear_sky() -> Object {
+    let clear = json!({ "clouds_enabled": false });
+    Object::new("AtmosphereComponent", [0.0; 3], clear)
+}
+
+/// Where the lit media are looked at from.
+const LIT_CAMERA: EditorCameraState = EditorCameraState {
+    position: [0.0, 3.0, 14.0],
+    yaw: 0.0,
+    pitch: 0.0,
+};
+
 /// Fog and smoke in the light of the sun and the sky, alone and each before
 /// the other, are about as bright as the reference path tracer finds.
 #[test]
 fn the_media_are_lit_as_light_does() {
     let Some(screen) = screen() else { return };
-    let camera = EditorCameraState {
-        position: [0.0, 3.0, 14.0],
-        yaw: 0.0,
-        pitch: 0.0,
-    };
-    let pale = |mut object: Object| {
-        object.properties["albedo"] = json!([0.9, 0.9, 0.9]);
-        object.properties["emission"] = json!([0.0, 0.0, 0.0]);
-        object
-    };
     let [near, far] = [0.0, -9.0].map(|z| [0.0, 3.0, z]);
     let levels = [
         ("lit_fog", vec![glowing_fog(near)]),
@@ -455,25 +477,38 @@ fn the_media_are_lit_as_light_does() {
         ),
     ]
     .map(|(name, media)| {
-        let sun = json!({
-            "general": { "light_type": "Directional" },
-            "intensity": { "intensity": 1.0 },
-        });
-        let mut objects = vec![
-            Object {
-                rotation: [-40.0, 30.0, 0.0],
-                ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
-            },
-            Object::new(
-                "AtmosphereComponent",
-                [0.0; 3],
-                json!({ "clouds_enabled": false }),
-            ),
-        ];
-        objects.extend(media.into_iter().map(pale));
+        let mut objects = vec![sun(), clear_sky()];
+        objects.extend(media.into_iter().map(|medium| pale(medium, 0.9)));
         (name, objects)
     });
-    agree(&screen, camera, levels);
+    agree(&screen, LIT_CAMERA, levels);
+}
+
+/// How bright one medium is drawn, of what the reference path tracer finds, by
+/// what lights it and how much it scatters: where a difference comes from.
+#[test]
+#[ignore = "diagnostic: prints ratios"]
+fn what_lights_the_media() {
+    let Some(screen) = screen() else { return };
+    // The middle and the lower left blob of the smoke, and fog.
+    let parts = [[45, 40, 55, 50], [37, 58, 41, 64]];
+    for (medium, make) in [
+        ("fog", glowing_fog as fn([f64; 3]) -> Object),
+        ("smoke", glowing_smoke),
+    ] {
+        for albedo in [0.3, 0.9] {
+            for (lights, sky) in [("sun", vec![]), ("sun_and_sky", vec![clear_sky()])] {
+                let name = format!("{medium}_{albedo}_{lights}");
+                let mut objects = vec![sun(), pale(make([0.0, 3.0, 0.0]), albedo)];
+                objects.extend(sky);
+                let [drawn, reference] = drawn_and_reference(&screen, &name, objects, LIT_CAMERA);
+                for part in parts {
+                    let [drawn, reference] = [&drawn, &reference].map(|image| mean(image, part));
+                    println!("{name} {part:?}: drawn {drawn:.1?}, traced {reference:.1?}");
+                }
+            }
+        }
+    }
 }
 
 /// What the media cost at 1920x1080, one more of them at a time.
@@ -518,15 +553,7 @@ fn what_the_clouds_hide() {
         scale: [6.0; 3],
         ..glowing_fog([0.0, 95.0, -20.0])
     };
-    let sun = json!({
-        "general": { "light_type": "Directional" },
-        "intensity": { "intensity": 3.0 },
-    });
-    let sun = Object {
-        rotation: [-40.0, 30.0, 0.0],
-        ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
-    };
-    for (scene, lights) in [("dark", vec![]), ("sunlit", vec![sun])] {
+    for (scene, lights) in [("dark", vec![]), ("sunlit", vec![sun()])] {
         let mut objects = vec![low_clouds(), far(), scene_light()];
         objects.extend(lights);
         let level = level(&objects);
