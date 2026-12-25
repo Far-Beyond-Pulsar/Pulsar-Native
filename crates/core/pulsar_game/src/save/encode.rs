@@ -388,6 +388,7 @@ fn encode(
         scripts,
         players: encode_players(capture, level.registry()),
         spawn_serial: capture.spawn_serial,
+        rules: capture.rules,
         ..SaveData::default()
     };
     save.sublevels = capture.sublevels.named_by(&save, &ids);

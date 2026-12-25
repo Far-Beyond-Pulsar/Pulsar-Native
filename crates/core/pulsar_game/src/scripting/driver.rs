@@ -204,6 +204,9 @@ pub struct ScriptDriver {
     /// Where the player's character spawns instead of the level's start
     /// (`game::set_spawn_point`).
     spawn_point: Option<[f64; 3]>,
+    /// The same for one player (`game::set_player_spawn_point`); it comes
+    /// before the level's.
+    player_spawn_points: BTreeMap<pulsar_class::replication::PlayerId, [f64; 3]>,
     /// The level's match result (`game::end_match`).
     match_result: Option<bool>,
     /// Set while `possessed`; read by the hosts' free cameras.
@@ -292,6 +295,7 @@ impl ScriptDriver {
             players: Players::default(),
             calls: Calls::default(),
             spawn_point: None,
+            player_spawn_points: BTreeMap::new(),
             match_result: None,
             possession_gate: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
