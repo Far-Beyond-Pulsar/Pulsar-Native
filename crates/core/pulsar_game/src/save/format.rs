@@ -42,6 +42,30 @@ pub struct SaveData {
     /// object is a player's who is away.
     #[serde(skip_serializing_if = "is_none")]
     pub spawn_serial: u64,
+    /// How the level's rules stood.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<RulesState>,
+}
+
+/// What a level's rules hold that no object does: the checkpoint and the
+/// match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RulesState {
+    /// Where the player's character spawns (`game::set_spawn_point`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<[f64; 3]>,
+    /// The same for the player at this machine alone
+    /// (`game::set_player_spawn_point`). Other players' are not saved: their
+    /// numbers are a session's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_checkpoint: Option<[f64; 3]>,
+    /// How long the match had run, seconds; `None` without a game mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_seconds: Option<f64>,
+    /// The match's result, once one was decided.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub won: Option<bool>,
 }
 
 impl SaveData {

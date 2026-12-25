@@ -21,8 +21,7 @@ fn devices(count: usize) -> Option<(std::sync::MutexGuard<'static, ()>, Vec<Gpu>
     let turn = TURN.lock().unwrap_or_else(|poison| poison.into_inner());
     let gpus = (0..count)
         .map(|_| {
-            let instance =
-                wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+            let instance = wgpu::Instance::new(helio::wgpu_instance_descriptor());
             let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
             let (device, queue) =
                 pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

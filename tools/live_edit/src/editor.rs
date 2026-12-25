@@ -38,6 +38,7 @@ pub fn start(
     repository: &Path,
     arguments: &[String],
     work: Option<&Work>,
+    link: &str,
 ) -> Result<Child> {
     let output = Command::new("rustc")
         .args(["--print", "target-libdir"])
@@ -70,6 +71,8 @@ pub fn start(
     command
         .args(arguments)
         .env(search, std::env::join_paths(all)?)
+        // How its Reload Code button reaches this program.
+        .env(live_edit_link::LINK, link)
         // The tool server is how it is asked to draw.
         .env("PULSAR_MCP", "1")
         .current_dir(repository)

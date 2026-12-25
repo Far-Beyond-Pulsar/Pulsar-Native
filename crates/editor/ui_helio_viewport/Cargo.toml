@@ -33,6 +33,10 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 [target.'cfg(windows)'.dependencies]
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
 
+[dev-dependencies]
+# The capture tests need a window to press in.
+gpui-ce = { workspace = true, features = ["test-support"] }
+
 
 [lints]
 workspace = true

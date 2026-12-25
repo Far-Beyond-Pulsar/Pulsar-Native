@@ -631,7 +631,13 @@ impl<V: Render + 'static> Inspector<V> {
                 }),
             )
             .child(style::chevron(!collapsed, cx).text_color(color))
-            .child(style::heading(name, color).flex_1().min_w_0().truncate())
+            .child(
+                // `name` stays the key; a plugin's translation is what is read.
+                style::heading(&pulsar_plugins::translated(name), color)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate(),
+            )
             .into_any_element()
     }
 

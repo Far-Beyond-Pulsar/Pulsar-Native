@@ -176,6 +176,41 @@ pub fn title_bar_items() -> Vec<&'static TitleBarItemRegistration> {
     items
 }
 
+/// An item a tool shows at the right end of the status bar, in every tab (the
+/// Reload Code button).
+pub struct StatusBarItemRegistration {
+    /// The submitting package.
+    pub origin: &'static str,
+    /// Stable id (`live_edit.reload_code`).
+    pub id: &'static str,
+    /// Items are drawn in this order, then by id.
+    pub order: i32,
+    /// The item's view, built once for a window. It draws nothing when it has
+    /// nothing to show.
+    pub build: fn(&mut App) -> AnyView,
+}
+
+impl pulsar_plugins::Contribution for StatusBarItemRegistration {
+    const CATEGORY: &'static str = "editor.status_bar_item";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.id.to_string()
+    }
+}
+
+pulsar_plugins::registration!(StatusBarItemRegistration);
+
+/// Every enabled status-bar item, in order.
+pub fn status_bar_items() -> Vec<&'static StatusBarItemRegistration> {
+    let mut items: Vec<_> = pulsar_plugins::registered::<StatusBarItemRegistration>().collect();
+    items.sort_by_key(|item| (item.order, item.id));
+    items
+}
+
 /// Work a tool does while the editor opens a project, shown as a step of the
 /// loading screen (the git tool syncs the project's configured hooks).
 pub struct ProjectOpenedRegistration {

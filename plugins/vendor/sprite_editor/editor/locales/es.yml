@@ -285,3 +285,5 @@ Sprite.Timeline.OnionAfter: Después %{count}
 Sprite.Timeline.PlaysTag: Reproduce la etiqueta '%{name}'
 Sprite.Timeline.PlaysAll: Reproduce todos los fotogramas
 Sprite.Timeline.Duration: "%{ms} ms, total %{total} ms"
+
+
