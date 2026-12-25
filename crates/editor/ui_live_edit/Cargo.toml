@@ -1,0 +1,21 @@
+[package]
+name = "ui_live_edit"
+version = "0.1.0"
+edition = "2024"
+description = "The Reload Code button of the status bar: the editor's side of `just live` (tools/live_edit, `.agents/LIVE_EDIT.md`)."
+
+[dependencies]
+editor_task_queue = { workspace = true }
+engine_state = { workspace = true }
+gpui-ce.workspace = true
+inventory.workspace = true
+live_edit_link = { path = "../../core/live_edit_link" }
+pulsar_findings = { workspace = true }
+pulsar_plugins = { workspace = true }
+rust-i18n = { workspace = true }
+tracing = { workspace = true }
+ui = { workspace = true }
+ui_shell = { workspace = true }
+
+[lints]
+workspace = true
