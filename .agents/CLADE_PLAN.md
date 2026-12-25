@@ -2068,8 +2068,24 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
     8 to 16 times do not cover what the shoot covers from every direction.
   - A shoot as one piece also loses per-needle thinning near the camera (9 M at 25%).
   - With merged shoots, pine is 454 k, over budget.
-  - Spruce's needle budget stays open. Remaining choices: a per-plant `max_boost` (11/16), spruce over budget, or
-    a generator with far fewer shoots.
+  - Spruce's needle budget stayed open here; see the exception recorded 2026-12-25 below.
+- **Spruce's budget exception (recorded 2026-12-25, Plugin_PlantSpecies #8).** `plant_fidelity.rs::m2_budget_study`
+  on main, gate configuration (`default:pe=0.5,thin=2,boost=3,twig=1,twiglen=32,widen=16,temporal=1`), 16
+  cameras a distance, triangles at the hand-over against the 364 k average:
+
+  | Plant | triangles | 100% | 50% | 25% |
+  |---|---|---|---|---|
+  | beech_B | 292,710 | 16/16 | 16/16 | 16/16 |
+  | spruce_A, no override (the preset) | 698,688 | 16/16 | 12/16 | 3/16 |
+  | spruce_A, `max_boost` 4 in `.plantedit` | 414,531 | 16/16 | 12/16 | 3/16 |
+
+  No setting tried passes 16/16 at the hand-over within 364 k (measured earlier the same day: `max_boost` 4 with a
+  twig cap of 16, 15/16 at 394 k; `max_boost` 6, 8/16 at 211 k). **Spruce is therefore an exception to the
+  per-plant average**: 1.9 times it as the preset stands, 1.14 times with `max_boost` 4, which draws fewer
+  triangles for the same camera counts and stays off by default. The counts are the CPU harness's and its
+  configuration rotates thinned leaves each frame (`clade.temporal` is off in the editor); no on-screen check
+  and no GPU cost. A generator with fewer needle shoots would end the exception and changes the look. Beech is
+  within the budget.
 - **The bench level's other trees (`study44_aspen_alder`, `study45_split_mixed`, sheets there).** Sources written
   with the bench tool (`usd_inst plantsrc`, as beech_B and hazel_B) into `clade_m1\src` and beside each mesh in
   the bench project. Cameras at 100 / 50 / 25 (hand-over triangles):
