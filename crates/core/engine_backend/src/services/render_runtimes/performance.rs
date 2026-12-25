@@ -20,8 +20,8 @@ pub struct RuntimePerformance {
     pub frames: u64,
     /// CPU time of the last frame, in milliseconds.
     pub last_frame_cpu_ms: f64,
-    /// Frames per second over the measuring window; `None` when the renderer's
-    /// statistics could not be read (it was drawing for the whole wait).
+    /// Frames per second over the measuring window; `None` before the
+    /// runtime's first frame.
     pub fps: Option<f64>,
     /// Mean CPU time recording and submitting a frame over the window.
     pub mean_frame_cpu_ms: Option<f64>,
@@ -41,11 +41,6 @@ pub struct RuntimePerformance {
     pub warnings: Vec<String>,
 }
 
-/// How the renderer's statistics are taken: the scheduler holds a renderer's
-/// lock for each frame, so the lock is tried between frames for a while.
-const LOCK_TRIES: usize = 40;
-const LOCK_WAIT: Duration = Duration::from_millis(5);
-
 impl RenderRuntimes {
     /// Every runtime's performance, with rates measured over `window`.
     /// Blocks the calling thread for about that long, so call it off the UI
@@ -58,17 +53,12 @@ impl RenderRuntimes {
             .iter()
             .cloned()
             .collect();
+        // Read beside the renderer, not through its lock: the scheduler holds
+        // that for each frame, and with no limit on the rate that is most of
+        // the time.
         let feeds: Vec<_> = runtimes
             .iter()
-            .map(|runtime| {
-                (0..LOCK_TRIES).find_map(|_| match runtime.renderer.try_lock() {
-                    Ok(renderer) => Some(renderer.stats_feed()),
-                    Err(_) => {
-                        std::thread::sleep(LOCK_WAIT);
-                        None
-                    }
-                })
-            })
+            .map(|runtime| runtime.stats.get().cloned())
             .collect();
         let before: Vec<_> = feeds
             .iter()

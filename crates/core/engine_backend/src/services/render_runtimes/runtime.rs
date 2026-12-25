@@ -1,8 +1,8 @@
 //! One runtime's shared state and the handle its owner controls it with.
 use crate::clock::Instant;
+use crate::services::gpu_renderer::RendererStatsFeed;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use super::{
     global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,
@@ -35,7 +35,10 @@ pub(super) struct Runtime {
     /// Running but drawing nothing on purpose (hidden, no frames asked for):
     /// its task is idle, so the missing heartbeat is no stall.
     pub(super) quiet: AtomicBool,
-    pub(super) last_frame: Mutex<Option<Instant>>,
+    pub(super) cadence: Mutex<super::pacing::Cadence>,
+    /// Its renderer's statistics, from its first frame on: readable while the
+    /// renderer is drawing.
+    pub(super) stats: std::sync::OnceLock<RendererStatsFeed>,
     /// Its frames the GPU has not finished.
     pub(super) in_flight: super::in_flight::FramesInFlight,
     /// The last frame's CPU time, in microseconds.
@@ -119,13 +122,8 @@ impl Runtime {
         ]);
     }
 
-    /// Whether it should draw now, and when it is next due otherwise.
-    pub(super) fn due(&self, now: Instant, interval: Duration) -> Result<(), Instant> {
-        let last = *self.last_frame.lock().unwrap_or_else(|e| e.into_inner());
-        match last {
-            Some(last) if now < last + interval => Err(last + interval),
-            _ => Ok(()),
-        }
+    pub(super) fn cadence(&self) -> std::sync::MutexGuard<'_, super::pacing::Cadence> {
+        self.cadence.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(super) fn presence(&self) -> super::Presence {

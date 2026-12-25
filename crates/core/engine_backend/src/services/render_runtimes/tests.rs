@@ -500,3 +500,24 @@ fn a_hidden_or_minimized_runtime_draws_nothing_until_shown() {
         });
     }
 }
+
+#[test]
+fn performance_is_read_while_the_renderer_is_drawing() {
+    let shared = renderer();
+    let handle = global().create(
+        description("unit: performance", UpdateMode::WhenVisible),
+        Arc::clone(&shared),
+    );
+    let read = || {
+        global()
+            .performance(Duration::from_millis(1))
+            .into_iter()
+            .find(|runtime| runtime.id == handle.id())
+            .expect("the runtime is listed")
+    };
+    assert_eq!(read().fps, None, "it has drawn nothing yet");
+    let drawing = shared.lock().unwrap();
+    // What its first frame does.
+    handle.runtime.stats.get_or_init(|| drawing.stats_feed());
+    assert_eq!(read().fps, Some(0.0));
+}

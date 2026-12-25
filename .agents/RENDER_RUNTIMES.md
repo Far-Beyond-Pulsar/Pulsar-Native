@@ -250,6 +250,8 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 | focused, `Idle` (the renderer found nothing to draw and skipped the frame) | a 60 Hz poll for the next change; no GPU work, no published frame |
 
 Full rate is `editor.viewport.max_fps` (0, the default: no limit; the profiler's "uncap frame rate" lifts any).
+A limited frame is timed from when the one before was due, not from when the scheduler woke for it
+(`pacing::Cadence`), so late wakes do not add up: a limit of 60 gives 60.
 With no limit the frames in flight pace the runtime: it draws as fast as the GPU does. The display is not a
 limit: the window presents without waiting (`UI_COMPOSITOR_DESIGN.md`, "As built: presentation without waiting")
 and shows the newest frame, so frames above the refresh rate cost GPU time and shorten the way from input to

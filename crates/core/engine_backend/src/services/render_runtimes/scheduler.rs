@@ -113,17 +113,18 @@ impl RenderRuntimes {
                         next = next.min(at);
                     }
                     Step::DueAt(at) => next = next.min(at),
-                    Step::Overdue(waited, output) => {
+                    Step::Overdue(waited, output, interval) => {
                         // Those not picked look again shortly.
                         next = next.min(now + YIELD_CHECK);
-                        overdue.offer(waited, (runtime, output));
+                        overdue.offer(waited, (runtime, output, interval));
                     }
                     Step::Idle => {}
                 }
             }
             // After every other frame of the pass, one that stood aside too long.
-            if let Some((runtime, output)) = overdue.take() {
-                if let Step::Drew(at) = self.turn(runtime, &output, Instant::now(), None) {
+            if let Some((runtime, output, interval)) = overdue.take() {
+                if let Step::Drew(at) = self.turn(runtime, &output, Instant::now(), interval, None)
+                {
                     drew = true;
                     next = next.min(at);
                 }
@@ -286,7 +287,7 @@ impl RenderRuntimes {
             output.frame_interval()
         };
         runtime.set_quiet(false);
-        if let Err(at) = runtime.due(now, interval) {
+        if let Err(at) = runtime.cadence().due(now, interval) {
             return Step::DueAt(at);
         }
         if !output.ready() {
@@ -308,19 +309,17 @@ impl RenderRuntimes {
         // now is ever offered as overdue.
         if windowed && mirrored.is_none() {
             let own = runtime.is_interactive();
-            let since = runtime
-                .last_frame
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .map(|last| now.saturating_duration_since(last));
+            let since = runtime.cadence().since_drawn(now);
             let cost = Duration::from_micros(runtime.frame_us.load(Ordering::Relaxed));
             match super::pacing::heavy_turn(cost, own, interactive - usize::from(own), since) {
                 super::pacing::HeavyTurn::Draw => {}
                 super::pacing::HeavyTurn::StandAside => return Step::DueAt(now + YIELD_CHECK),
-                super::pacing::HeavyTurn::Overdue(waited) => return Step::Overdue(waited, output),
+                super::pacing::HeavyTurn::Overdue(waited) => {
+                    return Step::Overdue(waited, output, interval)
+                }
             }
         }
-        self.turn(runtime, &output, now, mirrored)
+        self.turn(runtime, &output, now, interval, mirrored)
     }
 
     /// Draw a runtime that is due, and say when it is next.
@@ -329,13 +328,14 @@ impl RenderRuntimes {
         runtime: &Arc<Runtime>,
         output: &Arc<dyn FrameTarget>,
         now: Instant,
+        interval: Duration,
         mirrored: Option<super::Picture>,
     ) -> Step {
         // This thread draws every runtime: one that panics (a GPU dying under
         // it, a faulty pass) must not take the others with it.
         let mirroring = mirrored.is_some();
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.draw(runtime, output, now, mirrored)
+            self.draw(runtime, output, now, interval, mirrored)
         }));
         match drawn {
             Err(_) => {
@@ -360,7 +360,7 @@ impl RenderRuntimes {
         } else {
             output.frame_interval()
         };
-        Step::Drew(now + interval)
+        Step::Drew(runtime.cadence().next(interval).unwrap_or(now + interval))
     }
 
     /// A hidden tab's turn when `viewport.hidden_release_seconds` is set: it
@@ -508,6 +508,7 @@ impl RenderRuntimes {
         runtime: &Arc<Runtime>,
         output: &Arc<dyn FrameTarget>,
         now: Instant,
+        interval: Duration,
         mirrored: Option<super::Picture>,
     ) -> bool {
         // The renderer's own logs while it draws belong to this runtime's task.
@@ -517,7 +518,8 @@ impl RenderRuntimes {
             profiling::profile_scope!("render scheduler: renderer locked elsewhere");
             return false;
         };
-        *runtime.last_frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+        runtime.cadence().draw(now, interval);
+        runtime.stats.get_or_init(|| renderer.stats_feed());
         let started = Instant::now();
         tracing::trace!(target: "render_runtimes", runtime = runtime.id, "draw: renderer locked");
         renderer.set_stand_in(mirrored);
@@ -636,7 +638,8 @@ enum Step {
     /// Drew a frame; the next is due at the instant given.
     Drew(Instant),
     DueAt(Instant),
-    /// Stood aside too long (`pacing::Overdue`): how long, and its output.
-    Overdue(Duration, Arc<dyn FrameTarget>),
+    /// Stood aside too long (`pacing::Overdue`): how long, its output and its
+    /// interval.
+    Overdue(Duration, Arc<dyn FrameTarget>, Duration),
     Idle,
 }

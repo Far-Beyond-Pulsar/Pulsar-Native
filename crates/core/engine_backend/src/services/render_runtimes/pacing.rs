@@ -230,6 +230,50 @@ pub enum Pace {
     Every(Duration),
 }
 
+/// When a runtime drew, and what its next frame is timed from.
+///
+/// The scheduler wakes a little after a frame is due (its sleep ends on a
+/// timer tick, or another runtime was drawing). Timed from the moment it woke,
+/// every frame would hand that delay to the next: a 60 fps limit held a steady
+/// 57. So the next frame is timed from when this one was due, unless it is a
+/// whole interval late or more: then it starts over rather than catch up.
+#[derive(Default)]
+pub(super) struct Cadence {
+    drew_at: Option<Instant>,
+    counted_from: Option<Instant>,
+}
+
+impl Cadence {
+    /// Whether a frame every `interval` is due now, and when it is otherwise.
+    pub(super) fn due(&self, now: Instant, interval: Duration) -> Result<(), Instant> {
+        match self.counted_from {
+            Some(from) if now < from + interval => Err(from + interval),
+            _ => Ok(()),
+        }
+    }
+
+    /// A frame of a runtime drawn every `interval` starts at `now`.
+    pub(super) fn draw(&mut self, now: Instant, interval: Duration) {
+        let due = self.counted_from.map(|from| from + interval);
+        self.counted_from = Some(match due {
+            Some(due) if due <= now && now < due + interval => due,
+            _ => now,
+        });
+        self.drew_at = Some(now);
+    }
+
+    /// When the next frame is due after the last one drawn.
+    pub(super) fn next(&self, interval: Duration) -> Option<Instant> {
+        self.counted_from.map(|from| from + interval)
+    }
+
+    /// How long ago it last drew; `None` before its first frame.
+    pub(super) fn since_drawn(&self, now: Instant) -> Option<Duration> {
+        self.drew_at
+            .map(|drew_at| now.saturating_duration_since(drew_at))
+    }
+}
+
 impl PacingPolicy {
     /// The shortest time between two frames of a visible runtime; zero with no
     /// limit.
@@ -699,6 +743,44 @@ mod tests {
             policy.hidden_step(false, true, &mut since, again),
             HiddenStep::ReleaseAt(again + Duration::from_secs(30))
         );
+    }
+
+    /// Draws every due frame of a second, each wake `late` after it was due.
+    fn frames_in_a_second(interval: Duration, late: Duration) -> usize {
+        let start = Instant::now();
+        let mut cadence = Cadence::default();
+        let mut now = start;
+        let mut frames = 0;
+        while now < start + Duration::from_secs(1) {
+            assert_eq!(cadence.due(now, interval), Ok(()));
+            cadence.draw(now, interval);
+            frames += 1;
+            now = now.max(cadence.next(interval).expect("it drew")) + late;
+        }
+        frames
+    }
+
+    #[test]
+    fn a_limited_rate_holds_when_every_wake_is_a_little_late() {
+        let interval = Duration::from_secs(1) / 60;
+        for late_us in [0, 800, 3000] {
+            let frames = frames_in_a_second(interval, Duration::from_micros(late_us));
+            assert!((59..=61).contains(&frames), "{late_us} us late: {frames}");
+        }
+    }
+
+    #[test]
+    fn a_frame_late_by_an_interval_starts_over_instead_of_catching_up() {
+        let interval = Duration::from_millis(10);
+        let start = Instant::now();
+        let mut cadence = Cadence::default();
+        cadence.draw(start, interval);
+        let stalled = start + interval * 7;
+        cadence.draw(stalled, interval);
+        assert_eq!(cadence.due(stalled, interval), Err(stalled + interval));
+        // With no limit every frame is due at once.
+        assert_eq!(cadence.due(stalled, Duration::ZERO), Ok(()));
+        assert_eq!(cadence.since_drawn(stalled + interval), Some(interval));
     }
 
     #[test]
