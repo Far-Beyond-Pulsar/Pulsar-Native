@@ -128,6 +128,53 @@ impl ProjectFileIndex {
         Ok(())
     }
 
+    /// Whether the file or folder at `on_disk` is what the index recorded at
+    /// `indexed`: a moved file keeps its size and time of writing, a moved
+    /// folder every indexed file below it. An empty file alone is never taken
+    /// for another: every empty file written in the same second is alike.
+    #[track_caller]
+    pub fn holds_same_content(&self, indexed: &Path, on_disk: &Path) -> bool {
+        let Some(relative) = self.relative_path(indexed) else {
+            return false;
+        };
+        let same = |size: u64, modified: Option<i64>, path: &Path| {
+            crate::virtual_fs::metadata(path).is_ok_and(|metadata| {
+                !metadata.is_dir
+                    && metadata.size == size
+                    && metadata.modified.and_then(|secs| i64::try_from(secs).ok()) == modified
+            })
+        };
+        let row = self.connection.lock().query_row(
+            "SELECT is_dir, size, modified FROM files WHERE path = ?1",
+            [&relative],
+            |row| {
+                Ok((
+                    row.get::<_, bool>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            },
+        );
+        let Ok((is_dir, size, modified)) = row else {
+            return false;
+        };
+        if !is_dir {
+            return size > 0 && same(u64::try_from(size).unwrap_or_default(), modified, on_disk);
+        }
+        let Ok(files) = self.query(&FileIndexQuery {
+            folder: Some(relative.clone()),
+            ..Default::default()
+        }) else {
+            return false;
+        };
+        !files.is_empty()
+            && files.iter().all(|file| {
+                file.path
+                    .strip_prefix(&format!("{relative}/"))
+                    .is_some_and(|below| same(file.size, file.modified, &on_disk.join(below)))
+            })
+    }
+
     /// Refresh one local file or directory from the active VFS metadata.
     #[track_caller]
     pub fn refresh_path(&self, path: &Path) -> Result<()> {

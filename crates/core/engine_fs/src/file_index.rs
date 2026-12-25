@@ -132,9 +132,23 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn move_path(&self, from: &Path, to: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::move_path");
-        let (Some(from), Some(to)) = (self.relative_path(from), self.relative_path(to)) else {
+        let (Some(mut old), Some(new)) = (self.relative_path(from), self.relative_path(to)) else {
             anyhow::bail!("file-index move paths must be inside the project root");
         };
+        // A rename of only the case, on a system that ignores it: canonicalizing
+        // the old name answers with the new one.
+        if old == new && from.file_name() != to.file_name() {
+            let folder = from.parent().and_then(|folder| self.relative_path(folder));
+            if let (Some(folder), Some(name)) = (folder, from.file_name()) {
+                let name = name.to_string_lossy();
+                old = if folder.is_empty() {
+                    name.into_owned()
+                } else {
+                    format!("{folder}/{name}")
+                };
+            }
+        }
+        let (from, to) = (old, new);
         if from.is_empty() || to.is_empty() || from == to {
             return Ok(());
         }
