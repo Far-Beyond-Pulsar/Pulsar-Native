@@ -315,7 +315,8 @@ workspace-level test crate (`plugins/installed/tests` already does this).
   without linking it", `ui_level_editor/src/extend/mod.rs:115`). These are
   runtime contracts with no Cargo edge. **UNVERIFIED** how many exist; Phase 3
   should enumerate them with a grep for `create_entry(` and class-name string
-  constants.
+  constants. As built: `cargo repo-check plugins` finds them, and
+  `architecture/plugin-access-allowed.txt` lists those with no contract yet.
 - **Settings groups** (`SettingsGroupRegistration`) are read across plugins by
   key (`pulsar_settings::project::rendering::groups()`); **UNVERIFIED** per key.
 

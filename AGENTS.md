@@ -13,7 +13,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/BUILD_LESSONS.md` | Why these builds went wrong and what not to do: per-image statics, feature unification and the workspace hack, build-script environment leaks, floating git dependencies, hash-named libraries, per-platform linking; the diagnostics that worked. Read before changing linking, features or a CI build |
 | `.agents/CRATES.md` | Complete crate layout — core, editor, subsystems, agents, vendored |
 | `.agents/ENGINE_LIFECYCLE.md` | InitGraph startup, EngineBackend (no subsystem registry), EngineContext |
-| `.agents/PLUGIN_SYSTEM.md` | Project plugins (descriptor, root crate, gate, catalog) and dynamic DLL plugins (permanent library, SDK, loading), and linked mode (`--features link-plugins`: every plugin in the executable) |
+| `.agents/PLUGIN_SYSTEM.md` | Project plugins (descriptor, root crate, gate, catalog), how one plugin uses another ("Using another plugin": `component_api!`, contracts, the gate and the cost test) and dynamic DLL plugins (permanent library, SDK, loading), and linked mode (`--features link-plugins`: every plugin in the executable) |
 | `.agents/COLLISION_SOURCES.md` | Collision sources: the colliders as every effect reads them (`helio_frame_api::collision`), physics the producer, row layout, effect bits, velocities, how a consumer plugs in with `collision::table`, cost, the audit of collider consumers |
 | `.agents/GAME_CODE_AND_BUILD_PLAN.md` | Game code and builds: user Rust in `src/`, `NativeLanguage`, `#[pulsar::class]`, the generated crates of `pulsar_project`, what is not built (reloadable linking), to review. Read before touching Build, Play, packaging or game code |
 | `.agents/HOT_RELOAD.md` | Hot reload of a game's Rust code (Build & Run): what is patched and what starts the game again from a save, how a patch is built and loaded, the crates, limits, measurements, `tools/hot_reload`. Read before touching how the engine calls class functions |
@@ -146,7 +146,10 @@ Core and editor know no kind, subsystem or tool: the layer gate (`just arch`,
 `architecture/layers.toml`) fails when a kernel crate (`crates/core`,
 `crates/editor`, `crates/subsystems`) depends on a plugin or a tool, dev
 dependencies included, or names a plugin's kind beyond the shrink-only
-`architecture/kind-names.txt`. A test that needs plugins belongs to
+`architecture/kind-names.txt`. Plugins use each other only through contracts
+they require, and never by name in a frame: the plugin gate (`cargo repo-check
+plugins`, part of `just arch`; `.agents/PLUGIN_SYSTEM.md`, "Using another
+plugin"). A test that needs plugins belongs to
 `plugins/installed/tests` (`.agents/CRATES.md`, "The layers").
 
 ## Key commands
@@ -156,7 +159,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         cargo test --workspace
 just clippy       cargo clippy --workspace -- -D warnings
-just arch         the layer gate: core and editor depend on no plugin or tool, name no kind
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs
