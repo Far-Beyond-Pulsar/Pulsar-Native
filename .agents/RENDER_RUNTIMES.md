@@ -318,7 +318,7 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     over and over (superseded each time), or neither (never ran or never ended).
   - One source of superseded rebuilds is gone: under "Automatic" TSR a capture tile chose the preset from its own
     size, so each capture asked for a rebuild and the viewport's next frame asked for one back. "Automatic" is one
-    preset now, on any scene and at any size (`helio::tsr_quality`). Whether the 2026-12-10 forest run hit this is
+    preset now, on any scene and at any size (`helio::TsrQuality::of`). Whether the 2026-12-10 forest run hit this is
     not known.
   - Tests: `a_graph_setting_applies_to_a_viewport_at_rest` (the renderer) and
     `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),

@@ -1,8 +1,11 @@
 # Motion capture (`pulsar.mocap`)
 
-Status: phase 1 in progress (see "Phases"). Camera and device capture, a
-streaming take file format (`.mocap`) and its editor, as one project plugin at
+Camera and device capture, a streaming take file format (`.mocap`) and its editor, as one project plugin at
 `plugins/vendor/mocap` (its own repository, `Plugin_Mocap`, a submodule here).
+
+**Built**: the format, the recorder, the editor, body tracking from cameras, calibrating several cameras and triangulating what they
+see, fusing sources into one body, and turning a take into an animation. **Not built**: hands and face, IMU suits, several people at
+once, clean-up tools (foot lock, outlier rejection), a take browser, timecode sync, and streaming to a character in a level.
 
 The goal is AAA use: a performance capture session an animator can trust
 (low latency live preview, no dropped samples on disk, calibrate once, retarget
@@ -75,9 +78,9 @@ CaptureSource  --poses-->  PoseBus (bounded SPSC, drop-oldest, counted)  --> Pro
   (a deterministic animated figure: demos, tests, CI without hardware).
 - **Camera** (`camera` feature, `nokhwa`): enumerate, open at a chosen mode,
   frames into the mailbox as RGBA. Pose estimation from video goes through
-  `PoseEstimator` (video frame in, pose frame out); no model ships in phase 1,
+  `PoseEstimator` (video frame in, pose frame out); see "Body tracking from cameras",
   so a camera shows live video and records it as a reference but produces
-  joints only through an estimator plugin (phase 3).
+  joints only through an estimator plugin .
 - **Processing**: per-channel One-Euro filter (latency-adaptive smoothing, the
   standard for live mocap), gap fill on playback, hemisphere continuity for
   quaternions. Processing never edits the recorded raw take; it is a stack
@@ -91,7 +94,7 @@ or a live session:
 | Panel | Pattern |
 |---|---|
 | Viewport | `wgpu_surface` fed by `FrameBlit` (the camera feed as a texture, first camera in the engine UI), the skeleton and keypoints drawn over the video, and a thin header of view toggles. No floating cards |
-| Skeleton | the live or scrubbed pose, orbit, drawn on a GPUI canvas in phase 1; a Helio preview in phase 2 (load `helio-architecture` first) |
+| Skeleton | the live or scrubbed pose, orbit, replaced by the Scene panel (below) |
 | Sources | virtualized list of sources with status, add VMC, start/stop |
 | Timeline | virtualized tracks (`v_virtual_list`) beside a canvas of curves; scrub, zoom, markers; resizable tracks |
 | Setup | the camera setup and calibration as a scrolling column of numbered steps: cameras ready, method (with its illustration), distances, the action, the guided movements, the result, the neutral pose |
@@ -106,26 +109,17 @@ Every async job (enumeration, opening a camera, recording, bake) is an editor
 task (`.agents/EDITOR_TASKS.md`). The camera runs on its own capture thread
 registered as a service; the viewport only reads the mailbox.
 
-## Phases
+## From a take to an animation
 
-1. Format + capture core + VMC + synthetic + recorder + the editor shell with
-   viewport, sources, timeline, skeleton. (this branch)
-2. Camera backend and the blit surface verified on hardware; Helio skeleton preview.
-   An animation of a take is built: `mocap_capture::take_to_bvh` writes the character's
-   posed bones as a `.bvh` and the project's import makes the skeleton and `.animseq`
-   (retarget with an `.ikretarget`). One format in between keeps the root bone, the key
-   reduction and the skeleton in one place, the importer.
-3. Pose estimation plugin (ONNX runtime, body/hands/face), multi-camera
-   calibration and triangulation, IMU suits.
-4. Cleanup tools (foot lock, outlier rejection, keyframe reduction), take
-   browser, timecode sync, live link into a level (stream to a character).
+`mocap_capture::take_to_bvh` writes the character's posed bones as a `.bvh`, and the project's import makes the skeleton and
+`.animseq` (retarget with an `.ikretarget`). One format in between keeps the root bone, the key reduction and the skeleton in one
+place, the importer.
 
 ## Decisions
 
 - Extension `.mocap`, magic `PMOC`. Not Foxglove's MCAP: that is a robotics
   log container; ours is a typed animation take. No conflict on magic.
 - Raw is sacred: filters and retargeting are views over the raw take.
-- No model ships in phase 1: honest about what a camera can do today.
 
 ## Unverified / known gaps
 
@@ -178,8 +172,7 @@ gap. The overlay draws them on that camera's tile.
   `PULSAR_MOCAP_POSE_MODEL_FILE`, and a build without it asks for a model. A model
   file wins over the built-in one: the path chosen with `Pose model`, else
   `PULSAR_MOCAP_POSE_MODEL`, else `<project>/.pulsar/models/pose.onnx`.
-- Not built: converting keypoints to joint rotations (retargeting), multi-person,
-  and triangulating calibrated cameras into 3D.
+- One person only.
 
 ## The Scene panel (as built)
 

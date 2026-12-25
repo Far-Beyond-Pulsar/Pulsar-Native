@@ -11,9 +11,6 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
-use installed_plugins::foliage_plugin::foliage_editor::level_editor::{
-    domain, edit_foliage, foliage_sets,
-};
 use installed_plugins::voxel_plugin::voxel_component::{
     presets::VoxelWorldPreset, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
@@ -352,105 +349,69 @@ fn a_voxel_world_is_one_undo_step_that_selects_its_terrain_and_moves_the_camera(
     );
 }
 
-/// The foliage palette is the foliage plugin's editor data: saved with the
-/// level under `foliage_sets`, read back on open, kept by world-only saves.
+/// How the Foliage brush scatters a volume's meshes is the volume's own
+/// property: saved with the level and read back with it.
 #[test]
-fn foliage_palette_round_trips_with_selection_and_placement() {
-    use foliage_sets::{FoliageSelection, FoliageSetLibrary};
+fn foliage_brush_rules_are_saved_with_the_volume() {
+    use installed_plugins::foliage_plugin::foliage_component::stored::PlantBrushRule;
+    use installed_plugins::foliage_plugin::foliage_component::FoliageVolume;
+    use ui_level_editor::commands::TypedComponent;
+    use ui_level_editor::scene_edit::{ObjectType, SceneObjectData, Transform};
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("foliage.level");
-    let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
-    edit_foliage(&mut state.write(), |foliage| {
-        let library = &mut foliage.foliage_sets;
-        let set = library.add_set();
-        library.set_mut(set).unwrap().name = "Meadow".into();
-        let oak = library
-            .add_member(set, "assets/trees/oak.glb".into())
-            .unwrap();
-        let bush = library
-            .add_member(set, "assets/plants/bush.fbx".into())
-            .unwrap();
-        library.member_mut(set, bush).unwrap().enabled = false;
-        library
-            .member_mut(set, oak)
-            .unwrap()
-            .placement
-            .set_density(27.0);
-        library
-            .member_mut(set, oak)
-            .unwrap()
-            .placement
-            .set_scale_min(0.7);
-        library.selection = Some(FoliageSelection::Member(set, oak));
-        let disabled = library.add_set();
-        library.set_mut(disabled).unwrap().enabled = false;
-        library.set_mut(disabled).unwrap().expanded = false;
-        library.selection = Some(FoliageSelection::Member(set, oak));
-    });
-    assert!(state.read().scene.has_unsaved_changes);
-    let expected = domain(&state.read()).foliage_sets.clone();
-    extend::save_level_now(&state, &path).unwrap();
-    assert!(!state.read().scene.has_unsaved_changes);
-
-    let mut restored = LevelEditorState::new();
-    let (editor, _) =
-        level_io::load_from_file_with_editor_state(&mut restored.scene.world_mut(), &path).unwrap();
-    extend::load_editor_data(&mut restored, Some(&editor));
-    let library = domain(&restored).foliage_sets.clone();
-    assert_eq!(library, expected);
-    assert_eq!(library.paintable_members().count(), 1);
-    let mut library = library;
-    let added = library.add_set();
-    assert!(!expected.sets.iter().any(|set| set.id == added));
-
-    // World-only saves must preserve authoring state even with a fresh camera.
-    level_io::save_to_file_with_editor_camera(
-        &restored.scene.world(),
-        &path,
-        Some(LevelEditorCameraState {
-            position: [1.0, 2.0, 3.0],
-            yaw: 0.0,
-            pitch: 0.0,
-        }),
-    )
-    .unwrap();
-    let file: ui_level_editor::scene_edit::LevelFile =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let kept: FoliageSetLibrary =
-        serde_json::from_value(file.editor.unwrap().plugins["foliage_sets"].clone()).unwrap();
-    assert_eq!(kept, expected);
-
-    // Saving an empty palette explicitly removes the old one.
-    edit_foliage(&mut state.write(), |foliage| {
-        foliage.foliage_sets = Default::default()
-    });
-    assert!(state.read().scene.has_unsaved_changes);
-    extend::save_level_now(&state, &path).unwrap();
-    let (editor, _) =
-        level_io::load_from_file_with_editor_state(&mut restored.scene.world_mut(), &path).unwrap();
-    extend::load_editor_data(&mut restored, Some(&editor));
-    assert!(domain(&restored).foliage_sets.sets.is_empty());
-}
-
-#[test]
-fn old_levels_default_to_an_empty_foliage_palette() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("old.level");
+    let rule = PlantBrushRule {
+        mesh: "assets/trees/oak.mesh".into(),
+        per_100_m2: 27.0,
+        scale_min: 0.7,
+        align_to_normal: true,
+        ..Default::default()
+    };
+    let volume = FoliageVolume {
+        brush_rules: vec![rule.clone()],
+        ..Default::default()
+    };
     let mut state = LevelEditorState::new();
+    let added = execute_command(
+        &mut state,
+        SceneCommand::AddObjectWithComponents {
+            data: SceneObjectData {
+                id: String::new(),
+                name: "trees".to_string(),
+                object_type: ObjectType::Empty,
+                transform: Transform::default(),
+                visible: true,
+                locked: false,
+                parent: None,
+                children: vec![],
+                scene_path: String::new(),
+                props: Default::default(),
+                component_instances: None,
+            },
+            parent_id: None,
+            components: vec![TypedComponent::new(volume)],
+        },
+    );
+    assert!(added.changed, "{}", added.no_op_reason);
     level_io::save_to_file(&state.scene.world(), &path).unwrap();
-    let mut json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    json["editor"] =
-        serde_json::json!({ "camera": { "position": [0.0, 0.0, 0.0], "yaw": 0.0, "pitch": 0.0 } });
-    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
-    let (editor, _) =
-        level_io::load_from_file_with_editor_state(&mut state.scene.world_mut(), &path).unwrap();
-    assert!(editor.camera.is_some());
-    edit_foliage(&mut state, |foliage| {
-        foliage.foliage_sets.add_set();
-    });
-    extend::load_editor_data(&mut state, Some(&editor));
-    assert!(domain(&state).foliage_sets.sets.is_empty());
+
+    let restored = LevelEditorState::new();
+    level_io::load_from_file_with_editor_state(&mut restored.scene.world_mut(), &path).unwrap();
+    let world = restored.scene.world();
+    let rules: Vec<_> = world
+        .query::<&FoliageVolume>()
+        .flat_map(|(_, volume)| volume.brush_rules.clone())
+        .collect();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].mesh, rule.mesh);
+    assert_eq!(
+        (
+            rules[0].per_100_m2,
+            rules[0].scale_min,
+            rules[0].align_to_normal
+        ),
+        (27.0, 0.7, true)
+    );
 }
 
 /// A level save writes the voxel terrain's edits into the file beside the

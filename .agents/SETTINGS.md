@@ -218,6 +218,14 @@ re-reads the file and writes only the keys edited, keeping every other key (`uti
 `pulsar_content::edit_project_file`). What the keys mean: `GAMEPLAY.md`, "The game instance and level
 switching".
 
+## What makes a setting
+
+A setting is registered only when it has all four: a control with a default, code that reads it and changes what it
+names, a place where it is saved, and an answer for a missing or invalid value. No placeholders for later.
+
+Still old: `EngineSettings` (`crates/core/engine/src/settings/engine_settings.rs`), the TOML file from before this
+system, still holds `editor` and `project` fields.
+
 ## Reading a setting
 
 - Core: `global_config().get(ns, owner, key)`, or the owner module's consts.
@@ -321,8 +329,8 @@ ask for more levels than a texture has). The GPU feedback pass's own settings ar
 
 ### `project.texture_feedback` (the materials plugin)
 
-The settings of the GPU texture feedback pass (`plugins/vendor/materials`, `.agents/TEXTURE_STREAMING_PLAN.md`,
-"Texture feedback pass"). A `helio_settings::Group` (`helio_pass_materials::TEXTURE_FEEDBACK_SETTINGS`,
+The settings of the GPU texture feedback pass (`plugins/vendor/materials`, `.agents/TEXTURE_STREAMING.md`,
+"Measuring demand"). A `helio_settings::Group` (`helio_pass_materials::TEXTURE_FEEDBACK_SETTINGS`,
 registered by the plugin root with `SettingsGroupRegistration`, so the Project Settings window lists it under
 the plugin and a key marked rebuild rebuilds the graph while a live one does not), read as three typed values:
 `FeedbackLayout` (what the graph is built with, `helio_mats::FeedbackLayout`, put in the renderer config by the
@@ -346,7 +354,7 @@ exactly the reader it names, and which keys rebuild.
 | `readback_ring_depth` | 3 | 1 to 16 | the host part: `TextureDemandFeedback::with_ring_depth` (a new ring when it changes; the copies in flight in the old one are dropped) | live |
 
 A kind that has not adopted `FeedbackLayout` draws at the default divisor and logs an error once when the
-settings ask for another (`feedback::note_drawn`): see the plan's Issues log (H-1).
+settings ask for another (`feedback::note_drawn`): see `.agents/TEXTURE_STREAMING.md`, "Open".
 
 ### `project.texture_quality`
 
@@ -365,7 +373,7 @@ for its own limit, and the method says how the shared read honours it:
 
 | Key | Default | Range | Reader | Applies |
 |---|---|---|---|---|
-| `texture_sampling.anisotropy_method` | `global` | `global`, `gradient` (a third, `classes`, is built and tested in `helio_mats` but not offered: see "Texture anisotropy" in `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 19) | `helio_mats::sampling::SceneSampling::current` (the shared read's text and the table's sampler: `SamplerSettings::descriptor`) | rebuilds the graph, as the other keys of `texture_sampling`. `global` = the project's value for every texture and no code at all in the read; `gradient` = one 16x sampler, each texture's limit applied in the read (a few arithmetic operations and one texture query a sample; measured in section 19). Any filter but trilinear is `global` |
+| `texture_sampling.anisotropy_method` | `global` | `global`, `gradient` (a third, `classes`, is built and tested in `helio_mats` but not offered: it is slower than the default on every device tried) | `helio_mats::sampling::SceneSampling::current` (the shared read's text and the table's sampler: `SamplerSettings::descriptor`) | rebuilds the graph, as the other keys of `texture_sampling`. `global` = the project's value for every texture and no code at all in the read; `gradient` = one 16x sampler, each texture's limit applied in the read (a few arithmetic operations and one texture query a sample; measured in section 19). Any filter but trilinear is `global` |
 | `texture_quality.<group>_anisotropy` | -1 (inherit) | -1, or 1 to 16 (rounded down to 1, 2, 4, 8, 16) | `Quality::sampler_class` -> `texture_groups::resolve_full` -> `texture_assets::note_entry_sampler` (the texture's SceneDB entry, `set_sampler`) | live: within a frame of the change, no texture loads again. Written under every preset; read by the sampler only where the method is not `global` (the settings window cannot grey it by a key of another owner: its description says so) |
 
 A texture two groups claim takes the larger limit unless either inherits (the project's value is not known to the group registry,
@@ -380,7 +388,7 @@ so inherit wins). A project with neither key reads, writes and renders exactly a
 ### Tiled residency (`texture_quality.<group>_residency`, `streaming.texture_tiled_*`; phase E1)
 
 A group holds its textures whole (the default: one GPU texture each, trimmed and grown by demand) or tiled (128 by 128 texel
-tiles in one shared page pool, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20). On a device that cannot bind an array of
+tiles in one shared page pool, `.agents/TEXTURE_STREAMING.md`, "Tiles"). On a device that cannot bind an array of
 textures every texture that can be tiled is, whatever the key says.
 
 | Key | Default | Range | Reader | Applies |
@@ -421,13 +429,11 @@ near / medium / far / farthest; instant / instant / short / smooth. The names th
 follow are `helio_mesh_api::quality` (the consumer's contract): without the foliage plugin the meshes'
 settings have their own values.
 
-**Sizes on screen are display pixels**, so the upscaler's quality moves no hand-over. One place converts
-them, the graph's build: `FeatureSettings::insert_scaled` takes a function of the render scale and
-`BuildEnv::with_feature_settings` calls it for the frame, so every node of a graph (the geometry cull, the
-impostor cull, the G-buffer's dissolve) reads the same render pixels. That is why a changed render scale
-also rebuilds the graph (`Renderer::apply_render_scale`). Two readers are not graph settings: the VG
-runtime is shared by renderers, so its graphs multiply its error (`VgSettings::render_scale`), and the
-Clade table is written by the meshes' host part (`CladeSettings::at_scale`).
+**Sizes on screen are display pixels**, so the upscaler's quality moves no hand-over. A setting's size is a
+`helio_core::DisplayPixels`, and that is what the graph's settings and the passes hold (`ImpostorSwitch::size`,
+`StoredLiveValues`, `VgCullDynamic::tau`). A pass converts it with its frame's scale where it uses it
+(`size.at(ctx.render_scale())`), so a new render scale draws in the next frame, in the same graph. The Clade table is
+not a pass's: the meshes' host part writes it for the scale the renderer last drew at (`CladeSettings::at_scale`).
 
 | Was (render pixels) | Is (display pixels) | Default was | is | Render pixels at 100 % / 75 % (default) / 67 % / 50 % |
 |---|---|---|---|---|

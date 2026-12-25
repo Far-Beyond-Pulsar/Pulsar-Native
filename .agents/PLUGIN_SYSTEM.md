@@ -277,6 +277,62 @@ frame buffer (`helio_frame_api::FRAME_BUFFERS`); a use of another plugin's trait
 native implementer) is a requirement of its `trait` contract; a class requirement
 (`ClassSpec::requires`) is one of its `class` contract.
 
+### Using another plugin
+
+A plugin uses another only through a contract its descriptor requires, and that costs the
+frame about what the owner itself would pay, at ten thousand objects as at ten. What to use:
+
+| To | Use | Owner's side |
+|---|---|---|
+| read or write another's component in a frame | its `component_api!` | a struct in its `api` crate: the properties others may use, with their types |
+| ask it something (what is there, how far, how loud) | a trait in its `api` crate, found in the `World` | answers from what it has ready; lists go into the caller's buffer or are asked for rarely |
+| offer something of one's own to whoever wants it | a neutral contract crate in `crates/core` (`pulsar_solids`, `pulsar_liquids`) | a registration with a batch interface: regions, cursors over what changed, buffers that are kept |
+| hand rows to the GPU | a `buffer` contract | its row ABI in the consumer's api crate |
+| place it, load it, edit it, call it from a script | its class by name, through JSON | a `class` contract |
+
+Voxel terrain and physics are the example of the third: the terrain says what is solid
+through `pulsar_solids` and the bodies stand on it; neither names the other, and anything
+else that is solid or stands on something fits in too.
+
+`component_api!` (`pulsar_world_registry::class_access`) is how a component is used by those
+who do not link it:
+
+```rust
+// physics_api, the owner's api crate.
+pulsar_world_registry::component_api! {
+    /// The character controllers of a level, one object at a time.
+    pub struct CharacterController for "CharacterControllerComponent" {
+        pub desired_velocity: [f32; 3],
+        pub grounded: bool,
+    }
+}
+
+// Another plugin's system.
+let Some(controllers) = CharacterController::resolve() else { return }; // physics is absent
+for object in walking {
+    let Some(at) = controllers.on(world, object) else { continue };
+    controllers.desired_velocity.set(world, at, velocity);
+}
+```
+
+`resolve` looks the names up, once for a frame. After that `get` borrows the live value and
+`set` writes it, with nothing allocated: SceneDB's hooks and the class's `property_written`
+run as for any write, and a value it already has is not written, so nobody hears of a change
+that is none. Only properties of a type others can name are offered. The owner tests that
+its api resolves.
+
+What holds it:
+
+- `cargo repo-check plugins` (`just arch`, and CI) fails when a crate links another plugin's
+  crate that is in no required `api` contract, when a plugin names a class whose `class`
+  contract it does not require, when code a game runs uses components by name
+  (`get_component_property`, `call_component_method`, `to_json`), and when an api is declared
+  for another plugin's class. `architecture/plugin-access-allowed.txt` holds what may, with
+  reasons, and only shrinks.
+- `plugins/installed/tests/plugin_api_costs.rs` calls each api for ten thousand objects and
+  fails when a call allocates or, in an optimized build, when others pay several times what
+  the owner pays. A new `api` contract needs a case there or a reason.
+
 ### Component classes
 
 `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, presentation })`
@@ -303,7 +359,8 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
 - **presentation**: `Facade` shows one card in the inspector and one entry in the
   component tree over the class and its nested members (each member's properties a section
   of the card); the members stay real components of their own plugins. The script surface
-  is the facade's properties and methods.
+  is the facade's properties and methods. `Internal` is for a class the plugin makes itself
+  on objects of its own: the editor does not offer it (`pulsar.fluids`' saved state).
 
 A disabled plugin's classes load as `UnresolvedComponent`s with their data kept and save
 back unchanged. The proof is `plugins/vendor/character` (`pulsar.character`, a facade over
@@ -409,7 +466,7 @@ A class's lifecycle is a registration of its own, never reflected methods:
 `ClassSpec::actor` makes `Components::class` add an `ActorRegistration`
 (category `component.lifecycle`, origin the plugin root), gated with the class
 (`class_enabled`: a disabled plugin's table is not handed out or driven) and
-carried across plugin libraries by the world runtime (`ABI_VERSION` 8, the
+carried across plugin libraries by the world runtime (`ABI_VERSION` 9, the
 fingerprint covers `ActorRegistration` and `ActorTable`). A class that uses
 `#[register_component_runtime]` gets its table from the macro instead
 (`EngineActor`, link-time, still gated by the class name; the raw `inventory`
@@ -1129,7 +1186,7 @@ new does not, so no value is lost (`pulsar.rust` does it for
 ## SceneDB ABI 10 and DLL plugins (2026-12-02)
 
 SceneDB's `runtime::ABI_VERSION` is 10 (virtual texture ids, a physical texture table and a change
-journal: `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` sections 15 and 17). A dynamic plugin library built
+journal: `.agents/TEXTURE_STREAMING.md`). A dynamic plugin library built
 against ABI 9 is refused at load (`scenedb_impl/src/runtime.rs`), not run: rebuild every DLL plugin with
 `cargo run -p plugin_builder` (the editor and the plugins must carry the same SceneDB). A material row's
 texture field is a handle (an id and a generation), not a table position: a plugin that wrote
@@ -1137,4 +1194,4 @@ texture field is a handle (an id and a generation), not a table position: a plug
 that read a slot as an index into the bound table must read through `scene_texture_*` (the materials api's
 WGSL) instead. Linked mode (`--features link-plugins`) has no DLL to refuse.
 
-**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.
+**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING.md`, "Tiles"):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.

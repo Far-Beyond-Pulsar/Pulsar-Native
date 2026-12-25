@@ -797,6 +797,25 @@ default (off).
 | **M9** Mesh objects and the VG skeleton | a `StaticMeshComponent` with a cooked Clade draws through the object batch's near path (the object batch offers its plant instances as a `CladeSource`); `virtual_geometry` on a volume or object uses VG for the skeleton only | `smart_parts` (volume setting and plan text), the VG run's leaf handling for Clade assets; the memory note "VG breaks on trees" is answered for Clade assets (the user decides to close it) | render_acceptance: a mesh object with a Clade draws, disabled restores classic; VG skeleton harness IoU >= 0.989 (the VG finding) |
 | **M10** Forest gate | defaults review against measurements; `switch_pixels` default change only if gate (b) holds | the old classic near path's per-section-only branch if Clade covers every case it covered (else it stays as the fallback, which it is) | the whole forest at 2560x1440 on the 4090 <= 8.3 ms at every station (the user's run); image difference at the six stations no worse than v7 of the fourth pass, better where the species changed |
 
+#### M9 as built: mesh objects (Plugin_Meshes#60; type-checked and shader tests only, not run)
+
+- **Setting** `clade.mesh_objects` (default off: a mesh object draws its mesh). Needs `clade.enabled`.
+- **Which objects:** a `StaticMeshComponent` whose mesh has an authored `.plantsrc` beside it, or a derived one
+  already stored. Nothing is derived for a mesh object.
+- **Path, not the object batch.** The M9 row above planned the object batch's near path. Built instead:
+  `meshes_component::plant_objects_host` wants each such mesh as a composed plant (`OwnedGeometryWant`) and names
+  the objects, by static-mesh instance row, once the plant is resident and the run can draw
+  (`MeshPlantRun::ready`). The VG instance derivation's `cs_plants` takes them out of the classic, whole-mesh VG
+  and impostor draws and lists them (`MESH_PLANT_LIST`). `VgPlantInstancesPass` expands the list per view (proxy
+  when small, else one composed instance a placement in view).
+- **A run of its own** (`helio_mesh_api::VG_PLANTS`), not an append to the direct run: the direct run has one
+  publisher of instances, object rows and parts (stored foliage), and appending would need that writer's buffers
+  shared or its object rows copied every frame. The run is in the graph only while the setting is on.
+- **Shadows** still come from the classic mesh (the suppression is main view only).
+- **Proxy rule** moved from the foliage plugin to `helio_mesh_api::CLADE_FORM_SNIPPET`, which both include.
+- **Not built:** portals, a cluster budget for the run (stored foliage has one), the VG-skeleton half of M9.
+- **Not verified:** the M9 gates (render_acceptance, VG skeleton harness IoU) and any frame on a GPU.
+
 ## 5. Risks
 
 1. **The thickness split may still tear bark** on scanned assets whose twig and leaf share one surface. Fallback:
@@ -1716,7 +1735,7 @@ viewport's feed restarts after a setting rebuilds the graph and 8 s was too shor
 | 0. Which GPU stage bounds the near cost (render scale 100/50%, alpha mode, depth-only; section 5) | **Measured (M2.E): per triangle**, about 11 G triangles/s, flat across a 4x change in pixels per plant; alpha mode not measured. So the triangle budget is the right unit, and step 4 (compute raster of tiny triangles through the VG assembly route below) is the GPU design |
 | 1. Stochastic pruning (Cook, Halstead, Planck, Ryu, SIGGRAPH 2007) with a per-frame rotating subset, twigs pruned with width kept | **Built and measured** (M2.B): the temporal subset is what passes the floor. Contrast preservation of survivors (the paper's colour correction) was not built: with the rotating subset the resolved colour mean and p99 are already below the floor at every camera (beech 4.55 against 4.93 at the hand-over), so it has nothing measurable to fix here; it returns if a static subset is ever needed (shadows) |
 | 2. Merging a branch's leaves and twigs before simplifying coarse levels (van Antwerpen et al., Proc. ACM CGIT 2026) | **Measured and rejected for the hand-over.** `m2_merged_levels`: beech's merged branch prototypes need 3.2 k / 8.3 k / 2.7 k triangles at the 0.5 px error of the hand-over (61 / 16 / 64 mm), against about 410 triangles a branch with pruned pieces (348 k / 742 branches + trunk). Merging pays only where pieces cannot be pruned (none in beech) |
-| 3. Voxel aggregate levels inside branch prototypes | **Not built: waits for the user's decision.** Data layout designed below |
+| 3. Voxel aggregate levels inside branch prototypes | **Not built.** Measured on the CPU (research sections 8 and 9): cells look right only at a pixel or less, where they need many times the triangles of the levels. Data layout designed below |
 | 4. Clade clusters through the VG compute raster, visibility buffer and dense tiles | Chosen by step 0; designed below, not built |
 
 **Step 3, data layout only (design; nothing built):** a brick level inside a branch prototype's chain, never a
@@ -2068,8 +2087,24 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
     8 to 16 times do not cover what the shoot covers from every direction.
   - A shoot as one piece also loses per-needle thinning near the camera (9 M at 25%).
   - With merged shoots, pine is 454 k, over budget.
-  - Spruce's needle budget stays open. Remaining choices: a per-plant `max_boost` (11/16), spruce over budget, or
-    a generator with far fewer shoots.
+  - Spruce's needle budget stayed open here; see the exception recorded 2026-12-25 below.
+- **Spruce's budget exception (recorded 2026-12-25, Plugin_PlantSpecies #8).** `plant_fidelity.rs::m2_budget_study`
+  on main, gate configuration (`default:pe=0.5,thin=2,boost=3,twig=1,twiglen=32,widen=16,temporal=1`), 16
+  cameras a distance, triangles at the hand-over against the 364 k average:
+
+  | Plant | triangles | 100% | 50% | 25% |
+  |---|---|---|---|---|
+  | beech_B | 292,710 | 16/16 | 16/16 | 16/16 |
+  | spruce_A, no override (the preset) | 698,688 | 16/16 | 12/16 | 3/16 |
+  | spruce_A, `max_boost` 4 in `.plantedit` | 414,531 | 16/16 | 12/16 | 3/16 |
+
+  No setting tried passes 16/16 at the hand-over within 364 k (measured earlier the same day: `max_boost` 4 with a
+  twig cap of 16, 15/16 at 394 k; `max_boost` 6, 8/16 at 211 k). **Spruce is therefore an exception to the
+  per-plant average**: 1.9 times it as the preset stands, 1.14 times with `max_boost` 4, which draws fewer
+  triangles for the same camera counts and stays off by default. The counts are the CPU harness's and its
+  configuration rotates thinned leaves each frame (`clade.temporal` is off in the editor); no on-screen check
+  and no GPU cost. A generator with fewer needle shoots would end the exception and changes the look. Beech is
+  within the budget.
 - **The bench level's other trees (`study44_aspen_alder`, `study45_split_mixed`, sheets there).** Sources written
   with the bench tool (`usd_inst plantsrc`, as beech_B and hazel_B) into `clade_m1\src` and beside each mesh in
   the bench project. Cameras at 100 / 50 / 25 (hand-over triangles):
@@ -2863,6 +2898,14 @@ Written, not built or run. The step 2 and step 3 designs above are replaced by t
   one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
   take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
   built: both need the cull and raster to draw two levels with complementary keys.
+  **Built 2026-12-25 for levels of the cut** (not for proxy and placements): `virtual_geometry.level_fade_band`
+  ("Level Cross-fade", 0 = off, the default). While a group's error is within the band above tau, a cluster keeps
+  the dither values in `[share of its own error, share of its parent's)` (`level_share`; CPU twin
+  `reference::cut_fade`), so along any leaf-to-root path every pixel has exactly one level. The share is projected
+  error, not time, and there is one dither value per pixel and instance (the hand-over's). It replaces the
+  hysteresis while on. The fade word sits after the entries of the cull's `visible` buffer, allocated only while
+  the band is on; all five raster tiers test it. Not measured: GPU cost and the slow-dolly gate. The cut's other
+  consumers (the shadow proxies, the stored-foliage compose) do not read the word.
 
 #### Item 4: each material's own cull mode in Clade (read, not built, 2026-12-11)
 
@@ -2907,6 +2950,11 @@ against the code:
 | A mirrored piece inside a prototype | Was open: the composed cook kept the source's winding and turned the normals inward, so a one-sided mirrored leaf showed from its other side. Fixed |
 | The tile tier | Handled: `vg_tri_setup` culls with the same flags |
 | The dense tier (`tier3`, off by default) | Open: the opaque peel (`peel.wgsl`, `setup_tri`) draws both windings. Cut-out leaves never reach it |
+
+**Sidedness through the tiers (2026-12-25, run on an RTX 4090).** `gpu_composed_masked` (hardware, atomic and tiled
+rasters, plain and composed, mirrored or not) passes on DX12 and Vulkan: a one-sided back face covers 0 pixels. DX12
+clears the `R32Uint` visibility target to 0, not `VIS_EMPTY`, so that test keeps its cluster off row 0 and a reader
+decides by depth. The coverage ratio looking up (`clade_ab`) has not been measured since.
 
 The composed cook also gave every vertex any perpendicular of its normal as tangent, so normal maps lay at an
 arbitrary angle on each leaf; it now runs the importer's MikkTSpace over each level (`corner_tangents`).
@@ -2965,11 +3013,13 @@ composed plants, and what a scene past a bound shows:
 |---|---|---|
 | The cluster budget (`cs_clade`) | The nearest plants are Clades; the rest are listed far: their impostor, or nothing where they have no atlas | Warning from the stored cull |
 | The device's buffer binding limit on the object rows (`row_limits`) | The buffers stop there and the cluster budget is lowered until the rows fit (`CladeRowBudget`), nearest first as above | The same warning, naming the limit |
-| Compose jobs, while the buffer grows | The plant draws as its proxy; without a resident proxy it is dropped for those frames | No (frames) |
-| Instance and object rows, while the buffers grow | Placements are dropped, in list order, until the read-back grows the buffers (a few frames) | No (frames) |
+| Compose jobs, while the buffer grows | The plant draws as its proxy; without a resident proxy it is dropped for those frames | Counted (`foliage.stored.vg_dropped`, `_frames`); a warning when it persists |
+| Instance and object rows, while the buffers grow | Placements are dropped, in list order, until the read-back grows the buffers (a few frames) | The same counters and warning |
 | `MAX_PLACEMENTS_PER_PLANT` (65,536) | The plant's remaining placements are not drawn | Warning from the expansion |
 
-**Portals (not built).** Composed instances exist only in `VgRun::FOLIAGE`, which is not drawn through chains. The
+**Portals (not built).** A portal view draws no composed plant (test
+`composed_instances_are_not_drawn_through_portals`, `helio_vg_format`). Composed instances are published rows of
+the direct run, which is not drawn through chains. The
 portal run walks the scene's instance BVH, which never holds a composed instance, so the skip in
 `vg_portal_instances.wgsl` is not reached. What is missing is stored plants through portals at all (no stored pass
 reads a chain). Design: a chained foliage run (`VgRun` with registry instances, remaps and composed parts), fed by a
@@ -2978,14 +3028,9 @@ one more expansion for every live chain, instance and object-row buffers per cha
 words (4 B an instance); nothing while no portal is live. It should follow the stored cull's budget, shared across
 chains, not add one.
 
-**Ray-traced dense backend (not built, and not to be built on `vg-dense`: Plugin_Meshes PR #89 removes that
-tier, and with it this gap; no other ray path holds composed instances).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
-so a composed placement is its whole prototype: no thinning and no enlargement of survivors. The differences show
-only on dense tiles that take this tier. Options: (a) leave composed instances to the compute tier (send a tile with
-a composed cluster there): no memory, the compute tier's cost on those tiles; the smallest. (b) A structure per
-thinning share step (for example 4 steps): matches the shares in steps, 4 times the prototypes' structure memory and
-builds. (c) One structure per part: matches exactly, one top-level instance per part (hundreds per placement), too
-many for a near field. Plugin_Meshes #89 (open) removes `vg-dense`; decide this after it.
+**Ray-traced dense backend: gone.** Plugin_Meshes #89 removed the `vg-dense` tier, the only ray path that placed
+whole instances; no other ray path holds composed instances, so there is no such gap to test.
+
 **As built (2026-12-22, Plugin_Meshes #52; not compiled, not run, not measured).**
 - Setting `clade.cull` (Clade group, advanced, live): "Every Twig and Leaf" (`full`), "Off Screen Only"
   (`frustum`), "Whole Trees Only" (`plant`). **Default `full`**, which is what ran before; the design's "cheapest
@@ -3006,9 +3051,7 @@ many for a near field. Plugin_Meshes #89 (open) removes `vg-dense`; decide this 
 - Not built: the CPU twin in `reference.rs`. Tests: GPU ones in `gpu_cull.rs` (every visible piece and the same cut
   across views, occluder, fallback), unit tests in `core.rs`, the override's validation in `shader_validation.rs`.
 
-Open in this slice: the ray-traced dense backend places whole instances (a composed instance goes in unthinned and
-not enlarged); portals skip composed instances; `clade.max_composed_rows` (the compose jobs are capped at
-`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the A/B (g). The stochastic mask (e) is the per-pixel
+Open in this slice: composed plants through portals (above); the A/B (g). The stochastic mask (e) is the per-pixel
 dither ("Thinned leaf dither" below).
 
 #### Thinned leaf dither (Plugin_Meshes#53, built, off by default)
@@ -3036,7 +3079,12 @@ dither ("Thinned leaf dither" below).
   NEAR_PARTS class, cross-fade, shadows, wind; so no in-editor A/B and no
   measurement of gate (b) (+1.0 ms at `switch_pixels` 200).
 - Phase 4 (species into the bench level).
-- The `.mesh` route into the cook (needs the USD composition in Solid3D, M0 revision 4).
+- The `.mesh` route into the cook is built (Plugin_Meshes #164): the import option "Plant" (USD, off by default)
+  writes the whole file as one `.mesh` and, beside it, a `.plantsrc` with every mesh of the file as one prototype
+  of one piece, placed where the file draws it (`component/src/import/plant.rs`). Its materials are the mesh's
+  sections; the Clade preparer cooks it like any authored source. The file's own nested grouping (a twig as one
+  prototype) is not kept: the loader places meshes, not instancers. A source over the loader's baked triangle
+  limit cannot be imported this way. Not run on the bench assets.
 
 ## Report (helio-architecture)
 

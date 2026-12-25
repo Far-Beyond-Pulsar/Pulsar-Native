@@ -249,7 +249,7 @@ fn is_reserved(name: &str) -> bool {
 }
 
 /// The folder name of the game `name`.
-fn game_folder(name: &str) -> String {
+pub(crate) fn game_folder(name: &str) -> String {
     let safe: String = name
         .trim()
         .chars()
