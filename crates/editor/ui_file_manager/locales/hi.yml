@@ -17,6 +17,7 @@ FileManager.Refresh: "रीफ़्रेश करें"
 # Context Menu Items
 FileManager.NewFile: "नई फ़ाइल"
 FileManager.NewFolder: "नया फ़ोल्डर"
+FileManager.NewItem: "नया"
 FileManager.Open: "खोलें"
 FileManager.OpenWith: "इसके साथ खोलें"
 FileManager.Rename: "नाम बदलें"

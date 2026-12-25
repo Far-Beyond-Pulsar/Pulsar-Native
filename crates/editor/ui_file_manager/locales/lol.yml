@@ -17,6 +17,7 @@ FileManager.Refresh: "Refraysh"
 # Context Menu Items
 FileManager.NewFile: "Noo File"
 FileManager.NewFolder: "Noo Foldr"
+FileManager.NewItem: "Noo"
 FileManager.Open: "Opn"
 FileManager.OpenWith: "Opn Wif"
 FileManager.Rename: "Reenaem"

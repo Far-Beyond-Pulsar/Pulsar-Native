@@ -285,3 +285,5 @@ Sprite.Timeline.OnionAfter: 後 %{count}
 Sprite.Timeline.PlaysTag: タグ「%{name}」を再生
 Sprite.Timeline.PlaysAll: 全フレームを再生
 Sprite.Timeline.Duration: "%{ms} ms、合計 %{total} ms"
+
+
