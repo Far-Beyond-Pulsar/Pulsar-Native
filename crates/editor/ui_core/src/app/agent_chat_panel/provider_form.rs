@@ -77,7 +77,10 @@ impl super::configuration::AiConnections {
             .iter()
             .find(|(field, _)| field.required && values[field.key].trim().is_empty())
         {
-            form.error = Some(format!("Enter {}.", field.label));
+            form.error = Some(format!(
+                "Enter {}.",
+                pulsar_plugins::translated(field.label)
+            ));
             cx.notify();
             return;
         }
@@ -160,16 +163,16 @@ impl super::configuration::AiConnections {
                         .w_full()
                         .gap_1()
                         .child(div().text_sm().child(if field.required {
-                            field.label.to_owned()
+                            pulsar_plugins::translated(field.label)
                         } else {
-                            format!("{} (optional)", field.label)
+                            format!("{} (optional)", pulsar_plugins::translated(field.label))
                         }))
                         .child(TextInput::new(input).w_full().disabled(form.busy))
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(field.description),
+                                .child(pulsar_plugins::translated(field.description)),
                         )
                 }))
                 .children(form.error.as_ref().map(|error| {

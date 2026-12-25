@@ -17,6 +17,7 @@ FileManager.Refresh: "Обновить"
 # Context Menu Items
 FileManager.NewFile: "Новый файл"
 FileManager.NewFolder: "Новая папка"
+FileManager.NewItem: "Создать"
 FileManager.Open: "Открыть"
 FileManager.OpenWith: "Открыть с помощью"
 FileManager.Rename: "Переименовать"
