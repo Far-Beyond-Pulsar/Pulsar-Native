@@ -17,7 +17,7 @@ pub use proxy::{
 };
 pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
 
@@ -94,6 +94,20 @@ impl RayTest {
     }
 }
 
+/// The ray under the pointer, as a kind's test gets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickRay {
+    /// In the object's local space.
+    pub origin: Vec3,
+    /// In the object's local space, of the length that makes a hit parameter a world distance.
+    pub direction: Vec3,
+    /// In the world, exactly as it was cast: for an object so large that its local space is coarse
+    /// in f32 (a planet, half a metre at its ground).
+    pub world_origin: DVec3,
+    /// In the world, of unit length.
+    pub world_direction: DVec3,
+}
+
 /// A kind's pick contract: the shape of its objects and how a ray refines it.
 /// The kind's plugin root submits one (`p.add`); the readers name no kind.
 pub struct PickRegistration {
@@ -104,11 +118,9 @@ pub struct PickRegistration {
     pub name: &'static str,
     /// `object`'s pick shape of this kind in its local space; `None` when it has none (or none loaded yet).
     pub shape: fn(world: &World, object: Entity) -> Option<PickShape>,
-    /// A ray in `object`'s local space (the direction's length makes the hit parameter a world
-    /// distance) against its content of this kind: `None` when it has no content to test (the
+    /// A ray against `object`'s content of this kind: `None` when it has no content to test (the
     /// shape is the answer). Absent: the shape alone decides.
-    pub hit:
-        Option<fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<RayTest>>,
+    pub hit: Option<fn(world: &World, object: Entity, ray: &PickRay) -> Option<RayTest>>,
     /// Every enabled triangle of this kind in `world`, in its object's local space, until `visit`
     /// returns `false` (placement and origin code). Absent: none.
     /// Only of the objects `wanted` accepts, asked before anything of them is read.
@@ -260,8 +272,7 @@ pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)
 pub(crate) fn local_hits(
     world: &World,
     object: Entity,
-    origin: Vec3,
-    direction: Vec3,
+    ray: &PickRay,
     mut answer: impl FnMut(RayTest),
 ) {
     for registration in pulsar_plugins::registered::<PickRegistration>() {
@@ -269,8 +280,8 @@ pub(crate) fn local_hits(
             continue;
         };
         let refined = match registration.hit {
-            Some(hit) => hit(world, object, origin, direction),
-            None => shape.ray(origin, direction).map(RayTest::Done),
+            Some(hit) => hit(world, object, ray),
+            None => shape.ray(ray.origin, ray.direction).map(RayTest::Done),
         };
         if let Some(result) = refined {
             answer(result);

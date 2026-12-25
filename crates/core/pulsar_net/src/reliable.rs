@@ -98,6 +98,11 @@ impl Outbox {
         true
     }
 
+    /// Bytes that have not arrived yet.
+    pub fn queued(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// Whether everything queued has arrived.
     pub fn idle(&self) -> bool {
         self.bytes.is_empty()

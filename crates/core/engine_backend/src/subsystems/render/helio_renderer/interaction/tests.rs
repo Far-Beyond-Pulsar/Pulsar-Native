@@ -676,8 +676,9 @@ inventory::submit! {
                 .get::<TestRefined>(object)
                 .map(|_| PickShape::Custom { min: Vec3::splat(-0.5), max: Vec3::splat(0.5) })
         },
-        hit: Some(|world, object, origin, direction| {
+        hit: Some(|world, object, ray| {
             world.get::<TestRefined>(object)?;
+            let (origin, direction) = (ray.origin, ray.direction);
             // The right half only (x >= 0), at the box's front face.
             let t = (0.5 - origin.z) / direction.z;
             let x = origin.x + direction.x * t;

@@ -1,0 +1,211 @@
+//! Digging in a multiplayer game: the server digs, its players have the same
+//! ground, whenever they join, and cannot dig on their own.
+
+use std::time::{Duration, Instant};
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt as _;
+use glam::DVec3;
+use installed_plugins::voxel_plugin;
+use pulsar_content::ContentRoot;
+use pulsar_core::TickMode;
+use pulsar_game::tick::TickLoop;
+use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::pulsar_scene_model::attachments;
+use serde_json::json;
+use voxel_plugin::voxel_component::data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape};
+use voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
+use voxel_plugin::voxel_component::world::{append_edits, terrain_world};
+use voxel_plugin::voxel_component::{
+    AsteroidFieldComponent, VoxelTerrainComponent, VoxelTerrainLayersComponent,
+};
+
+#[path = "common/blueprint_game.rs"]
+mod blueprint_game;
+use blueprint_game::{component, level, object, write};
+
+/// Level ground at 2 m that lets go of what hangs, and a field of rocks.
+fn write_level(project: &std::path::Path) {
+    let mut ground = VoxelTerrainComponent::plane(256.0);
+    ground.falling = true;
+    let rocks = AsteroidFieldComponent {
+        count: 8,
+        shapes: 2,
+        radius: 60.0,
+        voxel_size: 2.0,
+        ..AsteroidFieldComponent::default()
+    };
+    let components = json!({
+        "ground": [
+            component("VoxelTerrainComponent", json!(ground)),
+            component(
+                "VoxelTerrainLayersComponent",
+                json!(VoxelTerrainLayersComponent::flat(2.0))
+            ),
+        ],
+        "rocks": [component("AsteroidFieldComponent", json!(rocks))],
+    });
+    let objects = vec![object("ground", 0.0), object("rocks", 5000.0)];
+    write(
+        &project.join("a.level"),
+        &level(objects, components, json!({})),
+    );
+}
+
+fn on(world: &World, object: &str, class: &str) -> Entity {
+    let object = world.entity_for(object).expect("in the level");
+    let instances = attachments::instances(world, object).into_iter();
+    let is = |e: &Entity| attachments::meta(world, *e).is_some_and(|m| m.class_name == class);
+    instances.into_iter().find(is).expect("it has one")
+}
+
+fn ground(world: &World) -> Entity {
+    on(world, "ground", "VoxelTerrainComponent")
+}
+
+fn ball(center: [f64; 3], radius: f64, op: VoxelBrushOp) -> VoxelBrushEdit {
+    VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Sphere,
+        op,
+        material: if op == VoxelBrushOp::Add { 3 } else { 0 },
+        height: 0.0,
+    }
+}
+
+fn dig(game: &TickLoop, edits: Vec<VoxelBrushEdit>) -> Result<(), String> {
+    let mut store = game.scene_store.write_traced();
+    let ground = ground(&store.world);
+    append_edits(&mut store.world, ground, edits)
+}
+
+fn edits(game: &TickLoop) -> usize {
+    let store = game.scene_store.read_traced();
+    let ground = ground(&store.world);
+    (store.world.get::<VoxelTerrainComponent>(ground)).map_or(0, |terrain| terrain.edits.len())
+}
+
+/// What the ground is made of at some points, once it is built.
+fn cells(game: &TickLoop, points: &[[f64; 3]]) -> Vec<u32> {
+    let mut store = game.scene_store.write_traced();
+    assert!(wait_for_voxel_worlds(
+        &mut store.world,
+        Duration::from_secs(60)
+    ));
+    let planet = terrain_world(&store.world, ground(&store.world)).expect("built");
+    let at = |p: &[f64; 3]| {
+        let (cell, _) = planet.grid().locate(DVec3::from_array(*p));
+        planet.material(cell)
+    };
+    points.iter().map(at).collect()
+}
+
+fn game() -> TickLoop {
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    let mut game = TickLoop::new(TickMode::default(), 0);
+    game.set_blocking_level_loads(true);
+    game
+}
+
+fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !done(games) {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        for game in games.iter_mut() {
+            game.tick_once();
+            // As a game that draws and a dedicated server do.
+            let mut store = game.scene_store.write_traced();
+            pulsar_world_registry::install_scene_subsystems(&mut store);
+            store.simulate();
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+#[test]
+fn players_have_the_ground_the_server_dug() {
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path());
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut server = game();
+    server.request_level("a.level");
+    server.tick_once();
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let join = || {
+        let mut client = game();
+        client.connect(&address, None).expect("connects");
+        client
+    };
+    let playing = |g: &[TickLoop]| {
+        let there = |game: &TickLoop| game.current_level() == Some("a.level");
+        g.iter().all(there)
+    };
+    let mut games = vec![server, join()];
+    run_until(&mut games, "the player loads the level", playing);
+
+    // A block on a post: digging the post away lets it fall.
+    let (hole, post, block) = ([20.0, 1.0, 0.0], [0.0, 3.0, 0.0], [0.0, 6.0, 0.0]);
+    let points = [hole, post, block, [40.0, 1.0, 0.0]];
+    let built: Vec<_> = (4..10)
+        .map(|half| ball([0.0, f64::from(half) * 0.5, 0.0], 0.6, VoxelBrushOp::Add))
+        .chain([ball(block, 1.5, VoxelBrushOp::Add)])
+        .collect();
+    let before = built.len();
+    dig(&games[0], built).unwrap();
+    run_until(&mut games, "the player has what was built", |g| {
+        edits(&g[1]) == before
+    });
+    assert_eq!(cells(&games[1], &points), cells(&games[0], &points));
+    let refused = dig(&games[1], vec![ball(hole, 1.0, VoxelBrushOp::Remove)]);
+    assert!(refused.unwrap_err().contains("runs on the server"));
+    assert_eq!(edits(&games[1]), before);
+
+    let holes = [hole, post].map(|at| ball(at, 1.0, VoxelBrushOp::Remove));
+    dig(&games[0], holes.to_vec()).unwrap();
+    // The server finds what hangs, and only it.
+    run_until(&mut games, "the block is out of the ground", |g| {
+        edits(&g[0]) == before + 3 && edits(&g[1]) == before + 3
+    });
+    games.push(join());
+    run_until(&mut games, "someone joins late", |g| {
+        playing(g) && edits(&g[2]) == before + 3
+    });
+    let of_server = cells(&games[0], &points);
+    assert_eq!(of_server[..3], [0, 0, 0]);
+    assert_ne!(of_server[3], 0);
+    for player in &games[1..] {
+        assert_eq!(cells(player, &points), of_server);
+    }
+
+    // The rocks of a field, too.
+    let rocks = |game: &TickLoop| {
+        let store = game.scene_store.read_traced();
+        let field = on(&store.world, "rocks", "AsteroidFieldComponent");
+        let field = store.world.get::<AsteroidFieldComponent>(field);
+        field.map_or(Vec::new(), |field| field.edits.clone())
+    };
+    {
+        let mut store = games[0].scene_store.write_traced();
+        let field = on(&store.world, "rocks", "AsteroidFieldComponent");
+        let edit = voxel_plugin::voxel_component::RockEdit {
+            rock: 3,
+            centre: [1.0, 2.0, -0.5],
+            radius: 2.0,
+            material: 0,
+        };
+        let mut field = store
+            .world
+            .get_mut::<AsteroidFieldComponent>(field)
+            .unwrap();
+        field.edits.push(edit);
+    }
+    let dug = rocks(&games[0]);
+    run_until(&mut games, "the rock is dug everywhere", |g| {
+        g[1..].iter().all(|player| rocks(player) == dug)
+    });
+}

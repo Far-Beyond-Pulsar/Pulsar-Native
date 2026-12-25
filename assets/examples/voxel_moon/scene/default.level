@@ -102,6 +102,8 @@
           "generator_version": 1,
           "seed": 75,
           "generator_parameters": "",
+          "gravity": 1.62,
+          "gravity_reach": 2.0,
           "air": "None",
           "air_density": 1.0,
           "air_tint": [
