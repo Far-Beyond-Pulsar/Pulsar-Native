@@ -5025,6 +5025,7 @@ dependencies = [
 name = "fluids_component"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "editor_task_queue",
  "engine_class_derive",
  "fluids_sim",
@@ -5065,6 +5066,7 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde",
  "serde_json",
  "ui_level_editor",
 ]

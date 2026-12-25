@@ -348,6 +348,7 @@ impl TickLoop {
         let (Some(level), Some(content)) = (level, self.content_for_levels()) else {
             return false;
         };
+        self.write_components();
         let went = self.depart(leaving);
         let Some(news) = self.gather_news() else {
             return false;
