@@ -20,7 +20,7 @@ use ui::{
 
 use crate::ReloadCode;
 use crate::link::{Heard, link};
-use crate::look::{Look, findings, look};
+use crate::look::{Look, findings, look, reasons};
 
 const SOURCE: &str = "Live edits";
 /// How often what the tool said is looked at.
@@ -165,7 +165,7 @@ fn reload(window: &mut Window, cx: &mut App) {
     };
     match look(&state) {
         Look::Waiting(_) | Look::Errors(_) => send(ToTool::Apply),
-        Look::NewStart { package, why } => ask_restart(Some((package, why)), window, cx),
+        Look::NewStart => ask_restart(window, cx),
         Look::Ready => window.push_notification(
             Notification::info(t!("LiveEdit.UpToDate").to_string())
                 .id::<LiveEditNotification>()
@@ -182,20 +182,25 @@ fn send(message: ToTool) {
     }
 }
 
-fn ask_restart(reason: Option<(String, String)>, window: &mut Window, cx: &mut App) {
+fn ask_restart(window: &mut Window, cx: &mut App) {
+    let state = link().and_then(|link| link.heard().state);
+    let reasons = state.as_ref().map(reasons).unwrap_or_default();
     window.open_modal(cx, move |modal, _, cx| {
-        let mut words = v_flex().w_full().gap_3();
-        if let Some((package, why)) = &reason {
-            words = words.child(div().text_sm().child(format!("{package}: {why}")));
-        }
+        let mut about = vec![t!("LiveEdit.Kept").to_string()];
         if cfg!(windows) {
-            words = words.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("LiveEdit.ClosesFirst").to_string()),
-            );
+            about.push(t!("LiveEdit.ClosesFirst").to_string());
         }
+        let muted = cx.theme().muted_foreground;
+        let words = v_flex()
+            .w_full()
+            .gap_3()
+            .text_sm()
+            .children(reasons.iter().map(|reason| div().child(reason.clone())))
+            .children(
+                about
+                    .into_iter()
+                    .map(|text| div().text_color(muted).child(text)),
+            );
         modal
             .width(px(460.))
             .title(t!("LiveEdit.NewStart").to_string())
@@ -245,7 +250,7 @@ impl Render for ReloadButton {
         let (icon, colour) = match &shown {
             Look::Preparing | Look::Building | Look::Applying(_) => (IconName::Loader, muted),
             Look::Errors(_) => (IconName::Refresh, cx.theme().danger),
-            Look::NewStart { .. } => (IconName::Refresh, cx.theme().warning),
+            Look::NewStart => (IconName::Refresh, cx.theme().warning),
             Look::Waiting(_) => (IconName::Refresh, cx.theme().primary),
             Look::Ready => (IconName::Refresh, muted),
         };
@@ -253,7 +258,7 @@ impl Render for ReloadButton {
             Look::Preparing => t!("LiveEdit.Preparing").to_string(),
             Look::Building => t!("LiveEdit.Building").to_string(),
             Look::Applying(package) => t!("LiveEdit.Applying", package = package).to_string(),
-            Look::NewStart { .. } => t!("LiveEdit.NewStart").to_string(),
+            Look::NewStart => t!("LiveEdit.NewStart").to_string(),
             Look::Waiting(count) | Look::Errors(count) if *count > 0 => {
                 format!("{} {count}", t!("LiveEdit.Button"))
             }
@@ -280,13 +285,18 @@ impl Render for ReloadButton {
                         .separator();
                 }
                 menu.item(
+                    // Also what needed a new start is looked at again.
+                    PopupMenuItem::new(t!("LiveEdit.Button").to_string())
+                        .on_click(|_, _, _| send(ToTool::Apply)),
+                )
+                .item(
                     PopupMenuItem::new(t!("LiveEdit.OnSave").to_string())
                         .checked(on_save)
                         .on_click(move |_, _, _| send(ToTool::OnSave(!on_save))),
                 )
                 .item(
                     PopupMenuItem::new(t!("LiveEdit.Restart").to_string())
-                        .on_click(|_, window, cx| ask_restart(None, window, cx)),
+                        .on_click(|_, window, cx| ask_restart(window, cx)),
                 )
             })
             .into_any_element()

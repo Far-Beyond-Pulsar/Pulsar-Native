@@ -229,6 +229,16 @@ impl Board {
         }
     }
 
+    /// An edit of `package` is held until it is asked for.
+    fn hold(&mut self, package: String) {
+        // The new source can do without.
+        if let Some(EditResult::NewStart { .. }) = self.results.get(&package).map(|one| &one.result)
+        {
+            self.results.remove(&package);
+        }
+        self.waiting.insert(package);
+    }
+
     /// Note what became of `package`: `None` when nothing is different.
     fn note(&mut self, package: &str, result: Option<EditResult>) {
         let went_in = matches!(
@@ -264,30 +274,23 @@ fn follow(
     folder: &Path,
     build: impl Fn() -> Result<bool>,
 ) -> Result<Option<Work>> {
-    // What goes in at the next rest. A package that did not go in waits, and is
-    // only tried again once it is saved or asked for.
-    let mut due = BTreeSet::new();
+    // Looked at once nothing was written for a while. A package that did not go in
+    // waits, and is only tried again once it is saved or asked for.
+    let mut saved = BTreeSet::new();
+    let mut is_asked = false;
+    let mut is_alone = false;
     remote.show(board.state(Phase::Ready));
     loop {
-        match events.recv_timeout(if due.is_empty() { LOOK } else { REST }) {
+        match events.recv_timeout(if saved.is_empty() { LOOK } else { REST }) {
             Ok(Event::Saved(package)) => {
                 board.edited.insert(package.clone());
-                let new = board.waiting.insert(package.clone());
-                if board.on_save {
-                    due.insert(package);
-                } else if new {
-                    remote.show(board.state(Phase::Ready));
-                }
+                saved.insert(package);
                 continue;
             }
-            Ok(Event::Apply) => due.extend(board.waiting.iter().cloned()),
+            Ok(Event::Apply) => is_asked = true,
             Ok(Event::OnSave(on)) => {
                 board.on_save = on;
-                if on {
-                    due.extend(board.waiting.iter().cloned());
-                } else {
-                    due.clear();
-                }
+                is_asked |= on;
                 remote.show(board.state(Phase::Ready));
             }
             Ok(Event::Again) => {
@@ -316,10 +319,37 @@ fn follow(
         if child.try_wait()?.is_some() || !session.is_running() {
             return Ok(None);
         }
+        if !is_alone && remote.is_lost() {
+            is_alone = true;
+            if !board.on_save {
+                warn!("The editor's button is gone: what waits goes in, and every save");
+                is_asked = true;
+            }
+            // An editor that ends closes the connection first: look again.
+            continue;
+        }
+        let mut due = BTreeSet::new();
+        let is_held = !board.on_save && !is_alone;
+        if is_held && !saved.is_empty() {
+            for package in std::mem::take(&mut saved) {
+                if session.is_changed(&package) {
+                    board.hold(package);
+                } else {
+                    board.note(&package, None);
+                }
+            }
+            remote.show(board.state(Phase::Ready));
+        } else {
+            board.waiting.extend(saved.iter().cloned());
+            due.append(&mut saved);
+        }
+        if std::mem::take(&mut is_asked) {
+            due.extend(board.waiting.iter().cloned());
+        }
         if due.is_empty() {
             continue;
         }
-        for package in std::mem::take(&mut due) {
+        for package in due {
             remote.show(board.state(Phase::Applying {
                 package: package.clone(),
             }));
