@@ -21,16 +21,28 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let panel = Self::new_internal(window, cx);
-        // The tab is the default level's until the level is chosen: opening that file
-        // before the first frame, while it is prepared or while it is loaded
-        // must find this tab.
+        let launched = Self::take_launch_level();
+        // The tab is the launched or the default level's until the level is
+        // chosen: opening that file before the first frame, while it is
+        // prepared or while it is loaded must find this tab.
         panel
             .shared_state
             .write()
             .scene
-            .begin_opening(Self::default_level_path());
-        Self::spawn_level_load(saved_level, window, cx);
+            .begin_opening(launched.clone().or_else(Self::default_level_path));
+        Self::spawn_level_load(launched, saved_level, window, cx);
         panel
+    }
+
+    /// The level the process was launched for (`--level`), for the first
+    /// level editor to ask; `None` when no project is open.
+    fn take_launch_level() -> Option<std::path::PathBuf> {
+        let project = std::path::PathBuf::from(engine_state::get_project_path()?);
+        let level = engine_state::EngineContext::global()?
+            .store
+            .get_or_init::<engine_state::LaunchContext>()
+            .update(|launch| launch.level.take())?;
+        Some(project.join(level))
     }
 
     /// `<project>/scene/default.level`; `None` when no project is open.
@@ -43,19 +55,22 @@ impl LevelEditorPanel {
         )
     }
 
-    /// Defers opening the default level until the editor window has painted its
-    /// first frame, so the loading bar is on screen while the level loads (a
-    /// load that starts and ends before that frame never shows it). File
-    /// preparation and scene hydration then run in the background.
+    /// Defers opening `launched`, or else the level [`startup_level`] chooses,
+    /// until the editor window has painted its first frame, so the loading bar
+    /// is on screen while the level loads (a load that starts and ends before
+    /// that frame never shows it). File preparation and scene hydration then
+    /// run in the background.
     pub(super) fn spawn_level_load(
+        launched: Option<std::path::PathBuf>,
         saved_level: Box<dyn FnOnce() -> Option<std::path::PathBuf> + Send>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |_, cx| {
-            _ = this.update(cx, |panel, cx| {
-                panel.begin_default_level_load(saved_level, cx)
+            _ = this.update(cx, |panel, cx| match launched {
+                Some(path) => panel.begin_scene_load(path, cx),
+                None => panel.begin_default_level_load(saved_level, cx),
             });
         });
     }

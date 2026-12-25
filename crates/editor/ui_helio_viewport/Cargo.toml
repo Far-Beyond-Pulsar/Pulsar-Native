@@ -10,7 +10,6 @@ tracing.workspace = true
 # The render runtimes' output trait and the device-loss adoption.
 engine_backend = { workspace = true }
 wgpu = { workspace = true }
-profiling = { workspace = true }
 # The pointer capture (`cursor`: raw mouse input, cursor lock and hide), shared by every viewport that flies a
 # camera with the mouse: the level editor and the Clade editor. Versions as the level editor had them.
 # The raw input window runs as a registered thread.

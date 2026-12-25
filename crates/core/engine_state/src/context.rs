@@ -149,6 +149,10 @@ impl NewProjectContent {
 pub struct LaunchContext {
     /// Project path if launched via URI scheme (pulsar://open_project/path)
     pub uri_project_path: Option<PathBuf>,
+    /// The level the project opens with (`--level`), absolute or relative to
+    /// the project; `None` is the project's own default. The first level
+    /// editor takes it.
+    pub level: Option<PathBuf>,
     /// Verbose logging enabled
     pub verbose: bool,
 }
@@ -157,6 +161,7 @@ impl LaunchContext {
     pub fn new() -> Self {
         Self {
             uri_project_path: None,
+            level: None,
             verbose: false,
         }
     }

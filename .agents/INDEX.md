@@ -84,7 +84,7 @@ repositories; [CRATES](CRATES.md) links each.
 | [HOT_RELOAD](HOT_RELOAD.md) | Ref | Changing a game's Rust code while it runs |
 | [LIVE_EDIT](LIVE_EDIT.md) | Ref | Changing the engine's own code while the editor runs |
 | [QUIET_LAUNCH](QUIET_LAUNCH.md) | Ref | Starting the editor from a script without taking the focus |
-| [MCP](MCP.md) | Ref | The editor as an MCP server: tools, connecting a client |
+| [MCP](MCP.md) | Ref | The editor as an MCP server: tools, connecting a client, camera flights (`just editor-flight`) |
 | [DEPENDENCY_REDUCTION](DEPENDENCY_REDUCTION.md) | Plan | Which dependencies could go, measured on one commit |
 | [LEGACY_MARKERS](LEGACY_MARKERS.md) | Record | Code marked legacy, and what to do with it |
 
@@ -160,6 +160,6 @@ The renderer's own documents are in Helio: its
 | [AGENT_CHAT_PERMISSIONS](AGENT_CHAT_PERMISSIONS.md) | Ref | What the chat may do without asking |
 | [HIERARCHY_PERF_PLAN](HIERARCHY_PERF_PLAN.md) | Plan | A fast outliner (waves 0 to 3 built) |
 | [UI_REFACTOR_PLAN](UI_REFACTOR_PLAN.md) | Plan | A UI frame that costs only what changed |
-| [UI_COMPOSITOR_DESIGN](UI_COMPOSITOR_DESIGN.md) | Plan | The compositor thread (built, off by default) |
+| [UI_COMPOSITOR_DESIGN](UI_COMPOSITOR_DESIGN.md) | Plan | The compositor thread and presenting without waiting (built; the default on Windows) |
 | [UI_ELEMENT_INVENTORY](UI_ELEMENT_INVENTORY.md) | Plan | The elements that refactor converts |
 | [UI_TEST_BASELINE](UI_TEST_BASELINE.md) | Record | Test results before it |

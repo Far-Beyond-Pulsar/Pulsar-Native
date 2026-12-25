@@ -1,6 +1,7 @@
 //! Helio renderer — wgpu-based, renders directly into a WgpuSurface each frame.
 
 mod animated_content;
+pub mod camera_flight;
 pub mod camera_ground;
 mod camera_travel;
 pub mod core;
@@ -47,5 +48,5 @@ pub use renderer::{
 };
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,
-    PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+    PlainLens, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
 };

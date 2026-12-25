@@ -1,8 +1,8 @@
 //! One runtime's shared state and the handle its owner controls it with.
 use crate::clock::Instant;
+use crate::services::gpu_renderer::RendererStatsFeed;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use super::{
     global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,
@@ -35,7 +35,10 @@ pub(super) struct Runtime {
     /// Running but drawing nothing on purpose (hidden, no frames asked for):
     /// its task is idle, so the missing heartbeat is no stall.
     pub(super) quiet: AtomicBool,
-    pub(super) last_frame: Mutex<Option<Instant>>,
+    pub(super) cadence: Mutex<super::pacing::Cadence>,
+    /// Its renderer's statistics, from its first frame on: readable while the
+    /// renderer is drawing.
+    pub(super) stats: std::sync::OnceLock<RendererStatsFeed>,
     /// Its frames the GPU has not finished.
     pub(super) in_flight: super::in_flight::FramesInFlight,
     /// The last frame's CPU time, in microseconds.
@@ -119,34 +122,37 @@ impl Runtime {
         ]);
     }
 
-    /// Whether it should draw now, and when it is next due otherwise.
-    pub(super) fn due(&self, now: Instant, interval: Duration) -> Result<(), Instant> {
-        let last = *self.last_frame.lock().unwrap_or_else(|e| e.into_inner());
-        match last {
-            Some(last) if now < last + interval => Err(last + interval),
-            _ => Ok(()),
-        }
+    pub(super) fn cadence(&self) -> std::sync::MutexGuard<'_, super::pacing::Cadence> {
+        self.cadence.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(super) fn presence(&self) -> super::Presence {
         super::Presence::from_bits(self.presence.load(Ordering::Acquire))
     }
 
-    /// Shown, in a focused window and drawing for the user or an edit: the
-    /// runtime other runtimes' heavy frames must not delay.
+    /// Shown, and either in a focused window drawing for the user or an edit,
+    /// or being measured: the runtime other runtimes' heavy frames must not
+    /// delay.
     pub(super) fn is_interactive(&self) -> bool {
         let presence = self.presence();
         self.state() == RuntimeState::Running
             && self.wants_frames()
-            && presence.focused
             && !presence.minimized
-            && self.frame_kind() == super::FrameKind::Interactive
-            && self
-                .description
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .mode
-                == UpdateMode::WhenVisible
+            && match self.frame_kind() {
+                super::FrameKind::Interactive => presence.focused,
+                super::FrameKind::Measured => true,
+                super::FrameKind::Ambient | super::FrameKind::Idle => false,
+            }
+            && self.is_windowed()
+    }
+
+    /// A view of a window: the frame policy (`pacing`) sets its pace.
+    pub(super) fn is_windowed(&self) -> bool {
+        self.description
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mode
+            == UpdateMode::WhenVisible
     }
 
     pub(super) fn frame_kind(&self) -> super::FrameKind {
@@ -217,9 +223,6 @@ impl RuntimeHandle {
     /// Draw into `output` from now on (a new surface after a resize of the
     /// window's device, a lost device's replacement).
     pub fn set_output(&self, output: Arc<dyn FrameTarget>) {
-        // Its consumer taking a frame is the scheduler's cue to draw the next
-        // (rather than polling `ready` a quarter frame later).
-        output.set_ready_waker(Some(Arc::new(|| global().wake())));
         *self
             .runtime
             .output

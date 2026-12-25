@@ -1,4 +1,6 @@
 mod component_event_routing;
+#[cfg(feature = "client")]
+mod free_camera;
 mod generated_project_compiles;
 #[cfg(feature = "client")]
 mod keycodes;

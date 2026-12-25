@@ -66,7 +66,8 @@ pub struct FreeCam {
     /// Mouse sensitivity — pixels-to-radians scale.
     pub mouse_sensitivity: f32,
 
-    /// Vertical field of view in radians.
+    /// The lens, the editor viewport's (`SceneRenderer::plain_lens`) once a
+    /// frame was drawn: vertical field of view in radians, near and far.
     pub fov_y: f32,
     pub near: f32,
     pub far: f32,
@@ -288,6 +289,16 @@ impl FreeCam {
     }
 
     // ── Output ────────────────────────────────────────────────────────────────
+
+    /// This frame's view of the scene `renderer` draws: upright on the ground
+    /// there, through the editor viewport's lens.
+    pub fn view(&mut self, renderer: &mut SceneRenderer) -> RenderCamera {
+        let ground = renderer.camera_ground(self.position());
+        self.follow_ground(ground);
+        let lens = renderer.plain_lens();
+        (self.fov_y, self.near, self.far) = (lens.fov_y, lens.near, lens.far);
+        self.to_render_camera()
+    }
 
     /// Produce a [`RenderCamera`] for this frame.
     pub fn to_render_camera(&self) -> RenderCamera {

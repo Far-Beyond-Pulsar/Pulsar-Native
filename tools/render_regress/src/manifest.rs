@@ -83,6 +83,9 @@ pub enum MetricKind {
     PathTraced,
     /// A burst's temporal measures: speckles, temporal deviation.
     Temporal,
+    /// Frames of a moving camera, each against the same view at rest: the file
+    /// of `settled` in the same place in the order. The pairs' mean.
+    Moving,
     /// A number from the run's log (GPU times, frame statistics).
     Log,
 }
@@ -98,6 +101,9 @@ pub struct Metric {
     /// The frames, relative to the run's folder (`*` in the file name).
     #[serde(default)]
     pub frames: Option<String>,
+    /// For `moving`: the settled frames, named as `frames` are.
+    #[serde(default)]
+    pub settled: Option<String>,
     /// For `path_traced`: the case whose stored image is the reference.
     #[serde(default)]
     pub reference: Option<String>,
@@ -151,6 +157,7 @@ impl Metric {
             MetricKind::Image => "image".into(),
             MetricKind::PathTraced => "path_traced".into(),
             MetricKind::Temporal => "temporal".into(),
+            MetricKind::Moving => "moving".into(),
             MetricKind::Log => "log".into(),
         })
     }

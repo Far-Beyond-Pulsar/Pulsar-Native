@@ -29,8 +29,8 @@ pub struct RenderCamera {
 }
 
 impl RenderCamera {
-    /// The lens of a camera that brings none of its own (the free camera, the
-    /// editor's camera object): vertical field of view, near and far.
+    /// The lens of the editor's camera object, which brings none of its own:
+    /// vertical field of view, near and far.
     pub(crate) const PLAIN_LENS: (f32, f32, f32) = (std::f32::consts::FRAC_PI_4, 0.05, 2000.0);
 
     /// At `position` looking at `target`, with the default lens (45 degree

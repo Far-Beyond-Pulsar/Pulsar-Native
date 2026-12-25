@@ -19,6 +19,10 @@ name = "scene_membership"
 path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
 
 [[test]]
+name = "finished_frames"
+path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
+
+[[test]]
 name = "denoise_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
 

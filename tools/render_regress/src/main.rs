@@ -16,6 +16,7 @@
 //! render_regress run [cases]               run, judge, report (exit 1 on a failure)
 //! render_regress bless [cases]             new references from --runs runs (3) of this committed build
 //! render_regress measure <dir>             a burst's temporal measures (shot_PP_*.png by pose)
+//! render_regress flight <dir>              a camera flight's moving frames against the settled ones
 //! ```
 //!
 //! `--lock <script> --who <name>` takes a GPU lock script around each run
@@ -70,6 +71,10 @@ enum Cmd {
     /// A burst's temporal measures: `shot_PP_*.png` grouped by pose, else
     /// every PNG in the folder as one burst.
     Measure { dir: PathBuf },
+    /// What moving did in a camera flight's folder (the editor's
+    /// `viewport_flight` tool): each `moving_NN.png` against its
+    /// `settled_NN.png`, and their mean.
+    Flight { dir: PathBuf },
 }
 
 #[derive(Args)]
@@ -293,6 +298,7 @@ fn real_main() -> Result<i32> {
             Ok(0)
         }
         Cmd::Measure { dir } => measure_dir(&dir),
+        Cmd::Flight { dir } => measure_flight(&dir),
         Cmd::Run { cases, opts } => run_cases(
             &repo,
             &all,
@@ -507,6 +513,27 @@ fn bless_one(
     Ok(outcome)
 }
 
+/// A measurement's values on one line.
+fn line(values: &[(&str, f64)]) -> String {
+    let each: Vec<String> = values.iter().map(|(n, v)| format!("{n} {v:.5}")).collect();
+    each.join(", ")
+}
+
+/// `flight <dir>`: what moving did to each captured frame.
+fn measure_flight(dir: &Path) -> Result<i32> {
+    let moving = frames::matching(dir, "moving_*.png")?;
+    if moving.is_empty() {
+        return Err(format!("{} holds no moving_NN.png", dir.display()).into());
+    }
+    let pairs = metrics::moving_pairs(&moving, &frames::matching(dir, "settled_*.png")?)?;
+    for (file, values) in moving.iter().zip(&pairs) {
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        println!("{name}: {}", line(values));
+    }
+    println!("mean: {}", line(&metrics::mean_of(&pairs)));
+    Ok(0)
+}
+
 /// `measure <dir>`: the temporal measures of the bursts in a folder.
 fn measure_dir(dir: &Path) -> Result<i32> {
     let all = frames::matching(dir, "*.png")?;
@@ -528,8 +555,7 @@ fn measure_dir(dir: &Path) -> Result<i32> {
     for (key, files) in groups {
         let burst = frames::load_all(&files)?;
         let values = metrics::temporal(&burst)?;
-        let line: Vec<String> = values.iter().map(|(n, v)| format!("{n} {v:.5}")).collect();
-        println!("{key} ({} frames): {}", files.len(), line.join(", "));
+        println!("{key} ({} frames): {}", files.len(), line(&values));
     }
     Ok(0)
 }

@@ -290,10 +290,12 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     *The cause of 8x (issue 19 and 21 (a))*: the editor ran on **Direct3D 12**, the game on **Vulkan**. `renderer.toml` of this user holds
     `backend_preference = "dx12"` (the editor's compatibility notice offers it: `known_issues.json` says Vulkan may lose render-target
     writes intermittently and not on D3D12), the game reads no editor settings and takes `auto`, which is Vulkan. On D3D12 every pipeline
-    goes through DXC and the driver on the calling thread, one after another, and wgpu has no pipeline cache there
-    (`Features::PIPELINE_CACHE` is Vulkan's, `device.features()` of the editor's device lacks it: the "driver pipeline cache" persistence
-    and the `PULSAR_PIPELINE_CACHE` file never applied in the editor; a second build in the same process cost the same as the first,
-    node for node). Not the instance flags, shader hot reload, a debug helio or the validation layers. The engine now logs the adapter
+    goes through DXC and the driver on the calling thread, one after another, and wgpu had no pipeline cache there
+    (`device.features()` of the editor's device lacked `PIPELINE_CACHE`: the "driver pipeline cache" persistence and the
+    `PULSAR_PIPELINE_CACHE` file never applied in the editor; a second build in the same process cost the same as the first, node for
+    node). *Since then* our wgpu has one on D3D12 (the bytecode DXC compiles), and each API keeps a file of its own
+    (`pipeline_cache.dx12.bin`, `pipeline_cache.vulkan.bin`: `helio::driver_cache_file`). On a laptop the voxel planet's graph then builds in
+    1.7 s instead of 12.6 s when its level opens, and in 1.3 s instead of 9.6 s for Play. Not the instance flags, shader hot reload, a debug helio or the validation layers. The engine now logs the adapter
     and backend (`Engine device: ... through Dx12 ..., pipeline cache not available on this backend`) and, per node of a build, how many
     shader modules and pipelines it created and the time in each (`helio::pipeline: node ... built N pass(es) in X ms: M shader module(s),
     P pipeline(s) T ms`, and `graph ...: N node(s) built in X ms, locked in Y ms; slowest: ...`).
@@ -315,7 +317,7 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     longer waits on the level editor's state for a tab: `LevelEditorPanel::tab_decoration` reads it with `try_read` and draws the last
     copy when a writer holds it (the sidebar, the dock and the title read file, icon and unsaved through it), the sidebar's render has
     scopes (`NavSidebar::sidebar_tabs`, "a panel's tab decoration") so a stall names its lock, and the Panel methods name theirs.
-    (5) `PULSAR_PIPELINE_CACHE` defaults to the per-user cache directory when the editor has no build directory (Vulkan only).
+    (5) `PULSAR_PIPELINE_CACHE` defaults to the per-user cache directory when the editor has no build directory.
     (6) **Viewport frame policy** (see `.agents/RENDER_RUNTIMES.md`, "Frame policy"): the table below.
     *Measured, Earth voxel project* (original editor, then this one; two or three runs): first render pipeline installed 14.5 and 15.7 s
     then 4.5, 6.5, 7.7, 7.8, 8.2 s (the build 11.2 to 11.4 s then 3.3 to 4.7 s); the rebuild the TSR preset caused finished at 27.5 and
@@ -339,7 +341,7 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     frames). This editor: focused and idle 15 fps (`Ambient`: only the foliage wind moves), 32 percent busy (the profiler: 21.4 ms of GPU
     a frame at 15 fps against 3.7 ms at 146 fps, the GPU clocks down, so busy time falls by 40 percent where the frame rate falls by
     90), visible but unfocused 9 fps 24 percent, hidden tab 0 frames 0.3 percent, minimized 0 frames 1.1 percent, a camera move or an edit
-    back at the display's rate (60 to 160 fps while it lasts, then ambient again 0.4 s later). `ambient_fps = 0` keeps the old free-run.
+    back at the display's rate (60 to 160 fps while it lasts, then ambient again 0.4 s later). `ambient_fps = 0` keeps the old free-run. (Since 2026-12-25 full rate is `viewport.max_fps`, no limit by default, not the display's rate.)
     Found on the way: an overlay that was hidden withdrew its view payloads every UI frame and each withdrawal counted as a change, so
     the viewport never went ambient (`SceneRenderer::set_view_payload` now says whether anything changed).
     *The game* (Build & Run of the Bistro project, Vulkan, the build above): the Deferred graph's 68 nodes took 6.5 s on a cold driver

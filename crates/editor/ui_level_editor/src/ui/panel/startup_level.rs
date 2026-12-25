@@ -1,7 +1,8 @@
 //! Which level the editor opens when a project opens.
 //!
 //! A level opened by name (a file or tool opening it) is its own panel and does
-//! not come through here. Otherwise, the first of these that exists:
+//! not come through here, and neither does the level the editor was launched for
+//! (`--level`). Otherwise, the first of these that exists:
 //! 1. the level the saved layout shows,
 //! 2. the project's `default_map` setting,
 //! 3. `scene/default.level`, made from the starter content when missing.

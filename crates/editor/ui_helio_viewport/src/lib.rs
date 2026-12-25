@@ -13,7 +13,7 @@ use gpui::{Context, Window};
 pub mod capture;
 pub mod cursor;
 mod surface_target;
-pub use surface_target::{SurfaceTarget, FALLBACK_REFRESH_HZ, FRAME_CONSUMER_WAIT_TIMEOUT};
+pub use surface_target::{SurfaceTarget, FALLBACK_REFRESH_HZ};
 
 /// Repaints a GPUI view when its Helio worker publishes a new surface frame.
 /// The worker uses `Release` and the pump uses `Acquire` so the surface publish

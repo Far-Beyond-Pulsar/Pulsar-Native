@@ -39,6 +39,8 @@ or behind), so `PrintWindow` and the screenshot tools work.
 - `--skip-compatibility-notice` (or `PULSAR_SKIP_COMPATIBILITY_NOTICE=1`):
   log the startup compatibility notice instead of showing it
   (`crates/core/engine/src/args.rs`).
+- `--level <path>` (absolute or relative to the project): open this level
+  instead of the project's `scene/default.level`.
 - `PULSAR_MCP=1` / `PULSAR_MCP_PORT`: turn the MCP server on for one session
   (.agents/MCP.md).
 

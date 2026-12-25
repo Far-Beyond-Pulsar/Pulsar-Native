@@ -1,11 +1,12 @@
 # UI compositor thread (D1, phase P1): design
 
-Status (2026-12-25): **steps 0 to 3 built.** The compositor thread runs when the
-setting `editor.ui.compositor_thread` is on (off by default, needs a restart,
-Windows; `crates/core/engine/src/compositor.rs`). "As built" below describes
-steps 0 to 2. Written 2026-12-19. Implements section 4.5 of
+Status (2026-12-25): **steps 0 to 3 built.** The compositor thread runs where the
+setting `editor.ui.compositor_thread` is on (on by default on Windows, the only
+platform with it; a change needs a restart; `crates/core/engine/src/compositor.rs`).
+The "As built" sections below describe them; sections 2-4 describe the code
+before. Written 2026-12-19. Implements section 4.5 of
 [`UI_REFACTOR_PLAN.md`](UI_REFACTOR_PLAN.md) over today's scene. The open
-trade-offs in section 12 are **not decided**; each needs its own confirmation.
+trade-offs in section 12 need their own confirmation; T1 has it.
 
 Paths are relative to `crates/ui/wgpui/src` unless they start with `crates/`.
 Line numbers are from 2026-12-19. Anything marked **(unverified)** was not
@@ -119,7 +120,7 @@ worktree variant, seed 1, 66 steps: live 0 failures, repeat 0 failures.
 popouts through the core (only the gate example ran on screen); macOS, Linux,
 web; the stress shell's `screen` pass (needs an idle desktop).
 
-**What step 3 needed** (the design, before it was built): an inbox (`Mutex` + `Condvar`) per core with the pending slot
+**What step 3 needed** (the design, before it was built in `platform/cross/compositor_thread.rs`): an inbox (`Mutex` + `Condvar`) per core with the pending slot
 of `CompositorTarget::post`; `keep_last` on; the credit (`FrameTaken`) so the
 UI builds at most one pending scene; surface wakes (`present_trigger`,
 `refresh_buffers`) sent to the compositor, which redraws its held packet; the
@@ -129,6 +130,53 @@ packet `drawable`), and `acquire_surface_texture` must stop creating surfaces;
 `needs_full_redraw` and `has_feedback` published instead of read; the thread
 hook for `editor_task_queue`; close and shutdown with bounded waits. Then the
 gate example above, rerun with `WGPUI_COMPOSITOR_THREAD=1`.
+
+## As built: presentation without waiting (2026-12-25)
+
+Asked for: the UI and the game each display at whatever rate they reach, and
+nothing waits to acquire. This decides T1 (on by default on Windows) and D5.
+
+What held frames back, plain Sponza in the editor on a 119 Hz laptop (DirectX 12,
+ray queries on, about 49 fps with a GPU frame of 11.9 ms):
+
+| Wait | Was | Now |
+|---|---|---|
+| UI thread in acquire (13.1 ms a frame) | the inline driver was the default | the compositor thread is; the UI thread never acquires, submits or presents |
+| Render thread, until the window took its last frame (12.2 ms a frame) | `SurfaceTarget::ready`, at most one unconsumed frame, 100 ms at worst | gone, with the consumed waker: a frame replaces one not shown. `frames_in_flight` alone bounds the producer |
+| Render thread, until the next refresh | paced at the display's rate | `viewport.max_fps`, no limit by default (`RENDER_RUNTIMES.md`, "Frame policy") |
+| The swapchain, until a refresh | `Fifo` | `Mailbox` where the surface offers it, else `Fifo` |
+| A second composite of the same picture | a surface frame announced while the compositor waited for an image was answered again | the frame then drawn answers it |
+
+Mailbox or the thread alone did not raise the frame rate (one run each: 49.5 and
+44.1 fps): with either, the producer still waited for the window.
+
+All of it together, against the build before it (the same laptop, API and level,
+upscaling performance to 2093x1216, two runs each; the window was covered by
+other windows in every run):
+
+| Camera still | Before | Now |
+|---|---|---|
+| Viewport frames a second (moving: 51.1, 94.2) | 52.7 | 105.4 |
+| Frame interval, p95 | 41.7 ms | 11.9 ms |
+| UI thread busy, a second | 666 ms | 26 ms |
+| GPU busy | 40 % | 91 % |
+| Window presents a second | 51.4 | 51.0 |
+| Wait for a window image, a present | 10.2 ms on the UI thread | 14.5 ms on the compositor thread |
+
+**Keep the wait for DXGI's frame-latency signal** (wgpu's
+`Dx12UseFrameLatencyWaitableObject::Wait`, its default). Without it (`None` and
+`DontWait`, one run each) nothing waits on the processor and presents are as
+short, but the viewport falls to 27 and 26 frames a second with the GPU busy
+21 % of the time. The likely reason, not proven: the window's drawing then waits
+for its image on the GPU's queue, and the viewport's work behind it on the same
+queue waits too. On the compositor thread the signal costs the viewport nothing.
+
+How often a window in front shows a new picture is **not measured yet**: about 50 a
+second, with waits of up to 42 ms (five refreshes), is a covered window's.
+
+Not verified: resize, popouts, device loss, and minimize hands-on with the thread
+(steps 4 and 5); Linux and macOS keep the inline driver (step 6), where presenting
+is still on the UI thread, with `Mailbox` where offered.
 
 ## 2. Ownership today
 
@@ -377,7 +425,7 @@ animation frames driven by the 4 ms idle redraw would build scenes at up to
   frame costs the UI thread its 4 ms-tick bookkeeping, no draw.
 - The surface `present_trigger` (`platform/cross/window.rs:730`) sends
   `SurfaceFrame` to the compositor instead of an event to the UI.
-- The producer-side rule is unchanged: at most one unconsumed frame.
+- The producer runs at its own rate ("As built: presentation without waiting").
 
 ### 5.7 Feedback that is synchronous today
 
@@ -606,7 +654,7 @@ output of the same thread.
 
 | # | Question | Options | Lean |
 |---|---|---|---|
-| T1 | When is it on by default, and where? | Windows after the gate, others after hands-on / all at once / opt-in only | Windows first |
+| T1 | When is it on by default, and where? | Windows after the gate, others after hands-on / all at once / opt-in only | **Decided 2026-12-25: Windows** |
 | T2 | One compositor thread or one per window? | one: simple, windows share vsync waits / per window: independent, needs per-window flat buffers (about 56 MB each at today's 7 x 8 MB) and more locking | one |
 | T3 | UI pacing | one pending scene (bounded, a change can wait one refresh) / free-running latest-wins (freshest, wasted CPU) | one pending |
 | T4 | Live window resize when the UI is late | show old layout with uncovered edges, never wait / UI waits a bounded time for the compositor (smoother edges, can block, DXGI deadlock care) | never wait |

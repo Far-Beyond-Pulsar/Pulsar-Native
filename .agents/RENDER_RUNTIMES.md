@@ -54,14 +54,11 @@ scheduler and joins it.
 
 | Output | Where | What |
 |---|---|---|
-| `ui_helio_viewport::SurfaceTarget` | editor | wgpui's triple buffer (`WgpuSurfaceHandle`): draws under its submit permission, publishes silently, bumps the view's `frames_published` so its frame pump repaints only that view. Not ready while the compositor has not taken the last frame (bounded by `FRAME_CONSUMER_WAIT_TIMEOUT`, the fast-blit path never advances it); paced at the display refresh |
+| `ui_helio_viewport::SurfaceTarget` | editor | wgpui's triple buffer (`WgpuSurfaceHandle`): draws under its submit permission, publishes silently, bumps the view's `frames_published` so its frame pump repaints only that view. Always ready: a frame replaces one the window has not shown, so neither waits for the other; its `frame_interval` is the display's refresh, the time a frame is meant to take where nothing limits the rate |
 | `render_runtimes::OffscreenTarget` | engine | a texture on the engine's device with an async readback (`take_image`), for thumbnails and captures; never blocks |
 
 A new kind of output implements `FrameTarget` (device, queue, format, size,
-`is_lost`, `ready`, `frame_interval`, `draw`, and `set_ready_waker` when it
-can say the moment it becomes ready again: `SurfaceTarget` wakes the
-scheduler when the compositor takes its frame, through wgpui's
-`set_consumed_waker`, so the next frame starts then rather than a poll later).
+`is_lost`, `ready`, `frame_interval`, `draw`).
 
 ## The scheduler
 
@@ -90,14 +87,13 @@ this, one "Out of Memory" from a dying GPU ended every viewport for good.
 
 One persistent task, **Helio runtimes** (role Render), draws every runtime:
 each pass it takes the runtimes in priority order and draws each that is
-running, wants frames (its mode and visibility), is due at its output's pace and
-whose output is ready; then it sleeps until the next one is due or something
-wakes it (a new output, a mode change, a frame request, an output's consumer
-taking a frame). It never waits for a consumer: an output that still holds its
-last frame is skipped this pass. While it runs it holds the system timer at
+running, wants frames (its mode and visibility), is due ("Frame policy" below)
+and whose output is ready; then it sleeps until the next one is due or something
+wakes it (a new output, a mode change, a frame request, the GPU finishing a
+frame). It never waits for a window to show a frame. While it runs it holds the system timer at
 1 ms (`timeBeginPeriod` on Windows): its sleeps otherwise wake on the 15.6 ms
 tick, which capped every viewport at 64 Hz. Each frame it hands the renderer
-its output's interval as the frame budget (`GpuRenderer::set_frame_budget`,
+the rate limit's interval, or its output's with no limit, as the frame budget (`GpuRenderer::set_frame_budget`,
 Helio's `PassContext::frame_budget_ms`), so passes that stream work in keep
 the display's pace. A
 renderer's first build (seconds: pipelines compile) runs as a pooled task,
@@ -249,10 +245,19 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 |---|---|
 | hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer. With `editor.viewport.hidden_release_seconds` above 0 (default 0: off) a tab hidden that long also frees its renderer's GPU resources (state Stopped, `scheduler::hidden_step`), and a tab that starts hidden builds only when shown; showing it builds the renderer again |
 | window minimized | nothing (the same) |
-| window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
-| focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at the output's pace |
-| focused, `Ambient` (only content that moves on its own: wind, water, particles) | at `editor.viewport.ambient_fps` (default 15; 0: the output's pace, free-run) |
+| window not focused, nothing being measured | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
+| focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at full rate |
+| focused, `Ambient` (only content that moves on its own: wind, water, particles) | at `editor.viewport.ambient_fps` (default 15; 0: full rate) |
+| shown, `Measured` (a camera flight is running, `render::camera_flight`), focused or not | at full rate: an unfocused rate would measure the policy instead of the frame |
 | focused, `Idle` (the renderer found nothing to draw and skipped the frame) | a 60 Hz poll for the next change; no GPU work, no published frame |
+
+Full rate is `editor.viewport.max_fps` (0, the default: no limit; the profiler's "uncap frame rate" lifts any).
+A limited frame is timed from when the one before was due, not from when the scheduler woke for it
+(`pacing::Cadence`), so late wakes do not add up: a limit of 60 gives 60.
+With no limit the frames in flight pace the runtime: it draws as fast as the GPU does. The display is not a
+limit: the window presents without waiting (`UI_COMPOSITOR_DESIGN.md`, "As built: presentation without waiting")
+and shows the newest frame, so frames above the refresh rate cost GPU time and shorten the way from input to
+picture.
 
 Who tells a runtime its tab is hidden: the dock. `TabPanel` (`wgpui-component`) tells every panel whether it is the
 displayed tab, one reconcile per frame, from what it last told each panel (`schedule_active_sync`,
@@ -275,7 +280,7 @@ The trade-off of the 1 s floor: a heavy background view updates about once a sec
 each such update holds the interactive one up for that one frame (a visible hitch of the heavy frame's length,
 once a second for each heavy view). A longer limit hitches less and looks more frozen.
 
-For measuring GPU time at the display's pace without touching the shared setting, start the editor with
+For measuring GPU time at full rate without touching the shared setting, start the editor with
 `PULSAR_VIEWPORT_AMBIENT_FPS=0` (any rate; read once at startup, this process only, never persisted;
 `pacing::ambient_fps_override`).
 

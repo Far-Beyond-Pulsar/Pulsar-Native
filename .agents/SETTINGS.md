@@ -194,6 +194,10 @@ maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount an
 to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
 a game can never be created with (or default because of) the developer machine's editor settings.
 
+When Hardware Ray Queries differs between the two mounts, the editor and a build do not look alike:
+without it no ray meets a mesh, so sky light passes through walls and interiors come out brighter.
+The Problems panel lists that (`ui_core/src/app/findings/device.rs`).
+
 ## Startup compatibility notice (`editor.compatibility`)
 
 `dismissed_issues` (comma-separated issue ids, page Startup) is what the notice's "Don't show this
@@ -252,15 +256,16 @@ resolution order are in that module's docs.
 
 ## Viewport frame policy (`editor.viewport`, live)
 
-Two settings of the Viewport page decide how often a visible viewport draws (the policy itself is
+These settings of the Viewport page decide how often a visible viewport draws (the policy itself is
 `engine_backend::services::render_runtimes::PacingPolicy`, see `.agents/RENDER_RUNTIMES.md`,
-"Frame policy"); both apply within a quarter of a second, with no restart:
+"Frame policy"); they apply within a quarter of a second, with no restart:
 
 | Key | Default | What |
 |---|---|---|
+| `max_fps` | 0 | The most frames a second a viewport draws. 0: no limit, as fast as the GPU draws them; the window shows the newest one and never waits for the display. The display's rate or less saves power |
 | `reduce_unfocused` | true | Whether a visible viewport of a window that is not focused draws at `unfocused_fps`. Off: it is paced like a focused window (watching a second editor in a shared session) |
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
-| `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
+| `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0: full rate. A camera move, an edit or streaming content always draws at full rate |
 
 `snap_typed_values` (default false; the Location snap popover's "Snap typed positions") rounds a position
 typed into the properties panel (on Enter or on leaving the field) and stepped by its buttons to
@@ -491,12 +496,13 @@ frames with no database read, and a budget or ceiling change moving the detail w
 ## Viewport field of view (2026-12-10)
 
 `rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
-editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
-`SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.
+editor's level viewport and of a game's free camera (a level with no camera of its own), so Play shows what the viewport
+showed. It lives in `helio-settings` (`RENDERER` group) and is read each frame through `SceneRenderer::plain_lens`, with
+the near and far planes both use; game cameras keep their own. The forest reference A/B sets it to 60.
 A camera lens that drives the field of view overrides it (`.agents/LENS.md`): the viewport's performance overlay shows the
 field of view drawn and what set it (`FOV 45.0° (project)`, `FOV 27.0° (lens)`), from `RendererDetails::field_of_view`.
 
-**UI** (`editor.ui`): `compositor_thread` (off by default, needs a restart, Windows only) runs the
-framework's compositor thread. `engine/src/compositor.rs` reads it before the GPUI application
-is built and lists the thread in the Tasks window. `WGPUI_COMPOSITOR_THREAD=1` turns it on for
+**UI** (`editor.ui`): `compositor_thread` (on by default, needs a restart, Windows only) runs the
+framework's compositor thread, which acquires, draws and presents every window so the UI thread never waits. `engine/src/compositor.rs` reads it before the GPUI application
+is built and lists the thread in the Tasks window. `WGPUI_COMPOSITOR_THREAD=0` turns it off for
 one run.

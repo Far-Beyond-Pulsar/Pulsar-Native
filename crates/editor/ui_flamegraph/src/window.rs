@@ -47,8 +47,6 @@ pub struct FlamegraphWindow {
     pending_session: Option<Arc<Recording>>,
     /// Writing the recording's last chunks and index.
     saving: Option<Task<()>>,
-    /// The running recording records another process.
-    remote_recording: bool,
     /// "Uncap frame rate while recording": lifts the engine's frame-rate target and
     /// vsync for the duration of the next recording.
     uncap_frame_rate: bool,
@@ -84,9 +82,7 @@ pub struct FlamegraphWindow {
 
 impl Drop for FlamegraphWindow {
     fn drop(&mut self) {
-        // Closing the window mid-recording must not leave the engine uncapped.
-        profiling::set_uncap_frame_rate(false);
-        gpui::render_stats::set_uncapped_presentation(false);
+        recorder::window_closed();
     }
 }
 
@@ -128,7 +124,6 @@ impl FlamegraphWindow {
                 opening: None,
                 is_profiling: recorder::running().is_some(),
                 saving: None,
-                remote_recording: false,
                 uncap_frame_rate: false,
                 capture_memory: false,
                 targets: Vec::new(),
@@ -150,18 +145,6 @@ impl FlamegraphWindow {
         })
     }
 
-    /// Push the "uncap frame rate" choice to the engine: on only while a recording
-    /// is running with the box ticked. Sets both halves of the cap: the Helio
-    /// render thread's frame pacer, and vsync on the window swapchain.
-    fn apply_frame_rate_cap(&self) {
-        // A remote target lifts its own cap (the option travels with the
-        // recording request); this editor stays as it is.
-        let local = !self.remote_recording;
-        let uncapped = self.is_profiling && self.uncap_frame_rate && local;
-        profiling::set_uncap_frame_rate(uncapped);
-        gpui::render_stats::set_uncapped_presentation(uncapped);
-    }
-
     fn apply_scan(
         &mut self,
         (targets, sessions): (Vec<TargetInfo>, Vec<SessionFile>),
@@ -172,14 +155,11 @@ impl FlamegraphWindow {
         if self.is_profiling && running.is_none() && self.saving.is_none() {
             // A recording the MCP tools stopped is over here too.
             self.is_profiling = false;
-            profiling::set_uncap_frame_rate(false);
-            gpui::render_stats::set_uncapped_presentation(false);
         } else if !self.is_profiling {
             // One the MCP tools started shows here.
             if let Some(r) = &running {
                 self.is_profiling = true;
                 self.recording_label = r.label.clone();
-                self.remote_recording = r.remote;
             }
         }
         let shown = start_screen::shown(&targets, &sessions);
@@ -238,23 +218,18 @@ impl FlamegraphWindow {
             uncap_frame_rate: self.uncap_frame_rate,
             capture_memory: self.capture_memory,
         };
-        let started = match recorder::begin(
+        if let Err(error) = recorder::begin(
             self.selected_target().cloned(),
             options,
             recorder::Origin::Window,
         ) {
-            Ok(started) => started,
-            Err(error) => {
-                self.start_error = Some(t!("Flamegraph.StartFailed", error => error).to_string());
-                cx.notify();
-                return;
-            }
-        };
+            self.start_error = Some(t!("Flamegraph.StartFailed", error => error).to_string());
+            cx.notify();
+            return;
+        }
         self.recording_label = self.selected_label();
-        self.remote_recording = started.remote;
         self.is_profiling = true;
         self.session = None;
-        self.apply_frame_rate_cap();
         self.recording_session += 1;
         if let Some(secs) = self.auto_stop_secs {
             let session = self.recording_session;

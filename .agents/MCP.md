@@ -121,6 +121,7 @@ data so a plugin library built with other `serde_json` features cannot disagree 
 | `session_status`, `session_host`, `session_join`, `session_leave`, `session_sync_mode`, `session_resolve` | `project_session/src/tools.rs` | The project-wide editing session: host (port, token), join (address, token, sync mode), leave, status (link, people, sync progress, the join preview), choose the sync mode, settle conflicts and accept a join plan. See `.agents/PROJECT_SESSION_PLAN.md` 7.3 |
 | `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. `camera: "play"`: the running game's frame instead. See "Screenshots" below |
 | `asset_import_options`, `asset_import_source` | `ui_file_manager/src/mcp.rs` | The import window without the window: a source file's importer, option fields (with their range or choices) and companions; import it (link or convert in place) as an editor task |
+| `viewport_flight` | `ui_level_editor/src/ai/camera_flight.rs` | Flies the level viewport's camera along a path and measures what its user would see: every frame's times and GPU passes, and pictures taken in motion beside the same views at rest. See "Camera flights" below |
 | `level_editor_*`, `blueprint_*`, `code_editor_*` | existing AI tools, through the provider | Objects, components, hierarchy, selection, transforms, spawn and delete, undo and redo, save, play control, Blueprint graph editing, code editing |
 | `npc_list`, `npc_why`, `nav_test_path`, `behavior_format`, `behavior_read`, `behavior_write` | `pulsar.npcs` (`plugins/vendor/npcs/editor/src/ai_tools.rs`), through the provider | The level's NPCs and what each is doing, why one does it (its cards, memory and last decisions), the route between two places for a body, a behavior written to the project with the problems it has, and what the cards take |
 | `clade_report`, `clade_why`, `clade_frame_report` | `pulsar.meshes` (`plugins/vendor/meshes/src/clade_tools.rs`) | What a plant's Clade draws at given distances, why one piece takes its level, and what the last frame of each running renderer drew. Read-only |
@@ -188,7 +189,7 @@ absolute path, and opens it read-only):
 | Tool | Answers |
 |---|---|
 | `profile_status` | recording running (and from where), recordable processes, the recordings folder |
-| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate, capture_memory}` | start the recorder; it stops itself after the duration (a registered timer thread) |
+| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate, capture_memory}` | start the recorder; it stops itself after the duration (a registered timer thread). `uncap_frame_rate` lifts both the viewports' pace and the windows' vsync: without it no frame rate above the display's refresh can be measured |
 | `profile_stop` | stop whoever's recording, save, return the overview and top scopes |
 | `profile_list_recordings` | the project's recordings with events, span, frame scope and count |
 | `profile_query_sql` `{sql, limit}` | one read-only statement, at most 5000 rows; no `sql`: the schema, column meanings, examples |
@@ -263,8 +264,42 @@ Blog capture notes: the call is `viewport_screenshot {"path": "D:/shots/a.png", 
 took about 0.8 s and 1920 x 1080 about 0.6 s with the editor window minimised. The grid, axis lines and gizmo
 are off by default (`hide_grid: false` brings them back, which makes a before/after pair); the light
 billboard icons are scene icons, not overlays, and stay. Verified end to end on a private copy of the voxel
-reference project (Ocean.level) with `WGPU_BACKEND=dx12`, `PULSAR_MCP=1`, `PULSAR_MCP_PORT`, and plugin
+reference project (Ocean.level) with `PULSAR_MCP=1`, `PULSAR_MCP_PORT`, and plugin
 libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULSAR_INSTALL_DIR=<dir>`.
+To compare graphics backends, set `backend_preference` in the editor's `renderer.toml`: the editor does not read
+`WGPU_BACKEND` (`DevicePolicy::backends`). What a run really used is in its `engine.log`: "Engine device: ... through
+Dx12" or "... through Vulkan".
+
+## Camera flights
+
+`viewport_flight` moves the viewport's own camera, as a continuous step (temporal history kept), through the
+renderer the user sees: the shared device, the editor's settings, its surface and its pacing. The renderer owns the
+flight (`engine_backend::subsystems::render::camera_flight`, `HelioRenderer::fly`); the tool reads the path and
+writes the files.
+
+| Argument | |
+|---|---|
+| `folder` | a folder for the results |
+| `keys` | the path: `{seconds, x, y, z, yaw, pitch}`, the first at 0; smooth between them, never past a key |
+| `relative` | the keys are offsets from where the camera is now (`z` forward, `x` right, `y` up, turned with its yaw), so one path flies any level |
+| `captures` | seconds at which to keep the picture (at most 64) |
+| `step_seconds` | a fixed step a frame instead of the clock: the same frames on any machine, for comparing pictures; without it the path keeps its time, for measuring speed |
+| `animate` | let scene time run (wind, water, clouds); otherwise it is held, so that only the camera changes the picture |
+
+It returns, for each leg between two keys, the frame rate and the mean, median, 95th percentile and longest of the
+frame interval, CPU and GPU time, and the GPU passes by cost; `flight.json` has every frame. The path is flown once
+timed; then the camera goes to each captured pose again and waits until the picture is at rest. So
+`moving_NN.png` and `settled_NN.png` show the same view, and their difference is what motion does to it: noise,
+ghosting, detail or shadows that arrive late. `render_regress flight <folder>` measures the pairs
+([RENDER_REGRESSION.md](RENDER_REGRESSION.md)). The camera, scene time and settings are as before at the end. One
+flight runs at a time; the viewport must be shown, its window need not be focused.
+
+`tools/editor_flight` (`just editor-flight --project <dir> --out <dir>`) does it from nothing: starts the editor on
+a project with its windows behind the others, flies the stored paths (`flights/walk.json` near the ground,
+`flights/climb.json` up to 1500 m and back) and prints every number on its own line. `--level <path in the
+project>`, given once a level, flies those instead of the default one, each in an editor of its own. A level
+that needs its own path (Sponza's nave and aisle, the voxel planet's grass) has it in a folder of `flights/`, named for its levels in `STORED`
+(`src/main.rs`).
 
 ## Not built yet
 
