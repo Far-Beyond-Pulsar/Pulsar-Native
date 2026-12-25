@@ -200,7 +200,7 @@ impl Merge {
                 if let Some(zone) = self.zones.get_mut(&zone) {
                     zone.slot = slot;
                 }
-                self.take(zone, news, now);
+                self.take(zone, *news, now);
             }
             ZoneSays::Destroyed { stable_id } => {
                 let known = self.ids.get(&stable_id).copied();

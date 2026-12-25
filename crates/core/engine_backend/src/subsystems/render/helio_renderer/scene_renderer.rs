@@ -488,11 +488,10 @@ impl SceneRenderer {
 
     /// Reports how the pipeline change [`Self::set_pipeline_state`] asked for
     /// went, once, when the renderer is done with it: the state could not run
-    /// (said as the reason), the pipeline did not build, or it did (its routing
-    /// findings, from the installed graph). Called each frame, it does nothing
-    /// while the pipeline builds.
+    /// (said as the reason), the pipeline did not build, or it did (the host
+    /// parts hear it). Called each frame, it does nothing while the pipeline
+    /// builds.
     fn follow_pipeline(&mut self) {
-        use super::pipelines;
         if self.pipeline_reported || self.renderer.pipeline_change_pending() {
             return;
         }
