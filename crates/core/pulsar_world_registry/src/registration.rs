@@ -92,6 +92,14 @@ pub struct WorldComponentRegistration {
     /// mirror dispatch. Defaults to a no-op (`property_written = path`
     /// overrides it with a `fn(&mut Self, Option<&str>)`).
     pub property_written: fn(&mut dyn EngineClass, Option<&str>),
+    /// Takes over, from the value being replaced, what the class holds that
+    /// its data does not: unsaved runtime edits (`carry_over = path`, a
+    /// `fn(&Self, &mut Self)`). Run when a value replaces a live value of the
+    /// same component: a decoded or restored one written over an instance
+    /// ([`crate::insert_world_component_value`]), an object's records replaced
+    /// ([`crate::replace_records`]) and a class instance rebuilt
+    /// ([`crate::instances::CarriedValue`]). `None`: the data is all of it.
+    pub carry_over: Option<fn(&dyn std::any::Any, &mut dyn std::any::Any)>,
     /// The classes placed with this one (`ClassSpec::requires`): attaching
     /// it attaches each one the object lacks, as its own component-instance
     /// entity nested under it ([`crate::instances::place_component`]). Each must

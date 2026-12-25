@@ -41,6 +41,13 @@ It shares the searchable list's thumbnail cache and sends `RevealAsset` to the
 editor, which selects the asset in the Content tree or opens its folder in the
 file drawer. Action-only pickers such as Add Level can use a regular popover.
 
+## Closing a panel
+
+`Panel::on_removed` is called when a panel's tab is closed, not when it is moved.
+The panel's entity may outlive the call (the dock's cached items can still hold
+it), so stop there whatever must not outlive the tab, such as playback, rather
+than relying on `Drop`.
+
 ## Confirmation prompts
 
 Ask with `ui::confirm` (WGPUI-Component), not with a window modal, an inline "are you
