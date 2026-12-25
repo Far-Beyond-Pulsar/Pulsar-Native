@@ -618,11 +618,13 @@ Someone new gets an NPC that does something without learning the plugin first.
   text for debug lines, so the letters are strokes of their own (`show/letters.rs`). The editor draws the same of a selected NPC.
 
 - **Watching in the behavior editor** (`component/src/watch.rs`, `behavior/src/why.rs`, `editor/src/behavior/watch.rs`). *Watch*
-  lists the NPCs of the open levels that run the file. The one chosen is looked at ten times a second while the level is
+  lists the NPCs of the open levels, and of the games that Build & Run started, that run the file. The one chosen is looked at ten times a second while the level is
   played: its cards light up, its memory shows what it holds, and under the tree is what it does, why it does nothing that comes first
   ("Fight needs Target is set") and its last decisions. It is known by its id, so it is watched again after Stop and Play. A brain
-  keeps its decisions (512 at most) only while its `is_watched` says so; the editor sets just that flag, for the game that Play runs is
-  another library in the same world. A look waits for no lock: if the game is in a step, the next one sees it.
+  keeps its decisions (512 at most) for a minute of the game after it was last looked at; a look sets just a flag, for the game that Play
+  runs is another library in the same world. It waits for no lock: if the game is in a step, the next one sees it. A game in a process of
+  its own is asked over its line (`engine_backend::services::game_line`, `watch::Question`): who runs the file, once a second, and what
+  the chosen one thinks. It answers between two ticks, paused or not.
 - **Bodies and ground** (`editor/src/types.rs`, from the Navigation panel). Bodies drawn to one scale between the steepest slope and
   the highest step they take, kinds of ground with colour and what a metre costs. Open levels follow the saved file
   (`navigation::file_changed`): costs at once, a body that changed has its tiles built again.
@@ -678,8 +680,7 @@ is the least they can take.
 
 ### Not built
 
-- Watching, in the behavior editor, a game that Build & Run started: it is its own process. There F9 shows it. A task graph's
-  live wires while its task runs.
+- A task graph's live wires while its task runs. Watching a game on another device: its line is for this machine only.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
 - Class macros are not offered inside task graphs.
 - Test Path shows length, not time. Crossing a link plays no animation.
