@@ -245,8 +245,8 @@ impl FileManagerDrawer {
             if exists(&new) && !same_file(old, &new) {
                 return Err(format!("{new_name} already exists"));
             }
-            if open_tabs::hold_name(&new, cx) {
-                return Err(format!("{new_name} is still open in an editor"));
+            if let Some(reason) = open_tabs::hold_name(&new, cx) {
+                return Err(reason);
             }
         }
         let new = self

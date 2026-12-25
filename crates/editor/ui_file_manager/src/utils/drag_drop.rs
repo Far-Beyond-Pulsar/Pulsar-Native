@@ -15,8 +15,8 @@ impl FileManagerDrawer {
     fn move_with_tabs(&self, paths: &[PathBuf], target: &Path, cx: &mut App) -> anyhow::Result<()> {
         for path in paths {
             let moved = target.join(path.file_name().unwrap_or_default());
-            if open_tabs::hold_name(&moved, cx) {
-                anyhow::bail!("{} is still open in an editor", moved.display());
+            if let Some(reason) = open_tabs::hold_name(&moved, cx) {
+                anyhow::bail!(reason);
             }
         }
         let mut moved = Vec::new();

@@ -31,18 +31,21 @@ pub(crate) fn deleted(paths: &[PathBuf], cx: &mut App) {
     }
 }
 
-/// Whether a tab has `path` open though no file is there: it outlived its file,
-/// for its unsaved edits. Another file must not take the name, or saving the
-/// tab would replace it.
-pub(crate) fn hold_name(path: &Path, cx: &mut App) -> bool {
-    let gone = !engine_fs::virtual_fs::exists(path).unwrap_or(true);
-    gone && host(cx).is_some_and(|host| host.text(path, cx).is_some())
+/// Why nothing may be renamed or moved to `path`, though nothing is there: a
+/// tab outlived its file, for its unsaved edits, and the file was `path` or in
+/// it. Another file must not take the name, or saving the tab would replace it.
+pub(crate) fn hold_name(path: &Path, cx: &mut App) -> Option<String> {
+    if engine_fs::virtual_fs::exists(path).unwrap_or(true) {
+        return None;
+    }
+    let open = host(cx)?.open_in(path, cx)?;
+    Some(format!("{} is still open in an editor", open.display()))
 }
 
-/// Whether a new file may not be called `path`: a file has the name, or a tab
-/// that outlived its file ([`hold_name`]).
+/// Whether a new file or folder may not be called `path`: one has the name, or
+/// a tab that outlived its file ([`hold_name`]).
 pub(crate) fn is_taken(path: &Path, cx: &mut App) -> bool {
-    engine_fs::virtual_fs::exists(path).unwrap_or(false) || hold_name(path, cx)
+    engine_fs::virtual_fs::exists(path).unwrap_or(false) || hold_name(path, cx).is_some()
 }
 
 #[cfg(test)]

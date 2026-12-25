@@ -34,6 +34,10 @@ impl BufferEdits<App> for Tabs {
         self.paths().iter().any(open).then(String::new)
     }
 
+    fn open_in(&self, path: &Path, _: &mut App) -> Option<PathBuf> {
+        self.paths().into_iter().find(|tab| tab.starts_with(path))
+    }
+
     fn apply(&self, _: &Path, _: &[LspTextEdit], _: &mut App) -> Result<(), String> {
         Err("these tests edit nothing".to_string())
     }
@@ -255,6 +259,72 @@ fn a_new_file_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
         assert_eq!(project.path(file).exists(), there, "{file}");
     }
     project.assert_tabs(&files);
+}
+
+#[gpui::test]
+fn a_new_asset_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["NewNote.note", "NewKit.kit/kit.json"], cx);
+    project.orphan("NewNote.note");
+    project.orphan("NewKit.kit/kit.json");
+    std::fs::remove_dir(project.path("NewKit.kit")).unwrap();
+    let file_type = |name: &str, structure| plugin_editor_api::FileTypeDefinition {
+        id: plugin_editor_api::FileTypeId::new(name),
+        extension: name.to_lowercase(),
+        display_name: name.into(),
+        icon: ui::IconName::Cube,
+        color: gpui::Hsla::default(),
+        structure,
+        default_content: serde_json::Value::Null,
+        categories: Vec::new(),
+        creation_directory: None,
+        cook: plugin_editor_api::copy_file_for_cook,
+    };
+    let kit = plugin_editor_api::FileStructure::FolderBased {
+        marker_file: "kit.json".into(),
+        template_structure: Vec::new(),
+    };
+    project.act(cx, |drawer, _, cx| {
+        drawer.selected_folder = Some(project.root.clone());
+        drawer.registered_file_types = vec![
+            file_type("Note", plugin_editor_api::FileStructure::Standalone),
+            file_type("Kit", kit),
+        ];
+        assert!(drawer.create_asset_of_type("Note", cx));
+        assert!(drawer.create_asset_of_type("Kit", cx));
+    });
+    for (file, there) in [
+        ("NewNote.note", false),
+        ("NewNote_1.note", true),
+        ("NewKit.kit", false),
+        ("NewKit_1.kit/kit.json", true),
+    ] {
+        assert_eq!(project.path(file).exists(), there, "{file}");
+    }
+}
+
+#[gpui::test]
+fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
+    let files = ["Maps/b.txt", "Levels/b.txt", "Old/Maps/b.txt"];
+    let (project, cx) = Project::open(&files, cx);
+    let (maps, old) = (project.path("Maps"), project.path("Old"));
+    for (file, folder) in [("Levels/b.txt", "Levels"), ("Old/Maps/b.txt", "Old/Maps")] {
+        project.orphan(file);
+        std::fs::remove_dir(project.path(folder)).unwrap();
+    }
+
+    project.act(cx, |drawer, window, cx| {
+        let refused = drawer.rename_path(&maps, "Levels", cx).unwrap_err();
+        assert!(refused.contains("b.txt"), "says which file: {refused}");
+        drawer.handle_drop_on_folder_new(&old, &[maps.clone()], window, cx);
+    });
+    assert!(maps.join("b.txt").exists(), "neither renamed nor moved");
+    project.assert_tabs(&files);
+
+    project.act(cx, |drawer, _, cx| {
+        drawer.set_clipboard(vec![maps.clone()], true);
+        drawer.paste_into(&old, cx);
+    });
+    project.assert_tabs(&["Old/Maps copy/b.txt", "Levels/b.txt", "Old/Maps/b.txt"]);
 }
 
 #[gpui::test]
