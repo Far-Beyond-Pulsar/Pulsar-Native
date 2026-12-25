@@ -1,12 +1,13 @@
 //! The server's side in the game: what is replicated, read from the world.
 
 use engine_backend::scene::SceneWorldExt;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_scene_model::piloted::Piloted;
+use pulsar_scene_model::talk::Speaker;
 use pulsar_scene_model::{attachments, Transform};
 use pulsar_scenedb::{ChangeRead, Entity, World};
 use pulsar_script_runtime::WireEntity;
@@ -17,7 +18,7 @@ use pulsar_traits::builtin::{
 
 use super::across::{Near, Shown};
 use super::fields::{self, Fields};
-use super::orders::{Made, News, Order, Passed, Publication, Said, To};
+use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
 use super::protocol::{Call, ServerMessage, Stood};
 use super::server::{away, Object, Seat, Seen, Server};
 use super::{lanes_of, Replicated};
@@ -89,6 +90,7 @@ impl Server {
         }
         let views = self.read_players(world, driver.as_deref(), &mut news);
         let stood = self.read_stands(world);
+        news.speaks = self.read_speakers(world, driver.as_deref());
         let mut near = Vec::new();
         let mut calls = Vec::new();
         if let Some(driver) = driver {
@@ -260,15 +262,17 @@ impl Server {
         news: &mut News,
     ) -> Vec<(u32, [f64; 3])> {
         let mut views = Vec::new();
+        let place = |pawn: Entity| {
+            let transform = world.get::<Transform>(pawn)?;
+            Some(pulsar_scenedb::SharedCell::load(transform).position)
+        };
+        if self.someone_plays {
+            let pawn = driver.and_then(|driver| driver.character_of(0));
+            views.extend(pawn.and_then(place).map(|place| (0, place)));
+        }
         for (player, seat) in &mut self.players {
             let pawn = driver.and_then(|driver| driver.character_of(PlayerId::from(*player)));
-            let transform = pawn.and_then(|pawn| world.get::<Transform>(pawn));
-            if let Some(transform) = transform {
-                views.push((
-                    *player,
-                    pulsar_scenedb::SharedCell::load(transform).position,
-                ));
-            }
+            views.extend(pawn.and_then(place).map(|place| (*player, place)));
             let net = pawn.and_then(|pawn| self.numbers.get(&pawn).copied());
             let net = net.unwrap_or(0);
             if net != seat.told {
@@ -288,6 +292,49 @@ impl Server {
             }
         }
         views
+    }
+
+    /// Who may hear the players, where that changed.
+    fn read_speakers(
+        &mut self,
+        world: &World,
+        driver: Option<&ScriptDriver>,
+    ) -> Vec<(u32, Option<Speaks>)> {
+        let here = driver.and_then(|driver| driver.character_of(0));
+        let here = here.filter(|_| self.someone_plays).map(|pawn| (0, pawn));
+        let away = self.players.iter();
+        let away = away.filter_map(|(player, seat)| Some((*player, seat.pawn?)));
+        let now: BTreeMap<u32, Speaks> = here
+            .into_iter()
+            .chain(away)
+            .filter_map(|(player, pawn)| {
+                let Speaker { reach, channel } = world.get::<Speaker>(pawn)?.clone();
+                let net = self.numbers.get(&pawn).copied().unwrap_or(0);
+                Some((
+                    player,
+                    Speaks {
+                        net,
+                        reach,
+                        channel,
+                    },
+                ))
+            })
+            .collect();
+        if now == self.speaks {
+            return Vec::new();
+        }
+        let silent = self
+            .speaks
+            .keys()
+            .filter(|player| !now.contains_key(player));
+        let mut changed: Vec<_> = silent.map(|player| (*player, None)).collect();
+        for (player, speaks) in &now {
+            if self.speaks.get(player) != Some(speaks) {
+                changed.push((*player, Some(speaks.clone())));
+            }
+        }
+        self.speaks = now;
+        changed
     }
 
     /// How the players' characters stand after what they asked.
