@@ -7307,6 +7307,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "log",
+ "naga",
  "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",

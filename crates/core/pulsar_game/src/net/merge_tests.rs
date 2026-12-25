@@ -308,3 +308,65 @@ fn the_world_has_one_game_state_and_destroyed_things_stay_so() {
     test.merge.hear_zone(B, destroyed("lamp"), test.now);
     assert_eq!(test.merge.publish(test.now).len(), 1, "said once");
 }
+
+#[test]
+fn what_a_player_says_goes_to_the_other_gateways_through_a_zone() {
+    let mut test = Test::new();
+    let her = |net| Speaks {
+        net,
+        reach: 20.0,
+        channel: String::new(),
+    };
+    let a = News {
+        made: vec![made(1, "cart"), made(2, "ann")],
+        mail: vec![hers(2), controls(2, 1)],
+        speaks: vec![(HER, Some(her(2)))],
+        ..News::default()
+    };
+    let b = News::default;
+    test.send(a.clone(), b());
+    let says = |net| Speech {
+        player: HER,
+        speaks: her(net),
+        at: Some([1.0, 2.0, 3.0]),
+        packet: vec![7],
+    };
+    test.merge.hear_player(Heard::Speech(says(2)));
+    assert_eq!(test.merge.take_says(), [], "there is no other gateway");
+
+    for zone in [A, B] {
+        test.merge.hear_zone(zone, ZoneSays::Others(true), test.now);
+    }
+    // Two within one step go together.
+    test.merge.hear_player(Heard::Speech(says(2)));
+    test.merge.hear_player(Heard::Speech(says(2)));
+    let passed = vec![(A.0, says(2)), (A.0, says(2))];
+    let said = GatewaySays::Speech(passed.clone());
+    assert_eq!(test.merge.take_says(), [(A, said)]);
+    // Her zone is gone; its number of her is still the one that counts.
+    test.merge.lost(A);
+    test.merge.hear_player(Heard::Speech(says(2)));
+    let said = GatewaySays::Speech(vec![(A.0, says(2))]);
+    assert_eq!(test.merge.take_says(), [(B, said)]);
+
+    // The other gateway met other objects first.
+    let mut other = Test::new();
+    let trees = News {
+        made: vec![made(1, "tree"), made(2, "stone")],
+        ..News::default()
+    };
+    other.send(News::default(), trees);
+    other.send(a, b());
+    let hears = |other: &mut Test, speech| {
+        other
+            .merge
+            .hear_zone(A, ZoneSays::Speech(speech), other.now);
+        match &other.merge.publish(other.now)[..] {
+            [Order::Speech(speech)] => speech.clone(),
+            _ => panic!("it does not wait for a tick"),
+        }
+    };
+    assert_eq!(hears(&mut other, passed), [says(4), says(4)]);
+    let unknown = vec![(B.0, says(9))];
+    assert_eq!(hears(&mut other, unknown), [says(0)]);
+}
