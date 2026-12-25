@@ -919,7 +919,8 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     goes through DXC and the driver on the calling thread, one after another, and wgpu has no pipeline cache there
     (`Features::PIPELINE_CACHE` is Vulkan's, `device.features()` of the editor's device lacks it: the "driver pipeline cache" persistence
     and the `PULSAR_PIPELINE_CACHE` file never applied in the editor; a second build in the same process cost the same as the first,
-    node for node). Not the instance flags, shader hot reload, a debug helio or the validation layers. The engine now logs the adapter
+    node for node). (Since then D3D12 has a driver cache,
+    on the fork's side; see `.agents/DISK_USAGE.md`, "Driver pipeline cache".) Not the instance flags, shader hot reload, a debug helio or the validation layers. The engine now logs the adapter
     and backend (`Engine device: ... through Dx12 ..., pipeline cache not available on this backend`) and, per node of a build, how many
     shader modules and pipelines it created and the time in each (`helio::pipeline: node ... built N pass(es) in X ms: M shader module(s),
     P pipeline(s) T ms`, and `graph ...: N node(s) built in X ms, locked in Y ms; slowest: ...`).
