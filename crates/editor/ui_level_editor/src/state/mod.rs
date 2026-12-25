@@ -40,6 +40,7 @@ pub use overlays::OverlayDomain;
 pub use play::{GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, MAX_PIE_PROBLEMS};
 pub use scene::{SceneDomain, SceneEdit};
 
+use engine_backend::subsystems::render::BuildSnapshot;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -100,6 +101,9 @@ pub struct EditorLoadingTaskSnapshot {
     pub label: String,
     pub progress: f32,
     pub active_tasks: usize,
+    /// The pipeline build a task reports: counted by the renderer
+    /// ([`BuildSnapshot`]), shown in place of `progress`.
+    pub build: Option<BuildSnapshot>,
 }
 
 /// RAII handle for one editor initialization operation. The loading overlay
@@ -120,6 +124,7 @@ impl EditorLoadingProgress {
                 label: label.into(),
                 progress: 0.0,
                 active_tasks: 0,
+                build: None,
             },
         );
         EditorLoadingTask {
@@ -141,6 +146,11 @@ impl EditorLoadingProgress {
             },
             progress,
             active_tasks: state.tasks.len(),
+            build: state
+                .tasks
+                .values()
+                .rev()
+                .find_map(|task| task.build.clone()),
         })
     }
 }
@@ -153,6 +163,17 @@ impl EditorLoadingTask {
         let mut state = inner.lock();
         if let Some(task) = state.tasks.get_mut(&self.id) {
             task.progress = progress.clamp(0.0, 1.0);
+        }
+    }
+
+    /// The pipeline build this task waits for, as the renderer counts it.
+    pub fn set_build(&self, build: Option<BuildSnapshot>) {
+        let Some(inner) = self.inner.upgrade() else {
+            return;
+        };
+        let mut state = inner.lock();
+        if let Some(task) = state.tasks.get_mut(&self.id) {
+            task.build = build;
         }
     }
 }

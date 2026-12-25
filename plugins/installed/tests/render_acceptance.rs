@@ -2797,8 +2797,7 @@ fn a_realtime_viewport_keeps_rendering_animated_content() {
 /// RGBA16F array texture.
 fn water_heights(harness: &Harness, renderer: &HelioRenderer, layer: u32) -> Vec<f32> {
     let texture = renderer
-        .debug_pass::<helio_pass_water_sim::WaterSimPass>()
-        .map(|pass| pass.sim_texture())
+        .debug_offered(helio_pass_water_sim::WATER_SIMULATION)
         .expect("the editor graph simulates water");
     let size = texture.size();
     let row = size.width * 8;
@@ -2813,7 +2812,7 @@ fn water_heights(harness: &Harness, renderer: &HelioRenderer, layer: u32) -> Vec
     let mut encoder = harness.device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
-            texture,
+            texture: &texture,
             mip_level: 0,
             origin: wgpu::Origin3d {
                 x: 0,
@@ -3229,8 +3228,8 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
     // The solver's kernels compile beside the frames.
     let live = |renderer: &HelioRenderer| {
         renderer
-            .debug_pass::<helio_pass_neural_fluids::NeuralFluidsDensityPass>()
-            .is_some_and(|pass| pass.simulations().is_live(0))
+            .debug_offered(helio_pass_neural_fluids::NEURAL_FLUIDS_PROBE)
+            .is_some_and(|probe| probe.live)
     };
     let waited = std::time::Instant::now();
     while !live(&renderer) {
@@ -3242,8 +3241,8 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
     harness.frames_at_least(&mut renderer, || {}, 90);
 
     let texture = renderer
-        .debug_pass::<helio_pass_neural_fluids::NeuralFluidsDensityPass>()
-        .and_then(helio_pass_neural_fluids::NeuralFluidsDensityPass::sim_density)
+        .debug_offered(helio_pass_neural_fluids::NEURAL_FLUIDS_PROBE)
+        .and_then(|probe| probe.density.clone())
         .expect("the editor graph simulates the gas");
     let side = texture.size().width;
     assert_eq!(side, 64, "the settings' default simulation resolution");
@@ -3262,7 +3261,7 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
         let mut encoder = harness.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture,
+                texture: &texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x: 0, y: 0, z },
                 aspect: wgpu::TextureAspect::All,

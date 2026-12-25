@@ -220,12 +220,8 @@ impl HelioRenderer {
             self.reset_taa_next_frame = true;
         }
         if self.reset_taa_next_frame {
-            if let Some(pass) = inner
-                .scene
-                .renderer
-                .find_pass_mut::<helio_pass_tsr::TsrPass>()
-            {
-                pass.reset_history();
+            if let Some(tsr) = inner.scene.renderer.offered(helio_pass_tsr::CONTROL) {
+                tsr.reset_history();
             }
             self.reset_taa_next_frame = false;
         }

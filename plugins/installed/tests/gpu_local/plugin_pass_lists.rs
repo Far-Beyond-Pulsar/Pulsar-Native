@@ -10,6 +10,9 @@
 //! snapshot), to diff against a snapshot of the presets from before the
 //! move; skips without the variable. Also checks, always, that the plugins'
 //! passes are in the default preset.
+#[path = "../common/graph_passes.rs"]
+mod graph_passes;
+
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
@@ -150,7 +153,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 owns_device: false,
                 scene_db: scene_db.clone(),
             });
-            let passes: Vec<_> = graph.build_order_declarations();
+            let passes = graph_passes::passes(&graph);
             // Every shipped preset runs the frame's feedback slot: the kinds'
             // texture feedback passes (`Slot::Feedback`) are in it, whichever
             // shading model it has, unless the feedback is off. A preset that dropped
@@ -158,14 +161,14 @@ fn the_engines_presets_carry_the_plugins_passes() {
             // exception, because none has one.
             let has_feedback = passes
                 .iter()
-                .any(|(pass, _)| pass.pass.contains("Feedback"));
+                .any(|(pass, _)| pass.name.contains("Feedback"));
             if config_name == FEEDBACK_OFF {
                 // The meshes' passes are gone (the other kinds' are theirs to take the layout: plan H-1).
                 let meshes = passes.iter().any(|(pass, _)| {
-                    pass.pass.contains("Feedback")
+                    pass.name.contains("Feedback")
                         && ["GBuffer", "ForwardLit", "Transparent"]
                             .iter()
-                            .any(|kind| pass.pass.starts_with(kind))
+                            .any(|kind| pass.name.starts_with(kind))
                 });
                 assert!(
                     !meshes,
@@ -180,7 +183,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 );
             }
             if matches!(preset, Preset::Deferred) && config_name == "default" {
-                let has = |name: &str| passes.iter().any(|(pass, _)| pass.pass == name);
+                let has = |name: &str| passes.iter().any(|(pass, _)| pass.name == name);
                 let ray_queries = device
                     .features()
                     .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
@@ -265,24 +268,22 @@ fn the_engines_presets_carry_the_plugins_passes() {
                         "LightSample is missing from the engine's deferred preset"
                     );
                 }
-                assert!(graph
-                    .external_input_names()
+                assert!(graph_passes::inputs(&graph)
                     .iter()
-                    .any(|input| *input == "corona_emitters"));
+                    .any(|input| input == "corona_emitters"));
                 // The materials supply the material texture table every
                 // drawer binds (a frame input, no pass).
-                assert!(graph
-                    .external_input_names()
+                assert!(graph_passes::inputs(&graph)
                     .iter()
-                    .any(|input| *input == helio_mats::MATERIAL_TEXTURES));
+                    .any(|input| input == helio_mats::MATERIAL_TEXTURES));
                 // The lights' lighting model resolves the G-buffer: the
                 // spine's unlit stand-in builds only without one.
-                assert!(passes.iter().all(|(pass, _)| pass.pass != "Unlit"));
+                assert!(passes.iter().all(|(pass, _)| pass.name != "Unlit"));
             }
             if matches!(preset, Preset::Deferred)
                 && matches!(config_name, "no_rq" | "analytic" | "reflections")
             {
-                let has = |name: &str| passes.iter().any(|(pass, _)| pass.pass == name);
+                let has = |name: &str| passes.iter().any(|(pass, _)| pass.name == name);
                 for name in [
                     "ShadowMatrix",
                     "ShadowAtlas",
@@ -305,13 +306,13 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     assert!(
                         passes
                             .iter()
-                            .any(|(pass, _)| pass.pass.starts_with("AtlasOcclusion ")),
+                            .any(|(pass, _)| pass.name.starts_with("AtlasOcclusion ")),
                         "no_rq deferred graph must schedule AtlasOcclusion tracer passes"
                     );
                     assert!(
                         !passes
                             .iter()
-                            .any(|(pass, _)| pass.pass.starts_with("MeshRays ")),
+                            .any(|(pass, _)| pass.name.starts_with("MeshRays ")),
                         "no_rq deferred graph must not schedule hardware MeshRays passes"
                     );
                 }
@@ -332,7 +333,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
             // until the lighting reads it) is dormant too
             // (`light_samples::content`).
             for (pass, member) in &passes {
-                let name = pass.pass;
+                let name = pass.name;
                 if name.starts_with("MeshEmitter")
                     || matches!(
                         name,
@@ -350,25 +351,18 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 }
             }
             writeln!(text, "### {} / {config_name}", preset.name()).unwrap();
-            let mut inputs = graph.external_input_names();
+            let mut inputs = graph_passes::inputs(&graph);
             inputs.sort_unstable();
             writeln!(text, "inputs: {inputs:?}").unwrap();
             for (pass, member) in passes {
                 let dormant = if member { "" } else { " [dormant]" };
-                writeln!(text, "- {} ({}){dormant}", pass.pass, pass.type_name).unwrap();
-                let mut reads: Vec<_> = pass.reads.iter().map(|r| r.name).collect();
+                writeln!(text, "- {} ({}){dormant}", pass.name, pass.type_name).unwrap();
+                let mut reads = pass.reads.clone();
                 reads.sort_unstable();
                 writeln!(text, "    reads: {reads:?}").unwrap();
-                let mut writes: Vec<_> = pass
-                    .writes
-                    .iter()
-                    .map(|w| format!("{}:{:?}:{:?}", w.name, w.kind, w.format))
-                    .collect();
+                let mut writes = pass.writes.clone();
                 writes.sort_unstable();
                 writeln!(text, "    writes: {writes:?}").unwrap();
-                let mut scene = pass.scene_buffers.clone();
-                scene.sort_unstable();
-                writeln!(text, "    scene: {scene:?}").unwrap();
             }
         }
     }

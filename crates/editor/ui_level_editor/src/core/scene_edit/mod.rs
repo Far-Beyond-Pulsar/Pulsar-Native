@@ -168,7 +168,7 @@ pub struct LevelEditorFileState {
     pub plugins: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelEditorCameraState {
     pub position: [f64; 3],
     pub yaw: f32,

@@ -1,0 +1,46 @@
+name: Live edit
+
+# tools/live_edit writes into a running program, which every system does its own
+# way: its tests run on both it knows. They build a small program, not the engine,
+# and take a few minutes.
+# jactionlint ignore=concurrency-limits
+on:
+  pull_request:
+    paths:
+      - "tools/live_edit/**"
+      - "crates/editor/source_changes/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/live-edit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: live edit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/live_edit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
+          cache: false
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked

@@ -512,6 +512,7 @@ pub struct HelioEditorMailbox {
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
     requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
+    build_monitor: helio_core::shader::BuildMonitor,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -563,6 +564,13 @@ pub struct StaticDragWarning {
 }
 
 impl HelioEditorMailbox {
+    /// The progress of the viewport's pipeline builds. A UI that shows it
+    /// says so ([`helio_core::shader::BuildMonitor::set_presented_by_host`]),
+    /// and the status screen then leaves it to the UI.
+    pub fn build_monitor(&self) -> helio_core::shader::BuildMonitor {
+        self.build_monitor.clone()
+    }
+
     pub fn set_follow_space_transitions(&self, follow: bool) {
         self.follow_space_transitions
             .store(follow, Ordering::Release);
@@ -896,6 +904,9 @@ pub struct HelioRenderer {
     /// Where the viewport's render pipeline builds ([`PipelineBuildMode`]):
     /// blocking unless the host shows the status screen meanwhile.
     pipeline_build: super::scene_renderer::PipelineBuildMode,
+    /// The progress of the viewport's pipeline builds, shared with the UI
+    /// ([`HelioEditorMailbox::build_monitor`]).
+    build_monitor: helio_core::shader::BuildMonitor,
     /// The editor's `construct` pump, run by the scene renderer each frame.
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// What `inner` was built from: the pipeline, or why none runs.
@@ -1160,6 +1171,7 @@ impl HelioRenderer {
             view_window: None,
             view_changed: false,
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
+            build_monitor: Default::default(),
             construct_pump: None,
             applied_pipeline: None,
             pending_errors: Arc::new(Mutex::new(Vec::new())),
@@ -1656,14 +1668,28 @@ impl HelioRenderer {
             .map(|inner| inner.scene.renderer.debug_depth_texture())
     }
 
-    /// The graph's pass of type `T` as of the last encoded frame; `None`
-    /// before the renderer is initialized or when the graph has none.
-    /// Read-only diagnostics: lets a plugin's test read its pass's state back
-    /// (a water simulation's height field).
-    pub fn debug_pass<T: helio_core::RenderPass + 'static>(&self) -> Option<&T> {
+    /// The handle a pass of the graph offers under `contract`, as of the last
+    /// encoded frame; `None` before the renderer is initialized or when no
+    /// pass offers it. Read-only diagnostics: lets a plugin's test read its
+    /// pass's state back (a water simulation's height field).
+    pub fn debug_offered<T: std::any::Any + Send + Sync>(
+        &self,
+        contract: helio_core::graph::ports::Contract<helio_core::graph::ports::Value<T>>,
+    ) -> Option<std::sync::Arc<T>> {
         self.inner
             .as_ref()
-            .and_then(|inner| inner.scene.renderer.find_pass::<T>())
+            .and_then(|inner| inner.scene.renderer.offered(contract))
+    }
+
+    /// The texture of the graph's `contract` column as the last frame left it
+    /// (read-only diagnostics).
+    pub fn debug_view_of(
+        &self,
+        contract: helio_core::graph::ports::Contract<helio_core::graph::ports::Texture>,
+    ) -> Option<&wgpu::TextureView> {
+        self.inner
+            .as_ref()
+            .and_then(|inner| inner.scene.renderer.view_of(contract))
     }
 
     /// The default graph's passes, in execution order, and whether each
@@ -1741,6 +1767,7 @@ impl HelioRenderer {
             edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
             requested_view_window: self.requested_view_window.clone(),
+            build_monitor: self.build_monitor.clone(),
         }
     }
 

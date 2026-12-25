@@ -345,7 +345,7 @@ A plugin owns the closure-ledger rows of what it ships (`plugins/vendor/<dir>/le
 
 A plugin's passes reach render graph assets through its `RenderFeatureRegistration`:
 each pass is a node its feature registers (`.agents/RENDER_GRAPH.md`, "Plugin nodes"),
-so a `.rendergraph` can contain it, the pins are probed from what the pass declares,
+so a `.rendergraph` can contain it, its pins are the ports the feature declares,
 and a disabled plugin's nodes are absent (a graph naming one reports `missing node
 `<kind>` (plugin <id> disabled)`). The node registry follows `pulsar_plugins::generation()`.
 
