@@ -4,7 +4,7 @@ A level chooses its **render pipeline** (World Settings, first section) by picki
 an **asset**: the editor's shared asset picker lists the project's `.rendergraph`
 files and, beside them, the ones plugins provide in their folders (the shipped
 pipelines are the `pulsar.default_pipelines` plugin's files,
-`plugins/pulsar.default_pipelines/Deferred.rendergraph` and the rest, with the
+`plugins/Default Pipelines/default/Deferred.rendergraph` and the rest, with the
 plugin named as their origin). A pipeline is anything that implements Helio's
 `IntoGraph`. A render graph is a graph of **pass nodes**: one node builds one pass,
 and the node's pins come from what that pass declares.
@@ -95,6 +95,9 @@ enabled plugins). It is made again when `pulsar_plugins::generation()` changes
   ports its passes declare, and the `missing node ... (plugin <id> disabled)` message. The GPU
   parts skip with no adapter.
 
+The tables below are a map of the frame, not the registry: the render graph editor's palette
+(`NodeRegistry::list`) is always complete.
+
 Lights, sky, fog, water, foliage and particles (`<kind>` is `helio.pass.<name>`; slots
 are the frame's, `Phase` drawers and `before_phase` compute as placed by the feature):
 
@@ -103,8 +106,9 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 (conditional on `shadow_atlas_needed` / `ShadowAtlasDemand`) |
 | lights | `shadow_atlas` | Shadows: Atlas | opens `Phase::ShadowCasters`, 0 (owns depth & transmittance atlases; conditional) |
 | lights | `shadow_atlas_retire` | Shadows: Retire Atlas | `Phase::ShadowCasters` drawer, 100 (publishes serviced matrices & view-depth splits) |
-| lights | `light_cull` | Lighting: Z-Binned Light List | `Visibility` 100 (256 logarithmic Z-bins + per-tile light bitmasks) |
-| lights | `lights_direct` | Lighting: Direct (ReSTIR DI + Infinite) | `LightingInputs` 1 (primary view; ReSTIR DI in `Resampled` quality + `DirectInfinite` visibility) |
+| lights | `low_media` | Shadows: Media In The Scene | `Prepare` 50, once per frame: the maps of what the media in the scene take from the sun, for the media to draw into |
+| lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 (64 logarithmic Z-bins + per-tile light bitmasks) |
+| lights | `lights_direct` | Lights: Direct Light | `LightingInputs` 1 (primary view; ReSTIR DI in `Resampled` quality + `DirectInfinite` visibility) |
 | lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point (composites denoised direct + infinite visibility, or analytic loop) |
 | lights | `billboard` | Overlay: Billboards | `Overlay` drawer 50 |
 | sky | `atmosphere` | Sky: Atmosphere Tables | `Prepare` 0 |
@@ -112,6 +116,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | sky | `atmosphere_composite` | Sky: Composite | `Lighting` 0 |
 | fog | `volumetric_fog` | Fog: Volumetric | `Media` 0 |
 | fog | `ray_fog` | Fog: Ray Fog | `Media` 20 (built only when enabled; demands `ShadowAtlasDemand`) |
+| Helio | `ambient_occlusion` | Ambient Occlusion: GTAO | `LightingInputs` -30 |
+| Helio | `history_keep_lit` | History: Keep Lit Colour | `Lighting`, after the scene is lit (only when a pass asked for it) |
 | Helio | `media_composite` | Media: Composite | `Media` 100 (every medium over the scene, in depth order: `helio_frame_api::media`) |
 | water | `water_transmission` | Water: Caustics | `LightingInputs` 20 (nothing when lighting runs first) |
 | water | `water_sim` | Water: Simulate + Draw | `Overlay` drawer 30 |
@@ -121,6 +127,11 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | foliage | `foliage_gbuffer` | Foliage: Draw to GBuffer | `GBuffer` drawer 20 (takes what placement made) |
 | particles | `corona` | Particles | `Transparent` drawer 60 |
 | particles | `corona_feedback` | Feedback: Particle Textures | `Feedback` 60 |
+| voxel | `voxel_chunks` | (the terrain) | `GBuffer` drawer 40, once per frame: residency, generation, G-buffer, the cut ray streams walk and the sun pages |
+| voxel | `voxel_capture` | Voxel: Terrain in Views | `GBuffer` drawer 41, secondary views only: draws from the chunk node's world |
+| voxel | `voxel_bodies` | Voxel: Bodies | `GBuffer` drawer 30 |
+| voxel | `voxel_feedback` | Feedback: Voxel Textures | `Feedback` 30 |
+| post | `camera_capture` | Views: Camera Captures | `Display` 0 (`RENDER_RUNTIMES.md`, "Camera captures") |
 
 The water plugin requests its planar reflection as a mirrored capture through
 `ViewContext::render_view` (`reflection_capture.rs`). The capture uses the frame's
@@ -144,6 +155,14 @@ and `enabled` off bypasses them, declared ports, disabled plugin => absent).
 | meshes | `helio.pass.gbuffer` | Geometry: GBuffer | opens phase GBuffer |
 | meshes | `helio.pass.forward_lit` | Geometry: Forward Lit | opens phase Forward (builds only where no G-buffer phase runs) |
 | meshes | `helio.pass.virtual_geometry` | Geometry: Virtual Geometry | phase GBuffer drawer, 30 |
+| meshes | `helio.pass.virtual_geometry_portals`, `virtual_geometry_sets` | the same chain for what portals show, and for instance sets | phase GBuffer drawers |
+| meshes | `helio.pass.portal_occurrence_cull`, `gbuffer_portal_occurrences` | Culling / Geometry: Through Portals | slot Visibility, 20; phase GBuffer drawer |
+| meshes | `helio.pass.gbuffer_classic_sources` | Geometry: GBuffer Offered Instances | phase GBuffer drawer: instances another plugin offers |
+| meshes | `helio.pass.mesh_instance_sets`, `mesh_instance_set_shadow` | instance sets: cull, and their shadows | `MESH_INSTANCE_SETS_PLAN.md` |
+| meshes | `helio.pass.impostor_*` (cull, gbuffer, gbuffer_late, trace_grid, trace, coarse_sun and two debug nodes) | mesh impostors | `MESH_IMPOSTOR_PLAN.md` |
+| meshes | `helio.pass.mesh_ground` | Meshes: Foliage Ground | before phase GBuffer, 1 |
+| meshes | `helio.pass.canopy_sky_occlusion` | Meshes: Canopy Sky Occlusion | slot LightingInputs, -20 |
+| meshes | `helio.pass.gbuffer_feedback`, `transparent_feedback`, `forward_lit_feedback` | Feedback: ... Textures | slot Feedback (`TEXTURE_STREAMING.md`) |
 | meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer: the transparent meshes' back faces (depth, the glass thickness), then weighted blended OIT with coloured transmittance and refraction (radiance, transmittance, refraction targets); materials shaded with their own template and graph |
 | meshes | `helio.pass.transparent_composite` | Transparency: Composite | the opaque scene behind, refracted and blurred behind rough glass (blur levels made only while the scene has glass), times the transmittance, plus the layers' radiance, into the advancing scene colour. Settings: group `transparency` (refraction, blur levels, opaque glass sun shadows) |
 | meshes | `helio.pass.mesh_selection_select` | Selection: Selected Meshes | before phase SelectionMask (editor only) |
@@ -277,8 +296,7 @@ editor, session or participant.
   `plugins/installed/tests/editor_markers.rs` (the program validates, the row is the program's
   struct, the node is editor only).
 
-Voxel is one `ChunkPass` (residency, generation, G-buffer, the cut ray streams walk, sun pages are inside
-it), so it is one node. The debug overlay node takes the host's `DebugOverlayState` as the
+The debug overlay node takes the host's `DebugOverlayState` as the
 `DebugOverlayHost` setting (`RendererConfig::with_feature`); with none it owns a hidden state,
 reached through the handle the pass offers (`renderer.offered(DEBUG_OVERLAY)`); its `visible`
 parameter shows it. Not nodes by design: the performance analyzers (markers the compiler
@@ -555,8 +573,9 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 
 ## Known gaps
 
-- Plugin passes declare no hot-reload swap policy yet (`FeatureRegistrar::swappable`): a
-  shader edit in one replaces the graph whole (its unedited pipelines are taken over), so the
+- A pass keeps its history over a shader edit when its feature declares it swappable
+  (`FeatureRegistrar::swappable`, `swap_group`). Fog, GI, lights and most mesh passes do. An edit in
+  a pass that does not replaces the graph whole (its unedited pipelines are taken over), so the
   passes lose their history for a moment.
 - Plugin passes join by slot/phase placement at registration; a plugin node that must sit
   between two kernel nodes inside one slot is ordered by its `order` only (there is no
@@ -564,8 +583,8 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - `render_bps::model::registry()` keeps its first snapshot of the node registry for the
   process, so the editor's palette does not follow a plugin set that changes after it
   opens (the engine's `graph_node_registry` does).
-- Forward and simple pipelines are still legacy builders; their passes are not
-  all nodes yet (`forward_lit` is).
+- `Forward` draws only static and skeletal meshes, with no shadows on them and no ambient
+  light (`PIPELINE_AUDIT.md`).
 - The preview has no sky, no gizmos or picking, simple pacing.
 - Project render graphs (plugin folders included) are compiled and registered by the
   engine the first time a renderer or the picker asks for a pipeline of the open project
