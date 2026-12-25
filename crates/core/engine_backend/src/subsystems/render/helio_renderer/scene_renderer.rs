@@ -747,6 +747,7 @@ impl SceneRenderer {
                     settings.number("finish_segment_budget_us") as u64,
                 ),
                 fold_host_submits: settings.bool("fold_host_submits"),
+                split_submissions: settings.bool("split_gpu_submissions"),
             });
             self.renderer.set_upscale_options(helio::UpscaleOptions {
                 texture_sharpening: settings.number("upscale_texture_sharpening") as f32,

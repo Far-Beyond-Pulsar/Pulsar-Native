@@ -252,7 +252,7 @@ fn parity(@builtin(global_invocation_id) id: vec3<u32>) {
     let record = light_tree_record(light_id_sampler(s.light), light_id_local(s.light));
     let chosen = light_tree_probability(qa, record);
     if any(d_at.radiance > vec3<f32>(0.0)) {
-        inline_at[i] = light_sample_at(qa, chosen, d_at.radiance, d_at.dir, d_at.distance, d_at.density);
+        inline_at[i] = light_sample_at(qa, d_at.radiance, d_at.dir, d_at.distance);
     } else {
         inline_at[i] = LightSample(vec3<f32>(0.0), 0.0, 0u, 0.0, 0u, 0u);
     }

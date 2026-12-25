@@ -764,41 +764,42 @@ the once-a-frame grid pass out of its graph and so never traced, while its sun m
 With `impostors.traced_shadows_in_reflections` (default off) its graph has `TracePass::for_capture`: the grid comes
 from the buffers the frame's grid pass publishes (none on a frame with no casters, so nothing is dispatched), the
 lookup is the same bounded one, there is no history (one frame's 16 thresholds are the coverage, so it is noisier
-than the main view) and no earlier occluder's term. Not run: no capture GPU test. HLFS no longer exists (deleted
-whole), so it needs nothing. Fog is still open (design below).
+than the main view) and no earlier occluder's term. GPU test (written 2026-12-25, not yet run):
+`impostor_acceptance.rs`, `a_reflection_capture_traces_the_casters_when_asked`. HLFS no longer exists (deleted
+whole), so it needs nothing. Fog reads the coarse map below.
 
 A capture used to inherit everything its requester had published, so it sampled the main view's screen-space
 `directional_visibility` (and history, occlusion, sun visibility) at its own pixels. A view graph now takes only the
 frame's work: what `once_per_frame` passes write, what the host supplies, and what is declared with
 `RenderGraph::declare_frame_resource` (the voxel terrain's sun occlusion); `helio-core`, `tests/views.rs`.
 
-**Fog (#2217): decided 2026-12-22, designed, not built.** The decision: a small shared coarse sun-visibility map
-that the fog samples, a setting that is off by default, no tracing per fog sample. It waits for Plugin_Fog#24
-(open), which rewrites the fog shaders' shadow lookup and both fog passes' bindings, the lines a reader of the map
-has to change. No producer, contract or setting exists: a map nothing reads would be a setting that does nothing.
+**Fog (#2217): built 2026-12-25, not compiled or run.** A small shared coarse sun-visibility map that the fog
+samples, off by default, no tracing per fog sample.
 
-- **Contract** (`helio-light-api`, new file): a square map over the plane across the sun, per texel the height
-  towards the sun of the occluder and the share of that sun line it stops; a frame uniform (axes, window corner,
-  texel size, the distance within which the maps still hold the casters); a WGSL lookup; and a build-time marker
-  that a graph publishes one. A reader builds the lookup in only where the marker is present, so with the setting
-  off, or without the producer, its shader and bindings are today's. Readers ask for the map each frame by a frame
-  demand (as `SUN_SHADOW_MAPS`), so it is not built with no fog.
-- **Producer** (the impostor feature, new pass and shader): one bounded `traced_lookup` a texel from below the
-  casters, over the grid the tracer already has; the height is the crown centre of the highest caster that stopped
-  the line (`traced_core.wgsl` records it). Built again only when the grid's key or the snapped window changes,
-  decided on the GPU as the grid's build is. Setting `impostors.fog_shadows` (off), map side (512) and reach (512 m
-  each way, so 2 m texels).
-- **Not twice.** Receivers nearer than the first traced cascade's split read cascades that keep every instance
-  caster, so the lookup leaves them out there. Stored plants are already in the faces by default
-  (`foliage.stored_traced_in_maps`); where they are not, their source has to say so
-  (`TracedCasterSource`, a new method) and they take a second pair of channels with no near limit.
-- **Cost, by count, not measured.** Memory 2 MiB at 512 x 512 (`Rg32Float`), 4 MiB with the stored plants'
-  channels, four times that at 1024. A build is 262,144 lookups, each at most 512 references and 369 march steps
-  (97 M samples at the bound; about 16 M expected for the forest level at 60 steps a texel). Nothing on a frame
-  whose key is unchanged but the decision dispatch; a moving sun builds every frame. A fog sample reads four
-  texels: ray fog at 690 x 305 and 16 steps at most 3.4 M samples, 13.5 M loads.
-- **Until then**, a level that needs the shafts keeps the trees in the maps with
-  `impostors.traced_shadow_first_cascade` = 4, or `impostors.traced_shadows` off, at the shadow passes' cost.
+- **Contract** (`helio-light-api`, `coarse_sun.rs`): `coarse_sun_frame` (axes across the sun, window corner, texel
+  size, the distance within which the maps still hold the casters, the sun's shadow index) and `coarse_sun_map`
+  (per texel the height towards the sun of the occluder and the share of that sun line it stops), the WGSL lookup
+  `coarse_sun_visibility`, and `CoarseSunPublished`, the build-time marker. A reader builds the lookup in only where
+  the marker is present, so otherwise its shader and bindings are unchanged.
+- **Producer** (impostor feature, `traced/map.rs`, `traced_map.wgsl`, node `impostor_coarse_sun`): one bounded sun
+  line a texel over the tracer's grid (instance and placed casters) from 2048 to 3072 m below the eye, once a frame, only while a reader demands the frame
+  row. The window moves by 64 texels; it is built again only when the grid's key, the window or that start changes, decided on
+  the GPU. Settings `impostors.fog_shadows` (off, needs `traced_shadows`), `fog_shadow_resolution` (512),
+  `fog_shadow_reach` (512 m each way).
+- **First reader**: ray fog's march over the shadow maps (`ray_fog_mapped_coarse.wgsl`). The ray-query march meets
+  the meshes itself and is unchanged. Volumetric fog does not read it yet.
+- **Known limit**: within the maps' kept range the lookup reads 1, so placed casters (in no shadow map) cast no fog
+  shaft there.
+- **Limits.** Placed casters (stored plants) are left out: by default they are in the sun's faces
+  (`foliage.stored_traced_in_maps`); with that off, fog does not see them. A texel holds one height, the crown centre
+  of the highest caster on the line, so a sample above it is lit however many lower casters it passed. Receivers
+  nearer than the first traced cascade's split read the maps only.
+- **Cost, by count, not measured.** 2 MiB at 512 x 512; a build is 262,144 lookups, each at most 512 references and
+  the pixel step budget; nothing but the decision dispatch while the key is unchanged; a moving sun builds every
+  frame. A fog sample reads four texels.
+- **Tests**: `helio-light-api` (frame layout), impostor `tests/shaders.rs` and `tests/traced.rs`
+  (`the_coarse_map_holds_what_every_caster_stops_of_its_sun_lines`, GPU), ray fog `tests.rs`
+  (`the_coarse_sun_march_validates_and_only_it_binds_the_map`). The picture with fog has not been looked at.
 
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
@@ -971,14 +972,14 @@ commands.
 | I42 | `a_played_voxel_world_renders_as_the_editor_shows_it` failed once in the run of section 4e (embedded game against editor at the near-ground pose: mean difference 1.37 of 255, limit 0.87; foliage brightness, not edges) and passed twice when rerun alone with its sibling selection; it passed in earlier full runs. Not attributed, and not run against the tree without section 4e |
 | I43 | Forest level, water plugin: a bounded `WaterVolumeComponent` (100 x 3 x 596 m) gave frames of 100 to 500 ms (2560x1440, RTX 4090: walk p50 365 ms, clearing 448, canopy 121, aerial 124), card VRAM peak 19.3 GB, and the clearing view drew as underwater with the camera above the surface. Removing it restored about 21.7 ms. Cause not investigated; the level uses a plain glossy ribbon mesh instead |
 | I44 | Forest level, clouds: near cumulus show ripple stripes. Jittering the traced lattice with interleaved gradient noise in `cloud_trace.wgsl` did not remove them (change reverted), and extinction 14 against 40 made no difference. Cause unresolved |
-| I45 | Virtual geometry, distant foliage: young aspens at 44 to 63 m show leaf cards far larger than their 0.07 to 0.19 m leaves, and distant grass shows yellow flecks. Likely the card merging of coarse levels (`merge_cards`, `vg/build/src/simplify.rs`) under-reporting its error; not proven. A fix changes cooked output |
+| I45 | Virtual geometry, distant foliage: young aspens at 44 to 63 m show leaf cards far larger than their 0.07 to 0.19 m leaves, and distant grass shows yellow flecks. Likely the card merging of coarse levels (`merge_cards`, `vg/build/src/simplify.rs`) under-reporting its error; not proven. A fix changes cooked output. Since cook revision 19 (2026-12-23) card merging is gone (`thin`, `VG_SHAPE_FIDELITY.md`); the symptom has not been looked at again |
 | I46 | Forest level, aerial perspective is weak: raising Mie scattering from 0.004 to 0.09 barely changed the stills. Possibly little backscatter with the sun behind the camera; not verified against a reference |
 | I47 | Forest level, memory and load: card VRAM peak 15,175 MiB (including about 3.7 GB of other programs) against 14,324 MiB in the earliest run of the same pass, so the engine alone is probably above a 12 GB card (impostor atlases 2.9 GB on disk, none reduced or streamed). The scene was ready after about 330 s against about 135 s before the far trees (15 atlases at about 320 s against 61 s); why atlases now take longer was not traced. 474 virtual-geometry fallbacks never clear (I41) |
 | I48 | Forest level, global illumination: about 2 ms GPU (canopy 20.39 against 18.42 ms, walk 22.82 against 20.81) for a mean difference of 3.8 and 2.1 of 255 (walk noise about 1.9). The project setting is unchanged |
 | I49 | Forest level, far terrain: its baked albedo carries the river bed colour up one distant hill (visible in the canopy view) |
 | I50 | Resolved: traced shadows measured on the forest (4f, 2026-12-05), on an oversubscribed card; absolute frame times need a rerun with the editor closed |
 | I51 | Resolved: `impostors.traced_shadows` applied live never traced (the history's passes stood after the tracer); it rebuilds the graph now, with tests that require the tracer's own images. Earlier "on" runs, before and after the first live fix, showed mapped shadows |
-| I52 | Traced shadows, known limits: volumetric fog and other shadow-map readers lose the traced trees' shadows; reflections trace only with `traced_shadows_in_reflections`; no traced shadow past the cascades' end; casters over 64 m or past slot 128 stay in the maps; sun faces past the 8 cull regions would still draw the trees (double shadow); the reference list is capped at 8 M (counted when it drops). The faces' exclusion is now tested on a GPU |
+| I52 | Traced shadows, known limits: volumetric fog and other shadow-map readers lose the traced trees' shadows (ray fog reads the coarse sun map with `impostors.fog_shadows`); reflections trace only with `traced_shadows_in_reflections`; no traced shadow past the cascades' end; casters over 64 m or past slot 128 stay in the maps; sun faces past the 8 cull regions would still draw the trees (double shadow); the reference list is capped at 8 M (counted when it drops). The faces' exclusion is now tested on a GPU |
 | I53 | Resolved: the full selection and `caster_cull_gpu` were run (see I54) |
 | I54 | Full selection, 2026-12-05, first run: 966 passed, 13 failed, 7 ignored. Eleven are in I15 or of I29's kind; `a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state` and `authored_lod_is_ignored_while_virtual_geometry_is_active` are new names that passed on rerun alone (not attributed). Second run, after the fixes: 970 passed, 11 failed, 7 ignored; all eleven are in I15 or of I29's kind (`a_portal_shows_the_decals_of_the_far_side` passes alone) and the two new names passed |
 | I55 | Open, blocks any use of traced shadows: foliage is far darker than every shadow-map result (4f accuracy table) |
@@ -1407,9 +1408,17 @@ epochs, filter, coarser fallback) produced only for voxel terrain (`voxel/.../su
 the same contract, not a second structure. Built: the depth-driven request step (`SunPageRequests`, `sun_page_requests.wgsl`: each
 G-buffer pixel asks for the pages at the level whose texel is about its footprint) and the shared `sun_occlusion_request` snippet
 (`SUN_OCCLUSION_REQUESTS_SNIPPET`; the voxel pass's private copy is deleted), with a CPU reference
-(`SunOcclusionFrame::request_bits`) and a GPU test (`tests/sun_page_requests.rs`). Not built: rendering mesh casters into physical
-pages (needs per-page caster culling in the meshes' shadow pass) and lifting the page manager out of the voxel crate; nothing is in the
+(`SunOcclusionFrame::request_bits`) and a GPU test (`tests/sun_page_requests.rs`). Also built (#2245, not yet compiled or run): the CPU
+per-page caster cull, `helio-pass-shadow-matrix` `sun_page_casters` (`pages_of`, `cull_pages`: capped lists of the casters each
+requested page covers, cost following the casters' covered pages; no pass calls it). Not built: drawing mesh casters into physical
+pages from those lists, moving the page manager out of the voxel crate, and sampling; nothing of the mesh side is in the
 graph, no setting, the default path is untouched.
+
+**Orthographic face cut, CPU reference only (2026-12-25, not yet verified by a run).** `helio-pass-vg-cull` `reference`:
+`OrthoFace` (a shadow face as a box, unbounded along the light) and `project_error_ortho` (the same error at every
+distance) choose the clusters of an instance a face draws: no hysteresis, no depth or Hi-Z test, the four side planes
+only, resident parents standing in for missing groups and no page requests. `vg_cull.wgsl` has no orthographic mode yet,
+so no frame uses it.
 
 ## Surface response: graph normal frame, specular AA, detail layers (night 2026-12-06, realism surface)
 

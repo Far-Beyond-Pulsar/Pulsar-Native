@@ -28,7 +28,7 @@ use crate::{
 
 /// Version of [`WorldRuntimes`]' and [`Runtime`]'s ABI. Bump it on any
 /// change to their fields or to a type passed through them.
-pub const ABI_VERSION: u64 = 7;
+pub const ABI_VERSION: u64 = 8;
 
 /// The layouts the fingerprint covers, by name: every type passed through
 /// [`WorldRuntimes`] and [`Runtime`].
@@ -660,7 +660,7 @@ mod tests {
         assert!(layout("SessionScope").is_some() && layout("ActorCx").is_some());
         // `Runtime` carries the table accessor, `Registrations` the list.
         assert!(size_of::<Runtime>() >= 8 * 8);
-        assert_eq!(ABI_VERSION, 7);
+        assert_eq!(ABI_VERSION, 8);
     }
 
     /// A plugin library statically links the crates the engine links too

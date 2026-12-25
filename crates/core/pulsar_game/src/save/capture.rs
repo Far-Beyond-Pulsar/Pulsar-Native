@@ -17,7 +17,9 @@ use pulsar_script_runtime::CapturedState;
 use pulsar_world_registry::pulsar_scene_model::Transient;
 use pulsar_world_registry::InstanceValue;
 
-use super::format::{ComponentKey, ParentState, SaveData, Spawned, SpawnedKind, TransformState};
+use super::format::{
+    ComponentKey, ParentState, RulesState, SaveData, Spawned, SpawnedKind, TransformState,
+};
 use super::sublevels::Shown;
 use super::track::ChangeTracker;
 use crate::roles::RoleEntity;
@@ -47,6 +49,8 @@ pub(crate) struct Capture {
     pub travelled: Vec<String>,
     /// How many objects play spawned.
     pub spawn_serial: u64,
+    /// The checkpoint and the match ([`super::format::SaveData::rules`]).
+    pub rules: Option<RulesState>,
 }
 
 /// An object a script variable refers to.

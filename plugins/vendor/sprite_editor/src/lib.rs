@@ -15,8 +15,15 @@
 // The descriptor and the build: linking the root installs the plugin.
 pulsar_plugins::installed!("pulsar-plugin.toml", build);
 
+// This root's text (`locales/`).
+#[cfg(feature = "editor")]
+rust_i18n::i18n!("locales", fallback = "en");
+
 /// Everything the plugin registers.
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // The property categories, translated where shown (`locales/`).
+    #[cfg(feature = "editor")]
+    pulsar_plugins::translations!(p);
     // The icon the editor shows beside this plugin (Extensions window).
     p.add(pulsar_plugins::PluginIcon {
         origin: p.origin(),

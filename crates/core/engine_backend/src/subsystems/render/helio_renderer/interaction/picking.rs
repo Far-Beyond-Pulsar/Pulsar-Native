@@ -6,12 +6,14 @@ use super::registrations::view_icon;
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pick::{
-    local_bounds, local_hits, nearest_sub_object, sub_objects_of, DeferredRayTest, PickRay,
-    RayTest, SelectionVolume, VolumeHits,
+    clear_instance_selection, local_bounds, local_hits, nearest_sub_object, sub_objects_of,
+    sync_instance_proxy, DeferredRayTest, PickRay, RayTest, SelectionVolume, VolumeHits,
+    MAX_BOX_SUB_OBJECTS,
 };
+use crate::scene::pick::{live_instance_selection, select_sub_objects};
 use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
-use pulsar_scene_model::InstanceHandle;
+use pulsar_scene_model::{HandleSet, InstanceHandle};
 use pulsar_scenedb::{Entity, World};
 
 impl SceneInteraction {
@@ -149,6 +151,7 @@ impl SceneInteraction {
                             yields: true,
                             bounds: at,
                             hit: Some(at),
+                            coarse: None,
                             tests: Vec::new(),
                         }
                     }
@@ -163,6 +166,76 @@ impl SceneInteraction {
             })
             .collect();
         PickQuery { candidates }
+    }
+
+    /// What a click does with the object it hit: selects it (or nothing, over empty space) and
+    /// drops the sub-objects selected in the last one. `false` for an id the world does not hold.
+    pub fn select_picked(world: &mut World, id: Option<&str>) -> bool {
+        let entity = id.and_then(|id| world.entity_for(id));
+        world.select(entity);
+        clear_instance_selection(world);
+        id.is_none() || entity.is_some()
+    }
+
+    /// Selects what the click's ray hits inside the object `id`, which [`Self::select_picked`] has
+    /// selected, when it holds sub-objects (a layer's plants).
+    pub fn select_picked_sub_object(
+        &self,
+        world: &mut World,
+        origin: DVec3,
+        direction: Vec3,
+        id: &str,
+    ) {
+        if let Some(handle) = self.pick_sub_object(world, origin, direction, id) {
+            Self::select_sub_object(world, id, handle);
+        }
+    }
+
+    /// Selects the sub-object `handle` of the object `id`: the writing half of
+    /// [`Self::select_picked_sub_object`], for a caller that picks under a read lock.
+    pub fn select_sub_object(world: &mut World, id: &str, handle: InstanceHandle) {
+        if let Some(entity) = world.entity_for(id) {
+            select_sub_objects(world, entity, HandleSet::single(handle), false);
+            sync_instance_proxy(world);
+        }
+    }
+
+    /// A Shift-click: adds the object `id` to the selection as the new primary, or takes it out.
+    /// `false` (and nothing changes) over empty space.
+    pub fn toggle_picked(world: &mut World, id: Option<&str>) -> bool {
+        let Some(hit) = id.and_then(|id| world.entity_for(id)) else {
+            return false;
+        };
+        let mut selection = world.selection();
+        match selection.iter().position(|entity| *entity == hit) {
+            Some(at) => {
+                selection.remove(at);
+            }
+            None => selection.push(hit),
+        }
+        world.select_all(&selection);
+        clear_instance_selection(world);
+        true
+    }
+
+    /// What a released Shift-drag between `a` and `b` (normalized viewport corners) selects. With
+    /// sub-objects of the one selected object already selected, the box takes that object's
+    /// sub-objects, up to [`MAX_BOX_SUB_OBJECTS`]; otherwise, or when it holds none of them,
+    /// it selects objects ([`Self::box_pick`]).
+    pub fn box_select(&self, world: &mut World, a: Vec2, b: Vec2) {
+        if let &[only] = world.selection().as_slice() {
+            if live_instance_selection(world, only).is_some() {
+                let hits = self.box_pick_sub_objects(world, a, b, only, MAX_BOX_SUB_OBJECTS);
+                if let Some(hits) = hits.filter(|hits| !hits.set.is_empty()) {
+                    select_sub_objects(world, only, hits.set, hits.truncated);
+                    sync_instance_proxy(world);
+                    return;
+                }
+            }
+        }
+        let picked = self.box_pick(world, a, b);
+        world.select_all(&picked);
+        clear_instance_selection(world);
     }
 
     /// The sub-object of the object id (a layer's plant) that a ray hits first: the sub-object a click
@@ -235,7 +308,11 @@ impl SceneInteraction {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
-                content_candidate(world, entity, transform, self.view, &ray)
+                let mut candidate =
+                    content_candidate(world, entity, transform, self.view, &ray)?;
+                // Nothing is placed on a coarse structure: it is no surface.
+                candidate.coarse = None;
+                Some(candidate)
             })
             .collect();
         PickQuery { candidates }
@@ -277,13 +354,16 @@ fn content_candidate(
     } else {
         Some(bounds)
     };
-    (hit.is_some() || !content.deferred.is_empty()).then_some(Candidate {
-        id: String::new(),
-        yields: true,
-        bounds,
-        hit,
-        tests: content.deferred,
-    })
+    (hit.is_some() || content.coarse.is_some() || !content.deferred.is_empty()).then_some(
+        Candidate {
+            id: String::new(),
+            yields: true,
+            bounds,
+            hit,
+            coarse: content.coarse,
+            tests: content.deferred,
+        },
+    )
 }
 
 /// How the ray meets an object's content.
@@ -293,6 +373,8 @@ struct ContentTest {
     any: bool,
     /// The nearest hit found so far.
     hit: Option<f32>,
+    /// The nearest coarse-structure hit ([`RayTest::Coarse`]).
+    coarse: Option<f32>,
     deferred: Vec<DeferredRayTest>,
 }
 
@@ -347,6 +429,11 @@ fn test_content(
             RayTest::Done(hit) => {
                 if let Some(t) = hit.filter(|t| *t >= 0.0 && t.is_finite()) {
                     content.hit = Some(content.hit.map_or(t, |best| best.min(t)));
+                }
+            }
+            RayTest::Coarse(t) => {
+                if t >= 0.0 && t.is_finite() {
+                    content.coarse = Some(content.coarse.map_or(t, |best| best.min(t)));
                 }
             }
             RayTest::Deferred(test) => content.deferred.push(test),

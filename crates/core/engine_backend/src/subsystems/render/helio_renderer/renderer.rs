@@ -1954,13 +1954,7 @@ impl HelioRenderer {
     pub fn select_object_atomic(&mut self, scene_db_id: Option<String>) -> bool {
         let exists = {
             let mut scene = self.scene_store.write_traced();
-            let entity = scene_db_id
-                .as_deref()
-                .and_then(|id| scene.world.entity_for(id));
-            scene.world.select(entity);
-            // Selecting an object drops the sub-objects selected inside the last one.
-            super::clear_instance_selection(&mut scene.world);
-            scene_db_id.is_none() || entity.is_some()
+            super::SceneInteraction::select_picked(&mut scene.world, scene_db_id.as_deref())
         };
         if let Some(inner) = &mut self.inner {
             inner.interaction.cancel_drag();
@@ -2216,31 +2210,7 @@ impl HelioRenderer {
             self.act_on_pick(query, deferred_pick::PickAction::Toggle);
             return;
         }
-        if let &[only] = world.selection().as_slice() {
-            if world.get::<crate::scene::InstanceSelection>(only).is_some() {
-                let hits = inner.interaction.box_pick_sub_objects(
-                    world,
-                    from,
-                    to,
-                    only,
-                    super::MAX_BOX_SUB_OBJECTS,
-                );
-                if let Some(hits) = hits.filter(|hits| !hits.set.is_empty()) {
-                    world.insert(
-                        only,
-                        crate::scene::InstanceSelection {
-                            set: hits.set,
-                            truncated: hits.truncated,
-                        },
-                    );
-                    super::sync_instance_proxy(world);
-                    return;
-                }
-            }
-        }
-        let picked = inner.interaction.box_pick(world, from, to);
-        world.select_all(&picked);
-        super::clear_instance_selection(world);
+        inner.interaction.box_select(world, from, to);
     }
     fn configure_gizmo_view(&mut self) {
         let (forward, _, up) = self.camera_basis();

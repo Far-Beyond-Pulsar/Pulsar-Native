@@ -410,6 +410,10 @@ be smaller under the 160 MiB budget, `budget.rs:39`) was not read, so this is ar
 Canopy gaps that make shafts are 5-30 cm, so cascade 1 is marginal and cascade 0 (R about 12 m, about 1 cm) is
 fine, as section 0 item 5 estimated.
 
+With `impostors.fog_shadows` on (off by default) the maps march also reads the coarse sun map of the traced
+casters (`MESH_IMPOSTOR_PLAN.md` "Fog (#2217)"; built 2026-12-25, not yet run). That march binds 10 storage buffers per stage, over wgpu's
+default 8: a device below 10 takes the march without the map, and the pass warns (Problems panel).
+
 ### (b) Are impostor crowns and stored foliage in the acceleration structure the ray-query sun uses?
 
 - **Entity meshes: yes, as their full geometry**, one TLAS instance per mesh whether or not the mesh is drawn
