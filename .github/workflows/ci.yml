@@ -604,6 +604,11 @@ jobs:
       - name: Plugin gate
         run: cargo repo-check plugins
 
+      # A game is built from a copy of the crates it links, and compiles only if
+      # every file they embed is in it (Cargo.toml, `sdk-files`).
+      - name: SDK gate
+        run: cargo repo-check sdk
+
   # What one plugin pays to use another (Pulsar-Native#2750): the one test that
   # runs below 1.0.0, because nothing else sees an api get slow. Unoptimized, it
   # checks allocations only, never times, so a busy runner cannot fail it. Its

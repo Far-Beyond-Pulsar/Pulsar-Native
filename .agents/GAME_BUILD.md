@@ -304,7 +304,8 @@ What the cook reads:
 - **A path of the engine's machine in a game.** `helio_component/src/subsystems.rs`
   looks for built-in assets under `CARGO_MANIFEST_DIR/../../../assets`, which in a
   game is `.pulsar/sdk/assets`. Files a crate embeds from outside its own folder
-  must be listed in the root `Cargo.toml` (`[workspace.metadata.pulsar] sdk-files`).
+  must be listed in the root `Cargo.toml` (`[workspace.metadata.pulsar] sdk-files`);
+  the SDK gate (`cargo repo-check sdk`, part of `just arch` and CI) fails when one is not.
 - **Native extension crates** (`native/<crate>/`, `native_libs.rs`) are a second
   convention for user Rust, outside the workspace.
 - **A game's build prints the engine's warnings:** the copied crates are path

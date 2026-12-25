@@ -14,6 +14,6 @@ crates/
   third-party/       Vendored smaller deps: graphy, psgc, pulsar-config, toolbelt, parking_lot_core
 ```
 
-What each crate does is in `.agents/CRATES.md`. Plugins live
+What each crate does is in [`.agents/CRATES.md`](../.agents/CRATES.md). Plugins live
 outside `crates/`, under `plugins/vendor/`. The layer rules (core and editor
-depend on no plugin) are in `architecture/layers.toml`.
+depend on no plugin) are in [`architecture/layers.toml`](../architecture/layers.toml).

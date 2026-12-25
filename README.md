@@ -33,15 +33,18 @@
 
 ## Overview
 
-Pulsar is a **Rust-first game engine** designed around scalable world simulation, modular subsystems, and an explicit, maintainable architecture.
+Pulsar is a **Rust-first game engine**. The editor is the program that runs the game while you make it, and a finished game is its own program with only the parts it uses.
 
 ### Key Features
 
-- **Scalable world simulation:** Spatial partitioning and data-driven pipelines for complex scenes and worlds.
-- **Explicit architecture:** Layered systems designed for clarity, extensibility, and long-term maintenance.
-- **Integrated editor and runtime:** A unified workflow that keeps editing and runtime functionality closely connected.
-- **Modular plugin model:** Extensible subsystems designed to integrate without rebuilding the engine core.
-- **Helio renderer:** A modular, GPU-focused rendering pipeline.
+- **One world for everything:** The editor, the renderer, scripts and physics read and write the same typed components.
+- **Everything is a plugin:** Meshes, lights, sky, terrain, physics, audio, NPCs and more. A project turns on the ones it needs.
+- **Three ways to write a game:** Blueprints, TypeScript and Rust, side by side in one project.
+- **Voxel worlds:** Whole planets, moons and asteroid fields that you can dig and build on.
+- **Multiplayer:** Games with a server that decides, and several people editing one project together.
+- **[Helio](https://github.com/Far-Beyond-Pulsar/Helio) renderer:** A GPU-driven renderer that costs what changed or what is visible, not everything that exists.
+
+New to the code? [`ARCHITECTURE.md`](ARCHITECTURE.md) explains on one page how the engine, the renderer and the plugins fit together.
 
 For current development priorities, see the [project roadmap](https://github.com/orgs/Far-Beyond-Pulsar/projects/1).
 
@@ -137,18 +140,23 @@ On Linux and macOS the executable is `target/release/pulsar_engine`.
 
 ### Example Projects
 
-The examples are in `assets/examples`:
+The examples are in [`assets/examples`](assets/examples):
 
-- `voxel_planet`
-- `voxel_moon`
-- `voxel_desert`, `voxel_red_desert`, `voxel_ice`, `voxel_volcanic`, `voxel_islands`
-- `voxel_blocks`, `voxel_building`
-- `voxel_worlds`: Earth with a moon and a desert planet in its sky
-- `voxel_asteroids`: five hundred rocks that turn and can be dug
-- `voxel_falling`: posts, a bridge, a tree and balanced rocks that come down when they are dug while the game plays
-- `voxel_sea`: a small planet with a round sea, a beach and a raft that sails to where you stand on it
-- `physics_playground`
-- `vehicle_yard`
+| Project | What it shows |
+|---|---|
+| `voxel_planet` | Earth: woods, meadow, clouds and haze. Start here |
+| `voxel_worlds` | Earth with a moon and a desert planet in its sky |
+| `voxel_moon` | A cratered moon |
+| `voxel_desert`, `voxel_red_desert` | A desert planet, and a cold, dusty one |
+| `voxel_ice`, `voxel_volcanic` | A frozen planet, and one of basalt and lava |
+| `voxel_islands` | A small planet of green islands in a sea |
+| `voxel_sea` | A small planet with a round sea, a beach and a raft that sails to where you stand on it |
+| `voxel_blocks` | Endless flat grassland to build on |
+| `voxel_building` | A house with a roof of stairs, posts, panels and paths of slabs |
+| `voxel_falling` | A bridge, a tree and balanced rocks that come down when you dig them while the game plays |
+| `voxel_asteroids` | Five hundred rocks that turn and can be dug |
+| [`physics_playground`](assets/examples/physics_playground/README.md) | Rigid bodies, colliders, a trigger, force fields and joints |
+| [`vehicle_yard`](assets/examples/vehicle_yard/README.md) | One car to drive, with ramps, a hill and several surfaces |
 
 Open one by passing its folder as `--project-path`, using either path above.
 
@@ -158,7 +166,7 @@ To create terrain within the editor, open a level, select **Terrain** from the t
 
 ### [Helio Renderer](https://github.com/Far-Beyond-Pulsar/Helio)
 
-Helio is Pulsar's modular GPU rendering pipeline.
+Helio is the renderer: it owns the frame and knows no kind of object. Meshes, lights, sky and the rest reach it as plugins.
 
 ### [Horizon Game Server](https://github.com/Far-Beyond-Dev/Horizon)
 
@@ -170,9 +178,13 @@ Horizon is a related project focused on multiplayer game server infrastructure.
   </a>
 </p>
 
-## How it works
+## Documentation
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) explains on one page how the engine, the renderer and the plugins fit together. [`.agents/INDEX.md`](.agents/INDEX.md) lists every document by topic, and [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, test and send changes.
+| Read | For |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the parts fit together, on one page |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to build, test and send changes |
+| [`.agents/INDEX.md`](.agents/INDEX.md) | Every document, by topic |
 
 ## Community & Contributions
 
@@ -185,6 +197,10 @@ Pulsar is an open-source project in active development. Contributions, testing, 
 You can also star, fork, or watch the repository to follow its progress.
 
 ## Legal & Credits
+
+### License
+
+Pulsar is licensed under the [Mozilla Public License 2.0](LICENSE.md). Helio and other submodules carry their own license files.
 
 ### Trademarks
 
