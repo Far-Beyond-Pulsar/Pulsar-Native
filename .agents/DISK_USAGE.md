@@ -67,6 +67,11 @@ A run's log is at most three 24 MB segments: `engine.log` (newest),
 `engine.start.log` (how the run started) and `engine.previous.log`. Old runs
 are trimmed to 30 folders and 256 MB.
 
+Every panic of the editor and of the libraries that share its `std`, caught or
+not, is in `engine.log` under the target `panic`: message, place, thread, and a backtrace the first time that
+place panics with that message (4 per place and 64 per run at most). `engine/src/panic_log.rs` writes it before the panic
+unwinds, so it is there even when the process ends at once.
+
 A size cap bounds a flood but does not fix it, and a flood pushes the useful
 lines out. Do not log per file, per frame or per loop pass at `info`. In one
 84 MB log, 78 MB was a file watcher setting the same task phase each pass;
