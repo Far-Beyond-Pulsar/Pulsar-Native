@@ -35,14 +35,15 @@ culling and the deferred tile lists became the z-binned light list, and the wate
 | 6 | the light sampler's global and grid lists | Gone: the sampler walks the light tree. `light_rays.wgsl` stops a walk at 4096 nodes (uncounted) |
 | 7 | `plugins/vendor/meshes/feature/impostor/shaders/traced_core.wgsl` `traced_lookup` | **Bounded 2026-12-11**: 512 references and 328 march steps a pixel (`TRACED_MAX_REFS`, `TRACED_PIXEL_STEPS`), counted in `impostors.traced_lookups_cut` |
 | 8 | the tiled light cull | Gone: `light_zbin.wgsl` dispatches one thread a light, and its loops are over z-bins (64) and screen tiles |
-| 9 | `plugins/vendor/decals/feature/shaders/decal_collect.wgsl` | Already bounded: the mask holds `MAX_DECAL_LIMIT` rows and the count is clamped to it (now tested) |
+| 9 | `plugins/vendor/decals/feature/shaders/decal_collect.wgsl` | Already bounded: the mask holds `MAX_DECAL_LIMIT` rows and the count is clamped to it (now tested). A pixel passes over its tile's list once whatever the sort orders; the orders are sorted once a frame (`cs_sort_*`), no thread looping over more than 512 bins or rows |
 | 10 | `plugins/vendor/voxel/feature/shaders/chunk_generate.wgsl`, a chunk job's brush list | **Open**, left. The list is every unbaked brush touching the chunk; cutting it changes the terrain. A bound needs the CPU to split or bake a chunk's list |
 | 11 | HLFS light grid, remapped tiles | Gone |
 | 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl` | **Bounded**: a draw's instance walk ends at the instance slot table, past which nothing is selected |
+| 13 | `plugins/vendor/materials/api/shaders/material_parallax.wgsl`, the parallax occlusion march | **Bounded**: one step per two pixels of shift, at most `MATERIAL_PARALLAX_STEPS` (the setting `texture_sampling.parallax_steps`, at most 128; test `the_march_is_bounded_by_the_cap`) |
 
 Ray query loops (`while rayQueryProceed`) are bounded by the acceleration structure, not by the list above.
-Ray fog's (`ray_fog_rays.wgsl`, #2453) caps its candidates at `RAY_FOG_CANDIDATES` (32) and counts the cut
-rays (`ray_fog.rays_cut`); `sun_rays.wgsl`, `mesh_rays.wgsl` and `ray_ground.wgsl` cap alpha tests at most,
+Ray fog's (#2453) go through the meshes' `ray_occlusion.wgsl`, which caps candidates at `MESH_RAY_CANDIDATES`
+(1024); the fog counts the cut rays (`ray_fog.rays_cut`). `sun_rays.wgsl`, `mesh_rays.wgsl` and `ray_ground.wgsl` cap alpha tests at most,
 not candidates.
 
 ## Doubts (read, not a finding)

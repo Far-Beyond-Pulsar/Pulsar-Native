@@ -7,7 +7,13 @@
 //! while it lives (a timer, a thread) and drops it (or calls [`PointerCapture::end`]) on release, focus loss,
 //! Escape or when its tab is hidden. Dropping always releases the cursor.
 
+// Tests run the capture against a recorded pointer: the real one would move the developer's cursor.
+#[cfg(not(test))]
 use crate::cursor;
+#[cfg(test)]
+use fake_cursor as cursor;
+#[cfg(test)]
+mod fake_cursor;
 use gpui::{Pixels, Point, Window};
 
 /// The button that started the capture.
@@ -25,6 +31,12 @@ impl Button {
             Button::Right => 0x02,
         }
     }
+}
+
+/// Whether letting `released` go ends a capture that `held` started: the other camera button does
+/// not end it (nor start a second one, which the views refuse).
+pub fn released_ends(held: Option<Button>, released: Button) -> bool {
+    held == Some(released)
 }
 
 /// Why [`lock`] did not take the pointer.
@@ -269,7 +281,107 @@ pub fn ends(active: bool, interrupt: Interrupt) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::fake_cursor::{self as fake, Call};
     use super::*;
+    use gpui::{point, px, TestAppContext, VisualTestContext};
+
+    /// The pointer before a press: at `(300, 200)` on screen, everything working.
+    fn window(cx: &mut TestAppContext) -> &mut VisualTestContext {
+        fake::reset();
+        cx.add_empty_window()
+    }
+
+    fn press(cx: &mut VisualTestContext, button: Button) -> Option<PointerCapture> {
+        cx.update(|window, _| PointerCapture::begin(window, point(px(10.0), px(20.0)), button))
+    }
+
+    /// Cursor free and shown, and back where it was pressed.
+    fn assert_given_back() {
+        let state = fake::state();
+        assert!(
+            !state.locked && !state.hidden && !state.relative,
+            "{state:?}"
+        );
+        assert_eq!(state.cursor, (300, 200), "{state:?}");
+    }
+
+    #[gpui::test]
+    fn a_press_locks_and_hides_the_cursor_and_dropping_gives_it_back(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        for button in [Button::Right, Button::Middle] {
+            fake::reset();
+            let mut capture = press(cx, button).expect("captured");
+            let state = fake::state();
+            assert!(state.locked && state.hidden && state.relative, "{state:?}");
+            assert_eq!(capture.button(), button);
+            // The pointer drifts while held; the release puts it back.
+            fake::move_cursor((900, 40));
+            fake::add_delta((5.0, -3.0));
+            let first = capture.poll();
+            #[cfg(target_os = "windows")]
+            {
+                assert_eq!(first, Polled::Delta(5.0, -3.0));
+                assert_eq!(fake::state().maintained_vk, button.virtual_key());
+            }
+            let _ = first;
+            drop(capture);
+            assert_given_back();
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[gpui::test]
+    fn losing_focus_or_the_button_ends_the_capture_once_and_gives_the_cursor_back(
+        cx: &mut TestAppContext,
+    ) {
+        let cx = window(cx);
+        let mut capture = press(cx, Button::Right).expect("captured");
+        fake::lose_capture();
+        assert_eq!(capture.poll(), Polled::Lost);
+        assert!(capture.ended());
+        assert_given_back();
+        // Polling on and dropping do not release or warp again.
+        fake::move_cursor((5, 5));
+        assert_eq!(capture.poll(), Polled::Lost);
+        capture.end();
+        drop(capture);
+        assert_eq!(fake::state().cursor, (5, 5));
+        assert_eq!(fake::calls(Call::End), 1);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[gpui::test]
+    fn without_raw_input_the_offset_from_the_press_is_the_motion(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        fake::set_raw(false);
+        let mut capture = press(cx, Button::Middle).expect("captured");
+        // The first poll discards what moved before the capture.
+        fake::move_cursor((310, 190));
+        assert_eq!(capture.poll(), Polled::Delta(0.0, 0.0));
+        fake::move_cursor((307, 204));
+        assert_eq!(capture.poll(), Polled::Delta(7.0, 4.0));
+        assert_eq!(fake::state().cursor, (300, 200), "warped back");
+        capture.end();
+        assert_given_back();
+    }
+
+    #[cfg(target_os = "windows")]
+    #[gpui::test]
+    fn a_lock_that_fails_leaves_the_cursor_free(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        fake::fail_lock();
+        assert!(press(cx, Button::Right).is_none());
+        assert_given_back();
+    }
+
+    #[test]
+    fn only_the_button_that_started_a_capture_ends_it() {
+        assert!(released_ends(Some(Button::Right), Button::Right));
+        assert!(released_ends(Some(Button::Middle), Button::Middle));
+        assert!(!released_ends(Some(Button::Right), Button::Middle));
+        assert!(!released_ends(Some(Button::Middle), Button::Right));
+        assert!(!released_ends(None, Button::Right));
+    }
 
     #[test]
     fn the_buttons_name_their_windows_virtual_keys() {

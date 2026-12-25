@@ -622,6 +622,7 @@ pub fn title_of(category: &str) -> String {
         "component.class" => Some("Component classes"),
         "settings.group" => Some("Settings groups"),
         "settings.project" => Some("Project settings"),
+        "plugin.translations" => Some("Translations"),
         "editor.provider" => Some("Editors"),
         "editor.create_entry" => Some("Create menu entries"),
         "asset.importer" => Some("Importers"),

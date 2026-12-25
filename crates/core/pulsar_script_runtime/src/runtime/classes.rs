@@ -89,6 +89,15 @@ impl ScriptRuntime {
         )
     }
 
+    /// Whether any loaded class imports a native whose name starts with
+    /// `prefix`, so a host can prepare what such a native reads.
+    pub fn imports_native(&self, prefix: &str) -> bool {
+        self.classes.values().any(|class| {
+            let imports = &class.program.module().imports;
+            imports.iter().any(|import| import.name.starts_with(prefix))
+        })
+    }
+
     /// Swap a loaded class's code. Instances keep their identity, binding
     /// and every variable [`migrate::plan`](pulsar_script_vm::migrate::plan) matches (by stable id, else by
     /// name) to a variable of the same type; new, retyped and unmatched

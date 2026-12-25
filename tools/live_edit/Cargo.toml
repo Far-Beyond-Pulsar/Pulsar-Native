@@ -15,6 +15,9 @@ source_changes = { path = "../../crates/editor/source_changes" }
 # Where the running editor writes how its tool server is reached.
 pulsar_install_layout = { path = "../../crates/core/pulsar_install_layout" }
 
+# The messages to and from the editor's Reload Code button.
+live_edit_link = { path = "../../crates/core/live_edit_link" }
+
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 memchr = "2"

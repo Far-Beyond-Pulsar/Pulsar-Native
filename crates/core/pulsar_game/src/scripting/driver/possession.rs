@@ -132,9 +132,13 @@ impl ScriptDriver {
         }
     }
 
-    /// Where a player's character spawns: the spawn point a script set, else
-    /// the level's start. Players on other machines stand around it.
+    /// Where a player's character spawns: their own spawn point, else the one
+    /// a script set for everyone, else the level's start. Players on other
+    /// machines stand around a shared one.
     pub(super) fn player_spawn(&self, start: [f64; 3], player: PlayerId) -> [f64; 3] {
+        if let Some(own) = self.player_spawn_points.get(&player) {
+            return *own;
+        }
         let [x, y, z] = self.spawn_point.unwrap_or(start);
         let place = self.players.remote.iter().position(|p| *p == player);
         let [dx, dy, dz] = place.map_or([0.0; 3], |place| beside(place + 1));

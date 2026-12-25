@@ -602,6 +602,14 @@ Items marked "for user review" are the ones most likely to be overruled.
 - Measured (release, unit test, 10,609 cells, 3.99 M plants, 376 a cell): **7.5 us** a click from above (tests the plants of one or two cells), **13.4 us** a long ray across the layer at plant height (stops after the first hit's cell). About 20 ns a plant; a ray that crosses all 103 cells inside the plants' height band and misses every plant would test about 39 k plants, about 0.8 ms (arithmetic from the 20 ns, not measured). The cell-level 0.03 us and 1.23 us of P0 are a different quantity. All inside the 20 to 60 us estimate of section 4 for the common click.
 - Tests: engine_backend (33 interaction tests including the M0 set), foliage (`stored_pick`, `stored_instances`, `layer_pick`: a click selects plant 19 and describes it, a click between two plants selects none, the count is 32 plants), scene model (`HandleSet`).
 
+### Coarse hits (#2306)
+
+Written 2026-12-25; neither the code nor its tests are verified by a run yet. The same applies to the statement below that stored plants have `apply`.
+
+A ray that meets only a layer's cell box, and no plant, is `RayTest::Coarse`: a click takes the layer only when no object has a surface under the ray, and placement never rests on it. Before, the box counted as a surface, so with the eye inside a cell every click took the layer and new objects were placed at the camera.
+
+The click, Shift-click and box commits are `SceneInteraction::{select_picked, select_picked_sub_object, toggle_picked, box_select}`, so the checklist below runs headless (`plugins/vendor/foliage/tests/layer_pick.rs`, `interaction/tests.rs`). What is left for an editor: that it looks and feels right (steps 6 and 7).
+
 ### Hand-test checklist for the editor (P0 to P2; nothing here was run in an editor)
 
 Open a level that has a stored foliage layer (a `StoredFoliageComponent` on an object; for example the bench trees layer; not the 3 km forest level).
@@ -616,7 +624,7 @@ Open a level that has a stored foliage layer (a `StoredFoliageComponent` on an o
 
 8. **Box select plants:** click a plant, then Shift-drag a rectangle: the header count becomes the number of plants in the box (over 100,000 it says the limit was reached). A rectangle over no plant selects objects as before. Cost on release is a finding to report.
 
-What is **not** expected yet: moving, deleting or highlighting a selected plant; a plant-sized gizmo. A click beside the trunk under the crown should select nothing (P3).
+What is **not** expected yet: highlighting a selected plant. A click beside the trunk under the crown should select nothing (P3).
 
 Known limits to report if seen: the header line updates on the next repaint after a click (it reads the world when it draws); a layer with several enabled layer components numbers its handles with the layer's position in the object.
 
@@ -633,7 +641,7 @@ Known limits to report if seen: the header line updates on the next repaint afte
 - `engine_backend` `interaction/proxy.rs`: the proxy is an entity at the first selected sub-object's world pose with `Transform`, `Visibility`, `Transient` and `InstanceProxy { layer, set }`, and **no `StableId` and no `Parent`**, so the hierarchy, the level save and the scene inspector cannot see it. It is never selected: while its object is the whole selection the gizmo (`selection_targets`) acts on the proxy, and the object stays selected everywhere else.
 - `sync_instance_proxy` is the one owner of its lifetime (click, box select, undo, redo, restore). It makes a proxy **only for a kind whose `SubObjectFns.apply` is set**; for the others the gizmo stays on the object. Changing the object selection (viewport or hierarchy) drops the sub-object selection.
 - A finished drag: `record_gizmo_drag` sees the proxy, `proxy_move` turns it into `InstanceEdit::Transform { set, from, to }` (the proxy's poses in the object's local space), `commit_instance_edit` applies it and returns the edit that undoes it (its `set` names the handles after the edit), and one `ExtensionUndo` step holds it. A shared session refuses the move (these edits are not replicated).
-- **The stored foliage layer has no `apply`**, so a plant cannot be moved yet. Editing stored plants (a cell overlay over the base file, patched upload, save hook) is `.agents/FOLIAGE_VOLUME_PLAN.md` V4, which replaces `StoredFoliageComponent`; this plan's section 5.3 and P5 overlay are superseded by it. The volume needs only to fill `apply`. 
+- **The stored foliage layer has `apply`** (`.agents/FOLIAGE_VOLUME_PLAN.md` V4: delete, restore and move go to the volume's edits, so a plant gets a proxy and a gizmo). Section 5.3 and the P5 overlay of this plan are superseded by it.
 - Commands on "the selected object" mean the selected sub-objects while there are any: Delete (key, menus, radial and VR menus, hierarchy header button) asks the kind (`InstanceEdit::Delete`, undone by `Restore`) and, when it cannot, does nothing and shows a notification; Duplicate is refused the same way. A click on a hierarchy row drops the sub-object selection, and a command that names an object (MCP and AI tools, a row's own Delete) acts on the object.
 
 ### P5: box select (done; the overlay is superseded, see above)
@@ -659,7 +667,7 @@ Open a level that has a stored foliage layer (a `StoredFoliageComponent` on an o
 
 8. **Box select plants:** click a plant, then Shift-drag a rectangle: the header count becomes the number of plants in the box (over 100,000 it says the limit was reached). A rectangle over no plant selects objects as before. Cost on release is a finding to report.
 
-What is **not** expected yet: moving, deleting or highlighting a selected plant; a plant-sized gizmo. A click beside the trunk under the crown should select nothing (P3).
+What is **not** expected yet: highlighting a selected plant. A click beside the trunk under the crown should select nothing (P3).
 
 Known limits to report if seen: the header line updates on the next repaint after a click (it reads the world when it draws); a layer with several enabled layer components numbers its handles with the layer's position in the object.
 
@@ -674,5 +682,6 @@ Known limits to report if seen: the header line updates on the next repaint afte
 ### P4: the selection proxy and the commit hook (built as plumbing, not wired into the click path)
 
 - `engine_backend` `interaction/proxy.rs`: `spawn_instance_proxy(world, layer)` makes an entity at the first selected sub-object's pose (object-local to world through the object's transform) with `Transform`, `Visibility`, the kind-neutral `Transient` marker and `InstanceProxy { layer, set }`, and **no `StableId` and no `Parent`**: the hierarchy, the level save and the scene inspector list objects by `StableId`, so they cannot see it, which made `Transient` filters at those query sites unnecessary for now. `despawn_instance_proxies`. `InstanceEdit` (`Transform`, `Delete`), `EditError::Unsupported`, `commit_instance_edit` (calls `SubObjectFns.apply`; none registered: refused).
-- `SubObjectFns.apply` is `None` for the foliage layer: a move, delete or duplicate needs the overlay that draws an edited plant (P5). **Nothing in the click path spawns a proxy**: with no overlay a drag would have nowhere to land, and the proxy has no `StableId`, which the inspector and the hierarchy selection would not expect as the primary selection. Wiring it is the first step of P5.
+- Undo steps keep `sub_object_numbering(world, object)` (every kind's `SubObjectFns.numbering`, a token of what its handles are counted over) and are applied with `commit_numbered_edit`, which refuses one taken before a renumbering (`EditError::Renumbered`; the step is dropped with a notice). Foliage's token is each layer's file content key.
+- `SubObjectFns.apply` was `None` for the foliage layer when this was built; V4 of the foliage volume plan set it, without an overlay (an edit re-uploads the layer's columns).
 - Tests: a proxy stands at the selected sub-object, is absent from the `StableId` listing, carries `Transient`, is held by the gizmo (`selected` pivot at the proxy), despawns; no selection means no proxy; an edit with no kind that edits is refused.
