@@ -35,7 +35,7 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | [ECS](ECS.md) | Ref | SceneDB's `World`: queries, journals, schedule |
 | [REFLECTION](REFLECTION.md) | Ref | Runtime type information, `EngineClass` |
 | [FRAMES](FRAMES.md) | Built | Objects inside objects, sublevels, portals: how positions are resolved |
-| [ASSET_SYSTEM_PLAN](ASSET_SYSTEM_PLAN.md) | Built | Assets as handles: loading, sharing, release |
+| [ASSET_SYSTEM](ASSET_SYSTEM.md) | Ref | Assets as handles: loading, sharing, release |
 | [LEVEL_LOADING](LEVEL_LOADING.md) | Ref | Loading a level without blocking. Read before adding any load |
 | [LEVEL_STREAMING_PLAN](LEVEL_STREAMING_PLAN.md) | Plan | Objects that leave the world by distance (first phase built) |
 | [COLLISION_SOURCES](COLLISION_SOURCES.md) | Ref | The scene's colliders, as every effect reads them |
@@ -78,9 +78,7 @@ repositories; [CRATES](CRATES.md) links each.
 |---|---|---|
 | [BUILD_LESSONS](BUILD_LESSONS.md) | Ref | Why builds broke and what not to do. Read before changing linking, features or CI |
 | [CI](CI.md) | Ref | The workflows, what they cost, how to run everything |
-| [GAME_CODE_AND_BUILD_PLAN](GAME_CODE_AND_BUILD_PLAN.md) | Built | What the engine generates for a game, and how it builds. Section 8 is what exists |
-| [PROJECT_GENERATION_PLAN](PROJECT_GENERATION_PLAN.md) | Built | Who owns which generated file; the SDK copy |
-| [QUICK_BUILD_PLAN](QUICK_BUILD_PLAN.md) | Built | When a build can be skipped or reused |
+| [GAME_BUILD](GAME_BUILD.md) | Ref | From a project to a program: what is generated, the SDK copy, Rust classes, when Cargo runs, cook and pack |
 | [COOK_GRAPH_PLAN](COOK_GRAPH_PLAN.md) | Plan | Packing only what a level can reach |
 | [PLATFORM_PLUGINS_PLAN](PLATFORM_PLUGINS_PLAN.md) | Plan | Where each target platform stands |
 | [HOT_RELOAD](HOT_RELOAD.md) | Ref | Changing a game's Rust code while it runs |
@@ -126,12 +124,12 @@ The renderer's own documents are in Helio: its
 |---|---|---|
 | [LOD](LOD.md) | Ref | Authored levels of detail |
 | [plans/virtual-geometry](plans/virtual-geometry.md) | Built | Virtual geometry |
-| [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Built | How far a simplified mesh may differ, measured |
+| [VG_SHAPE_FIDELITY](VG_SHAPE_FIDELITY.md) | Ref | How far a simplified mesh may differ, measured |
 | [MESH_INSTANCE_SETS](MESH_INSTANCE_SETS.md) | Ref | One mesh, millions of placements |
 | [MESH_INSTANCE_STREAMING_PLAN](MESH_INSTANCE_STREAMING_PLAN.md) | Plan | Streaming those by distance |
-| [TERRAIN_CULLING_PLAN](TERRAIN_CULLING_PLAN.md) | Built | Culling large meshes in tiles |
+| [MESH_TILING](MESH_TILING.md) | Built | Culling large meshes in tiles |
 | [MESH_IMPOSTOR_PLAN](MESH_IMPOSTOR_PLAN.md) | Built | Meshes as pictures, far away |
-| [IMPOSTOR_HULL_PLAN](IMPOSTOR_HULL_PLAN.md) | Built | Drawing fewer pixels for one (off by default) |
+| [IMPOSTOR_HULL_PLAN](IMPOSTOR_HULL_PLAN.md) | Built | Making the pixels that miss cheap (on), and a tighter outline (off by default) |
 | [INSTANCE_PICKING_PLAN](INSTANCE_PICKING_PLAN.md) | Built | Picking one plant or piece among millions |
 | [FOLIAGE_VOLUME_PLAN](FOLIAGE_VOLUME_PLAN.md) | Built | The foliage component |
 | [FOLIAGE_STORED_PLAN](FOLIAGE_STORED_PLAN.md) | Built | The foliage file format and how it draws |
@@ -139,8 +137,8 @@ The renderer's own documents are in Helio: its
 | [CLADE_PERF_PLAN](CLADE_PERF_PLAN.md) | Built | What they cost, and how it is bounded |
 | [CLADE_EDITOR_PLAN](CLADE_EDITOR_PLAN.md) | Ref | The Clade editor |
 | [CLADE_RESEARCH](CLADE_RESEARCH.md) | Record | Published techniques, with sources |
-| [VOXEL](VOXEL.md) | Ref | Voxel worlds: pointer to the plugin's own documents, load-in measurements |
-| [docs/voxel-system](../docs/voxel-system.md) | Ref | The voxel system as the engine sees it |
+| [Voxel worlds](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel/blob/main/docs/voxel-system.md) | Ref | Voxel worlds in a level: components, edits, editor, scripting (in the voxel plugin) |
+| [Drawing voxels](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel/blob/main/feature/README.md) | Ref | The terrain field, chunks, what a load-in costs (in the voxel plugin) |
 
 ## The editor
 
@@ -165,8 +163,3 @@ The renderer's own documents are in Helio: its
 | [UI_COMPOSITOR_DESIGN](UI_COMPOSITOR_DESIGN.md) | Plan | The compositor thread (built, off by default) |
 | [UI_ELEMENT_INVENTORY](UI_ELEMENT_INVENTORY.md) | Plan | The elements that refactor converts |
 | [UI_TEST_BASELINE](UI_TEST_BASELINE.md) | Record | Test results before it |
-
-## Finished plan
-
-Kept until what is still true in it has moved to the documents above:
-[PLUGIN_API_REFACTOR_PLAN](PLUGIN_API_REFACTOR_PLAN.md).

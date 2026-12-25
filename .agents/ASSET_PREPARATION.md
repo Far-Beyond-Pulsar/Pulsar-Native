@@ -171,4 +171,6 @@ a time, 20 threads, other builds running beside, so the seconds are rough:
 as the editor does (the options are at the top of the example). It builds several at once, the largest that fits first,
 within a memory budget (`helio_vg_build::batch`): `--memory-gib`, or half of the free memory. The budget is spent on an
 estimate for each mesh (`build_memory`), so it is not a hard cap; seven meshes under 8 GiB peaked at 1.1 GiB. Files whose
-cluster data is current are skipped, so a stopped run goes on where it was. It reads `.mesh` version 5 only.
+cluster data is current are skipped, so a stopped run goes on where it was. It reads `.mesh` version 5 only
+(`vg/build/examples/support/mesh_file.rs`), while the engine writes version 6: meshes imported today are prepared by the
+editor, not by this command, until its reader is updated.
