@@ -445,8 +445,34 @@ Measured in a release build on four cores (`npcs_voxel.rs`): an NPC has another 
 longest frame of navigation and movement is 0.6 to 1.8 ms while that goes on, 0.4 ms otherwise. 36 tiles of woods are
 built in 4.6 s off the frame.
 
-Not built: worlds larger than their navmesh box, tiles that stream around players, and ground whose
-vertical leans from the world's (the side of a planet).
+Not built: worlds larger than their navmesh box (planets are walked on all round, see "Planets").
+
+### Planets
+
+Whatever pulls toward its middle (`pulsar_gravity::Well`) is walked on all the way round, by the navmeshes that fit
+their level. Nobody sets anything.
+
+- **Maps** (`npcs_nav::ball`). A ball is six flat maps, the faces of a cube, cut into tiles as the level is. A tile is
+  built, stored and searched as in the level; where a map ends, tiles join those of the next. So there are two kinds of
+  points: on a *map* (`Place::point`), and in *space* (ends and corners of ways, relative to the planet's middle). Ways
+  are measured in space. On a flat grid both are the same and nothing is computed.
+- **Frame** (`component/src/planets.rs`). Navmeshes, agents and crowds of a planet are in its frame. When it moves or turns
+  nothing is built, and whoever stands on it goes along. `Ground` turns the one into the other, for the level too.
+- **What is built** (`component/src/build.rs`, `Cover`). Ground within 64 m of an agent and 32 m of
+  its way, up to 1024 m ahead, the nearest first; it is let go 64 m further. An agent whose way ends where ground is still to come waits there. These
+  tiles are not saved in the `.navmesh`.
+- **Far goals** (`component/src/agent/search.rs`, `stage`). A goal that is further, or whose ground is still to come, is
+  gone to in stages of up to 512 m along the straight way there, each to the furthest place with ground to go on.
+- **Who else asks which way is up**: senses, hiding places, groups, the Look At task and what the editor draws.
+  Characters are steered in the frame they stand in.
+- **Crowds**. One crowd may be partly in the level and partly on planets; people avoid each other across the edge of a map.
+
+Tests: `nav/tests/ball.rs` (whole small planets) and `plugins/installed/tests/npcs_planets.rs` (a voxel planet in a level).
+
+Limits: a goal is a point of the world when it is given, taken into the planet's frame on the agent's next turn. An NPC that is not
+sent anywhere should be a child of a planet that moves. Sight on a planet asks physics only, so hills that are not
+colliders hide nobody. A stage does not see what is behind it: an obstacle wider than the ground that is built along
+the way (about 60 m to each side of it) ends the way.
 
 ### Long routes
 
