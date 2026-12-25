@@ -305,36 +305,67 @@ fn drawn_and_reference(
 }
 
 /// How far two pictures of the same thing are apart over blocks of 5% of the
-/// frame, of 255: the mean of the blocks' differences by channel, and the
-/// farthest block's.
-fn apart([a, b]: &[image::RgbaImage; 2]) -> ([f64; 3], f64) {
+/// frame.
+struct Apart {
+    /// The mean of the blocks' differences by channel, of 255.
+    bias: [f64; 3],
+    /// The farthest block's difference, of 255.
+    worst: f64,
+    /// How many times as bright a block is in one picture as in the other, at
+    /// most. Both count [`DIM`] brighter: next to nothing is no measure.
+    times: f64,
+}
+
+/// Light, of 255, that a block's brightness is not judged below.
+const DIM: f64 = 4.0;
+/// How many times as bright as traced a block of sunlit media may be drawn, or
+/// the other way round. Along a fog bank's edge, which the grid draws a cell
+/// soft, the sky behind it is 1.21 times as bright.
+const LIT_TIMES: f64 = 1.35;
+
+fn apart([a, b]: &[image::RgbaImage; 2]) -> Apart {
     let (mut sum, mut worst, mut blocks) = ([0.0; 3], 0.0_f64, 0.0);
+    let mut times = 1.0_f64;
     for part in (0..400).map(|i| [i % 20 * 5, i / 20 * 5, i % 20 * 5 + 5, i / 20 * 5 + 5]) {
         let [a, b] = [a, b].map(|image| mean(image, part));
         for c in 0..3 {
             sum[c] += a[c] - b[c];
             worst = worst.max((a[c] - b[c]).abs());
+            times = times.max((a[c].max(b[c]) + DIM) / (a[c].min(b[c]) + DIM));
         }
         blocks += 1.0;
     }
-    (sum.map(|sum| sum / blocks), worst)
+    Apart {
+        bias: sum.map(|sum| sum / blocks),
+        worst,
+        times,
+    }
 }
 
 /// Every level's two pictures are of the same light. What is allowed is what
 /// the frame's grid of the air costs: a bank of fog stands a cell off its edges
 /// (single blocks), and a layer in it stands at one distance (all of them).
-/// Every level is measured before any fails the test.
+/// `times`: how many times as bright a block may be in one as in the other,
+/// where a picture is dark enough for a wrong light to pass as a small
+/// difference. Every level is measured before any fails the test.
 fn agree(
     screen: &Screen,
     camera: EditorCameraState,
     levels: impl IntoIterator<Item = (&'static str, Vec<Object>)>,
+    times: Option<f64>,
 ) {
     let mut failures = Vec::new();
     for (name, objects) in levels {
-        let (bias, worst) = apart(&drawn_and_reference(screen, name, objects, camera));
-        let found = format!("{name}: {bias:.2?}, the farthest block {worst:.1}, of 255");
+        let apart = apart(&drawn_and_reference(screen, name, objects, camera));
+        let found = format!(
+            "{name}: {:.2?}, the farthest block {:.1}, of 255; {:.2} times as bright at most",
+            apart.bias, apart.worst, apart.times
+        );
         println!("{found}");
-        if bias.iter().any(|bias| bias.abs() > 4.0) || worst > 15.0 {
+        if apart.bias.iter().any(|bias| bias.abs() > 4.0)
+            || apart.worst > 15.0
+            || times.is_some_and(|times| apart.times > times)
+        {
             failures.push(found);
         }
     }
@@ -372,7 +403,7 @@ fn the_media_show_through_each_other_as_light_does() {
             vec![glowing_smoke(near), glowing_fog(half)],
         ),
     ];
-    agree(&screen, camera, levels);
+    agree(&screen, camera, levels, None);
 }
 
 /// The clouds as a bank some 40 m thick, 30 m up, and nothing that lights them.
@@ -423,7 +454,7 @@ fn the_clouds_hide_what_lies_behind_them_as_light_does() {
         ("fog_under_clouds", glowing_fog(below)),
     ]
     .map(|(name, object)| (name, vec![low_clouds(), object]));
-    agree(&screen, camera, levels);
+    agree(&screen, camera, levels, None);
 }
 
 /// `object` with no glow of its own, that scatters `albedo` of the light it takes.
@@ -481,7 +512,7 @@ fn the_media_are_lit_as_light_does() {
         objects.extend(media.into_iter().map(|medium| pale(medium, 0.9)));
         (name, objects)
     });
-    agree(&screen, LIT_CAMERA, levels);
+    agree(&screen, LIT_CAMERA, levels, Some(LIT_TIMES));
 }
 
 /// How bright one medium is drawn, of what the reference path tracer finds, by
