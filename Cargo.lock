@@ -22576,6 +22576,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar_class",
  "pulsar_language",
+ "pulsar_lsp",
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_project",

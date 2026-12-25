@@ -42,6 +42,11 @@ The tool owns the state, as it outlives the editor. It listens on loopback and h
 `PULSAR_LIVE_EDIT="<address> <token>"`; the messages are `crates/core/live_edit_link`. One connection is taken
 for each editor started. Enter and the terminal work as before.
 
+An edit that is held waits while its code is other than what the editor runs: comments, formatting and an edit
+that was taken back do not wait. One that needs a new start does not keep the others from going in; the button
+offers the new start once nothing else waits, and the menu applies at any time. When the connection ends while
+edits are held, nobody could ask for them any more: what waits goes in, and then every save.
+
 A crate is compiled against the others as they were built, so an edit cannot use what another edit added to a
 dependency; the errors then say to start again.
 
@@ -114,7 +119,9 @@ which takes about twice as long:
 | Edits in one session, all applied | 22 | 28 |
 | New start, from Enter until the next edit can go in | 2 min (the old editor runs for the first 1.5) | 2 min |
 
-Not tried on the real editor: a debug build on Windows, a crate under `plugins/vendor`.
+A plugin (`plugins/vendor/physics_plugin`), Windows, release: 17 s, 43 s for the first edit.
+
+Not tried on the real editor: a debug build on Windows.
 
 ## Limits
 
