@@ -29,6 +29,7 @@
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
 //! | [`MatchEnded`] | global | `game::end_match`, once per level |
+//! | [`TraitReplied`] | the caller's entity | the script driver, when a trait call a script made got a reply |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
@@ -193,6 +194,22 @@ pub struct TimerFired {
     pub timer: i64,
 }
 
+/// A trait call the object `entity` made (`trait::call`) got a reply from
+/// `from`, at the end of the script phase. Only the value the method replied
+/// is set: `number` (also integers), `text`, `flag` or `object`.
+#[pulsar_event(dynamic, name = "TraitReplied", crate = gamma)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TraitReplied {
+    pub entity: u64,
+    pub from: u64,
+    /// The method that was called.
+    pub method: String,
+    pub number: f64,
+    pub text: String,
+    pub flag: bool,
+    pub object: u64,
+}
+
 /// `target` took `amount` damage from `instigator` (0 when unknown).
 /// Published on `target`'s channel.
 #[pulsar_event(dynamic, name = "Damage", crate = gamma)]
@@ -334,6 +351,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<TimerFired>(C::Gameplay),
         d::<Damage>(C::Gameplay),
         d::<MatchEnded>(C::Gameplay),
+        d::<TraitReplied>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
@@ -356,8 +374,8 @@ mod tests {
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged, and the two of
-        // players who come and go (PlayerJoined, PlayerLeft).
-        assert_eq!(events.len(), 28);
+        // players who come and go (PlayerJoined, PlayerLeft), and TraitReplied.
+        assert_eq!(events.len(), 29);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

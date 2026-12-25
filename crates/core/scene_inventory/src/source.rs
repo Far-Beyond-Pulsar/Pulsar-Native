@@ -430,7 +430,8 @@ pub struct BufferGraph {
     pub producers: BTreeMap<String, BTreeSet<String>>,
     /// buffer key -> packages that look it up: `BufferKey::of("…")`, or
     /// through the owner's constant (`BufferKey::of(KEY)`, `CONTRACT.key()`,
-    /// `CONTRACT.name()`, `CONTRACT.resolve(`).
+    /// `CONTRACT.name()`, `CONTRACT.resolve(`), or a pass's typed port
+    /// declaration (`io.scene(CONTRACT)`).
     pub consumers: BTreeMap<String, BTreeSet<String>>,
     /// buffer key -> packages of the types that write it.
     pub producer_packages: BTreeMap<String, BTreeSet<String>>,
@@ -440,8 +441,10 @@ pub struct BufferGraph {
 
 /// Buffer key constants in production source, by name: `const NAME: &str =
 /// "key"`, `const NAME: BufferKey = BufferKey::of("key")`, contract
-/// constants (`BufferContract::new("key")` or `::new(OTHER_CONST)`), and
-/// constants that name another's key (`= CONTRACT.name()` or `.key()`).
+/// constants (`BufferContract::new("key")`, `::new(OTHER_CONST)` or
+/// `::new(FRAME_CONTRACT.name)`), frame contracts
+/// (`Contract<Buffer> = words("key", …)`), and constants that name another's
+/// key (`= CONTRACT.name()` or `.key()`).
 /// Lookups are resolved by name alone, so a constant that names another's key
 /// wins over an unrelated string constant of the same name.
 fn key_constants(root: &Path) -> HashMap<String, String> {
@@ -454,9 +457,12 @@ fn key_constants_in(files: &[SourceFile]) -> HashMap<String, String> {
     )
     .expect("valid regex");
     let alias = Regex::new(
-        r#"const\s+(\w+)\s*:\s*[\w:]*(?:Buffer|Pool)Contract<[^=]*>\s*=\s*[\w:]*(?:Buffer|Pool)Contract::new\(\s*(?:[\w:]+::)?(\w+)\s*\)"#,
+        r#"const\s+(\w+)\s*:\s*[\w:]*(?:Buffer|Pool)Contract<[^=]*>\s*=\s*[\w:]*(?:Buffer|Pool)Contract::new\(\s*(?:[\w:]+::)?(\w+)(?:\.name)?\s*,?\s*\)"#,
     )
     .expect("valid regex");
+    let frame =
+        Regex::new(r#"const\s+(\w+)\s*:\s*Contract<\s*Buffer\s*>\s*=\s*words\(\s*"([^"]+)""#)
+            .expect("valid regex");
     let renamed = Regex::new(
         r"const\s+(\w+)\s*:\s*(?:&(?:'static\s+)?str|[\w:]*BufferKey)\s*=\s*(?:[\w:]+::)?(\w+)\.(?:name|key)\(\)",
     )
@@ -469,16 +475,19 @@ fn key_constants_in(files: &[SourceFile]) -> HashMap<String, String> {
             if !line.contains("const ") {
                 continue;
             }
-            // rustfmt wraps a long definition after its `=`.
-            let joined;
-            let line = if line.trim_end().ends_with('=') {
-                let next = file.lines.get(index + 1).map_or("", |(_, l)| l.as_str());
-                joined = format!("{line} {}", next.trim_start());
-                &joined
-            } else {
-                line
-            };
-            if let Some(caps) = literal.captures(line) {
+            // rustfmt wraps a long definition after its `=` or inside its
+            // generics: join up to the `;` that ends the line (a type such as
+            // `[u32; 2]` holds one too).
+            let mut joined = line.to_string();
+            for (_, next) in file.lines.iter().skip(index + 1).take(5) {
+                if joined.trim_end().ends_with(';') {
+                    break;
+                }
+                joined.push(' ');
+                joined.push_str(next.trim_start());
+            }
+            let line = joined.as_str();
+            if let Some(caps) = literal.captures(line).or_else(|| frame.captures(line)) {
                 keys.insert(caps[1].to_string(), caps[2].to_string());
             } else if let Some(caps) = alias.captures(line) {
                 aliases.push((caps[1].to_string(), caps[2].to_string()));
@@ -521,9 +530,45 @@ mod key_constant_tests {
         ]);
         assert_eq!(keys["INSTANCES"], "vg_instances");
     }
+
+    #[test]
+    fn a_pass_port_reads_the_buffer_its_contract_names() {
+        let file = |package: &str, text: &str| SourceFile {
+            path: format!("{package}/src/lib.rs"),
+            lines: production_lines(text),
+            package: package.to_string(),
+        };
+        let files = [
+            file(
+                "frame",
+                "pub const PROBES: Contract<Buffer> =\n    words(\"environment_probes\", \"id\", 4);",
+            ),
+            file(
+                "api",
+                "pub const CAPTURES: helio_core::BufferContract<Row> =\n    \
+                 helio_core::BufferContract::new(frame::PROBES.name);\n\
+                 pub const COLLIDERS: helio_core::BufferContract<\n    Row,\n> = \
+                 helio_core::BufferContract::new(\"colliders\");",
+            ),
+            file(
+                "pass",
+                "lights: io.scene(api::CAPTURES),\n    solids: io.scene(COLLIDERS),",
+            ),
+        ];
+        let graph = buffer_graph_in(&files, &key_constants_in(&files));
+        let read = BTreeSet::from(["pass".to_string()]);
+        assert_eq!(graph.consumers.get("environment_probes"), Some(&read));
+        assert_eq!(graph.consumers.get("colliders"), Some(&read));
+    }
 }
 
 pub fn buffer_graph(root: &Path) -> BufferGraph {
+    buffer_graph_in(production_files(root), &key_constants(root))
+}
+
+fn buffer_graph_in(files: &[SourceFile], constants: &HashMap<String, String>) -> BufferGraph {
+    let port =
+        Regex::new(r"\bio\.scene\(\s*(?:[\w:]+::)?([A-Z][A-Z0-9_]*)\s*\)").expect("valid regex");
     let buffer = Regex::new(r#"#\[gpu\([^\]]*\bbuffer\s*=\s*"([^"]+)""#).expect("valid regex");
     let structure = Regex::new(r"\bstruct\s+(\w+)").expect("valid regex");
     let lookup = Regex::new(r#"BufferKey::of\(\s*"([^"]+)"\s*\)"#).expect("valid regex");
@@ -531,9 +576,8 @@ pub fn buffer_graph(root: &Path) -> BufferGraph {
         r"BufferKey::of\(\s*(?:[\w:]+::)?([A-Z][A-Z0-9_]*)\s*\)|(?:[\w:]+::)?([A-Z][A-Z0-9_]*)\.(?:key|name|resolve)\(",
     )
     .expect("valid regex");
-    let constants = key_constants(root);
     let mut graph = BufferGraph::default();
-    for file in production_files(root) {
+    for file in files {
         let mut current_struct: Option<String> = None;
         for (index, (_, line)) in file.lines.iter().enumerate() {
             if line.contains("struct ") {
@@ -543,7 +587,12 @@ pub fn buffer_graph(root: &Path) -> BufferGraph {
             }
             let by_constant =
                 line.contains(".key()") || line.contains(".name()") || line.contains(".resolve(");
-            if !line.contains("#[gpu(") && !line.contains("BufferKey::of") && !by_constant {
+            let by_port = line.contains("io.scene(");
+            if !line.contains("#[gpu(")
+                && !line.contains("BufferKey::of")
+                && !by_constant
+                && !by_port
+            {
                 continue;
             }
             if let Some(caps) = buffer.captures(line) {
@@ -578,7 +627,10 @@ pub fn buffer_graph(root: &Path) -> BufferGraph {
                     .or_default()
                     .insert(file.package.clone());
             }
-            for caps in const_lookup.captures_iter(line) {
+            for caps in const_lookup
+                .captures_iter(line)
+                .chain(port.captures_iter(line))
+            {
                 let name = caps.get(1).or(caps.get(2)).map_or("", |m| m.as_str());
                 if let Some(key) = constants.get(name) {
                     graph

@@ -34,6 +34,19 @@ pub(super) fn role_entity(world: &World, role: &str, player: Option<PlayerId>) -
         .map_or(Entity::DANGLING, |(entity, _)| entity)
 }
 
+/// The numbers of the players who have a controller or a character, lowest
+/// first. A player's machine knows only of its own.
+pub(super) fn players_in_game(world: &World) -> Vec<PlayerId> {
+    let mut players: Vec<PlayerId> = world
+        .query::<&RoleEntity>()
+        .filter(|(_, marker)| crate::roles::is_players(marker.role))
+        .filter_map(|(entity, _)| world.get::<Owner>(entity).map(|owner| owner.0))
+        .collect();
+    players.sort_unstable();
+    players.dedup();
+    players
+}
+
 /// The player whose object runs `host`'s script.
 fn asking(host: &Host<'_>) -> Option<PlayerId> {
     replication::owner_of(host.world(), host.bound_entity()?)
@@ -117,6 +130,44 @@ inventory::submit! {
                 .params(["player"])
                 .build(|host: &mut Host<'_>, player: i64| {
                     role_entity(host.world(), PLAYER_CHARACTER_ROLE, Some(player))
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::player_count")
+                .doc(
+                    "How many players are in the game (with a controller or a character). The \
+                     server knows everyone; a player's machine only itself.",
+                )
+                .side_effect_free()
+                .attr("category", "Players")
+                .attr("display_name", "Get Player Count")
+                .build(|host: &mut Host<'_>| players_in_game(host.world()).len() as i64)
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::player_at")
+                .doc(
+                    "The number of the player in this place (from 0, lowest number first), to \
+                     go through them with a loop up to Get Player Count; -1 past the end.",
+                )
+                .side_effect_free()
+                .attr("category", "Players")
+                .attr("display_name", "Get Player Number")
+                .params(["index"])
+                .build(|host: &mut Host<'_>, index: i64| {
+                    usize::try_from(index)
+                        .ok()
+                        .and_then(|index| players_in_game(host.world()).get(index).copied())
+                        .unwrap_or(NOBODY)
                 })
         },
     }
@@ -285,5 +336,60 @@ inventory::submit! {
                     command("game::respawn", WorldCommand::RespawnPlayer { player });
                 })
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pulsar_script_vm::{NativeRegistry, Value};
+
+    use super::*;
+
+    #[test]
+    fn the_players_are_those_with_a_controller_or_a_character() {
+        let mut world = World::new();
+        let owned = |world: &mut World, role: &'static str, player| {
+            let entity = world.spawn();
+            world.insert(entity, RoleEntity { role });
+            replication::set_owner(world, entity, Some(player));
+        };
+        owned(&mut world, PLAYER_CHARACTER_ROLE, 3);
+        owned(&mut world, PLAYER_CONTROLLER_ROLE, 3);
+        owned(&mut world, PLAYER_CONTROLLER_ROLE, 0);
+        let nobodys = world.spawn();
+        world.insert(
+            nobodys,
+            RoleEntity {
+                role: PLAYER_CHARACTER_ROLE,
+            },
+        );
+        assert_eq!(players_in_game(&world), [0, 3]);
+    }
+
+    /// The natives as a script calls them, not the function behind them.
+    #[test]
+    fn a_script_counts_the_players_and_goes_through_them() {
+        let natives = NativeRegistry::with_engine_natives();
+        let mut world = World::new();
+        for player in [5, 2] {
+            let entity = world.spawn();
+            world.insert(
+                entity,
+                RoleEntity {
+                    role: PLAYER_CHARACTER_ROLE,
+                },
+            );
+            replication::set_owner(&mut world, entity, Some(player));
+        }
+        let mut call = |name: &str, mut args: Vec<Value>| {
+            let native = natives.get(name).expect("registered");
+            let mut host = Host::new(&mut world, Entity::DANGLING);
+            native.call(&mut host, &mut args).expect("runs")
+        };
+        assert_eq!(call("game::player_count", vec![]), Value::Int(2));
+        for (index, player) in [(0, 2), (1, 5), (2, NOBODY), (-1, NOBODY)] {
+            let at = call("game::player_at", vec![Value::Int(index)]);
+            assert_eq!(at, Value::Int(player), "index {index}");
+        }
     }
 }

@@ -123,6 +123,10 @@ pub struct InstanceSelection {
     pub set: HandleSet,
     /// A box select held more sub-objects than its limit: `set` is not all of them.
     pub truncated: bool,
+    /// What the handles were counted over when they were selected (the engine's
+    /// `sub_object_numbering`). Once it differs, `set` names other sub-objects and the
+    /// selection is not to be read or acted on.
+    pub numbering: u64,
 }
 
 /// Marks an entity that exists for the editor only: never saved, not listed in the hierarchy or the
