@@ -118,9 +118,12 @@ fn the_player_walks_on_every_planet() {
     /// Ticks to come down and stand, then to walk.
     const STAND: u32 = 300;
     const WALK: u32 = 240;
+    /// Off a ledge on the Moon one is seconds in the air.
+    const SETTLE: u32 = 240;
+    const EACH: u32 = STAND + WALK + SETTLE;
     /// Ticks the planets have to load in, a minute at the least.
     const LOAD: u32 = 15_000;
-    let ticks = LOAD + (STAND + WALK) * planets.len() as u32;
+    let ticks = LOAD + EACH * planets.len() as u32;
     let walks = Arc::new(Mutex::new([Walk::default(); 3]));
     let log = walks.clone();
     let mut tick = 0;
@@ -142,7 +145,7 @@ fn the_player_walks_on_every_planet() {
                 if shown.count() < planets.len() {
                     return;
                 }
-                let (on, step) = ((tick / (STAND + WALK)) as usize, tick % (STAND + WALK));
+                let (on, step) = ((tick / EACH) as usize, tick % EACH);
                 tick += 1;
                 let Some(planet) = planets.get(on) else {
                     control.request_quit();
@@ -164,12 +167,15 @@ fn the_player_walks_on_every_planet() {
                 if step == STAND {
                     log[on].from = here;
                 }
-                let walks = if step >= STAND { 1.0 } else { 0.0 };
+                let walking = (STAND..STAND + WALK).contains(&step);
+                let walks = if walking { 1.0 } else { 0.0 };
                 let mut characters = world.query_mut::<&mut CharacterComponent>();
                 characters.next().unwrap().1.move_input = [0.0, walks];
-                if step == STAND + WALK - 1 {
-                    let up = (here - planet.centre).normalize();
+                if step == STAND + WALK {
                     log[on].to = here;
+                }
+                if step == EACH - 1 {
+                    let up = (here - planet.centre).normalize();
                     log[on].height = ground(world, here + up * 50.0, planet.centre)
                         .map_or(f64::NAN, |below| below - 50.0);
                 }
