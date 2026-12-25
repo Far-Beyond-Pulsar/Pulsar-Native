@@ -8404,11 +8404,21 @@ name = "helio-vg-build"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "helio-vg-codec",
  "helio-vg-format",
  "image",
  "meshopt",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "helio-vg-codec"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-vg-format",
+ "zstd",
 ]
 
 [[package]]
@@ -8428,6 +8438,7 @@ dependencies = [
  "helio-core",
  "helio-tasks",
  "helio-vg-build",
+ "helio-vg-codec",
  "helio-vg-format",
  "log",
  "naga",
