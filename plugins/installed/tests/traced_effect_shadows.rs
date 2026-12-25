@@ -589,7 +589,7 @@ impl Rig {
                         tlas: self
                             .casters
                             .as_ref()
-                            .and_then(|(_, tlas)| tlas.tlas().cloned()),
+                            .and_then(|(_, tlas)| tlas.shared()),
                     },
                 );
             }

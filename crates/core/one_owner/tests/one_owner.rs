@@ -96,6 +96,10 @@ fn a_planted_copy_is_caught() {
             &format!("{frame}/helio-frame-api/src/color.rs"),
             "pub const SCENE_COLOR: &str = \"pre_aa\";\n",
         ),
+        source(
+            &format!("{frame}/helio-frame-api/src/gbuffer.rs"),
+            "pub const NORMAL: Contract<Texture> = Contract::texture(\n    \"gbuffer_normal\",\n    FORMAT,\n);\npub const PORT: &str = \"normal\";\n",
+        ),
         // The frame reading its own key by name is the owner's business.
         source(
             &format!("{frame}/helio-spine/src/background.rs"),
@@ -130,6 +134,16 @@ fn a_planted_copy_is_caught() {
             "plugins/vendor/fog/component/src/lib.rs",
             "pub fn reads(&self, name: &str) -> bool {\n    match name {\n        \"pre_aa\" => true,\n        _ => false,\n    }\n}\n",
         ),
+        // A typed port's label is the pass's own word; what the contract
+        // beside it names is not.
+        source(
+            "plugins/vendor/fog/feature/src/ports.rs",
+            "fn declare(io: &mut Io) {\n    let normal = io.read(\"normal\", gbuffer::NORMAL);\n    let out = io.write(\"normal\", FOG, Access::ColorAttachment);\n    let old = io.read(\"normal\", key(\"pre_aa\"));\n}\n",
+        ),
+        source(
+            "plugins/vendor/fog/api/src/lib.rs",
+            "pub const FOG: Contract<Texture> = Contract::texture(\"fog_light\", FORMAT);\nconst NORMAL: Contract<Texture> = Contract::texture(\n    \"gbuffer_normal\",\n    FORMAT,\n);\n",
+        ),
         // Test code may name what it likes.
         source(
             "plugins/vendor/fog/feature/tests/fog.rs",
@@ -143,12 +157,14 @@ fn a_planted_copy_is_caught() {
     assert_eq!(
         found,
         [
+            "plugins/vendor/fog/api/src/lib.rs | \"gbuffer_normal\"",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | const MEDIA_NEAR",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | fn fog_rng",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | struct Camera",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | struct FogView",
             "plugins/vendor/fog/feature/src/lib.rs | \"pre_aa\"",
             "plugins/vendor/fog/feature/src/pass.rs | \"pre_aa\"",
+            "plugins/vendor/fog/feature/src/ports.rs | \"pre_aa\"",
         ]
     );
 }

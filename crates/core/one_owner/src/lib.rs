@@ -16,11 +16,16 @@
 //!   PCG's multipliers). The snippets are the files Rust declares with
 //!   `wgsl_snippet!`, plus the prelude and the scene join's shared rows.
 //! - **Rust**: a string literal naming a resource another owner defines as a
-//!   key (`const X: &str = "..."`, `BufferContract::new("...")`, ...), where
-//!   it is used as a resource name: in `ResourceKey::new`, `BufferKey::of`,
-//!   graph builder reads and writes, pool lookups, or a pass's `reads` /
-//!   `writes` list. Attribute literals (`#[gpu(buffer = "...")]`) and
-//!   `same_layout!` take no const and are skipped (the batch 5 lesson).
+//!   key (`const X: &str = "..."`, `BufferContract::new("...")`,
+//!   `Contract::texture("...", ...)`, ...), where it is used as a resource
+//!   name: in `ResourceKey::new`, `BufferKey::of`, graph builder reads and
+//!   writes, pool lookups, or a pass's `reads` / `writes` list; and a graph
+//!   contract (`Contract::texture`, `buffer`, `value`) declared under a name
+//!   another owner's contract has. A typed port's label (the `"normal"` of
+//!   `io.read("normal", gbuffer::NORMAL)`) names the pin inside its own pass:
+//!   the contract beside it says which resource it is. Attribute literals
+//!   (`#[gpu(buffer = "...")]`) and `same_layout!` take no const and are
+//!   skipped (the batch 5 lesson).
 //!
 //! An owner's own files may repeat its own concepts (they adopt its snippets
 //! as they change); test code, benches, example hosts and the libraries a
@@ -487,6 +492,24 @@ fn is_key(lit: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// The constructors of a render graph contract; the first argument is the
+/// resource's name.
+const GRAPH_CONTRACTS: &[&str] = &[
+    "Contract::texture(",
+    "Contract::buffer(",
+    "Contract::value(",
+];
+
+/// The resource names the graph contracts on `code` are made with.
+fn graph_contracts(code: &str) -> Vec<&str> {
+    GRAPH_CONTRACTS
+        .iter()
+        .flat_map(|call| code.split(call).skip(1))
+        .filter_map(|arguments| arguments.trim_start().strip_prefix('"')?.split('"').next())
+        .filter(|name| is_key(name))
+        .collect()
+}
+
 /// Where a key is defined as one: `const X: &str = "key"` or a contract
 /// constructor.
 fn key_definitions(code: &str) -> Vec<&str> {
@@ -512,7 +535,7 @@ fn key_definitions(code: &str) -> Vec<&str> {
     if direct || contract {
         literals(value).into_iter().filter(|l| is_key(l)).collect()
     } else {
-        Vec::new()
+        graph_contracts(value)
     }
 }
 
@@ -539,6 +562,21 @@ const KEY_CALLS: &[&str] = &[
     "declare_external_input(",
     "registry.contains(",
 ];
+
+/// The calls that also declare a typed port: `io.read(label, contract)`.
+const PORT_CALLS: &[&str] = &[".read(", ".write("];
+
+/// The arguments of a [`PORT_CALLS`] call without the port's label: a first
+/// string literal that another argument follows.
+fn without_port_label(arguments: &str) -> &str {
+    arguments
+        .trim_start()
+        .strip_prefix('"')
+        .and_then(|rest| rest.split_once('"'))
+        .map(|(_, rest)| rest)
+        .filter(|rest| rest.trim_start().starts_with(','))
+        .unwrap_or(arguments)
+}
 
 /// The string literals passed to a key call on `code`: the literals inside
 /// each [`KEY_CALLS`] call's own parentheses (to the end of the line when
@@ -592,7 +630,12 @@ fn key_call_literals(code: &str) -> Vec<&str> {
                     _ => {}
                 }
             }
-            out.extend(literals(&code[open + 1..close]));
+            let arguments = &code[open + 1..close];
+            out.extend(literals(if PORT_CALLS.contains(call) {
+                without_port_label(arguments)
+            } else {
+                arguments
+            }));
         }
     }
     out
@@ -626,6 +669,7 @@ fn logical_lines(text: &str) -> Vec<String> {
 /// The string-literal copies of other owners' keys among `sources`.
 pub fn rust_copies(sources: &[Source]) -> Vec<Copy> {
     let mut keys: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+    let mut contracts: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
     for source in sources.iter().filter(|s| s.path.ends_with(".rs")) {
         let Some(owner) = owner_of(&source.path) else {
             continue;
@@ -636,9 +680,36 @@ pub fn rust_copies(sources: &[Source]) -> Vec<Copy> {
                     .or_default()
                     .insert((owner.clone(), source.path.clone()));
             }
+            if is_checked(&source.path) {
+                for name in graph_contracts(&line) {
+                    contracts
+                        .entry(name.to_string())
+                        .or_default()
+                        .insert((owner.clone(), source.path.clone()));
+                }
+            }
         }
     }
     let mut copies = Vec::new();
+    // Two owners' contracts of one name: the frame's is the original, or the
+    // first by owner.
+    for (name, declared) in &contracts {
+        let (first, path) = declared
+            .iter()
+            .find(|(owner, _)| owner == "frame")
+            .or_else(|| declared.first())
+            .expect("a contract has a declaration");
+        copies.extend(
+            declared
+                .iter()
+                .filter(|(owner, _)| owner != first)
+                .map(|(_, copy)| Copy {
+                    path: copy.clone(),
+                    symbol: format!("\"{name}\""),
+                    owner: path.clone(),
+                }),
+        );
+    }
     for source in sources
         .iter()
         .filter(|s| s.path.ends_with(".rs") && is_checked(&s.path))
