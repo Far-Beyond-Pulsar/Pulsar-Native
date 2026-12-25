@@ -542,8 +542,8 @@ fn what_the_clouds_hide() {
             let image = screen.frame(&level, &mut renderer, &format!("clouds_{scene}_{view}"));
             println!(
                 "{scene} {view}: low {:.1?}, high {:.1?}",
-                mean(&image, [45, 34, 55, 40]),
-                mean(&image, [45, 14, 55, 20]),
+                mean(&image, [45, 70, 55, 80]),
+                mean(&image, [45, 25, 55, 35]),
             );
         }
     }
