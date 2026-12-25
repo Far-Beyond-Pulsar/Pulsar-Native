@@ -64,7 +64,10 @@ impl Test {
 
     fn hear(&mut self, zone: Zone, news: News) {
         let slot = self.slot;
-        let says = ZoneSays::News { slot, news };
+        let says = ZoneSays::News {
+            slot,
+            news: Box::new(news),
+        };
         self.merge.hear_zone(zone, says, self.now);
     }
 
