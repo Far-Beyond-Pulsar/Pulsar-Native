@@ -1,8 +1,13 @@
 # Mesh impostor plan
 
-Status: **partly built** (2026-12-04): a mesh with `impostor` on is baked once
-and drawn from its atlas in the engine at a distance. The bake runs on the GPU,
-tracing and materials both, textures, graphs and cut-outs included (section 8).
+Status: **mostly built**. A mesh with `impostor` on is baked once and drawn from
+its atlas in the engine at a distance. The bake runs on the GPU, tracing and
+materials both, textures, graphs and cut-outs included (section 8). Also built:
+impostor shadow casters (4c), atlas streaming within the memory budget ("Atlas
+streaming within the memory budget"), and an earlier switch with a dissolve band,
+off by default. The phases of section 4 are the original plan; the "As built"
+and dated sections say what exists. The early-out and the tighter outline are in
+`IMPOSTOR_HULL_PLAN.md`.
 Owner: `pulsar.meshes`.
 
 Goal: a far representation of meshes at AAA quality: a baked multi-view atlas,
@@ -228,33 +233,9 @@ cargo test --release -p helio-impostor-format -p helio-impostor-bake -p helio-pa
 ```
 
 
-## 3. What is missing today
+## 3. (Removed)
 
-From a static read; line-level references were gathered by research passes and
-only partly re-checked.
-
-- No impostor, and no stochastic mesh LOD dissolve.
-- `classic_suppressed` is binary, view independent and written only for virtual
-  geometry. Authored LOD rewrites rows and re-sorts, so it cannot switch per view.
-- Only the meshes shadow feature draws `Phase::ShadowCasters`; `ShadowPass` keeps
-  its face selection private and draws the whole caster list per face. Shadow
-  caching does not see a representation change.
-- The G-buffer is at eight colour targets.
-- TSR's stochastic widening is multiplied by stillness, so dither gets little
-  history under motion. `STOCHASTIC_MASK` belongs to the TSR crate; blue noise is
-  private to HLFS. `DeferredFxaa` has no temporal resolve.
-- A fragment-depth shader loses early depth. The wgpu fork's HLSL backend appears
-  to emit plain `SV_Depth` (no conservative depth).
-- No GPU bake job service or multi-view attribute capture. `OffscreenTarget` is
-  one RGBA8 image.
-- Generated textures have no route into streaming demand, budget or eviction.
-- The `.mesh` cook handler lives in `asset_viewer`, not in meshes.
-- Meshes and foliage have no render regression cases.
-- Foliage draws grass only; `mesh_or_impostor_id` is unused.
-- Not established: whether an orthographic capture view works with our culling
-  and Hi-Z; whether our instance path holds millions of plants (`GpuInstanceData`
-  is 208 bytes per section instance, so it is expected not to); mesh part
-  assemblies.
+What was missing before any of this was built. The other sections keep their numbers.
 
 ## 4. Phases
 

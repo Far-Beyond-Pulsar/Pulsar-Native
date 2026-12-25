@@ -20,7 +20,7 @@ whether it describes what exists, a plan, or a measurement.
 | write anything to disk | `.agents/DISK_USAGE.md` |
 | derive data from an asset | `.agents/ASSET_PREPARATION.md` |
 | change linking, features or a CI build | `.agents/BUILD_LESSONS.md`, `.agents/CI.md` |
-| touch Build, Play, packaging or game code | `.agents/GAME_CODE_AND_BUILD_PLAN.md` |
+| touch Build, Play, packaging or game code | `.agents/GAME_BUILD.md` |
 | change how the engine calls class functions | `.agents/HOT_RELOAD.md` |
 | add a scripting language | `.agents/SCRIPT_LANGUAGES.md` |
 | add a setting | `.agents/SETTINGS.md` |
