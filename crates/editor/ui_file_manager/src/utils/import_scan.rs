@@ -24,6 +24,11 @@ use crate::components::FileManagerDrawer;
 /// What this session already offered, shared by every drawer.
 static OFFERED: LazyLock<Mutex<asset_import::OfferedOnce>> = LazyLock::new(Default::default);
 
+/// Remember `sources` as offered, so that no scan offers them again this session.
+pub(crate) fn mark_offered(project_root: &std::path::Path, sources: &[std::path::PathBuf]) {
+    OFFERED.lock().mark(project_root, sources);
+}
+
 /// Cloud projects cannot use the local-path importers yet. Explain that once
 /// per project per session instead of silently skipping every drawer scan.
 static CLOUD_IMPORT_NOTICE: LazyLock<Mutex<HashSet<std::path::PathBuf>>> =
@@ -104,7 +109,12 @@ impl FileManagerDrawer {
                     );
                 }
                 if !report.unlinked.is_empty() {
-                    crate::configurator::offer_import(root, report.unlinked, cx);
+                    crate::configurator::offer_import(
+                        root,
+                        report.unlinked,
+                        window.window_handle(),
+                        cx,
+                    );
                 }
             });
         })

@@ -111,7 +111,8 @@ impl FileManagerDrawer {
                 by_ext
             });
         if let (Some(root), false) = (self.project_path.clone(), models.is_empty()) {
-            cx.defer(move |cx| crate::configurator::offer_import(root, models, cx));
+            let host = w.window_handle();
+            cx.defer(move |cx| crate::configurator::offer_import(root, models, host, cx));
         }
         if !outside.is_empty() {
             self.bring_external_files_in(&target, &outside, false, w, cx);
@@ -203,7 +204,10 @@ impl FileManagerDrawer {
                                 .or_default()
                                 .push(t.join(name));
                         }
-                        cx.defer(move |cx| crate::configurator::offer_import(root, by_ext, cx));
+                        let host = w.window_handle();
+                        cx.defer(move |cx| {
+                            crate::configurator::offer_import(root, by_ext, host, cx)
+                        });
                     }
                 }
                 Err(e) => tracing::error!("Failed to copy models into the project: {}", e),

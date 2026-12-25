@@ -206,7 +206,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "asset_import_source",
         title: "Import a source file",
-        description: "Import a source file of the project into native assets, as the import window's Link (or Convert in place) button does. Runs as an editor task: poll tasks_list with the returned id, and read its log with logs_query. Overwrites the assets an earlier import of the same source wrote; \"convert\" also moves the source to the project's trash.",
+        description: "Import a source file of the project into native assets, as the import window's Import and link (or Convert in place) button does. Runs as an editor task: poll tasks_list with the returned id, and read its log with logs_query. Overwrites the assets an earlier import of the same source wrote; \"convert\" also moves the source to the project's trash.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The source file, absolute or relative to the project."},"mode":{"type":"string","enum":["link","convert"],"description":"link (default) keeps the source and reimports when it changes; convert replaces it."},"options":{"type":"object","description":"Option field key to value, over the defaults (asset_import_options)."},"companions":{"type":"array","items":{"type":"string"},"description":"Companion ids to run; omitted, the ones offered on by default; [] runs none."}},"required":["path"]}"#,
         annotations: Annotations::DESTRUCTIVE,
         call: import_source,

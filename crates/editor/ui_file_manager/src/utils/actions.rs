@@ -257,6 +257,11 @@ pub struct RestoreFile {
     pub commit: String,
 }
 
+/// Close the import window; its files are offered again next session.
+#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager, no_json)]
+pub struct CloseImportWindow;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub struct ColorData {
     pub r: u8,

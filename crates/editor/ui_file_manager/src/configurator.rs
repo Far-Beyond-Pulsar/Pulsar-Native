@@ -1,29 +1,42 @@
 //! Import configurator modal.
 //!
-//! Shown when model files are dropped into the content drawer. Renders the
+//! Shown for importable files of the project: dropped into it, found by a scan,
+//! or picked with Import… in the content drawer. Lists the files, renders the
 //! format's import-options schema using the engine's reflection-based property
-//! editors; on confirm it converts each source to an engine-native `.mesh`
-//! asset with the chosen options (the source file is not copied into the project).
+//! editors, and on confirm converts each source to a native asset with the
+//! chosen options.
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
+use pulsar_reflection::{RuntimeTypeInfo, RUNTIME_TYPE_REGISTRY};
+use rust_i18n::t;
 use serde_json::Value as JsonValue;
 use ui::checkbox::Checkbox;
 use ui::notification::Notification;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, ContextModal as _,
+    h_flex, v_flex, ActiveTheme as _, ContextModal as _, TitleBar,
 };
 use ui_common::reflected_properties_panel::PropertyStateManager;
 use ui_common::render_property_row_runtime;
 use window_manager::{default_window_options, PulsarWindow};
 
 use asset_import::{ImportField, OptionsSchema};
+
+use crate::utils::actions::CloseImportWindow;
+
+/// The key context of the window, for its shortcuts.
+pub(crate) const KEY_CONTEXT: &str = "ImportWindow";
+
+/// The height of a row in the list of files, and how many show at once: the
+/// half row says that the list scrolls.
+const FILE_ROW_HEIGHT: f32 = 20.0;
+const FILE_ROWS_SHOWN: f32 = 5.5;
 
 /// Parameters for opening the import configurator as its own window: one
 /// window per source format, covering every source of that format.
@@ -37,6 +50,8 @@ pub struct ImportConfiguratorParams {
     /// Extra work plugins offer for these sources, each with whether the user
     /// has it switched on.
     pub companions: Vec<(asset_import::CompanionOffer, bool)>,
+    /// The window the import was offered from, which shows that it started.
+    pub host: AnyWindowHandle,
 }
 
 thread_local! {
@@ -49,12 +64,19 @@ thread_local! {
 
 /// Offer to import `sources` (project files), grouped by extension: one
 /// configurator per format, shown in turn. Formats whose importer advertises
-/// no options are linked straight away with defaults.
+/// no options are linked straight away with defaults. `host` is the window
+/// that asks; it shows that an import started.
 pub fn offer_import(
     project_root: PathBuf,
     by_ext: std::collections::BTreeMap<String, Vec<PathBuf>>,
+    host: AnyWindowHandle,
     cx: &mut App,
 ) {
+    // Files dropped into the project set off a scan, which would offer them a
+    // second time.
+    for sources in by_ext.values() {
+        crate::utils::import_scan::mark_offered(&project_root, sources);
+    }
     // Companions look through the folders around each source.
     let (tx, rx) = smol::channel::bounded(1);
     editor_task_queue::global().submit(
@@ -78,7 +100,7 @@ pub fn offer_import(
     cx.spawn(async move |cx| {
         // A closed channel means the task failed; its log says why.
         if let Ok(found) = rx.recv().await {
-            cx.update(|cx| configure_imports(project_root, found, cx));
+            cx.update(|cx| configure_imports(project_root, found, host, cx));
         }
     })
     .detach();
@@ -103,11 +125,13 @@ fn companions_for(ext: &str, sources: &[PathBuf]) -> Companions {
 fn configure_imports(
     project_root: PathBuf,
     found: Vec<(String, Vec<PathBuf>, Companions)>,
+    host: AnyWindowHandle,
     cx: &mut App,
 ) {
     for (ext, sources, companions) in found {
         let importer = asset_import::importer_for(&ext);
         let Some(schema) = importer.and_then(|i| i.options_schema(&ext)) else {
+            announce_import(host, sources.len(), cx);
             asset_import::submit_import_with_companions(
                 project_root.clone(),
                 sources,
@@ -124,6 +148,7 @@ fn configure_imports(
                 ext,
                 schema,
                 companions,
+                host,
             })
         });
     }
@@ -164,6 +189,7 @@ pub struct ImportConfigurator {
     field_json: Arc<Mutex<HashMap<String, JsonValue>>>,
     property_state: PropertyStateManager,
     focus_handle: FocusHandle,
+    host: AnyWindowHandle,
 }
 
 impl ImportConfigurator {
@@ -189,6 +215,7 @@ impl ImportConfigurator {
             field_json,
             property_state: PropertyStateManager::new(),
             focus_handle: cx.focus_handle(),
+            host: params.host,
         }
     }
 
@@ -211,10 +238,7 @@ impl ImportConfigurator {
             Arc::new(parking_lot::Mutex::new(options)),
             enabled_ids(&self.companions),
         );
-        window.push_notification(
-            Notification::info(format!("Importing {count} file(s) — see Tasks")),
-            cx,
-        );
+        announce_import(self.host, count, cx);
         window.remove_window();
     }
 
@@ -224,6 +248,51 @@ impl ImportConfigurator {
             tracing::warn!(%error, "could not record ignored import sources");
         }
         window.remove_window();
+    }
+
+    /// The files the window imports: name and folder, scrolling past
+    /// [`FILE_ROWS_SHOWN`].
+    fn render_files(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let count = self.sources.len();
+        let height = FILE_ROW_HEIGHT * (count as f32).min(FILE_ROWS_SHOWN);
+        div()
+            .flex_none()
+            .p_2()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                uniform_list(
+                    "cfg-files",
+                    count,
+                    cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                        range
+                            .filter_map(|index| {
+                                Some(this.render_file(this.sources.get(index)?, cx))
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .h(px(height)),
+            )
+    }
+
+    fn render_file(&self, source: &Path, cx: &App) -> Div {
+        let (name, folder) = name_and_folder(&self.project_root, source);
+        h_flex()
+            .w_full()
+            .h(px(FILE_ROW_HEIGHT))
+            .gap_2()
+            .text_sm()
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(relative(0.6))
+                    .truncate()
+                    .text_color(cx.theme().foreground)
+                    .child(name),
+            )
+            .child(help_text(folder, cx).flex_1().min_w_0().truncate())
     }
 
     fn render_field(
@@ -237,43 +306,24 @@ impl ImportConfigurator {
         let k = field.key.clone();
         let type_info = field.type_info;
 
-        // Use the user-edited value (cached as JSON) when available, falling
-        // back to the schema default.  Without this the editor's set_value
-        // receives the default on every render, overwriting user edits.
-        let current_value: Box<dyn Any> = fj
-            .lock()
-            .ok()
-            .and_then(|guard| guard.get(&k).cloned())
-            .and_then(|json| {
-                RUNTIME_TYPE_REGISTRY
-                    .deserialize_json_for_type(type_info, json)
-                    .ok()
+        // The user's edit when there is one: the editor is given its value on
+        // every render, so the default would overwrite the edit.
+        let edited = fj.lock().ok().and_then(|guard| guard.get(&k).cloned());
+        let current_value = edited
+            .and_then(|json| editor_value(type_info, json))
+            .or_else(|| {
+                let default = RUNTIME_TYPE_REGISTRY.serialize_json_for_any(field.default.as_ref());
+                editor_value(type_info, default.ok()?)
             })
             .unwrap_or_else(|| {
-                // Clone the default through the JSON codec (the default is
-                // Box<dyn Any + Send> and we need an un-send box for the
-                // &dyn Any reference; the simplest path is round-trip through
-                // the runtime registry).
-                RUNTIME_TYPE_REGISTRY
-                    .serialize_json_for_any(field.default.as_ref())
-                    .ok()
-                    .and_then(|json| {
-                        RUNTIME_TYPE_REGISTRY
-                            .deserialize_json_for_type(type_info, json)
-                            .ok()
-                    })
-                    .unwrap_or_else(|| {
-                        // The default MUST be a registered reflectable type.
-                        // If we ever hit this something is deeply wrong.
-                        tracing::error!("import field {} default not reflectable", field.key);
-                        Box::new(())
-                    })
+                tracing::error!("import field {} default not reflectable", field.key);
+                Box::new(())
             });
 
         let write_back = Arc::new(
             move |new_val: Box<dyn Any + Send>, _window: &mut Window, _cx: &mut App| {
                 let mut v = vs.lock();
-                v.insert(k.clone(), new_val);
+                v.insert(k.clone(), stored_value(type_info, new_val));
                 if let Some(stored) = v.get(&k) {
                     if let Ok(json) = RUNTIME_TYPE_REGISTRY.serialize_json_for_any(stored.as_ref())
                     {
@@ -285,7 +335,7 @@ impl ImportConfigurator {
             },
         );
 
-        render_property_row_runtime(
+        let row = render_property_row_runtime(
             &mut self.property_state,
             "import",
             // One flat config panel -- the key IS the unique per-card identity.
@@ -298,7 +348,48 @@ impl ImportConfigurator {
             write_back,
             window,
             cx,
-        )
+        );
+        v_flex()
+            .child(row)
+            .when(!field.doc.is_empty(), |field_box| {
+                field_box.child(help_text(field.doc.clone(), cx))
+            })
+            .into_any_element()
+    }
+}
+
+/// The value of a field as its editor takes it. A choice is stored by name,
+/// and its editor works with the index.
+fn editor_value(type_info: &RuntimeTypeInfo, stored: JsonValue) -> Option<Box<dyn Any>> {
+    let json = match (type_info.enum_variants(), stored.as_str()) {
+        (Some(names), Some(name)) => names.iter().position(|n| *n == name)?.into(),
+        _ => stored,
+    };
+    RUNTIME_TYPE_REGISTRY
+        .deserialize_json_for_type(type_info, json)
+        .ok()
+}
+
+/// The value of a field as an import stores it: the inverse of
+/// [`editor_value`], a choice's index as its name.
+fn stored_value(type_info: &RuntimeTypeInfo, edited: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
+    let name = type_info.enum_variants().and_then(|names| {
+        let index = usize::try_from(*edited.downcast_ref::<u64>()?).ok()?;
+        names.get(index)
+    });
+    match name {
+        Some(name) => Box::new((*name).to_owned()),
+        None => edited,
+    }
+}
+
+/// A source's file name, and its folder in the project (empty for a file at
+/// the project's root).
+fn name_and_folder(project_root: &Path, source: &Path) -> (String, String) {
+    let key = asset_import::db::relative_key(project_root, source);
+    match key.rsplit_once('/') {
+        Some((folder, name)) => (name.to_owned(), folder.to_owned()),
+        None => (key, String::new()),
     }
 }
 
@@ -310,15 +401,19 @@ impl PulsarWindow for ImportConfigurator {
     }
 
     fn window_options(_: &Self::Params) -> gpui::WindowOptions {
-        default_window_options(600.0, 760.0)
+        default_window_options(640.0, 860.0)
     }
 
     fn build(
         params: Self::Params,
-        _window: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::App,
     ) -> gpui::Entity<Self> {
-        cx.new(|cx| ImportConfigurator::new(params, cx))
+        window.set_window_title(&window_title());
+        let configurator = cx.new(|cx| ImportConfigurator::new(params, cx));
+        // The window's shortcuts reach it only while something in it has focus.
+        configurator.focus_handle(cx).focus(window, cx);
+        configurator
     }
 }
 
@@ -333,19 +428,20 @@ impl Render for ImportConfigurator {
         let count = self.sources.len();
         let ext = self.ext.to_uppercase();
         let heading = if count == 1 {
-            format!("Import {ext} file")
+            t!("FileManager.Import.HeadingOne", format = ext).to_string()
         } else {
-            format!("Import {count} {ext} files")
+            t!("FileManager.Import.Heading", count = count, format = ext).to_string()
         };
 
-        v_flex()
-            .track_focus(&self.focus_handle)
-            .size_full()
+        let body = v_flex()
+            .flex_1()
+            .min_h_0()
             .overflow_hidden()
             .p_4()
             .child(
                 v_flex()
-                    .gap_1()
+                    .flex_none()
+                    .gap_2()
                     .child(
                         div()
                             .text_lg()
@@ -353,12 +449,7 @@ impl Render for ImportConfigurator {
                             .text_color(cx.theme().foreground)
                             .child(heading),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Link keeps the source file and re-imports when it changes. Convert in place replaces it with the native asset."),
-                    ),
+                    .child(self.render_files(cx)),
             )
             .child(
                 v_flex()
@@ -395,15 +486,20 @@ impl Render for ImportConfigurator {
                                         cx.notify();
                                     })),
                                 )
-                                .child(
-                                    div()
-                                        .pl_6()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(offer.offer.description.clone()),
-                                )
+                                .child(help_text(offer.offer.description.clone(), cx).pl_6())
                         },
                     )),
+            )
+            .child(
+                v_flex().pt_3().gap_1().children(
+                    [
+                        t!("FileManager.Import.LinkHelp"),
+                        t!("FileManager.Import.ConvertHelp"),
+                        t!("FileManager.Import.LaterHelp"),
+                        t!("FileManager.Import.SkipHelp"),
+                    ]
+                    .map(|text| help_text(text.to_string(), cx)),
+                ),
             )
             .child(
                 h_flex()
@@ -413,20 +509,21 @@ impl Render for ImportConfigurator {
                     .pt_3()
                     .child(
                         Button::new("cfg-skip")
-                            .label("Don't import")
+                            .label(t!("FileManager.Import.Skip").to_string())
                             .outline()
                             .on_click(cx.listener(|this, _, w, cx| this.skip_forever(w, cx))),
                     )
                     .child(
-                        Button::new("cfg-later").label("Later").outline().on_click(
-                            cx.listener(|_this, _, w, _cx| {
+                        Button::new("cfg-later")
+                            .label(t!("FileManager.Import.Later").to_string())
+                            .outline()
+                            .on_click(cx.listener(|_this, _, w, _cx| {
                                 w.remove_window();
-                            }),
-                        ),
+                            })),
                     )
                     .child(
                         Button::new("cfg-convert")
-                            .label("Convert in place")
+                            .label(t!("FileManager.Import.Convert").to_string())
                             .outline()
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.run_import(asset_import::ImportMode::ConvertInPlace, w, cx)
@@ -434,12 +531,52 @@ impl Render for ImportConfigurator {
                     )
                     .child(
                         Button::new("cfg-link")
-                            .label("Link")
+                            .label(t!("FileManager.Import.Link").to_string())
                             .primary()
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.run_import(asset_import::ImportMode::Link, w, cx)
                             })),
                     ),
-            )
+            );
+
+        v_flex()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|_, _: &CloseImportWindow, window, _| window.remove_window()))
+            .size_full()
+            .bg(cx.theme().background)
+            .child(TitleBar::new().child(window_title()))
+            .child(body)
     }
 }
+
+/// The name of the window, in its title bar and in the taskbar.
+fn window_title() -> String {
+    t!("FileManager.Import.WindowTitle").to_string()
+}
+
+/// Small explaining text. Lighter than the theme's muted colour, which is too
+/// faint for sentences of this size.
+fn help_text(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().foreground.opacity(0.75))
+        .child(text.into())
+}
+
+/// Say in the window the import was offered from that `count` files are being
+/// imported: the configurator itself is closing.
+fn announce_import(host: AnyWindowHandle, count: usize, cx: &mut App) {
+    let message = if count == 1 {
+        t!("FileManager.Import.StartedOne").to_string()
+    } else {
+        t!("FileManager.Import.Started", count = count).to_string()
+    };
+    // The window may be closed by now; the Tasks window shows the import.
+    let _ = host.update(cx, |_, window, cx| {
+        window.push_notification(Notification::info(message), cx);
+    });
+}
+
+#[cfg(test)]
+mod tests;

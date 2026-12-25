@@ -110,7 +110,9 @@ them. `asset_import` handles them:
 - `scan`: importable sources with no record, linked sources whose file changed,
   and records whose source is gone. The file manager runs it as a task when a
   drawer opens and again (debounced) when an importable file changes. Each
-  source is offered to the user once per session.
+  source is offered to the user once per session, whether a scan found it or it
+  was dropped in (`OfferedOnce::mark`). Plugins' samples
+  (`engine_fs::virtual_fs::is_plugin_examples_path`) are not offered.
 - `db`: the import database, `.pulsar/import_db.json`. One record per *linked*
   source: its project-relative path, content hash and size, the native asset
   it produced and the importer id. Sources the user declined are listed as

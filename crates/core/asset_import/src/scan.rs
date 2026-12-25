@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use engine_fs::virtual_fs::is_plugin_examples_path;
+
 use crate::db::{relative_key, ImportDb, ImportRecord, LinkStatus};
 use crate::importer::importer_for;
 
@@ -28,15 +30,17 @@ fn skipped_dir(name: &str) -> bool {
     name.starts_with('.') || matches!(name, "target" | "node_modules")
 }
 
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+/// The files of the project under `dir`, without what plugins show in it as
+/// samples: those are not the project's to import.
+fn collect(project_root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = engine_fs::virtual_fs::list_dir(dir) else {
         return;
     };
     for entry in entries {
         let path = dir.join(&entry.name);
         if entry.is_dir {
-            if !skipped_dir(&entry.name) {
-                collect(&path, out);
+            if !skipped_dir(&entry.name) && !is_plugin_examples_path(project_root, &path) {
+                collect(project_root, &path, out);
             }
         } else {
             out.push(path);
@@ -55,7 +59,9 @@ pub fn affects_scan(project_root: &Path, path: &Path) -> bool {
         return false;
     };
     let mut dirs = relative.components().rev().skip(1);
-    importable && !dirs.any(|dir| skipped_dir(&dir.as_os_str().to_string_lossy()))
+    importable
+        && !dirs.any(|dir| skipped_dir(&dir.as_os_str().to_string_lossy()))
+        && !is_plugin_examples_path(project_root, path)
 }
 
 /// What a session already offered the user, so that rescans (another drawer,
@@ -70,13 +76,31 @@ pub struct OfferedOnce {
 }
 
 impl OfferedOnce {
+    fn unlinked_key(project_root: &Path, source: &Path) -> String {
+        format!(
+            "unlinked:{}:{}",
+            project_root.display(),
+            relative_key(project_root, source)
+        )
+    }
+
+    /// Remember `sources` as offered by something other than a scan (files
+    /// dropped into the project), so the next scan does not offer them again.
+    pub fn mark(&mut self, project_root: &Path, sources: &[PathBuf]) {
+        self.offered.extend(
+            sources
+                .iter()
+                .map(|source| Self::unlinked_key(project_root, source)),
+        );
+    }
+
     /// Keep only what was not offered yet, and remember it as offered.
     /// Missing sources pass through; they are only logged.
     pub fn take_new(&mut self, project_root: &Path, mut report: ScanReport) -> ScanReport {
         for sources in report.unlinked.values_mut() {
             sources.retain(|source| {
                 self.offered
-                    .insert(format!("unlinked:{}", source.display()))
+                    .insert(Self::unlinked_key(project_root, source))
             });
         }
         report.unlinked.retain(|_, sources| !sources.is_empty());
@@ -98,7 +122,7 @@ pub fn scan_project(project_root: &Path) -> ScanReport {
     let mut report = ScanReport::default();
 
     let mut files = Vec::new();
-    collect(project_root, &mut files);
+    collect(project_root, project_root, &mut files);
     files.sort();
     for file in files {
         let Some(ext) = file.extension().and_then(|e| e.to_str()) else {
@@ -209,6 +233,44 @@ mod tests {
             .collect();
         assert_eq!(names, ["b.fbx"]);
         assert_eq!(next.out_of_date.len(), 1);
+    }
+
+    #[test]
+    fn a_scan_does_not_repeat_what_was_offered_on_a_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("dropped.fbx"), b"a").unwrap();
+        std::fs::write(root.join("copied.fbx"), b"b").unwrap();
+        let mut offered = OfferedOnce::default();
+        offered.mark(root, &[root.join("dropped.fbx")]);
+        let report = offered.take_new(root, scan_project(root));
+        assert_eq!(report.unlinked["fbx"], [root.join("copied.fbx")]);
+    }
+
+    #[test]
+    fn plugin_samples_are_not_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in [
+            "plugins/pulsar.viewer/examples/sample.fbx",
+            "plugins/pulsar.viewer/examples/deep/sample.obj",
+            "models/examples/mine.fbx",
+        ] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"model").unwrap();
+        }
+        let report = scan_project(root);
+        assert_eq!(report.unlinked.len(), 1);
+        assert_eq!(
+            report.unlinked["fbx"],
+            [root.join("models").join("examples").join("mine.fbx")]
+        );
+        assert!(!affects_scan(
+            root,
+            &root.join("plugins/pulsar.viewer/examples/sample.fbx")
+        ));
+        assert!(affects_scan(root, &root.join("models/examples/mine.fbx")));
     }
 
     #[test]
