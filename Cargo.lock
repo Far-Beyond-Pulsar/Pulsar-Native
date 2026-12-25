@@ -8652,6 +8652,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-media-composite",
  "helio-pass-reference",
+ "helio-pass-status-screen",
  "image",
  "pollster 0.4.0",
  "profiling_api",
