@@ -13,6 +13,11 @@
 //! What walks needs more than a simulation does: the trees and rocks standing
 //! on the ground as well ([`SolidSource::footing`]).
 //!
+//! The columns stand on the world's ground plane, and the ones of a ball (a
+//! planet) run out from its middle: it says that it is one
+//! ([`SolidSource::ball`]), and what walks all the way round it asks for
+//! those ([`SolidSource::round_footing`]).
+//!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
 //! ([`SolidSource::panels`]).
@@ -27,19 +32,31 @@
 //!
 //! What collides with solid things needs their surface instead, close up and
 //! at any angle: a source cuts it into blocks ([`SolidSource::blocks`]) and
-//! gives each as triangles ([`SolidSource::block`]).
+//! gives each as triangles ([`SolidSource::block`]). Blocks are in the
+//! source's own frame, and [`SolidSource::frame`] says where that is, so one
+//! that moves or turns (a planet) keeps its blocks and takes along what is on
+//! it.
+//!
+//! A line of any length asks the source itself where it ends
+//! ([`SolidSource::raycast`]): a shot or a line of sight goes much further than
+//! anyone keeps blocks.
 //!
 //! Where one place leads to another that is not beside it (a portal), what
 //! spreads through open space goes on there ([`passages`]).
 //!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
+//!
+//! Solid things that physics moves are another contract: [`loose`].
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec2, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
+
+pub mod loose;
+pub mod round;
 
 /// The surface of what does not say what it is made of.
 pub const UNNAMED: &str = "";
@@ -217,7 +234,7 @@ impl SolidColumns {
     }
 }
 
-/// A box in the world's frame.
+/// A box, in the world's frame or a source's own ([`SolidSource::frame`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Region {
     pub min: DVec3,
@@ -247,6 +264,94 @@ impl Region {
             max: centre + half,
         }
     }
+}
+
+/// Where something is in the world, and how it is turned.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Placement {
+    pub position: DVec3,
+    /// Of unit length.
+    pub rotation: DQuat,
+}
+
+impl Placement {
+    pub const IDENTITY: Self = Self {
+        position: DVec3::ZERO,
+        rotation: DQuat::IDENTITY,
+    };
+
+    /// A place in its frame, in the world.
+    pub fn to_world(&self, local: DVec3) -> DVec3 {
+        self.position + self.rotation * local
+    }
+
+    /// A place in the world, in its frame.
+    pub fn to_local(&self, world: DVec3) -> DVec3 {
+        self.rotation.inverse() * (world - self.position)
+    }
+
+    /// A placement in its frame, in the world.
+    pub fn then(&self, local: &Self) -> Self {
+        Self {
+            position: self.to_world(local.position),
+            rotation: (self.rotation * local.rotation).normalize(),
+        }
+    }
+
+    /// A placement in the world, in its frame.
+    pub fn sees(&self, world: &Self) -> Self {
+        Self {
+            position: self.to_local(world.position),
+            rotation: (self.rotation.inverse() * world.rotation).normalize(),
+        }
+    }
+
+    /// The box in its frame around a box in the world (everywhere, around one
+    /// without an end).
+    pub fn around(&self, world: &Region) -> Region {
+        let half = (world.max - world.min) * 0.5;
+        if !half.is_finite() {
+            return Region::EVERYWHERE;
+        }
+        let back = self.rotation.inverse();
+        let reach = (back * DVec3::X * half.x).abs()
+            + (back * DVec3::Y * half.y).abs()
+            + (back * DVec3::Z * half.z).abs();
+        Region::around(self.to_local(world.min + half), reach)
+    }
+}
+
+/// A line from `from` along `way` (of unit length), `reach` metres long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub from: DVec3,
+    pub way: DVec3,
+    pub reach: f64,
+}
+
+impl Ray {
+    pub fn at(&self, distance: f64) -> DVec3 {
+        self.from + self.way * distance
+    }
+
+    /// This line of the world, in the frame at `place`.
+    pub fn seen_from(&self, place: &Placement) -> Self {
+        Self {
+            from: place.to_local(self.from),
+            way: place.rotation.inverse() * self.way,
+            reach: self.reach,
+        }
+    }
+}
+
+/// Where a [`Ray`] meets something first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Met {
+    /// Metres along it; 0 when it starts inside.
+    pub distance: f64,
+    /// Out of what is solid, in the frame the line was given in. Zero when it
+    /// starts inside.
+    pub normal: DVec3,
 }
 
 /// Something solid that moves, as the box around it that turns with it.
@@ -312,11 +417,42 @@ pub trait SolidSource: Send + Sync {
         Footing::Components
     }
 
-    /// Adds the regions that changed since `cursor`, and returns the cursor
-    /// to ask with next time. The first cursor is 0, and everything changed
-    /// since. A source that forgot what happened since `cursor` answers
-    /// [`Region::EVERYWHERE`].
+    /// The ball it is, around the middle of its [`Self::frame`], if it is one.
+    fn ball(&self) -> Option<round::Ball> {
+        None
+    }
+
+    /// [`Self::footing`] of a ball, all the way round it: heights are metres
+    /// from its middle. What changed since is in [`Self::block_changes`],
+    /// and moving or turning it changes nothing.
+    fn round_footing(&self, _area: &round::RoundArea, _out: &mut SolidColumns) -> Footing {
+        Footing::Components
+    }
+
+    /// Adds the regions of the world that changed since `cursor`, and returns
+    /// the cursor to ask with next time. The first cursor is 0, and everything
+    /// changed since. A source that forgot what happened since `cursor`
+    /// answers [`Region::EVERYWHERE`], as does one that moved.
     fn changes(&self, cursor: u64, out: &mut Vec<Region>) -> u64;
+
+    /// Where its blocks are now. None, as unless a source says otherwise, when
+    /// it has none: its things collide by components of their own.
+    fn frame(&self) -> Option<Placement> {
+        None
+    }
+
+    /// The place of the world it may turn out to be solid in, while it is still
+    /// being made and answers for nothing. What moves there waits. None once
+    /// it is there.
+    fn coming(&self) -> Option<Region> {
+        None
+    }
+
+    /// [`Self::changes`] of its blocks, in its own frame: moving it changes
+    /// none.
+    fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {
+        1
+    }
 
     /// Adds what this source holds in `region` that is solid and moves, where
     /// it was a moment ago. A source may start to keep them as it is first
@@ -329,22 +465,31 @@ pub trait SolidSource: Send + Sync {
     /// unless a source says otherwise, when nothing of it is as thin.
     fn panels(&self, _region: &Region, _width: f32, _out: &mut Vec<Panel>) {}
 
-    /// Adds the blocks of this source's surface that may reach into
-    /// `region`, each with a box that holds it. None, as unless a source says
-    /// otherwise, when its things collide by components of their own.
+    /// Adds the blocks of its surface that may reach into `region`, each with
+    /// a box that holds it, all in its own frame.
     fn blocks(&self, _region: &Region, _out: &mut Vec<(BlockId, Region)>) {}
 
-    /// The surface in block `id`. It stays the same until a change
-    /// ([`Self::changes`]) meets its box; one of [`Region::EVERYWHERE`] may
-    /// also move the blocks.
+    /// The surface in block `id`, in its own frame. It stays the same until a
+    /// change ([`Self::block_changes`]) meets its box; one of
+    /// [`Region::EVERYWHERE`] may also move the blocks.
     fn block(&self, _id: BlockId) -> Block {
         Block::Open
     }
 
+    /// Where a line first meets its surface, both in its own frame: at any
+    /// distance, whether or not anybody asked for the blocks there, and as
+    /// they have it. Very far away it may pass what is thinner than a view
+    /// from the line's start would show. None where it meets nothing, where
+    /// the source knows nothing yet, and from one that has no blocks.
+    fn raycast(&self, _ray: &Ray) -> Option<Met> {
+        None
+    }
+
     /// What its blocks are made of at `point`, on their surface; `out` faces
-    /// out of what is solid there. [`UNNAMED`], as unless a source says
-    /// otherwise, when it does not know. It is asked for each thing that hits
-    /// them, from any thread, and answers in some microseconds.
+    /// out of what is solid there, both in its own frame. [`UNNAMED`], as
+    /// unless a source says otherwise, when it does not know. It is asked for
+    /// each thing that hits them, from any thread, and answers in some
+    /// microseconds.
     fn surface_at(&self, _point: DVec3, _out: Vec3) -> &'static str {
         UNNAMED
     }
@@ -380,36 +525,56 @@ pub enum Block {
 /// Triangles facing out of what is solid.
 #[derive(Clone, Debug, Default)]
 pub struct Surface {
-    /// What the vertices are relative to, in the world's frame.
+    /// What the vertices are relative to, in the source's frame.
     pub origin: DVec3,
     pub vertices: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
 }
 
-/// The last changes of a source, for its [`SolidSource::changes`].
-#[derive(Debug, Default)]
-pub struct ChangeLog {
-    /// How many changes there have been.
-    count: u64,
-    recent: VecDeque<Region>,
+/// What a [`ChangeLog`] keeps: something that changed.
+pub trait Everything: Copy {
+    /// All of it.
+    const EVERYTHING: Self;
 }
 
-impl ChangeLog {
+impl Everything for Region {
+    const EVERYTHING: Self = Self::EVERYWHERE;
+}
+
+/// The last changes of a source, for its [`SolidSource::changes`],
+/// [`SolidSource::block_changes`] or [`loose::LooseSource::changes`].
+#[derive(Debug)]
+pub struct ChangeLog<T = Region> {
+    /// How many changes there have been.
+    count: u64,
+    recent: VecDeque<T>,
+}
+
+impl<T> Default for ChangeLog<T> {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            recent: VecDeque::new(),
+        }
+    }
+}
+
+impl<T: Everything> ChangeLog<T> {
     /// Changes kept. A reader that falls further behind reads everything
     /// again.
     pub const KEPT: usize = 1024;
 
-    pub fn push(&mut self, region: Region) {
+    pub fn push(&mut self, change: T) {
         if self.recent.len() == Self::KEPT {
             self.recent.pop_front();
         }
-        self.recent.push_back(region);
+        self.recent.push_back(change);
         self.count += 1;
     }
 
     /// [`SolidSource::changes`]. Cursors are one past the change count, so 0
     /// means never read.
-    pub fn since(&self, cursor: u64, out: &mut Vec<Region>) -> u64 {
+    pub fn since(&self, cursor: u64, out: &mut Vec<T>) -> u64 {
         let missed = cursor
             .checked_sub(1)
             .and_then(|seen| self.count.checked_sub(seen));
@@ -417,7 +582,7 @@ impl ChangeLog {
             Some(missed) if missed <= self.recent.len() as u64 => {
                 out.extend(self.recent.iter().skip(self.recent.len() - missed as usize));
             }
-            _ => out.push(Region::EVERYWHERE),
+            _ => out.push(T::EVERYTHING),
         }
         self.count + 1
     }
@@ -430,8 +595,9 @@ pub struct PlacedSource {
     /// other's of its registration. When one goes, what it held is no longer
     /// solid.
     pub id: u64,
-    /// Whose it is: whoever hits its blocks, or finds them, is told so. `None`
-    /// when what it holds belongs to many, or to nobody.
+    /// Whose it is: whoever hits its blocks, or finds them, is told so, and
+    /// what stands on one that moves goes along with that object. `None` when
+    /// what it holds belongs to many, or to nobody.
     pub of: Option<Owner>,
     pub source: Arc<dyn SolidSource>,
 }
@@ -630,6 +796,33 @@ mod tests {
     }
 
     #[test]
+    fn a_placement_goes_both_ways_and_its_boxes_hold_the_worlds() {
+        let at = Placement {
+            position: DVec3::new(1.0e7, -300.0, 20.0),
+            rotation: DQuat::from_euler(glam::EulerRot::XYZ, 0.4, 1.3, -0.8),
+        };
+        let p = DVec3::new(1.0e7 + 12.0, 5.0, -80.0);
+        assert!(at.to_world(at.to_local(p)).distance(p) < 1.0e-8);
+        let there = Placement {
+            position: p,
+            rotation: DQuat::from_rotation_y(0.3),
+        };
+        let back = at.then(&at.sees(&there));
+        assert!(back.position.distance(p) < 1.0e-8);
+        assert!(back.rotation.angle_between(there.rotation) < 1.0e-6);
+
+        let region = Region::around(p, DVec3::new(1.0, 2.0, 3.0));
+        let seen = at.around(&region);
+        for corner in 0..8 {
+            let side = |axis: usize| f64::from((corner >> axis & 1) * 2 - 1);
+            let corner = p + DVec3::new(side(0), 2.0 * side(1), 3.0 * side(2));
+            let corner = Region::around(at.to_local(corner), DVec3::splat(-1.0e-6));
+            assert!(seen.holds(&corner), "{seen:?} {corner:?}");
+        }
+        assert_eq!(at.around(&Region::EVERYWHERE), Region::EVERYWHERE);
+    }
+
+    #[test]
     fn a_turned_mover_is_within_its_bounds() {
         let turn = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
         let door = Mover {
@@ -645,7 +838,7 @@ mod tests {
     #[test]
     fn a_reader_gets_each_change_once() {
         let region = |x: f64| Region::around(DVec3::new(x, 0.0, 0.0), DVec3::ONE);
-        let mut log = ChangeLog::default();
+        let mut log = ChangeLog::<Region>::default();
         let mut out = Vec::new();
         let cursor = log.since(0, &mut out);
         assert_eq!(std::mem::take(&mut out), [Region::EVERYWHERE]);
@@ -656,7 +849,7 @@ mod tests {
         assert_eq!(log.since(cursor, &mut out), cursor);
         assert!(out.is_empty());
         // Too far behind: everything.
-        for x in 0..=ChangeLog::KEPT {
+        for x in 0..=ChangeLog::<Region>::KEPT {
             log.push(region(x as f64));
         }
         log.since(cursor, &mut out);

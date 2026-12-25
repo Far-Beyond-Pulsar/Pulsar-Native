@@ -14,6 +14,10 @@
 //! - **device discovery** and **shipping**: running the game, on a device or
 //!   here ([`ship_here`]).
 //!
+//! What a game uses that its players are asked about, such as a microphone, is
+//! said by the plugin that uses it ([`DeviceUseRegistration`]) and declared by
+//! the platform as it packages ([`device_uses`]).
+//!
 //! Publishing a packaged build to a store is a separate registration,
 //! [`Publisher`].
 //!
@@ -23,6 +27,7 @@
 //! platforms ([`preflight`], [`scan`]). A target no plugin handles builds with
 //! plain Cargo and is not checked.
 
+mod device_use;
 pub mod entry;
 pub mod folder;
 mod host_program;
@@ -36,6 +41,7 @@ mod run;
 mod support;
 pub mod tool;
 
+pub use device_use::{DeviceUse, DeviceUseRegistration, device_uses};
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
 pub use host_program::{configured_rustc_wrapper, host_program};
 pub use install::Install;

@@ -1,0 +1,144 @@
+//! The example `voxel_sea` as a game: its raft sails to where the player stands
+//! on it, over a sea that is round, and the player swims on the planet's far
+//! side. Voxel terrain, water, physics, the character and a script each do their
+//! part of that, and know only the contracts between them.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use character_plugin::CharacterComponent;
+use engine_backend::scene::{SceneWorldExt, Transform};
+use glam::DVec3;
+use installed_plugins as _;
+use pulsar_content::ContentRoot;
+use pulsar_core::TickMode;
+use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
+use pulsar_game::tick::TickLoop;
+use pulsar_scene_model::attachments::ComponentOwner;
+use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::pulsar_scene_model;
+
+#[allow(dead_code)]
+#[path = "common/blueprint_game.rs"]
+mod blueprint_game;
+
+const RADIUS: f64 = 1000.0;
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let (path, to) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_name() == ".pulsar" {
+            continue;
+        }
+        if path.is_dir() {
+            copy(&path, &to);
+        } else {
+            std::fs::copy(&path, &to).unwrap();
+        }
+    }
+}
+
+fn player(world: &World) -> Option<(Entity, bool)> {
+    let mut players = world.query::<(&CharacterComponent, &ComponentOwner)>();
+    let (_, (character, owner)) = players.next()?;
+    Some((owner.entity(), character.swimming))
+}
+
+fn at(world: &World, object: Entity) -> DVec3 {
+    world
+        .get::<Transform>(object)
+        .unwrap()
+        .load()
+        .position
+        .into()
+}
+
+fn put(world: &mut World, object: Entity, to: DVec3) {
+    let transform = world.get_mut::<Transform>(object).unwrap();
+    { transform }.get_mut().position = to.to_array();
+}
+
+/// What the player's day was like.
+#[derive(Clone, Copy, Default)]
+struct Day {
+    /// Where the raft was when the player got on, and at the end.
+    left: DVec3,
+    came: DVec3,
+    /// How far from the raft's middle the player was then.
+    aboard: f64,
+    /// How high over the sea the player was on the far side, and whether it
+    /// swam there.
+    height: f64,
+    swam: bool,
+}
+
+#[test]
+fn the_raft_sails_and_the_far_side_is_swum() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_sea");
+    let project = tempfile::tempdir().unwrap();
+    copy(&example, project.path());
+    let out = tempfile::tempdir().unwrap();
+    blueprint_game::package_loose(project.path(), out.path());
+    let content = ContentRoot::open(out.path().join("Content")).unwrap();
+    content.install();
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    game.set_blocking_level_loads(true);
+
+    const ABOARD: u32 = 120;
+    const LANDS: u32 = ABOARD + 600;
+    let day = Arc::new(Mutex::new(Day::default()));
+    let log = day.clone();
+    let mut tick = 0;
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        u64::from(LANDS + 360),
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                std::thread::sleep(Duration::from_millis(4));
+                tick += 1;
+                let mut store = game.scene_store.write();
+                let world = &mut store.world;
+                let raft = world.entity_for("raft").expect("the raft");
+                let mut day = log.lock().unwrap();
+                let Some((player, swims)) = player(world) else {
+                    assert!(tick < ABOARD, "no player");
+                    return;
+                };
+                if tick == ABOARD {
+                    day.left = at(world, raft);
+                    // On its bow, out to sea.
+                    put(world, player, day.left + DVec3::new(0.0, 1.2, 1.8));
+                } else if tick == LANDS {
+                    day.came = at(world, raft);
+                    day.aboard = at(world, player).distance(day.came);
+                    put(world, player, DVec3::NEG_Y * (RADIUS + 1.0));
+                } else if tick == LANDS + 359 {
+                    day.height = at(world, player).length() - RADIUS;
+                    day.swam = swims;
+                }
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+
+    let day = *day.lock().unwrap();
+    let sailed = day.left.distance(day.came);
+    assert!(sailed > 25.0, "{} to {}: {sailed} m", day.left, day.came);
+    assert!(
+        (day.came.length() - RADIUS).abs() < 0.6,
+        "afloat: {}",
+        day.came
+    );
+    assert!(day.aboard < 3.2, "aboard: {} m off", day.aboard);
+    assert!(
+        day.swam && (-1.0..0.0).contains(&day.height),
+        "{}",
+        day.height
+    );
+}

@@ -148,7 +148,6 @@ impl RenderPass for Stage {
                 tile_light_counts: self.grid.clone(),
                 num_tiles_x: 0,
                 num_tiles_y: 0,
-                tile_shift: 4,
             },
         );
         ports.publish_buffer(self.io.zbin_data, &self.grid);
@@ -274,11 +273,12 @@ impl RenderPass for Sum {
     }
 }
 
-/// An effect: its feature's node, the image it writes, its rows, the sun it
-/// is lit by and the frames until a change shows whole.
+/// An effect: its feature's nodes in frame order, the image the last one
+/// writes, its rows, the sun it is lit by and the frames until a change shows
+/// whole.
 struct Effect {
     feature: fn(&mut FeatureSet),
-    node: &'static str,
+    nodes: &'static [&'static str],
     image: Image,
     rows: Vec<(&'static str, Vec<u8>)>,
     toward_sun: Vec3,
@@ -424,15 +424,17 @@ impl Rig {
         for prepare in registry.preparers().to_vec() {
             prepare(&mut env);
         }
-        let node = registry.get(effect.node).expect("the effect's node");
-        let params = node.effective_params(&Default::default());
-        node.run(&mut NodeBuild {
-            graph: &mut graph,
-            env: &mut env,
-            params: &params,
-            node_id: "effect",
-        })
-        .expect("the node builds");
+        for id in effect.nodes {
+            let node = registry.get(id).expect("the effect's node");
+            let params = node.effective_params(&Default::default());
+            node.run(&mut NodeBuild {
+                graph: &mut graph,
+                env: &mut env,
+                params: &params,
+                node_id: id,
+            })
+            .expect("the node builds");
+        }
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
@@ -705,7 +707,7 @@ fn particles() {
     is_shadowed_by_meshes(
         Effect {
             feature: |set| with(helio_pass_corona::CoronaFeature, set),
-            node: "helio.pass.corona",
+            nodes: &["helio.pass.corona"],
             image: Image::Colour,
             rows: vec![
                 (helio_pass_corona::CORONA_EMITTERS.name(), bytes_of(&placed)),
@@ -756,7 +758,10 @@ fn neural_fluids() {
     is_shadowed_by_meshes(
         Effect {
             feature: |set| with(helio_pass_neural_fluids::NeuralFluidsFeature, set),
-            node: "helio.pass.neural_fluids",
+            nodes: &[
+                "helio.pass.neural_fluids_density",
+                "helio.pass.neural_fluids",
+            ],
             image: Image::Layer,
             rows: vec![(
                 helio_pass_neural_fluids::NEURAL_FLUIDS_VOLUMES,
@@ -777,7 +782,7 @@ fn lens_flares() {
     is_shadowed_by_meshes(
         Effect {
             feature: |set| with(helio_pass_flare::LensFlareFeature, set),
-            node: "helio.pass.lens_flare",
+            nodes: &["helio.pass.lens_flare"],
             image: Image::Glare,
             // Any lens that is on: what the pass asks of the rows.
             rows: vec![("camera_lenses", bytes_of(&[1u32; 64]))],
@@ -811,7 +816,7 @@ fn water() {
     is_shadowed_by_meshes(
         Effect {
             feature: |set| with(helio_pass_water_sim::WaterFeature, set),
-            node: "helio.pass.water_sim",
+            nodes: &["helio.pass.water_sim"],
             image: Image::Colour,
             rows: vec![("water_volumes", bytes_of(&[pool]))],
             toward_sun,

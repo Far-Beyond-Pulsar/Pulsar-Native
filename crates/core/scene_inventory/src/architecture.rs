@@ -124,7 +124,7 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
     (
         "crates/core/engine_backend/src/subsystems/render/helio_renderer/camera_ground.rs",
         1,
-        "the camera's ground: the instances of components with a `ground_altitude` method (by method, no kind named), found again only when a change journal says an instance of such a kind could have come, gone or changed",
+        "the camera's ground: the instances of components with an `eye_altitude` method (by method, no kind named), found again only when a change journal says an instance of such a kind could have come, gone or changed",
     ),
     (
         "plugins/vendor/bake/host/src/lib.rs",

@@ -15,8 +15,11 @@
 //! puts a [`Course`] on it, and whoever moves the object fills it in.
 //!
 //! An object that another machine moves is [`Mirrored`]: nobody moves it here.
+//!
+//! What walks where down is not down in the level (on a planet) has a
+//! [`Stance`].
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 /// A check run before an object's transform changes at runtime.
@@ -90,6 +93,35 @@ impl Course {
     /// Everyone who wanted to know this frame's knows it.
     pub fn heard(&mut self) {
         self.said = false;
+    }
+}
+
+/// On a character that does not stand upright in the level: how it is turned
+/// from there to where it stands. +Y goes to its up, and what is ahead stays
+/// ahead as it walks around a planet. Whoever moves it says it. Whoever
+/// decides where it looks and walks does so as if it stood level, then turns
+/// that by this.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stance(pub Quat);
+
+/// Objects from one up to the character that carries it, at most.
+const ABOVE: usize = 16;
+
+impl Stance {
+    /// How `object` stands.
+    pub fn of(world: &World, object: Entity) -> Quat {
+        world
+            .get::<Self>(object)
+            .map_or(Quat::IDENTITY, |stance| stance.0)
+    }
+
+    /// How whoever carries `object` stands: itself, or the nearest above it.
+    pub fn around(world: &World, object: Entity) -> Quat {
+        let above = |&object: &Entity| world.get::<crate::Parent>(object).map(|parent| parent.0);
+        std::iter::successors(Some(object), above)
+            .take(ABOVE)
+            .find_map(|object| world.get::<Self>(object))
+            .map_or(Quat::IDENTITY, |stance| stance.0)
     }
 }
 
