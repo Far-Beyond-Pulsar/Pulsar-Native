@@ -47,6 +47,9 @@ mod shown;
 mod slots;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod voice_tests;
+mod voices;
 
 pub use bot::{Bot, Seen};
 #[cfg(not(target_arch = "wasm32"))]
@@ -377,8 +380,9 @@ impl TickLoop {
         let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
         let started = Instant::now();
-        let server = server::Server::new(host, settings, started)
+        let mut server = server::Server::new(host, settings, started)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
+        server.someone_plays = !dedicated;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_networked();

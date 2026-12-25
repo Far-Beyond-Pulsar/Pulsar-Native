@@ -9,6 +9,7 @@ use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::player::PlayerKey;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::piloted::Piloted;
+use pulsar_scene_model::talk;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
 
@@ -350,6 +351,20 @@ impl Client {
         }
     }
 
+    /// Bring what other players say, and send what the one here does.
+    fn talk(&mut self, world: &mut World, now: u64) {
+        let voices = self.remote.take_voices().into_iter();
+        let heard = voices.map(|voice| talk::Heard {
+            player: PlayerId::from(voice.player),
+            character: self.objects.get(&voice.net).map(|object| object.entity),
+            by_channel: voice.by_channel,
+            packet: voice.packet,
+        });
+        for packet in talk::exchange(world, heard) {
+            self.remote.say_aloud(packet, now);
+        }
+    }
+
     /// Send the calls that run on the server.
     fn pass_on(&mut self, game: &TickLoop, now: u64) {
         let Some(driver) = &game.scripts else {
@@ -591,11 +606,15 @@ impl Client {
                 let mut store = game.scene_store.write_traced();
                 self.hear_stood(&mut store.world);
                 self.enforce(&mut store.world, now);
+                self.talk(&mut store.world, now);
                 drop(store);
                 self.ask(game, now);
             }
             self.look(game);
             self.pass_on(game, now);
+        } else {
+            // Nobody hears it in a level that is not here.
+            self.remote.take_voices();
         }
         self.remote.send(now);
     }

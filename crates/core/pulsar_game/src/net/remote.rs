@@ -12,7 +12,8 @@ use pulsar_state_sync::Schema;
 
 use super::fields;
 use super::protocol::{
-    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, PROTOCOL,
+    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
+    PROTOCOL,
 };
 use super::{id_of, layout, number_of, schema, Lanes};
 
@@ -56,6 +57,8 @@ pub(super) struct Remote {
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
     stood: Option<Stood>,
+    /// What other players said since the last look.
+    voices: Vec<Voice>,
     /// The newest state of each followed object, by server tick.
     states: HashMap<u32, Option<(u32, Lanes)>>,
     /// What objects say of themselves, followed or not.
@@ -77,6 +80,7 @@ impl Remote {
             joined: None,
             inbox: VecDeque::new(),
             stood: None,
+            voices: Vec::new(),
             states: HashMap::new(),
             values: HashMap::new(),
             fresh: Vec::new(),
@@ -198,7 +202,8 @@ impl Remote {
                             self.stood = Some(stood);
                         }
                     }
-                    Some(Loose::Asks { .. }) | None => {}
+                    Some(Loose::Voice(voice)) => self.voices.push(voice),
+                    Some(Loose::Asks { .. } | Loose::Say(_)) | None => {}
                 },
                 Event::Message(..) => {}
             }
@@ -352,6 +357,17 @@ impl Remote {
         if let Some(asks) = write_asks(turn, asks) {
             self.connection.send_loose(&encode(&asks), now);
         }
+    }
+
+    /// What other players said since the last call.
+    pub fn take_voices(&mut self) -> Vec<Voice> {
+        std::mem::take(&mut self.voices)
+    }
+
+    /// Send a packet of what the player here says.
+    pub fn say_aloud(&mut self, packet: Vec<u8>, now: u64) {
+        self.connection
+            .send_loose(&encode(&Loose::Say(packet)), now);
     }
 
     pub fn close(&mut self, now: u64) {
