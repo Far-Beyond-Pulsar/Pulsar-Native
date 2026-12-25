@@ -174,7 +174,7 @@ Each task has: owned files (disjoint crates), a WGSL/Rust ABI defined solely by 
 3. **Same-frame dense-tile detection** requires the one-frame-late routing design above; temporal flicker at the threshold ⇒ hysteresis.
 4. **Tier 3-RT feasibility** (proxy LOD BLAS cost, experimental API). Treated as optional last phase.
 5. **Shadows/other geometry consumers** (depth prepass, planar reflection, portal, water caustics) read classic mesh data; VG meshes need either proxy or VG-aware paths (D5).
-6. **Skinned/deforming meshes, voxel/foliage** are out of scope (rigid static meshes only; `SkeletalMeshComponent` stays classic).
+6. **Skinned/deforming meshes, voxel/foliage** are out of scope (rigid static meshes only). Characters are in since 2026-12-25: see "Characters" at the end.
 7. **Submodule workflow**: all changes are in Helio + a SceneDB-free pin bump in Pulsar-Native; merge dependency-first per `AGENTS.md`.
 
 ## 11. Decisions requested
@@ -523,3 +523,31 @@ is unchanged; the file holds it coded.
 - Tests: `helio-vg-codec` `pages.rs` (exact round trips, damaged files refused without a panic),
   `helio-vg-build` `a_file_takes_twenty_bytes_a_source_triangle_at_most`.
 - Pages on the GPU are as large as before: decoding there, or a smaller resident layout, is not built.
+
+## Characters (2026-12-25, #1599)
+
+As built (phase 8 of the review). `SkeletalMeshComponent::virtual_geometry`, off by default, draws a skinned
+mesh as clusters placed by its pose. Classic levels of detail stay for shadows, rays and whoever declines.
+
+- **The file** is `<mesh>.skmesh.vgeo` beside the mesh, prepared like a placed static mesh's (`Clusters` in
+  `skeletal_mesh_component/clusters.rs`). It is current while the hash of the finest level's geometry, skin,
+  sections, inverse binds and joint parents is. A mesh whose levels do not share their sections, or with a
+  slot virtual geometry cannot draw, stays classic. A game prepares nothing: without the file it draws the levels.
+- **Error.** A simplified cluster's error is the largest it shows in the bind pose and four sample poses, so a
+  bent elbow is as close as a straight one. At 60 px a test character falls from 8,688 to 1,086 triangles; the
+  jointed person of the NPC crowd, 12,960 in full, is 774 at 40 px. A simplified vertex takes the joints of the
+  original surface of its own connected piece: where a head reaches into a neck the nearest may be the other's.
+- **Poses** are one table on the GPU (`SKIN_POSES`, `component/src/pose_table.rs`): a row an instance (joints,
+  this frame's place, last frame's), then 3x4 matrices. A shared crowd pose is held once. The skin cache owns
+  the table, because it decides which pose an instance shows.
+- **Drawing.** Every raster and the shade blend a vertex by its four joints; the cull grows a cluster's bound
+  by how far its joints moved. The motion vector is exact: the shade poses the triangle twice.
+- **Motion of the object.** `StaticObjectRow::prev_transform` is last frame's transform, kept by the scene join
+  (`scene_join_motion.wgsl`). Before, it was this frame's, and whatever virtual geometry drew smeared as it moved.
+- **To see and time it**: `plugins/installed/tests/crowd_frames.rs` draws the same walking people both ways with
+  `CROWD_FRAMES_DRAWN=levels,clusters`.
+- Tests: `helio-pass-vg` `skinned` (posed clusters against the mesh posed beforehand, motion vectors included),
+  `meshes_plugin` `skinned_virtual_geometry` (from the file to the poses on the GPU) and
+  `a_row_says_where_its_object_was_last_frame`.
+- Not built or not measured: the frame time of a crowd on a real card; packaging a character's `.vgeo` when only
+  its mesh is named; a coarser posed copy for shadows and rays while the clusters draw the view.

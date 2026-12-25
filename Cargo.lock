@@ -8463,6 +8463,7 @@ dependencies = [
  "meshopt",
  "rayon",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -11244,6 +11245,7 @@ dependencies = [
  "helio-presets",
  "helio-vg-build",
  "helio-vg-format",
+ "helio-vg-stream",
  "helio_component",
  "image",
  "lights_plugin",
