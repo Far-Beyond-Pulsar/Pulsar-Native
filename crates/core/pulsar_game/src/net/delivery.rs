@@ -21,6 +21,7 @@ use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
     MAX_CALL, PROTOCOL,
 };
+use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
@@ -35,6 +36,9 @@ pub(super) const MAX_DESTROYED: usize = 4096;
 pub(super) const MAX_LEFT: usize = 4096;
 /// Bytes of logs on their way to a player at once.
 const MAX_LOGS_QUEUED: usize = 512 * 1024;
+/// The same with states. Less, for what waits here can still be overtaken by
+/// what is newer.
+const MAX_STATES_QUEUED: usize = 128 * 1024;
 /// Calls a player may make each second; as many may come at once.
 const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
@@ -65,6 +69,8 @@ struct Player {
     asks: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
+    /// The place in [`Delivery::states`] up to which it was told.
+    states: u64,
 }
 
 pub(super) struct Delivery {
@@ -89,6 +95,8 @@ pub(super) struct Delivery {
     /// All that was said of components' logs in this level, for those who
     /// come late.
     logs: Vec<Vec<u8>>,
+    /// What plugins simulate, as it is now.
+    states: Row,
     destroyed: VecDeque<String>,
     level: Option<String>,
     /// The tick at which it began.
@@ -139,6 +147,7 @@ impl Delivery {
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
+            states: Row::default(),
             destroyed: VecDeque::new(),
             level: None,
             since: 0,
@@ -183,6 +192,7 @@ impl Delivery {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
                 self.tell_logs();
+                self.tell_states();
                 self.host.flush(self.flushed_us);
                 self.times.reliable += lap(&mut since);
             }
@@ -223,6 +233,7 @@ impl Delivery {
                 self.spawns.clear();
                 self.everywhere.clear();
                 self.logs.clear();
+                self.states.clear();
                 self.values.clear();
                 self.gone.clear();
                 self.world.clear_values();
@@ -230,7 +241,7 @@ impl Delivery {
                 self.voices.listen(0, None);
                 for player in self.players.values_mut() {
                     player.viewer.reset();
-                    player.logs = 0;
+                    (player.logs, player.states) = (0, 0);
                     player.placed = false;
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
@@ -289,6 +300,19 @@ impl Delivery {
         let logs = news.logs.into_iter();
         self.logs
             .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
+        if news.states.anew {
+            self.states.clear();
+            self.players
+                .values_mut()
+                .for_each(|player| player.states = 0);
+        }
+        for piece in news.states.pieces {
+            let message = encode(&ServerMessage::State {
+                since,
+                piece: piece.clone(),
+            });
+            self.states.say(&piece, message);
+        }
         // A newer one is all they need.
         self.stood = news.stood;
         for player in self.players.values_mut() {
@@ -438,6 +462,7 @@ impl Delivery {
                 calls: Allowance::new(CALLS_PER_S, now),
                 asks: Allowance::new(ASKS_PER_S, now),
                 logs: 0,
+                states: 0,
             },
         );
         tracing::info!(player = id, "Player joined");
@@ -652,6 +677,7 @@ impl Delivery {
         self.introduce(tick);
         self.post();
         self.tell_logs();
+        self.tell_states();
         self.times.reliable += lap(&mut since);
         let parts = self.world.encode_parts(rayon::current_num_threads());
         parts.into_par_iter().for_each(EncodePart::run);
@@ -674,6 +700,27 @@ impl Delivery {
                 }
                 player.logs += 1;
             }
+        }
+    }
+
+    /// Tell the players what they have not heard of what plugins simulate.
+    /// Logs go first: a hole in the ground is dug before the water is in it.
+    fn tell_states(&mut self) {
+        let host = &mut self.host;
+        for (id, player) in &mut self.players {
+            if player.lost || player.logs < self.logs.len() {
+                continue;
+            }
+            player.states = self.states.tell(player.states, |message| {
+                if host.queued(*id, Channel::Bulk) > MAX_STATES_QUEUED {
+                    return false;
+                }
+                player.lost = !host.send(*id, Channel::Bulk, message);
+                !player.lost
+            });
+        }
+        if let Some(heard) = self.players.values().map(|player| player.states).min() {
+            self.states.heard(heard);
         }
     }
 

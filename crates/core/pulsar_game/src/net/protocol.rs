@@ -7,9 +7,10 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
 
 use super::logs::Piece;
+use super::states;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 10;
+pub(super) const PROTOCOL: u32 = 11;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -242,6 +243,12 @@ pub(super) enum ServerMessage {
     Log {
         since: u32,
         piece: Piece,
+    },
+    /// What a part of what a plugin simulates is now ([`super::states`]), in
+    /// the level that began at tick `since`.
+    State {
+        since: u32,
+        piece: states::Piece,
     },
     Bye,
 }
