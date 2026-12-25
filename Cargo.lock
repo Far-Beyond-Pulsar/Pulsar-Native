@@ -8080,6 +8080,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
+ "helio-pass-shadow",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
  "helio-pass-vg-raster",
@@ -8404,11 +8405,22 @@ name = "helio-vg-build"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "helio-vg-codec",
  "helio-vg-format",
  "image",
  "meshopt",
  "rayon",
  "serde_json",
+ "zstd",
+]
+
+[[package]]
+name = "helio-vg-codec"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-vg-format",
+ "zstd",
 ]
 
 [[package]]
@@ -8428,6 +8440,7 @@ dependencies = [
  "helio-core",
  "helio-tasks",
  "helio-vg-build",
+ "helio-vg-codec",
  "helio-vg-format",
  "log",
  "naga",
@@ -11201,6 +11214,7 @@ dependencies = [
  "helio-presets",
  "helio-vg-build",
  "helio-vg-format",
+ "helio-vg-stream",
  "helio_component",
  "image",
  "lights_plugin",
