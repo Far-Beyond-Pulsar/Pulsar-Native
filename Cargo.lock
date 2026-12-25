@@ -8065,6 +8065,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
+ "helio-pass-shadow",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
  "helio-pass-vg-raster",

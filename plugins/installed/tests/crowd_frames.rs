@@ -22,7 +22,9 @@
 //! of detail, the default, or `clusters`, virtual geometry; to compare the
 //! two: `levels,clusters,levels,clusters`), `CROWD_FRAMES_FRAMES`
 //! (measured in each view after as many to settle, 240), `CROWD_FRAMES_DIR`
-//! (where the pictures go; none without it), `CROWD_FRAMES_SPANS` (how many
+//! (where the pictures go; none without it), `CROWD_FRAMES_RAYS` (`0`: a card
+//! without ray queries, whose sun casts the people into shadow maps, by the
+//! same levels or clusters they are drawn from), `CROWD_FRAMES_SPANS` (how many
 //! of the profiler's spans to print, the longest first: what the tick and the
 //! draw are made of. The profiler costs something itself, so take the totals
 //! from a run without it).
@@ -71,7 +73,9 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
         ..Default::default()
     }))
     .ok()?;
-    let features = helio::required_wgpu_features(helio::usable_adapter_features(&adapter));
+    let rays = std::env::var("CROWD_FRAMES_RAYS").map_or(true, |rays| rays.trim() != "0");
+    let features =
+        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), rays);
     println!(
         "{}, ray queries: {}",
         adapter.get_info().name,

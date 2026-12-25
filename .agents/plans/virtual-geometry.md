@@ -68,7 +68,7 @@ SceneDB's interned vertex/index pool serves the classic path and BLAS builds. Fo
 - *Identity.* An instance names its VG asset by the content id of its full geometry: `StaticMeshDraw::vg_asset` (`static_mesh_draw_vg_asset`, four `u32` words, `StaticMeshComponent::source_key`). `vg_asset_ready` rows are 32-byte `VgAssetReadyRow { content: [u32; 4], asset_slot, flags }`, sorted by content id read as a `u128` (word 3 most significant); `cs_classify` binary-searches them on all four words. `VgRuntime::request_asset(content, source)` takes no vertex range; standalone hosts key their own instance rows by content too, and mark a placeholder mesh entity with `helio_mesh_host::ray_proxies::VirtualGeometryMesh { content }` for their ray-traced scene.
 - *The fallback.* One cut of the cluster DAG at an explicit error bound (`ProxyOptions::fallback(relative_error)`, the same cut extraction as the ray proxies, no second simplifier), with every vertex's attribute record, its triangles by the mesh's material sections in section order (a section the cut has no triangles of is empty, so section ordinals and object rows stay). The bound is the mesh asset's `MeshAssetSettings::vg_fallback_error` (mesh viewer, "Mesh Settings", next to the VG switch), else `project.virtual_geometry.fallback_relative_error` (default `ProxyOptions::DEFAULT_RELATIVE_ERROR`, 1 % of the bounding radius), and there never more than `fallback_largest_error` (2 cm in the world, `ProxyOptions::DEFAULT_LARGEST_ERROR`): a share of the radius is metres on a terrain tile, whose dips then lay in the shadow of its own copy. When all copies together exceed `fallback_budget_mb`, that length doubles until they fit (`meshes_component::copy_budget`; a copy is never coarser than its share of the radius). What error is left (`ProxyLodCpu::surface_error`) travels in the ray row (`RayInstance::copy_error`), and the meshes' tracer passes a hit on the copy of the surface a ray leaves (`mesh_ray_own_copy`), for shadow, GI and reflection rays alike. What is drawn is a cut too, up to `tau_pixels` off the mesh at its distance, so even an exact copy stands over the pixels drawn under it: rows of such meshes are flagged `RAY_INSTANCE_CUT`, and a pixel's ray also passes a hit within that many of its footprints of its origin (`RAY_DRAWN_ERROR`; not a ray that names a hit as its origin, which lies on the copy). Cut as a `helio_tasks` job per content ("Cut virtual geometry fallback: <mesh>"); a changed bound (project setting, or `mesh_cache::asset_settings_revision` after the viewer saved one) cuts again, instances keep the old fallback until the new one arrives.
 - *The swap.* `VirtualGeometryHost::sync` decides, `apply` (a world write, only on frames with a swap) makes it: an instance with `virtual_geometry` on, whose renderer draws VG (`VgRuntime::renderer_decision`: mode not Off and the graph builder found a capable device, `set_renderer_support`), shows its fallback (`StaticMeshComponent::show_fallback`): `vertices`/`indices`/`mesh_sections`/`geometry_key` become the fallback's, the full geometry moves to `full_geometry` (`FullGeometry::Asset`, the world's payload: zero copies; `FullGeometry::Owned` for generated geometry, one shared copy). The interned full ranges are freed with their last reference. Turning the instance off (property hook), mode Off, an incapable backend, or a failed build show the full geometry again from that copy (only GPU residency changes). A binding of the mesh asset replaces both. The fallback is written into the world, which every renderer of it draws, so it is shown only while all of them draw VG (`WorldRenderers` in `virtual_geometry_host.rs`, one vote per host keyed by the world, leaving with the host): a second viewport with VG Off keeps the full geometry for both. Before this two renderers that disagreed swapped the same meshes back and forth every frame (`toggling_virtual_geometry_beside_a_classic_viewport_leaves_the_others_in_place`).
-- *Who reads what.* The classic main view draws the fallback until the clusters are resident (never nothing), shadows draw it (until VG shadows), the world's ray-traced scene traces it (`ray_scene`), picking and the cluster build read the full geometry (`source_vertices`). GL/WebGPU-class backends without the VG device limits draw the full classic geometry: VG is not drawn there, so a fallback would only lose quality.
+- *Who reads what.* The classic main view draws the fallback until the clusters are resident (never nothing), the shadow atlas draws it for the faces whose clusters are not drawn ("Shadows from clusters" at the end), the world's ray-traced scene traces it (`ray_scene`), picking and the cluster build read the full geometry (`source_vertices`). GL/WebGPU-class backends without the VG device limits draw the full classic geometry: VG is not drawn there, so a fallback would only lose quality.
 - *Memory.* `VgRuntime::asset_memory` (host-reported classic and fallback bytes, from the interned pools; resident page bytes from the store) feeds the Memory Explorer's "Owners" view (`engine_backend::services::memory_owners`, a `MemoryOwnerRegistration` from the meshes root) and its exported report; the frame stats carry `meshes.vg_fallback_bytes` / `meshes.vg_classic_bytes`.
 
 ## 3. SceneDB integration (no new owner, generic patterns preserved)
@@ -121,7 +121,7 @@ Tile (16×16) counters are fed by the SW raster: `atomicAdd(tile_tri_count)` for
 3. `vg_shade` (indirect dispatch per material bin): fetch 3 vertices (attribute stream), interpolate with the barycentrics (analytic derivatives for texture LOD: ddx/ddy from ray differentials), evaluate the material through the **existing material evaluator** used by `helio-pass-gbuffer` (`helio-mats`), write G-buffer (albedo/normal/orm/emissive/velocity) via storage textures. Needs G-buffer textures created with `STORAGE_BINDING` (check/extend in `GBufferPass`).
 4. Depth: a tiny fullscreen render pass writes `Depth32Float` from the resolved depth (`frag_depth`, discards non-VG pixels) with depth-test against the classic G-buffer depth so **classic and VG geometry composite correctly** in either order; order in graph = `GBufferPass` (classic, non-VG meshes) → VG cull/raster → VG shade → rest (foliage, decals, deferred light unchanged).
 5. Velocity: from previous-frame instance transform (the scene join already carries prev transforms for `gbuffer_velocity`).
-6. Other consumers: **shadows** (`helio-pass-shadow` currently renders classic meshes): VG meshes need a shadow path — phase 2 uses the same cull with light views and a depth-only HW raster of the coarser cut (error τ scaled by light distance) writing to the shadow atlas pages; initial milestone keeps a low-LOD classic proxy for shadows (see D5). Depth pre-pass / Hi-Z / SSAO consume the final depth/G-buffer so they Just Work.
+6. Other consumers: **shadows** (`helio-pass-shadow` currently renders classic meshes): VG meshes need a shadow path — phase 2 uses the same cull with light views and a depth-only HW raster of the coarser cut (error τ scaled by light distance) writing to the shadow atlas pages; initial milestone keeps a low-LOD classic proxy for shadows (see D5). Built 2026-12-25: "Shadows from clusters" at the end. Depth pre-pass / Hi-Z / SSAO consume the final depth/G-buffer so they Just Work.
 
 ## 6. Fallbacks and compatibility matrix
 
@@ -162,7 +162,7 @@ T1  helio-vg-format  (structs, packing, constants, WGSL mirror)   ── prerequ
  ├─ T9  helio-pass-vg-shade: resolve + material bin + G-buffer/depth writer       (needs T1)
  └─ T11 VirtualGeometryComponent + VG SceneDerivation + ledger rows + settings    (needs T1)
 T10 Graph integration in helio-default-passes, device features, debug views, end-to-end tests  (needs T0,T4–T9,T11)
-T12 Shadow path (D5)                                                              (after T10)
+T12 Shadow path (D5)                                                              (after T10; done 2026-12-25)
 T13 Tier 3-RT (REQUIRED, hardware-gated; non-RT fallback stays)   (after T10)
 T14 Docs: .agents/VIRTUAL_GEOMETRY.md, LOD.md, MEMORY.md, ledger finalization
 ```
@@ -173,7 +173,7 @@ Each task has: owned files (disjoint crates), a WGSL/Rust ABI defined solely by 
 2. **wgpu limits**: no mesh shaders, int64 atomics optional, ≥10 storage buffers per stage needed in cull/shade (scene join already requires 13 natively; WebGPU defaults out of scope).
 3. **Same-frame dense-tile detection** requires the one-frame-late routing design above; temporal flicker at the threshold ⇒ hysteresis.
 4. **Tier 3-RT feasibility** (proxy LOD BLAS cost, experimental API). Treated as optional last phase.
-5. **Shadows/other geometry consumers** (depth prepass, planar reflection, portal, water caustics) read classic mesh data; VG meshes need either proxy or VG-aware paths (D5).
+5. **Shadows/other geometry consumers** (depth prepass, planar reflection, portal, water caustics) read classic mesh data; VG meshes need either proxy or VG-aware paths (D5). The shadow atlas has one since 2026-12-25; the others read the fallback.
 6. **Skinned/deforming meshes, voxel/foliage** are out of scope (rigid static meshes only). Characters are in since 2026-12-25: see "Characters" at the end.
 7. **Submodule workflow**: all changes are in Helio + a SceneDB-free pin bump in Pulsar-Native; merge dependency-first per `AGENTS.md`.
 
@@ -182,7 +182,7 @@ Each task has: owned files (disjoint crates), a WGSL/Rust ABI defined solely by 
 - **D2 (REVISED by user: in scope, required)** Tier 3-RT ships as part of the full delivery. It is sequenced last (T13, after T10 integration) because it depends on everything else, and it is hardware-gated at runtime with the non-RT fallback always present. Static meshes only.
 - **D3 (accepted)** Scope of "meshes": rigid static meshes only for v1 (recommended)?
 - **D4 (in-house)** Graph partitioner: in-house (recommended) vs. add `metis`/C dependency?
-- **D5 (proxy first)** Shadows in v1: low-LOD classic proxy for shadow casting first (recommended), VG-aware shadow raster in T12?
+- **D5 (proxy first)** Shadows in v1: low-LOD classic proxy for shadow casting first (recommended), VG-aware shadow raster in T12? Both done; the proxy is what a face without clusters draws.
 - **D6 (delete in T0)** Delete the old `helio-pass-virtual-geometry` in T0 immediately (recommended — it has no data producer) vs. keeping it until T10?
 
 ## 12. Progress and issues log
@@ -247,7 +247,7 @@ Each task has: owned files (disjoint crates), a WGSL/Rust ABI defined solely by 
   1. **T0**: `helio-pass-virtual-geometry`, `meshlet_cull_benchmark`, `docs/virtual_geometry_scene_ownership.md`, its ledger row/consumer mentions and the `"vg"` external input are gone; `draw_slots.rs` / `material_texture_shaders.rs` no longer `include_str!` `vg_gbuffer.wgsl`; example/README/.agents wording updated; `render_acceptance` now expects `VgStream`/`VgShade` instead of `VirtualGeometry`.
   2. **Opt-in and device gate**: `RendererConfig::virtual_geometry: Option<u64>` (`with_virtual_geometry(&VgRuntime)`; the id resolves through a weak table in `helio-vg-stream::runtime`). `helio_default_passes::virtual_geometry_supported` (>=20 storage buffers/stage, >=8 storage textures, 4 bind groups, INDIRECT_FIRST_INSTANCE); otherwise the graph is exactly the classic one. `config.rs`: limits were already adapter pass-through; added optional `SHADER_INT64 | SHADER_INT64_ATOMIC_MIN_MAX` (both-or-neither) to `required_wgpu_features`.
   3. **Graph order** (`helio-default-passes/src/virtual_geometry.rs`, added at the end of `add_geometry_passes`): VgStream (service store, `after_submit` of last frame's readback, `update`) -> VgBvh -> VgInputs (publishes `vg_cull_inputs`; idle frames publish nothing and every later pass records nothing) -> VgCullEarly -> VgRasterEarly -> VgHizLate (`vg_hiz_late`, new Hi-Z build in the raster crate) -> VgCullLate -> VgRasterLate (phase-1 delta + classify) -> VgStreamEnd (feedback readback via `VgAssetStore::begin_feedback_readback`) -> VgDense -> VgShade. Wrappers live in their pass crates (`graph.rs`); raster/dense/shade gained `CommandRecorder` entry points (`encode_phase`, `encode_classify`, `record_rec`, `encode_rec`); the tile-fallback kernel now resumes from phase-0 keys and accumulates tile counters (two-phase correct).
-  4. **Classic double-draw**: derivation output `classic_suppressed` (u32 per `static_objects` row) -> object batch sets `INSTANCE_FLAG_CLASSIC_SUPPRESSED` (1<<4) in `gather_one` (a mask change forces a full run) -> main-view frustum cull skips it. Shadow lists are untouched, so shadows use the classic geometry (D5). GBuffer: `STORAGE_BINDING` on sss/extra/velocity (not lightmap_uv).
+  4. **Classic double-draw**: derivation output `classic_suppressed` (u32 per `static_objects` row) -> object batch sets `INSTANCE_FLAG_CLASSIC_SUPPRESSED` (1<<4) in `gather_one` (a mask change forces a full run) -> main-view frustum cull skips it. Shadow lists are untouched, so shadows use the classic geometry (D5; since 2026-12-25 only where a face draws no clusters). GBuffer: `STORAGE_BINDING` on sss/extra/velocity (not lightmap_uv).
   5. **Assets**: `helio_component::virtual_geometry_host::VirtualGeometryHost` scans static meshes with `virtual_geometry` on (opaque slots only), builds/loads `<mesh>.<content hex>.v<FORMAT_VERSION>.vgeo` (temp dir for generated meshes) on a worker thread, resolves the interned vertex range via the pool and calls `VgRuntime::request_asset`; `VgAssetReadyPublisher` publishes `vg_asset_ready` from the runtime. Classic lease kept (section 2.3 amended). Wired in the editor (`HelioRenderer`) and the game (`build_game_renderer_with_virtual_geometry`, windowed + embedded loops, `sync_virtual_geometry`). Derivations installed join -> asset-ready -> instances -> authored LOD.
   6. **Settings**: `VirtualGeometrySettings` -> `VgRuntimeSettings` (mode, tau, budget at store creation, max visible clusters -> bin ceiling, two-phase); cull re-reads them each frame (`VgCullSettingsSource`); `VgInstanceControl::set_enabled(mode != Off)`; Dense honours `VgMode` through `Tier3Selector`.
   7. **RT**: `vis_resolve`/`vg_shade` bind `rt_visible` and resolve ids >= 1<<24 through it. `DenseRtPass` is NOT driven from the graph (needs a CPU instance list + proxy assets, T13); RT inputs are reported unavailable so Auto uses NonRT.
@@ -527,7 +527,8 @@ is unchanged; the file holds it coded.
 ## Characters (2026-12-25, #1599)
 
 As built (phase 8 of the review). `SkeletalMeshComponent::virtual_geometry`, off by default, draws a skinned
-mesh as clusters placed by its pose. Classic levels of detail stay for shadows, rays and whoever declines.
+mesh as clusters placed by its pose. Classic levels of detail stay for rays, for shadow faces without clusters
+and for whoever declines.
 
 - **The file** is `<mesh>.skmesh.vgeo` beside the mesh, prepared like a placed static mesh's (`Clusters` in
   `skeletal_mesh_component/clusters.rs`). It is current while the hash of the finest level's geometry, skin,
@@ -554,3 +555,54 @@ mesh as clusters placed by its pose. Classic levels of detail stay for shadows, 
 - Not built or not measured: the frame time of a crowd on a real card; a packaged game with such a character; a
   coarser posed copy for shadows and rays while the clusters draw the view (worth it only if the crowd's timing
   says that skinning or the dynamic shadow layer matters).
+
+## Shadows from clusters (2026-12-25, #1599)
+
+As built (second half of phase 5 of the review). Where the frame has a shadow atlas, the meshes virtual
+geometry draws cast from their clusters too: static ones, moving ones and skinned characters. An atlas exists
+where rays do not shadow the lights: on devices without ray queries, or where a medium or a transparent
+surface reads one.
+
+**Design note.**
+
+- *Owner.* The shadow drawer (`helio-pass-shadow`) owns which caster a face holds and in what form: its caster
+  cull already chose between geometry and an impostor, and now a third form, clusters, by the same page, size
+  and view tests. Virtual geometry owns the cut and the raster. The seam is
+  `helio_mesh_api::ClusterCasterDrawer` (`ShadowProxies::offer_clusters`).
+- *Data flow, all on the GPU.* The caster cull marks, a bit a face, each instance whose clusters the face
+  wants (`cluster_casters`) and leaves its classic rows out of that face's draws.
+  `vg_shadow_faces.wgsl` turns a face into a cull view and the marks into seeds. One cull instance runs face
+  after face; the hardware bins are drawn into the face's tile, depth alone, cut-outs through the material's own
+  opacity (`VgDepthRaster`, the depth materials every caster uses).
+- *Error.* The cut keeps the pixel error of the view, measured in the face's texels, so a cascade of the sun and
+  a small lamp's face each take the detail they can show.
+- *Cost when nothing changes: none.* The atlas keeps faces. A face is drawn when a caster or its light moved, and
+  only the pages that are dirty.
+- *Streaming.* What a face lacks is asked for through the frame's page feedback. The cull counts the clusters it
+  drew coarser than it wanted; that comes back a few frames later without waiting, and the face is drawn again
+  once more pages have landed, 8 frames later at first and at most 256. A face that lacks nothing is never
+  asked about.
+- *Degrades to* the classic mesh (its fallback): while a face's clusters or pipelines are not ready, past the
+  eight faces one caster cull lists, and on devices without indirect draw counts.
+
+**How the best do it.** [Unreal's virtual shadow maps](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine)
+draw Nanite geometry into 16k x 16k virtual maps of 128 x 128 texel pages, all of the sun's levels in one Nanite
+pass and all local lights in a second, only the pages the screen's pixels use, with one copy of depth for static
+and one for dynamic casters. The same here: cluster cuts by the map's own texels, static and moving layers
+apart, redraws by dirty page. Not the same: our maps are an atlas of tiles sized by what a light covers, with an
+8 x 8 page mask a face, so a face near the camera has far fewer texels than a 16k map, and pages nobody looks at
+are drawn too; each face is its own cull and pass; and where the hardware traces, the frame prefers rays,
+which need no map. A paged map was weighed for this phase and not built: cards with ray queries shadow their
+lights with rays, so it would serve only the ones without.
+
+**Tests.** `helio-pass-vg` `shadow_casters`: the atlas drawn from clusters against the same drawn from the mesh,
+still, with a moving caster, moved, spread over frames, and told to cast none. At the finest cut no texel
+differs in coverage and depth differs by 0.012 of 65,536; at the default cut 91 of 22,244 covered texels differ
+at the outline, none by more than a texel. `helio-pass-vg-raster` `gpu_masked`: a cut-out's holes from both sides.
+`helio-pass-shadow` `caster_cull_gpu`: a culled face against the whole list.
+
+**Not built.**
+- Stored foliage and Clade plants (published and composed instances) cast through their impostors as before
+  ([Plugin_Meshes #46](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes/issues/46) can build on this drawer).
+- One raster pass for all faces of a light.
+- Measured on a real card: not yet.
