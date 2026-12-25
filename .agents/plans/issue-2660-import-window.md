@@ -1,4 +1,4 @@
-Status: phases 1 to 4 built (2026-12-24), phase 5 (presets) is a plan; see "As built".
+Status: phases 1 to 5 built (2026-12-25); see "As built".
 Written against `6d595dd61`; the import code is unchanged on `main` at
 `db5a7e31c`, except where section 3 says otherwise. Findings come from reading the code, not from running it.
 
@@ -260,6 +260,19 @@ Phases 2 to 4 follow section 4, except:
   translations were machine-made and not checked by native speakers.
 - Enter imports only while no control has the focus, so that it never presses more than the focused button.
 - An import whose window is closed ends with one message in the editor window, for success as well as for failure.
+
+Phase 5 (`asset_import::presets`, `configurator/presets.rs`, `utils/auto_import.rs`):
+
+- A preset holds every option and the companions that are on. A value the importer no longer allows falls back to its
+  default. The choice between keeping and converting the source files is not part of a preset.
+- Without asking, files are imported only when that is harmless: the source is kept, and a file whose asset exists, or
+  that another new file would write too, is asked about. Dropped files count as new files.
+- "Import with last settings" opens the import window and starts there, so results and problems show as usual. When an
+  asset would be replaced it only fills in the settings, for the user to decide. It is
+  offered only when every format in the message has last settings.
+- `.pulsar/import_presets.json` is not shared in an editing session (`engine_fs::sync::rules`): the last settings are one
+  person's, and two editors must not both import the same new file.
+- The MCP tools do not know presets.
 - A cancelled import is listed as such, and can be tried again.
 
 Phase 1, on the way there:

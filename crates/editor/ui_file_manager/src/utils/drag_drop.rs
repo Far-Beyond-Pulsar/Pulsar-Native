@@ -112,7 +112,7 @@ impl FileManagerDrawer {
             });
         if let (Some(root), false) = (self.project_path.clone(), models.is_empty()) {
             let host = w.window_handle();
-            cx.defer(move |cx| crate::configurator::offer_import(root, models, host, cx));
+            cx.defer(move |cx| offer_dropped(root, models, host, cx));
         }
         if !outside.is_empty() {
             self.bring_external_files_in(&target, &outside, false, w, cx);
@@ -205,9 +205,7 @@ impl FileManagerDrawer {
                                 .push(t.join(name));
                         }
                         let host = w.window_handle();
-                        cx.defer(move |cx| {
-                            crate::configurator::offer_import(root, by_ext, host, cx)
-                        });
+                        cx.defer(move |cx| offer_dropped(root, by_ext, host, cx));
                     }
                 }
                 Err(e) => tracing::error!("Failed to copy models into the project: {}", e),
@@ -251,6 +249,22 @@ impl FileManagerDrawer {
             });
         }));
     }
+}
+
+/// Import the dropped files that need no question, and offer the others.
+fn offer_dropped(
+    project_root: PathBuf,
+    by_ext: std::collections::BTreeMap<String, Vec<PathBuf>>,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
+    crate::utils::auto_import::import_or_ask(
+        project_root,
+        by_ext,
+        host,
+        |root, by_ext, _, host, cx| crate::configurator::offer_import(root, by_ext, host, cx),
+        cx,
+    );
 }
 
 pub fn cancel_drag(d: &mut FileManagerDrawer, cx: &mut gpui::Context<FileManagerDrawer>) {

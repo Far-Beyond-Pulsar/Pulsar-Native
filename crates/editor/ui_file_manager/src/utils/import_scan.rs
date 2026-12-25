@@ -13,13 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use notify::Watcher as _;
 use parking_lot::Mutex;
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::notification::Notification;
-use ui::ContextModal as _;
+use ui::{h_flex, ContextModal as _, Sizable as _};
 
 use crate::components::FileManagerDrawer;
 
@@ -43,10 +44,12 @@ impl Global for NewFiles {}
 
 /// Say in `host` that `found` can be imported, with a button that opens the
 /// import window. A message that still shows gets the files added; closing it
-/// means later.
+/// means later. `with_last` are the formats that have settings of a last
+/// import: when all the files do, a second button imports them with those.
 pub(crate) fn announce_new_files(
     project_root: PathBuf,
     mut found: BTreeMap<String, Vec<PathBuf>>,
+    with_last: BTreeSet<String>,
     host: AnyWindowHandle,
     cx: &mut App,
 ) {
@@ -68,11 +71,33 @@ pub(crate) fn announce_new_files(
     } else {
         t!("FileManager.Import.NewFiles", count = count).to_string()
     };
+    let all_have_last = found.keys().all(|ext| with_last.contains(ext));
     let root = project_root.clone();
+    let last_root = project_root.clone();
     let notification = Notification::info(new_files_text(&project_root, &found))
         .id1::<NewFilesMessage>(SharedString::from(project_root.display().to_string()))
         .title(title)
         .autohide(false)
+        .when(all_have_last, |message| {
+            message.content(move |_, cx| {
+                let root = last_root.clone();
+                let button = Button::new("import-new-files-last")
+                    .label(t!("FileManager.Import.WithLast").to_string())
+                    .outline()
+                    .small()
+                    .on_click(cx.listener(move |message, _, window, cx| {
+                        message.dismiss(window, cx);
+                        let (root, host) = (root.clone(), window.window_handle());
+                        cx.defer(move |cx| {
+                            if let Some(files) = take_new_files(&root, cx) {
+                                let import = crate::configurator::import_with_last_settings;
+                                import(root, files, host, cx);
+                            }
+                        });
+                    }));
+                h_flex().pt_2().child(button).into_any_element()
+            })
+        })
         .action(move |_, cx| {
             let root = root.clone();
             Button::new("import-new-files")
@@ -97,14 +122,22 @@ pub(crate) fn announce_new_files(
 
 /// Open the import window with the files the project's message is about.
 pub(crate) fn open_new_files(project_root: PathBuf, host: AnyWindowHandle, cx: &mut App) {
-    let new_files = &mut cx.default_global::<NewFiles>().0;
-    if let Some((files, _)) = new_files.remove(&project_root) {
+    if let Some(files) = take_new_files(&project_root, cx) {
         crate::configurator::offer_found_files(project_root, files, host, cx);
     }
 }
 
+/// The files the project's message is about, which is answered with this.
+fn take_new_files(project_root: &Path, cx: &mut App) -> Option<BTreeMap<String, Vec<PathBuf>>> {
+    let new_files = &mut cx.default_global::<NewFiles>().0;
+    Some(new_files.remove(project_root)?.0)
+}
+
 /// Which files are new: `4 FBX, 2 OBJ · assets/meshes, assets/props`.
-fn new_files_text(project_root: &Path, found: &BTreeMap<String, Vec<PathBuf>>) -> String {
+pub(crate) fn new_files_text(
+    project_root: &Path,
+    found: &BTreeMap<String, Vec<PathBuf>>,
+) -> String {
     const FOLDERS_NAMED: usize = 3;
     let formats: Vec<String> = found
         .iter()
@@ -211,7 +244,15 @@ impl FileManagerDrawer {
                 if !report.unlinked.is_empty() {
                     // After this update: the window is in use until then.
                     let host = window.window_handle();
-                    cx.defer(move |cx| announce_new_files(root, report.unlinked, host, cx));
+                    cx.defer(move |cx| {
+                        crate::utils::auto_import::import_or_ask(
+                            root,
+                            report.unlinked,
+                            host,
+                            announce_new_files,
+                            cx,
+                        )
+                    });
                 }
             });
         })

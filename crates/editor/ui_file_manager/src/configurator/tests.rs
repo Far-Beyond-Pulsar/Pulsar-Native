@@ -13,7 +13,8 @@ use ui::ContextModal as _;
 
 // Not `super::*`: with it comes gpui's `test`, which shadows the built-in one.
 use super::{
-    name_and_folder, offer_import, open_window, results::State, ImportConfigurator, Path, PathBuf,
+    import_with_last_settings, name_and_folder, offer_import, open_window, results::State,
+    ImportConfigurator, Path, PathBuf,
 };
 use crate::utils::import_scan::{announce_new_files, open_new_files};
 
@@ -431,7 +432,7 @@ fn new_files_are_announced_in_one_message(cx: &mut TestAppContext) {
     let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo2", "b")]);
     for name in ["a.demo", "b.demo2", "gone.demo"] {
         let (root, files, host) = (setup.root(), setup.by_ext(&[name]), setup.host);
-        cx.update(|cx| announce_new_files(root, files, host, cx));
+        cx.update(|cx| announce_new_files(root, files, Default::default(), host, cx));
         cx.run_until_parked();
         assert_eq!(setup.messages(cx), 1);
     }
@@ -446,6 +447,82 @@ fn new_files_are_announced_in_one_message(cx: &mut TestAppContext) {
             message.update(cx, |message, cx| message.dismiss(window, cx));
         }
     });
+    setup.finish(cx);
+}
+
+/// A preset keeps the settings that show and gives them back.
+#[gpui::test]
+fn a_preset_brings_settings_back(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a")]);
+    setup.offer(&["a.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    view.update(cx, |view, cx| view.set_option("scale", json!(0.01), cx));
+    let kept = view.read_with(cx, |view, _| view.formats[0].settings());
+    view.update(cx, |view, cx| view.reset(cx));
+    view.update(cx, |view, cx| view.apply("demo", &kept, cx));
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.formats[0].options()["scale"], json!(0.01));
+        assert!(view.formats[0].shows(&kept));
+    });
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// "Import with last settings" starts at once, unless an asset is there.
+#[gpui::test]
+fn last_settings_do_not_replace_an_asset_unseen(cx: &mut TestAppContext) {
+    for there in [false, true] {
+        let setup = Setup::new(cx, &[("a.demo", "a")]);
+        let (root, found, host) = (setup.root(), setup.by_ext(&["a.demo"]), setup.host);
+        if there {
+            let source = &found["demo"][0];
+            let importer = asset_import::importer_for("demo").unwrap();
+            let asset = importer.asset_path(source.parent().unwrap(), source);
+            std::fs::write(asset, "mine").unwrap();
+        }
+        cx.update(|cx| import_with_last_settings(root, found, host, cx));
+        let (view, window) = setup.window(1, cx);
+        assert_eq!(view.read_with(cx, |view, _| view.results.is_none()), there);
+        if !there {
+            assert_eq!(results(&view, cx), [("a.demo".to_owned(), true)]);
+        }
+        drop(view);
+        press(window, "escape", cx);
+        setup.finish(cx);
+    }
+}
+
+/// New files of a format the user chose that for are imported without asking.
+/// One that would replace an asset is asked about.
+#[gpui::test]
+fn new_files_can_be_imported_without_asking(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo", "b"), ("c.demo2", "c")]);
+    let root = setup.root();
+    let found = setup.by_ext(&["a.demo", "b.demo", "c.demo2"]);
+    let importer = asset_import::importer_for("demo").unwrap();
+    let source = &found["demo"][1];
+    let there = importer.asset_path(source.parent().unwrap(), source);
+    std::fs::write(&there, "mine").unwrap();
+    asset_import::ImportPresets::edit(&root, |presets| {
+        let demo = presets.formats.entry("demo".into()).or_default();
+        let options = json!({ "scale": 0.01 }).as_object().cloned().unwrap();
+        demo.automatic = Some(asset_import::ImportSettings {
+            options,
+            companions: Vec::new(),
+        });
+    })
+    .unwrap();
+    let presets = asset_import::ImportPresets::load(&root);
+    let (requests, ask) = presets.split_automatic(&root, found.clone());
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].sources, found["demo"][..1]);
+    assert_eq!(requests[0].mode, ImportMode::Link);
+    assert_eq!(requests[0].options["scale"], json!(0.01));
+    assert_eq!(requests[0].options["combine"], json!(false));
+    assert_eq!(ask["demo"], found["demo"][1..]);
+    assert_eq!(ask["demo2"], found["demo2"]);
+    assert_eq!(std::fs::read_to_string(there).unwrap(), "mine");
     setup.finish(cx);
 }
 
