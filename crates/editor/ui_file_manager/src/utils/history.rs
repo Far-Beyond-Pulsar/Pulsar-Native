@@ -5,8 +5,8 @@ use gpui::{Context, Window};
 use plugin_editor_api::{SwitchEdit, SwitchFailures, UndoEntry};
 
 use crate::components::FileManagerDrawer;
-use crate::utils::asset_switches;
 use crate::utils::trash::{self, Deletion};
+use crate::utils::{asset_switches, open_tabs};
 
 /// One change made in the drawer that can be undone.
 pub(crate) enum DrawerEdit {
@@ -79,13 +79,13 @@ pub(crate) fn handle_redo(
             switches.len() < edit.len()
         }
         DrawerEdit::Delete(deletion) => {
-            let (any, failures) = deletion.reapply();
-            deletes = Some(failures);
-            any
+            deletes = Some(deletion.reapply());
+            !deletion.is_restored()
         }
     });
     asset_switches::report(&switches, window, cx);
-    if let Some(failures) = deletes {
+    if let Some((deleted, failures)) = deletes {
+        open_tabs::deleted(&deleted, cx);
         trash::report_deletes(&failures, window, cx);
         d.selected_items.clear();
         d.files_changed(cx);
