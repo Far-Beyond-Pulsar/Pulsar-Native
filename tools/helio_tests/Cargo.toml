@@ -23,6 +23,10 @@ name = "port_bindings"
 path = "../../crates/renderer/helio/crates/helio-core/tests/port_bindings.rs"
 
 [[test]]
+name = "finished_frames"
+path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
+
+[[test]]
 name = "denoise_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
 
