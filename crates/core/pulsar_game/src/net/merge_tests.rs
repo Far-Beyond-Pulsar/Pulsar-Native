@@ -64,7 +64,10 @@ impl Test {
 
     fn hear(&mut self, zone: Zone, news: News) {
         let slot = self.slot;
-        let says = ZoneSays::News { slot, news };
+        let says = ZoneSays::News {
+            slot,
+            news: Box::new(news),
+        };
         self.merge.hear_zone(zone, says, self.now);
     }
 
@@ -190,6 +193,43 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
     let news = test.send(News::default(), b);
     let second = ServerMessage::Controls { net: 4, turn: 2 };
     assert_eq!(news.mail, [(ANN, second)]);
+}
+
+#[test]
+fn who_hears_a_player_is_said_by_the_zone_they_are_in() {
+    let mut test = Test::new();
+    let says = |net, reach| {
+        let channel = "red".to_owned();
+        let speaks = Speaks {
+            net,
+            reach,
+            channel,
+        };
+        (HER, Some(speaks))
+    };
+    let a = News {
+        made: vec![made(1, "cart"), made(2, "ann")],
+        mail: vec![hers(2), controls(2, 1)],
+        views: vec![(HER, [1.0, 2.0, 3.0])],
+        speaks: vec![says(2, 20.0)],
+        ..News::default()
+    };
+    let news = test.send(a, News::default());
+    let (_, hers_here) = says(2, 20.0);
+    assert_eq!(news.speaks, [(ANN, hers_here)]);
+
+    // The copy across the edge has the component too, and no say.
+    let b = News {
+        speaks: vec![says(9, 5.0)],
+        ..News::default()
+    };
+    assert_eq!(test.send(News::default(), b).speaks, []);
+
+    let a = News {
+        speaks: vec![(HER, None)],
+        ..News::default()
+    };
+    assert_eq!(test.send(a, News::default()).speaks, [(ANN, None)]);
 }
 
 #[test]

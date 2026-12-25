@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bincode::{Decode, Encode};
 
 use super::delivery::MAX_DESTROYED;
-use super::orders::{Made, News, Order, Placed, Said};
+use super::orders::{Made, News, Order, Placed, Said, Speaks};
 use super::protocol::{Call, ServerMessage};
 
 /// What the server of a zone says to a gateway.
@@ -25,7 +25,8 @@ pub(super) enum ZoneSays {
     News {
         /// Which send it is, as all zones count them.
         slot: u64,
-        news: News,
+        /// Boxed: far larger than what else a zone says.
+        news: Box<News>,
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
@@ -75,6 +76,7 @@ pub(super) struct Feed {
     objects: BTreeMap<u32, Object>,
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
+    speaks: BTreeMap<u32, Speaks>,
     slot: u64,
 }
 
@@ -83,7 +85,7 @@ impl Feed {
     pub fn take(&mut self, order: Order) -> Option<ZoneSays> {
         Some(match order {
             // Not for them.
-            Order::Near(..) | Order::Servers(_) => return None,
+            Order::Near(..) | Order::Servers(_) | Order::Say(_) => return None,
             // They have players' connections, and certificates of their own.
             #[cfg(not(target_arch = "wasm32"))]
             Order::Browsers(_) => return None,
@@ -107,7 +109,7 @@ impl Feed {
                 self.slot = publication.slot;
                 ZoneSays::News {
                     slot: publication.slot,
-                    news: publication.news,
+                    news: Box::new(publication.news),
                 }
             }
         })
@@ -151,6 +153,12 @@ impl Feed {
                 _ => {}
             }
         }
+        for (player, speaks) in &news.speaks {
+            match speaks {
+                Some(speaks) => self.speaks.insert(*player, speaks.clone()),
+                None => self.speaks.remove(player),
+            };
+        }
         for net in news.gone.iter().chain(&news.went) {
             self.objects.remove(net);
             self.controls.retain(|_, (pawn, _)| pawn != net);
@@ -164,6 +172,7 @@ impl Feed {
     /// The player is not there any more.
     pub fn forget(&mut self, player: u32) {
         self.controls.remove(&player);
+        self.speaks.remove(&player);
     }
 
     /// All there is, for a gateway that knows nothing.
@@ -186,12 +195,19 @@ impl Feed {
             let (net, turn) = (*net, *turn);
             news.tell(*player, ServerMessage::Controls { net, turn });
         }
+        let speaks = self.speaks.iter();
+        news.speaks = speaks
+            .map(|(player, it)| (*player, Some(it.clone())))
+            .collect();
         let destroyed = self.destroyed.iter().cloned();
         let destroyed = destroyed.map(|stable_id| ZoneSays::Destroyed { stable_id });
         let slot = self.slot;
         let mut all = vec![self.begin()];
         all.extend(destroyed);
-        all.push(ZoneSays::News { slot, news });
+        all.push(ZoneSays::News {
+            slot,
+            news: Box::new(news),
+        });
         all
     }
 }
@@ -246,6 +262,13 @@ mod tests {
             lanes: [x, 0, 0, 0, 0, 0, 0, 0, 0],
         };
         let owns = |net, yours| ServerMessage::Owns { net, yours };
+        let speaks = |net| {
+            Some(Speaks {
+                net,
+                reach: 20.0,
+                channel: "red".into(),
+            })
+        };
         let controls = |net, turn| ServerMessage::Controls { net, turn };
         let first = News {
             made: vec![made(1), made(2), made(4)],
@@ -258,6 +281,7 @@ mod tests {
                 (8, controls(2, 1)),
                 (9, controls(4, 1)),
             ],
+            speaks: vec![(7, speaks(1)), (8, speaks(2))],
             ..News::default()
         };
         feed.take(publish(10, first));
@@ -266,6 +290,7 @@ mod tests {
             values: vec![said(3, 4)],
             gone: vec![2],
             went: vec![4],
+            speaks: vec![(8, None), (9, speaks(4))],
             mail: vec![(7, owns(1, false)), (6, owns(1, true))],
             ..News::default()
         };
@@ -278,6 +303,7 @@ mod tests {
             placed: vec![at(1, 9)],
             values: vec![said(0, 1), said(3, 4)],
             mail: vec![(7, spawn(3)), (6, owns(1, true)), (7, controls(1, 1))],
+            speaks: vec![(7, speaks(1)), (9, speaks(4))],
             ..News::default()
         };
         let expected = [
@@ -287,7 +313,7 @@ mod tests {
             },
             ZoneSays::News {
                 slot: 11,
-                news: whole,
+                news: Box::new(whole),
             },
         ];
         assert_eq!(feed.whole(), expected);
