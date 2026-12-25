@@ -61,7 +61,7 @@ The game's Cargo files are generated (`.agents/GAME_BUILD.md`); do not edit them
 and seeds `Cargo.lock` from the engine's when the engine changed.
 
 - **`couldn't read .../.pulsar/sdk/.../assets/...`:** an engine crate embeds a file from outside its own
-  folder. List it in the root `Cargo.toml`, `[workspace.metadata.pulsar] sdk-files`.
+  folder. List it in the root `Cargo.toml`, `[workspace.metadata.pulsar] sdk-files` (`cargo repo-check sdk` names what is missing).
 - **`SyncError::Unowned`:** a file the generator wants to write exists and is not its own. Move it away.
 - **Errors in a mirrored crate that the engine compiles fine:** the running editor is older than the
   sources. Rebuild the engine.

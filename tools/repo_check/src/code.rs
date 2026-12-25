@@ -55,9 +55,9 @@ pub fn strings(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(|(start, end)| (start, &text[start + 1..end - 1]))
 }
 
-/// Where the `#[cfg(test)]` items of `code` ([`code_of`]) are.
+/// Where the `#[cfg(test)]` and `#[cfg(doctest)]` items of `code` ([`code_of`]) are.
 pub fn test_items(code: &str) -> Result<Vec<Range<usize>>> {
-    let test = Regex::new(r"#\s*\[\s*cfg\s*\(\s*(?:test\b|all\s*\(\s*test\b)")?;
+    let test = Regex::new(r"#\s*\[\s*cfg\s*\(\s*(?:(?:doc)?test\b|all\s*\(\s*test\b)")?;
     let (mut items, mut from) = (Vec::new(), 0);
     while let Some(found) = test.find_at(code, from) {
         let mut at = found.start();
