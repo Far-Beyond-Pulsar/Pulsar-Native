@@ -46,11 +46,15 @@ The Hub and the update check follow Latest.
 
 ## Tests below 1.0.0
 
-While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests run: `ci.yml` skips its
+While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests but one run: `ci.yml` skips its
 test steps (the SceneDB test gates, both nextest steps) and the packaging smoke test job, and
 `release.yml` skips the unit tests. Formatting, clippy, the guards, the compile checks, the lockfile
 check and the audit run and block as always, and `package-engine.yml` still checks that the packaged
 editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
+
+One test runs already, in a job of its own (`plugin-costs`): `plugins/installed/tests/plugin_api_costs.rs`, which
+fails when a call from one plugin to another allocates (`PLUGIN_SYSTEM.md`, "Using another plugin"). It builds the
+plugins as a game links them, unoptimized, so it checks no times.
 
 Clippy in `ci.yml` uses `release.yml`'s allow list (`-A warnings` and a few named lints), so warnings
 are reported but do not fail the run; errors and deny-level lints do. `just clippy` still denies warnings,

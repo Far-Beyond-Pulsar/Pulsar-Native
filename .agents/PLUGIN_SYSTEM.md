@@ -331,7 +331,9 @@ What holds it:
   reasons, and only shrinks.
 - `plugins/installed/tests/plugin_api_costs.rs` calls each api for ten thousand objects and
   fails when a call allocates or, in an optimized build, when others pay several times what
-  the owner pays. A new `api` contract needs a case there or a reason.
+  the owner pays. A new `api` contract needs a case there or a reason. CI runs it unoptimized
+  on every pull request (`plugin-costs`), so times are checked only where you run it with
+  `--release`: do that when you change an api.
 
 ### Component classes
 
