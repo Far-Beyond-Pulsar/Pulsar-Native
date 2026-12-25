@@ -11478,7 +11478,7 @@ dependencies = [
 [[package]]
 name = "naga"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -11503,7 +11503,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -24228,7 +24228,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.1",
@@ -24257,7 +24257,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -24291,7 +24291,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24299,7 +24299,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24307,7 +24307,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24315,7 +24315,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24323,7 +24323,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -24377,7 +24377,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "naga",
  "wgpu-types 31.0.1",
@@ -24386,7 +24386,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "cfg-if 1.0.4",
  "lock_api",
@@ -24414,7 +24414,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d5db1c3acf2b6f14070899be4ccb26aad4b0164e"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
 dependencies = [
  "bitflags 2.13.1",
  "bytemuck",
