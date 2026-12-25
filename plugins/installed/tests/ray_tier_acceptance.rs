@@ -726,7 +726,7 @@ fn crown(key: u128, cards: u32, material: &str) -> StaticMeshComponent {
 #[test]
 #[ignore = "a measurement: run it by name on a device with opacity micromaps"]
 fn a_grove_with_and_without_micromaps() {
-    use engine_state::settings::{NS_PROJECT, global_config};
+    use engine_state::settings::{global_config, NS_PROJECT};
     use std::collections::BTreeMap;
 
     const SIZE: [u32; 2] = [1600, 900];
