@@ -85,7 +85,7 @@ category = "Gameplay"
 world_registered = true
 own_gpu_columns = false
 owner = "pulsar_class::replication"
-disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME_PLAN.md)"
+disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME.md)"
 target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
 test = "crates/core/pulsar_class/src/replication.rs (an_enabled_component_is_the_rule)"
 status = "verified"
@@ -946,7 +946,7 @@ producers = []
 consumers = ["helio-frame-api", "helio-pass-sprite-batch"]
 owner = "helio_frame_api::canvas (contract MASK_USERS); joined by the sprite join"
 disposition = "keep: one row while something on the 2D canvas is not lit on light layer 0, so the canvas lit mask is allocated and drawn only then (Plugin_Light2D#5)"
-target_contract = ".agents/2D_PLAN.md"
+target_contract = ".agents/2D.md"
 test = "plugins/vendor/sprites/tests/scene_rows.rs (the_canvas_mask_rows_follow_unlit_and_layered_sprites)"
 status = "unverified"
 

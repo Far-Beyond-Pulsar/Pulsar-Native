@@ -280,7 +280,7 @@ A Blueprint calls a trait on any object with the "Call <method>" node
 (`trait::implements`). The natives are in `pulsar_game/src/scripting/traits.rs`. A call is
 deferred to the end of the script phase and goes through the dispatcher above; a non-implementer is
 left alone. `trait::implements` reads the calling frame's view (the index and what each class
-declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK_PLAN.md`, phase 3.
+declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK.md`, "Trait calls and HUD values".
 
 **Replies** (added 2026-12-25, not yet verified by a run). An implementer answers in the method's event with
 `trait::reply_number` / `reply_flag` / `reply_text` / `reply_object`; a component method's return value counts too.

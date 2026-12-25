@@ -5,9 +5,11 @@ SceneDB's multithreaded shared access (`crates/external/scenedb/docs/SHARED_ACCE
 `SharedSlot`, `write_many`, coalesced change cursors, `World::par_for_each`). Written 2026-12-17. Line numbers are of the
 working tree on that day; the plugin's are of the files after phase 1 below.
 
-Status: the audit is done and read from the code, not from the docs. **Phase 1 is built** (section 6). Phases 2-4 are
-not built: they need the shared-read migration (section 5), which crosses the editor's `Arc<RwLock<SceneDb>>` and the
-renderer's read path.
+Status: **phase 1 is built** (section 6). **Phase 2 is partly built since**: `Transform` is a shared cell now
+(`pulsar_scene_model/src/components.rs`), so `world.shared_view()` can move an object while others read it, and plain readers use
+`Transform::load`. The world is still behind `Arc<RwLock<SceneDb>>`, and the component phase still takes it for itself
+(`write_in_turn`, `pulsar_game/src/tick/phases.rs`). Phases 3 and 4 are not built. Sections 1 to 5 are the audit of 2026-12-17:
+what they say about `Transform` not being shareable no longer holds.
 
 ## 1. Current data flow
 
@@ -107,8 +109,7 @@ What that means for a shared write:
 * `RigidBodyComponent` is not `SharedPlain` (bools, enums and f32 interleaved: padding bytes; `SharedPlain` forbids padding,
   SHARED_ACCESS.md review fixes). Its velocities cannot be written shared as the struct stands (section 4).
 * `Transform` could be `SharedPlain` (24 + 12 + 12 bytes, align 8, no padding, `Copy`), but the impl is `unsafe` and must
-  live next to the type in `pulsar_scene_model` (orphan rule). **Not added**: outside this task's allowed files, and
-  useless until the readers migrate.
+  live next to the type in `pulsar_scene_model` (orphan rule). **Added since** (see Status).
 
 ## 3. Why `par_for_each` is not the write path
 
@@ -152,9 +153,9 @@ cursors, and costs O(bodies that moved), not O(all bodies).
 
 ## 5. What must become a shared read before a shared write is safe
 
-In order of blast radius. None done.
+In order of blast radius.
 
-1. `Transform: SharedPlain` in `pulsar_scene_model` (`unsafe impl`, with a `size_of`/no-padding test).
+1. `Transform: SharedPlain` in `pulsar_scene_model`: done.
 2. Renderer: `SceneRead::of` (`scene_renderer.rs:532-538`), `flush_gpu_mirror` (`:777-781`) and `helio_bridge::sync`
    (`:615-640`) run under `scene.read()` with plain `get`. With a `SharedWorld` inside `SceneDb` they take
    `world.exclusive()` (cheap: the gate prefers the exclusive side) or switch to `SharedView::read` for transforms.
@@ -176,7 +177,7 @@ shared writer to a world that any plain reader can reach.** Items 2-7 are the wo
 | Phase | What | Gate | State |
 |---|---|---|---|
 | 1 | Under the existing exclusive lock: stop physics' own velocity write-back from being re-read, sent and compared on the next frame (section 1.3 item 1); benchmarks of the write-back round trip and of the shared write paths | `physics_plugin` tests for write-back, feedback and foreign-edit cases pass; round-trip cost at 1k / 10k / 100k bodies before and after in section 7 | **built** |
-| 2 | `Transform: SharedPlain`; `SceneDb` owns a `SharedWorld`; renderer, hierarchy and `ui_level_editor` readers move to `exclusive()` or `SharedView::read`; no behaviour change, physics still writes under the lock | `just arch`; renderer render-regress; every file in section 5 items 2-4 compiled and tested; frame wait for `exclusive()` measured against `RwLock::read` on the forest level | not started |
+| 2 | `Transform: SharedPlain`; `SceneDb` owns a `SharedWorld`; renderer, hierarchy and `ui_level_editor` readers move to `exclusive()` or `SharedView::read`; no behaviour change, physics still writes under the lock | `just arch`; renderer render-regress; every file in section 5 items 2-4 compiled and tested; frame wait for `exclusive()` measured against `RwLock::read` on the forest level | `Transform` done, the rest not |
 | 3 | Physics write-back through `write_many` / `SharedSlot` on `Transform` under `world.shared()`; coalesced `Transform` cursors; `BodyVelocity` split | `physics_plugin` tests; 100k-body write-back at or under the section 7 shared numbers; renderer p99 frame time no worse; no torn read in a long run (a body with a position invariant) | not started |
 | 4 | Physics step off the scene-wide write lock: the component phase holds `shared()` for physics' write-back; physics' own writes are not journaled for physics (a per-entity "written by" skip) so the 65 536 ring is not the bound | phase 3 gate plus 100k bodies with no `rescan_all` per frame | not started |
 | 5 | Shared-editing replication and collab readers use the same gate | owned by the collab work | not started |

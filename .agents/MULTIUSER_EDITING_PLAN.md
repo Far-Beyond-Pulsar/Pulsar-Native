@@ -518,7 +518,7 @@ Files: `crates/core/pulsar_net/src/{secure,udp}.rs` (handshake, records, credent
 
 A game does not use the parts above: a copy of every changed object per player does not scale past about 50 players
 (`MULTIPLAYER_LOAD_TEST.md`). `pulsar_scenedb::cells` replaced the game layer that was here (`Session`,
-`InterestMap`, `FieldSender`, `shared`), see `MULTIPLAYER_GAME_PLAN.md` section 14. `TickInterp` and `Predictor`
+`InterestMap`, `FieldSender`, `shared`), see `MULTIPLAYER_GAME.md`, "Replication for many players". `TickInterp` and `Predictor`
 stayed. The editor keeps `Endpoint` and `Interp`: a few peers that each send what they change, with string keys and
 no positions to divide the world by.
 
@@ -564,7 +564,7 @@ Done in the renderer (see "What other people look like in the editor"); the row 
 
 ### 18.6 SceneDB shared access: what the collab path uses, and what must move first
 
-SceneDB's `SharedWorld`/`SharedView` (`scenedb_api/src/shared.rs`, `docs/SHARED_ACCESS.md`) lets threads write plain-data components (`SharedPlain`: Transform-like) through a striped seqlock while a holder of `&mut World` excludes them. The editor owns the world as `Arc<RwLock<SceneDb>>` and readers take the **read** lock and read rows plainly (`get`, queries). A shared write under a read lock would race those plain reads. So nothing here writes through shared access yet, and the ownership is unchanged.
+SceneDB's `SharedWorld`/`SharedView` (`scenedb_api/src/shared.rs`, `docs/SHARED_ACCESS.md`) lets threads write plain-data components (`SharedPlain`: Transform-like) through a striped seqlock while a holder of `&mut World` excludes them. The editor owns the world as `Arc<RwLock<SceneDb>>` and readers take the **read** lock and read rows plainly (`get`, queries). A shared write under a read lock would race those plain reads. So nothing here writes through shared access yet, and the ownership is unchanged. (`Transform` itself has become a shared cell since: `PHYSICS_SHARED_ACCESS_PLAN.md`, Status.)
 
 Done now (safe under the current lock): the watcher's cursors on `Transform`, `Name`, `Visibility`, `RenderProps`, `Parent`, `SiblingIndex` are **coalesced** (`open_change_cursor_coalesced`: one record per entity per read, a dirty bit per shared write); the watcher only asks "did it change". Class cursors stay plain (there is no coalesced open by component id). Ids and component meta stay exact.
 

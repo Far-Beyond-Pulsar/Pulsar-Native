@@ -29,7 +29,7 @@ What a host should know (2026-11-25, details and numbers in the README):
   `Slow UI work` tasks for UI-thread holds.
 - The packaged game's load-in has not been measured.
 
-Update (2026-11-25, editor open round 5, `.agents/GAMEPLAY.md` issue 22):
+Update (2026-11-25, editor open round 5, `.agents/GAME_PERFORMANCE_LOG.md` issue 22):
 
 - The voxel node reads `helio_core::BuildHints` (the renderer's published payloads, and whether this is its
   first build) and calls `ChunkPass::precompile`, so the world exists and holds the scene's volumes while the
