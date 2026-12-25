@@ -255,6 +255,10 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     start_game_instance(game, content);
     #[cfg(feature = "hot-reload")]
     crate::hot_reload::go_on(game);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        game.editor_line = engine_backend::services::game_line::EditorLine::connect();
+    }
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }

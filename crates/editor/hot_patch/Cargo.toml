@@ -8,6 +8,7 @@ description = "Changes the code of a game Build & Run started while it runs: whi
 [dependencies]
 anyhow = { workspace = true }
 engine_fs = { workspace = true }
+pulsar_game_link = { workspace = true }
 pulsar_hot_reload = { workspace = true }
 # Compares two versions of a source file, item by item.
 source_changes = { workspace = true }

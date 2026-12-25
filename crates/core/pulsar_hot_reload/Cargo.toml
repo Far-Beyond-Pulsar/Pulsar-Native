@@ -8,8 +8,8 @@ description = "Hot reload of a running game: what the editor and a game it start
 [dependencies]
 # The patch's table of functions, as the `subsecond` crate loads it.
 subsecond-types = { workspace = true }
+pulsar_game_link = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
 # The game's end. `subsecond` loads a patch into the process.
 subsecond = { workspace = true, optional = true }
 pulsar_hot_code = { workspace = true, optional = true }
