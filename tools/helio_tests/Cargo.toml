@@ -15,6 +15,14 @@ name = "pass_scopes"
 path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 
 [[test]]
+name = "own_commands"
+path = "../../crates/renderer/helio/crates/helio-core/tests/own_commands.rs"
+
+[[test]]
+name = "graphics_compute_order"
+path = "../../crates/renderer/helio/crates/helio-core/tests/graphics_compute_order.rs"
+
+[[test]]
 name = "scene_membership"
 path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
 
