@@ -119,7 +119,9 @@ which takes about twice as long:
 | Edits in one session, all applied | 22 | 28 |
 | New start, from Enter until the next edit can go in | 2 min (the old editor runs for the first 1.5) | 2 min |
 
-Not tried on the real editor: a debug build on Windows, a crate under `plugins/vendor`.
+A plugin (`plugins/vendor/physics_plugin`), Windows, release: 17 s, 43 s for the first edit.
+
+Not tried on the real editor: a debug build on Windows.
 
 ## Limits
 

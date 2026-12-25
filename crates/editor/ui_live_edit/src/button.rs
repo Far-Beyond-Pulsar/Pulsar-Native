@@ -275,7 +275,8 @@ impl Render for ReloadButton {
             .tooltip(tooltip)
             .on_click(|_, window, cx| reload(window, cx));
         let (on_save, waiting) = (state.on_save, state.waiting.join(", "));
-        div()
+        // In a block the menu would lie below the button, and hear no click on it.
+        h_flex()
             .id("reload-code-menu")
             .child(button)
             .context_menu(move |mut menu, _, _| {
