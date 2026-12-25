@@ -1210,6 +1210,9 @@ mod undo_redo_tests {
     /// A test kind with one sub-object per point, which it can move.
     struct UiMovers(Vec<[f64; 3]>);
 
+    /// What [`UiMovers`]' handles are counted over.
+    struct UiNumbering(u64);
+
     static UI_MOVERS: engine_backend::scene::pick::SubObjectFns =
         engine_backend::scene::pick::SubObjectFns {
             noun: "movers",
@@ -1229,6 +1232,7 @@ mod undo_redo_tests {
                     .get::<UiMovers>(object)
                     .map_or(0, |movers| movers.0.len() as u64)
             },
+            numbering: Some(|world, object| world.get::<UiNumbering>(object).map_or(0, |n| n.0)),
             pick_volume: None,
             apply: Some(|world, object, edit| {
                 use engine_backend::scene::pick::{EditError, InstanceEdit};
@@ -1284,12 +1288,11 @@ mod undo_redo_tests {
             let mut world = state.scene.world_mut();
             world.insert(layer, UiMovers(vec![[1.0, 0.0, 0.0]]));
             world.select(Some(layer));
-            world.insert(
+            engine_backend::scene::pick::select_sub_objects(
+                &mut world,
                 layer,
-                InstanceSelection {
-                    set: HandleSet::single(InstanceHandle(0)),
-                    truncated: false,
-                },
+                HandleSet::single(InstanceHandle(0)),
+                false,
             );
             let proxy = sync_instance_proxy(&mut world).expect("a proxy");
             let before = world
@@ -1359,13 +1362,12 @@ mod undo_redo_tests {
     }
 
     fn select_first(world: &mut pulsar_scenedb::World, layer: pulsar_scenedb::Entity) {
-        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection};
-        world.insert(
+        use engine_backend::scene::{HandleSet, InstanceHandle};
+        engine_backend::scene::pick::select_sub_objects(
+            world,
             layer,
-            InstanceSelection {
-                set: HandleSet::single(InstanceHandle(0)),
-                truncated: false,
-            },
+            HandleSet::single(InstanceHandle(0)),
+            false,
         );
     }
 
@@ -1427,8 +1429,116 @@ mod undo_redo_tests {
         assert!(!exists(&state, &id));
     }
 
+    /// A selection made before its handles were numbered anew is dropped, never acted on.
+    #[test]
+    fn a_selection_from_before_a_renumbering_is_dropped() {
+        use engine_backend::scene::pick::sync_instance_proxy;
+        use engine_backend::scene::{InstanceSelection, SceneWorldExt, Transform};
+        let (mut state, id) = layer_with_a_selected_mover();
+        let layer = state.scene.world().entity_for(&id).expect("the layer");
+        let (proxy, before) = {
+            let mut world = state.scene.world_mut();
+            world.insert(layer, UiNumbering(1));
+            select_first(&mut world, layer);
+            let proxy = sync_instance_proxy(&mut world).expect("a proxy");
+            let before = world.get::<Transform>(proxy).unwrap().load();
+            world
+                .get_mut::<Transform>(proxy)
+                .unwrap()
+                .get_mut()
+                .position = [0.0, 5.0, 0.0];
+            world.insert(layer, UiNumbering(2));
+            (proxy, before)
+        };
+        assert!(state.scene.sub_object_selection().is_none());
+
+        // A drag of the old proxy moves nothing.
+        assert!(!state.scene.record_gizmo_drag(&[(proxy, before)]));
+        assert_eq!(
+            state.scene.world().get::<UiMovers>(layer).unwrap().0[0],
+            [0.0; 3]
+        );
+        assert!(state.scene.pending_notice.take().is_some());
+        assert!(state
+            .scene
+            .world()
+            .get::<InstanceSelection>(layer)
+            .is_none());
+
+        // Delete with a stale selection takes neither plants nor the whole object.
+        {
+            let mut world = state.scene.world_mut();
+            select_first(&mut world, layer);
+            world.insert(layer, UiNumbering(3));
+        }
+        assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 0);
+        assert!(exists(&state, &id));
+        assert!(state.scene.pending_notice.is_some());
+        assert!(state
+            .scene
+            .world()
+            .get::<InstanceSelection>(layer)
+            .is_none());
+    }
+
     /// A test kind that can delete: whether each sub-object is there.
     struct UiDeletables(Vec<bool>);
+
+    /// A step whose handles were numbered over something since replaced is refused and dropped.
+    #[test]
+    fn a_sub_object_step_is_refused_after_a_renumbering() {
+        use engine_backend::scene::pick::sync_instance_proxy;
+        use engine_backend::scene::{HandleSet, InstanceHandle, SceneWorldExt};
+        use plugin_editor_api::undo::lock;
+        let mut state = LevelEditorState::new();
+        let id = execute_command(
+            &mut state,
+            SceneCommand::AddObject {
+                data: object("Layer"),
+                parent_id: None,
+            },
+        )
+        .affected_ids[0]
+            .clone();
+        let layer = state.scene.world().entity_for(&id).expect("the layer");
+        let (proxy, before) = {
+            let mut world = state.scene.world_mut();
+            world.insert(layer, UiMovers(vec![[1.0, 0.0, 0.0]]));
+            world.insert(layer, UiNumbering(1));
+            world.select(Some(layer));
+            engine_backend::scene::pick::select_sub_objects(
+                &mut world,
+                layer,
+                HandleSet::single(InstanceHandle(0)),
+                false,
+            );
+            let proxy = sync_instance_proxy(&mut world).expect("a proxy");
+            let before = world
+                .get::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .load();
+            world
+                .get_mut::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .get_mut()
+                .position = [1.0, 5.0, 0.0];
+            (proxy, before)
+        };
+        assert!(state.scene.record_gizmo_drag(&[(proxy, before)]));
+        state.scene.world_mut().insert(layer, UiNumbering(2));
+
+        assert!(!state.scene.undo());
+        assert_eq!(
+            state.scene.world().get::<UiMovers>(layer).unwrap().0[0],
+            [1.0, 5.0, 0.0],
+            "nothing was moved"
+        );
+        assert!(state.scene.pending_notice.is_some());
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Add")
+        );
+    }
 
     static UI_DELETABLES: engine_backend::scene::pick::SubObjectFns =
         engine_backend::scene::pick::SubObjectFns {
@@ -1440,6 +1550,7 @@ mod undo_redo_tests {
                     .get::<UiDeletables>(object)
                     .map_or(0, |things| things.0.len() as u64)
             },
+            numbering: None,
             pick_volume: None,
             apply: Some(|world, object, edit| {
                 use engine_backend::scene::pick::{EditError, InstanceEdit};
