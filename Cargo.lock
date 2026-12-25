@@ -22949,12 +22949,15 @@ dependencies = [
 name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_state",
  "gpui-ce",
  "inventory",
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_project",
+ "reqwest 0.13.4",
+ "smol",
  "tracing",
  "ui",
  "ui_common",

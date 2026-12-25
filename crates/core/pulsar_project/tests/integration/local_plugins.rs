@@ -177,7 +177,7 @@ fn a_plugin_that_lacks_its_vendor_s_files_is_left_out() {
     f.trust.allow(&f.project).unwrap();
     let report = f.sync();
     assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
-    assert!(report.problems[0].contains("accepted its licence"));
+    assert!(report.problems[0].contains("accepted its license"));
     assert!(!f.game_manifest().contains("spinner_plugin"));
 
     let project = f.project.join("Pulsar.toml");

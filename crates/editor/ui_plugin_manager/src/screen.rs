@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
+use pulsar_project::external;
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
@@ -54,7 +55,7 @@ pub struct PluginManagerWindow {
     /// What the shown data was loaded from: the plugin manager's revision
     /// and the project's enabled set (`pulsar_plugins::generation`). The
     /// window reloads when either changes ([`PluginManagerWindow::reload_if_changed`]).
-    loaded_from: (usize, u64, u64),
+    loaded_from: Revision,
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
     _search_subscription: Subscription,
@@ -62,10 +63,18 @@ pub struct PluginManagerWindow {
 }
 
 /// The revision of what the window shows: the plugin manager's plugin set,
-/// the project's enabled plugins and how its own plugins are loading.
-fn current_revision() -> (usize, u64, u64) {
+/// the project's enabled plugins, how its own plugins are loading and what
+/// they have of their vendors' files.
+type Revision = (usize, u64, u64, u64);
+
+fn current_revision() -> Revision {
     let installed = plugin_manager::global().map_or(0, |pm| pm.read().revision());
-    (installed, pulsar_plugins::generation(), editor::revision())
+    (
+        installed,
+        pulsar_plugins::generation(),
+        editor::revision(),
+        external::revision(),
+    )
 }
 
 /// The open project's own plugins, and whether the user allowed them.
@@ -105,7 +114,7 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
             .iter()
             .any(|status| status.id == plugin.descriptor.id && status.state == LoadState::Loaded)
     });
-    model.add_project_plugins(&unloaded, allowed, &listed);
+    model.add_project_plugins(&unloaded, allowed, &listed, &TrustStore::user().external());
     model.apply_build_status(&statuses);
     let project = ProjectExtensions {
         root,
@@ -150,7 +159,7 @@ impl PluginManagerWindow {
             search_query: String::new(),
             filter: Filter::All,
             sort: Sort::Name,
-            loaded_from: (0, 0, 0),
+            loaded_from: (0, 0, 0, 0),
             project: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),

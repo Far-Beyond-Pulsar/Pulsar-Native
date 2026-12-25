@@ -76,7 +76,7 @@ pub fn tools_dir() -> PathBuf {
 }
 
 /// Where the files of someone else's that plugins need are downloaded to, once
-/// the person accepted their licence (`pulsar_project::external`), each under
+/// the person accepted their license (`pulsar_project::external`), each under
 /// `<plugin>/<external>/<version>/`. A plugin's build script finds them here.
 pub fn external_dir() -> PathBuf {
     appdata_dir().join("external")

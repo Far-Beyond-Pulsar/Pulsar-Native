@@ -1,6 +1,6 @@
 //! Files of someone else's that a plugin needs and does not carry, because
-//! their licence is between their owner and whoever uses them (a vendor's
-//! SDK). The descriptor pins them; the user reads the licence and accepts it,
+//! their license is between their owner and whoever uses them (a vendor's
+//! SDK). The descriptor pins them; the user reads the license and accepts it,
 //! and only then are they downloaded, from the owner's own address
 //! (`pulsar_project::external`).
 //!
@@ -18,14 +18,14 @@
 //! ]
 //! ```
 
-/// One set of files under one licence.
+/// One set of files under one license.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct External {
     /// Unique in the plugin; the name of the files' folder.
     pub id: String,
     pub name: String,
-    /// Who owns them, and whose licence it is.
+    /// Who owns them, and whose license it is.
     pub vendor: String,
     pub version: String,
     /// What every path is under: the vendor's own `https` address, of this
@@ -58,6 +58,12 @@ pub const MAX_FILE: u64 = 1 << 30;
 impl External {
     pub fn url_of(&self, file: &ExternalFile) -> String {
         format!("{}/{}", self.url.trim_end_matches('/'), file.path)
+    }
+
+    /// The site the files come from.
+    pub fn host(&self) -> &str {
+        let rest = self.url.trim_start_matches("https://");
+        rest.split('/').next().unwrap_or(rest)
     }
 
     /// The files a machine or a game on `os` needs.
@@ -153,6 +159,7 @@ mod tests {
             external.url_of(&external.files[0]),
             "https://x.test/1.2.3/bin/x.dll"
         );
+        assert_eq!(external.host(), "x.test");
     }
 
     #[test]

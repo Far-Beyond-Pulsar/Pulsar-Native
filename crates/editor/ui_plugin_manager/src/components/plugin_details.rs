@@ -6,11 +6,17 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt};
+use pulsar_project::external::State;
+use ui::{
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
+};
 
 use super::plugin_card::render_plugin_icon;
+use crate::license_window::{megabytes, LicenseRequest, LicenseWindow};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
 use crate::screen::PluginManagerWindow;
+use ui_common::PulsarWindowExt as _;
 
 /// The widest the details column grows, so a wide window stays readable.
 const MAX_WIDTH: f32 = 820.0;
@@ -21,6 +27,7 @@ pub enum DetailRow {
     Header,
     Description,
     Problems,
+    External,
     Requires,
     Provides,
     RequiredBy,
@@ -36,6 +43,9 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     }
     if !entry.problems.is_empty() {
         rows.push(DetailRow::Problems);
+    }
+    if !entry.external.is_empty() {
+        rows.push(DetailRow::External);
     }
     rows.push(DetailRow::Requires);
     if !entry.provides.is_empty() {
@@ -79,6 +89,10 @@ pub fn render_detail_row(
                 cx,
             )
             .into_any_element()
+        }
+        DetailRow::External => {
+            let body = render_external(entry, cx);
+            section("Files from its vendor", body, cx).into_any_element()
         }
         DetailRow::Requires => {
             let body = render_requirements(entry, cx);
@@ -181,6 +195,71 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
         )
+}
+
+fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {
+    v_flex()
+        .gap_2()
+        .children(
+            entry
+                .external
+                .iter()
+                .enumerate()
+                .map(|(n, (external, state))| {
+                    let (note, action) = match state {
+                        State::Ready => ("License accepted, downloaded".to_owned(), "License"),
+                        State::NeedsFiles(bytes) => (
+                            format!("License accepted, {} to download", megabytes(*bytes)),
+                            "Download",
+                        ),
+                        State::NeedsLicense => (
+                            "The plugin cannot be built until you accept its license".to_owned(),
+                            "Read the license",
+                        ),
+                    };
+                    let request = LicenseRequest {
+                        plugin: entry.id.clone(),
+                        plugin_name: entry.name.clone(),
+                        external: external.clone(),
+                    };
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .items_center()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(cx.theme().foreground)
+                                        .child(format!(
+                                            "{} {} by {}",
+                                            external.name, external.version, external.vendor
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(note),
+                                ),
+                        )
+                        .child(
+                            Button::new(("external", n))
+                                .small()
+                                .when(*state != State::Ready, |button| button.primary())
+                                .label(action)
+                                .on_click(move |_, _, cx| {
+                                    LicenseWindow::open(request.clone(), cx);
+                                }),
+                        )
+                }),
+        )
+        .into_any_element()
 }
 
 fn render_requirements(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {

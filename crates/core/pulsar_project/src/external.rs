@@ -1,8 +1,8 @@
 //! The files of someone else's that plugins need
 //! ([`pulsar_plugins::External`]) on this machine: whether the user accepted
-//! their licence, their download and where they are.
+//! their license, their download and where they are.
 //!
-//! Nothing is downloaded before the user accepted the licence, which is shown
+//! Nothing is downloaded before the user accepted the license, which is shown
 //! as its owner publishes it ([`ExternalStore::license`]) and remembered by its
 //! hash: other terms are asked about again. The files come from the owner's
 //! own address, and one that is not exactly what the plugin pins is refused.
@@ -17,6 +17,7 @@
 //! This crate does no networking: the caller gives a [`Fetch`].
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
@@ -24,6 +25,13 @@ use pulsar_plugins::{External, ExternalFile, PluginDescriptor};
 use serde::{Deserialize, Serialize};
 
 use crate::hash;
+
+/// Changes with what is accepted and downloaded, for a view that shows it.
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
+static REVISION: AtomicU64 = AtomicU64::new(0);
 
 /// This machine's system, as [`ExternalFile::os`] names it.
 pub const HOST: &str = std::env::consts::OS;
@@ -43,7 +51,7 @@ pub trait Fetch {
 /// How an external stands on this machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// The user has not accepted its licence.
+    /// The user has not accepted its license.
     NeedsLicense,
     /// Accepted, with this many bytes still to download.
     NeedsFiles(u64),
@@ -55,7 +63,7 @@ struct Accepted {
     plugin: String,
     external: String,
     version: String,
-    /// Of the licence's text.
+    /// Of the license's text.
     license: String,
     /// Seconds since 1970.
     at: u64,
@@ -113,7 +121,7 @@ impl ExternalStore {
         plugin.external.iter().find_map(|external| {
             let what = match self.state(&plugin.id, external, os) {
                 State::Ready => return None,
-                State::NeedsLicense => "you have not accepted its licence",
+                State::NeedsLicense => "you have not accepted its license",
                 State::NeedsFiles(_) => "it is not downloaded",
             };
             Some(format!(
@@ -123,14 +131,14 @@ impl ExternalStore {
         })
     }
 
-    /// The licence's text, from its owner.
+    /// The license's text, from its owner.
     pub fn license(&self, external: &External, fetch: &dyn Fetch) -> Result<String, String> {
         let bytes = verified(external, &external.license, fetch, &mut |_| true)?;
         String::from_utf8(bytes)
-            .map_err(|_| format!("the licence of {} is not text", external.name))
+            .map_err(|_| format!("the license of {} is not text", external.name))
     }
 
-    /// Remember that the user accepted `external`'s licence, having read it.
+    /// Remember that the user accepted `external`'s license, having read it.
     pub fn accept(&self, plugin: &str, external: &External) -> Result<(), String> {
         let mut accepted = self.accepted();
         accepted.retain(|a| !a.is_for(plugin, external));
@@ -147,7 +155,7 @@ impl ExternalStore {
         write(&self.accepted_file(), &bytes)
     }
 
-    /// Download the files `os` still lacks, and the licence beside them.
+    /// Download the files `os` still lacks, and the license beside them.
     /// `progress` is told how many bytes of how many are here; it answers
     /// whether to go on. What was finished stays, so another call continues.
     pub fn download(
@@ -161,7 +169,7 @@ impl ExternalStore {
         let State::NeedsFiles(total) = self.state(plugin, external, os) else {
             return match self.state(plugin, external, os) {
                 State::Ready => Ok(()),
-                _ => Err(format!("the licence of {} is not accepted", external.name)),
+                _ => Err(format!("the license of {} is not accepted", external.name)),
             };
         };
         let dir = self.dir(plugin, external);
@@ -226,7 +234,9 @@ fn verified(
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     LocalFsProvider::new()
         .write_file_atomically(path, bytes)
-        .map_err(|error| format!("{}: {error:#}", path.display()))
+        .map_err(|error| format!("{}: {error:#}", path.display()))?;
+    REVISION.fetch_add(1, Ordering::AcqRel);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -305,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_downloaded_before_the_licence_is_accepted() {
+    fn nothing_is_downloaded_before_the_license_is_accepted() {
         let (_dir, store) = store();
         let (server, external) = (Server::new(), external());
         assert_eq!(store.state(ID, &external, "windows"), State::NeedsLicense);
