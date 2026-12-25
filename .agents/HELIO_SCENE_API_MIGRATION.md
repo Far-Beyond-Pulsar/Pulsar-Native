@@ -1,8 +1,8 @@
-Status: as built (as of 2026-11-20) - migration finished; historical audit, see SCENEDB_MIGRATION.md
+Status: as built (as of 2026-11-20) - migration finished; historical audit, see SCENE_DATA.md
 
 # Helio scene API migration audit
 
-Historical audit: its dependency versions, caller inventory, and completion claims require revalidation. The scene data as built, including editor and runtime producers, is described in [SCENEDB_MIGRATION.md](SCENEDB_MIGRATION.md).
+Historical audit: its dependency versions, caller inventory, and completion claims require revalidation. The scene data as built, including editor and runtime producers, is described in [SCENE_DATA.md](SCENE_DATA.md).
 
 ## Current state (Pulsar-Native#1035, 2026-10-08)
 
@@ -26,7 +26,7 @@ historical record:
   with an unlisted `World::query`, subscribes to an object, or reintroduces
   a CPU projection.
 
-See [SCENEDB_MIGRATION.md](SCENEDB_MIGRATION.md) and Pulsar-Native#1050.
+See [SCENE_DATA.md](SCENE_DATA.md) and Pulsar-Native#1050.
 
 Status: partial Phase 13 migration. `SceneDbHandle` is now a cloneable
 `GpuMirrorHandle` projection, not `Arc<Mutex<SceneDb>>`; Helio never locks or

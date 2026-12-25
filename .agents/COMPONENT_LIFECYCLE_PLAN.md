@@ -677,7 +677,7 @@ are added to tables.
   `pulsar_game/src/{tick,embed,standalone}.rs`; `pulsar_pie_abi`; the editor pump
   call site in `ui_level_editor`/`engine_backend` (**UNVERIFIED location**; the
   candidate is the once-per-frame `end_change_window`,
-  `SCENEDB_MIGRATION.md` "Observers"); `engine_backend/src/services/pie_host.rs`.
+  `SCENE_DATA.md` "Observers"); `engine_backend/src/services/pie_host.rs`.
 - **Repos**: Pulsar-Native only.
 - **Exit criteria / tests**: (1) `end_play` runs for every live instance **before**
   `exit_play_mode`, tested with the PIE flow pattern in
@@ -1084,7 +1084,7 @@ now by convention, not by a runtime check.
   `3d6698b9`, Helio `c595d1fe`). Their `file:line` references are to those files.
 - Whether anything **outside** this repo `impl`s Helio's `Actor` (finding 1, D1).
 - The **editor pump call site** for `construct` (P2): `end_change_window` is the
-  candidate from `SCENEDB_MIGRATION.md`, not read in code here.
+  candidate from `SCENE_DATA.md`, not read in code here.
 - How `architecture/layers.toml` expresses crate-to-crate edges (2.6); not read.
 - `pulsar_pie_abi` field versioning for `SessionKind` (D7); only the symbol list
   at `lib.rs:360` was seen.

@@ -11,7 +11,6 @@ crates/
   subsystems/        Integration crates — physics, rendering, scene graph
   agent-providers/   AI provider backends — one crate per LLM provider
   ui/                Vendored GPUI repos (submodules with path deps)
-  graphics/          Graphics-related docs and integration notes
   third-party/       Vendored smaller deps (graphy, pulsar-config)
   external/          Shared Far-Beyond-Pulsar crates Helio and SceneDB also pin
                      by git (submodules, patched onto by the root manifest):

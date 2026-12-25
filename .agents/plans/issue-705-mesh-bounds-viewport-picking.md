@@ -28,7 +28,7 @@ Give every native static-mesh asset one validated, authoritative local-space bou
    - Check GPUI click coordinate normalization/clamping and make out-of-viewport input a no-op.
 4. **Acceptance and documentation**
    - Add format round-trip and malformed-input coverage; legacy v1-v4 decode coverage; transformed bounds cases; BVH/ray hit cases (concave mesh, misses inside AABB, nearest overlapping surfaces); and a scene-level viewport selection regression.
-   - Update `.agents/CRATES.md`, `.agents/SCENEDB_MIGRATION.md`, and any mesh-format docs with the final contract and ownership path.
+   - Update `.agents/CRATES.md`, `.agents/SCENE_DATA.md`, and any mesh-format docs with the final contract and ownership path.
 
 ## Delivery sequence
 A. Implement and review the PMSH v5 schema plus legacy decode, bounds validation, and import coverage.
