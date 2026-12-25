@@ -9462,6 +9462,7 @@ dependencies = [
  "pulsar_std",
  "pulsar_traits",
  "pulsar_world_registry",
+ "quasar-voice",
  "render_bps_plugin",
  "rust_plugin",
  "scenedb_api",
@@ -17244,7 +17245,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=448a672979ed7c2c307654d72314004e844eab2b#448a672979ed7c2c307654d72314004e844eab2b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17255,12 +17256,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=448a672979ed7c2c307654d72314004e844eab2b#448a672979ed7c2c307654d72314004e844eab2b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=448a672979ed7c2c307654d72314004e844eab2b#448a672979ed7c2c307654d72314004e844eab2b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 dependencies = [
  "quasar-core",
 ]
@@ -17268,12 +17269,12 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=448a672979ed7c2c307654d72314004e844eab2b#448a672979ed7c2c307654d72314004e844eab2b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 
 [[package]]
 name = "quasar-voice"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=448a672979ed7c2c307654d72314004e844eab2b#448a672979ed7c2c307654d72314004e844eab2b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 dependencies = [
  "opus1",
  "quasar-audio",

@@ -684,9 +684,9 @@ platform_windows_plugin            = { path = "plugins/vendor/platform_windows" 
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Quasar, the audio engine (its repository: Quasar): playback, and how sound gets through a level.
-quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "448a672979ed7c2c307654d72314004e844eab2b" }
-quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "448a672979ed7c2c307654d72314004e844eab2b" }
-quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "448a672979ed7c2c307654d72314004e844eab2b" }
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
+quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
+quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }

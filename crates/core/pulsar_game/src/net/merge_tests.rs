@@ -206,7 +206,7 @@ fn who_hears_a_player_is_said_by_the_zone_they_are_in() {
     };
     let a = News {
         made: vec![made(1, "cart"), made(2, "ann")],
-        mail: vec![hers(2)],
+        mail: vec![hers(2), controls(2, 1)],
         views: vec![(HER, [1.0, 2.0, 3.0])],
         speaks: vec![says(2, 20.0)],
         ..News::default()
