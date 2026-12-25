@@ -534,6 +534,96 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     );
 }
 
+/// The upscaling preset for as long as this lives; dropping it restores the
+/// shipped one (the settings are the process's).
+struct Upscaling;
+
+impl Upscaling {
+    fn set(&self, preset: &str) {
+        pulsar_settings::register_all_settings(engine_state::global_config());
+        engine_state::global_config()
+            .owner_handle(engine_state::settings::NS_PROJECT, "rendering")
+            .expect("the rendering settings")
+            .set("tsr_quality", preset)
+            .expect("set");
+    }
+}
+
+impl Drop for Upscaling {
+    fn drop(&mut self) {
+        self.set("auto");
+    }
+}
+
+/// A size on screen is the display's: just inside the switch size the impostor
+/// draws, just outside the triangles, at every render scale. A new scale is the
+/// next frame's, in the graph that already drew, and its picture is the one of
+/// a renderer made at it.
+#[test]
+fn a_new_render_scale_moves_no_hand_over_and_needs_no_new_graph() {
+    let Some((harness, _project, _held)) = setup("impostor-render-scale") else {
+        return;
+    };
+    // Where the bounds are as wide on the display as the switch: in radii from
+    // the mesh, as `camera` takes it (45 degrees, up a third of the way).
+    let shipped = helio_mesh_api::ImpostorSwitch {
+        size: helio_core::DisplayPixels(680.0),
+        ..Default::default()
+    };
+    let projection = 1.0 / 22.5f32.to_radians().tan();
+    let width = helio_mesh_api::impostor_switch_width(RADIUS, shipped);
+    let at_switch = projection * SIZE as f32 / width / (1.0f32 + 1.0 / 9.0).sqrt();
+    let [near, far] = [0.85, 1.15].map(|side| camera(at_switch * side));
+
+    // Any atlas shows which one draws: a small one is baked sooner.
+    let _baking = [
+        ("bake_views", 4.0, 12.0),
+        ("bake_resolution", 64.0, 256.0),
+        ("bake_texel_cm", 0.0, 5.5),
+        ("bake_supersample", 1.0, 3.0),
+        ("bake_occlusion_rays", 0.0, 6.0),
+        ("bake_visibility_rays", 0.0, 12.0),
+    ]
+    .map(|(key, value, shipped)| ImpostorSetting::set(key, value, shipped));
+    let upscaling = Upscaling;
+    upscaling.set("performance");
+    let state = scene(lumpy_mesh(true));
+    let mut renderer = harness.unjittered(&state, far);
+    harness.until_resident(&mut renderer, far);
+    let built = renderer.graph_revision();
+    let mut widths = Vec::new();
+    for preset in ["performance", "native", "quality"] {
+        upscaling.set(preset);
+        harness.frames(&mut renderer, near, 1);
+        let drawn = renderer.drawn_resolution().expect("a frame was drawn");
+        widths.push(drawn.internal[0]);
+        for (view, camera, impostors) in [("near", near, 0), ("far", far, 1)] {
+            // The count is read back some frames later.
+            harness.frames(&mut renderer, camera, 12);
+            assert_eq!(
+                stat(&renderer, helio_mesh_api::stats::IMPOSTOR_INSTANCES),
+                impostors,
+                "{preset}: impostors drawn {view} of the switch"
+            );
+        }
+        println!("{preset}: the hand-over is where it was");
+    }
+    assert_eq!(widths, [SIZE / 2, SIZE, SIZE * 3 / 4]);
+    assert_eq!(renderer.graph_revision(), built, "a scale built a graph");
+
+    harness.frames(&mut renderer, far, SETTLE);
+    let stepped = harness.sequence(&mut renderer, far);
+    drop(renderer);
+    let mut made = harness.unjittered(&state, far);
+    harness.until_resident(&mut made, far);
+    let difference = against_all(&stepped, &harness.sequence(&mut made, far));
+    println!("stepped to a scale against made at it: {difference:?}");
+    assert!(
+        difference.coverage_error < 0.02 && difference.color_error < 1.0,
+        "{difference:?}"
+    );
+}
+
 #[test]
 fn a_textured_cut_out_mesh_is_baked_with_its_materials() {
     let Some((harness, project, _held)) = setup("impostor-textured") else {

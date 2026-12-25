@@ -64,47 +64,12 @@ pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
         rayon::ThreadPoolBuilder::new()
             .num_threads((cores / 2).max(1))
             .thread_name(|index| format!("{BACKGROUND_POOL}-{index}"))
-            .start_handler(|_| let_others_go_first())
+            .start_handler(|_| helio_tasks::let_others_go_first())
             .spawn_handler(|thread| start_worker(thread, BACKGROUND_POOL, "background work"))
             .build()
             .expect("the machine starts threads")
     })
     .spawn(work);
-}
-
-/// Give the calling thread what the others leave of the cores: several game
-/// servers may share a machine. If the system refuses, it stays as it is.
-fn let_others_go_first() {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        const PRIO_PROCESS: u32 = 0;
-        const THIS_THREAD: u32 = 0;
-        extern "C" {
-            fn setpriority(which: u32, who: u32, nice: i32) -> i32;
-        }
-        // SAFETY: takes numbers only. Here each thread has a niceness.
-        unsafe { setpriority(PRIO_PROCESS, THIS_THREAD, 10) };
-    }
-    #[cfg(target_vendor = "apple")]
-    {
-        const QOS_CLASS_UTILITY: u32 = 0x11;
-        extern "C" {
-            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
-        }
-        // SAFETY: takes numbers only, about the calling thread.
-        unsafe { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
-    }
-    #[cfg(windows)]
-    {
-        const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetCurrentThread() -> *mut std::ffi::c_void;
-            fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
-        }
-        // SAFETY: the handle stands for the calling thread and is not closed.
-        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-    }
 }
 
 /// Start a rayon worker as a registered thread.
