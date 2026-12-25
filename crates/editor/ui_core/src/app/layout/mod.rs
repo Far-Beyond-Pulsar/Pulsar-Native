@@ -670,9 +670,7 @@ struct SavedRestore {
 
 impl SavedRestore {
     fn read(root: &std::path::Path, slot: u32) -> Option<Self> {
-        let mut layout = LayoutStore::global().read_slot(root, slot)?;
-        layout.absolutize(root);
-        layout.drop_repeated_files();
+        let mut layout = saved_level::read_layout(root, slot)?;
         let first_level = saved_level::shown_level(&layout, saved_level::is_there);
         // Offer tabs shelved last time again; they resolve with everything else.
         layout.reinsert_dormant();

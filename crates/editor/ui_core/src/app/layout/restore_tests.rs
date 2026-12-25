@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use gpui::{AppContext as _, Entity, TestAppContext, WindowOptions};
 use ui::dock::{DockAreaState, LazyPanel, PanelInfo, PanelState, TabPanel};
 
-use super::format::{layout_path, write_slot, SavedWindowLayout, PRIMARY_SLOT};
+use super::format::{layout_path, read_slot, write_slot, SavedWindowLayout, PRIMARY_SLOT};
 use crate::app::PulsarApp;
 
 /// A project whose layout holds a tab for each of `levels`, `shown` in front.
@@ -36,6 +36,34 @@ fn project(levels: &[&str], shown: usize) -> tempfile::TempDir {
     };
     write_slot(&layout_path(project.path()), PRIMARY_SLOT, &layout).unwrap();
     project
+}
+
+/// The panel's own choice and the restore's both leave out the tab that goes.
+#[test]
+fn the_level_chosen_is_one_that_keeps_its_tab() {
+    let (city, default) = ("scene/city.level", "scene/default.level");
+    let project = project(&[city, default], 1);
+    let path = layout_path(project.path());
+    let mut layout = read_slot(&path, PRIMARY_SLOT).unwrap();
+    let mut hidden = layout.dock.center.clone();
+    hidden
+        .children
+        .insert(0, PanelState::default().with_file("x.rs"));
+    hidden.info = PanelInfo::tabs(0);
+    let mut front = layout.dock.center.clone();
+    front.children.truncate(1);
+    front.info = PanelInfo::tabs(0);
+    layout.dock.center = PanelState {
+        panel_name: "StackPanel".into(),
+        children: vec![hidden, front],
+        info: PanelInfo::stack(vec![], gpui::Axis::Horizontal),
+    };
+    write_slot(&path, PRIMARY_SLOT, &layout).unwrap();
+    // City's tab in the first group goes: the one in front stays.
+    assert_eq!(
+        super::saved_level(project.path()),
+        Some(project.path().join(default))
+    );
 }
 
 /// One restored tab.
