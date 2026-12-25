@@ -225,7 +225,8 @@ clippy:
 # tool and name no kind beyond architecture/kind-names.txt; `--update` records
 # fixed violations. Then the file access gate: who lifts clippy.toml's ban on
 # std::fs is in architecture/std-fs-allowed.txt. Then the plugin gate: how plugins
-# use each other, with architecture/plugin-access-allowed.txt. All are tools/repo_check.
+# use each other, with architecture/plugin-access-allowed.txt. Then the SDK gate:
+# a game has every file its crates embed. All are tools/repo_check.
 arch *args:
     cargo repo-check arch {{args}}
 
