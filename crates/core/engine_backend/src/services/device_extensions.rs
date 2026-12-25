@@ -59,7 +59,7 @@ pub fn request_device(
 
 #[cfg(any(windows, target_os = "linux"))]
 mod vulkan {
-    use std::ffi::{CStr, c_void};
+    use std::ffi::{c_void, CStr};
     use std::marker::PhantomData;
 
     use ash::{ext, khr, vk};
