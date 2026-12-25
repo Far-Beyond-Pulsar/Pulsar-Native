@@ -3086,6 +3086,23 @@ dither ("Thinned leaf dither" below).
   prototype) is not kept: the loader places meshes, not instancers. A source over the loader's baked triangle
   limit cannot be imported this way. Not run on the bench assets.
 
+### Triangles drawn per frame in the forest (2026-12-25, measured)
+
+Read over the editor's MCP server (Plugin_Meshes#79). RTX 4090, `forest_ref_layout` (virtual geometry on for the
+tree layer only), fog off, `impostors.switch_pixels` 320, viewport 3052x1169 rendered at 2045x784 (TSR balanced),
+camera held at the stations of `bench\cameras\forest_ref_layout.json`, three samples a station (they agree to 0.2%).
+
+| Station | Clade (near trees) | Full meshes (shrubs, ground cover) | Impostors (12 triangles a box) | Total | Classic instead of Clade: full meshes |
+|---|---|---|---|---|---|
+| floor | 2,340,000 | 27,418,646 | 1,261,000 (105,086) | 31,020,000 | 61,688,850 |
+| canopy | 257,000 | 0 | 1,249,000 (104,102) | 1,506,000 | 3,143,352 |
+| ridge | 0 | 0 | 915,000 (76,221) | 915,000 | 0 |
+
+Method: the `clade_frame_report` tool (call twice, a few seconds apart) gives `triangles`, what the Clade cull emits
+after culling; `show_performance` gives `foliage.stored.near_triangles` (what the near drawer's indirect draws
+submit, after view culling) and `foliage.stored.as_impostors`. Shadow casters and the terrain are not counted.
+A level saved with `StoredFoliageComponent` must name `FoliageVolume` first (no alias), or it loads with no foliage.
+
 ## Report (helio-architecture)
 
 - **Design:**
