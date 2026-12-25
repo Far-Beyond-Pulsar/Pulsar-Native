@@ -15,17 +15,15 @@ use helio::{
     required_experimental_features, required_wgpu_features, required_wgpu_limits, Camera,
     RendererBuilder, RendererConfig,
 };
-use helio_core::graph::ports::{
-    Access, Buffer, Contract, Io, Layout, Port, PortDecl,
-};
+use helio_core::graph::ports::{Access, Buffer, Contract, Io, Layout, Port, PortDecl};
 use helio_core::{
     gpu_cache::GpuCache, PassContext, PassIo, PortReads, PrepareContext, RenderPass,
     Result as HelioResult,
 };
 use helio_feature_api::{Feature, FeatureRegistrar, NodeBuild, NodeDescriptor};
 use helio_frame_api::rays::light_samples::{
-    self, LightBatch, LightBatchBuffers, LightEvaluation, LightQuery, LightSample,
-    LightBatchPorts, ShaderResourceCounts, QUERY_ANY_SIDE,
+    self, LightBatch, LightBatchBuffers, LightBatchPorts, LightEvaluation, LightQuery, LightSample,
+    ShaderResourceCounts, QUERY_ANY_SIDE,
 };
 use helio_frame_api::rays::stream::{self, pack_unit, StreamHeader};
 use helio_frame_api::{sampling::hash, FrameNode, Slot};
@@ -113,7 +111,10 @@ fn add_passes(
     let at_bufs = Arc::new(LightBatchBuffers::new(build.env.device, &batch_at));
 
     let mut io = Io::default();
-    let ports = [batch_draw.declare_owner(&mut io), batch_at.declare_owner(&mut io)];
+    let ports = [
+        batch_draw.declare_owner(&mut io),
+        batch_at.declare_owner(&mut io),
+    ];
     build.graph.add_pass(Box::new(SeedQueriesPass {
         decls: io.into_ports(),
         ports,
@@ -264,7 +265,11 @@ fn parity(@builtin(global_invocation_id) id: vec3<u32>) {
 fn outputs() -> [Contract<Buffer>; 3] {
     let rows = |name, id, stride| Contract::buffer(name, Layout { id, stride });
     [
-        rows("parity_inline_draw", "test.parity.sample", LightSample::BYTES),
+        rows(
+            "parity_inline_draw",
+            "test.parity.sample",
+            LightSample::BYTES,
+        ),
         rows("parity_inline_at", "test.parity.sample", LightSample::BYTES),
         rows("parity_inline_density", "test.parity.density", 4),
     ]
@@ -474,10 +479,8 @@ impl RenderPass for ReadbackPass {
 
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
         let _ = (self.ports.draw, self.ports.at);
-        let [inline_draw, inline_at, inline_density] = self
-            .ports
-            .outputs
-            .map(|port| ctx.buffer(port).clone());
+        let [inline_draw, inline_at, inline_density] =
+            self.ports.outputs.map(|port| ctx.buffer(port).clone());
         let sample_bytes = u64::from(QUERIES) * LightSample::BYTES;
         let density_bytes = u64::from(QUERIES) * 4;
         let mut cmds = ctx.graphics_cmds();

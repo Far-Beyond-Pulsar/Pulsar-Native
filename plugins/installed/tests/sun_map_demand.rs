@@ -14,7 +14,8 @@
 
 use helio_core::render_environment::ENVIRONMENT;
 use helio_core::{
-    BufferHandle, GpuCameraUniforms, PassRead, PrepareContext, RenderEnvironment, RenderPass, StandalonePorts,
+    BufferHandle, GpuCameraUniforms, PassRead, PrepareContext, RenderEnvironment, RenderPass,
+    StandalonePorts,
 };
 use helio_light_api::{DirectBuilt, DirectQuality, DIRECTIONAL_LIGHTS};
 use helio_pass_shadow_matrix::ShadowMatrixPass;
@@ -135,18 +136,56 @@ impl Rig {
             (&self.device, &self.queue, &self.storage, self.frame);
         // As the graph runs them: every pass declares, then every pass prepares.
         let consuming = ports_of(&*consumer);
-        let demands = consuming
-            .demands(|demands| consumer.declare_frame_demands(&prepare_context(device, queue, storage, &camera_data, frame, consuming.read()), demands));
+        let demands = consuming.demands(|demands| {
+            consumer.declare_frame_demands(
+                &prepare_context(
+                    device,
+                    queue,
+                    storage,
+                    &camera_data,
+                    frame,
+                    consuming.read(),
+                ),
+                demands,
+            )
+        });
         let sampled = demands.contains(&SUN_SHADOW_MAPS_PIN);
         let mut allocating = ports_of(&self.allocator);
         if sampled {
             allocating = allocating.with_demanded(SUN_SHADOW_MAPS_PIN);
         }
-        self.allocator.prepare(&prepare_context(device, queue, storage, &camera_data, frame, allocating.read())).unwrap();
-        consumer.prepare(&prepare_context(device, queue, storage, &camera_data, frame, consuming.read())).unwrap();
+        self.allocator
+            .prepare(&prepare_context(
+                device,
+                queue,
+                storage,
+                &camera_data,
+                frame,
+                allocating.read(),
+            ))
+            .unwrap();
+        consumer
+            .prepare(&prepare_context(
+                device,
+                queue,
+                storage,
+                &camera_data,
+                frame,
+                consuming.read(),
+            ))
+            .unwrap();
         let asked = allocating.demands(|demands| {
-            self.allocator
-                .declare_frame_demands(&prepare_context(device, queue, storage, &camera_data, frame, allocating.read()), demands)
+            self.allocator.declare_frame_demands(
+                &prepare_context(
+                    device,
+                    queue,
+                    storage,
+                    &camera_data,
+                    frame,
+                    allocating.read(),
+                ),
+                demands,
+            )
         });
         let drawn = asked.contains(&"hiz_nearest");
         assert_eq!(drawn, sampled, "the allocator follows the demand");
