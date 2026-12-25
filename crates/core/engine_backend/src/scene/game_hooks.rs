@@ -425,6 +425,48 @@ pub fn level_end_hooks() -> Vec<&'static LevelEndRegistration> {
     hooks
 }
 
+/// What a plugin does right before the game is saved, a level is left or a
+/// server writes the world it keeps: components are what is saved, so one that
+/// keeps state somewhere else (a simulation on a thread of its own) writes it
+/// into its components here. On the tick, so it copies and encodes nothing.
+/// It finds the state in its components again when they begin play.
+///
+/// Not called in a world that several servers share: what is made in play goes
+/// from one to the other there.
+///
+/// How others do it: another engine's `UObject::PreSave` and SPUD's
+/// `ISpudObjectCallback::SpudPreStore` are the same moment, an object each.
+pub struct BeforeSaveRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog (`<kind>.<what>`); hooks run in
+    /// name order.
+    pub name: &'static str,
+    pub before_save: fn(world: &mut World, scope: &mut pulsar_world_registry::SessionScope),
+}
+
+impl pulsar_plugins::Contribution for BeforeSaveRegistration {
+    const CATEGORY: &'static str = "game.before_save";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(BeforeSaveRegistration);
+
+/// Every enabled before-save hook, in name order.
+pub fn before_save_hooks() -> Vec<&'static BeforeSaveRegistration> {
+    let mut hooks: Vec<_> = pulsar_plugins::registered::<BeforeSaveRegistration>().collect();
+    hooks.sort_by_key(|hook| hook.name);
+    hooks
+}
+
 /// What a plugin does when the game is paused (Play-in-Editor's pause button,
 /// a suspended app): nothing ticks until it goes on, so what runs on a clock
 /// of its own (sounds) is stopped here. There is no hook for going on: the
