@@ -160,7 +160,7 @@ pub(crate) fn handle_import_source(
             .to_ascii_lowercase();
         by_ext.entry(ext).or_default().push(path);
     }
-    crate::configurator::offer_import(root, by_ext, cx);
+    crate::configurator::offer_import(root, by_ext, window.window_handle(), cx);
     cx.notify();
 }
 
@@ -440,6 +440,10 @@ mod tests {
             "no longer a linked asset"
         );
 
+        // The notice that the import started hides itself first.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(10));
+        cx.run_until_parked();
         cx.update(|window, _| window.remove_window());
         cx.run_until_parked();
     }

@@ -1042,7 +1042,7 @@ All must be compiled against the same rustc version as the engine binary.
 
 A plugin can offer extra work for an import without the engine knowing what
 it is. `plugin_editor_api::import_companion` defines `ImportCompanion`:
-`offer(&ImportProbe)` (shown as a checkbox in the import configurator, only
+`offer(&ImportProbe)` (shown as a checkbox in the import window, only
 when the plugin has something to say about the sources) and
 `run(&ImportCompanionContext)` (after the native asset exists). The data both
 ways is neutral: the host passes `SourceSurface`s (a mesh slot, its name and
