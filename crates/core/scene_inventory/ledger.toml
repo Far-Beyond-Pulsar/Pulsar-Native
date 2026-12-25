@@ -1292,12 +1292,3 @@ target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree/tests/light_tree_gpu.rs"
 status = "unverified"
 
-[[pass]]
-crate = "helio-pass-air-light"
-in_default_graph = true
-reads = []
-owner = "helio-pass-air-light"
-disposition = "keep: the light that reaches the air from all sides (helio_frame_api::air_light), over frame contracts alone; reads no scene buffer"
-target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
-test = "crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests"
-status = "unverified"

@@ -203,7 +203,7 @@ Three ways to change code while something runs, which are easy to mix up:
 
 | | Changes | Document |
 |---|---|---|
-| Play in Editor | the project's game: scripts are loaded again while it plays, Rust code with the next Play | [`GAME_CODE_AND_BUILD_PLAN.md`](.agents/GAME_CODE_AND_BUILD_PLAN.md) |
+| Play in Editor | the project's game: scripts are loaded again while it plays, Rust code with the next Play | [`GAME_BUILD.md`](.agents/GAME_BUILD.md) |
 | Hot reload | a built game's Rust code, while it runs | [`HOT_RELOAD.md`](.agents/HOT_RELOAD.md) |
 | Live edit (`just live`) | the engine's own code, while the editor runs | [`LIVE_EDIT.md`](.agents/LIVE_EDIT.md) |
 
