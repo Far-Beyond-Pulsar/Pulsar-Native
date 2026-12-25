@@ -1,6 +1,6 @@
 //! A running program on Windows, through the functions debuggers use.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::io::{Cursor, Error};
 use std::path::{Path, PathBuf};
@@ -11,14 +11,13 @@ use anyhow::{Context as _, Result, bail};
 use object::Object as _;
 use pdb::FallibleIterator as _;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{
     CONTEXT, CONTEXT_CONTROL_AMD64, FlushInstructionCache, GetThreadContext, WriteProcessMemory,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, TH32CS_SNAPMODULE,
-    TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Memory::{
@@ -26,8 +25,8 @@ use windows_sys::Win32::System::Memory::{
     VirtualAllocEx, VirtualProtectEx, VirtualQueryEx,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateRemoteThread, GetExitCodeThread, OpenProcess, OpenThread, PROCESS_ALL_ACCESS,
-    ResumeThread, SuspendThread, THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    CreateRemoteThread, GetExitCodeThread, OpenProcess, PROCESS_ALL_ACCESS, ResumeThread,
+    SuspendThread, THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
 use super::{BETWEEN_TRIES, Pause, TRIES};
@@ -47,6 +46,21 @@ const REACH: u64 = 1 << 31;
 /// seconds, with a part of the program standing still.
 const STOPPING: Duration = Duration::from_millis(60);
 const REGISTERING: u32 = 10_000;
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    /// The thread of a program that started after another, or its first. The
+    /// documented way lists every thread of the computer: a tenth of a second
+    /// where there are thousands.
+    fn NtGetNextThread(
+        process: HANDLE,
+        after: HANDLE,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        thread: *mut HANDLE,
+    ) -> NTSTATUS;
+}
 
 /// Something the system keeps for this program until it is closed.
 #[derive(Debug)]
@@ -188,15 +202,18 @@ impl Process {
         for _ in 0..TRIES {
             // One after the other first: a thread that takes long to stop then keeps
             // no other waiting.
-            for thread in self.threads()? {
-                drop(Held::new(thread));
+            let mut last: Option<Thread> = None;
+            while let Some(mut thread) = self.thread_after(last.as_ref()) {
+                thread.stop();
+                thread.go_on();
+                last = Some(thread);
             }
             let started = Instant::now();
-            if let Some(held) = self.stop(started, patches)? {
+            if let Some(held) = self.stop(started, patches) {
                 for (from, to) in patches.iter().flat_map(|patch| &patch.redirects) {
                     self.redirect(*from, *to)?;
                 }
-                let threads = held.len();
+                let threads = held.iter().filter(|thread| thread.stands).count();
                 drop(held);
                 let took = started.elapsed();
                 return Ok(Pause { took, threads });
@@ -276,70 +293,61 @@ impl Process {
         }
     }
 
-    fn threads(&self) -> Result<Vec<u32>> {
-        let mut threads = Vec::new();
-        // SAFETY: the entry is as big as it says, and outlives the calls.
-        unsafe {
-            let list = Handle::new(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0))?;
-            let mut entry: THREADENTRY32 = std::mem::zeroed();
-            entry.dwSize = size_of::<THREADENTRY32>() as u32;
-            let mut more = Thread32First(list.0, &mut entry);
-            while more != 0 {
-                if entry.th32OwnerProcessID == self.id {
-                    threads.push(entry.th32ThreadID);
-                }
-                more = Thread32Next(list.0, &mut entry);
-            }
-        }
-        Ok(threads)
+    /// The thread that started after `last`, or the first.
+    fn thread_after(&self, last: Option<&Thread>) -> Option<Thread> {
+        let last = last.map_or(null_mut(), |thread| thread.handle.0);
+        let access = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT;
+        let mut next = null_mut();
+        // SAFETY: both handles are open, and `next` outlives the call.
+        let status = unsafe { NtGetNextThread(self.handle.0, last, access, 0, 0, &mut next) };
+        let handle = (status >= 0).then(|| Handle::new(next).ok())??;
+        let stands = false;
+        Some(Thread { handle, stands })
     }
 
-    /// Stop every thread, also those that start meanwhile. `None`, with all of them
-    /// going on, when that takes too long or one is where a jump will be.
-    fn stop(&self, started: Instant, patches: &[Patch]) -> Result<Option<Vec<Held>>> {
-        let mut held = Vec::new();
-        let mut seen = HashSet::new();
-        loop {
-            let before = seen.len();
-            for id in self.threads()? {
-                if !seen.insert(id) {
-                    continue;
-                }
-                // One that ended meanwhile needs no stop.
-                let Some(thread) = Held::new(id) else {
-                    continue;
-                };
-                let entering = thread.at().is_none_or(|at| {
+    /// Stop every thread. `None`, with all of them going on, when that takes too
+    /// long or one is where a jump will be.
+    fn stop(&self, started: Instant, patches: &[Patch]) -> Option<Vec<Thread>> {
+        let mut held: Vec<Thread> = Vec::new();
+        // One that starts meanwhile comes last, and who could start more stands.
+        while let Some(mut thread) = self.thread_after(held.last()) {
+            // One that ended meanwhile needs no stop.
+            let entering = thread.stop()
+                && thread.at().is_none_or(|at| {
                     let mut redirects = patches.iter().flat_map(|patch| &patch.redirects);
                     redirects.any(|(from, _)| (from + 1..from + JUMP as u64).contains(&at))
                 });
-                held.push(thread);
-                if entering || started.elapsed() > STOPPING {
-                    return Ok(None);
-                }
-            }
-            if seen.len() == before {
-                return Ok(Some(held));
+            held.push(thread);
+            if entering || started.elapsed() > STOPPING {
+                return None;
             }
         }
+        Some(held)
     }
 }
 
-/// A thread that stands still, until this is dropped.
-struct Held(Handle);
+/// A thread of the program. When this one is dropped, it goes on.
+struct Thread {
+    handle: Handle,
+    stands: bool,
+}
 
-impl Held {
-    fn new(id: u32) -> Option<Self> {
-        // SAFETY: they take no memory of this program.
-        unsafe {
-            let thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, 0, id);
-            let thread = Handle::new(thread).ok()?;
-            (SuspendThread(thread.0) != u32::MAX).then(|| {
-                let held = Self(thread);
-                // Only asking where it is waits until it stands.
-                held.at();
-                held
-            })
+impl Thread {
+    /// Have it stand still, and say whether it does.
+    fn stop(&mut self) -> bool {
+        // SAFETY: the handle is open.
+        self.stands = unsafe { SuspendThread(self.handle.0) != u32::MAX };
+        if self.stands {
+            // Only asking where it is waits until it stands.
+            self.at();
+        }
+        self.stands
+    }
+
+    fn go_on(&mut self) {
+        if std::mem::take(&mut self.stands) {
+            // SAFETY: the handle is open, and it was stopped by this.
+            unsafe { ResumeThread(self.handle.0) };
         }
     }
 
@@ -351,15 +359,14 @@ impl Held {
         unsafe {
             let mut context: Aligned = std::mem::zeroed();
             context.0.ContextFlags = CONTEXT_CONTROL_AMD64;
-            (GetThreadContext(self.0.0, &mut context.0) != 0).then_some(context.0.Rip)
+            (GetThreadContext(self.handle.0, &mut context.0) != 0).then_some(context.0.Rip)
         }
     }
 }
 
-impl Drop for Held {
+impl Drop for Thread {
     fn drop(&mut self) {
-        // SAFETY: it was stopped by this.
-        unsafe { ResumeThread(self.0.0) };
+        self.go_on();
     }
 }
 
