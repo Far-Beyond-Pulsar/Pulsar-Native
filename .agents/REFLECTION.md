@@ -97,7 +97,7 @@ pub trait EngineClass: Any + Send + Sync {
 - Getter/setter closures for reading/writing the field on any `Box<dyn EngineClass>`
 - Default value and category for the editor UI
 - `replicated` (`#[property(replicated)]`): in a multiplayer game the server's value reaches the players who have
-  the object ([MULTIPLAYER_GAME_PLAN.md](MULTIPLAYER_GAME_PLAN.md), section 16)
+  the object ([MULTIPLAYER_GAME.md](MULTIPLAYER_GAME.md), "Replicated variables and properties")
 
 ### Property defaults
 
@@ -148,17 +148,17 @@ type debugger lists what it is given.)
 
 ## Components in the World
 
-Engine components are typed values in SceneDB's `World`, registered with
-`#[register_world_component]` on an inherent `impl Type {}`
-(`pulsar_world_registry`; the class name is the type name). Reflection
+Components are typed values in SceneDB's `World`, registered with
+`pulsar_world_registry` (`SCENE_DATA.md`, "Components and registration"; the
+class name is the type name). Reflection
 supplies their properties and methods: the properties panel, scripts and
 history read and write the live value through `get_dyn` / `get_dyn_mut` and
 the reflected getters and setters. See
-[SCENEDB_MIGRATION.md](SCENEDB_MIGRATION.md).
+[SCENE_DATA.md](SCENE_DATA.md).
 
 Component lifecycles (`begin_play`, `tick`, events, `end_play`) are
 lifecycle tables (`ActorTable`) generated for the component by
-`#[register_component_runtime]` and run on the live value; see [`COMPONENT_RUNTIME_GAPS.md`](COMPONENT_RUNTIME_GAPS.md).
+`#[register_component_runtime]` and run on the live value; see [`COMPONENT_LIFECYCLE.md`](COMPONENT_LIFECYCLE.md).
 
 `pulsar_reflection` still defines `ComponentRuntimeBehavior`,
 `RuntimeBehaviorRegistration` and `apply_runtime_behavior_for_class` (the

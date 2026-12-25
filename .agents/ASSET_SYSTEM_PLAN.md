@@ -57,7 +57,7 @@ simulation buffers. They are not project assets shared between components.
 4. **Release.** GPU forms of assets with no references are released.
 5. **Remaining readers** in the gap table move to the system, or are recorded
    here with the reason they stay.
-6. **Delete and document.** `.agents/MEMORY.md`, `SCENEDB_MIGRATION.md`,
+6. **Delete and document.** `.agents/MEMORY.md`, `SCENE_DATA.md`,
    `LEVEL_LOADING.md`; ledger rows.
 
 Meshes and animation already use SceneDB loaders. Mesh geometry's GPU sharing
@@ -138,5 +138,5 @@ Open, from this work:
   textures rebinds its users up to five more times while loading.
 - No measurement yet of load time or video memory with coarse-first
   materials.
-- `.agents/MEMORY.md`, `LEVEL_LOADING.md` and `SCENEDB_MIGRATION.md` are
+- `.agents/MEMORY.md`, `LEVEL_LOADING.md` and `SCENE_DATA.md` are
   updated; scene ledger rows were not added (the gate passes without them).

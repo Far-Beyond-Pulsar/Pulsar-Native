@@ -6,13 +6,11 @@
 //! allowed on an item that denies the ban again (`#[allow(clippy::all)]
 //! #[deny(clippy::disallowed_methods)]`, generated code).
 
-mod code;
-
 use regex::Regex;
 
 use super::methods::PATH_METHODS;
+use crate::code::{code_of, group_end, item_end};
 use crate::Result;
-use code::{code_of, group_end, item_end};
 
 struct Patterns {
     /// The lint, its old name, and what else switches it off.
