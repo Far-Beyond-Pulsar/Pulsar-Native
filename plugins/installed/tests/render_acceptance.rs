@@ -3229,7 +3229,7 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
     // The solver's kernels compile beside the frames.
     let live = |renderer: &HelioRenderer| {
         renderer
-            .debug_pass::<helio_pass_neural_fluids::NeuralFluidsPass>()
+            .debug_pass::<helio_pass_neural_fluids::NeuralFluidsDensityPass>()
             .is_some_and(|pass| pass.simulations().is_live(0))
     };
     let waited = std::time::Instant::now();
@@ -3242,8 +3242,8 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
     harness.frames_at_least(&mut renderer, || {}, 90);
 
     let texture = renderer
-        .debug_pass::<helio_pass_neural_fluids::NeuralFluidsPass>()
-        .and_then(helio_pass_neural_fluids::NeuralFluidsPass::sim_density)
+        .debug_pass::<helio_pass_neural_fluids::NeuralFluidsDensityPass>()
+        .and_then(helio_pass_neural_fluids::NeuralFluidsDensityPass::sim_density)
         .expect("the editor graph simulates the gas");
     let side = texture.size().width;
     assert_eq!(side, 64, "the settings' default simulation resolution");
