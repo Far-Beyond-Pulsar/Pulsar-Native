@@ -67,6 +67,19 @@ impl PlatformFamily {
             Self::Console => "Consoles",
         }
     }
+
+    /// The system as `std::env::consts::OS` names it; empty for a family of
+    /// several.
+    pub fn os(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+            Self::MacOs => "macos",
+            Self::Ios => "ios",
+            Self::Android | Self::Quest => "android",
+            Self::Web | Self::Bsd | Self::Unix | Self::Other | Self::Console => "",
+        }
+    }
 }
 
 macro_rules! platforms {

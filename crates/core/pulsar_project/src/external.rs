@@ -24,7 +24,9 @@ use engine_fs::providers::{FsProvider, LocalFsProvider};
 use pulsar_plugins::{External, ExternalFile, PluginDescriptor};
 use serde::{Deserialize, Serialize};
 
-use crate::hash;
+use crate::descriptor::ProjectDescriptor;
+use crate::local_plugins::{self, TrustStore};
+use crate::{hash, paths};
 
 /// Changes with what is accepted and downloaded, for a view that shows it.
 pub fn revision() -> u64 {
@@ -35,6 +37,26 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 
 /// This machine's system, as [`ExternalFile::os`] names it.
 pub const HOST: &str = std::env::consts::OS;
+
+/// Where a shipped game keeps the terms of others' files, beside its program.
+pub const LICENSES: &str = "Licenses";
+
+/// What the project's game has beside its program on `os` for the project's own
+/// plugins: files no build makes, each with its path there.
+pub fn beside_game(project_root: &Path, trust: &TrustStore, os: &str) -> Vec<(PathBuf, String)> {
+    // A project whose descriptor does not read is not built.
+    let Ok(project) = ProjectDescriptor::read(project_root) else {
+        return Vec::new();
+    };
+    let store = trust.external();
+    local_plugins::in_game(project_root, &project.plugins, trust)
+        .iter()
+        .flat_map(|plugin| {
+            let folder = paths::join(project_root, &plugin.dir);
+            store.shipped(&plugin.descriptor, &folder, os)
+        })
+        .collect()
+}
 
 /// Gets what is at an address.
 pub trait Fetch {
@@ -184,6 +206,35 @@ impl ExternalStore {
         Ok(())
     }
 
+    /// What a game with `plugin`, whose folder is `folder`, has beside its
+    /// program on `os`, each file with its path there: the files the plugin
+    /// ships and, with them, the terms they come under. Nothing without files.
+    fn shipped(
+        &self,
+        plugin: &PluginDescriptor,
+        folder: &Path,
+        os: &str,
+    ) -> Vec<(PathBuf, String)> {
+        let mut shipped = Vec::new();
+        for external in &plugin.external {
+            let dir = self.dir(&plugin.id, external);
+            let before = shipped.len();
+            for file in external.files_for(os).filter(|file| file.ship) {
+                let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+                shipped.push((dir.join(&file.path), name.to_owned()));
+            }
+            if shipped.len() == before {
+                continue;
+            }
+            let terms = format!("{LICENSES}/{}-{}", plugin.id, external.id);
+            shipped.push((dir.join(&external.license.path), format!("{terms}.txt")));
+            if let Some(notices) = &external.notices {
+                shipped.push((folder.join(notices), format!("{terms}-notices.txt")));
+            }
+        }
+        shipped
+    }
+
     fn missing<'a>(
         &self,
         plugin: &str,
@@ -305,6 +356,7 @@ mod tests {
                 file("include/x.h", "header", None),
                 file("bin/x.dll", "library", Some("windows")),
             ],
+            notices: Some("NOTICES.txt".into()),
         }
     }
 
@@ -386,6 +438,28 @@ mod tests {
             .download(ID, &external, "windows", &server, &mut |_, _| true)
             .unwrap();
         assert_eq!(*server.asked.borrow(), ["bin/x.dll"]);
+    }
+
+    #[test]
+    fn a_shipped_file_goes_with_its_terms_and_alone_nothing_does() {
+        let (_dir, store) = store();
+        let mut plugin =
+            PluginDescriptor::parse("id = \"x.sdk\"\nname = \"X\"\nroot = \"x\"").unwrap();
+        plugin.external = vec![external()];
+        let files = store.dir(ID, &external());
+        let folder = Path::new("extensions/x");
+        assert_eq!(
+            store.shipped(&plugin, folder, "windows"),
+            [
+                (files.join("bin/x.dll"), "x.dll".to_owned()),
+                (files.join("LICENSE.txt"), "Licenses/x.sdk-sdk.txt".into()),
+                (
+                    folder.join("NOTICES.txt"),
+                    "Licenses/x.sdk-sdk-notices.txt".into()
+                ),
+            ]
+        );
+        assert!(store.shipped(&plugin, folder, "linux").is_empty());
     }
 
     #[test]

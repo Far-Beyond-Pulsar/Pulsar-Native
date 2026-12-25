@@ -8,7 +8,6 @@ use std::path::Path;
 use engine_fs::virtual_fs;
 use pulsar_plugins::{credit_logo, Credit, IconFormat, PluginDescriptor, ProjectPlugins};
 
-use crate::external::HOST;
 use crate::local_plugins::{self, TrustStore};
 use crate::paths;
 
@@ -49,23 +48,11 @@ fn of_project(
     trust: &TrustStore,
     installed: &[PluginDescriptor],
 ) -> Vec<Shown> {
-    if !trust.allows(project) {
-        return Vec::new();
-    }
-    let external = trust.external();
     let mut shown = Vec::new();
-    for plugin in local_plugins::discover(project).plugins {
+    for plugin in local_plugins::in_game(project, listed, trust) {
         let descriptor = &plugin.descriptor;
-        let enabled = listed
-            .listed
-            .get(&descriptor.id)
-            .copied()
-            .unwrap_or(descriptor.enabled_by_default);
         // One whose library is loaded is among the installed.
-        if !enabled
-            || installed.iter().any(|other| other.id == descriptor.id)
-            || external.lacking(descriptor, HOST).is_some()
-        {
+        if installed.iter().any(|other| other.id == descriptor.id) {
             continue;
         }
         let folder = paths::join(project, &plugin.dir);

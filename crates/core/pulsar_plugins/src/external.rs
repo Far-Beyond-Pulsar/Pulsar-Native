@@ -16,6 +16,7 @@
 //!     { path = "include/example.h", size = 900, sha256 = "..." },
 //!     { path = "bin/example.dll", size = 5000, sha256 = "...", os = "windows", ship = true },
 //! ]
+//! notices = "NOTICES.txt"
 //! ```
 
 /// One set of files under one license.
@@ -33,6 +34,10 @@ pub struct External {
     pub url: String,
     pub license: ExternalFile,
     pub files: Vec<ExternalFile>,
+    /// A text in the plugin's own folder: what the vendor has a program say
+    /// that is shipped with the files. It goes with them, as the license does.
+    #[serde(default)]
+    pub notices: Option<String>,
 }
 
 /// One file, exactly.
@@ -90,6 +95,9 @@ impl External {
         }
         if self.files.is_empty() {
             return fail("it lists no files".into());
+        }
+        if let Some(notices) = self.notices.as_deref().filter(|path| !is_path(path)) {
+            return fail(format!("`{notices}` is not a relative path"));
         }
         let mut seen = std::collections::BTreeSet::new();
         for file in std::iter::once(&self.license).chain(&self.files) {

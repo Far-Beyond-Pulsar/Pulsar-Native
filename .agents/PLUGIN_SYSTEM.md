@@ -713,6 +713,7 @@ files = [
     { path = "include/example.h", size = 900, sha256 = "..." },
     { path = "bin/example.dll", size = 5000, sha256 = "...", os = "windows", ship = true },
 ]
+notices = "NOTICES.txt"                    # optional, in the plugin's folder
 ```
 
 - **Order.** The Extensions window shows the plugin's "Files from its vendor"; its button opens
@@ -724,6 +725,11 @@ files = [
   never in a project. A build script of the plugin finds them there.
 - **Until then** the plugin is left out of the game with a problem that says so, and the project
   builds without it.
+- **In a shipped game.** A file with `ship = true` is copied beside the program of a packaged game,
+  with the license as `Licenses/<plugin>-<id>.txt` and, when the external names `notices` (a text
+  in the plugin's folder: what the vendor has a program say that is shipped with its files), that
+  too (`pulsar_project::external::beside_game`, placed by `pulsar_platforms::folder::assemble`). A
+  dedicated server gets none.
 
 ## Credits (`[[credits]]`)
 

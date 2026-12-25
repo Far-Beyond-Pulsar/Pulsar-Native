@@ -29,10 +29,10 @@ use std::path::{Path, PathBuf};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
-use pulsar_plugins::{PluginDescriptor, DESCRIPTOR_FILE};
+use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
 use serde::{Deserialize, Serialize};
 
-use crate::external::ExternalStore;
+use crate::external::{ExternalStore, HOST};
 use crate::paths;
 
 /// A plugin of the project that can be built.
@@ -74,6 +74,26 @@ impl LocalPlugins {
     pub fn is_empty(&self) -> bool {
         self.plugins.is_empty() && self.broken.is_empty()
     }
+}
+
+/// The project's own plugins that its game is built with on this machine: on,
+/// allowed, and with what they need from their vendors here.
+pub fn in_game(
+    project_root: &Path,
+    listed: &ProjectPlugins,
+    trust: &TrustStore,
+) -> Vec<LocalPlugin> {
+    if !trust.allows(project_root) {
+        return Vec::new();
+    }
+    let external = trust.external();
+    let mut plugins = discover(project_root).plugins;
+    plugins.retain(|LocalPlugin { descriptor, .. }| {
+        let on = listed.listed.get(&descriptor.id);
+        on.copied().unwrap_or(descriptor.enabled_by_default)
+            && external.lacking(descriptor, HOST).is_none()
+    });
+    plugins
 }
 
 /// The plugins in the project's `extensions/` folder. A folder with neither a
