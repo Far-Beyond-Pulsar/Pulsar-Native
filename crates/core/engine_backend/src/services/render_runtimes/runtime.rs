@@ -145,12 +145,16 @@ impl Runtime {
                 super::FrameKind::Measured => true,
                 super::FrameKind::Ambient | super::FrameKind::Idle => false,
             }
-            && self
-                .description
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .mode
-                == UpdateMode::WhenVisible
+            && self.is_windowed()
+    }
+
+    /// A view of a window: the frame policy (`pacing`) sets its pace.
+    pub(super) fn is_windowed(&self) -> bool {
+        self.description
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mode
+            == UpdateMode::WhenVisible
     }
 
     pub(super) fn frame_kind(&self) -> super::FrameKind {
@@ -221,9 +225,6 @@ impl RuntimeHandle {
     /// Draw into `output` from now on (a new surface after a resize of the
     /// window's device, a lost device's replacement).
     pub fn set_output(&self, output: Arc<dyn FrameTarget>) {
-        // Its consumer taking a frame is the scheduler's cue to draw the next
-        // (rather than polling `ready` a quarter frame later).
-        output.set_ready_waker(Some(Arc::new(|| global().wake())));
         *self
             .runtime
             .output

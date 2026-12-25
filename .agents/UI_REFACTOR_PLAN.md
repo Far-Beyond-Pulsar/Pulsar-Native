@@ -238,7 +238,7 @@ and closed before the work is called finished.
 | D2 | Keep the UI in retained textures around the viewport | About 15 MB per window-sized texture at 1440p; backdrop blur over the viewport needs a fallback |
 | D3 | Add bindings (4.3) | A second way to show a value; editor code must opt in |
 | D4 | Custom elements must describe what they depend on to be reused | 71 `Element` impls and 149 `canvas` calls to convert (43 and 84 production outside `wgpui`): `UI_ELEMENT_INVENTORY.md` |
-| D5 | Stop blocking on vsync (mailbox present) | More GPU work and power. May be unnecessary after D1 |
+| D5 | Stop blocking on vsync (mailbox present) | **Confirmed 2026-12-25 and built** (`UI_COMPOSITOR_DESIGN.md`, "As built: presentation without waiting"). More GPU work and power; `viewport.max_fps` limits it |
 
 ## 8. How it is kept from breaking
 

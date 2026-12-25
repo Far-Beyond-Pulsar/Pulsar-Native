@@ -41,7 +41,7 @@ Update (2026-11-25, editor open round 5, `.agents/GAMEPLAY.md` issue 22):
   bundle's longest kernel (`feature_block_candidates_main`, 6 s of DXC by itself; `tile_caves_main` 4.3,
   `tile_columns_main` 3.8, `tile_slope_heights_main` 3.2): splitting them is the next lever.
 - A viewport whose only activity is ambient (terrain foliage wind, water) draws at `editor.viewport.ambient_fps`
-  (default 15), not at the display's rate: `.agents/RENDER_RUNTIMES.md`, "Frame policy".
+  (default 15), not at full rate: `.agents/RENDER_RUNTIMES.md`, "Frame policy".
 
 Texture streaming (2026-12-02, `.agents/TEXTURE_STREAMING_PLAN.md`, issues V-1 to V-5):
 

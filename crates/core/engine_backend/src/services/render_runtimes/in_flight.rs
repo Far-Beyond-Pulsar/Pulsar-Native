@@ -45,7 +45,12 @@ impl FramesInFlight {
     /// Count the frame just submitted to `queue` until the GPU finishes it.
     pub(super) fn submitted(&self, queue: &wgpu::Queue) {
         let done = self.begin();
-        queue.on_submitted_work_done(done);
+        queue.on_submitted_work_done(move || {
+            done();
+            // Whoever polls the device first runs this: often the window's
+            // compositor, sooner than the scheduler's own next look.
+            super::global().wake();
+        });
     }
 
     /// One more frame in flight; the returned call ends it.

@@ -11,11 +11,15 @@
 //! | Window | Last frame | Draws |
 //! |---|---|---|
 //! | minimized, or the tab hidden | | nothing (the runtime sleeps: no frame, no timer) |
-//! | not minimized | [`FrameKind::Measured`] (something times the frames: a camera flight) | at the output's pace |
+//! | not minimized | [`FrameKind::Measured`] (something times the frames: a camera flight) | at full rate |
 //! | not focused | any other | at `viewport.unfocused_fps` (default 8; 0 pauses it) |
-//! | focused | [`FrameKind::Interactive`] (the user, an edit, content streaming in, the temporal resolve settling) | at the output's pace |
-//! | focused | [`FrameKind::Ambient`] (only content that moves on its own: wind, water, particles) | at `viewport.ambient_fps` (default 15; 0 keeps the output's pace: free-run) |
+//! | focused | [`FrameKind::Interactive`] (the user, an edit, content streaming in, the temporal resolve settling) | at full rate |
+//! | focused | [`FrameKind::Ambient`] (only content that moves on its own: wind, water, particles) | at `viewport.ambient_fps` (default 15; 0 is full rate) |
 //! | focused | [`FrameKind::Idle`] (nothing changed: the renderer skipped the frame) | a cheap poll for the next change |
+//!
+//! Full rate is `viewport.max_fps`: 0, the default, sets no limit, and then
+//! the GPU does (`in_flight`). The display is no limit: the window shows the
+//! newest frame, and frames above its refresh still answer the mouse sooner.
 //!
 //! The renderer says what a frame was ([`FrameKind`]): it already knows, from
 //! the scene's revision, the camera, the editor's pending commands and the
@@ -37,8 +41,8 @@ pub enum FrameKind {
     Ambient,
     /// Nothing changed: the renderer drew nothing.
     Idle,
-    /// Something measures the frames (a camera flight): a focused window's
-    /// pace, focused or not.
+    /// Something measures the frames (a camera flight): full rate, focused or
+    /// not.
     Measured,
 }
 
@@ -104,9 +108,11 @@ pub struct PacingPolicy {
     /// Frames a second for a visible viewport of a window that is not
     /// focused. 0 pauses it until the window is focused again.
     pub unfocused_fps: f32,
-    /// Frames a second when only content that moves on its own changes. 0
-    /// keeps the output's pace (the viewport free-runs).
+    /// Frames a second when only content that moves on its own changes. 0:
+    /// full rate.
     pub ambient_fps: f32,
+    /// The most frames a second of any visible viewport. 0: no limit.
+    pub max_fps: f32,
     /// Seconds a tab (a [`UpdateMode::WhenVisible`](super::UpdateMode)
     /// runtime) may stay hidden before its renderer's GPU resources are freed;
     /// they are built again when it is shown. 0 never frees them, and then a
@@ -120,6 +126,7 @@ impl Default for PacingPolicy {
             reduce_unfocused: true,
             unfocused_fps: 8.0,
             ambient_fps: 15.0,
+            max_fps: 0.0,
             hidden_release_secs: 0.0,
         }
     }
@@ -224,17 +231,28 @@ pub enum Pace {
 }
 
 impl PacingPolicy {
-    /// What a visible runtime does, given its output's own `base` interval,
-    /// its window and what its last frame was.
-    pub fn pace(&self, base: Duration, presence: Presence, last: FrameKind) -> Pace {
+    /// The shortest time between two frames of a visible runtime; zero with no
+    /// limit.
+    pub fn full_rate(&self) -> Duration {
+        if self.max_fps <= 0.0 {
+            Duration::ZERO
+        } else {
+            Duration::from_secs_f32(1.0 / self.max_fps)
+        }
+    }
+
+    /// What a visible runtime does, given its window and what its last frame
+    /// was.
+    pub fn pace(&self, presence: Presence, last: FrameKind) -> Pace {
         if presence.minimized {
             return Pace::Asleep;
         }
+        let full = self.full_rate();
         let at_most = |fps: f32| {
             if fps <= 0.0 {
-                base
+                full
             } else {
-                base.max(Duration::from_secs_f32(1.0 / fps))
+                full.max(Duration::from_secs_f32(1.0 / fps))
             }
         };
         if !presence.focused && self.reduce_unfocused && last != FrameKind::Measured {
@@ -245,9 +263,9 @@ impl PacingPolicy {
             };
         }
         match last {
-            FrameKind::Interactive | FrameKind::Measured => Pace::Every(base),
+            FrameKind::Interactive | FrameKind::Measured => Pace::Every(full),
             FrameKind::Ambient => Pace::Every(at_most(self.ambient_fps)),
-            FrameKind::Idle => Pace::Every(base.max(IDLE_POLL)),
+            FrameKind::Idle => Pace::Every(full.max(IDLE_POLL)),
         }
     }
 
@@ -305,14 +323,20 @@ impl PacingPolicy {
             unfocused_fps: read("unfocused_fps", defaults.unfocused_fps),
             ambient_fps: ambient_fps_override()
                 .unwrap_or_else(|| read("ambient_fps", defaults.ambient_fps)),
+            // The profiler's "uncap frame rate" recording option lifts it.
+            max_fps: if profiling::uncap_frame_rate() {
+                0.0
+            } else {
+                read("max_fps", defaults.max_fps)
+            },
             hidden_release_secs: read("hidden_release_seconds", defaults.hidden_release_secs),
         }
     }
 }
 
 /// `PULSAR_VIEWPORT_AMBIENT_FPS`, read once at startup: this process's
-/// `viewport.ambient_fps` (0 free-runs), for measuring GPU time at the
-/// display's pace without changing the editor setting, which every editor on
+/// `viewport.ambient_fps` (0: full rate), for measuring GPU time at full
+/// clocks without changing the editor setting, which every editor on
 /// the machine shares. Never persisted; unset or invalid: the setting.
 fn ambient_fps_override() -> Option<f32> {
     static OVERRIDE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
@@ -345,7 +369,6 @@ pub(super) fn current() -> PacingPolicy {
 mod tests {
     use super::*;
 
-    const DISPLAY: Duration = Duration::from_micros(6_944); // 144 Hz
     const FOCUSED: Presence = Presence {
         focused: true,
         minimized: false,
@@ -502,23 +525,20 @@ mod tests {
         };
         for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
             assert_eq!(
-                policy.pace(DISPLAY, BACKGROUND, kind),
-                policy.pace(DISPLAY, FOCUSED, kind),
+                policy.pace(BACKGROUND, kind),
+                policy.pace(FOCUSED, kind),
                 "{kind:?}"
             );
         }
         // Minimized still draws nothing.
-        assert_eq!(
-            policy.pace(DISPLAY, MINIMIZED, FrameKind::Interactive),
-            Pace::Asleep
-        );
+        assert_eq!(policy.pace(MINIMIZED, FrameKind::Interactive), Pace::Asleep);
     }
 
     #[test]
     fn a_minimized_window_draws_nothing_whatever_it_shows() {
         let policy = PacingPolicy::default();
         for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
-            assert_eq!(policy.pace(DISPLAY, MINIMIZED, kind), Pace::Asleep);
+            assert_eq!(policy.pace(MINIMIZED, kind), Pace::Asleep);
         }
     }
 
@@ -526,24 +546,21 @@ mod tests {
     fn a_visible_viewport_of_an_unfocused_window_draws_at_the_low_rate() {
         let policy = PacingPolicy::default();
         for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
-            let rate = fps(policy.pace(DISPLAY, BACKGROUND, kind));
+            let rate = fps(policy.pace(BACKGROUND, kind));
             assert!((rate - 8.0).abs() < 0.1, "{kind:?}: {rate}");
         }
     }
 
     #[test]
-    fn measured_frames_keep_the_outputs_pace_in_an_unfocused_window() {
+    fn measured_frames_keep_full_rate_in_an_unfocused_window() {
         let policy = PacingPolicy::default();
         for presence in [FOCUSED, BACKGROUND] {
             assert_eq!(
-                policy.pace(DISPLAY, presence, FrameKind::Measured),
-                Pace::Every(DISPLAY)
+                policy.pace(presence, FrameKind::Measured),
+                Pace::Every(Duration::ZERO)
             );
         }
-        assert_eq!(
-            policy.pace(DISPLAY, MINIMIZED, FrameKind::Measured),
-            Pace::Asleep
-        );
+        assert_eq!(policy.pace(MINIMIZED, FrameKind::Measured), Pace::Asleep);
     }
 
     #[test]
@@ -562,62 +579,68 @@ mod tests {
             ..PacingPolicy::default()
         };
         assert_eq!(
-            policy.pace(DISPLAY, BACKGROUND, FrameKind::Interactive),
+            policy.pace(BACKGROUND, FrameKind::Interactive),
             Pace::Asleep
         );
-        // Focused again, it draws at once at the output's pace.
+        // Focused again, it draws at once at full rate.
         assert_eq!(
-            policy.pace(DISPLAY, FOCUSED, FrameKind::Interactive),
-            Pace::Every(DISPLAY)
+            policy.pace(FOCUSED, FrameKind::Interactive),
+            Pace::Every(Duration::ZERO)
         );
     }
 
     #[test]
-    fn a_focused_viewport_that_is_being_used_draws_at_the_outputs_pace() {
+    fn a_viewport_being_used_draws_without_a_limit_unless_one_is_set() {
+        let policy = PacingPolicy::default();
         assert_eq!(
-            PacingPolicy::default().pace(DISPLAY, FOCUSED, FrameKind::Interactive),
-            Pace::Every(DISPLAY)
+            policy.pace(FOCUSED, FrameKind::Interactive),
+            Pace::Every(Duration::ZERO)
         );
+        let limited = PacingPolicy {
+            max_fps: 240.0,
+            ..policy
+        };
+        let rate = fps(limited.pace(FOCUSED, FrameKind::Interactive));
+        assert!((rate - 240.0).abs() < 0.5, "{rate}");
     }
 
     #[test]
     fn content_that_only_moves_on_its_own_is_capped_unless_free_run_is_asked_for() {
         let policy = PacingPolicy::default();
-        let rate = fps(policy.pace(DISPLAY, FOCUSED, FrameKind::Ambient));
+        let rate = fps(policy.pace(FOCUSED, FrameKind::Ambient));
         assert!((rate - 15.0).abs() < 0.1, "{rate}");
         let free = PacingPolicy {
             ambient_fps: 0.0,
             ..policy
         };
         assert_eq!(
-            free.pace(DISPLAY, FOCUSED, FrameKind::Ambient),
-            Pace::Every(DISPLAY)
+            free.pace(FOCUSED, FrameKind::Ambient),
+            Pace::Every(Duration::ZERO)
         );
     }
 
     #[test]
     fn an_idle_viewport_only_polls_for_a_change() {
-        let rate = fps(PacingPolicy::default().pace(DISPLAY, FOCUSED, FrameKind::Idle));
+        let rate = fps(PacingPolicy::default().pace(FOCUSED, FrameKind::Idle));
         assert!((rate - 60.0).abs() < 0.5, "{rate}");
     }
 
     #[test]
-    fn a_rate_is_never_faster_than_the_outputs_own() {
-        // A 30 Hz display is not driven at the unfocused 8 Hz's complement.
-        let slow = Duration::from_millis(100);
+    fn no_other_rate_is_faster_than_the_limit() {
         let policy = PacingPolicy {
             unfocused_fps: 60.0,
             ambient_fps: 60.0,
+            max_fps: 10.0,
             ..PacingPolicy::default()
         };
-        assert_eq!(
-            policy.pace(slow, BACKGROUND, FrameKind::Interactive),
-            Pace::Every(slow)
-        );
-        assert_eq!(
-            policy.pace(slow, FOCUSED, FrameKind::Ambient),
-            Pace::Every(slow)
-        );
+        for (presence, kind) in [
+            (BACKGROUND, FrameKind::Interactive),
+            (FOCUSED, FrameKind::Ambient),
+            (FOCUSED, FrameKind::Idle),
+        ] {
+            let rate = fps(policy.pace(presence, kind));
+            assert!((rate - 10.0).abs() < 0.1, "{kind:?}: {rate}");
+        }
     }
 
     #[test]

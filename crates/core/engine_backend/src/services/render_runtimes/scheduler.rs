@@ -272,16 +272,10 @@ impl RenderRuntimes {
         }
         // The one frame policy (`pacing`): a visible viewport of a minimized
         // window sleeps, of a background window draws slowly, of a window in
-        // use draws as fast as it has something new to show.
-        let base = output.frame_interval();
-        let windowed = runtime
-            .description
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .mode
-            == UpdateMode::WhenVisible;
+        // use draws as fast as the GPU and `viewport.max_fps` let it.
+        let windowed = runtime.is_windowed();
         let interval = if windowed {
-            match super::pacing::current().pace(base, runtime.presence(), runtime.frame_kind()) {
+            match super::pacing::current().pace(runtime.presence(), runtime.frame_kind()) {
                 super::Pace::Asleep => {
                     runtime.set_quiet(true);
                     return Step::Idle;
@@ -289,17 +283,15 @@ impl RenderRuntimes {
                 super::Pace::Every(interval) => interval,
             }
         } else {
-            base
+            output.frame_interval()
         };
         runtime.set_quiet(false);
         if let Err(at) = runtime.due(now, interval) {
             return Step::DueAt(at);
         }
         if !output.ready() {
-            // The consumer still holds the last frame: its waker
-            // (`set_ready_waker`) wakes the scheduler when it takes it; this
-            // retry only bounds an output that has none.
-            return Step::DueAt(now + interval / 4);
+            // Its last frame's readback is still on the GPU.
+            return Step::DueAt(now + GPU_BEHIND_CHECK);
         }
         if !runtime.in_flight.has_room(&output.device()) {
             // The GPU is behind: look again shortly instead of queueing more.
@@ -360,20 +352,13 @@ impl RenderRuntimes {
             return Step::Drew(now + MIRROR_EVERY.max(output.frame_interval()));
         }
         // Next due one frame on, at the pace the frame just drawn decided.
-        let base = output.frame_interval();
-        let windowed = runtime
-            .description
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .mode
-            == UpdateMode::WhenVisible;
-        let interval = if windowed {
-            match super::pacing::current().pace(base, runtime.presence(), runtime.frame_kind()) {
+        let interval = if runtime.is_windowed() {
+            match super::pacing::current().pace(runtime.presence(), runtime.frame_kind()) {
                 super::Pace::Asleep => IDLE_WAIT,
                 super::Pace::Every(interval) => interval,
             }
         } else {
-            base
+            output.frame_interval()
         };
         Step::Drew(now + interval)
     }
@@ -383,13 +368,7 @@ impl RenderRuntimes {
     /// nothing until it is shown (the scene stays; showing it builds the
     /// renderer again on the task pool). `None`: the normal path.
     fn hidden_step(&self, runtime: &Arc<Runtime>, now: Instant) -> Option<Step> {
-        let windowed = runtime
-            .description
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .mode
-            == UpdateMode::WhenVisible;
-        if !windowed {
+        if !runtime.is_windowed() {
             return None;
         }
         let visible = runtime.visible.load(Ordering::Acquire);
@@ -545,9 +524,17 @@ impl RenderRuntimes {
         if runtime.reset_history.swap(false, Ordering::AcqRel) {
             renderer.reset_taa();
         }
-        // The pace this frame is drawn at, for passes that stream work in
-        // (none when unpaced).
-        renderer.set_frame_budget(Some(output.frame_interval()).filter(|i| !i.is_zero()));
+        // How long this frame is meant to take, for passes that stream work
+        // in: with no limit on the rate, a refresh of the display. None while
+        // a recording lifts the cap: it measures what the work costs.
+        let limit = super::pacing::current().full_rate();
+        renderer.set_frame_budget((!profiling::uncap_frame_rate()).then(|| {
+            if runtime.is_windowed() && !limit.is_zero() {
+                limit
+            } else {
+                output.frame_interval()
+            }
+        }));
         if let Some(callback) = runtime
             .before_frame
             .lock()

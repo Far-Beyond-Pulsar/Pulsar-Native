@@ -967,7 +967,7 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     frames). This editor: focused and idle 15 fps (`Ambient`: only the foliage wind moves), 32 percent busy (the profiler: 21.4 ms of GPU
     a frame at 15 fps against 3.7 ms at 146 fps, the GPU clocks down, so busy time falls by 40 percent where the frame rate falls by
     90), visible but unfocused 9 fps 24 percent, hidden tab 0 frames 0.3 percent, minimized 0 frames 1.1 percent, a camera move or an edit
-    back at the display's rate (60 to 160 fps while it lasts, then ambient again 0.4 s later). `ambient_fps = 0` keeps the old free-run.
+    back at the display's rate (60 to 160 fps while it lasts, then ambient again 0.4 s later). `ambient_fps = 0` keeps the old free-run. (Since 2026-12-25 full rate is `viewport.max_fps`, no limit by default, not the display's rate.)
     Found on the way: an overlay that was hidden withdrew its view payloads every UI frame and each withdrawal counted as a change, so
     the viewport never went ambient (`SceneRenderer::set_view_payload` now says whether anything changed).
     *The game* (Build & Run of the Bistro project, Vulkan, the build above): the Deferred graph's 68 nodes took 6.5 s on a cold driver

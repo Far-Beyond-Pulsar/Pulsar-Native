@@ -236,15 +236,16 @@ resolution order are in that module's docs.
 
 ## Viewport frame policy (`editor.viewport`, live)
 
-Two settings of the Viewport page decide how often a visible viewport draws (the policy itself is
+These settings of the Viewport page decide how often a visible viewport draws (the policy itself is
 `engine_backend::services::render_runtimes::PacingPolicy`, see `.agents/RENDER_RUNTIMES.md`,
-"Frame policy"); both apply within a quarter of a second, with no restart:
+"Frame policy"); they apply within a quarter of a second, with no restart:
 
 | Key | Default | What |
 |---|---|---|
+| `max_fps` | 0 | The most frames a second a viewport draws. 0: no limit, as fast as the GPU draws them; the window shows the newest one and never waits for the display. The display's rate or less saves power |
 | `reduce_unfocused` | true | Whether a visible viewport of a window that is not focused draws at `unfocused_fps`. Off: it is paced like a focused window (watching a second editor in a shared session) |
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
-| `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
+| `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0: full rate. A camera move, an edit or streaming content always draws at full rate |
 
 `snap_typed_values` (default false; the Location snap popover's "Snap typed positions") rounds a position
 typed into the properties panel (on Enter or on leaving the field) and stepped by its buttons to
@@ -483,7 +484,7 @@ the near and far planes both use; game cameras keep their own. The forest refere
 A camera lens that drives the field of view overrides it (`.agents/LENS.md`): the viewport's performance overlay shows the
 field of view drawn and what set it (`FOV 45.0° (project)`, `FOV 27.0° (lens)`), from `RendererDetails::field_of_view`.
 
-**UI** (`editor.ui`): `compositor_thread` (off by default, needs a restart, Windows only) runs the
-framework's compositor thread. `engine/src/compositor.rs` reads it before the GPUI application
-is built and lists the thread in the Tasks window. `WGPUI_COMPOSITOR_THREAD=1` turns it on for
+**UI** (`editor.ui`): `compositor_thread` (on by default, needs a restart, Windows only) runs the
+framework's compositor thread, which acquires, draws and presents every window so the UI thread never waits. `engine/src/compositor.rs` reads it before the GPUI application
+is built and lists the thread in the Tasks window. `WGPUI_COMPOSITOR_THREAD=0` turns it off for
 one run.

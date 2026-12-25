@@ -74,15 +74,15 @@ pub trait FrameTarget: Send + Sync + 'static {
     fn is_lost(&self) -> bool {
         false
     }
-    /// Whether it can take a frame now (its consumer took the last one).
+    /// Whether it can take a frame now (its last one's readback is done). A
+    /// view on screen always can: a new frame replaces one not shown yet.
     fn ready(&self) -> bool {
         true
     }
-    /// Call `waker` when it becomes [`ready`](Self::ready) again (its
-    /// consumer took the last frame); `None` stops. An output that never
-    /// waits needs none. The waker only signals; it never blocks.
-    fn set_ready_waker(&self, _waker: Option<Arc<dyn Fn() + Send + Sync>>) {}
     /// How long one frame lasts at its consumer's pace (a display's refresh).
+    /// The pace of a runtime the frame policy does not set
+    /// ([`super::PacingPolicy`] sets [`UpdateMode::WhenVisible`] ones), and the
+    /// time a frame is meant to take where nothing limits the rate.
     fn frame_interval(&self) -> Duration {
         Duration::from_secs_f64(1.0 / 60.0)
     }
