@@ -9262,6 +9262,7 @@ dependencies = [
  "engine_state",
  "gilrs",
  "gpui-ce",
+ "libc",
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
@@ -9281,6 +9282,7 @@ dependencies = [
  "ui_common",
  "ui_level_editor",
  "uuid 1.25.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -22562,6 +22564,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar_class",
  "pulsar_language",
+ "pulsar_lsp",
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_project",

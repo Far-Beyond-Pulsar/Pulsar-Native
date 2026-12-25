@@ -15,6 +15,21 @@ about a pixel wide at the level's error. The "Changes (cook revision 14)", "Numb
 below are the record of revision 14: their `merge_cards` and card-merge statements no longer describe the code, and
 their numbers have not been measured again. Nothing here has been verified on revision 19 by a run for this note.
 
+## Cook revision 19 on the bench aspens, with their leaf texture (Pulsar-Native#2227, 2026-12-25, CPU)
+
+`cpu_textures_real_meshes`, 1440x1080, 1.33 px error. Colour difference of the cut to the full mesh, 0 to 255, mean
+and 99th percentile, over aspen_A to D:
+
+| Camera | Triangles of the source | Cut mean | Cut p99 | Half a pixel of camera movement, p99 |
+|---|---|---|---|---|
+| near | 24-41% | 0.7 | 4.3-4.8 | 12-13 |
+| middle | 10-18% | 0.7-1.0 | 3.9-4.5 | 8-10 |
+| far | 2-3% | 1.5-2.4 | 4.8-7.3 | 0.4-3.2 |
+| very far | under 1.5% | 0.1-1.5 | 0.1-1.4 | 0.0 |
+
+The far sheets looked at (aspen_A, aspen_C) show the same crown on both sides: no flecks of another colour and no
+oversized cards. The forest level on a GPU has not been looked at.
+
 ## Findings
 - Geometry was never the failure: at tau 1 px every class keeps its silhouette (IoU >= 0.989).
 - The stored error was. Each group's error is the max of its position error and a shading term (normal tilt, uv slide), and the
