@@ -79,6 +79,10 @@ impl PanelView for FileTypeDecoratedPanelView {
         self.inner.set_active(active, window, cx)
     }
 
+    fn on_removed(&self, window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.inner.on_removed(window, cx)
+    }
+
     fn set_zoomed(&self, zoomed: bool, window: &mut gpui::Window, cx: &mut gpui::App) {
         self.inner.set_zoomed(zoomed, window, cx)
     }
