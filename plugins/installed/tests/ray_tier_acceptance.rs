@@ -762,15 +762,16 @@ fn a_grove_with_and_without_micromaps() {
             mesh_box(0x7a7e_0201, Vec3::ZERO, half, "", [0.6; 3]),
         );
         for tree in 0..25 {
-            let at = |i: i32| f64::from(i - 2) * 7.0;
+            let at = |i: i32| f64::from(i - 2) * 9.0;
             place(
                 &mut world,
                 &format!("tree {tree}"),
-                [at(tree % 5), 4.5, at(tree / 5) - 16.0],
-                crown(0x7a7e_0202, 1500, &leaves),
+                [at(tree % 5), 4.5, at(tree / 5) - 20.0],
+                crown(0x7a7e_0202, 250, &leaves),
             );
         }
-        sun(&mut world, [-50.0, 25.0, 0.0]);
+        // From behind the eye: the crowns' lit side, and their shadows between them.
+        sun(&mut world, [-50.0, 160.0, 0.0]);
     }
     pulsar_settings::register_all_settings(global_config());
     let switch = |on: bool| {
@@ -819,19 +820,21 @@ fn a_grove_with_and_without_micromaps() {
     }
 
     // The mean of a setting's frames, so that what stays apart is not noise.
+    // Colour only: the alpha would hide a dark picture.
     let mean = |frames: &[Vec<u8>]| -> Vec<f32> {
         (0..frames[0].len())
             .map(|i| frames.iter().map(|f| f32::from(f[i])).sum::<f32>() / frames.len() as f32)
             .collect()
     };
     let apart = |a: &[f32], b: &[f32]| {
-        a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32
+        let colour = a.iter().zip(b).enumerate().filter(|(i, _)| i % 4 != 3);
+        colour.map(|(_, (a, b))| (a - b).abs()).sum::<f32>() / (a.len() * 3 / 4) as f32
     };
     let [off, on] = &last;
     let (first, second) = off.split_at(off.len() / 2);
     let noise = apart(&mean(first), &mean(second));
     let (off, on) = (mean(off), mean(on));
-    let light = |mean: &[f32]| mean.iter().sum::<f32>() / mean.len() as f32;
+    let light = |mean: &[f32]| apart(mean, &vec![0.0; mean.len()]);
     eprintln!(
         "[grove] frames apart by {:.3} of 255 (two halves of one setting: {noise:.3}); mean {:.3} without, {:.3} with",
         apart(&off, &on),
@@ -848,8 +851,9 @@ fn a_grove_with_and_without_micromaps() {
                 .unwrap();
         }
     }
+    assert!(light(&off) > 10.0, "a grove too dark to compare");
     assert!(
-        (light(&off) - light(&on)).abs() < 0.5,
+        (light(&off) - light(&on)).abs() < 0.05 * light(&off),
         "the grove's brightness"
     );
 }
