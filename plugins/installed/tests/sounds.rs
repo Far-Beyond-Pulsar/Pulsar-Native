@@ -15,6 +15,14 @@ use installed_plugins::audio_plugin::audio_component::{live, system};
 use installed_plugins::npcs_plugin::npcs_component::senses::{self, Noise};
 use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
 use installed_plugins::physics_plugin::assets::Asset;
+use installed_plugins::voxel_plugin::voxel_component::data::{
+    VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
+};
+use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
+use installed_plugins::voxel_plugin::voxel_component::world::material;
+use installed_plugins::voxel_plugin::voxel_component::{
+    VoxelTerrainComponent, VoxelTerrainLayersComponent,
+};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -227,7 +235,7 @@ fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_b
     std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
     // Named by the piece and by nothing else.
     std::fs::write(root.join("assets/drums.wav"), hum()).unwrap();
-    let piece = json!({ "tempo": 400, "beats": 2, "sections": [
+    let piece = json!({ "tempo": 200, "beats": 2, "sections": [
         { "name": "Fight", "bars": 40, "layers": [{ "files": ["assets/drums.wav"] }] },
     ]});
     write(&root.join("assets/fight.music"), &piece.to_string());
@@ -274,7 +282,7 @@ fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_b
     let report = standalone::run_headless_with(
         &mut game,
         &content,
-        100,
+        160,
         HeadlessHooks {
             after_load: None,
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
@@ -495,6 +503,51 @@ fn a_falling_crate_and_a_walking_character_sound_of_what_they_meet() {
     give(&mut game.world, walker, "FootstepComponent", json!({}));
     let steps = ["step_grass", "step_gravel"];
     let mut heard = game.until_heard(&steps);
+    heard.retain(|bank| bank.starts_with("step_"));
+    assert_eq!(heard.len(), 2, "{heard:?}");
+}
+
+/// On voxel ground it is what the voxels there are: turf, what is painted and
+/// what is built. The terrain knows no sound, and sound no terrain.
+#[test]
+fn a_falling_crate_and_a_walking_character_sound_of_the_voxels_they_meet() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let ground = put(&mut game.world, "land", [0.0; 3], WALL, solid([0.01; 3]));
+    let edit = |center: [f64; 3], radius, op, material| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op,
+        material,
+        height: 0.0,
+    };
+    let mut land = VoxelTerrainComponent::plane(512.0);
+    for edit in [
+        edit([3.0, 0.5, 6.0], 3.0, VoxelBrushOp::Paint, material::SNOW),
+        edit([-6.0, 0.5, 0.0], 1.0, VoxelBrushOp::Add, material::PLANKS),
+    ] {
+        land.edits.push(0, edit);
+    }
+    pulsar_world_registry::attach_value(&mut game.world, ground, land).unwrap();
+    let layers = VoxelTerrainLayersComponent::flat(0.5);
+    pulsar_world_registry::attach_value(&mut game.world, ground, layers).unwrap();
+    assert!(wait_for_voxel_worlds(
+        &mut game.world,
+        Duration::from_secs(120)
+    ));
+
+    let falling = game.made_of("crate", SurfaceType::Metal, [-6.0, 4.0, 0.0], [0.25; 3]);
+    give(&mut game.world, falling, "RigidBodyComponent", json!({}));
+    give(&mut game.world, falling, "ImpactSoundComponent", json!({}));
+    let heard = game.until_heard(&["hit_metal", "hit_wood"]);
+    assert_eq!(heard.len(), 2, "{heard:?}");
+
+    let speed = json!({ "desired_velocity": [2.0, 0.0, 0.0] });
+    let walk = "CharacterControllerComponent";
+    let walker = put(&mut game.world, "walker", [-4.0, 1.6, 6.0], walk, speed);
+    give(&mut game.world, walker, "FootstepComponent", json!({}));
+    let mut heard = game.until_heard(&["step_grass", "step_snow"]);
     heard.retain(|bank| bank.starts_with("step_"));
     assert_eq!(heard.len(), 2, "{heard:?}");
 }
