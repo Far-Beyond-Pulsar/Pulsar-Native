@@ -211,7 +211,7 @@ impl Setup {
         let root = self.root();
         wait_for(cx, |cx| {
             let (view, window) = cx.update(|cx| open_window(&root, cx))?;
-            let shown = view.read_with(cx, |view, _| {
+            let shown: usize = view.read_with(cx, |view, _| {
                 view.formats.iter().map(|format| format.files.len()).sum()
             });
             (count == shown).then_some((view, window))
