@@ -14,27 +14,3 @@ by-name | plugins/vendor/voxel/component/src/others.rs | a world is placed or de
 by-name | plugins/vendor/voxel/component/src/presets.rs | a preset is placed in the level
 by-name | plugins/vendor/voxel/component/src/sync.rs | skies and hazes follow their terrain: one call to each when a level changes
 by-name | plugins/vendor/voxel/component/src/world.rs | the settings a world is made from
-
-# Classes named without a contract. Each goes when its owner's descriptor has a
-# `class` contract and the user's requires it.
-class | pulsar.animation -> SkeletalMeshComponent | requires pulsar.meshes.api but not .classes
-class | pulsar.foliage -> StaticMeshComponent | requires pulsar.meshes.api but not .classes
-class | pulsar.lights -> AtmosphereComponent | the sky has no `class` contract yet
-class | pulsar.meshes -> FoliageVolume | the foliage has no `class` contract yet
-class | pulsar.post -> CameraLensComponent | the lens has no `class` contract yet
-class | pulsar.vehicles -> AtmosphereComponent | the sky has no `class` contract yet
-class | pulsar.vehicles -> LightComponent | the lights have no `class` contract yet
-class | pulsar.voxel -> AtmosphereComponent | the sky has no `class` contract yet
-class | pulsar.voxel -> FoliageVolume | the foliage has no `class` contract yet
-class | pulsar.voxel -> GlobalFogComponent | the fog has no `class` contract yet
-class | pulsar.voxel -> LightComponent | the lights have no `class` contract yet
-class | pulsar.voxel -> PostProcessVolumeComponent | the post volumes have no `class` contract yet
-class | pulsar.voxel -> WaterVolumeComponent | the water has no `class` contract yet
-class | pulsar.voxel -> WindComponent | the foliage has no `class` contract yet
-
-# Crates linked past an `api` contract. Each goes when its owner makes it a
-# member of one, or the user needs it no more.
-link | helio-light-host -> helio-pass-billboard | draws the lights' icons in tests and demos
-link | plant_species_editor -> helio-clade-build | cooks the plant it generated; an editor's tool
-link | plant_species_editor -> helio-clade-format | the file it writes
-link | plant_species_gen -> helio-clade-format | the file it writes
