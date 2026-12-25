@@ -541,6 +541,9 @@ fn setting_row(
 
 #[cfg(test)]
 mod tests {
+    // `super::*` also brings in `gpui::test`.
+    use core::prelude::v1::test;
+
     use serde_json::json;
 
     use super::*;
