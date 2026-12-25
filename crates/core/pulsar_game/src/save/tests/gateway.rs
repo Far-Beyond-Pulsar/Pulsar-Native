@@ -3,7 +3,9 @@
 
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::Copied;
+use pulsar_scene_model::talk::{self, Speaker};
 use pulsar_scenedb::SharedCell;
 
 use super::keep::Shelf;
@@ -23,6 +25,8 @@ pub(super) struct World {
     shelves: [Shelf; 3],
     pub zones: [Option<TickLoop>; 3],
     gateway: Gateway,
+    /// Another one, of the same world.
+    second: Option<Gateway>,
     pub players: Vec<TickLoop>,
 }
 
@@ -45,6 +49,11 @@ pub(super) fn map_text() -> String {
     map.to_string()
 }
 
+fn open_gateway(number: u8, map: &ZoneMap) -> Gateway {
+    let local = ([127, 0, 0, 1], 0).into();
+    Gateway::open(number, map, "secret", local, None, None).unwrap()
+}
+
 impl World {
     fn new() -> Self {
         Self::of(land_project(1))
@@ -53,14 +62,14 @@ impl World {
     pub fn of(dir: Project) -> Self {
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
         let map = Arc::new(map());
-        let local = ([127, 0, 0, 1], 0).into();
-        let gateway = Gateway::open(1, &map, "secret", local, None, None).unwrap();
+        let gateway = open_gateway(1, &map);
         let mut world = Self {
             dir,
             map,
             shelves: Default::default(),
             zones: Default::default(),
             gateway,
+            second: None,
             players: Vec::new(),
         };
         (0..3).for_each(|zone| world.start(zone));
@@ -104,7 +113,9 @@ impl World {
         for game in games {
             game.tick_once();
         }
-        assert!(self.gateway.step());
+        for gateway in [Some(&mut self.gateway), self.second.as_mut()] {
+            assert!(gateway.is_none_or(Gateway::step));
+        }
         std::thread::sleep(Duration::from_millis(2));
     }
 
@@ -115,10 +126,13 @@ impl World {
 
     /// Another player; returns their character's id.
     pub fn join(&mut self) -> String {
+        self.join_at(self.gateway.address())
+    }
+
+    fn join_at(&mut self, gateway: std::net::SocketAddr) -> String {
         let mut game = new_game(self.dir.path());
         install_log(&mut game.scripts.as_ref().unwrap().lock().unwrap());
-        let address = self.gateway.address().to_string();
-        game.connect(&address, None).unwrap();
+        game.connect(&gateway.to_string(), None).unwrap();
         self.players.push(game);
         self.until("a player gets a character", |world| {
             pawn(world.players.last().unwrap()).is_some()
@@ -171,6 +185,85 @@ fn all_see(world: &World, id: &str, at: f64) -> bool {
 
 pub(super) fn which(game: &TickLoop, id: &str) -> Option<pulsar_scenedb::Entity> {
     game.scene_store.read().world.entity_for(id)
+}
+
+/// Have `id` stand at `at` in `zone`, and be heard as `speaker` says.
+fn speak(world: &World, zone: usize, id: &str, at: [f64; 3], speaker: Speaker) {
+    world.put(zone, id, at);
+    let mut store = world.zone(zone).scene_store.write_traced();
+    let character = store.world.entity_for(id).unwrap();
+    store.world.insert(character, speaker);
+}
+
+/// What `to` hears of `from`, who says something until they do, or for a
+/// moment.
+fn hear(world: &mut World, from: usize, to: usize, packet: u8) -> Option<talk::Heard> {
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        let mut store = world.players[from].scene_store.write_traced();
+        talk::say(&mut store.world, vec![packet]);
+        drop(store);
+        // As often as a microphone does.
+        std::thread::sleep(Duration::from_millis(10));
+        world.tick();
+        let mut store = world.players[to].scene_store.write_traced();
+        let heard = talk::take_heard(&mut store.world);
+        let heard = heard.into_iter().find(|heard| heard.packet == [packet]);
+        if heard.is_some() {
+            return heard;
+        }
+    }
+    None
+}
+
+#[test]
+fn players_hear_who_came_through_another_gateway() {
+    let mut world = World::new();
+    let second = open_gateway(2, &world.map);
+    let address = second.address();
+    world.second = Some(second);
+    let finds = |world: &World| world.second.as_ref().unwrap().status().zones == 3;
+    world.until("it finds the zones", finds);
+    let ann = world.join();
+    let bob = world.join_at(address);
+    world.until("they see each other", |world| {
+        let [first, second] = &world.players[..] else {
+            return false;
+        };
+        which(first, &bob).is_some() && which(second, &ann).is_some()
+    });
+
+    let near = |channel: &str| Speaker {
+        reach: 20.0,
+        channel: channel.to_owned(),
+    };
+    // On both sides of a border.
+    world.put(SOUTH, &bob, [20.0, 0.0, -5.0]);
+    world.until("they are in two zones", |world| world.has(&bob) == [NORTH]);
+    speak(&world, SOUTH, &ann, [20.0, 0.0, 5.0], near("red"));
+    speak(&world, NORTH, &bob, [20.0, 0.0, -5.0], near(""));
+    world.rest();
+    let heard = hear(&mut world, 0, 1, 1).expect("she stands beside him");
+    assert_eq!((heard.player, heard.by_channel), ((1 << 24) + 1, false));
+    assert_eq!(heard.character, which(&world.players[1], &ann));
+    let heard = hear(&mut world, 1, 0, 2).expect("and he beside her");
+    assert_eq!((heard.player, heard.by_channel), ((2 << 24) + 1, false));
+    assert_eq!(heard.character, which(&world.players[0], &bob));
+
+    speak(&world, NORTH, &bob, [900.0, 0.0, -900.0], near(""));
+    world.rest();
+    assert_eq!(hear(&mut world, 0, 1, 3), None, "he is far away");
+    speak(&world, NORTH, &bob, [900.0, 0.0, -900.0], near("red"));
+    world.rest();
+    let heard = hear(&mut world, 0, 1, 4).expect("on her channel");
+    assert!(heard.by_channel);
+
+    // Another zone passes on what she says while hers is gone.
+    world.zones[SOUTH] = None;
+    world.until("the gateway knows", |world| {
+        world.gateway.status().zones == 2
+    });
+    assert!(hear(&mut world, 0, 1, 5).is_some());
 }
 
 #[test]
