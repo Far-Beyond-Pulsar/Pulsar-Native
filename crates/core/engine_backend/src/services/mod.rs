@@ -8,6 +8,8 @@
 pub mod card_memory;
 #[cfg(feature = "render")]
 pub mod device_loss;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod game_line;
 #[cfg(feature = "render")]
 pub mod gpu_clock;
 #[cfg(feature = "render")]
