@@ -1,4 +1,5 @@
 mod disk_budget_gate;
+mod file_index_concurrent_refresh;
 mod file_index_lock_order;
 mod p2p_provider_test;
 mod picker;
