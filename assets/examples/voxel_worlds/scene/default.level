@@ -1112,489 +1112,480 @@
     ],
     "meadow": [
       {
-        "class_name": "FoliageComponent",
+        "class_name": "FoliageVolume",
         "enabled": true,
         "data": {
-          "general": {
-            "enabled": true,
-            "density": 6.0,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.12,
-            "height_max": 0.3,
-            "width_min": 0.05,
-            "width_max": 0.05,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 6,
-            "blades_max": 11,
-            "lean_center": 0.03,
-            "lean_rim": 0.35,
-            "curve": 0.15,
-            "fall_chance": 0.05,
-            "tip_colored": false,
-            "tip_color": [
-              1.0,
-              1.0,
-              1.0
-            ],
-            "patch_scale": 12.0,
-            "patch_strength": 0.35
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 0.0,
-            "base_color": [
-              0.58,
-              0.62,
-              0.5,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
-        }
-      },
-      {
-        "class_name": "FoliageComponent",
-        "enabled": true,
-        "data": {
-          "general": {
-            "enabled": true,
-            "density": 5.0,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.3,
-            "height_max": 0.6,
-            "width_min": 0.05,
-            "width_max": 0.05,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 8,
-            "blades_max": 14,
-            "lean_center": 0.03,
-            "lean_rim": 0.3,
-            "curve": 0.2,
-            "fall_chance": 0.1,
-            "tip_colored": false,
-            "tip_color": [
-              1.0,
-              1.0,
-              1.0
-            ],
-            "patch_scale": 22.0,
-            "patch_strength": 0.5
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 0.0,
-            "base_color": [
-              0.62,
-              0.62,
-              0.45,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
-        }
-      },
-      {
-        "class_name": "FoliageComponent",
-        "enabled": true,
-        "data": {
-          "general": {
-            "enabled": true,
-            "density": 0.7,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.1,
-            "height_max": 0.2,
-            "width_min": 0.05,
-            "width_max": 0.15,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 4,
-            "blades_max": 7,
-            "lean_center": 0.9,
-            "lean_rim": 1.6,
-            "curve": 0.3,
-            "fall_chance": 0.0,
-            "tip_colored": false,
-            "tip_color": [
-              1.0,
-              1.0,
-              1.0
-            ],
-            "patch_scale": 9.0,
-            "patch_strength": 0.9
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 140.0,
-            "base_color": [
-              0.4,
-              0.52,
-              0.38,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
-        }
-      },
-      {
-        "class_name": "FoliageComponent",
-        "enabled": true,
-        "data": {
-          "general": {
-            "enabled": true,
-            "density": 0.35,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.22,
-            "height_max": 0.4,
-            "width_min": 0.05,
-            "width_max": 0.05,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 3,
-            "blades_max": 6,
-            "lean_center": 0.05,
-            "lean_rim": 0.3,
-            "curve": 0.2,
-            "fall_chance": 0.0,
-            "tip_colored": true,
-            "tip_color": [
-              0.843369722366333,
-              0.6253447532653809,
-              0.038472745567560196
-            ],
-            "patch_scale": 7.0,
-            "patch_strength": 0.95
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 90.0,
-            "base_color": [
-              0.45,
-              0.55,
-              0.4,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
-        }
-      },
-      {
-        "class_name": "FoliageComponent",
-        "enabled": true,
-        "data": {
-          "general": {
-            "enabled": true,
-            "density": 0.25,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.18,
-            "height_max": 0.34,
-            "width_min": 0.05,
-            "width_max": 0.05,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 3,
-            "blades_max": 5,
-            "lean_center": 0.05,
-            "lean_rim": 0.3,
-            "curve": 0.2,
-            "fall_chance": 0.0,
-            "tip_colored": true,
-            "tip_color": [
-              0.859173595905304,
-              0.843369722366333,
-              0.7667436003684998
-            ],
-            "patch_scale": 6.0,
-            "patch_strength": 0.95
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 90.0,
-            "base_color": [
-              0.45,
-              0.55,
-              0.4,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
-        }
-      },
-      {
-        "class_name": "FoliageComponent",
-        "enabled": true,
-        "data": {
-          "general": {
-            "enabled": true,
-            "density": 4.0,
-            "kind": "Block"
-          },
-          "placement": {
-            "height_min": 0.6,
-            "height_max": 1.1,
-            "width_min": 0.05,
-            "width_max": 0.05,
-            "slope_min_degrees": 0.0,
-            "slope_max_degrees": 180.0,
-            "altitude_min": -3.4028234663852886e+38,
-            "altitude_max": 3.4028234663852886e+38,
-            "layer_extent": 120.0,
-            "has_infinite_extent": true,
-            "grows_on": [
-              1
-            ]
-          },
-          "tufts": {
-            "blades_min": 7,
-            "blades_max": 13,
-            "lean_center": 0.04,
-            "lean_rim": 0.28,
-            "curve": 0.25,
-            "fall_chance": 0.08,
-            "tip_colored": false,
-            "tip_color": [
-              1.0,
-              1.0,
-              1.0
-            ],
-            "patch_scale": 34.0,
-            "patch_strength": 0.97
-          },
-          "wind": {
-            "trunk_sway": 0.7,
-            "branch_flutter": 0.35,
-            "leaf_jitter": 0.1,
-            "interaction_stiffness": 1.0,
-            "use_global_wind": true,
-            "wind_enabled": true,
-            "wind_direction": [
-              1.0,
-              0.0,
-              0.35
-            ],
-            "wind_speed": 2.0,
-            "gust_amplitude": 0.6,
-            "gust_frequency": 0.25,
-            "turbulence_scale": 0.05
-          },
-          "interaction": {
-            "receives_interaction": true,
-            "interactor_enabled": false,
-            "interactor_radius": 1.2
-          },
-          "rendering": {
-            "two_sided": false,
-            "casts_shadow": false,
-            "lod_distance_0": 6.0,
-            "lod_distance_1": 0.0,
-            "lod_distance_2": 0.0,
-            "lod_distance_3": 0.0,
-            "base_color": [
-              0.66,
-              0.64,
-              0.42,
-              1.0
-            ],
-            "roughness": 0.9,
-            "metallic": 0.0,
-            "ground_colour": true
-          }
+          "enabled": true,
+          "plants": [
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 6.0
+              },
+              "placement": {
+                "height_min": 0.12,
+                "height_max": 0.3,
+                "width_min": 0.05,
+                "width_max": 0.05,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 6,
+                "blades_max": 11,
+                "lean_center": 0.03,
+                "lean_rim": 0.35,
+                "curve": 0.15,
+                "fall_chance": 0.05,
+                "tip_colored": false,
+                "tip_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "patch_scale": 12.0,
+                "patch_strength": 0.35
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 0.0,
+                "base_color": [
+                  0.58,
+                  0.62,
+                  0.5,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            },
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 5.0
+              },
+              "placement": {
+                "height_min": 0.3,
+                "height_max": 0.6,
+                "width_min": 0.05,
+                "width_max": 0.05,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 8,
+                "blades_max": 14,
+                "lean_center": 0.03,
+                "lean_rim": 0.3,
+                "curve": 0.2,
+                "fall_chance": 0.1,
+                "tip_colored": false,
+                "tip_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "patch_scale": 22.0,
+                "patch_strength": 0.5
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 0.0,
+                "base_color": [
+                  0.62,
+                  0.62,
+                  0.45,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            },
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 0.7
+              },
+              "placement": {
+                "height_min": 0.1,
+                "height_max": 0.2,
+                "width_min": 0.05,
+                "width_max": 0.15,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 4,
+                "blades_max": 7,
+                "lean_center": 0.9,
+                "lean_rim": 1.6,
+                "curve": 0.3,
+                "fall_chance": 0.0,
+                "tip_colored": false,
+                "tip_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "patch_scale": 9.0,
+                "patch_strength": 0.9
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 140.0,
+                "base_color": [
+                  0.4,
+                  0.52,
+                  0.38,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            },
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 0.35
+              },
+              "placement": {
+                "height_min": 0.22,
+                "height_max": 0.4,
+                "width_min": 0.05,
+                "width_max": 0.05,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 3,
+                "blades_max": 6,
+                "lean_center": 0.05,
+                "lean_rim": 0.3,
+                "curve": 0.2,
+                "fall_chance": 0.0,
+                "tip_colored": true,
+                "tip_color": [
+                  0.843369722366333,
+                  0.6253447532653809,
+                  0.038472745567560196
+                ],
+                "patch_scale": 7.0,
+                "patch_strength": 0.95
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 90.0,
+                "base_color": [
+                  0.45,
+                  0.55,
+                  0.4,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            },
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 0.25
+              },
+              "placement": {
+                "height_min": 0.18,
+                "height_max": 0.34,
+                "width_min": 0.05,
+                "width_max": 0.05,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 3,
+                "blades_max": 5,
+                "lean_center": 0.05,
+                "lean_rim": 0.3,
+                "curve": 0.2,
+                "fall_chance": 0.0,
+                "tip_colored": true,
+                "tip_color": [
+                  0.859173595905304,
+                  0.843369722366333,
+                  0.7667436003684998
+                ],
+                "patch_scale": 6.0,
+                "patch_strength": 0.95
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 90.0,
+                "base_color": [
+                  0.45,
+                  0.55,
+                  0.4,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            },
+            {
+              "name": "",
+              "kind": "blocks",
+              "general": {
+                "enabled": true,
+                "density": 4.0
+              },
+              "placement": {
+                "height_min": 0.6,
+                "height_max": 1.1,
+                "width_min": 0.05,
+                "width_max": 0.05,
+                "slope_min_degrees": 0.0,
+                "slope_max_degrees": 180.0,
+                "altitude_min": -3.4028234663852886e+38,
+                "altitude_max": 3.4028234663852886e+38,
+                "layer_extent": 120.0,
+                "has_infinite_extent": true,
+                "grows_on": [
+                  1
+                ]
+              },
+              "tufts": {
+                "blades_min": 7,
+                "blades_max": 13,
+                "lean_center": 0.04,
+                "lean_rim": 0.28,
+                "curve": 0.25,
+                "fall_chance": 0.08,
+                "tip_colored": false,
+                "tip_color": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "patch_scale": 34.0,
+                "patch_strength": 0.97
+              },
+              "wind": {
+                "trunk_sway": 0.7,
+                "branch_flutter": 0.35,
+                "leaf_jitter": 0.1,
+                "interaction_stiffness": 1.0,
+                "use_global_wind": true,
+                "wind_enabled": true,
+                "wind_direction": [
+                  1.0,
+                  0.0,
+                  0.35
+                ],
+                "wind_speed": 2.0,
+                "gust_amplitude": 0.6,
+                "gust_frequency": 0.25,
+                "turbulence_scale": 0.05
+              },
+              "interaction": {
+                "receives_interaction": true,
+                "interactor_enabled": false,
+                "interactor_radius": 1.2
+              },
+              "rendering": {
+                "two_sided": false,
+                "casts_shadow": false,
+                "lod_distance_0": 6.0,
+                "lod_distance_1": 0.0,
+                "lod_distance_2": 0.0,
+                "lod_distance_3": 0.0,
+                "base_color": [
+                  0.66,
+                  0.64,
+                  0.42,
+                  1.0
+                ],
+                "roughness": 0.9,
+                "metallic": 0.0,
+                "ground_colour": true
+              }
+            }
+          ]
         }
       }
     ],

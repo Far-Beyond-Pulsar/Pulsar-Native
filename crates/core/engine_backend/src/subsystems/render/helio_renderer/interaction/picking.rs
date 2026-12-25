@@ -308,8 +308,7 @@ impl SceneInteraction {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
-                let mut candidate =
-                    content_candidate(world, entity, transform, self.view, &ray)?;
+                let mut candidate = content_candidate(world, entity, transform, self.view, &ray)?;
                 // Nothing is placed on a coarse structure: it is no surface.
                 candidate.coarse = None;
                 Some(candidate)
