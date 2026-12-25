@@ -25,6 +25,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         root: format!("{}_plugin", id.trim_start_matches("p.")),
         editor_only: false,
         client_only: false,
+        external: Vec::new(),
     }
 }
 

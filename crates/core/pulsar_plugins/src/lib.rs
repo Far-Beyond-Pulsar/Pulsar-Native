@@ -108,6 +108,9 @@ pub struct PluginDescriptor {
     /// builds without.
     #[serde(default)]
     pub client_only: bool,
+    /// Files of someone else's it needs and does not carry ([`External`]).
+    #[serde(default)]
+    pub external: Vec<External>,
 }
 
 fn enabled_by_default() -> bool {
@@ -154,6 +157,17 @@ impl PluginDescriptor {
                 "plugin `{}` requires its own contract `{}`",
                 descriptor.id, own.id
             ));
+        }
+        for (n, external) in descriptor.external.iter().enumerate() {
+            external
+                .check()
+                .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
+            if descriptor.external[..n].iter().any(|e| e.id == external.id) {
+                return Err(format!(
+                    "plugin `{}` has two externals `{}`",
+                    descriptor.id, external.id
+                ));
+            }
         }
         Ok(descriptor)
     }
@@ -297,6 +311,8 @@ pub mod shared;
 pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
 pub use handled::Handled;
 
+mod external;
+pub use external::{External, ExternalFile};
 mod icon;
 pub use icon::{icon_of, IconFormat, PluginIcon};
 mod translation;

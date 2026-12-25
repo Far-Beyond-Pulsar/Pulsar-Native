@@ -156,6 +156,51 @@ fn a_plugin_s_editor_library_feature_does_not_reach_outside_the_sdk() {
     assert_resolves(&f.project);
 }
 
+/// The game is built without a plugin whose vendor's files are not here, and
+/// says what to do; turned off, it says nothing.
+#[test]
+fn a_plugin_that_lacks_its_vendor_s_files_is_left_out() {
+    let f = fixture();
+    spinner(&f.project);
+    let descriptor = f.project.join("extensions/spinner/pulsar-plugin.toml");
+    let sha = "0".repeat(64);
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[external]]\nid = \"sdk\"\nname = \"Example SDK\"\nvendor = \"Example\"\n\
+             version = \"1\"\nurl = \"https://x.test\"\n\
+             license = {{ path = \"LICENSE.txt\", size = 5, sha256 = \"{sha}\" }}\n\
+             files = [{{ path = \"x.h\", size = 6, sha256 = \"{sha}\" }}]\n",
+            read(&descriptor)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    assert!(report.problems[0].contains("accepted its licence"));
+    assert!(!f.game_manifest().contains("spinner_plugin"));
+
+    let project = f.project.join("Pulsar.toml");
+    let on = read(&project);
+    write(
+        &project,
+        "[project]\nname = \"Star Fall\"\n\n[plugins]\n\"game.spinner\" = false\n",
+    );
+    assert!(f.sync().problems.is_empty());
+    write(&project, &on);
+
+    let plugin = pulsar_plugins::PluginDescriptor::parse(&read(&descriptor)).unwrap();
+    let (store, external) = (f.trust.external(), &plugin.external[0]);
+    store.accept(&plugin.id, external).unwrap();
+    assert!(f.sync().problems[0].contains("not downloaded"));
+    let dir = store.dir(&plugin.id, external);
+    write(&dir.join("LICENSE.txt"), "terms");
+    write(&dir.join("x.h"), "header");
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(f.game_manifest().contains("spinner_plugin"));
+}
+
 #[test]
 fn a_disabled_project_plugin_is_not_built() {
     let f = fixture();

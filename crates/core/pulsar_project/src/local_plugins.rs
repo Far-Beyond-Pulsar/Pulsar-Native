@@ -32,6 +32,7 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, DESCRIPTOR_FILE};
 use serde::{Deserialize, Serialize};
 
+use crate::external::ExternalStore;
 use crate::paths;
 
 /// A plugin of the project that can be built.
@@ -281,6 +282,11 @@ impl TrustStore {
     /// One kept in `file`.
     pub fn at(file: PathBuf) -> Self {
         Self { file }
+    }
+
+    /// What the user accepted and downloaded for plugins, kept beside it.
+    pub fn external(&self) -> ExternalStore {
+        ExternalStore::at(self.file.with_file_name("external"))
     }
 
     /// Whether the user allowed the plugins of the project at `project_root`.

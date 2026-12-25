@@ -25,6 +25,7 @@
 pub mod apply;
 pub mod descriptor;
 pub mod error;
+pub mod external;
 pub mod generated;
 mod hash;
 mod legacy;

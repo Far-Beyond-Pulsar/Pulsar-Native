@@ -75,6 +75,13 @@ pub fn tools_dir() -> PathBuf {
     appdata_dir().join("tools")
 }
 
+/// Where the files of someone else's that plugins need are downloaded to, once
+/// the person accepted their licence (`pulsar_project::external`), each under
+/// `<plugin>/<external>/<version>/`. A plugin's build script finds them here.
+pub fn external_dir() -> PathBuf {
+    appdata_dir().join("external")
+}
+
 /// The file extension of a native plugin library on this platform.
 pub const fn plugin_library_extension() -> &'static str {
     if cfg!(target_os = "windows") {

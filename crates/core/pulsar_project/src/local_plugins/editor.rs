@@ -30,6 +30,7 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use sha2::{Digest, Sha256};
 
+use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
 use crate::paths;
 
@@ -102,7 +103,9 @@ pub fn plan(
                 descriptor.id
             ))
         } else {
-            library_setup(&plugin, &path).err()
+            library_setup(&plugin, &path)
+                .err()
+                .or_else(|| trust.external().lacking(descriptor, HOST))
         };
         match why {
             Some(why) => plan.refused.push(Refused {

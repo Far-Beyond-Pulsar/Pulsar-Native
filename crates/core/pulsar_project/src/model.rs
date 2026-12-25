@@ -12,10 +12,11 @@ use std::path::Path;
 
 use engine_fs::virtual_fs;
 use pulsar_language::{Language, LanguageRegistry, NativeLanguage, NativeSources};
-use pulsar_plugins::{ContractKind, PluginDescriptor};
+use pulsar_plugins::{ContractKind, PluginDescriptor, ProjectPlugins};
 
 use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
+use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
 use crate::paths;
 use crate::sdk::SdkIndex;
@@ -123,6 +124,7 @@ impl ProjectModel {
             index,
             &installed,
             &scripts,
+            &descriptor.plugins,
             trust,
             &mut problems,
         );
@@ -245,6 +247,7 @@ fn usable_local_plugins(
     index: &SdkIndex,
     engine: &[PluginDescriptor],
     scripts: &[ScriptCrate],
+    listed: &ProjectPlugins,
     trust: &TrustStore,
     problems: &mut Vec<String>,
 ) -> (Vec<LocalPlugin>, BTreeSet<String>) {
@@ -275,8 +278,16 @@ fn usable_local_plugins(
         left_out.extend(found.plugins.into_iter().map(|plugin| plugin.descriptor.id));
         return (usable, left_out);
     }
+    let external = trust.external();
     for plugin in found.plugins {
-        match conflict_with_engine(&plugin, index, engine, scripts) {
+        // One turned off is not built: what it lacks is no problem.
+        let off = listed.listed.get(&plugin.descriptor.id) == Some(&false);
+        let why = conflict_with_engine(&plugin, index, engine, scripts).or_else(|| {
+            (!off)
+                .then(|| external.lacking(&plugin.descriptor, HOST))
+                .flatten()
+        });
+        match why {
             Some(why) => {
                 problems.push(format!("{}: {why}", plugin.dir));
                 left_out.insert(plugin.descriptor.id);
