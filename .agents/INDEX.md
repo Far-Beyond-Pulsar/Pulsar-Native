@@ -78,9 +78,7 @@ repositories; [CRATES](CRATES.md) links each.
 |---|---|---|
 | [BUILD_LESSONS](BUILD_LESSONS.md) | Ref | Why builds broke and what not to do. Read before changing linking, features or CI |
 | [CI](CI.md) | Ref | The workflows, what they cost, how to run everything |
-| [GAME_CODE_AND_BUILD_PLAN](GAME_CODE_AND_BUILD_PLAN.md) | Built | What the engine generates for a game, and how it builds. Section 8 is what exists |
-| [PROJECT_GENERATION_PLAN](PROJECT_GENERATION_PLAN.md) | Built | Who owns which generated file; the SDK copy |
-| [QUICK_BUILD_PLAN](QUICK_BUILD_PLAN.md) | Built | When a build can be skipped or reused |
+| [GAME_BUILD](GAME_BUILD.md) | Ref | From a project to a program: what is generated, the SDK copy, Rust classes, when Cargo runs, cook and pack |
 | [COOK_GRAPH_PLAN](COOK_GRAPH_PLAN.md) | Plan | Packing only what a level can reach |
 | [PLATFORM_PLUGINS_PLAN](PLATFORM_PLUGINS_PLAN.md) | Plan | Where each target platform stands |
 | [HOT_RELOAD](HOT_RELOAD.md) | Ref | Changing a game's Rust code while it runs |

@@ -2,8 +2,6 @@ Status: in progress (as of 2026-12-22) - waves 0-3 landed, waves 4-5 not started
 
 # Hierarchy (Outliner) Performance Plan
 
-Status: waves 0, 1 and 2 landed (2026-11-16), wave 3 on 2026-12-22; waves 4-5 are not started.
-
 ## The problem
 
 When an object was selected in the viewport, the editor froze for about 2 s
@@ -27,33 +25,13 @@ All three:
 3. keep a persistent row model and patch it from fine-grained change events;
 4. build UI only for the rows on screen.
 
-Pulsar currently does none of these. The cost comes from several stacked
-layers, which the waves below remove one at a time.
+Waves 0 to 3 below did the first, second and fourth. What is left of the cost:
 
-## The cost layers today
-
-1. **`children_of` / `entity_for` are full scans** (`pulsar_scene_model/src/world_ext.rs:138,152`).
-   There is no id index and no children index. About 228 call sites across
-   `crates/` and `plugins/` use them, many inside loops. *(Partly fixed for the
-   projection in wave 0.)*
-2. **Selection bumps the world revision.** `select()` inserts and removes the
-   `Selected` component, so the hierarchy cache (keyed on `World::revision()`)
-   treats every click as a structural change. Every other panel keyed on the
-   revision rebuilds as well.
-3. **Every rebuild covers the whole scene.** `refresh_cache` rebuilds every
-   row's projection and `SceneObjectItem` (strings, child-id `Vec`s, icon
-   lookups, class role checks), even though nothing structural changed.
-4. **The shared tree widget is quadratic as well**
-   (`wgpui-component/.../hierarchical_list_view.rs`):
-   - `get_root_item_indices` calls `root_ids.contains(..)` for each item. That
-     is O(n·roots), and roughly n² for a flat level.
-   - `find_item_index` / `find_item` do a linear search for each expanded
-     child.
-   - `deduplicate_hierarchy_ids` is O(k²) per node.
-   - `is_expanded` takes the `LevelEditorState` read lock once per item.
-5. **Everything is copied on each render.** `cached_items.clone()` copies
-   every row on every render. Ids are `String`, so they are cloned into keys,
-   child lists, closures and selection sets.
+- **Every rebuild covers the whole scene.** `refresh_cache` rebuilds every row's
+  projection and `SceneObjectItem` when the structure changes, however small the change.
+- **Rows are copied on each render**, and ids are `String`s cloned into keys, child
+  lists, closures and selection sets.
+- **Properties and world settings wake on every write** to the world.
 
 ## Wave 0 (landed, 2026-11-16): projection O(n²) → O(n)
 
