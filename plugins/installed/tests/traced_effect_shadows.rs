@@ -584,11 +584,7 @@ impl Rig {
                         clear_color: [0.0; 4],
                         ambient_color: [0.0; 3],
                         ambient_intensity: 0.0,
-                        tlas: self
-                            .casters
-                            .as_ref()
-                            .and_then(|(_, tlas)| tlas.tlas().cloned())
-                            .map(std::sync::Arc::new),
+                        tlas: self.casters.as_ref().and_then(|(_, tlas)| tlas.shared()),
                     },
                 );
             }

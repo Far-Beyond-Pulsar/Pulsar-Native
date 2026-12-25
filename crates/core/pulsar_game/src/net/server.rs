@@ -16,6 +16,7 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::piloted::{Ask, Piloted};
+use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
 
@@ -24,7 +25,7 @@ use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
 use super::grid::Grid;
 use super::logs::Told;
-use super::orders::{Heard, Order, To};
+use super::orders::{Heard, Order, Speaks, To};
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -113,6 +114,10 @@ pub(super) struct Server {
     pub(super) turned_away: Vec<u32>,
     /// The objects that do as players ask ([`Piloted`]).
     pub(super) piloted: HashSet<Entity>,
+    /// Who may hear each player, as last said.
+    pub(super) speaks: BTreeMap<u32, Speaks>,
+    /// Somebody plays on this machine too.
+    pub(super) someone_plays: bool,
     /// Every object is looked at again.
     pub(super) start_over: bool,
     pub(super) level: Option<String>,
@@ -217,6 +222,8 @@ impl Server {
             players: BTreeMap::new(),
             turned_away: Vec::new(),
             piloted: HashSet::new(),
+            speaks: BTreeMap::new(),
+            someone_plays: false,
             start_over: true,
             level: None,
             since: 0,
@@ -288,6 +295,7 @@ impl Server {
         // They join again when they have loaded it.
         self.players.clear();
         self.piloted.clear();
+        self.speaks.clear();
         self.level = game.current_level().map(str::to_owned);
         // The next one published.
         self.since = self.tick + 1;
@@ -390,7 +398,7 @@ impl Server {
         };
         let (mut asked, mut known) = (Vec::new(), Vec::new());
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-        let mut near = Vec::new();
+        let (mut near, mut voices) = (Vec::new(), Vec::new());
         for heard in self.heard.try_iter() {
             match heard {
                 Heard::Near(zone, says) => near.push((zone, says)),
@@ -435,6 +443,7 @@ impl Server {
                     first,
                     asks,
                 } => asked.push((player, turn, first, asks)),
+                Heard::Voice(voice) => voices.push(voice),
                 Heard::Call { player, call } => {
                     if let Some(entity) = driver.numbered(call.net) {
                         driver.hear_call(ArrivedCall {
@@ -461,6 +470,18 @@ impl Server {
                 replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
             }
             self.pilot(game, &mut store.world, asked);
+        }
+        if self.someone_plays {
+            let heard = voices.into_iter().map(|voice| talk::Heard {
+                player: i64::from(voice.player),
+                character: self.players.get(&voice.player).and_then(|seat| seat.pawn),
+                by_channel: voice.by_channel,
+                packet: voice.packet,
+            });
+            let said = talk::exchange(&mut game.scene_store.write_traced().world, heard);
+            if !said.is_empty() {
+                self.order(Order::Say(said));
+            }
         }
     }
 

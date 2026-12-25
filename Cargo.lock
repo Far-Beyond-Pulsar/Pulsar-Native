@@ -1174,6 +1174,7 @@ dependencies = [
  "inventory",
  "physics_api",
  "profiling_api",
+ "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_reflection",
@@ -1185,6 +1186,7 @@ dependencies = [
  "pulsar_world_registry",
  "quasar-audio",
  "quasar-space",
+ "quasar-voice",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -9469,6 +9471,7 @@ dependencies = [
  "pulsar_std",
  "pulsar_traits",
  "pulsar_world_registry",
+ "quasar-voice",
  "render_bps_plugin",
  "rust_plugin",
  "scenedb_api",
@@ -13198,6 +13201,12 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "opus1"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8371789de09e00d6805166461224f024848c1fd155c6df28da8c19eebcc3650d"
 
 [[package]]
 name = "orbclient"
@@ -17273,7 +17282,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17284,12 +17293,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
 dependencies = [
  "quasar-core",
 ]
@@ -17297,7 +17306,20 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c#dcaaf0a3b86f8b219ffc8d6cba57a40fda33e00c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+
+[[package]]
+name = "quasar-voice"
+version = "0.2.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+dependencies = [
+ "opus1",
+ "quasar-audio",
+ "quasar-core",
+ "sonora",
+ "sonora-agc2",
+ "sonora-simd",
+]
 
 [[package]]
 name = "quick-error"
@@ -19832,6 +19854,82 @@ dependencies = [
  "solid-rs",
  "thiserror 2.0.20",
  "zip 9.5.0",
+]
+
+[[package]]
+name = "sonora"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d461e6c9ad112f8728919387a4bc5639fd28631f2070171efad38676e907edd8"
+dependencies = [
+ "sonora-aec3",
+ "sonora-agc2",
+ "sonora-common-audio",
+ "sonora-ns",
+ "sonora-simd",
+ "tracing",
+]
+
+[[package]]
+name = "sonora-aec3"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2809c3fda13f71deac22d0ddb6c02c493f254d3da2afe59a7e256a8f15bcffe"
+dependencies = [
+ "sonora-common-audio",
+ "sonora-fft",
+ "sonora-simd",
+]
+
+[[package]]
+name = "sonora-agc2"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "501b5dd3f8bdc8c983dc64a131cef22a429f3ff879d6f0007b8bfe46ec7b96aa"
+dependencies = [
+ "bytemuck",
+ "derive_more 2.1.1",
+ "sonora-common-audio",
+ "sonora-fft",
+ "sonora-simd",
+ "tracing",
+]
+
+[[package]]
+name = "sonora-common-audio"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c05dfa300c14dc8498751ce2c5b87aad2acf1892d4f9d66b92ae2f372a83410"
+dependencies = [
+ "derive_more 2.1.1",
+ "sonora-simd",
+]
+
+[[package]]
+name = "sonora-fft"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec3529f2cf748f1acc85d9403ffa08a3fe69dec6bf22383910b3bd21aca2fd26"
+dependencies = [
+ "sonora-simd",
+]
+
+[[package]]
+name = "sonora-ns"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31c0a62e78419a174dbf9c9c01943c1ecd8c298a68d15c4fb4906cb19f0428b9"
+dependencies = [
+ "sonora-fft",
+]
+
+[[package]]
+name = "sonora-simd"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f939d8e63a2a0baa7555294d7b09c5e3d382f28358755b920e13ad527658c8fa"
+dependencies = [
+ "cpufeatures 0.3.0",
 ]
 
 [[package]]

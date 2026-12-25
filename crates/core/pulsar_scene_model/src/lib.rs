@@ -31,6 +31,7 @@ pub mod runtime;
 pub mod shown;
 pub mod sub_objects;
 pub mod sublevels;
+pub mod talk;
 mod transform_script;
 pub mod world_ext;
 

@@ -42,6 +42,22 @@ pub(super) enum Loose {
         asks: Vec<u8>,
     },
     Stood(Stood),
+    /// A packet of what a player says ([`pulsar_scene_model::talk`]), from
+    /// them.
+    Say(Vec<u8>),
+    /// The same, for one who hears it.
+    Voice(Voice),
+}
+
+/// A packet of what `player` says.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Voice {
+    pub player: u32,
+    /// Their character. It may be out of range.
+    pub net: u32,
+    /// They are on a channel with who hears it.
+    pub by_channel: bool,
+    pub packet: Vec<u8>,
 }
 
 /// How a player's character stands after a step, for that player.

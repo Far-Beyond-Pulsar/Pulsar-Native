@@ -9,7 +9,7 @@ use pulsar_scenedb::cells::{Audience, Frame, Value};
 use super::across::Near;
 use super::id_of;
 use super::logs::Piece;
-use super::protocol::{Call, ServerMessage, Stood};
+use super::protocol::{Call, ServerMessage, Stood, Voice};
 use crate::zones::Zone;
 
 /// What the game tells, in order.
@@ -29,6 +29,8 @@ pub(super) enum Order {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Packets of what the player on this machine says.
+    Say(Vec<Vec<u8>>),
     /// Players in a browser may join, and are shown this.
     #[cfg(not(target_arch = "wasm32"))]
     Browsers(Box<(super::browsers::Shown, pulsar_net::game::Identity)>),
@@ -66,6 +68,18 @@ pub(super) struct News {
     pub views: Vec<(u32, [f64; 3])>,
     /// What is new in the logs of components.
     pub logs: Vec<Piece>,
+    /// Who may hear the players that are named; `None`: nobody.
+    pub speaks: Vec<(u32, Option<Speaks>)>,
+}
+
+/// Who may hear a player: their character's
+/// [`Speaker`](pulsar_scene_model::talk::Speaker).
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Speaks {
+    /// The number of that character.
+    pub net: u32,
+    pub reach: f32,
+    pub channel: String,
 }
 
 impl News {
@@ -162,4 +176,6 @@ pub(super) enum Heard {
         first: u32,
         asks: Vec<Ask>,
     },
+    /// Another player says something to the one on this machine.
+    Voice(Voice),
 }

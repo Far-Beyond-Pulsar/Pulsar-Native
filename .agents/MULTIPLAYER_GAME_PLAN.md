@@ -872,7 +872,40 @@ What a browser player costs the server is in [MULTIPLAYER_LOAD_TEST.md](MULTIPLA
 - Joining by code through the relay: a page needs an address.
 - A server whose address a page finds by itself, and handing the hash of a certificate made here to pages.
 
-## 26. Logs: what a component keeps that only grows, as built (2026-12-24)
+## 26. Voice chat, as built (2026-12-25)
+
+Players talk to each other through the game's server. The audio plugin has the microphone and the ears
+(`plugins/vendor/audio/README.md`, "Voice chat"); the session has the network and knows nothing of sound. They meet in
+the world at `pulsar_scene_model::talk`.
+
+```text
+microphone -> Talker (Opus) -> talk::say -> client -> server -> who may hear it -> client -> talk::take_heard -> Hearing -> mixer
+```
+
+- **Who hears whom is the server's word.** `talk::Speaker` on a player's character has a reach in metres and the name of
+  a channel. The game's server reads it each send; a player's own copy counts for nothing. The game thread hands the
+  change to the network thread, which passes packets on as they come (`net/voices.rs`), so a voice does not wait for a
+  tick.
+- **By distance**, from the speaker's camera to the listener's, and 10 m more, because both have moved since. How loud
+  that is, is the listener's own work: the voice is a sound at the character.
+- **By channel**, wherever the two are. A listener is told which of the two it was.
+- **At most eight at once** reach a player: those of the channel, then the nearest. Another takes a place only when 20%
+  nearer, or after half a second of silence. So a crowd of any size costs a player the same: 8 voices are about 30 KB/s.
+- **Limits**: 60 packets a second from a player and 512 bytes each. What is over is dropped before anything reads it.
+  What is in a packet the server does not look at.
+- **Packets are loose**: lost ones are not sent again. Each carries enough of the one before to fill one gap (Opus FEC).
+- **With zones** the gateway passes them on, by what the zone of the speaker says. Players connected to the same gateway
+  hear each other across borders.
+- **A dedicated server** opens no device and links no codec.
+
+**The gates**: `net/voices.rs` (distance, channels, the crowd, the flood), `net/voice_tests.rs` (server, clients and the
+player who hosts), `gateway` merging (`who_hears_a_player_is_said_by_the_zone_they_are_in`), and
+`plugins/installed/tests/multiplayer.rs`: a packaged game, a dedicated server and four players over 100 ms and 5% loss
+hear exactly whom they should.
+
+**Not built**: with several gateways, players on different ones do not hear each other.
+
+## 27. Logs: what a component keeps that only grows, as built (2026-12-24)
 
 The edits of a voxel terrain are too many to send again as a property whenever there is one more. A component's crate
 registers its log (`pulsar_class::replication::ReplicatedLogRegistration`): `news` hands over what was not told yet as
