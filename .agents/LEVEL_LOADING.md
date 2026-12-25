@@ -47,7 +47,7 @@ unbounded call, on every frame thread:
 | Size changes | A texture's size is part of its cook. When the groups that claim a source ask for another size than a bound texture was loaded at (a second component claimed a larger group after it loaded, a claim was released, the preset or `.pulsar/texture_groups.json` changed), `reconcile_detail` notes the source (`texture_groups::note_stale_source`) and `scene::pump_assets` reads it through the scene's `StaleCursor` (`scene/texture_resize.rs`) and calls `World::asset_source_changed`: the world loads the texture again under the frame's asset budget (at most `streaming.asset_bind_max_per_frame` assets, and 1024 sources a call) and goes straight to the full size, not through the coarse tier. Every world has its own cursor, so a preview and the editor both reload it. Claims are per owner (`claim_texture_group`/`release_texture_claim`); the size follows the groups still held. Idle cost: one atomic load and the cursor table lookup. |
 | Quality tiers | A kind registered with `register_tiered_loader` loads coarse first: each tier is bound as it arrives (`AssetView::tier`/`complete`, version bumps) and the next tier is requested only after every first tier has been started and only while the asset is referenced. Textures: tier 0 is cooked at `streaming.coarse_texture_size` (128; 0 = off), tier 1 at `max_texture_size`; an image within the coarse size is complete at tier 0. The GPU copy is replaced in the same slot on the version change. How much of its mip chain is resident is separate (the budget sets the finest level any texture may hold, per-texture demand holds some below that; `MEMORY.md`, "Detail budget and per-texture demand"): `texture_assets::reconcile_detail` applies a change of either a few textures a frame, never waiting for a cook, and is called from `scene::pump_assets` before its no-work early return. |
 
-What the profiler showed on a real level (Bistro, 560 textures, `GAMEPLAY.md` "Streaming a level in"), and what changed:
+What the profiler showed on a real level (Bistro, 560 textures, `GAME_PERFORMANCE_LOG.md` "Streaming a level in"), and what changed:
 
 - **Backpressure.** Loads in flight count what has loaded and is not bound yet (`start_pending_loads`): loaders used to outrun the frame, and the residency LRU evicted what they cooked before the frame bound it (the bind then re-read it from the derived cache on the frame thread).
 - **Pinned cooks.** A graph material's textures are prepared on a loader thread for their real use (colour, data or normal) and held in the `LoadedTexture` until the upload (`prepare` / `pinned_for` / `unpin`). The texture loader prepares the uses each file has been asked for (`needed_texture`, `collect_texture`), and the material's compose step prepares any it missed.
@@ -74,7 +74,7 @@ What the profiler showed on a real level (Bistro, 560 textures, `GAMEPLAY.md` "S
   through it find it ready).
 - Still on the frame thread: the renderer's first-use work (pipeline creation, owned by the renderer), the SceneDB mirror's
   scatter writes for rows a step dirtied (10 to 21 ms at worst), and the per-instance copy of mesh geometry in a static
-  mesh component's bind (`GAMEPLAY.md`, issue 8).
+  mesh component's bind (`GAME_PERFORMANCE_LOG.md`, issue 8).
 
 What to watch when running the app on a texture-heavy level: the level textures
 appear blurry within moments and sharpen nearest-first; frame time stays flat
@@ -128,7 +128,7 @@ Not measured on a real level: components, their GPU rows and `end_play` come on 
 
 ## Still blocking or not yet done
 
-- `standalone::select_level_pipeline` still reads the startup level and may
+- `level_pipeline::select_level_pipeline` still reads the startup level and may
   build render graphs on the event loop before the first renderer exists (the
   renderer takes its pipeline at construction). A level switch does this on
   the prepare worker.

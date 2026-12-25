@@ -50,13 +50,14 @@ line below. When a plan is finished, move what is still true into a Ref and dele
 | [docs/rust-game-code](../docs/rust-game-code.md) | Ref | For game developers: writing a game in Rust |
 | [SCRIPT_LANGUAGES](SCRIPT_LANGUAGES.md) | Ref | How a language becomes a scripting language of the engine; language servers |
 | [TRAITS](TRAITS.md) | Ref | Traits and gameplay roles: what a class can be in a level |
-| [GAMEPLAY](GAMEPLAY.md) | Ref | Build & Run, roles becoming actors, the player character, game performance log |
-| [GAMEPLAY_FRAMEWORK_PLAN](GAMEPLAY_FRAMEWORK_PLAN.md) | Built | The game loop for Blueprint-only projects: health, score, win, lose, interaction |
+| [GAMEPLAY](GAMEPLAY.md) | Ref | Build & Run, roles becoming actors, the player character, input latency |
+| [GAME_PERFORMANCE_LOG](GAME_PERFORMANCE_LOG.md) | Record | The built game measured: what was slow, what fixed it, what stayed open |
+| [GAMEPLAY_FRAMEWORK](GAMEPLAY_FRAMEWORK.md) | Ref | The game loop for Blueprint-only projects: health, score, win, lose, interaction |
 | [SAVE_GAMES](SAVE_GAMES.md) | Ref | Saved games, and what a server keeps |
-| [NPCS_PLAN](NPCS_PLAN.md) | Built | NPCs: behavior trees, navmesh, senses |
+| [NPCS](NPCS.md) | Ref | NPCs: behavior trees, navmesh, senses |
 | [ANIMATION](ANIMATION.md) | Ref | Animation assets, graphs, montages, retargeting, runtime |
-| [MOCAP](MOCAP.md) | Built | Motion capture |
-| [2D_PLAN](2D_PLAN.md) | Built | 2D levels, sprites and the 2D pipeline (tilemaps are not built) |
+| [MOCAP](MOCAP.md) | Ref | Motion capture |
+| [2D](2D.md) | Ref | 2D levels, sprites and the 2D pipeline (tilemaps are not built) |
 | [SPRITE_EDITOR](SPRITE_EDITOR.md) | Ref | The sprite editor |
 
 Audio, vehicles, characters, input, particles and the other plugins without a line here are documented in their own
@@ -66,7 +67,7 @@ repositories; [CRATES](CRATES.md) links each.
 
 | Document | | What it answers |
 |---|---|---|
-| [MULTIPLAYER_GAME_PLAN](MULTIPLAYER_GAME_PLAN.md) | Built | Multiplayer in a game: replication, prediction, dedicated servers, zones, browsers, voice. Sections 13 on are what exists |
+| [MULTIPLAYER_GAME](MULTIPLAYER_GAME.md) | Ref | Multiplayer in a game: replication, prediction, dedicated servers, zones, browsers, voice |
 | [MULTIPLAYER_LOAD_TEST](MULTIPLAYER_LOAD_TEST.md) | Record | Many players on one server, measured |
 | [PROJECT_SESSION_PLAN](PROJECT_SESSION_PLAN.md) | Built | Several people in one project in the editor. Section 7.3 is the session today |
 | [MULTIUSER_EDITING_PLAN](MULTIUSER_EDITING_PLAN.md) | Built | The mechanism under it: shared documents, text, undo, state sync (sections 14 to 18) |

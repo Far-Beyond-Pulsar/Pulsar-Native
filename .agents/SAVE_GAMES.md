@@ -52,7 +52,7 @@ and game state** are the level's: their variables are as they were left.
 
 The server's save holds every player, those who left too. A player who comes back, in the same run or after a
 load, finds their controller and character with what it carries, where they were, and the variables of its
-scripts. They are known by their identity (`MULTIPLAYER_GAME_PLAN.md`, section 19), and nobody else gets it.
+scripts. They are known by their identity (`MULTIPLAYER_GAME.md`, "Who a player is"), and nobody else gets it.
 
 - **On Player Joined** also comes for a player who returned. Ask **Has Played Before** before giving them what
   everyone starts with.
@@ -77,7 +77,7 @@ instance's own objects. The variables of the game instance and of global scripts
 ## Design
 
 **The rules' state is saved too**: the checkpoint (`game::set_spawn_point`), the match clock and the
-match result (`GAMEPLAY_FRAMEWORK_PLAN.md`). Added 2026-12-25, not yet verified by a run.
+match result (`GAMEPLAY_FRAMEWORK.md`). Added 2026-12-25, not yet verified by a run.
 
 **A save is a patch of the level file, keyed by StableId.** It says which of the level's objects are gone,
 which are new and what they are made from, and which values differ. Loading a save loads the level, patches
@@ -121,7 +121,7 @@ beside `LevelEndRegistration`). It runs on the tick right before a capture: for 
 and for each cut of a kept world. The plugin writes its state into components, on its own objects if need be
 (with a StableId, and not `Transient`), and reads it from them when its components begin play. It should write
 only what changed since the last time, for a kept world asks every few seconds, and copy and not encode, for the
-components are encoded on the worker. Not called in a zone of several (`MULTIPLAYER_GAME_PLAN.md`, section 22): objects
+components are encoded on the worker. Not called in a zone of several (`MULTIPLAYER_GAME.md`, "One world on several servers"): objects
 go from one server to another there, and what a simulation knows of its whole world is no such object.
 
 `pulsar.fluids` is the one there is (`plugins/vendor/fluids/component/src/kept.rs`): 11 us on the tick for each
@@ -200,7 +200,7 @@ the two after each; `PULSAR_NEWS_ROUNDS=500` is about 12,500 comparisons. Run it
 `news.rs`, `encode.rs` or `track.rs`: every mistake it found took several rare events in a row.
 
 Keys: `session`, `level/<n>/about`, `level/<n>/object/<id>`, `.../gone/<id>`, `.../script/<id>`, `.../sublevel/<id>`,
-and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME_PLAN.md`, section 22) also has `zone/...`: what is on
+and `player/<n>/<identity>`. A server of one zone (`MULTIPLAYER_GAME.md`, "One world on several servers") also has `zone/...`: what is on
 its way to the other zones, how far it is with each, and who and what is gone (`save/keep.rs`). A level that starts over gets a new number. A world of a newer format is refused and left
 alone.
 
@@ -217,7 +217,7 @@ warning. A file of a newer format is refused and left alone.
 | Play in the editor, `cargo run` | `<project>/.pulsar/saves/` (declared in `engine_fs::disk_budget`) |
 
 Player saves are never deleted by the engine. The declared limit of `.pulsar/saves` only warns.
-`player.key` beside them is who the player is to servers (`MULTIPLAYER_GAME_PLAN.md`, section 19).
+`player.key` beside them is who the player is to servers (`MULTIPLAYER_GAME.md`, "Who a player is").
 
 ## Cost
 

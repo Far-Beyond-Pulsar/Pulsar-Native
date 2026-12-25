@@ -212,7 +212,7 @@ Three ways to change code while something runs, which are easy to mix up:
 They share the network transport (`pulsar_net`) and nothing else:
 
 - **A multiplayer game**: players connected to a server that has the last word (`pulsar_game::net`, `server`,
-  `zones`). See [`.agents/MULTIPLAYER_GAME_PLAN.md`](.agents/MULTIPLAYER_GAME_PLAN.md).
+  `zones`). See [`.agents/MULTIPLAYER_GAME.md`](.agents/MULTIPLAYER_GAME.md).
 - **Editing together**: several people in one project in the editor (`project_session`, `engine_collaboration`).
   See [`.agents/PROJECT_SESSION_PLAN.md`](.agents/PROJECT_SESSION_PLAN.md).
 
