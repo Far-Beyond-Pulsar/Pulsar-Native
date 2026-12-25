@@ -1,6 +1,6 @@
 # Add a Component
 
-How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE_PLAN.md` (the "As built" paragraphs), `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
+How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE.md` `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
 
 ---
 

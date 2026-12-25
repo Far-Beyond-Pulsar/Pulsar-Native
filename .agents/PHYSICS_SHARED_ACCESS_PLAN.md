@@ -163,8 +163,8 @@ In order of blast radius. None done.
 4. Editor interaction, inspector (`ui_scene_inspector`), `ui_level_editor` (3 crates, 13 files).
 5. Plugins: `skm_editor`, `physics2d`, `voxel`, `character`, `meshes`, `splines`, `ui_editor`. Each is `get::<Transform>` in
    a plugin that is its own repository.
-6. Scripts / Blueprint natives reach `Transform` through the registry's typed access; the component-lifecycle plan
-   (`.agents/COMPONENT_LIFECYCLE_PLAN.md`) owns that path.
+6. Scripts / Blueprint natives reach `Transform` through the registry's typed access; the component lifecycle
+   (`.agents/COMPONENT_LIFECYCLE.md`) owns that path.
 7. The shared-editing watcher and net thread (`ui_level_editor/src/core/collab/**`, `engine_collaboration`, `pulsar_state_sync`):
    owned by other work; SHARED_ACCESS.md lists the collab net thread as the first follow-up.
 

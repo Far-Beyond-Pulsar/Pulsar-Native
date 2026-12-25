@@ -1071,8 +1071,8 @@ key = "texture_demand_prediction"
 producers = []
 consumers = ["pulsar_settings"]
 owner = "pulsar_settings"
-disposition = "keep: the settings-side demand prediction feeding the texture streaming budget (.agents/TEXTURE_STREAMING_PLAN.md)"
-target_contract = ".agents/TEXTURE_STREAMING_PLAN.md"
+disposition = "keep: the settings-side demand prediction feeding the texture streaming budget (.agents/TEXTURE_STREAMING.md)"
+target_contract = ".agents/TEXTURE_STREAMING.md"
 test = "none: no named test covers this row yet"
 status = "unverified"
 

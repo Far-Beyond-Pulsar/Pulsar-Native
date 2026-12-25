@@ -158,7 +158,7 @@ the reflected getters and setters. See
 
 Component lifecycles (`begin_play`, `tick`, events, `end_play`) are
 lifecycle tables (`ActorTable`) generated for the component by
-`#[register_component_runtime]` and run on the live value; see [`COMPONENT_RUNTIME_GAPS.md`](COMPONENT_RUNTIME_GAPS.md).
+`#[register_component_runtime]` and run on the live value; see [`COMPONENT_LIFECYCLE.md`](COMPONENT_LIFECYCLE.md).
 
 `pulsar_reflection` still defines `ComponentRuntimeBehavior`,
 `RuntimeBehaviorRegistration` and `apply_runtime_behavior_for_class` (the
