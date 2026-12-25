@@ -146,10 +146,31 @@ ray queries on, about 49 fps with a GPU frame of 11.9 ms):
 | A second composite of the same picture | a surface frame announced while the compositor waited for an image was answered again | the frame then drawn answers it |
 
 Mailbox or the thread alone did not raise the frame rate (one run each: 49.5 and
-44.1 fps): with either, the producer still waited for the window. The wait for an
-image itself stays about 13 to 20 ms on that laptop, often exactly five refreshes,
-with `Mailbox` too; its cause is **not known**. It is now on the compositor
-thread, where it limits only how often the window shows a new picture.
+44.1 fps): with either, the producer still waited for the window.
+
+All of it together, against the build before it (the same laptop, API and level,
+upscaling performance to 2093x1216, two runs each; the window was covered by
+other windows in every run):
+
+| Camera still | Before | Now |
+|---|---|---|
+| Viewport frames a second (moving: 51.1, 94.2) | 52.7 | 105.4 |
+| Frame interval, p95 | 41.7 ms | 11.9 ms |
+| UI thread busy, a second | 666 ms | 26 ms |
+| GPU busy | 40 % | 91 % |
+| Window presents a second | 51.4 | 51.0 |
+| Wait for a window image, a present | 10.2 ms on the UI thread | 14.5 ms on the compositor thread |
+
+**Keep the wait for DXGI's frame-latency signal** (wgpu's
+`Dx12UseFrameLatencyWaitableObject::Wait`, its default). Without it (`None` and
+`DontWait`, one run each) nothing waits on the processor and presents are as
+short, but the viewport falls to 27 and 26 frames a second with the GPU busy
+21 % of the time. The likely reason, not proven: the window's drawing then waits
+for its image on the GPU's queue, and the viewport's work behind it on the same
+queue waits too. On the compositor thread the signal costs the viewport nothing.
+
+How often a window in front shows a new picture is **not measured yet**: about 50 a
+second, with waits of up to 42 ms (five refreshes), is a covered window's.
 
 Not verified: resize, popouts, device loss, and minimize hands-on with the thread
 (steps 4 and 5); Linux and macOS keep the inline driver (step 6), where presenting
