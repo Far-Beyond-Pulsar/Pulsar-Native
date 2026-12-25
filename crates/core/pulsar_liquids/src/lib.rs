@@ -7,6 +7,9 @@
 //! asks reads [`Liquids::at`], so it names no kind. Where a simulated one is, it is
 //! the answer; elsewhere the deepest of the others is.
 //!
+//! A simulated one can also be told what stands in it, and makes room
+//! ([`LiveLiquid::make_room`]).
+//!
 //! A liquid fills everything under its surface, a cave too: it does not know what
 //! is solid.
 
@@ -132,6 +135,21 @@ impl Pool {
     }
 }
 
+/// A part of something solid: the box around it, along the world's axes, and
+/// how much of that is solid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolidPart {
+    pub centre: DVec3,
+    /// Half the box's sides, m.
+    pub half: DVec3,
+    /// m³.
+    pub volume: f64,
+}
+
+/// Something that floats, sinks or is moved: a crate, a boat, a lift. It is
+/// told apart from others so that a liquid can see how deep it stands as one.
+pub type Solid = Vec<SolidPart>;
+
 /// A liquid that moves as a simulation has it. It is shared with the reader's
 /// thread and answers there.
 pub trait LiveLiquid: Send + Sync {
@@ -141,6 +159,11 @@ pub trait LiveLiquid: Send + Sync {
     /// The liquid under, at or over each of `points`, in their order: sets
     /// those where it has any, and leaves the others as they are.
     fn read(&self, points: &[DVec3], wet: &mut [Option<Wet>]);
+
+    /// Makes room for the solids in it, in place of those of the last call.
+    /// Whoever moves the scene's bodies says so every frame, and for all of
+    /// them, those at rest too. A liquid may only do it later.
+    fn make_room(&self, solids: Vec<Solid>);
 }
 
 /// A scene's liquids.
@@ -343,6 +366,8 @@ mod tests {
                 }
             }
         }
+
+        fn make_room(&self, _: Vec<Solid>) {}
     }
 
     #[test]

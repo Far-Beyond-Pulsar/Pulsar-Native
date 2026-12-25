@@ -1,13 +1,14 @@
 //! Fluids with the plugins they meet in a game: a pond in a basin of physics
-//! colliders, which drains when a wall goes, a Blueprint that fills a bucket
-//! from it, and a pond in voxel ground, which drains through a dug channel.
+//! colliders, which drains when a wall goes, a crate that floats in it, a
+//! Blueprint that fills a bucket from it, and a pond in voxel ground, which
+//! drains through a dug channel.
 
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{SceneWorldExt, Transform};
 use graphy_blueprint::codec::deserialize_blueprint;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
@@ -18,7 +19,8 @@ use installed_plugins::voxel_plugin::voxel_component::{
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{component_id, Entity, World};
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
-use pulsar_world_registry::{tick_live_components, ComponentRuntimeState};
+use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::{tick_live_components, ComponentPayload, ComponentRuntimeState};
 use serde_json::json;
 
 const FILL_BUCKET: &str = include_str!("fixtures/fill_bucket.blueprint.json");
@@ -106,6 +108,74 @@ fn a_pond_held_by_colliders_drains_when_a_wall_goes() {
             .iter()
             .all(|surface| surface.is_some_and(|surface| (surface - expected).abs() < 0.02))
     });
+}
+
+/// A crate half as heavy as water, dropped in the pond, floats half under, lifts
+/// the pond by what it pushes aside, and goes along with the water when a wall
+/// goes.
+#[test]
+fn a_crate_floats_in_the_pond_and_goes_with_it() {
+    let (mut level, wall) = Level::with_a_basin();
+    level.play_until("the basin fills", fills_the_basin);
+    let crate_ = basin::place(
+        &mut level.world,
+        "Crate",
+        [0.0, 2.5, 0.0],
+        "ColliderComponent",
+        &[("half_extents", json!([0.5, 0.5, 0.5]))],
+    );
+    pulsar_world_registry::place_component(
+        &mut level.world,
+        crate_,
+        NewInstance::new("RigidBodyComponent"),
+        ComponentPayload::Default,
+    )
+    .unwrap();
+    pulsar_world_registry::set_component_property(
+        &mut level.world,
+        crate_,
+        "RigidBodyComponent",
+        0,
+        "mass",
+        json!(500.0),
+    )
+    .unwrap();
+    let play = |level: &mut Level, seconds: u32| {
+        for _ in 0..60 * seconds {
+            tick_live_components(
+                &mut level.world,
+                &level.hub,
+                1.0 / 60.0,
+                1,
+                &mut level.state,
+            );
+            level.hub.flush(FlushPoint::AfterSystems);
+            let fluids = level.state.scope().resource::<FluidSession>();
+            fluids.expect("fluids are in play").wait();
+        }
+        level
+            .world
+            .get::<Transform>(crate_)
+            .unwrap()
+            .load()
+            .position
+    };
+    // It pushes half a cubic metre aside, over the 64 m^2 of the basin, and
+    // the waves of its fall are gone in half a minute.
+    let level_now = 1.5 + 0.5 / 64.0;
+    for seconds in [30, 1, 1, 1] {
+        let floats = play(&mut level, seconds);
+        assert!(
+            (floats[1] - level_now).abs() < 0.02,
+            "floats at {floats:?}, not {level_now}"
+        );
+    }
+
+    // The gap is towards +x.
+    level.world.despawn_tree(wall);
+    let landed = play(&mut level, 20);
+    assert!(landed[0] > 1.0 && landed[2].abs() < 0.2, "{landed:?}");
+    assert!((landed[1] - 0.5).abs() < 0.05, "on the floor: {landed:?}");
 }
 
 #[test]
