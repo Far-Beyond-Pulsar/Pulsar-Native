@@ -3,6 +3,8 @@
 //! joins sees it. The fluid plugin knows neither terrain nor physics, and none
 //! of them the others: they meet through `pulsar_solids` and `pulsar_gravity`.
 
+use std::any::Any;
+use std::f64::consts::TAU;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -11,16 +13,20 @@ use engine_backend::scene::SceneWorldExt as _;
 use fluids_component::session::FluidSession;
 use fluids_component::simulation::Simulation;
 use glam::{DMat4, DQuat, DVec3, EulerRot};
+use helio_water_api::LiveSurface;
 use installed_plugins::fluids_plugin::fluids_component;
 use installed_plugins::voxel_plugin::voxel_component::{
-    VoxelTerrainComponent, VoxelTerrainLayersComponent,
+    runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
+use pulsar_scenedb::component_id;
 use pulsar_solids::Placement;
-use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::from_matrix;
+use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::{
+    from_matrix, set_world_transform, world_matrix_of,
+};
 use serde_json::{json, Value};
 
 #[path = "common/basin.rs"]
@@ -34,33 +40,52 @@ static ONE_GAME: Mutex<()> = Mutex::new(());
 
 const RADIUS: f64 = 1200.0;
 
-/// Where the planet is, and how it is turned: X, Y and Z in degrees.
-fn planet() -> (DVec3, [f32; 3]) {
+/// Where the planet starts, and how it is turned: X, Y and Z in degrees.
+fn start() -> (DVec3, [f32; 3]) {
     (DVec3::new(900.0, -40.0, 300.0), [20.0, 30.0, -50.0])
 }
 
-/// Upright on the planet's ground, in the middle of the basin.
+/// Upright on the planet's ground, in the middle of the basin, in its frame.
 fn site() -> Placement {
-    let (position, turned) = planet();
-    let [x, y, z] = turned.map(|degrees| f64::from(degrees).to_radians());
-    let planet = Placement {
-        position,
-        rotation: DQuat::from_euler(EulerRot::YXZ, y, x, z),
-    };
     let up = DVec3::new(1.0, 1.0, 0.2).normalize();
-    planet.then(&Placement {
+    Placement {
         position: up * RADIUS,
         rotation: DQuat::from_rotation_arc(DVec3::Y, up),
-    })
+    }
 }
 
-fn placed(id: &str, at: DVec3) -> Value {
-    let site = site();
+/// Where the planet is now. None before the level is loaded.
+fn planet(game: &TickLoop) -> Option<Placement> {
+    let store = game.scene_store.read_traced();
+    let place = world_matrix_of(&store.world, store.world.entity_for("planet")?)?;
+    let (_, rotation, position) = place.to_scale_rotation_translation();
+    Some(Placement { position, rotation })
+}
+
+fn upright(id: &str, site: Placement, at: DVec3) -> Value {
     let place = DMat4::from_rotation_translation(site.rotation, site.to_world(at));
     let place = from_matrix(place);
     let mut object = object(id, 0.0);
     object["transform"]["position"] = json!(place.position);
     object["transform"]["rotation"] = json!(place.rotation);
+    object
+}
+
+/// An object that stays where the planet's site is as it starts.
+fn placed(id: &str, at: DVec3) -> Value {
+    let (position, turned) = start();
+    let [x, y, z] = turned.map(|degrees| f64::from(degrees).to_radians());
+    let planet = Placement {
+        position,
+        rotation: DQuat::from_euler(EulerRot::YXZ, y, x, z),
+    };
+    upright(id, planet.then(&site()), at)
+}
+
+/// An object of the planet's.
+fn on_planet(id: &str, at: DVec3) -> Value {
+    let mut object = upright(id, site(), at);
+    object["parent"] = json!("planet");
     object
 }
 
@@ -82,41 +107,30 @@ struct Project {
     _one: MutexGuard<'static, ()>,
 }
 
-fn project() -> Project {
+/// A level with the planet, `ground` metres higher than its radius, and
+/// these.
+fn level_of(ground: f64, edits: Value, others: Vec<(Value, Value)>) -> Project {
     let one = ONE_GAME.lock().unwrap_or_else(|p| p.into_inner());
-    let mut ground = VoxelTerrainComponent::planet(RADIUS);
-    ground.gravity = 9.81;
-    let mut components = json!({
-        "planet": [
-            component("VoxelTerrainComponent", json!(ground)),
-            component(
-                "VoxelTerrainLayersComponent",
-                json!(VoxelTerrainLayersComponent::flat(0.0)),
-            ),
-        ],
-        "pond": [component("FluidBodyComponent", json!({ "size": [8.0, 8.0], "depth": 3.0 }))],
-    });
-    let (position, rotation) = planet();
+    let mut terrain = VoxelTerrainComponent::planet(RADIUS);
+    terrain.gravity = 9.81;
+    let mut terrain = json!(terrain);
+    terrain["edits"] = json!({ "terrain": 0, "edits": edits });
+    let layers = json!(VoxelTerrainLayersComponent::flat(ground));
+    let (position, rotation) = start();
     let mut at = object("planet", 0.0);
     at["transform"]["position"] = json!(position.to_array());
     at["transform"]["rotation"] = json!(rotation);
-    let mut objects = vec![at, placed("pond", DVec3::Y * 1.5)];
-    for (index, (middle, half_extents)) in walls().into_iter().enumerate() {
-        let id = format!("wall-{index}");
-        objects.push(placed(&id, middle));
-        let half_extents = half_extents.to_array();
-        components[&id] = json!([component(
-            "ColliderComponent",
-            json!({ "half_extents": half_extents }),
-        )]);
+    let mut objects = vec![at];
+    let mut components = json!({
+        "planet": [
+            component("VoxelTerrainComponent", terrain),
+            component("VoxelTerrainLayersComponent", layers),
+        ],
+    });
+    for (object, its) in others {
+        components[object["id"].as_str().expect("an id")] = its;
+        objects.push(object);
     }
-    // The wall that goes, on every machine.
-    let replicated = component(
-        "ReplicationComponent",
-        json!({ "replicated": true, "seen_by": "Everyone" }),
-    );
-    let wall = &mut components[&last_wall()];
-    wall.as_array_mut().expect("a list").push(replicated);
     let folder = tempfile::tempdir().expect("a folder");
     write(
         &folder.path().join("a.level"),
@@ -124,6 +138,82 @@ fn project() -> Project {
     );
     pulsar_content::set_current(Some(ContentRoot::project(folder.path())));
     Project { folder, _one: one }
+}
+
+fn pond(size: f64, depth: f64) -> Value {
+    json!([component(
+        "FluidBodyComponent",
+        json!({ "size": [size, size], "depth": depth })
+    )])
+}
+
+/// A pond on the planet, held by walls.
+fn dammed() -> Project {
+    let mut objects = vec![(placed("pond", DVec3::Y * 1.5), pond(8.0, 3.0))];
+    for (index, (middle, half_extents)) in walls().into_iter().enumerate() {
+        let id = format!("wall-{index}");
+        let half_extents = half_extents.to_array();
+        let mut its = vec![component(
+            "ColliderComponent",
+            json!({ "half_extents": half_extents }),
+        )];
+        // The wall that goes, on every machine.
+        if id == last_wall() {
+            its.push(component(
+                "ReplicationComponent",
+                json!({ "replicated": true, "seen_by": "Everyone" }),
+            ));
+        }
+        objects.push((placed(&id, middle), json!(its)));
+    }
+    level_of(0.0, json!([]), objects)
+}
+
+/// A cube of air in the planet's ground.
+fn hole(at: DVec3, half_size: f64) -> Value {
+    json!({
+        "center": site().to_world(at).to_array(), "radius": half_size,
+        "shape": "Cube", "op": "Remove", "material": 0,
+    })
+}
+
+/// A pond in a pit 6 m wide, in ground 2 m high that holds it, and beyond
+/// 6 m of land a valley 10 m wide and 4 m deeper.
+fn dug() -> Project {
+    let holes = json!([hole(DVec3::Y, 3.0), hole(VALLEY, 5.0)]);
+    level_of(
+        2.0,
+        holes,
+        vec![(on_planet("pond", DVec3::Y), pond(6.0, 4.0))],
+    )
+}
+
+const VALLEY: DVec3 = DVec3::new(14.0, -1.0, 0.0);
+
+/// Digs through the land between the pond and the valley.
+fn dig_a_channel(game: &mut TickLoop) {
+    let site = planet(game).expect("a planet").then(&site());
+    let mut store = game.scene_store.write_traced();
+    let world = &mut store.world;
+    let terrain = world
+        .query::<&VoxelTerrainComponent>()
+        .next()
+        .expect("ground")
+        .0;
+    for x in [4.0, 6.0, 8.0] {
+        let [x, y, z] = site.to_world(DVec3::new(x, 0.5, 0.0)).to_array();
+        let mut arguments: Vec<Box<dyn Any>> = vec![
+            Box::new(x),
+            Box::new(y),
+            Box::new(z),
+            Box::new(1.0),
+            Box::new(0u32),
+        ];
+        let class = component_id::<VoxelTerrainComponent>();
+        let dug = world.call_component_method(terrain, class, "fill_cube", &mut arguments);
+        dug.unwrap_or_else(|error| panic!("it digs: {error:?}"));
+    }
+    assert!(wait_for_voxel_worlds(world, Duration::from_secs(60)));
 }
 
 fn game() -> TickLoop {
@@ -172,7 +262,10 @@ fn fluid<R>(game: &TickLoop, read: impl FnOnce(&FluidSession, &Simulation) -> R)
 /// How high the water stands over the planet's ground, every metre of the
 /// place walled in; empty with no fluid in the level.
 fn surface(game: &TickLoop) -> Vec<Option<f64>> {
-    let site = site();
+    let Some(planet) = planet(game) else {
+        return Vec::new();
+    };
+    let site = planet.then(&site());
     let read = fluid(game, |session, simulation| {
         let (world, globes) = (simulation.world(), session.shared().globes());
         assert!(world.balance().is_empty(), "off by {:?}", world.balance());
@@ -220,7 +313,7 @@ fn is_full(game: &TickLoop) -> bool {
 
 #[test]
 fn a_dam_break_on_a_planet_is_saved_and_loaded() {
-    let project = project();
+    let project = dammed();
     let mut server = game();
     server.set_save_dir(&project.folder.path().join("saves"));
     server.request_level("a.level");
@@ -251,7 +344,7 @@ fn a_dam_break_on_a_planet_is_saved_and_loaded() {
 
 #[test]
 fn a_joining_player_sees_the_same_lake_on_a_planet() {
-    let _project = project();
+    let _project = dammed();
     let mut server = game();
     server.request_level("a.level");
     server.tick_once();
@@ -277,4 +370,81 @@ fn a_joining_player_sees_the_same_lake_on_a_planet() {
     let (most, only_one) = apart(&surface(&games[0]), &surface(&games[1]));
     println!("ten seconds later: {most} m apart, {only_one}% wet in one only");
     assert!(most < 0.05 && only_one == 0, "{most} m, {only_one}%");
+}
+
+/// Where on the planet what is drawn of its water stands.
+fn drawn(game: &TickLoop) -> Vec<DVec3> {
+    let planet = planet(game).expect("a planet");
+    let store = game.scene_store.read_traced();
+    let world = &store.world;
+    let surfaces = world.query::<&LiveSurface>();
+    let places = surfaces.filter_map(|(object, _)| world_matrix_of(world, object));
+    places
+        .map(|place| planet.to_local(place.w_axis.truncate()))
+        .collect()
+}
+
+/// Moves the planet as one step of its flight: 20 m/s, and round in a minute.
+fn fly(game: &TickLoop) {
+    let step = HEADLESS_STEP.as_secs_f64();
+    let now = planet(game).expect("a planet");
+    let axis = DVec3::new(0.3, 1.0, -0.2).normalize();
+    let turn = DQuat::from_axis_angle(axis, step * TAU / 60.0);
+    let next = DMat4::from_rotation_translation(
+        (turn * now.rotation).normalize(),
+        now.position + DVec3::new(12.0, -4.0, 15.5) * step,
+    );
+    let store = game.scene_store.write_traced();
+    let planet = store.world.entity_for("planet").unwrap();
+    set_world_transform(&store.world, planet, from_matrix(next));
+}
+
+/// Water on a planet that flies and turns does what it does on one that
+/// stands still.
+#[test]
+fn a_planet_takes_its_water_along() {
+    let _project = dug();
+    let mut games = [game(), game()];
+    for game in &mut games {
+        game.request_level("a.level");
+    }
+    // The pit's sides are the blocks', not quite the points'.
+    let is_full = |game: &TickLoop| {
+        let surface = surface(game);
+        let is_level = |level: &f64| (level - 1.0).abs() < 0.01;
+        (30..=36).contains(&wet(game)) && surface.iter().flatten().all(is_level)
+    };
+    run_until(&mut games, "the pits are full", |g| g.iter().all(is_full));
+    let step = |games: &mut [TickLoop; 2]| {
+        fly(&games[1]);
+        tick(games);
+    };
+    // Turned by 60 degrees, and 200 m on.
+    let from = planet(&games[1]).unwrap();
+    for _ in 0..600 {
+        step(&mut games);
+        assert!(is_full(&games[1]), "{:?}", surface(&games[1]));
+    }
+    assert!(planet(&games[1]).unwrap().position.distance(from.position) > 150.0);
+
+    games.iter_mut().for_each(dig_a_channel);
+    let mut most: f64 = 0.0;
+    for tick in 0..600 {
+        step(&mut games);
+        let (far, only_one) = apart(&surface(&games[0]), &surface(&games[1]));
+        most = most.max(far);
+        assert!(far < 0.01 && only_one == 0, "{tick}: {far} m, {only_one}%");
+    }
+    let [still, flown] = [0, 1].map(|game| drawn(&games[game]));
+    assert!(!still.is_empty() && still.len() == flown.len());
+    let nearest = |at: &DVec3| {
+        flown
+            .iter()
+            .map(|b| at.distance(*b))
+            .fold(f64::MAX, f64::min)
+    };
+    let off = still.iter().map(nearest).fold(0.0, f64::max);
+    assert!(off < 0.01, "the picture of it is {off} m off");
+    println!("in ten seconds never more than {most} m apart");
+    assert!(wet(&games[1]) > 100, "the valley fills: {}", wet(&games[1]));
 }

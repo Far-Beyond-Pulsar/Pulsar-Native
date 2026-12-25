@@ -261,6 +261,7 @@ helio-pass-buffer-view = { workspace = true }
 helio-pass-editor-markers = { workspace = true }
 naga = { version = "31", features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
+helio-water-api = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's
 # density texture back through the pass.
 # The effects in the meshes' shadow by rays (tests/traced_effect_shadows.rs).
