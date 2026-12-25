@@ -444,6 +444,8 @@ impl Server {
                     asks,
                 } => asked.push((player, turn, first, asks)),
                 Heard::Voice(voice) => voices.push(voice),
+                // Of a gateway's network thread, not a game's.
+                Heard::Speech(_) => {}
                 Heard::Call { player, call } => {
                     if let Some(entity) = driver.numbered(call.net) {
                         driver.hear_call(ArrivedCall {
