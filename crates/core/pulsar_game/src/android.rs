@@ -98,9 +98,10 @@ fn run_in(host: Host, app: AndroidApp, key: ContentKey, setup: Setup) {
     }
 }
 
-/// Point `ndk_context`, which OpenXR reads, at the activity: the activity
-/// glue fills it in with the application object, which a runtime's instance is
-/// not created for. Called before any thread of the game exists.
+/// Point `ndk_context` at the activity: the activity glue fills it in with the
+/// application object. OpenXR creates no instance for that, and it cannot ask
+/// the player for anything, such as their microphone. Called before any thread
+/// of the game exists.
 fn use_activity_context(app: &AndroidApp) {
     // SAFETY: both pointers are the running activity's own, alive as long as
     // `android_main` runs, and the context the glue set is released first, as
@@ -117,9 +118,7 @@ fn run_game(host: Host, app: AndroidApp, key: ContentKey, setup: Setup) -> Resul
         .ok_or("the app has no storage of its own")?;
     set_environment(&data)?;
     crate::standalone::install_content_key(key);
-    if host == Host::Headset {
-        use_activity_context(&app);
-    }
+    use_activity_context(&app);
 
     let event_loop: EventLoop<WindowCommand> = EventLoop::with_user_event()
         .with_android_app(app.clone())

@@ -1172,6 +1172,9 @@ dependencies = [
  "gpui-ce",
  "helio-scene-join",
  "inventory",
+ "jni 0.21.1",
+ "ndk-context",
+ "objc2-avf-audio",
  "physics_api",
  "profiling_api",
  "pulsar_class",
@@ -1237,6 +1240,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_component_lifecycle",
  "pulsar_events",
+ "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
@@ -12580,6 +12584,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "bitflags 2.13.1",
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17284,7 +17299,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17295,12 +17310,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
 dependencies = [
  "quasar-core",
 ]
@@ -17308,12 +17323,12 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
 
 [[package]]
 name = "quasar-voice"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=a3021dc0b573eafb11f953680a1ce0c18fbb8c12#a3021dc0b573eafb11f953680a1ce0c18fbb8c12"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
 dependencies = [
  "opus1",
  "quasar-audio",
