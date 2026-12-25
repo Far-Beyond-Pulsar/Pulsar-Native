@@ -4,7 +4,7 @@ The engine's ECS is SceneDB's `World` (`pulsar_scenedb`, the SceneDB
 repository): an archetype store with dense `u32` component ids, which also
 owns the scene's change journals, object subscriptions and GPU mirror. The
 former `pulsar_ecs` crate no longer exists. How Pulsar stores scene objects
-and components on it is in [SCENEDB_MIGRATION.md](SCENEDB_MIGRATION.md); the
+and components on it is in [SCENE_DATA.md](SCENE_DATA.md); the
 full API is in SceneDB's README.
 
 ## Entity
@@ -57,7 +57,7 @@ scan and then follow a change cursor instead of querying each frame.
 - `world.subscribe_object(object, callback)`: called inside every write to
   the object's components with the new value. For views only.
 
-See [SCENEDB_MIGRATION.md#observers](SCENEDB_MIGRATION.md#observers).
+See [SCENE_DATA.md#observers](SCENE_DATA.md#observers).
 
 ## Schedule
 
@@ -125,8 +125,10 @@ and delivered before `tick`) submitted as an `EngineActor`; the old raw
 
 ## Components
 
-Engine component classes are plain typed components registered with
-`#[register_world_component]` (`pulsar_world_registry`), mirrored to the GPU
+Component classes are plain typed components. A plugin's are marked
+`#[world_component]` and registered by its root crate
+(`p.components().class::<T>(…)`, `PLUGIN_SYSTEM.md`); the engine's own few use
+`#[register_world_component]` (`pulsar_world_registry`). They are mirrored to the GPU
 with `#[derive(SceneStore)]`/`#[gpu]`, and attached to scene objects as
 component-instance entities. There is no JSON component store; component
 lifecycles run on the live typed value.

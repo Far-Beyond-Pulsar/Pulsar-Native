@@ -1142,7 +1142,7 @@ file = "crates/core/pulsar_scene_model/src/shown.rs"
 count = 2
 owner = "pulsar_scene_model::shown"
 disposition = "keep: which objects are shown is derived from the Visibility and Parent journals, so it costs work only when one changes"
-target_contract = ".agents/SCENEDB_MIGRATION.md"
+target_contract = ".agents/SCENE_DATA.md"
 test = "none: no test names this row"
 status = "unverified"
 

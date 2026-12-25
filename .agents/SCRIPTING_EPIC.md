@@ -1,4 +1,4 @@
-Status: as built (as of 2026-11-20) - agents A-F report STATUS: COMPLETE; world-access details superseded by SCENEDB_MIGRATION.md
+Status: as built (as of 2026-11-20) - agents A-F report STATUS: COMPLETE; world-access details superseded by SCENE_DATA.md
 
 # Scripting Epic — Agent Pipeline Context
 
@@ -17,7 +17,7 @@ issues for its letter.
 > JSON; levels are decoded once at load, not hydrated per edit; and SceneDB's
 > `subscribe_id` / `take_component_change_events` queue is gone. Scripts
 > follow components through change-journal cursors (`ComponentWatch`), views
-> through object subscriptions. See [SCENEDB_MIGRATION.md](SCENEDB_MIGRATION.md).
+> through object subscriptions. See [SCENE_DATA.md](SCENE_DATA.md).
 
 > **Historical: lifecycle and subsystems.** This file is the record of the
 > scripting epic as it was built. Its mentions of SceneDB's `Actor`/`ActorRegistry`,
