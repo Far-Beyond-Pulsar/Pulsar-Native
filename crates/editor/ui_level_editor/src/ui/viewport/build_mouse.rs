@@ -146,7 +146,7 @@ pub(super) fn right_release_handler(
     show_context_menu: ContextMenuOpener,
 ) -> impl Fn(&gpui::MouseUpEvent, &mut gpui::Window, &mut gpui::App) {
     move |_event, window, cx| {
-        super::build_handlers::handle_right_mouse_up(
+        let released = super::build_handlers::handle_right_mouse_up(
             m.last_mouse_x.clone(),
             m.last_mouse_y.clone(),
             m.locked_cursor_x.clone(),
@@ -157,6 +157,10 @@ pub(super) fn right_release_handler(
             m.locked_cursor_screen_y.clone(),
         );
         let down_position = m.right_mouse_down_position.borrow_mut().take();
+        // The middle button holds the camera: this right click is nothing.
+        if !released {
+            return;
+        }
         if !m.right_mouse_dragged.swap(false, Ordering::AcqRel) {
             if let Some(position) = down_position {
                 show_context_menu(position, window, cx);
@@ -222,22 +226,27 @@ pub(super) fn bind_middle_button(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
             );
         }
     })
-    // Middle-click release
-    .on_mouse_up(gpui::MouseButton::Middle, {
-        let m = m.clone();
-        move |_event, _window, _cx| {
-            super::build_handlers::handle_middle_mouse_up(
-                m.last_mouse_x.clone(),
-                m.last_mouse_y.clone(),
-                m.locked_cursor_x.clone(),
-                m.locked_cursor_y.clone(),
-                m.mouse_right_captured.clone(),
-                m.mouse_middle_captured.clone(),
-                m.locked_cursor_screen_x.clone(),
-                m.locked_cursor_screen_y.clone(),
-            );
-        }
-    })
+    // Middle-click release, outside the viewport too: a capture whose release is missed would
+    // keep the cursor hidden.
+    .on_mouse_up(gpui::MouseButton::Middle, middle_release_handler(m.clone()))
+    .on_mouse_up_out(gpui::MouseButton::Middle, middle_release_handler(m.clone()))
+}
+
+fn middle_release_handler(
+    m: MouseHandles,
+) -> impl Fn(&gpui::MouseUpEvent, &mut gpui::Window, &mut gpui::App) {
+    move |_event, _window, _cx| {
+        super::build_handlers::handle_middle_mouse_up(
+            m.last_mouse_x.clone(),
+            m.last_mouse_y.clone(),
+            m.locked_cursor_x.clone(),
+            m.locked_cursor_y.clone(),
+            m.mouse_right_captured.clone(),
+            m.mouse_middle_captured.clone(),
+            m.locked_cursor_screen_x.clone(),
+            m.locked_cursor_screen_y.clone(),
+        );
+    }
 }
 
 /// The scroll wheel adjusts the camera speed, or zooms an orthographic view.
