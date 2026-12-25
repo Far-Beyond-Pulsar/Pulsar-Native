@@ -19,7 +19,7 @@ use ui::ContextModal as _;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::history::DrawerEdit;
-use crate::utils::{cloud_join, free_name_in};
+use crate::utils::{cloud_join, free_name_in, open_tabs};
 
 /// How long the notification of a delete offers to undo it.
 const UNDO_OFFER: Duration = Duration::from_secs(10);
@@ -92,17 +92,21 @@ impl Deletion {
         (restored, failures)
     }
 
-    /// Delete what [`Self::restore`] put back again. Returns whether any item
-    /// is in the trash now.
-    pub(crate) fn reapply(&mut self) -> (bool, Failures) {
+    /// Delete what [`Self::restore`] put back again. Returns where the items
+    /// it moved to the trash were.
+    pub(crate) fn reapply(&mut self) -> (Vec<PathBuf>, Failures) {
+        let mut deleted = Vec::new();
         let mut failures = Failures::new();
         for item in self.items.iter_mut().filter(|item| !item.in_trash) {
             match move_item(&item.path, &item.slot) {
-                Ok(()) => item.in_trash = true,
+                Ok(()) => {
+                    item.in_trash = true;
+                    deleted.push(item.path.clone());
+                }
                 Err(error) => failures.push((item.path.clone(), format!("{error:#}"))),
             }
         }
-        (!self.is_restored(), failures)
+        (deleted, failures)
     }
 
     /// Whether everything it deleted has been put back.
@@ -171,13 +175,18 @@ impl FileManagerDrawer {
             .partition(|path| path.starts_with(&trash));
 
         let mut failures = Failures::new();
+        let mut deleted = Vec::new();
         for path in outermost(&gone) {
-            if let Err(error) = virtual_fs::delete_path(path) {
-                failures.push((path.to_path_buf(), format!("{error:#}")));
+            match virtual_fs::delete_path(path) {
+                Ok(()) => deleted.push(path.to_path_buf()),
+                Err(error) => failures.push((path.to_path_buf(), format!("{error:#}"))),
             }
         }
         let (deletion, not_moved) = Deletion::apply(&root, &kept);
         failures.extend(not_moved);
+        let moved = deletion.iter().flat_map(|deletion| &deletion.items);
+        deleted.extend(moved.map(|item| item.path.clone()));
+        open_tabs::deleted(&deleted, cx);
 
         for path in paths {
             self.selected_items.remove(path);
@@ -324,7 +333,8 @@ mod tests {
         assert!(deletion.is_restored());
 
         let (deleted, failures) = deletion.reapply();
-        assert!(deleted && failures.is_empty(), "{failures:?}");
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(deleted, [root.join("Maps"), root.join("Hero.class")]);
         assert!(!root.join("Maps").exists() && !root.join("Hero.class").exists());
         deletion.restore();
         assert_eq!(read(root.join("Maps/Old/Yard.level")), "yard");
