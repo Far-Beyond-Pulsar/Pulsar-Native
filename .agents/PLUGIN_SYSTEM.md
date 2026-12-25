@@ -410,7 +410,7 @@ A class's lifecycle is a registration of its own, never reflected methods:
 `ClassSpec::actor` makes `Components::class` add an `ActorRegistration`
 (category `component.lifecycle`, origin the plugin root), gated with the class
 (`class_enabled`: a disabled plugin's table is not handed out or driven) and
-carried across plugin libraries by the world runtime (`ABI_VERSION` 7, the
+carried across plugin libraries by the world runtime (`ABI_VERSION` 8, the
 fingerprint covers `ActorRegistration` and `ActorTable`). A class that uses
 `#[register_component_runtime]` gets its table from the macro instead
 (`EngineActor`, link-time, still gated by the class name; the raw `inventory`
@@ -719,9 +719,19 @@ plugin library sees it because both take `rust-i18n` from the shared libraries, 
 Not translated: identifiers (panel names saved in layouts, asset kinds, settings keys, component
 and pin names), file contents, log lines, and text that code or a test compares.
 
+Static English text that is registered as data and also used as a key (setting labels and descriptions, property
+category headings, file type, editor and plugin names, AI provider field text) is translated where it is shown: the plugin's root `build` calls
+`pulsar_plugins::translations!(p)`, its `locales` keys the translations by the English text, and lookups go through
+`pulsar_plugins::{translated_by, translated}` (`pulsar_plugins/src/translation.rs`; see `SETTINGS.md`,
+"Translating static text"). The plugin manager lists it as "Translations". Added 2026-12-25, not yet verified by a
+build or run.
+
 `cargo test -p installed_plugins --test plugin_locales` checks that every key a plugin uses exists
 in `en.yml`, that other locales add no keys and keep the placeholders, and that every `dll` links
-the shared libraries.
+the shared libraries. It also checks that every `locales` folder has every key in each language (`de`, `es`, `fr`,
+`ja`, `pt-BR`, `zh-CN`) and that plain English settings text has a translation; known gaps are listed in the test
+(`INCOMPLETE`, `UNTRANSLATED_SETTINGS`) and only shrink. These two checks were added 2026-12-25 and are not yet
+verified by a run.
 
 ## Dynamic editor plugins
 
@@ -1033,7 +1043,7 @@ All must be compiled against the same rustc version as the engine binary.
 
 A plugin can offer extra work for an import without the engine knowing what
 it is. `plugin_editor_api::import_companion` defines `ImportCompanion`:
-`offer(&ImportProbe)` (shown as a checkbox in the import configurator, only
+`offer(&ImportProbe)` (shown as a checkbox in the import window, only
 when the plugin has something to say about the sources) and
 `run(&ImportCompanionContext)` (after the native asset exists). The data both
 ways is neutral: the host passes `SourceSurface`s (a mesh slot, its name and

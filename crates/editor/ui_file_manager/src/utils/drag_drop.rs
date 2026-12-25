@@ -111,7 +111,8 @@ impl FileManagerDrawer {
                 by_ext
             });
         if let (Some(root), false) = (self.project_path.clone(), models.is_empty()) {
-            cx.defer(move |cx| crate::configurator::offer_import(root, models, cx));
+            let host = w.window_handle();
+            cx.defer(move |cx| offer_dropped(root, models, host, cx));
         }
         if !outside.is_empty() {
             self.bring_external_files_in(&target, &outside, false, w, cx);
@@ -176,9 +177,9 @@ impl FileManagerDrawer {
         }
 
         // Source models are copied into the project as-is, then offered for
-        // import like any other importable file the project holds: the
-        // configurator (one per format) lets the user Link or Convert in
-        // place. Nothing is converted behind the user's back.
+        // import like any other importable file the project holds: the import
+        // window lets the user keep or convert them. Nothing is converted
+        // behind the user's back.
         //
         // NOTE: The modal MUST be opened asynchronously (on the next frame)
         // rather than synchronously during the drop handler. Opening a modal
@@ -203,7 +204,8 @@ impl FileManagerDrawer {
                                 .or_default()
                                 .push(t.join(name));
                         }
-                        cx.defer(move |cx| crate::configurator::offer_import(root, by_ext, cx));
+                        let host = w.window_handle();
+                        cx.defer(move |cx| offer_dropped(root, by_ext, host, cx));
                     }
                 }
                 Err(e) => tracing::error!("Failed to copy models into the project: {}", e),
@@ -247,6 +249,22 @@ impl FileManagerDrawer {
             });
         }));
     }
+}
+
+/// Import the dropped files that need no question, and offer the others.
+fn offer_dropped(
+    project_root: PathBuf,
+    by_ext: std::collections::BTreeMap<String, Vec<PathBuf>>,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
+    crate::utils::auto_import::import_or_ask(
+        project_root,
+        by_ext,
+        host,
+        |root, by_ext, _, host, cx| crate::configurator::offer_import(root, by_ext, host, cx),
+        cx,
+    );
 }
 
 pub fn cancel_drag(d: &mut FileManagerDrawer, cx: &mut gpui::Context<FileManagerDrawer>) {

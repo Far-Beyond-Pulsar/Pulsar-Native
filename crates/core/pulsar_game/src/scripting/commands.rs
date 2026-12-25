@@ -64,6 +64,9 @@ pub enum WorldCommand {
     RespawnPlayer { player: Option<i64> },
     /// Where the player's character spawns from now on in this level.
     SetSpawnPoint { position: [f64; 3] },
+    /// Where `player`'s own character spawns from now on in this level
+    /// (`game::set_player_spawn_point`), before the level's spawn point.
+    SetPlayerSpawnPoint { player: i64, position: [f64; 3] },
     /// The match is over (`game::end_match`).
     EndMatch { won: bool },
     /// A request to the host (a level load, the input mode, quitting): the
@@ -72,8 +75,10 @@ pub enum WorldCommand {
     Host(crate::game_control::HostRequest),
     /// Call an event on another machine ([`super::remote`]).
     Remote(super::remote::RemoteCall),
-    /// Call a trait method on `target` (`trait::call`).
+    /// Call a trait method on `target` (`trait::call`), on behalf of `caller`
+    /// (who hears the reply; dangling for a script with no object).
     CallTrait {
+        caller: Entity,
         target: Entity,
         trait_ref: String,
         method: String,
@@ -93,6 +98,8 @@ pub(crate) struct CommandScope {
     finished: bool,
     /// What `trait::implements` reads while this frame runs.
     traits: Option<super::traits::ViewGuard>,
+    /// What the `object::*` natives read while this frame runs.
+    variables: Option<super::object_natives::SnapshotGuard>,
 }
 
 impl CommandScope {
@@ -102,11 +109,20 @@ impl CommandScope {
             previous,
             finished: false,
             traits: None,
+            variables: None,
         }
     }
 
     pub(crate) fn set_traits(&mut self, view: super::traits::ViewGuard) {
         self.traits = Some(view);
+    }
+
+    /// Give the frame's scripts `snapshot`, replacing an older copy.
+    pub(crate) fn set_variables(&mut self, snapshot: super::object_natives::Snapshot) {
+        match &self.variables {
+            Some(guard) => guard.refresh(snapshot),
+            None => self.variables = Some(super::object_natives::SnapshotGuard::install(snapshot)),
+        }
     }
 
     /// Everything queued so far; the scope keeps collecting afterwards.

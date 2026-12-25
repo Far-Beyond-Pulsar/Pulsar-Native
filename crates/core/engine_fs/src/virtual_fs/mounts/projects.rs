@@ -248,3 +248,17 @@ pub fn mount_of(path: &Path) -> Option<String> {
         Located::Folder { owner, .. } => Some(format!("{PLUGINS_FOLDER}/{owner}")),
     }
 }
+
+/// Whether `path` is one of a plugin's samples: inside an `examples` folder
+/// under the project's `plugins/`. Searches for the project's own content
+/// (its classes, the sources it can import) leave these out.
+pub fn is_plugin_examples_path(project_root: &Path, path: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(project_root) else {
+        return false;
+    };
+    let mut components = relative.components();
+    if components.next().and_then(|part| part.as_os_str().to_str()) != Some(PLUGINS_FOLDER) {
+        return false;
+    }
+    components.any(|part| part.as_os_str().to_str() == Some("examples"))
+}

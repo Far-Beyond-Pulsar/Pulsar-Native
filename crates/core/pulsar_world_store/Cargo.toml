@@ -3,7 +3,7 @@ name = "pulsar_world_store"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Where a long-running server keeps its world: keys and values, written many at once or not at all, in a file (SQLite) or in Postgres. No engine."
+description = "Where a long-running server keeps its world: keys and values, written many at once or not at all, in a file (SQLite) or in Postgres. No engine (Postgres takes its runtime from the task system)."
 
 [lib]
 doctest = false
@@ -14,13 +14,15 @@ tracing = { workspace = true }
 # Postgres, for a server that is built with it.
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls"], optional = true }
 tokio = { workspace = true, features = ["rt", "time", "net"], optional = true }
+# Only for its registered tokio runtime, which Postgres blocks on.
+editor_task_queue = { workspace = true, optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite = { workspace = true }
 
 [features]
-postgres = ["dep:sqlx", "dep:tokio", "dep:futures-util"]
+postgres = ["dep:sqlx", "dep:tokio", "dep:futures-util", "dep:editor_task_queue"]
 
 [dev-dependencies]
 rusqlite = { workspace = true }

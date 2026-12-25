@@ -79,8 +79,8 @@ pub use cache::CacheFolder;
 pub use layer::MountedFs;
 pub use memory::{EmbeddedFile, MemoryFolder};
 pub use projects::{
-    canonical_mount_path, is_read_only, mount_of, mount_owner_id, mount_problems, mount_project,
-    unmount_project, ReadOnlyMount,
+    canonical_mount_path, is_plugin_examples_path, is_read_only, mount_of, mount_owner_id,
+    mount_problems, mount_project, unmount_project, ReadOnlyMount,
 };
 pub use tree::{plugin_snapshot, provided_files, serve_packaged_folders};
 

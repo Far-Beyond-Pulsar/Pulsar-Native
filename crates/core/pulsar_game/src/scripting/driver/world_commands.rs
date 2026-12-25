@@ -11,8 +11,8 @@ use pulsar_scenedb::{Entity, World};
 use super::copies::is_copied;
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::commands::WorldCommand;
-use crate::scripting::traits::TraitCheck;
-use pulsar_events::builtin::{EntityDestroyed, EntitySpawned};
+use crate::scripting::traits::{with_reply, TraitCheck};
+use pulsar_events::builtin::{EntityDestroyed, EntitySpawned, TraitReplied};
 
 /// Release what dropped commands reserved.
 pub(super) fn discard_commands(world: &mut World, commands: Vec<WorldCommand>) {
@@ -53,15 +53,28 @@ impl ScriptDriver {
                 WorldCommand::Remote(call) => self.pass_on(call),
                 WorldCommand::Host(request) => self.host_requests.push(request),
                 WorldCommand::CallTrait {
+                    caller,
                     target,
                     trait_ref,
                     method,
                     args,
-                } => self.apply_trait_call(world, target, &trait_ref, &method, &args, report),
+                } => self.apply_trait_call(
+                    world,
+                    (caller, target),
+                    &trait_ref,
+                    &method,
+                    &args,
+                    report,
+                ),
                 WorldCommand::RespawnPlayer { player } => {
                     self.respawn_player(world, player, report)
                 }
                 WorldCommand::SetSpawnPoint { position } => self.spawn_point = Some(position),
+                WorldCommand::SetPlayerSpawnPoint { player, position } => {
+                    if self.authority {
+                        self.player_spawn_points.insert(player, position);
+                    }
+                }
                 WorldCommand::EndMatch { won } => self.end_match(world, won),
             }
         }
@@ -72,7 +85,7 @@ impl ScriptDriver {
     fn apply_trait_call(
         &mut self,
         world: &mut World,
-        target: Entity,
+        (caller, target): (Entity, Entity),
         trait_ref: &str,
         method: &str,
         args: &[pulsar_script_vm::Value],
@@ -93,7 +106,41 @@ impl ScriptDriver {
             tracing::debug!(%trait_ref, %method, "the object does not implement the trait");
             return;
         }
-        self.call_trait(world, target, trait_ref, method, args, report);
+        let (_, reply) =
+            with_reply(|| self.call_trait(world, target, trait_ref, method, args, report));
+        if let Some(reply) = reply {
+            self.publish_reply(world, (caller, target), method, reply);
+        }
+    }
+
+    /// Tell the script that called a trait method what the object replied.
+    fn publish_reply(
+        &mut self,
+        world: &World,
+        (caller, target): (Entity, Entity),
+        method: &str,
+        reply: pulsar_script_vm::Value,
+    ) {
+        use pulsar_script_vm::Value;
+        if !world.is_alive(caller) {
+            return;
+        }
+        let mut replied = TraitReplied {
+            entity: caller.bits(),
+            from: target.bits(),
+            method: method.to_owned(),
+            ..TraitReplied::default()
+        };
+        match reply {
+            Value::Float(value) => replied.number = value,
+            Value::Int(value) => replied.number = value as f64,
+            Value::Bool(value) => replied.flag = value,
+            Value::Str(value) => replied.text = value.to_string(),
+            Value::Entity(value) => replied.object = value.bits(),
+            // A component method can return what no event field holds.
+            _ => return,
+        }
+        self.publish(pulsar_events::entity_channel(caller.bits()), replied);
     }
 
     pub(super) fn apply_spawn(
