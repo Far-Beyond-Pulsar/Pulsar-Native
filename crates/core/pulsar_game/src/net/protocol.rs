@@ -6,6 +6,8 @@ use bincode::{Decode, Encode};
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
 
+use super::logs::Piece;
+
 /// Changed whenever a message or the state layout changes.
 pub(super) const PROTOCOL: u32 = 10;
 
@@ -64,7 +66,8 @@ pub(super) struct Stood {
     /// [`ServerMessage::Controls::turn`].
     pub turn: u32,
     pub number: u32,
-    position: [f32; 3],
+    position: [f64; 3],
+    stance: Option<[f32; 4]>,
     velocity: [f32; 2],
     vertical: f32,
     grounded: bool,
@@ -75,6 +78,7 @@ impl Stood {
     pub fn new(turn: u32, number: u32, stand: Stand) -> Self {
         let Stand {
             position,
+            stance,
             velocity,
             vertical,
             grounded,
@@ -84,6 +88,7 @@ impl Stood {
             turn,
             number,
             position,
+            stance,
             velocity,
             vertical,
             grounded,
@@ -94,6 +99,7 @@ impl Stood {
     pub fn stand(&self) -> Stand {
         Stand {
             position: self.position,
+            stance: self.stance,
             velocity: self.velocity,
             vertical: self.vertical,
             grounded: self.grounded,
@@ -231,6 +237,12 @@ pub(super) enum ServerMessage {
         turn: u32,
     },
     Call(Call),
+    /// What is new in a component's log ([`super::logs`]), in the level that
+    /// began at tick `since`.
+    Log {
+        since: u32,
+        piece: Piece,
+    },
     Bye,
 }
 

@@ -1,0 +1,14 @@
+[package]
+name = "pulsar_game_link"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A connection between the editor and a game it started, on this machine only: the editor listens, the game knows the token it was started with, and one JSON message a line goes both ways."
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

@@ -34,6 +34,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
+use engine_backend::services::game_line::{self, OpenLine};
 use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform, build_cancel};
 use engine_state::playback::playback;
 use gpui::{
@@ -343,6 +344,7 @@ fn start(
                             device: publisher.label.to_owned(),
                             game: None,
                             follower: None,
+                            line: None,
                         }),
                     ),
                     Err(error) => (Some(Err(error)), None),
@@ -586,6 +588,16 @@ async fn ship_after_build(
                     "{}",
                     t!("Build.Deploy.Task", device = name)
                 );
+                let line = launch.as_mut().and_then(|launch| {
+                    let project = project_root.file_name().unwrap_or_default();
+                    let line = game_line::open(&project.to_string_lossy())
+                        .inspect_err(|error| {
+                            tracing::warn!("Panels cannot look into the game: {error}");
+                        })
+                        .ok()?;
+                    launch.env.push(line.variable());
+                    Some(line)
+                });
                 let follower = launch.as_mut().zip(hot_run).and_then(|(launch, run)| {
                     let built = built.iter().find(|built| built.platform == platform)?;
                     let follower =
@@ -609,6 +621,7 @@ async fn ship_after_build(
                     device: name,
                     game: deployed.game,
                     follower,
+                    line,
                 })
             })
             .await
@@ -638,6 +651,8 @@ struct Ran {
     game: Option<pulsar_platforms::RunningGame>,
     /// What brings changed code into it.
     follower: Option<Follower>,
+    /// What panels ask it over, for a game started here.
+    line: Option<OpenLine>,
 }
 
 /// Tells the user how the build ended and, when running it started a game,
@@ -663,8 +678,9 @@ async fn report_build_result(
             audio::play_build_success();
             let (message, started) = ran.map_or((None, None), |ran| {
                 let device = ran.device;
-                let follower = ran.follower;
-                (ran.message, ran.game.map(|game| (game, device, follower)))
+                let (follower, line) = (ran.follower, ran.line);
+                let started = ran.game.map(|game| (game, device, follower, line));
+                (ran.message, started)
             });
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
@@ -684,7 +700,8 @@ async fn report_build_result(
                     );
                 }
             });
-            if let Some((started, device, follower)) = started {
+            // Its line stays open for as long as it is watched.
+            if let Some((started, device, follower, _line)) = started {
                 let log = log.get().cloned().unwrap_or_else(tracing::Span::none);
                 let again = game::monitor(
                     started,

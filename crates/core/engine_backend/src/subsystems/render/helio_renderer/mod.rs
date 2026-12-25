@@ -2,6 +2,7 @@
 
 mod animated_content;
 pub mod camera_ground;
+mod camera_travel;
 pub mod core;
 pub mod fly_camera;
 mod gizmo_geometry;
@@ -15,7 +16,7 @@ pub use interaction::{SceneInteraction, ViewIconImageRegistration, ViewIconRegis
 pub use crate::scene::pick::{
     clear_instance_selection, commit_instance_edit, content_triangles, describe_sub_object,
     despawn_instance_proxies, proxy_move, spawn_instance_proxy, sub_object_summary,
-    sync_instance_proxy, EditError, InstanceEdit, InstanceInfo, InstanceProxy, PickHit,
+    sync_instance_proxy, EditError, InstanceEdit, InstanceInfo, InstanceProxy, PickHit, PickRay,
     PickRegistration, PickShape, RayTest, SelectionVolume, SubObjectFns, SubObjectSummary,
     VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS,
 };
@@ -26,7 +27,7 @@ pub mod renderer;
 pub mod scene_renderer;
 
 pub use animated_content::AnimatedContentRegistration;
-pub use camera_ground::{altitude_speed_scale, CameraGround};
+pub use camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
 pub use core::{
     CameraInput, DiagnosticMetric, GpuProfilerAvailability, GpuProfilerData, RenderMetrics,
     RenderSpikeLogConfig,

@@ -424,6 +424,14 @@ start of a session is `Game`, captured on the first click, as before). Esc frees
 mode. Headless ignores the cursor; the input suppression applies. Play-in-Editor: the Game tab never
 grabs the OS cursor; UI mode suppresses gameplay input and the free camera the same way.
 
+**Flying in Play-in-Editor** (`game_control::GameControl::is_ejected`, `embed.rs`): a level with no player
+shows through the free camera, which takes the panel's keys (WASD, Space, Shift; a drag with a mouse button
+looks). With a player, F8 (`freecam::EJECT_KEY`, Unreal's Eject) goes from the character's view to the free
+camera: the character stays where it is and hears no device (`GameplayInputSuppressed`). F8 again puts it down
+where the camera is (`GameControl::land`, applied by the next tick to its `Transform`), so one level's far places
+(another planet) can be walked in one run. The camera flies faster the higher it is over the ground. A loaded
+level ends the flight. Packaged games have no such key.
+
 **Quit Game**: windowed closes the window and ends the session; a headless run stops
 (`HeadlessReport::quit`); Play-in-Editor stops Play (PIE ABI v6 `control::QUIT_REQUESTED`).
 
@@ -771,8 +779,8 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     multi-scattering LUT (0.19 ms) beside it. Both ran because the row join's output `content_generation` moves whenever any
     transform moves (the join reruns when its `transforms` input changes, and the character moves), which the CPU-side
     "rebuild when the rows changed" key took for a change of the atmosphere. Now the GPU plans the frame
-    (`SkyPlan`, `sky_layers.wgsl`): `resolve` is a 256-thread workgroup that finds the first enabled row together, hashes
-    the words of that row, compares with the last frame's hash and writes indirect dispatch arguments (zero groups unless the
+    (`SkyPlan`, `sky_layers.wgsl`): `resolve` is a 256-thread workgroup that finds the frame's airs together (the first enabled row then, the air the camera
+    is in and the next largest in view since levels hold several planets, `.agents/SKY.md`), hashes the words of each row, compares with the last frame's hash and writes indirect dispatch arguments (zero groups unless the
     row changed) for the transmittance, multi-scattering and sky-table kernels and for the weather bake, which reads
     `rebuilt` to take its whole map or this frame's slice. Nothing is read back; the CPU-side generation key, the `params_only`
     flag and `bake_whole` are gone, and so is the `HELIO_ATMOSPHERE_TRACE` diagnostic. What is left of Atmosphere: cloud
