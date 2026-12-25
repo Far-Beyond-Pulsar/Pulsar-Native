@@ -11139,6 +11139,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skeletal_assets",
+ "smallvec",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
@@ -14179,6 +14180,7 @@ name = "physics_api"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
+ "pulsar_reflection",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
