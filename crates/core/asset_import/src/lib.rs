@@ -28,13 +28,14 @@ pub mod state;
 pub use companion::{nearby_images, offers_for, CompanionOffer, ImportCompanionRegistration};
 pub use db::{ImportDb, ImportOutput, ImportRecord, LinkStatus};
 pub use importer::{
-    importer_by_id, importer_for, Imported, ImportedPart, Importer, ImporterRegistration,
-    OptionValues, Previous,
+    importer_by_id, importer_for, replaced_file, Imported, ImportedPart, Importer,
+    ImporterRegistration, OptionValues, Previous,
 };
-pub use options::{FieldConstraints, ImportField, OptionsSchema};
-pub use scan::{affects_scan, scan_project, OfferedOnce, ScanReport};
+pub use options::{Choice, FieldKind, ImportField, OptionsSchema};
+pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanReport};
 pub use service::{
-    ignore_sources, submit_import, submit_import_with_companions, submit_reimport, submit_scan,
-    unignore_sources, unlink_source, ImportMode, TRASH_DIR,
+    ignore_sources, submit, submit_import, submit_import_with_companions, submit_reimport,
+    submit_scan, unignore_sources, unlink_source, ImportError, ImportMode, ImportOutcome,
+    ImportRequest, STAGE_WAITING, TRASH_DIR,
 };
 pub use state::{db_revision, import_states, is_importable, FileImportState};

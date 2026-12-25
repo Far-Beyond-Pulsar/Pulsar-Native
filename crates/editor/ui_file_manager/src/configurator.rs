@@ -1,62 +1,103 @@
-//! Import configurator modal.
+//! The import window.
 //!
-//! Shown when model files are dropped into the content drawer. Renders the
-//! format's import-options schema using the engine's reflection-based property
-//! editors; on confirm it converts each source to an engine-native `.mesh`
-//! asset with the chosen options (the source file is not copied into the project).
+//! One window for all the files an import was asked for, whatever their
+//! formats: which files, the settings of each format, and what happens to the
+//! source files. Once the import starts, the same window shows how it goes
+//! ([`results`]).
 
-use std::any::Any;
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
+use asset_import::{ImportMode, ImportRequest};
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
-use serde_json::Value as JsonValue;
-use ui::checkbox::Checkbox;
+use rust_i18n::t;
+use ui::button::{Button, ButtonVariants as _};
 use ui::notification::Notification;
-use ui::{
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, ContextModal as _,
-};
-use ui_common::reflected_properties_panel::PropertyStateManager;
-use ui_common::render_property_row_runtime;
+use ui::radio::Radio;
+use ui::{h_flex, v_flex, ActiveTheme as _, ContextModal as _, Disableable as _, TitleBar};
 use window_manager::{default_window_options, PulsarWindow};
 
-use asset_import::{ImportField, OptionsSchema};
+use crate::utils::actions::{CloseImportWindow, StartImport};
 
-/// Parameters for opening the import configurator as its own window: one
-/// window per source format, covering every source of that format.
-pub struct ImportConfiguratorParams {
-    pub project_root: PathBuf,
-    /// Source files already inside the project.
-    pub sources: Vec<PathBuf>,
-    /// Lower-case extension all `sources` share (e.g. `fbx`).
-    pub ext: String,
-    pub schema: OptionsSchema,
-    /// Extra work plugins offer for these sources, each with whether the user
-    /// has it switched on.
-    pub companions: Vec<(asset_import::CompanionOffer, bool)>,
+mod files;
+mod results;
+mod settings;
+
+use files::SourceFile;
+use results::Results;
+use settings::{FieldInput, Format};
+
+/// The key context of the window, for its shortcuts.
+pub(crate) const KEY_CONTEXT: &str = "ImportWindow";
+
+type FilesByFormat = BTreeMap<String, Vec<PathBuf>>;
+
+/// The open import windows, one per project at most.
+#[derive(Default)]
+struct OpenWindows(HashMap<PathBuf, (WeakEntity<ImportConfigurator>, AnyWindowHandle)>);
+
+impl Global for OpenWindows {}
+
+/// The project's import window, if one is open.
+fn open_window(
+    project_root: &Path,
+    cx: &mut App,
+) -> Option<(Entity<ImportConfigurator>, AnyWindowHandle)> {
+    let (view, window) = cx.default_global::<OpenWindows>().0.get(project_root)?;
+    Some((view.upgrade()?, *window))
 }
 
-thread_local! {
-    /// Configurators waiting for the open one to close, so formats are
-    /// configured one after another rather than in a pile of windows.
-    static PENDING: std::cell::RefCell<std::collections::VecDeque<ImportConfiguratorParams>> =
-        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
-    static OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Offer to import `sources` (project files), grouped by extension: one
-/// configurator per format, shown in turn. Formats whose importer advertises
-/// no options are linked straight away with defaults.
+/// Offer to import `sources` (project files by lower-case extension) in the
+/// project's import window, which opens or gets them added. `host` is the
+/// window that asks: it hears how the import ended if the import window is
+/// closed by then.
 pub fn offer_import(
     project_root: PathBuf,
-    by_ext: std::collections::BTreeMap<String, Vec<PathBuf>>,
+    by_ext: FilesByFormat,
+    host: AnyWindowHandle,
     cx: &mut App,
 ) {
-    // Companions look through the folders around each source.
+    offer(project_root, by_ext, false, host, cx);
+}
+
+/// [`offer_import`] for files a scan found a while ago: those that are gone,
+/// linked or ignored by now are left out.
+pub(crate) fn offer_found_files(
+    project_root: PathBuf,
+    by_ext: FilesByFormat,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
+    offer(project_root, by_ext, true, host, cx);
+}
+
+fn offer(
+    project_root: PathBuf,
+    mut by_ext: FilesByFormat,
+    only_unlinked: bool,
+    host: AnyWindowHandle,
+    cx: &mut App,
+) {
+    // Files dropped into the project set off a scan, which would offer them a
+    // second time.
+    for sources in by_ext.values() {
+        crate::utils::import_scan::mark_offered(&project_root, sources);
+    }
+    if let Some((view, _)) = open_window(&project_root, cx) {
+        // A companion's offer is about all the files of a format.
+        for format in &view.read(cx).formats {
+            if let Some(sources) = by_ext.get_mut(&format.ext) {
+                let shown = format.files.iter().map(|file| file.path.clone());
+                sources.extend(shown);
+                sources.sort();
+                sources.dedup();
+            }
+        }
+    }
+    // Sizes, existing assets and companions are read from the disk.
     let (tx, rx) = smol::channel::bounded(1);
+    let root = project_root.clone();
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Look for import extras",
@@ -64,241 +105,307 @@ pub fn offer_import(
             editor_task_queue::TaskDuration::Short,
         ),
         move |_| {
-            let found: Vec<_> = by_ext
+            if only_unlinked {
+                by_ext = asset_import::still_unlinked(&root, by_ext);
+            }
+            let formats: Vec<Format> = by_ext
                 .into_iter()
-                .map(|(ext, sources)| {
-                    let companions = companions_for(&ext, &sources);
-                    (ext, sources, companions)
-                })
+                .filter_map(|(ext, sources)| Format::read(&root, ext, &sources))
                 .collect();
-            let _ = tx.send_blocking(found);
+            let _ = tx.send_blocking(formats);
             Ok::<(), String>(())
         },
     );
     cx.spawn(async move |cx| {
         // A closed channel means the task failed; its log says why.
-        if let Ok(found) = rx.recv().await {
-            cx.update(|cx| configure_imports(project_root, found, cx));
+        if let Ok(formats) = rx.recv().await {
+            cx.update(|cx| show(project_root, formats, host, cx));
         }
     })
     .detach();
 }
 
-type Companions = Vec<(asset_import::CompanionOffer, bool)>;
-
-/// The companions offered for `sources` of the format `ext`, each with its
-/// default. Reads the disk.
-fn companions_for(ext: &str, sources: &[PathBuf]) -> Companions {
-    asset_import::importer_for(ext)
-        .map(|i| asset_import::offers_for(i.id(), sources))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|offer| {
-            let enabled = offer.offer.default_enabled;
-            (offer, enabled)
-        })
-        .collect()
-}
-
-fn configure_imports(
-    project_root: PathBuf,
-    found: Vec<(String, Vec<PathBuf>, Companions)>,
-    cx: &mut App,
-) {
-    for (ext, sources, companions) in found {
-        let importer = asset_import::importer_for(&ext);
-        let Some(schema) = importer.and_then(|i| i.options_schema(&ext)) else {
-            asset_import::submit_import_with_companions(
-                project_root.clone(),
-                sources,
-                asset_import::ImportMode::Link,
-                Arc::new(parking_lot::Mutex::new(HashMap::new())),
-                enabled_ids(&companions),
-            );
-            continue;
-        };
-        PENDING.with(|queue| {
-            queue.borrow_mut().push_back(ImportConfiguratorParams {
-                project_root: project_root.clone(),
-                sources,
-                ext,
-                schema,
-                companions,
-            })
-        });
-    }
-    open_next(cx);
-}
-
-fn enabled_ids(companions: &[(asset_import::CompanionOffer, bool)]) -> Vec<String> {
-    companions
-        .iter()
-        .filter(|(_, enabled)| *enabled)
-        .map(|(offer, _)| offer.companion_id.clone())
-        .collect()
-}
-
-fn open_next(cx: &mut App) {
+/// Show `formats` in the project's import window.
+fn show(project_root: PathBuf, formats: Vec<Format>, host: AnyWindowHandle, cx: &mut App) {
     use ui_common::PulsarWindowExt as _;
-    if OPEN.with(|open| open.get()) {
+    if formats.is_empty() {
+        let message = t!("FileManager.Import.NothingLeft").to_string();
+        let _ = host.update(cx, |_, window, cx| {
+            window.push_notification(Notification::info(message), cx);
+        });
         return;
     }
-    if let Some(params) = PENDING.with(|queue| queue.borrow_mut().pop_front()) {
-        OPEN.with(|open| open.set(true));
-        ImportConfigurator::open(params, cx);
+    let Some((view, window)) = open_window(&project_root, cx) else {
+        ImportConfigurator::open_additional(
+            ImportConfiguratorParams {
+                project_root,
+                formats,
+                host,
+            },
+            cx,
+        );
+        return;
+    };
+    if view.read(cx).results.is_some() {
+        // It shows an import that runs. These files wait in the message.
+        let by_ext = formats
+            .into_iter()
+            .map(|format| {
+                let files = format.files.into_iter().map(|file| file.path);
+                (format.ext, files.collect())
+            })
+            .collect();
+        crate::utils::import_scan::announce_new_files(project_root, by_ext, host, cx);
+        return;
     }
+    view.update(cx, |view, cx| view.add(formats, cx));
+    let _ = window.update(cx, |_, window, _| window.activate_window());
+}
+
+/// Parameters for opening the import window.
+pub struct ImportConfiguratorParams {
+    project_root: PathBuf,
+    formats: Vec<Format>,
+    host: AnyWindowHandle,
+}
+
+/// A row in the list of files.
+#[derive(Clone, Copy)]
+enum Row {
+    Format(usize),
+    /// A format and one of its files.
+    File(usize, usize),
 }
 
 pub struct ImportConfigurator {
     project_root: PathBuf,
-    sources: Vec<PathBuf>,
-    ext: String,
-    fields: Vec<ImportField>,
-    companions: Vec<(asset_import::CompanionOffer, bool)>,
-    values_shared: Arc<parking_lot::Mutex<HashMap<String, Box<dyn Any + Send>>>>,
-    /// Caches the current value of each field as JSON so that
-    /// `render_field` can produce a `&dyn Any` that reflects the
-    /// user's edits (via JSON deserialisation) rather than always
-    /// passing the default — which would reset every editor each
-    /// frame.
-    field_json: Arc<Mutex<HashMap<String, JsonValue>>>,
-    property_state: PropertyStateManager,
+    formats: Vec<Format>,
+    /// The text boxes that showed so far, by format and field key.
+    inputs: HashMap<(String, String), FieldInput>,
+    /// The format whose settings show.
+    selected: usize,
+    mode: ImportMode,
+    /// The list of files, one entry per row.
+    rows: Vec<Row>,
+    /// Assets that two or more checked files would write.
+    contested: HashSet<PathBuf>,
+    /// How the import goes, once it started.
+    results: Option<Results>,
     focus_handle: FocusHandle,
+    host: AnyWindowHandle,
 }
 
 impl ImportConfigurator {
-    pub fn new(params: ImportConfiguratorParams, cx: &mut Context<Self>) -> Self {
-        let values_shared = Arc::new(parking_lot::Mutex::new(HashMap::new()));
-        let field_json = Arc::new(Mutex::new(HashMap::new()));
-
-        // Whatever closes this window (a button, the title bar), the next
-        // format's configurator opens.
-        cx.on_release(|_this, cx| {
-            OPEN.with(|open| open.set(false));
-            open_next(cx);
-        })
-        .detach();
-
-        Self {
+    fn new(params: ImportConfiguratorParams, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
             project_root: params.project_root,
-            sources: params.sources,
-            ext: params.ext,
-            fields: params.schema.fields,
-            companions: params.companions,
-            values_shared,
-            field_json,
-            property_state: PropertyStateManager::new(),
+            formats: params.formats,
+            inputs: HashMap::new(),
+            selected: 0,
+            mode: ImportMode::Link,
+            rows: Vec::new(),
+            contested: HashSet::new(),
+            results: None,
             focus_handle: cx.focus_handle(),
+            host: params.host,
+        };
+        this.files_changed(cx);
+        this
+    }
+
+    /// Add `found` to the files on offer. What the user already chose stays.
+    fn add(&mut self, found: Vec<Format>, cx: &mut Context<Self>) {
+        for format in found {
+            match self.formats.iter_mut().find(|f| f.ext == format.ext) {
+                Some(shown) => shown.merge(format),
+                None => self.formats.push(format),
+            }
         }
+        self.files_changed(cx);
     }
 
-    /// Queue one import task per source (they run in the Tasks window) and
-    /// close. The user can follow progress and errors there.
-    fn run_import(
-        &mut self,
-        mode: asset_import::ImportMode,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let count = self.sources.len();
-        // The shared options map moves into the tasks; this window is done
-        // with it.
-        let options = std::mem::take(&mut *self.values_shared.lock());
-        asset_import::submit_import_with_companions(
-            self.project_root.clone(),
-            self.sources.clone(),
-            mode,
-            Arc::new(parking_lot::Mutex::new(options)),
-            enabled_ids(&self.companions),
-        );
-        window.push_notification(
-            Notification::info(format!("Importing {count} file(s) — see Tasks")),
-            cx,
-        );
-        window.remove_window();
-    }
-
-    /// Leave the sources alone and stop offering them.
-    fn skip_forever(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        if let Err(error) = asset_import::ignore_sources(&self.project_root, &self.sources) {
-            tracing::warn!(%error, "could not record ignored import sources");
-        }
-        window.remove_window();
-    }
-
-    fn render_field(
-        &mut self,
-        field: &ImportField,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let vs = self.values_shared.clone();
-        let fj = self.field_json.clone();
-        let k = field.key.clone();
-        let type_info = field.type_info;
-
-        // Use the user-edited value (cached as JSON) when available, falling
-        // back to the schema default.  Without this the editor's set_value
-        // receives the default on every render, overwriting user edits.
-        let current_value: Box<dyn Any> = fj
-            .lock()
-            .ok()
-            .and_then(|guard| guard.get(&k).cloned())
-            .and_then(|json| {
-                RUNTIME_TYPE_REGISTRY
-                    .deserialize_json_for_type(type_info, json)
-                    .ok()
+    /// The files, or which of them are checked, changed.
+    fn files_changed(&mut self, cx: &mut Context<Self>) {
+        self.selected = self.selected.min(self.formats.len().saturating_sub(1));
+        self.rows = (0..self.formats.len())
+            .flat_map(|format| {
+                let files = 0..self.formats[format].files.len();
+                std::iter::once(Row::Format(format))
+                    .chain(files.map(move |file| Row::File(format, file)))
             })
-            .unwrap_or_else(|| {
-                // Clone the default through the JSON codec (the default is
-                // Box<dyn Any + Send> and we need an un-send box for the
-                // &dyn Any reference; the simplest path is round-trip through
-                // the runtime registry).
-                RUNTIME_TYPE_REGISTRY
-                    .serialize_json_for_any(field.default.as_ref())
-                    .ok()
-                    .and_then(|json| {
-                        RUNTIME_TYPE_REGISTRY
-                            .deserialize_json_for_type(type_info, json)
-                            .ok()
-                    })
-                    .unwrap_or_else(|| {
-                        // The default MUST be a registered reflectable type.
-                        // If we ever hit this something is deeply wrong.
-                        tracing::error!("import field {} default not reflectable", field.key);
-                        Box::new(())
-                    })
-            });
+            .collect();
+        let checked = self.formats.iter().flat_map(Format::checked);
+        self.contested = files::contested_assets(checked);
+        cx.notify();
+    }
 
-        let write_back = Arc::new(
-            move |new_val: Box<dyn Any + Send>, _window: &mut Window, _cx: &mut App| {
-                let mut v = vs.lock();
-                v.insert(k.clone(), new_val);
-                if let Some(stored) = v.get(&k) {
-                    if let Ok(json) = RUNTIME_TYPE_REGISTRY.serialize_json_for_any(stored.as_ref())
-                    {
-                        if let Ok(mut j) = fj.lock() {
-                            j.insert(k.clone(), json);
-                        }
-                    }
-                }
-            },
-        );
+    fn checked_count(&self) -> usize {
+        self.formats.iter().flat_map(Format::checked).count()
+    }
 
-        render_property_row_runtime(
-            &mut self.property_state,
-            "import",
-            // One flat config panel -- the key IS the unique per-card identity.
-            &field.key,
-            &field.key,
-            &field.label,
-            &field.key,
-            field.type_info,
-            current_value.as_ref(),
-            write_back,
-            window,
-            cx,
-        )
+    /// Whether the main button works.
+    fn can_import(&self) -> bool {
+        self.results.is_none()
+            && self.checked_count() > 0
+            && self.contested.is_empty()
+            && !self.has_invalid_input()
+    }
+
+    /// Import the checked files, one request per format, and show how it goes.
+    fn start_import(&mut self, cx: &mut Context<Self>) {
+        if !self.can_import() {
+            return;
+        }
+        let requests = self
+            .formats
+            .iter()
+            .filter(|format| format.checked().next().is_some())
+            .map(|format| ImportRequest {
+                project_root: self.project_root.clone(),
+                sources: format.checked().map(|file| file.path.clone()).collect(),
+                mode: self.mode,
+                options: format.options(),
+                companions: format.enabled_companions(),
+            })
+            .collect();
+        self.run(requests, cx);
+    }
+
+    /// Stop offering the checked files. The others stay in the window.
+    fn ignore_checked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let checked: Vec<PathBuf> = self
+            .formats
+            .iter()
+            .flat_map(Format::checked)
+            .map(|file| file.path.clone())
+            .collect();
+        if let Err(error) = asset_import::ignore_sources(&self.project_root, &checked) {
+            let message = t!("FileManager.Import.IgnoreFailed", error = error).to_string();
+            window.push_notification(Notification::error(message), cx);
+            return;
+        }
+        for format in &mut self.formats {
+            format.files.retain(|file| !file.checked);
+        }
+        self.formats.retain(|format| !format.files.is_empty());
+        if self.formats.is_empty() {
+            window.remove_window();
+        } else {
+            self.files_changed(cx);
+        }
+    }
+
+    /// What happens to the source files: one card per answer.
+    fn render_sources(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = |id: &'static str, mode: ImportMode, title: String, help: String| {
+            let chosen = self.mode == mode;
+            let theme = cx.theme();
+            let (border, background) = if chosen {
+                (theme.primary, theme.primary.opacity(0.1))
+            } else {
+                (theme.border, theme.transparent)
+            };
+            h_flex()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .items_start()
+                .gap_3()
+                .p_3()
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(border)
+                .bg(background)
+                .cursor_pointer()
+                .child(
+                    Radio::new((id, 0_usize))
+                        .checked(chosen)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mode = mode;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .child(help_text(help, cx)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.mode = mode;
+                    cx.notify();
+                }))
+        };
+        h_flex()
+            .flex_none()
+            .items_stretch()
+            .gap_3()
+            .p_4()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(card(
+                "import-keep",
+                ImportMode::Link,
+                t!("FileManager.Import.Keep").to_string(),
+                t!("FileManager.Import.KeepHelp").to_string(),
+            ))
+            .child(card(
+                "import-convert",
+                ImportMode::ConvertInPlace,
+                t!("FileManager.Import.ConvertOnce").to_string(),
+                t!("FileManager.Import.ConvertOnceHelp").to_string(),
+            ))
+    }
+
+    fn render_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let count = self.checked_count();
+        let convert = self.mode == ImportMode::ConvertInPlace;
+        let label = match (convert, count) {
+            (false, 1) => t!("FileManager.Import.ImportOne"),
+            (false, _) => t!("FileManager.Import.ImportMany", count = count),
+            (true, 1) => t!("FileManager.Import.ConvertOne"),
+            (true, _) => t!("FileManager.Import.ConvertMany", count = count),
+        };
+        let blocked = (!self.contested.is_empty())
+            .then(|| help_text(t!("FileManager.Import.Contested").to_string(), cx));
+        h_flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(div().flex_1().min_w_0().children(blocked))
+            .child(
+                Button::new("import-never")
+                    .label(t!("FileManager.Import.Never").to_string())
+                    .tooltip(t!("FileManager.Import.NeverHelp").to_string())
+                    .ghost()
+                    .disabled(count == 0)
+                    .on_click(cx.listener(|this, _, window, cx| this.ignore_checked(window, cx))),
+            )
+            .child(
+                Button::new("import-later")
+                    .label(t!("FileManager.Import.Later").to_string())
+                    .tooltip(t!("FileManager.Import.LaterHelp").to_string())
+                    .outline()
+                    .on_click(|_, window, _| window.remove_window()),
+            )
+            .child(
+                Button::new("import-start")
+                    .label(label.to_string())
+                    .primary()
+                    .disabled(!self.can_import())
+                    .on_click(cx.listener(|this, _, _, cx| this.start_import(cx))),
+            )
     }
 }
 
@@ -310,15 +417,23 @@ impl PulsarWindow for ImportConfigurator {
     }
 
     fn window_options(_: &Self::Params) -> gpui::WindowOptions {
-        default_window_options(600.0, 760.0)
+        default_window_options(1040.0, 760.0)
     }
 
     fn build(
         params: Self::Params,
-        _window: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::App,
     ) -> gpui::Entity<Self> {
-        cx.new(|cx| ImportConfigurator::new(params, cx))
+        window.set_window_title(&window_title());
+        let project_root = params.project_root.clone();
+        let view = cx.new(|cx| ImportConfigurator::new(params, cx));
+        cx.default_global::<OpenWindows>()
+            .0
+            .insert(project_root, (view.downgrade(), window.window_handle()));
+        // The window's shortcuts reach it only while something in it has focus.
+        view.focus_handle(cx).focus(window, cx);
+        view
     }
 }
 
@@ -330,116 +445,76 @@ impl Focusable for ImportConfigurator {
 
 impl Render for ImportConfigurator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.sources.len();
-        let ext = self.ext.to_uppercase();
-        let heading = if count == 1 {
-            format!("Import {ext} file")
+        let content = if self.results.is_some() {
+            vec![self.render_results(cx).into_any_element()]
         } else {
-            format!("Import {count} {ext} files")
+            let choices = h_flex()
+                .flex_1()
+                .min_h_0()
+                .items_stretch()
+                .child(self.render_files(cx))
+                .child(self.render_settings(window, cx));
+            vec![
+                choices.into_any_element(),
+                self.render_sources(cx).into_any_element(),
+                self.render_buttons(cx).into_any_element(),
+            ]
         };
-
         v_flex()
+            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|_, _: &CloseImportWindow, window, _| window.remove_window()))
+            .on_action(cx.listener(|this, _: &StartImport, window, cx| {
+                // Enter belongs to what has focus: a number field takes its
+                // value, a button is pressed.
+                if this.focus_handle.is_focused(window) {
+                    this.start_import(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .size_full()
-            .overflow_hidden()
-            .p_4()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(cx.theme().foreground)
-                            .child(heading),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Link keeps the source file and re-imports when it changes. Convert in place replaces it with the native asset."),
-                    ),
-            )
-            .child(
-                v_flex()
-                    // Scrolling keeps its offset by id: without one the list
-                    // clips, and options past the window cannot be reached.
-                    .id("cfg-fields")
-                    .flex_1()
-                    .min_h_0()
-                    .py_2()
-                    .gap_2()
-                    .overflow_y_scroll()
-                    .children({
-                        let fields = std::mem::take(&mut self.fields);
-                        let result: Vec<_> = fields
-                            .iter()
-                            .map(|f| self.render_field(f, window, cx))
-                            .collect();
-                        self.fields = fields;
-                        result
-                    })
-                    .children(self.companions.iter().enumerate().map(
-                        |(index, (offer, enabled))| {
-                            v_flex()
-                                .gap_1()
-                                .child(
-                                    Checkbox::new(SharedString::from(format!(
-                                        "cfg-companion-{}",
-                                        offer.companion_id
-                                    )))
-                                    .label(offer.offer.label.clone())
-                                    .checked(*enabled)
-                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                        this.companions[index].1 = *checked;
-                                        cx.notify();
-                                    })),
-                                )
-                                .child(
-                                    div()
-                                        .pl_6()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(offer.offer.description.clone()),
-                                )
-                        },
-                    )),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .child(
-                        Button::new("cfg-skip")
-                            .label("Don't import")
-                            .outline()
-                            .on_click(cx.listener(|this, _, w, cx| this.skip_forever(w, cx))),
-                    )
-                    .child(
-                        Button::new("cfg-later").label("Later").outline().on_click(
-                            cx.listener(|_this, _, w, _cx| {
-                                w.remove_window();
-                            }),
-                        ),
-                    )
-                    .child(
-                        Button::new("cfg-convert")
-                            .label("Convert in place")
-                            .outline()
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.run_import(asset_import::ImportMode::ConvertInPlace, w, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("cfg-link")
-                            .label("Link")
-                            .primary()
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.run_import(asset_import::ImportMode::Link, w, cx)
-                            })),
-                    ),
-            )
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(TitleBar::new().child(window_title()))
+            .children(content)
     }
 }
+
+/// The name of the window, in its title bar and in the taskbar.
+fn window_title() -> String {
+    t!("FileManager.Import.WindowTitle").to_string()
+}
+
+/// Small explaining text. Lighter than the theme's muted colour, which is too
+/// faint for sentences of this size.
+fn help_text(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().foreground.opacity(HELP_OPACITY))
+        .child(text.into())
+}
+
+const HELP_OPACITY: f32 = 0.75;
+
+/// A heading over a group of rows.
+fn group_heading(text: impl Into<SharedString>, cx: &App) -> Div {
+    help_text(text, cx)
+        .font_weight(FontWeight::SEMIBOLD)
+        .pb_1()
+        .border_b_1()
+        .border_color(cx.theme().border)
+}
+
+/// A source's file name, and its folder in the project (empty for a file at
+/// the project's root).
+fn name_and_folder(project_root: &Path, source: &Path) -> (String, String) {
+    let key = asset_import::db::relative_key(project_root, source);
+    match key.rsplit_once('/') {
+        Some((folder, name)) => (name.to_owned(), folder.to_owned()),
+        None => (key, String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

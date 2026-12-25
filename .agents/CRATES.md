@@ -114,13 +114,22 @@ them. `asset_import` handles them:
 - `scan`: importable sources with no record, linked sources whose file changed,
   and records whose source is gone. The file manager runs it as a task when a
   drawer opens and again (debounced) when an importable file changes. Each
-  source is offered to the user once per session.
+  source is offered to the user once per session, whether a scan found it or it
+  was dropped in (`OfferedOnce::mark`). Plugins' samples
+  (`engine_fs::virtual_fs::is_plugin_examples_path`) are not offered.
 - `db`: the import database, `.pulsar/import_db.json`. One record per *linked*
   source: its project-relative path, content hash and size, the native asset
   it produced and the importer id. Sources the user declined are listed as
   ignored.
 - `importer`: the per-format conversion, chosen by extension.
-- `service`: every conversion runs as an `editor_task_queue` task. In
+- `options`: what a format's importer lets the user set, as plain data
+  (`ImportField`: group, label, help, kind, default). `ImportField::check` is
+  the one place a value is checked and brought into its stored form; the
+  import window and the MCP tools both use it. An importer lists only options
+  it acts on.
+- `service`: every conversion runs as an `editor_task_queue` task. `submit`
+  takes an `ImportRequest` and tells its caller how each source ended
+  (`ImportOutcome`: the files written, failed, or cancelled). In
   `ImportMode::Link` the source stays and gets a record, so later edits are
   detected and reimported with the same options. In
   `ImportMode::ConvertInPlace` the native asset replaces the source, which
@@ -130,6 +139,12 @@ Linked imports store their importer options on the corresponding record in
 `.pulsar/import_db.json`. Existing linked records migrate options from the
 legacy `.pulsar/import_options.json` on load. Legacy entries for convert-in-place
 assets remain available as a fallback because those assets have no link record.
+
+The window is `ui_file_manager::configurator`: one per project, for all
+formats, with a checkbox per file, the settings of each format, and then the
+results. Files that a scan finds are announced in a message
+(`utils::import_scan::announce_new_files`), whose button opens the window;
+files that are dropped in or picked open it directly.
 
 **Mesh default materials.** A native `.mesh` carries one `MeshMaterialSlot`
 per material slot (`helio_component::mesh_cache`). `material_asset` is the
