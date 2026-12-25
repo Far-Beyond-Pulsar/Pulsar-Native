@@ -105,7 +105,7 @@ impl LevelEditorPanel {
                 .and_then(|entity| focus_camera(&world, entity, camera.as_ref()))
         };
         if let Some(framed) = framed {
-            self.apply_editor_camera_state(Some(&framed));
+            self.fly_editor_camera_to(&framed);
         }
         cx.notify();
     }

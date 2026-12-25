@@ -23,6 +23,14 @@ impl HelioRenderer {
         ]
         .iter()
         .any(|axis| *axis != 0.0);
+        let flown = driven || input.pad.is_active();
+        if let Some(mut travel) = self.travel.take().filter(|_| !flown) {
+            let (position, forward, arrived) = travel.step(dt);
+            self.cam.position = position;
+            self.cam.set_forward(forward);
+            self.travel = (!arrived).then_some(travel);
+            return;
+        }
         self.fly_from(&input, dt);
         // Only the user's own flying counts, not the ground lifting a resting camera.
         if driven && self.camera_pose() != before {
@@ -81,13 +89,14 @@ impl HelioRenderer {
         self.cam
             .look(input.mouse_delta_x * LOOK, -input.mouse_delta_y * LOOK);
 
-        // Ordinary flight stays level. While traversing, aim W/S through
-        // the aperture even when it is above or below the eye.
-        let (level_forward, right, frame_up) = self.cam.level_axes();
+        // Flight stays level near the ground and goes where the eye looks high
+        // over it. While traversing, aim W/S through the aperture even when it
+        // is above or below the eye.
+        let (flight_forward, right, frame_up) = self.cam.flight_axes();
         let fwd = if self.active_space_traversal && !self.active_view.is_orthographic() {
             self.cam.forward()
         } else {
-            level_forward
+            flight_forward
         };
         // Over ground the scene reports, speed grows with height above it.
         let altitude = altitude_speed_scale(&self.camera_ground) as f32;
