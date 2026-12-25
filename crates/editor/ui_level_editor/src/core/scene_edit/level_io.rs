@@ -543,16 +543,20 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     prepare_level_bytes_for_hydration(bytes, path, registry)
 }
 
+/// Prepare the level at `path` with other contents than the file has.
+pub(crate) fn prepare_level_contents_for_hydration(
+    contents: Vec<u8>,
+    path: &Path,
+) -> Result<PreparedLevel, String> {
+    prepare_level_bytes_for_hydration(contents, path, &project_registry())
+}
+
 /// Prepare an untitled scene on the loader worker, without a temporary file.
 pub(crate) fn prepare_new_level_for_hydration(
     embedded: Option<Vec<u8>>,
 ) -> Result<PreparedLevel, String> {
     match embedded {
-        Some(bytes) => prepare_level_bytes_for_hydration(
-            bytes,
-            Path::new("Untitled.level"),
-            &project_registry(),
-        ),
+        Some(bytes) => prepare_level_contents_for_hydration(bytes, Path::new("Untitled.level")),
         None => Ok(PreparedLevel {
             path: PathBuf::from("Untitled.level"),
             version: "2.0".into(),
