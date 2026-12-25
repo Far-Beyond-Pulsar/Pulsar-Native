@@ -1,6 +1,6 @@
 # Add a Component
 
-How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE_PLAN.md` (the "As built" paragraphs), `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
+How a world component class is created and how it works: a typed value in SceneDB's `World`, registered by its plugin's root, with an optional lifecycle (`construct`, `begin_play`, `tick`, `end_play`) and script-callable methods. References: `.agents/COMPONENT_LIFECYCLE.md` `.agents/ECS.md`, `.agents/PLUGIN_SYSTEM.md` ("Component classes"). Worked examples: `plugins/vendor/fog` (data only), `plugins/vendor/physics_plugin` (lifecycle), `plugins/installed/tests/fixtures/lifecycle_plugin` (smallest lifecycle). The plugin itself: `/add-plugin`.
 
 ---
 
@@ -34,6 +34,7 @@ p.components().class::<MyComponent>(ClassSpec {
     actor: Some(ActorTable::of::<MyComponent>()),        // lifecycle
     gpu: None,                                           // source rows + join
     streams: None,                                       // may leave the world while far away
+    one_server: false,                                   // true: of several servers sharing a world, one has it
     presentation: Presentation::default(),
 });
 ```
@@ -45,7 +46,10 @@ p.components().class::<MyComponent>(ClassSpec {
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`.agents/LEVEL_STREAMING_PLAN.md`); leave it out for a class with state or behaviour that goes on unseen.
+- **one_server**: when several dedicated servers share a world, only one of them has its objects (`.agents/MULTIPLAYER_GAME.md`).
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
+
+Another plugin that reads or writes the component every frame does it through a `component_api!` in this plugin's `api` crate (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin"), not by name: declare the properties others need there, and test that it resolves.
 
 A disabled plugin's instances load as `UnresolvedComponent`s with their data kept.
 
@@ -122,7 +126,7 @@ impl MyComponent {
 }
 ```
 
-(`crates/core/pulsar_scene_model/src/transform_script.rs`, `crates/core/pulsar_script_vm/tests/world.rs`.) `#[reflect_method]` takes `&self`; `#[world_method]` takes the world and the entity. They reach the script VM and Blueprint palettes through the reflection registry and `World::call_component_method`, so keep names and categories stable: a golden snapshot test diffs the reflected surface (`plugins/vendor/physics_plugin/src/golden_metadata.rs`, `PULSAR_UPDATE_SNAPSHOT=1` to regenerate on purpose).
+(`crates/core/pulsar_scene_model/src/transform_script.rs`, `crates/core/pulsar_script_vm/tests/integration/world.rs`.) `#[reflect_method]` takes `&self`; `#[world_method]` takes the world and the entity. They reach the script VM and Blueprint palettes through the reflection registry and `World::call_component_method`, so keep names and categories stable: a golden snapshot test diffs the reflected surface (`plugins/vendor/physics_plugin/src/golden_metadata.rs`, `PULSAR_UPDATE_SNAPSHOT=1` to regenerate on purpose).
 
 ## 6. Events the component raises
 

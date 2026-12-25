@@ -1,8 +1,7 @@
 # Script languages
 
 How a text (or visual) language becomes a scripting language of the engine, as built.
-The plan and its history are `.agents/LANGUAGE_PLUGINS_PLAN.md`; the plugin mechanism is
-`.agents/PLUGIN_SYSTEM.md`; the step-by-step is the skill `/add-language`.
+The plugin mechanism is `.agents/PLUGIN_SYSTEM.md`; the step-by-step is the skill `/add-language`.
 
 The engine knows no language. A language is **one plugin** whose root `build` registers one
 `Language`. It compiles a class's source to `pulsar_script_vm` bytecode (a `Module`), and may
@@ -133,6 +132,20 @@ Its own settings are a `PluginSettings { origin, id: "", schema }` (the TypeScri
 `compiler_diagnostics`), read through `pulsar_settings::plugin::handle(origin, "")`. Disabling the
 plugin withdraws the group.
 
+### What the editor does with a server
+
+- An answer to a completion request is used while the caret is still in the word it was asked for. One request is in
+  flight at a time; typing narrows the shown list at once and asks again when the answer arrives.
+- Completion starts by itself on `.`, `::` and the server's registered characters except whitespace, never on a number.
+- Signature help opens on `(` and `,` and follows the caret.
+- A `WorkspaceEdit` is planned before anything is written. Open buffers are edited as one undo step each, files that are
+  not open are written, and open tabs follow a rename or a delete.
+- A server that says it can't do its whole job is shown as "Limited". One that exits after serving is started again
+  after 2 s, at most 3 times in 5 minutes.
+- The Rust server generates the project's crates before it starts, so a project that was never played has completion.
+
+Not built: semantic tokens, inlay hints, document highlight, rename preview, Tab stops between snippet placeholders.
+
 ## Diagnostics sources
 
 `DiagnosticsStore` holds diagnostics by file and source: `Server(server id)` from
@@ -147,7 +160,9 @@ entries and announces the files.
 A module is functions over **typed registers** with explicit jumps (`Instr`: `Const`, `Move`,
 `Unary`, `Binary`, `Jump`, `Branch`, `Call`, `CallNative`, `LoadVar`, `StoreVar`, `SelfEntity`,
 `Now`, `Wait`, `Return`, `Collection`), plus per-instance **variables**, **events** and
-**subscriptions** (`module.rs` is the reference; `verify.rs` the rules).
+**subscriptions** (crate `pulsar_script_module`, which the VM crate re-exports: `module.rs` is the reference,
+`verify.rs` the rules). A module also says how it takes part in multiplayer: what is replicated
+and where a function runs (`Replicated`, `RunsOn`, `Remote`; `MULTIPLAYER_GAME.md`).
 
 - Types (`Type`): `Unit`, `Bool`, `Int` (`i64`), `Float` (`f64`), `Str`, `Entity`,
   `Component(name)` (a liveness-checked reference to a component on some entity),
@@ -179,12 +194,9 @@ generics, imports, object literals, `switch`, `try`) rather than ignoring it.
 
 ## `ModuleBuilder`: building the module
 
-`pulsar_script_vm::module_builder` (re-exported at the crate root). It is in the VM crate, not a
-sibling, because it is the module format's other half: a format change and the builder's rules
-change in one commit, it needs `Module`, `verify`, `NativeRegistry` and `TypeRegistry` and
-nothing else, and so it adds no crate, no layer-gate entry and no dependency a plugin did not
-already have (a language plugin already depends on `pulsar_script_vm` for `Module`). It has no
-syntax, no GPUI and no plugin in it.
+`pulsar_script_vm::module_builder` (re-exported at the crate root). It needs `Module`, `verify`,
+`NativeRegistry` and `TypeRegistry` and nothing else, so a language plugin that depends on
+`pulsar_script_vm` has it. It has no syntax, no GPUI and no plugin in it.
 
 - `ModuleBuilder::new(name, &natives)`: constant pool (`constant`, de-duplicated), imports
   (`import(name)`, de-duplicated, signature from the registry), variables
@@ -215,7 +227,7 @@ syntax, no GPUI and no plugin in it.
   module wrong; the front end reports its own diagnostics, with positions, for source mistakes
   (check first, then call the builder, as the TypeScript lowering does).
 
-A worked example (the whole back half of a front end), from `tests/module_builder.rs`, which
+A worked example (the whole back half of a front end), from `pulsar_script_vm/tests/integration/module_builder.rs`, which
 compiles an s-expression language and runs it on the VM:
 
 ```rust
@@ -249,9 +261,9 @@ modules are pinned byte for byte (JSON and binary) by
 ```
 plugins/vendor/<dir>/                 its own repository (Plugin_<Name>), a submodule
 ├── pulsar-plugin.toml                id, enabled_by_default, root, editor_only = true
-├── Cargo.toml                        the root crate (<name>_plugin) and the compiler as a path dependency
+├── Cargo.toml                        the root crate (<name>_plugin): `cdylib` and `rlib`, feature `dll`; the compiler as a path dependency
 ├── compiler/                         <name> front end -> Module through ModuleBuilder; GPUI-free, no plugin dependency
-├── src/lib.rs                        installed!(..), `LANGUAGE`, `build` (p.add(LANGUAGE), PluginSettings)
+├── src/lib.rs                        installed!(..), `LANGUAGE`, `build` (p.add(LANGUAGE), PluginSettings), export_library_plugin!() behind `dll`
 ├── src/language.rs                   the ScriptLanguage impl (compile_project, check_source, validate_project)
 ├── src/compile.rs                    class dirs, ModuleStore writes, schema/identity files
 ├── src/server.rs, locate.rs, install.rs   (optional) the LanguageServerSpec, discovery, managed install

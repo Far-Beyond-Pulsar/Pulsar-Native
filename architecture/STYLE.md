@@ -1,8 +1,7 @@
 # Style ratchet
 
 `just style` holds first-party Rust to the readability conventions in
-`CONTRIBUTING.md` ("Target conventions"; the reasoning is in
-`.agents/READABILITY_REPORT.md`). It is a shrink-only ratchet like
+`CONTRIBUTING.md` ("Conventions"). It is a shrink-only ratchet like
 `just arch`: the existing violations are recorded in
 `architecture/style-baseline.json`, and the check fails when any file's count
 rises or a file that was clean starts violating. Old code is not rewritten to
@@ -15,9 +14,7 @@ just style --update                 lower the baseline after fixing violations
 just style --update --allow-increase   only for a pure file move or split
 ```
 
-It is one stdlib-only Python file, `scripts/style-check.py` (Python 3.8+; the
-same interpreter `just arch` needs, and Helio's
-`scripts/architecture/run.ps1` finds one on Windows). `--root DIR` points it
+It is one stdlib-only Python file, `scripts/style-check.py` (Python 3.8+). `--root DIR` points it
 at another tree (a plain directory walk when it is not a git checkout), which
 is how the gate is tested.
 

@@ -1,0 +1,15 @@
+# Where a plugin uses another around what the other offers (tools/repo_check,
+# `cargo repo-check plugins`), and why it may. This list may only shrink. Do not
+# add to it for what runs in a frame: the owner declares a `component_api!` in
+# its api crate (.agents/PLUGIN_SYSTEM.md, "Using another plugin").
+#
+# rule | what | reason
+
+# By name, not in a frame except where it says so.
+by-name | plugins/vendor/npcs/component/src/solids.rs | reads the shape of a collider, once each time it changes, to build the navmesh again: its mesh path has the physics plugin's own type
+by-name | plugins/vendor/npcs/component/src/tasks.rs | a Play Montage task starts, is asked in every tick whether it still plays, and stops: methods of the animation, which has no api for them yet
+by-name | plugins/vendor/vehicles/component/src/session.rs | a vehicle's file is read: the mesh it names goes to a body that shows none, once; the mesh path has the mesh plugin's own type
+by-name | plugins/vendor/voxel/component/src/others.rs | a preset is placed from the components beside it; but the sun is looked for in every frame, which needs an api of the lights
+by-name | plugins/vendor/voxel/component/src/presets.rs | a preset is placed in the level
+by-name | plugins/vendor/voxel/component/src/sync.rs | skies and hazes follow their terrain: one call to each when a level changes
+by-name | plugins/vendor/voxel/component/src/world.rs | the settings a world is made from

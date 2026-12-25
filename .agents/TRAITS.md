@@ -15,7 +15,7 @@ add its own kind. The engine uses traits to give gameplay **roles** to classes
 |---|---|---|
 | Trait asset | `ui_types_common::TraitAsset` (`types.rs`); editor in `plugins/vendor/trait_editor` (the `pulsar.trait_editor` plugin) | `.trait.json`: `id`, `name`, `methods`, `supertraits`, `meta` (`contractVersion`) |
 | Records | `pulsar_traits::records` (`TraitRecord`) | Tolerant parse of a trait asset, no `ui_types_common` needed (runtime-safe) |
-| Engine traits | `pulsar_traits::builtin`, files in `crates/core/pulsar_traits/content/traits/` | `IntoGraph` and the four role traits, provided into every project at `plugins/Pulsar/traits/` (the engine's plugin folder; `plugins/pulsar/traits/...` in a stored reference still resolves) |
+| Engine traits | `pulsar_traits::builtin`, files in `crates/core/pulsar_traits/content/traits/` | `IntoGraph`, the four role traits and the game instance's, provided into every project at `plugins/Pulsar/traits/` (the engine's plugin folder; `plugins/pulsar/traits/...` in a stored reference still resolves) |
 | `TraitDb` | `pulsar_traits::db` | Resolved in-memory model: maps, supertrait closure, effective implementers, each implementer's source kind |
 | Sources | `pulsar_traits::sources` | `TraitImplementerSource` (kind, file scan, listed implementers), `Binding` (how the runtime reaches an implementer), `NativeTraitImpl` + `implements!` (native components) |
 | Index | `pulsar_traits::TraitIndex` (`index.rs`) | The project's one index over every source and the mounted traits; stores `.pulsar/trait_index.json` (schema 3), incremental `update_path` |
@@ -192,7 +192,7 @@ implementer kind fills it.
 A component's own lifecycle (`construct`, `begin_play`, `tick`, `end_play`) is not a trait
 and not an event node: it is a capability table in `pulsar_component_lifecycle`, outside the
 reflection registry and the trait DB on purpose, so scripts cannot call it
-(`COMPONENT_LIFECYCLE_PLAN.md`, `/add-component`). Role lifecycle on the hub (below) is a
+(`COMPONENT_LIFECYCLE.md`, `/add-component`). Role lifecycle on the hub (below) is a
 different thing.
 
 When a Blueprint declares a trait, each required method (supertraits included)
@@ -280,7 +280,7 @@ A Blueprint calls a trait on any object with the "Call <method>" node
 (`trait::implements`). The natives are in `pulsar_game/src/scripting/traits.rs`. A call is
 deferred to the end of the script phase and goes through the dispatcher above; a non-implementer is
 left alone. `trait::implements` reads the calling frame's view (the index and what each class
-declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK_PLAN.md`, phase 3.
+declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK.md`, "Trait calls and HUD values".
 
 **Replies** (added 2026-12-25, not yet verified by a run). An implementer answers in the method's event with
 `trait::reply_number` / `reply_flag` / `reply_text` / `reply_object`; a component method's return value counts too.
@@ -471,11 +471,13 @@ entry points: `Events/Input/<Action>/On input::<Action>.<phase>`
 
 ### Seams for what is missing
 
-**Still missing for a playable game:** no control link between controller and character
-beyond the events above (the controller cannot yet issue movement); one local player
-only; `on_player_removed` is never called (no leave path yet); actor references are
-plain integers; the view target is single-player only (no per-output ownership, blend or
-script nodes).
+**Players over the network** are seated like the local one
+(`scripting/driver/possession/seats.rs`): each join calls `on_player_joined(id)`, each leave
+`on_player_removed(id)` (`MULTIPLAYER_GAME.md`).
+
+**Still missing:** no control link between controller and character beyond the events above
+(the controller cannot yet issue movement); one player per machine; actor references are plain
+integers; the view target has no per-output ownership, blend or script nodes.
 
 What the roles do today:
 

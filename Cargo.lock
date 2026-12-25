@@ -2302,12 +2302,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "character_api"
+version = "0.1.0"
+dependencies = [
+ "pulsar_world_registry",
+]
+
+[[package]]
 name = "character_plugin"
 version = "0.1.1"
 dependencies = [
+ "character_api",
  "engine_backend",
  "engine_class_derive",
  "glam 0.33.5",
+ "helio_component",
+ "physics_api",
  "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -9262,6 +9272,7 @@ dependencies = [
  "engine_state",
  "gilrs",
  "gpui-ce",
+ "libc",
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
@@ -9281,6 +9292,7 @@ dependencies = [
  "ui_common",
  "ui_level_editor",
  "uuid 1.25.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -9311,6 +9323,7 @@ dependencies = [
  "cables_plugin",
  "catalog_fixture_component",
  "catalog_fixture_plugin",
+ "character_api",
  "character_plugin",
  "decals_plugin",
  "default_pipelines_plugin",
@@ -9439,6 +9452,7 @@ dependencies = [
  "sky_plugin",
  "splines_plugin",
  "sprite_editor_plugin",
+ "sprites_api",
  "sprites_plugin",
  "tempfile",
  "toml 1.1.4+spec-1.1.0",
@@ -12178,6 +12192,7 @@ version = "0.1.0"
 dependencies = [
  "atomic_refcell",
  "audio_api",
+ "character_api",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -14141,6 +14156,7 @@ dependencies = [
  "engine_class_derive",
  "engine_state",
  "helio",
+ "helio_component",
  "inventory",
  "plugin_editor_api",
  "profiling_api",
@@ -14163,6 +14179,8 @@ name = "physics_api"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
+ "pulsar_reflection",
+ "pulsar_world_registry",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -20054,6 +20072,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sprite_format",
+ "sprites_api",
  "tracing",
  "ui_common",
 ]
@@ -20137,6 +20156,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sprites_api"
+version = "0.1.0"
+dependencies = [
+ "helio_component",
+ "pulsar_world_registry",
+]
+
+[[package]]
 name = "sprites_component"
 version = "0.1.0"
 dependencies = [
@@ -20205,6 +20232,7 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "sprites_api",
  "sprites_component",
  "sprites_editor",
  "tempfile",

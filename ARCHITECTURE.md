@@ -1,192 +1,275 @@
-# Architecture
+# Architecture: how Pulsar fits together
 
-A tour of how Pulsar-Native is put together, for someone reading the code by
-hand for the first time. It stays short on purpose: each section names the
-crates and files to open and points into [`.agents/`](.agents/INDEX.md), where
-the subsystem documents go into depth. Those documents are written from the
-source and are the place to check details; this page is the map.
+Read this page first. It explains the parts of the engine and how they connect, for someone who has never
+opened the code. Each section names the crates to open and links the document that owns the details. All
+documents, by topic, are in [`.agents/INDEX.md`](.agents/INDEX.md).
 
-## What this is
+- [The picture](#the-picture)
+- [Repositories](#repositories)
+- [Layers: who may know whom](#layers-who-may-know-whom)
+- [Plugins](#plugins)
+- [The scene: one world](#the-scene-one-world)
+- [A rendered frame](#a-rendered-frame)
+- [Game code and scripts](#game-code-and-scripts)
+- [From the editor to a running game](#from-the-editor-to-a-running-game)
+- [Two kinds of "multiplayer"](#two-kinds-of-multiplayer)
+- [How the editor starts](#how-the-editor-starts)
+- [Rules every part follows](#rules-every-part-follows)
+- [One edit, followed through the code](#one-edit-followed-through-the-code)
+- [Tests and gates](#tests-and-gates)
 
-Pulsar is a game engine and level editor written in Rust. The editor binary is
-`crates/core/engine` (package `pulsar_engine`). Its user interface is built on
-GPUI, a GPU-accelerated UI framework vendored as a fork under `crates/ui/`. A
-project the editor opens is a game project: Pulsar generates a standalone Rust
-game crate for it instead of running the game inside the editor process
-(`.agents/ROADMAP.md`, `crates/core/pulsar_project`, `crates/core/pulsar_package`).
+## The picture
 
-Scene data lives in SceneDB, an archetype ECS in its own repository that the
-workspace pins by git revision (`Cargo.toml`, `pulsar_scenedb`). Rendering is
-Helio, a render-graph renderer in the `crates/renderer/helio` submodule. Almost
-everything that is a kind of object (meshes, lights, sky, water, physics,
-input, animation) or an editing tool is a plugin under `plugins/vendor/`, and
-most plugins are separate repositories pulled in as git submodules. Clone with
-`--recursive` (or run `just submodule-init`); the workspace does not load
-without them.
+```mermaid
+flowchart TD
+    subgraph editor[Editor process]
+        ui[Editor UI: crates/editor on GPUI]
+        world[(SceneDB World: the open level)]
+        helio[Helio: the renderer]
+    end
+    plugins[Plugins: plugins/vendor]
+    files[Project files, through engine_fs]
+    game[The project's game: a Rust program made by pulsar_project]
 
-## Layers
+    files -- load, save --> world
+    ui -- typed edits --> world
+    world -- changes --> ui
+    world -- changed GPU rows --> helio
+    helio -- frames --> ui
+    plugins -- components, features, editors, assets --> editor
+    plugins -- the enabled ones, linked in --> game
+    files -- Play in Editor, Build & Run --> game
+```
 
-Every crate has a layer, set by its directory in `architecture/layers.toml`:
+Four ideas explain most of the code:
 
-| Layer | Where | May depend on |
+1. **The scene is one SceneDB `World`.** The editor, the renderer, scripts and physics read and write the same
+   typed components. JSON is only a file format.
+2. **Everything that is a kind of thing is a plugin.** Meshes, lights, sky, terrain, physics, audio, NPCs and
+   Blueprints are plugins. The engine and the renderer know none of them by name.
+3. **A game is its own program.** The engine generates a Rust crate for the project and links only the plugins
+   the project enables. The editor is not in it.
+4. **Work costs what changed or what is visible,** never everything that exists.
+
+## Repositories
+
+Pulsar-Native is the workspace. Nearly everything else is a git submodule in it, and Cargo cannot load the
+workspace without them: clone with `--recursive`, or run `just submodule-init`.
+
+| Repository | Where it is mounted | What it is |
 |---|---|---|
-| foundation | `crates/ui`, `crates/third-party`, `crates/external`, `crates/renderer` (Helio) | foundation |
-| kernel | `crates/core`, `crates/editor`, `crates/subsystems`, plus `agent_chat_core` and `agent_chat_tools` | kernel, foundation |
-| tool | `crates/agent-providers`, and the editor tools `ui_git_manager`, `ui_flamegraph`, `ui_log_viewer`, `ui_fab_search` | tool, kernel, foundation |
-| plugin | `plugins/vendor/*` | plugin, tool, kernel, foundation |
-| host | `plugins/installed`, `tools/`, the `pulsar_engine` binary, and `pulsar_package`, `level_migrate`, `scene_inventory` | everything |
+| Pulsar-Native | the root | the engine, the editor, the tools and the tests that need several plugins |
+| [Helio](https://github.com/Far-Beyond-Pulsar/Helio) | `crates/renderer/helio` | the renderer: the frame, the render graph, GPU uploads, shaders |
+| [SceneDB](https://github.com/Far-Beyond-Pulsar/SceneDB) | `crates/external/scenedb` | the world: an archetype ECS with change journals, a GPU mirror and asset residency |
+| [Pulsar-Reflection](https://github.com/Far-Beyond-Pulsar/Pulsar-Reflection), [Pulsar-Profiling](https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling) | `crates/external/` | runtime type information; profiling scopes |
+| [WGPUI](https://github.com/Far-Beyond-Pulsar/WGPUI), [WGPUI-Component](https://github.com/Far-Beyond-Pulsar/WGPUI-Component) | `crates/ui/` | the UI framework (`gpui`) and its widgets (`ui`) |
+| [Graphy](https://github.com/Far-Beyond-Pulsar/Graphy) and smaller ones | `crates/third-party/` | node graphs, configuration, helpers |
+| `Plugin_*` | `plugins/vendor/<dir>` | one repository per plugin |
 
-The rule that matters most: the kernel knows no object kind, subsystem or
-tool. Core and editor code may not depend on a plugin or a tool, and dev
-dependencies count, so a test that needs plugins belongs to a host
-(`plugins/installed/tests`). Kernel code may also not name a plugin's kind in
-identifiers or strings; the `[kinds]` word lists in `layers.toml` define what
-counts as naming one. The checker runs as `just arch`
-(`tools/repo_check`, the rules of Helio's `check_layers.py`) and the existing exceptions are
-recorded in two lists that may only shrink: `architecture/layer-violations.txt`
-and `architecture/kind-names.txt`. The kernel reaches a plugin only through
-registrations, never by name. Crate-by-crate detail is in
-[`.agents/CRATES.md`](.agents/CRATES.md).
+A change that spans repositories merges dependency first: the submodule's pull request, then the new pin here
+([`.agents/CRATES.md`](.agents/CRATES.md), "Submodule pins"). What each crate does is in the same document.
 
-## The plugin model
+## Layers: who may know whom
 
-A plugin is reached through exactly one door, its root crate. Details are in
-[`.agents/PLUGIN_SYSTEM.md`](.agents/PLUGIN_SYSTEM.md); the outline is:
+A crate's layer comes from its directory (`architecture/layers.toml`).
 
-- **Project plugins** (every first-party plugin today). A directory under
-  `plugins/vendor/<dir>` holds a `pulsar-plugin.toml` (its id, whether it is on
-  by default, the contracts it provides and requires, its root crate) and
-  several crates: an `api` crate of contracts other plugins may read, a
-  Helio `feature`, a `component` crate with the SceneDB components, an `editor`
-  crate, and the root crate (`<kind>_plugin`).
-- **The root crate is the single registration point.** It has one function,
-  `build(p: &mut pulsar_plugins::PluginBuilder)`, that adds every component
-  class, editor, asset kind and other contribution the plugin brings. Nothing
-  else in the plugin registers anything, and no crate depends on a root except
-  `plugins/installed` (generated from the descriptors) and generated games.
-  `plugins/installed/tests/installed_set.rs` enforces this.
-- **Enablement.** The editor links all installed roots (`installed_plugins`).
-  A project turns some off in its `Pulsar.toml` `[plugins]` table;
-  `pulsar_plugins::activate_project` makes that the process's set, and every
-  registry skips a registration whose plugin is disabled (the plugin gate in
-  `crates/core/pulsar_plugins`). A game built for a project links only its
-  enabled roots.
-- **Dynamic DLL plugins.** A plugin can instead be a native `cdylib` loaded at
-  startup by `crates/core/plugin_manager` and never unloaded. The host and the
-  library must come from the same compiler. A library that calls
-  `pulsar_plugins::export_library!` hands its descriptors and registrations to
-  the same installed set and catalog that linked plugins use. The SDK for
-  editor plugins is `crates/core/plugin_editor_api`.
+| Layer | Where | May use |
+|---|---|---|
+| foundation | `crates/ui`, `crates/third-party`, `crates/external`, `crates/renderer` | foundation |
+| kernel | `crates/core`, `crates/editor`, `crates/subsystems`, the two `agent_chat_*` crates | kernel, foundation |
+| tool | optional editor tools in `crates/editor` (git, profiler, log viewer, VRAM map, ...) | tool and below |
+| plugin | `plugins/vendor/*` | plugin and below |
+| host | the `pulsar_engine` binary, `plugins/installed`, `plugins/linked`, `pulsar_package`, `tools/` | everything |
 
-Core and editor consume plugins through registry types such as
-`ClassSpec`, `ActorRegistration` and `Language`; those live in kernel crates
-(`pulsar_world_registry`, `pulsar_component_lifecycle`, `pulsar_language`) so
-no kernel crate has to name a plugin.
+**The kernel names no plugin, tool or kind of object**, in dependencies, identifiers or strings. It declares a
+registration, and plugins fill it. `just arch` checks this. The exceptions left are in
+`architecture/layer-violations.txt` and `architecture/kind-names.txt`, which may only shrink. A test that needs a
+plugin therefore lives in a host: `plugins/installed/tests`.
 
-## Startup
+Helio has its own layers and the same rule: it knows no kind of object either.
 
-The editor starts in `crates/core/engine/src/main.rs` (GPUI application setup is in `startup.rs`) and runs
-[`.agents/ENGINE_LIFECYCLE.md`](.agents/ENGINE_LIFECYCLE.md) in this order:
+## Plugins
 
-1. `main` does process-level setup (TLS provider, dialog helper, thread
-   registration, argument parsing).
-2. It builds an `InitGraph` (`src/init/graph.rs`): a DAG of named tasks with
-   declared dependencies, sorted topologically and checked for cycles. Each task
-   is a file in `src/steps/`: logging, app data, settings, the Tokio runtime,
-   the engine backend, the engine context, source-build detection, the global
-   context, Discord presence and URI-scheme registration. The graph runs the
-   tasks one after another today.
-3. `EngineBackend::init` (`crates/core/engine_backend/src/lib.rs`) is the backend
-   task. It owns the long-lived runtime pieces such as the GPUI application
-   handle and file watchers. It holds no registry of subsystems; plugins add
-   per-frame work as registrations.
-4. `EngineContext` (`crates/core/engine_state/src/context.rs`) is the global
-   hub, reached with `EngineContext::global()`. It holds a `StateStore`, a
-   `TypeId`-keyed table of `ResourceHandle<T>`, plus per-window state.
-   `engine_state::set_project_path` is also where a project's plugin set is
-   activated.
-5. `main` creates the GPUI application with the engine's own wgpu device
-   factory and, in `App::run`, initializes the UI and themes, then `ui_core::init`
-   (the editor shell, plugin manager and plugin libraries) and the window
-   registry, and opens the project through the loading screen
-   (`ui_loading_screen`) into `ui_core::PulsarRoot::open`.
+A plugin is a folder with a `pulsar-plugin.toml` (its id, what it provides and requires, its root crate) and
+these crates, each only when it is needed:
 
-## Scene data and rendering
+| Crate | Holds |
+|---|---|
+| `api` | what other plugins may use of it: GPU row layouts, keys, shader snippets, traits |
+| `component` | its SceneDB components, with the methods scripts and the editor call |
+| `feature` | its Helio feature: the passes that draw it |
+| `editor` | its panels, tools and property editors |
+| the root, `<kind>_plugin` | `build(p)`, the only place where the plugin registers anything |
 
-One scene handle, `engine_backend::scene::SharedScene` (an
-`Arc<RwLock<SceneDb>>`), is shared by the editor, the renderer, the game tick and
-Play-in-Editor. Every scene object is an entity with the base components of
-`pulsar_scene_model` (`StableId`, `Name`, `Transform`, `Visibility`, hierarchy),
-and every component attached to an object is its own entity linked to its owner.
-Component types are reflected Rust structs; `pulsar_world_registry` registers them
-by class name, decodes files at the boundary, and drives their lifecycle
-(`construct`, `begin_play`, `tick`, `end_play`, from `pulsar_component_lifecycle`).
-JSON is only the file format. See
-[`.agents/SCENEDB_MIGRATION.md`](.agents/SCENEDB_MIGRATION.md) and
-[`.agents/ECS.md`](.agents/ECS.md).
+The registry types (`ClassSpec`, `RenderFeatureRegistration`, `Language`, `PlatformSupport` and so on) belong to
+the kernel. A plugin that a project turns off in its `Pulsar.toml` is absent: every registry skips it.
 
-Data flows one way. An edit writes the typed value straight into the SceneDB
-`World`; fields marked `#[gpu]` are mirrored to GPU rows inside that write; the
-renderer flushes the dirty rows once per frame and draws from them. Nothing in
-the render path scans the scene. Views such as the outliner subscribe in the
-other direction. `engine_backend::scene::helio_bridge` connects the mirror to
-Helio, and `helio_renderer::SceneRenderer` is the one renderer construction the
-editor viewport, the standalone game and Play-in-Editor all use. Components'
-type-specific rendering logic belongs to their plugin and Helio feature, not to
-`engine_backend`. Rendering rules are in Helio's `helio-architecture` skill
-(see `AGENTS.md`), and the render-runtime service is in
-[`.agents/RENDER_RUNTIMES.md`](.agents/RENDER_RUNTIMES.md).
+How a plugin gets into a program:
 
-## One path, traced: an edit, then a save
+| Program | Plugins |
+|---|---|
+| The editor, by default | each is its own library in `plugins/editor/`, built by `tools/plugin_builder` (`just plugins`) and loaded at startup, never unloaded. Only `render_bps` is linked in |
+| The editor with `--features link-plugins` (`just run-linked`) | all linked in; no libraries |
+| A game | the enabled ones, linked in, without their editor parts |
+| Tests | all linked in, through `plugins/installed` |
 
-The user selects an object and types a new X position in the Properties panel,
-then saves. Each hop below was read in the code.
+A project can also bring plugins of its own in `extensions/`. Everything about plugins:
+[`.agents/PLUGIN_SYSTEM.md`](.agents/PLUGIN_SYSTEM.md). To write one: the `/add-plugin` skill.
 
-1. **Field edit.** `crates/editor/ui_level_editor/src/ui/properties/transform_section.rs`
-   builds each of the nine transform fields with `axis_binding`. Its setter closure
-   reads the current transform and builds a `SceneCommand::SetTransform` that
-   carries only the changed axis.
-2. **Command executor.** The setter calls `execute_command`
-   (`src/core/commands/executor.rs`). It captures an undo checkpoint of the
-   affected objects, runs `apply_command`, and commits a labeled checkpoint only if
-   the command reported a change.
-3. **Write into SceneDB.** `apply_command` routes the command to `set_transform` in
-   `src/core/commands/object.rs`, which validates it and calls
-   `scene_edit::objects::set_transform` (`src/core/scene_edit/objects.rs`). That
-   function looks the entity up by id, gets the `WorldTransform` component with
-   `get_mut`, assigns the changed fields and re-lays-out generated children. The
-   command then bumps the scene revision and marks the level unsaved
-   (`LevelEditorState::bump_revision`, `src/state/scene.rs`).
-4. **GPU mirror and frame.** On the next frame the editor renderer's frame
-   path calls `SceneRenderer::upload` (`crates/core/engine_backend/src/subsystems/render/helio_renderer/scene_renderer.rs`,
-   called from `renderer.rs`). `upload` runs
-   `world.flush_gpu_mirror(&queue)` and closes the frame's change window, then
-   `render` draws the frame through Helio. The moved object appears on screen.
-5. **Save.** Choosing Save Scene in the menu
-   (`src/ui/toolbar/level_editor_menus.rs`) dispatches the `SaveScene` action.
-   `on_save_scene` (`src/ui/panel/handlers/playback.rs`) calls
-   `ui::save::save_level`, which runs `save_blocking` (`src/ui/save.rs`) on a
-   background thread.
-6. **Snapshot, then write.** `save_blocking` scans the project's class registry
-   with no lock held, takes a read lock on the shared scene to build
-   `level_io::snapshot_level` (`src/core/scene_edit/level_io.rs`), then calls
-   `level_io::write_level`, which serializes JSON and writes it with
-   `engine_fs::virtual_fs::write_file_atomically`. Saves are numbered so a slow
-   save never overwrites a newer one.
-7. **Virtual filesystem.** `virtual_fs` routes the write to the active provider:
-   local disk, a remote studio project or a peer-to-peer session
-   ([`.agents/FILESYSTEM.md`](.agents/FILESYSTEM.md)). No code in the kernel calls
-   `std::fs` directly; a clippy rule in the root `clippy.toml` forbids it.
+## The scene: one world
 
-## Where to go next
+`engine_backend::scene::SharedScene` is an `Arc<RwLock<SceneDb>>` that every part shares. An object is an entity
+with a name, a transform, a visibility and a parent (`pulsar_scene_model`). Each component on it is an entity of
+its own that points at its owner, so an object can have two of a kind.
 
-- Crate roles: [`.agents/CRATES.md`](.agents/CRATES.md). Each crate under
-  `crates/core` has a README with what it owns and what it must not depend on.
-- Project philosophy and why the engine generates a game crate:
-  [`.agents/ROADMAP.md`](.agents/ROADMAP.md).
-- Reflection and the type system: [`.agents/REFLECTION.md`](.agents/REFLECTION.md).
-- Scripting and languages: [`.agents/SCRIPT_LANGUAGES.md`](.agents/SCRIPT_LANGUAGES.md).
-- Editor tasks and threads: [`.agents/EDITOR_TASKS.md`](.agents/EDITOR_TASKS.md).
-- Plans and their status: [`.agents/INDEX.md`](.agents/INDEX.md).
-- Build, test and gate commands: `justfile` (`just check`, `just test`,
-  `just clippy`, `just arch`).
+Data flows one way:
+
+1. An edit, a script, physics or a loaded file writes a typed value into the `World`.
+2. Fields marked `#[gpu]` mark their GPU row as changed in that same write.
+3. Once a frame the renderer uploads the changed rows and draws from them. It never walks the scene.
+
+Who wants to know about changes asks the `World`: views such as the properties panel subscribe to one object,
+and incremental readers follow a change journal.
+
+A component class is registered with a `ClassSpec`. It can have a lifecycle (`construct`, `begin_play`, `tick`,
+`end_play`), which runs only while a game plays, except `construct`, which also runs in the editor.
+
+Details: [`.agents/SCENE_DATA.md`](.agents/SCENE_DATA.md) (how Pulsar stores a scene),
+[`.agents/ECS.md`](.agents/ECS.md) (the `World` and lifecycles),
+[`.agents/REFLECTION.md`](.agents/REFLECTION.md) (how the editor and files see a type).
+
+## A rendered frame
+
+Helio owns the frame and the passes no kind owns. A **feature** (from a plugin) registers **nodes**, each at a
+**slot** or **draw phase** of the frame. A level picks a **render pipeline**: a `.rendergraph` file that says which
+nodes run. There is no hidden default. A level without a pipeline shows a status screen.
+
+1. **Before the graph.** `SceneRenderer::upload` (`engine_backend`) starts nearby asset loads, runs pending
+   `construct`s, uploads the changed rows and lets plugins publish what they derive from them.
+2. **Prepare, shadows, visibility.** Each kind batches its objects, draws them into the shadow maps, and culls what
+   the camera can't see, on the GPU.
+3. **The G-buffer.** Every kind draws its surfaces into the same G-buffer.
+4. **Lighting inputs and lighting.** Bounced light, reflections and sky light are gathered, then the frame is lit.
+   Anything that traces rays asks the frame's ray streams, which every kind that can be hit answers.
+5. **Fog and transparency,** then temporal upscaling, lens effects, tone mapping and overlays.
+
+Kinds never call each other's passes. They meet through **contracts** (named, typed data one side publishes and
+the other reads) in Helio's `helio-frame-api` and in the plugins' `api` crates. If the producer is absent, the
+consumer gets a neutral stand-in.
+
+The editor's viewports, a game and Play in Editor all build the renderer the same way
+(`helio_renderer::SceneRenderer`). The engine owns every renderer it runs and decides when each draws.
+
+Details: [Helio's README](https://github.com/Far-Beyond-Pulsar/Helio#readme) (slots, contracts, writing a pass),
+[`.agents/RENDER_GRAPH.md`](.agents/RENDER_GRAPH.md) (pipelines),
+[`.agents/RENDER_RUNTIMES.md`](.agents/RENDER_RUNTIMES.md) (who draws when). Any change to rendering must load the
+`helio-architecture` skill first.
+
+## Game code and scripts
+
+A project's behaviour is written as **classes**. A class can be a Blueprint, a TypeScript file or Rust code.
+They are listed, placed, spawned and called the same way.
+
+- **Blueprints and TypeScript** compile to one bytecode (`pulsar_script_module`) and run in one virtual machine
+  (`pulsar_script_vm`). A language is a plugin that registers a `Language`: its files, its compiler and its
+  language server.
+- **Rust** lives in the project's `src/` and compiles into the game.
+
+Both reach the engine through the same doors: component methods, `pulsar_std` nodes and events. What a class *is*
+in the game (the player, the game mode) comes from **traits**, and World Settings picks which class fills each role.
+
+Details: [`.agents/SCRIPT_LANGUAGES.md`](.agents/SCRIPT_LANGUAGES.md),
+[`docs/rust-game-code.md`](docs/rust-game-code.md), [`.agents/TRAITS.md`](.agents/TRAITS.md),
+[`.agents/GAMEPLAY.md`](.agents/GAMEPLAY.md), and the `/blueprint-system` skill.
+
+## From the editor to a running game
+
+`pulsar_project::sync` writes everything the engine generates for a project: a copy of the engine sources it needs
+in `.pulsar/sdk/`, and the generated crates in `.pulsar/build/`. The user's own files are `Pulsar.toml`, `src/`,
+`scripts/` and the assets.
+
+| | Play in Editor | Build & Run, packaging |
+|---|---|---|
+| What is built | the game as a library | the game as a program, by the target's platform plugin |
+| Where it runs | **inside the editor process**, drawing into the viewport | its own process, on this machine or a device |
+| Content | the project's files | cooked and packed (`pulsar_package`) |
+| Afterwards | the level is put back as it was before Play | nothing to undo |
+| Code | `ui_level_editor` (`pie.rs`), `engine_backend::services::pie_host` | `ui_build`, `pulsar_package`, `pulsar_platforms` |
+
+Either way `pulsar_game::TickLoop` runs the game: input, animation, systems (physics among them), component
+lifecycles, then scripts. The world is locked one phase at a time, so the renderer never waits for a whole tick.
+
+Three ways to change code while something runs, which are easy to mix up:
+
+| | Changes | Document |
+|---|---|---|
+| Play in Editor | the project's game: scripts are loaded again while it plays, Rust code with the next Play | [`GAME_BUILD.md`](.agents/GAME_BUILD.md) |
+| Hot reload | a built game's Rust code, while it runs | [`HOT_RELOAD.md`](.agents/HOT_RELOAD.md) |
+| Live edit (`just live`) | the engine's own code, while the editor runs | [`LIVE_EDIT.md`](.agents/LIVE_EDIT.md) |
+
+## Two kinds of "multiplayer"
+
+They share the network transport (`pulsar_net`) and nothing else:
+
+- **A multiplayer game**: players connected to a server that has the last word (`pulsar_game::net`, `server`,
+  `zones`). See [`.agents/MULTIPLAYER_GAME.md`](.agents/MULTIPLAYER_GAME.md).
+- **Editing together**: several people in one project in the editor (`project_session`, `engine_collaboration`).
+  See [`.agents/PROJECT_SESSION_PLAN.md`](.agents/PROJECT_SESSION_PLAN.md).
+
+## How the editor starts
+
+`crates/core/engine/src/main.rs` runs a graph of init tasks (logging, settings, the async runtime, the backend, the
+global `EngineContext`), checks the GPU, then starts the UI. The project named by `--project-path` (or a `pulsar://`
+link) opens through the loading screen, which also loads the plugin libraries. With neither, the editor quits: the
+Pulsar Hub is what offers a list of projects.
+
+Services that live as long as the program are in `EngineContext`; there is no subsystem registry. Details:
+[`.agents/ENGINE_LIFECYCLE.md`](.agents/ENGINE_LIFECYCLE.md).
+
+## Rules every part follows
+
+| Rule | Where it is explained |
+|---|---|
+| A thread that draws or takes input never reads a file, waits for an asset or compiles. That is an **editor task** | [`EDITOR_TASKS.md`](.agents/EDITOR_TASKS.md), [`LEVEL_LOADING.md`](.agents/LEVEL_LOADING.md) |
+| Files go through `engine_fs::virtual_fs`, not `std::fs`: a project may be on another machine. The files allowed to differ are listed in `architecture/std-fs-allowed.txt` | [`FILESYSTEM.md`](.agents/FILESYSTEM.md) |
+| Everything written to disk has a size limit | [`DISK_USAGE.md`](.agents/DISK_USAGE.md) |
+| A setting is declared once; the settings windows are made from it | [`SETTINGS.md`](.agents/SETTINGS.md) |
+| A problem the user can act on is a **finding** in the Problems panel, not only a log line | [`PROBLEMS.md`](.agents/PROBLEMS.md) |
+| Memory is held by what uses it and freed when nothing does | [`MEMORY.md`](.agents/MEMORY.md) |
+
+## One edit, followed through the code
+
+Someone types a new X position in the properties panel, then saves. Paths are in `crates/editor/ui_level_editor/src`
+unless they say otherwise.
+
+1. **The field.** `ui/properties/transform_section.rs` makes a `SceneCommand::SetTransform` with only the changed
+   axis.
+2. **The command.** `execute_command` (`core/commands/executor.rs`) remembers the object for undo, applies the
+   command, and keeps the undo step only if something changed. In a shared session it also records the change for
+   the others.
+3. **The write.** `core/commands/object.rs` calls `scene_edit::objects::set_transform`, which writes only the
+   named fields of the object's `Transform`. This is a shared write under the read lock, so typing never waits for
+   the frame. The level is marked unsaved.
+4. **The frame.** The next frame calls `SceneRenderer::upload`
+   (`crates/core/engine_backend/src/subsystems/render/helio_renderer/scene_renderer.rs`), which sends the changed
+   row to the GPU, and draws. The object has moved.
+5. **The save.** The menu's `SaveScene` action reaches `ui::save::save_level`, which works on a background task: it
+   takes a snapshot of the level under a read lock (`core/scene_edit/level_io.rs`), then writes the JSON with no
+   lock held, in one step, through `engine_fs::virtual_fs`.
+6. **The disk.** `virtual_fs` sends the write to whoever provides the project: this disk, a remote studio, or a
+   peer.
+
+## Tests and gates
+
+| Command | Checks |
+|---|---|
+| `just check`, `just clippy`, `just test` | the workspace |
+| `just test-crate <name>` | one crate, with the libraries its tests load |
+| `just arch` | layers, names of kinds, access to the disk |
+| `cargo test -p one_owner` | no copied shader function or key: every concept has one owner |
+| `cargo test -p installed_plugins` | the plugins together, and each one absent |
+| `just render-regress` | rendered frames against stored pictures; needs a GPU ([`RENDER_REGRESSION.md`](.agents/RENDER_REGRESSION.md)) |
+| `just check-submodule-pins` | every submodule is pinned to a commit on its main |
+
+What CI runs, and when: [`.agents/CI.md`](.agents/CI.md). Before you change linking, features or a CI build, read
+[`.agents/BUILD_LESSONS.md`](.agents/BUILD_LESSONS.md).

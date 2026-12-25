@@ -1,8 +1,8 @@
 # Graph canvas (Graphy render + interaction)
 
 The shared node-graph canvas lives in the Graphy submodule
-(`crates/third-party/graphy`). The Blueprint (Phase 4) and Shader
-(Phase 6) editors use it, each below. No editor owns a renderer, layout, hit-testing, spatial
+(`crates/third-party/graphy`). The Blueprint, Animation Graph and material
+editors use it, each below. No editor owns a renderer, layout, hit-testing, spatial
 index or input handling of its own.
 
 ## Crates
@@ -55,7 +55,7 @@ cargo run --release -p graphy-render-wgpu --example render_scenes
 writes PNGs to `target/graphy-scenes/` (offscreen, no window). See
 `crates/graphy-render-wgpu/README.md` for the visual system and LOD tiers.
 
-## Blueprint (Phase 4): the first consumer
+## Blueprint
 
 `plugins/vendor/blueprint_editor` draws and edits through `GraphCanvas`; it has no
 renderer, hit-testing, spatial index or input code of its own.
@@ -82,7 +82,7 @@ renderer, hit-testing, spatial index or input code of its own.
   inspector (over `NodeView`/`CommentView` snapshots of the document).
 
 
-## Animation Graph (Phase 4): the fourth consumer
+## Animation Graph
 
 `plugins/vendor/skm_editor` edits `.animgraph` on `GraphCanvas`; like Blueprint it has no renderer,
 hit-testing or input code of its own.
@@ -110,16 +110,11 @@ hit-testing or input code of its own.
   Layered Blend per Bone (`editors/graph/masks.rs`), live preview controls.
 - The profile's `render_slot` must not read the canvas entity (see the note under *Shared picker*).
 
-## Render Graph (Phase 5): replaced
+## Material graph
 
-The render graph editor (`plugins/vendor/render_bps`) no longer uses the canvas: it shows the
-graph as a table of passes by wired columns (`.agents/RENDER_GRAPH.md`, "Editor").
-
-## Shader (Phase 6): the third consumer
-
-`plugins/vendor/shader_editor` (`.material`) edits a Graphy `GraphDescription` on the canvas;
-its former canvas stack (GPU renderer, layout, hit-testing, input, the `BlueprintGraph` model
-and its conversions, the clipboard/undo/selection features) was deleted.
+`plugins/vendor/materials/graph_editor` (`.material`) edits a Graphy `GraphDescription` on the
+canvas. The render graph editor (`plugins/vendor/render_bps`) does not use the canvas: it shows
+a table of passes by wired columns (`.agents/RENDER_GRAPH.md`, "Editor").
 
 - **One document, no conversion.** The asset's `main_graph` *is* a `graphy::GraphDescription`, so
   load (`io::save_load::decode`) hands the graph to the `GraphCanvas` as it is and save writes

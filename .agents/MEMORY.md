@@ -43,7 +43,7 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    `<project>/.pulsar/cache/derived` and prunes on a background thread when a
    project opens; a write that passes the limit prunes too, and one that would
    leave less than 2 GiB free on the disk is not made.
-3. **Textures are cooked.** `helio-component/src/cooked_texture.rs`: size cap
+3. **Textures are cooked.** `helio_component/src/cooked_texture.rs`: size cap
    (`streaming.max_texture_size`, default 2048, `0` = off) applied before the
    RGBA conversion, a full mip chain averaged in linear light, then BC7
    (Intel ISPC compressor) when the device has `TEXTURE_COMPRESSION_BC` and the
@@ -195,58 +195,17 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   (`render_runtimes::request_engine_device`). Only the editor's window asked for it
   before, so the built game's device had none and every texture cooked and stayed as
   RGBA8: the Bistro's 565 textures took 8.26 GB of VRAM in the game and 2.07 GB as
-  BC7 (allocator report, `PULSAR_FRAME_STATS`, `.agents/GAMEPLAY.md` round 5). The
+  BC7 (allocator report, `PULSAR_FRAME_STATS`, `.agents/GAME_PERFORMANCE_LOG.md` round 5). The
   detail budget did not catch it then: the bias was set as textures bound, and the ones
-  bound before the total crossed the budget stayed at full size (fixed: see Detail budget).
+  bound before the total crossed the budget stayed at full size (fixed).
 - **Texture use decides the format.** `TextureUse` (Color / Data / Normal) is part
   of the cook key and the per-device share key; the material graph's
-  `texture_uses` assigns it. Data and normals are linear BC7 by default (BC5 is an opt-in per group, `normal_format`; the entry's
-  mode and the shared read's `scene_texture_decode` read it, phase D1b; it is the same size as BC7).
-- **Default material sampler** (`helio_renderer/material_sampler.rs`): trilinear,
+  `texture_uses` assigns it. Data and normals are linear BC7 by default (BC5 is an opt-in per group, `normal_format`; it is the same size as BC7).
+- **Default material sampler** (the materials plugin's `component/src/sampler.rs`): trilinear,
   8x anisotropy, repeat, from `streaming.texture_filter` / `texture_anisotropy` /
   `texture_wrap`; installed after the renderer is built.
-- **Detail budget and per-texture demand** (`helio-component/src/{texture_detail,texture_assets,texture_demand}.rs`;
-  as built, phase 1 and 2):
-  - *Range, not revision.* SceneDB keeps, per device texture, the range of levels it holds
-    (`first_level..total_levels`); a request for that level or a finer one is a hit, and a
-    bias or a demand is never part of the share key. The slot variant is the use, the format
-    actually chosen (BC7 or RGBA8) and the levels the component's own `max_size` leaves off, so
-    identical cooks share one slot.
-  - *The budget sets the finest level any texture may hold.* One process-wide bias
-    (`texture_detail::next_bias`) from the total *native* size of the textures against
-    `streaming.texture_vram_budget_mb` (default 3072, 0 = unlimited): it rises when the total passes
-    100% and falls only below 85%, so a total that moves around the budget changes it once. It is
-    balanced when a texture is published, when a streaming setting changes, and, while levels are dropped, within
-    about 250 ms of textures being released or a scene closing (`texture_detail::rebalance_after_release`). The
-    finest level a texture may hold is `bias + levels its max_size removes`.
-  - *Demand lowers resident bytes below that, never above.* `texture_demand::submit(mirror, &[DemandEntry { id, needed_mip }])` names textures by virtual id (the low 24 bits of the handle a row holds), with the level counted in the texture's whole chain; the wanted level is
-    `needed_mip - 1`, between the budget's floor and the coarse tier (the level whose longest side is
-    `streaming.coarse_texture_size`). Finer than held grows at once; coarser is dropped only after
-    `SHRINK_DELAY` (4 s) without a request for the held level or finer, and a texture no request names
-    for that long falls to the coarse tier. A texture nothing ever submitted is left at the budget's
-    level.
-  - *Over scenes and over time.* One demand serves a device texture for every scene that shows it: the held level is the finest any scene needs (a preview cannot coarsen the editor's texture), and a texture drops only to the finest level the scenes still asking want. The timers run on a feedback clock that advances only while feedback arrives (`texture_demand::submit` or `delivered`, at most 500 ms per delivery), so a hidden viewport freezes demand instead of coarsening the scene.
-  - *A size change is a reload (2026-12-02).* `max_size` is part of the cook, so it is not a range change: a late
-    claim of a larger group (`claim_texture_group`), a released claim (`release_texture_claim`, the size falls back)
-    or a changed preset/overrides file makes `refresh_group_values` note the source stale; each world's
-    `StaleCursor` (`engine_backend::scene::texture_resize`, read in `scene::pump_assets`) queues
-    `World::asset_source_changed` for it under the asset budget, and the reload skips the coarse tier. See
-    `LEVEL_LOADING.md`, "Size changes".
-  - *Applying it.* `texture_assets::reconcile_detail(mirror)` (called each pump from
-    `scene::pump_assets`, and by `submit`) turns the difference into SceneDB calls, a few per frame
-    (`asset_bind_max_per_frame`, `asset_bind_budget_ms`, only while the staged backlog is under one
-    frame of `texture_upload_budget_kb`): a rise is `trim` (GPU copy, no cooked form needed), a fall
-    is a staged grow under the same handle (levels already resident are copied on the GPU, the new ones
-    uploaded; the cooked form is read on a loader thread if it was evicted). A texture whose upload
-    is in flight is left until whole. Idle cost: a few atomic loads while nothing changed and no
-    demand timer is due (every `SCAN_INTERVAL`, 500 ms, while any texture has a demand), plus one sum over the
-    shared textures every 250 ms while the budget has levels dropped.
-  - *Virtual ids, a physical table (2026-12-02, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17).* What a material row holds is a handle (id 24 bits, generation 8), never a position in the bound array; the id is stable while the texture is held and not scarce (`TextureStore::ids_in_use`). The bound table is `physical_capacity` slots (slot 0 the white fallback); a texture is in it only while it has video memory. Eviction (`evict_unseen`) therefore gives the *physical slot* back as well as the memory, and runs under either pressure: the texture budget, or the table `streaming.texture_slots_warn_percent` full, coldest first. A view that still names an evicted texture revives it by id (the shader writes the word `TEXTURE_DEMAND_VACANT_NAMED` for a named id with no physical slot), and it is bound again in whatever slot is free, with no row touched. The Memory Explorer and the Problems finding show physical slots in use / capacity and ids separately.
-  - *Per-group anisotropy (2026-12-02, section 19 of the same plan).* `texture_quality.<group>_anisotropy` (-1 inherit, 1 to 16) is written into the texture's entry as its sampler class (`note_entry_sampler`; no texture loads again, no VRAM). `texture_sampling.anisotropy_method` (`global` default: nothing changes and nothing is read; `gradient`: one 16x sampler, the shared read limits each texture's footprint) says whether the shader follows it. The demand follows anisotropy only with `texture_sampling.anisotropic_demand` (off by default; memory effect not measured; `TEXTURE_STREAMING_PLAN.md` P3-4). `gradient` measured +63 to +83 percent on the synthetic 12-layer pass (over the 5 percent gate; the texture query for the aspect is more than half): an option, not a default.
-  - *Tiled residency (2026-12-02, phase E1, section 20 of the same plan).* A group with `<group>_residency = tiled` (default `whole`), and every texture that can be on a device without binding arrays, is held as 128 texel tiles in **one pool of 136 by 136 texel pages per device** (`TilePool`, SceneDB `gpu/tile_pool.rs`; `streaming.texture_tiled_pool_mb`, 64 MB, at most one atlas: 66 MB on 8192 texel devices) plus a page-table texture (4 bytes a tile; 64 KB to start, doubling to 16 MB; none for a project with no tiled texture). The pool is **not in the VRAM budget's accounting** (`shared_textures::totals` does not count it) and is made when the first tiled texture is bound. A tiled texture costs its micro page (18.5 KB BC7: every level of 64 texels and under, pinned) plus the tiles views asked for; the whole texture's CPU cook (decode, mips, BC7) still happens at load and the cooked file is read by byte range for tiles. The Memory Explorer does not list tiled textures yet (they are not in the whole-level registry).
-  - *Not done:* the bias still follows native totals, which move only when a texture is published, not when
-    scenes close; nothing measures demand yet (the GPU feedback is phase 3); a grow cooks the whole
-    requested range (the resident levels are copied, not read, but they are made).
+- **How much of a texture is in memory** follows a budget and what the views need, or, per group, tiles: see
+  [TEXTURE_STREAMING.md](TEXTURE_STREAMING.md).
 - **`texture_stream_pool_mb` is gone.** It fed SceneDB's tier engine (`configure_tiers`
   with no materializations), which accounts pool ranges and column rows that the
   engine never promotes; no texture is accounted there, so it bounded nothing. A saved

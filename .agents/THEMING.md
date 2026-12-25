@@ -84,6 +84,6 @@ The theme pointer is passed to plugins during `_plugin_create()` as a raw
 `*const c_void` and stored in a `OnceLock` inside the plugin DLL. The `ui`
 crate provides `register_plugin_accessor()` to set up a thread-safe accessor.
 
-Available themes: 24 JSON files including adventure, ayu, catppuccin, default,
+Available themes: 26 JSON files (`themes/`), including adventure, ayu, catppuccin, default,
 everforest, fahrenheit, flexoki, gruvbox, harper, hybrid, jellybeans, kibble,
 macos-classic, matrix, molokai, solarized, tokyonight, twilight, and others.
