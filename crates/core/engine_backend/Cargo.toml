@@ -35,6 +35,8 @@ ui_gen_macros = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 uuid = { workspace = true, features = ["v4"] }
 editor_task_queue = { workspace = true }
+# What the editor asks of a game it started (`services::game_line`).
+pulsar_game_link = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 pulsar_error = { path = "../pulsar_error" }

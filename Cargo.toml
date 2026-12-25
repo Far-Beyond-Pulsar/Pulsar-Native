@@ -695,6 +695,7 @@ gamma                              = { git = "https://github.com/Far-Beyond-Puls
 engine_class_derive                = { path = "crates/core/engine_class_derive" }
 pulsar_world_registry              = { path = "crates/core/pulsar_world_registry" }
 pulsar_hot_code                    = { path = "crates/core/pulsar_hot_code" }
+pulsar_game_link                   = { path = "crates/core/pulsar_game_link" }
 pulsar_hot_reload                  = { path = "crates/core/pulsar_hot_reload" }
 hot_patch                          = { path = "crates/editor/hot_patch" }
 source_changes                     = { path = "crates/editor/source_changes" }
