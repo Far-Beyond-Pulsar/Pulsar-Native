@@ -137,6 +137,8 @@ mod format;
 mod owned;
 mod probe;
 mod resolve;
+#[cfg(test)]
+mod restore_tests;
 mod saved_level;
 mod store;
 mod window_geometry;
