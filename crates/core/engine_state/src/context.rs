@@ -401,6 +401,18 @@ impl EngineContext {
     pub fn global() -> Option<&'static Self> {
         GLOBAL_CONTEXT.get().or_else(|| HOST_CONTEXT.get().copied())
     }
+
+    /// The one `T` of this process: the global context's
+    /// ([`crate::store::StateStore`]), so a plugin library reads and writes the
+    /// host's. A `static` would be a copy of the library's own. A program
+    /// without a context (a test, a tool) has a store besides.
+    pub fn shared<T: crate::resource::Resource + Default>() -> crate::resource::ResourceHandle<T> {
+        static WITHOUT_CONTEXT: OnceLock<crate::store::StateStore> = OnceLock::new();
+        let store = Self::global().map(|context| &context.store);
+        store
+            .unwrap_or_else(|| WITHOUT_CONTEXT.get_or_init(Default::default))
+            .get_or_init()
+    }
 }
 
 impl Default for EngineContext {
