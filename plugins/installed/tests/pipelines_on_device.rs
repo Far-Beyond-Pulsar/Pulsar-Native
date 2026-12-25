@@ -189,7 +189,7 @@ fn refused(
         let asked = helio_core::compile::started();
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-        if let Err(error) = renderer.render(&frame.camera, &view) {
+        if let Err(error) = renderer.render(frame, &view) {
             found.push(format!("a frame failed: {error}"));
             break;
         }
