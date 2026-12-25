@@ -51,7 +51,7 @@ main()
     6. ENGINE_CONTEXT    — EngineContext::new() (no dependencies: it may run
                           before any of 1-5 in the topological order)
                           Creates StateStore, KeyedStore, handles URI project paths
-    7. DEV_DETECT        — Auto-detect source build (check if binary is in target/debug/)
+    7. DEV_DETECT        — Auto-detect source build (check if binary is in target/debug/ or target/release/)
                           Stash embedded default.level for editor scenarios
     8. SET_GLOBAL        — EngineContext::set_global() (stores in OnceLock)
     9. DISCORD           — Discord Rich Presence init
@@ -68,7 +68,8 @@ main()
         │   │                                 file manager, editor tools
         │   └── window_manager::register_all_windows(cx)
         │                                   — Process inventory::submit! registrations
-        └── startup::open_startup_project — entry window or loading screen
+        └── startup::open_startup_project — the loading screen of the project given by
+                                            `--project-path` or a `pulsar://` link; without one it quits
     })
 ```
 
@@ -87,8 +88,9 @@ main()
    (`prepare_plugins_in_dir`, then `install_prepared_plugin`).
 
 `PluginManager::load_plugins_from_dir` and `load_plugin` have no callers in the
-workspace; do not add startup code on them. Project plugins need none of this: they
-are linked into the binary (`.agents/PLUGIN_SYSTEM.md`).
+workspace; do not add startup code on them. By default every
+plugin but `render_bps` comes this way. A build with `link-plugins` has them in the executable and loads only what else
+is in the folder (`.agents/PLUGIN_SYSTEM.md`, "Linked mode").
 
 ## EngineBackend
 

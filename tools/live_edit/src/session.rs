@@ -17,7 +17,7 @@ use crate::disk;
 use crate::image::Image;
 use crate::library::Library;
 use crate::link::{Linker, Missing, Patch, system};
-use crate::packages::Packages;
+use crate::packages::{Package, Packages};
 use crate::plan::{Plan, Refusal, Versions};
 use crate::process::{Pause, Process};
 use crate::snapshot::{Call, Snapshot};
@@ -78,9 +78,7 @@ pub struct Session {
 
 /// The text of every package.
 pub fn read_sources(packages: &Packages) -> Result<BTreeMap<String, Sources>> {
-    let read = |(name, package): (&str, &crate::packages::Package)| {
-        Ok((name.to_owned(), package.sources()?))
-    };
+    let read = |(name, package): (&str, &Package)| Ok((name.to_owned(), package.sources()?));
     packages.iter().map(read).collect()
 }
 
@@ -151,6 +149,21 @@ impl Session {
         }
         self.sources.insert(package.to_owned(), now);
         Ok(live.map_or(Outcome::Absent, Outcome::Live))
+    }
+
+    /// Whether an edit of `package` waits: its code is other than the program's.
+    /// Comments, formatting and an edit that was taken back are not.
+    pub fn is_changed(&self, package: &str) -> bool {
+        // One that cannot be read is looked at again when it is to go in.
+        let now = self.packages.get(package).map(Package::sources);
+        let (Some(running), Some(Ok(now))) = (self.sources.get(package), now) else {
+            return true;
+        };
+        match compare_program(running, &now) {
+            ProgramChange::Nothing => false,
+            ProgramChange::Code(edited) => edited != Edited::default(),
+            ProgramChange::Restart(_) | ProgramChange::Broken => true,
+        }
     }
 
     /// The packages of `edited` that `package` uses. It is compiled against them

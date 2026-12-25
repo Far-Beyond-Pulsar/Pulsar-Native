@@ -478,6 +478,34 @@ optional exact tier with its stored-plant gap stated.** The numbers behind it:
 The cheapest next step, before building P1's passes, is a small stat-only check in the editor on the forest
 level (cascade 0/1 casters per face), then P1.
 
+### Cascade texel and the 80 m reach (Plugin_Fog#17, 2026-12-25; from the solver code, nothing run)
+
+**The tile is 1024, not 2048.** A face is three layers and one frame's update budget must redraw it
+(`ShadowBudget::largest_face`, `budget.rs`): with the default 4 Mtexel a 2048 face (12.6 Mtexel) is refused
+and every sun cascade gets 1024, whatever `max_resolution` and the light's `shadow_max_resolution` say (the
+pass logs a warning). The arithmetic above, at 2048, is half the real texel. 2048 needs
+`update_megatexels` of at least 12.6.
+
+`texel = 2 R / 1024`, `R` the fitted sphere of the cascade's slice grown by `CASCADE_LATTICE_PAD` and rounded up
+(`shadow_matrices.wgsl`). The splits follow the depths on screen (`view_depth_bounds.wgsl`), so these are for
+slices of the sizes used above, at 60 degrees vertical and 16:9:
+
+| Slice (view) | R | Texel at 1024 (default) | at 2048 |
+|---|---|---|---|
+| 0.5-16 m | 15 m | 2.9 cm | 1.5 cm |
+| 16-80 m | 72 m | 14 cm | 7 cm |
+| 80-200 m | 176 m | 34 cm | 17 cm |
+
+So past 16 m the default maps do not resolve 5-30 cm leaf gaps. This concerns the maps march only: on a
+ray-query device the fog meets entity meshes with rays and reads no cascade unless `ray_fog.sun_maps` is on.
+
+**The 80 m reach: no cap on the shafts.** On the ray tier entity trees are met by rays at any distance. On the
+maps tier, trees past `impostors.traced_shadow_first_cascade` (2) are in the coarse sun map with
+`impostors.fog_shadows` (off by default), or in the cascades if `traced_shadow_first_cascade` is raised; with
+both left alone their shafts end at the second split. Stored plants are in every sun face.
+
+Still open: an image and the shadow pass's caster counts under a canopy in the forest level.
+
 ## 9. As built (2026-12-12, Plugin_Fog#7, merged as `b539379`)
 
 Read from the code at that commit. Verified on the probe scene only: the forest level was not run with ray fog on.
@@ -600,17 +628,25 @@ Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shad
   `shaft_cap / pi x I / mean(d^2)` over the part of the pixel's ray inside its range (and cone). The stat
   `cap_hits` counts either knee.
 
-**Open (Plugin_Fog#16), not changed.** Code reading: `ray_fog.enabled` alone requests `ShadowAtlasDemand`, so
-on a ray-tier device (sun traced) the whole shadow system is built even with no ray fog component, and while
-rows are live `SUN_SHADOW_MAPS` asks for all the sun's cascades (to 1400 m) although the march ends at 120 m.
-That cost is in the shadow passes, not in `RayFog`. Not measured.
+**Since changed.** On the ray tier `ray_fog.enabled` no longer requests `ShadowAtlasDemand`: only a march that
+reads the maps does (`RayFogSettings::reads_maps`, `feature.rs`).
 
 ### Cost and the shared lookup (Plugin_Fog#16, #15; written from code, not built or run)
 
-**The +7 ms (#16).** Not measured again. The case's stored wall-clock `frame_ms` (not GPU time, and builds
-differ) went 11.9 (`74c2847`), 28.2 (`6630532`, the shadow atlas requested on the ray tier), 4.24
-(`9c1d811`, after `77be9d5` dropped the atlas on the ray tier for TLAS rays). So the atlas on the ray tier is
-the likely cause and is gone there; it needs the paired GPU timing to be confirmed.
+**The +7 ms (#16), measured 2026-12-25.** `ray_fog_probe`, `CASE=canopy`, 4090, current main, per-pass GPU
+times, off / on / on with `sun_maps` alternating, medians of 3 rounds (round 1 dropped):
+
+| GPU ms | 640x360 | 2560x1440 |
+|---|---|---|
+| `RayFog` pass, on | 0.13 | 0.46 (0.23-0.58) |
+| Graphics queue, off | 0.57 | 2.41 |
+| Graphics queue, on | 0.96 | 2.75 |
+| Graphics queue, on with `sun_maps` | 1.31 | 3.12 |
+
+The 7 ms does not reproduce: ray fog adds about 0.4 ms. Its cause is **not identified**. The observation
+(2026-12-12) is older than the atlas request on the ray tier (`6630532`, 2026-12-16, removed by `77be9d5`), so
+that request does not explain it. The global pass is within the 0.5 ms budget; at 1440p `MediaComposite` adds
+0.14 ms outside it.
 
 **Waste removed, same picture.** A medium that scatters nothing or that nothing lights walks no steps; the
 global row's height terms are read once a pixel, not once a step; an empty volume row is skipped by its flag;

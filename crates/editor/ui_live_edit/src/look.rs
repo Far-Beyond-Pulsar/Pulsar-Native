@@ -12,13 +12,10 @@ pub(crate) enum Look {
     /// Nothing waits.
     Ready,
     Waiting(usize),
-    /// The compiler or the tool did not take it.
+    /// The compiler or the tool did not take some of these.
     Errors(usize),
-    /// The first edit that needs one.
-    NewStart {
-        package: String,
-        why: String,
-    },
+    /// All that waits needs one.
+    NewStart,
 }
 
 pub(crate) fn look(state: &State) -> Look {
@@ -28,27 +25,36 @@ pub(crate) fn look(state: &State) -> Look {
         Phase::Applying { package } => return Look::Applying(package.clone()),
         Phase::Ready => {}
     }
-    let mut errors = false;
-    for PackageResult {
-        package, result, ..
-    } in &state.results
-    {
+    // An edit that needs a new start does not keep the others from going in.
+    let (mut starts, mut errors) = (0, false);
+    for PackageResult { result, .. } in waiting_results(state) {
         match result {
-            EditResult::NewStart { why } => {
-                return Look::NewStart {
-                    package: package.clone(),
-                    why: why.clone(),
-                };
-            }
+            EditResult::NewStart { .. } => starts += 1,
             EditResult::Errors { .. } | EditResult::Failed { .. } => errors = true,
             EditResult::Live { .. } | EditResult::Unused => {}
         }
     }
-    match state.waiting.len() {
-        count if errors => Look::Errors(count),
+    match state.waiting.len().saturating_sub(starts) {
+        0 if starts > 0 => Look::NewStart,
         0 => Look::Ready,
+        count if errors => Look::Errors(count),
         count => Look::Waiting(count),
     }
+}
+
+/// Every edit that needs a new start, and why.
+pub(crate) fn reasons(state: &State) -> Vec<String> {
+    waiting_results(state)
+        .filter_map(|one| match &one.result {
+            EditResult::NewStart { why } => Some(format!("{}: {why}", one.package)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn waiting_results(state: &State) -> impl Iterator<Item = &PackageResult> {
+    let results = state.results.iter();
+    results.filter(|one| state.waiting.contains(&one.package))
 }
 
 /// One finding for each compile error.
@@ -113,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_start_comes_before_errors_and_waiting() {
+    fn a_new_start_is_offered_once_nothing_else_can_go_in() {
         let errors = EditResult::Errors {
             errors: vec![CompileError {
                 message: "no".into(),
@@ -128,8 +134,15 @@ mod tests {
         assert_eq!(look(&state(vec![], &["a", "b"])), Look::Waiting(2));
         assert_eq!(look(&state(vec![errors.clone()], &["p0"])), Look::Errors(1));
         let start = EditResult::NewStart { why: "w".into() };
+        // Not tried yet, or did not compile: that goes first.
+        let one = state(vec![start.clone()], &["p0", "other"]);
+        assert_eq!(look(&one), Look::Waiting(1));
+        let all = state(vec![start.clone(), start.clone()], &["p0", "p1"]);
+        assert_eq!(look(&all), Look::NewStart);
+        assert_eq!(reasons(&all), ["p0: w", "p1: w"]);
         let both = state(vec![errors, start], &["p0", "p1"]);
-        assert!(matches!(look(&both), Look::NewStart { .. }));
+        assert_eq!(look(&both), Look::Errors(1));
+        assert_eq!(reasons(&both), ["p1: w"]);
         let found = findings(&both);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].metric.as_deref(), Some("3:5"));

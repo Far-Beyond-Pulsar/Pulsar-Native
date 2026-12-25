@@ -1,5 +1,5 @@
 //! Multiplayer in a game: one server holds the world, clients mirror it
-//! (`.agents/MULTIPLAYER_GAME_PLAN.md`, phase M3).
+//! (`.agents/MULTIPLAYER_GAME.md`).
 //!
 //! A listen server is a game that [`host`](TickLoop::host)s and plays, a
 //! dedicated server ([`crate::server`]) one that only

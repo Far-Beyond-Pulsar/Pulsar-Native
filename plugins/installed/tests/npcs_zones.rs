@@ -12,7 +12,7 @@ use glam::DVec3;
 use installed_plugins as _;
 use npcs_plugin::npcs_component::controller::remember;
 use npcs_plugin::npcs_component::npcs_behavior::tree::Value as Tree;
-use npcs_plugin::npcs_component::{watch, AiControllerComponent};
+use npcs_plugin::npcs_component::{budget, watch, AiControllerComponent};
 use pulsar_class::replication::Copied;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
@@ -151,6 +151,8 @@ fn free_address() -> String {
 
 #[test]
 fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
     let project = tempfile::tempdir().expect("a folder");
     let root = project.path();
     write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");

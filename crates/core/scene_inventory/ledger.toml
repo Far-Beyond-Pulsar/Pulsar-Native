@@ -85,7 +85,7 @@ category = "Gameplay"
 world_registered = true
 own_gpu_columns = false
 owner = "pulsar_class::replication"
-disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME_PLAN.md)"
+disposition = "non-render: whether players of a multiplayer game have the object (.agents/MULTIPLAYER_GAME.md)"
 target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
 test = "crates/core/pulsar_class/src/replication.rs (an_enabled_component_is_the_rule)"
 status = "verified"
@@ -872,7 +872,7 @@ producers = []
 consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
-target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"
+target_contract = "Phase 3; .agents/PLUGIN_SYSTEM.md"
 test = "plugins/installed/tests/render_acceptance.rs (meshes_and_lights_reach_the_frame_from_every_producer)"
 status = "verified"
 
@@ -946,7 +946,7 @@ producers = []
 consumers = ["helio-frame-api", "helio-pass-sprite-batch"]
 owner = "helio_frame_api::canvas (contract MASK_USERS); joined by the sprite join"
 disposition = "keep: one row while something on the 2D canvas is not lit on light layer 0, so the canvas lit mask is allocated and drawn only then (Plugin_Light2D#5)"
-target_contract = ".agents/2D_PLAN.md"
+target_contract = ".agents/2D.md"
 test = "plugins/vendor/sprites/tests/scene_rows.rs (the_canvas_mask_rows_follow_unlit_and_layered_sprites)"
 status = "unverified"
 
@@ -1071,8 +1071,8 @@ key = "texture_demand_prediction"
 producers = []
 consumers = ["pulsar_settings"]
 owner = "pulsar_settings"
-disposition = "keep: the settings-side demand prediction feeding the texture streaming budget (.agents/TEXTURE_STREAMING_PLAN.md)"
-target_contract = ".agents/TEXTURE_STREAMING_PLAN.md"
+disposition = "keep: the settings-side demand prediction feeding the texture streaming budget (.agents/TEXTURE_STREAMING.md)"
+target_contract = ".agents/TEXTURE_STREAMING.md"
 test = "none: no named test covers this row yet"
 status = "unverified"
 
@@ -1142,7 +1142,7 @@ file = "crates/core/pulsar_scene_model/src/shown.rs"
 count = 2
 owner = "pulsar_scene_model::shown"
 disposition = "keep: which objects are shown is derived from the Visibility and Parent journals, so it costs work only when one changes"
-target_contract = ".agents/SCENEDB_MIGRATION.md"
+target_contract = ".agents/SCENE_DATA.md"
 test = "none: no test names this row"
 status = "unverified"
 
