@@ -388,7 +388,7 @@ regression tests unchanged.
   group — keep that property.
 - **Depth cap (64)** and cycle handling: reparenting already refuses cycles;
   the cap only bounds a corrupt world.
-- **Multiuser editing** (`MULTIUSER_EDITING_SPEC.md`): a frame move is one row
+- **Multiuser editing** (`MULTIUSER_EDITING_PLAN.md`): a frame move is one row
   and replicates as one change; partitions are a natural unit for ownership
   and locking. Worth reading together with phase 6.
 - **Industry comparison:** most engines propagate parent changes to descendants

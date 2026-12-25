@@ -1,0 +1,280 @@
+use std::sync::Mutex;
+
+use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
+use pulsar_lsp::{path_key, LspTextEdit};
+
+use super::*;
+use crate::components::FileManagerDrawer;
+use crate::utils::history::{handle_redo, handle_undo};
+
+struct Tab {
+    path: PathBuf,
+    unsaved: bool,
+}
+
+/// Stands in for the code editor: tabs follow a rename and close on a delete,
+/// unless they have unsaved edits.
+#[derive(Default)]
+struct Tabs(Mutex<Vec<Tab>>);
+
+impl Tabs {
+    fn open(&self, path: PathBuf, unsaved: bool) {
+        self.0.lock().unwrap().push(Tab { path, unsaved });
+    }
+
+    fn paths(&self) -> Vec<PathBuf> {
+        let tabs = self.0.lock().unwrap();
+        tabs.iter().map(|tab| tab.path.clone()).collect()
+    }
+}
+
+impl BufferEdits<App> for Tabs {
+    fn text(&self, path: &Path, _: &mut App) -> Option<String> {
+        let open = |tab: &PathBuf| path_key(tab) == path_key(path);
+        self.paths().iter().any(open).then(String::new)
+    }
+
+    fn apply(&self, _: &Path, _: &[LspTextEdit], _: &mut App) -> Result<(), String> {
+        Err("these tests edit nothing".to_string())
+    }
+
+    fn renamed(&self, from: &Path, to: &Path, _: &mut App) {
+        assert!(to.exists(), "told once it is done");
+        for tab in self.0.lock().unwrap().iter_mut() {
+            if let Ok(rest) = tab.path.strip_prefix(from) {
+                // Joining an empty rest would add a slash.
+                let inside = !rest.as_os_str().is_empty();
+                tab.path = if inside { to.join(rest) } else { to.into() };
+            }
+        }
+    }
+
+    fn deleted(&self, path: &Path, _: &mut App) {
+        assert!(!path.exists(), "told once it is done");
+        let mut tabs = self.0.lock().unwrap();
+        tabs.retain(|tab| tab.unsaved || !tab.path.starts_with(path));
+    }
+}
+
+struct Project {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    tabs: Arc<Tabs>,
+    drawer: Entity<FileManagerDrawer>,
+}
+
+impl Project {
+    /// The drawer of a project holding `files`, each with a tab.
+    fn open<'a>(files: &[&str], cx: &'a mut TestAppContext) -> (Self, &'a mut VisualTestContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let tabs = Arc::new(Tabs::default());
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, file).unwrap();
+            tabs.open(path, false);
+        }
+        cx.update(|cx| {
+            cx.set_global(window_manager::WindowManager::new());
+            cx.set_global(window_manager::WindowRegistry::new());
+            ui::init(cx);
+            ui::themes::init(cx);
+            cx.set_global(EditHost(tabs.clone()));
+        });
+        let mut drawer = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| FileManagerDrawer::new(Some(root.clone()), window, cx));
+            drawer = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let project = Self {
+            _dir: dir,
+            root,
+            tabs,
+            drawer: drawer.unwrap(),
+        };
+        (project, cx)
+    }
+
+    fn path(&self, file: &str) -> PathBuf {
+        self.root.join(file)
+    }
+
+    fn act<R>(
+        &self,
+        cx: &mut VisualTestContext,
+        act: impl FnOnce(&mut FileManagerDrawer, &mut Window, &mut Context<FileManagerDrawer>) -> R,
+    ) -> R {
+        self.drawer.update_in(cx, act)
+    }
+
+    #[track_caller]
+    fn assert_tabs(&self, files: &[&str]) {
+        let files: Vec<PathBuf> = files.iter().map(|file| self.path(file)).collect();
+        assert_eq!(self.tabs.paths(), files);
+    }
+
+    /// Give `file` unsaved edits and take it from the disk: its tab is all
+    /// that is left of it.
+    fn orphan(&self, file: &str) {
+        std::fs::remove_file(self.path(file)).unwrap();
+        for tab in self.tabs.0.lock().unwrap().iter_mut() {
+            tab.unsaved |= tab.path == self.path(file);
+        }
+    }
+}
+
+#[gpui::test]
+fn tabs_follow_a_rename(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "Maps/b.txt"], cx);
+    project.act(cx, |drawer, _, cx| {
+        let renamed = drawer.rename_path(&project.path("a.txt"), "c.txt", cx);
+        assert_eq!(renamed, Ok(project.path("c.txt")));
+        let folder = drawer.rename_path(&project.path("Maps"), "Levels", cx);
+        assert_eq!(folder, Ok(project.path("Levels")));
+    });
+    project.assert_tabs(&["c.txt", "Levels/b.txt"]);
+
+    // The file is not in its own way when only the case of its name changes.
+    project.act(cx, |drawer, _, cx| {
+        let renamed = drawer.rename_path(&project.path("c.txt"), "C.txt", cx);
+        assert_eq!(renamed, Ok(project.path("C.txt")));
+    });
+}
+
+#[gpui::test]
+fn tabs_follow_a_cut_and_not_a_copy(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "b.txt", "Maps/b.txt"], cx);
+    let paste = |cx: &mut VisualTestContext, file: &str, cut: bool| {
+        project.act(cx, |drawer, _, cx| {
+            drawer.set_clipboard(vec![project.path(file)], cut);
+            drawer.paste_into(&project.path("Maps"), cx)
+        })
+    };
+    assert_eq!(paste(cx, "a.txt", false), [project.path("Maps/a.txt")]);
+    project.assert_tabs(&["a.txt", "b.txt", "Maps/b.txt"]);
+    assert_eq!(paste(cx, "b.txt", true), [project.path("Maps/b copy.txt")]);
+    project.assert_tabs(&["a.txt", "Maps/b copy.txt", "Maps/b.txt"]);
+}
+
+#[gpui::test]
+fn tabs_follow_a_drop(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "b.txt", "Maps/b.txt"], cx);
+    // The second has its name taken there: it stays, the first has moved.
+    let dropped = [project.path("a.txt"), project.path("b.txt")];
+    project.act(cx, |drawer, window, cx| {
+        drawer.handle_drop_on_folder_new(&project.path("Maps"), &dropped, window, cx);
+    });
+    project.assert_tabs(&["Maps/a.txt", "b.txt", "Maps/b.txt"]);
+}
+
+#[gpui::test]
+fn a_drop_from_outside_replaces_nothing(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "b.txt"], cx);
+    project.orphan("b.txt");
+    let outside = tempfile::tempdir().unwrap();
+    let dropped = ["a.txt", "b.txt", "c.txt"].map(|name| outside.path().join(name));
+    for path in &dropped {
+        std::fs::write(path, "outside").unwrap();
+    }
+    project.act(cx, |drawer, window, cx| {
+        drawer.handle_external_drop_on_folder(&project.root, &dropped, window, cx);
+    });
+    let text = |file: &str| std::fs::read_to_string(project.path(file)).ok();
+    assert_eq!(text("a.txt").as_deref(), Some("a.txt"), "not replaced");
+    assert_eq!(text("b.txt"), None, "an open tab holds the name");
+    assert_eq!(text("c.txt").as_deref(), Some("outside"));
+    assert!(dropped[0].exists() && dropped[1].exists() && !dropped[2].exists());
+
+    // Two with one name: the first comes in.
+    let same = ["x/d.txt", "y/d.txt"].map(|name| outside.path().join(name));
+    for path in &same {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, path.to_str().unwrap()).unwrap();
+    }
+    project.act(cx, |drawer, window, cx| {
+        drawer.selected_folder = Some(project.root.clone());
+        drawer.import_files(&same, window, cx);
+    });
+    assert_eq!(text("d.txt").as_deref(), same[0].to_str());
+
+    // The notifications hide themselves.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(20));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tabs_close_on_a_delete_and_when_it_is_redone(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "b.txt", "Maps/c.txt"], cx);
+    let gone = [project.path("a.txt"), project.path("Maps")];
+    project.act(cx, |drawer, window, cx| {
+        drawer.delete_paths(&gone, window, cx);
+    });
+    project.assert_tabs(&["b.txt"]);
+
+    project.act(cx, handle_undo);
+    project.tabs.open(project.path("a.txt"), false);
+    project.act(cx, handle_redo);
+    project.assert_tabs(&["b.txt"]);
+
+    // What is deleted in the trash is gone for good.
+    let old = project.root.join(asset_import::TRASH_DIR).join("old.txt");
+    std::fs::write(&old, "old").unwrap();
+    project.tabs.open(old.clone(), false);
+    project.act(cx, |drawer, window, cx| {
+        drawer.delete_paths(&[old], window, cx);
+    });
+    project.assert_tabs(&["b.txt"]);
+
+    // The notification of the delete hides itself.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(20));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_new_file_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
+    let files = ["untitled.txt", "a.txt", "a.txt_copy"];
+    let (project, cx) = Project::open(&files, cx);
+    project.orphan("untitled.txt");
+    project.orphan("a.txt_copy");
+    project.act(cx, |drawer, window, cx| {
+        drawer.selected_folder = Some(project.root.clone());
+        drawer.start_new_file(window, cx);
+        drawer.selected_items = [project.path("a.txt")].into_iter().collect();
+        crate::handlers::handle_duplicate_item(drawer, cx);
+    });
+    for (file, there) in [
+        ("untitled.txt", false),
+        ("untitled (1).txt", true),
+        ("a.txt_copy", false),
+        ("a.txt_copy_1", true),
+    ] {
+        assert_eq!(project.path(file).exists(), there, "{file}");
+    }
+    project.assert_tabs(&files);
+}
+
+#[gpui::test]
+fn a_name_an_open_tab_still_has_is_not_given_away(cx: &mut TestAppContext) {
+    let files = ["a.txt", "b.txt", "Maps/a.txt"];
+    let (project, cx) = Project::open(&files, cx);
+    let (a, maps) = (project.path("a.txt"), project.path("Maps"));
+    project.orphan("b.txt");
+    project.orphan("Maps/a.txt");
+
+    project.act(cx, |drawer, window, cx| {
+        assert!(drawer.rename_path(&a, "b.txt", cx).is_err());
+        drawer.handle_drop_on_folder_new(&maps, &[a.clone()], window, cx);
+    });
+    assert!(a.exists(), "neither renamed nor moved");
+    project.assert_tabs(&files);
+
+    project.act(cx, |drawer, _, cx| {
+        drawer.set_clipboard(vec![a.clone()], true);
+        drawer.paste_into(&maps, cx);
+    });
+    project.assert_tabs(&["Maps/a copy.txt", "b.txt", "Maps/a.txt"]);
+}

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use crate::components::FileManagerDrawer;
-use crate::utils::cloud_join;
 use crate::utils::tree::FolderNode;
 use crate::utils::types::FileItem;
+use crate::utils::{cloud_join, open_tabs};
 
 /// Characters a file name cannot contain.
 const INVALID_NAME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
@@ -41,8 +41,13 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// `name` in `folder`, or `<stem> copy[ n].<ext>` there when `name` is taken.
 pub fn free_name_in(folder: &Path, name: &str) -> PathBuf {
+    free_name_where(folder, name, exists)
+}
+
+/// [`free_name_in`], with `taken` saying which paths are not free.
+fn free_name_where(folder: &Path, name: &str, mut taken: impl FnMut(&Path) -> bool) -> PathBuf {
     let first = cloud_join(folder, name);
-    if !exists(&first) {
+    if !taken(&first) {
         return first;
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -62,7 +67,7 @@ pub fn free_name_in(folder: &Path, name: &str) -> PathBuf {
             };
             cloud_join(folder, &candidate)
         })
-        .find(|path| !exists(path))
+        .find(|path| !taken(path))
         .expect("some copy name is free")
 }
 
@@ -189,7 +194,7 @@ impl FileManagerDrawer {
                 tracing::error!(?item, ?folder, "paste: cannot paste a folder into itself");
                 continue;
             }
-            let target = free_name_in(folder, &name);
+            let target = free_name_where(folder, &name, |path| open_tabs::is_taken(path, cx));
             // Through the virtual filesystem, or announced like its operations,
             // so the project's file index lists the result at once.
             let result = if is_cut {
@@ -201,7 +206,12 @@ impl FileManagerDrawer {
                 crate::utils::operations::copy_local(item, &target)
             };
             match result {
-                Ok(()) => pasted.push(target),
+                Ok(()) => {
+                    if is_cut {
+                        open_tabs::renamed(item, &target, cx);
+                    }
+                    pasted.push(target);
+                }
                 Err(error) => tracing::error!("paste: {}", error),
             }
         }
@@ -235,6 +245,9 @@ impl FileManagerDrawer {
             if exists(&new) && !same_file(old, &new) {
                 return Err(format!("{new_name} already exists"));
             }
+            if open_tabs::hold_name(&new, cx) {
+                return Err(format!("{new_name} is still open in an editor"));
+            }
         }
         let new = self
             .operations
@@ -243,6 +256,7 @@ impl FileManagerDrawer {
         if let Err(error) = self.fs_metadata.rename_file(old, &new) {
             tracing::error!("rename_file: {}", error);
         }
+        open_tabs::renamed(old, &new, cx);
         if let Some(selected) = &self.selected_folder {
             if let Ok(rest) = selected.strip_prefix(old) {
                 self.selected_folder = Some(new.join(rest));

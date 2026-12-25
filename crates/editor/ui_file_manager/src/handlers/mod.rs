@@ -7,6 +7,7 @@ use ui_common::in_task::InTask as _;
 use crate::components::FileManagerDrawer;
 use crate::utils::fs_metadata::{self, FsMetadataManager};
 use crate::utils::git_integration;
+use crate::utils::open_tabs;
 use crate::utils::{actions::*, tree::FolderNode, types::*};
 
 /// Give `metadata` the folder colours of the project at `root`: the
@@ -168,7 +169,7 @@ pub fn handle_create_asset(
             ),
         );
         let mut c = 1;
-        while engine_fs::virtual_fs::exists(&fp).unwrap_or(false) {
+        while open_tabs::is_taken(&fp, cx) {
             fp = crate::utils::cloud_join(
                 &folder,
                 &format!(
@@ -228,7 +229,7 @@ pub fn handle_new_folder(
     let mut c = 1;
     let mut name = "New Folder".to_string();
     let mut fp = crate::utils::cloud_join(&folder, &name);
-    while engine_fs::virtual_fs::exists(&fp).unwrap_or(false) {
+    while open_tabs::is_taken(&fp, cx) {
         name = format!("New Folder ({})", c);
         fp = crate::utils::cloud_join(&folder, &name);
         c += 1;
@@ -268,7 +269,7 @@ pub fn handle_duplicate_item(d: &mut FileManagerDrawer, cx: &mut Context<FileMan
             let mut c = 1;
             let mut nn = format!("{}_copy", ns);
             let mut np = crate::utils::cloud_join(parent, &nn);
-            while engine_fs::virtual_fs::exists(&np).unwrap_or(false) {
+            while open_tabs::is_taken(&np, cx) {
                 nn = format!("{}_copy_{}", ns, c);
                 np = crate::utils::cloud_join(parent, &nn);
                 c += 1;

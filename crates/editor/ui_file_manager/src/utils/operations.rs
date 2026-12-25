@@ -57,7 +57,14 @@ impl FileOperations {
         Ok(new_path)
     }
 
-    pub fn move_items(&self, sources: &[PathBuf], target_dir: &Path) -> Result<()> {
+    /// Move `sources` into `target_dir`, up to the first that cannot be. Each
+    /// one moved is added to `moved`, from where and to where.
+    pub fn move_items(
+        &self,
+        sources: &[PathBuf],
+        target_dir: &Path,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
         fs_mkdir(target_dir)?;
         for src in sources {
             let name = src
@@ -88,6 +95,7 @@ impl FileOperations {
                 copy_local(src, &dst)?;
                 fs_delete(src)?;
             }
+            moved.push((src.clone(), dst));
         }
         Ok(())
     }
