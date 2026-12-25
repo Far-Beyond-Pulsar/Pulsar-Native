@@ -4454,6 +4454,7 @@ dependencies = [
  "pulsar_error",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_game_link",
  "pulsar_gravity",
  "pulsar_language",
  "pulsar_library_image",
@@ -8805,6 +8806,7 @@ dependencies = [
  "engine_fs",
  "object 0.39.1",
  "pdb",
+ "pulsar_game_link",
  "pulsar_hot_reload",
  "serde_json",
  "source_changes",
@@ -12247,6 +12249,7 @@ dependencies = [
  "profiling_api",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -12269,6 +12272,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "flume 0.12.0",
  "glam 0.33.5",
  "gpui-ce",
  "graphy",
@@ -12285,6 +12289,7 @@ dependencies = [
  "pulsar_reflection",
  "rust-i18n",
  "scenedb_api",
+ "serde",
  "serde_json",
  "tool_registry",
  "tool_registry_macros",
@@ -15720,6 +15725,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_game_link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "pulsar_gravity"
 version = "0.1.0"
 dependencies = [
@@ -15744,9 +15758,9 @@ name = "pulsar_hot_reload"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
+ "pulsar_game_link",
  "pulsar_hot_code",
  "serde",
- "serde_json",
  "subsecond",
  "subsecond-types",
  "tracing",
