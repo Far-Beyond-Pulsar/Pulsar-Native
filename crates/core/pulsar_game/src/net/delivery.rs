@@ -21,8 +21,8 @@ use super::protocol::{
     decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
     MAX_CALL, PROTOCOL,
 };
-use super::voices::{Voices, MAX_VOICE};
 use super::states::Row;
+use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
@@ -302,7 +302,9 @@ impl Delivery {
             .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
         if news.states.anew {
             self.states.clear();
-            self.players.values_mut().for_each(|player| player.states = 0);
+            self.players
+                .values_mut()
+                .for_each(|player| player.states = 0);
         }
         for piece in news.states.pieces {
             let message = encode(&ServerMessage::State {
