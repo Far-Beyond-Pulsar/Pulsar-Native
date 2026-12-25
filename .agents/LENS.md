@@ -30,7 +30,7 @@ MediaComposite -> Transparent -> TSR / FXAA -> LensPass -> LensFlarePass -> Post
 ```
 
 The lens works in scene-linear radiance, before anything is metered, bloomed or
-tone mapped; it is a node of the lens plugin (`helio.pass.lens`). It reads the AA
+tone mapped; the lens plugin places it in the frame. It reads the AA
 output (the frame's scene colour) and the scene depth, writes
 `lens_color` and publishes `lens_resolved` (`ResolvedLens`, 88 bytes) for the
 flare pass. The old DoF pass is gone.
@@ -206,7 +206,7 @@ sources) use the widened camera; mouse picking uses the unwidened projection.
 
 ## User WGSL hook
 
-`USER` elements run WGSL compiled into the lens shader (`LensPass::new_with_user`). The snippet may define
+`USER` elements run WGSL compiled into the lens shader (`LensPass::new_with_user`; from outside the plugin, the `helio_pass_lens::LensUser` setting). The snippet may define
 `user_ray_map(uv, params, t)`, `user_transmission(uv, params)` and
 `user_focus(uv, params, s)`; a hook it omits is the identity. The element's hook
 bits (`flags`) choose which run, its 16 `params` pass through untouched, and its

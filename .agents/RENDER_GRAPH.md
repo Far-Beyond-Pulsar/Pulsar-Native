@@ -106,7 +106,7 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 (conditional on `shadow_atlas_needed` / `ShadowAtlasDemand`) |
 | lights | `shadow_atlas` | Shadows: Atlas | opens `Phase::ShadowCasters`, 0 (owns depth & transmittance atlases; conditional) |
 | lights | `shadow_atlas_retire` | Shadows: Retire Atlas | `Phase::ShadowCasters` drawer, 100 (publishes serviced matrices & view-depth splits) |
-| lights | `low_media` | Shadows: Media In The Scene | `Prepare` (tells the shadow passes whether a medium needs their maps) |
+| lights | `low_media` | Shadows: Media In The Scene | `Prepare` 50, once per frame: the maps of what the media in the scene take from the sun, for the media to draw into |
 | lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 (64 logarithmic Z-bins + per-tile light bitmasks) |
 | lights | `lights_direct` | Lights: Direct Light | `LightingInputs` 1 (primary view; ReSTIR DI in `Resampled` quality + `DirectInfinite` visibility) |
 | lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point (composites denoised direct + infinite visibility, or analytic loop) |
@@ -117,7 +117,7 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | fog | `volumetric_fog` | Fog: Volumetric | `Media` 0 |
 | fog | `ray_fog` | Fog: Ray Fog | `Media` 20 (built only when enabled; demands `ShadowAtlasDemand`) |
 | Helio | `ambient_occlusion` | Ambient Occlusion: GTAO | `LightingInputs` -30 |
-| Helio | `history_keep_lit` | History: Keep Lit Colour | `Lighting`, after the scene is lit |
+| Helio | `history_keep_lit` | History: Keep Lit Colour | `Lighting`, after the scene is lit (only when a pass asked for it) |
 | Helio | `media_composite` | Media: Composite | `Media` 100 (every medium over the scene, in depth order: `helio_frame_api::media`) |
 | water | `water_transmission` | Water: Caustics | `LightingInputs` 20 (nothing when lighting runs first) |
 | water | `water_sim` | Water: Simulate + Draw | `Overlay` drawer 30 |
@@ -573,8 +573,9 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 
 ## Known gaps
 
-- Only the meshes plugin's passes declare a hot-reload swap policy (`swap_group`): a
-  shader edit in another plugin's pass replaces the graph whole (its unedited pipelines are taken over), so the
+- A pass keeps its history over a shader edit when its feature declares it swappable
+  (`FeatureRegistrar::swappable`, `swap_group`). Fog, GI, lights and most mesh passes do. An edit in
+  a pass that does not replaces the graph whole (its unedited pipelines are taken over), so the
   passes lose their history for a moment.
 - Plugin passes join by slot/phase placement at registration; a plugin node that must sit
   between two kernel nodes inside one slot is ordered by its `order` only (there is no
