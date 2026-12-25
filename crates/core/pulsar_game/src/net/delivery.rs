@@ -18,9 +18,10 @@ use rayon::prelude::*;
 use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication};
 use super::protocol::{
-    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, MAX_CALL,
-    PROTOCOL,
+    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
+    MAX_CALL, PROTOCOL,
 };
+use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
@@ -52,6 +53,8 @@ struct Player {
     /// Who it is, once it proved that.
     identity: Option<String>,
     viewer: Viewer,
+    /// Where it looks from.
+    at: [f64; 3],
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
     /// The game says where it looks from, not the player.
@@ -76,6 +79,9 @@ pub(super) struct Delivery {
     /// The fingerprint of how it writes the state of an object.
     layout: u64,
     players: BTreeMap<u32, Player>,
+    voices: Voices,
+    /// Where the one who plays on this machine is.
+    here: Option<[f64; 3]>,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
@@ -126,6 +132,8 @@ impl Delivery {
             world,
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
+            voices: Voices::default(),
+            here: None,
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             destroyed: VecDeque::new(),
@@ -213,6 +221,8 @@ impl Delivery {
                 self.values.clear();
                 self.gone.clear();
                 self.world.clear_values();
+                self.voices.clear();
+                self.here = None;
                 for player in self.players.values_mut() {
                     player.viewer.reset();
                     player.placed = false;
@@ -226,6 +236,11 @@ impl Delivery {
                 let (now, (shown, identity)) = (self.now(), *certificate);
                 shown.show(&identity, &mut self.host, now);
                 self.certificate = Some(shown);
+            }
+            Order::Say(packets) => {
+                for packet in packets {
+                    self.spread(0, packet);
+                }
             }
             Order::Destroyed { stable_id } => {
                 if self.destroyed.len() == MAX_DESTROYED {
@@ -264,11 +279,21 @@ impl Delivery {
         for player in self.players.values_mut() {
             player.placed = false;
         }
+        self.here = None;
         for (player, place) in news.views {
-            if let Some(player) = self.players.get_mut(&player) {
+            if player == 0 {
+                self.here = Some(place);
+            } else if let Some(player) = self.players.get_mut(&player) {
                 player.viewer.look_from(place);
+                player.at = place;
                 player.placed = true;
                 player.looks = true;
+            }
+        }
+        let now = self.now();
+        for (player, speaks) in news.speaks {
+            if player == 0 || self.players.contains_key(&player) {
+                self.voices.set(player, speaks, now);
             }
         }
         for Made {
@@ -316,6 +341,7 @@ impl Delivery {
     /// `false` when there was no such player.
     fn forget(&mut self, player: u32) -> bool {
         self.world.forget_player(player);
+        self.voices.forget(player);
         let known = self.players.remove(&player).is_some();
         if known {
             self.say(Heard::Left { player });
@@ -390,6 +416,7 @@ impl Delivery {
             Player {
                 identity: None,
                 viewer: Viewer::new([0.0; 3], id),
+                at: [0.0; 3],
                 looks: false,
                 placed: false,
                 lost: false,
@@ -452,6 +479,7 @@ impl Delivery {
                     player.viewer.acknowledge(report.ack, self.tick);
                     if !player.placed {
                         player.viewer.look_from(report.view);
+                        player.at = report.view;
                         player.looks = true;
                     }
                 }
@@ -475,7 +503,43 @@ impl Delivery {
                     });
                 }
             }
-            Some(Loose::Stood(_)) | None => tracing::debug!(player = id, "Unreadable datagram"),
+            Some(Loose::Say(packet)) => self.spread(id, packet),
+            Some(Loose::Stood(_) | Loose::Voice(_)) | None => {
+                tracing::debug!(player = id, "Unreadable datagram")
+            }
+        }
+    }
+
+    /// Pass on what player `from` says to those who hear it, 0 being the one
+    /// on this machine.
+    fn spread(&mut self, from: u32, packet: Vec<u8>) {
+        if packet.len() > MAX_VOICE {
+            tracing::debug!(player = from, "Too long to be speech");
+            return;
+        }
+        let now = self.now();
+        let there = self.players.iter().filter(|(_, player)| player.looks);
+        let there = there.map(|(id, player)| (*id, player.at));
+        let players = self.here.iter().map(|at| (0, *at)).chain(there);
+        let Some((net, listeners)) = self.voices.spread(from, players, now) else {
+            return;
+        };
+        let mut voice = Voice {
+            player: self.numbers.unwrap_or(0) + from,
+            net,
+            by_channel: false,
+            packet,
+        };
+        for by_channel in [false, true] {
+            voice.by_channel = by_channel;
+            let bytes = encode(&Loose::Voice(voice.clone()));
+            for listener in listeners.iter().filter(|it| it.by_channel == by_channel) {
+                if listener.player == 0 {
+                    self.say(Heard::Voice(voice.clone()));
+                } else {
+                    self.host.send_loose(listener.player, &bytes, now);
+                }
+            }
         }
     }
 
