@@ -81,6 +81,22 @@ The tool is a workspace of its own: as a member it would load, and hold, librari
 (divided into many parts, as the compiler does with a large crate): functions, statics, thread locals, closures, panics through new code, constants, compile errors, a changed struct, and a new start (the small program answers as the editor's tool server does).
 `.github/workflows/live-edit.yml` does so on Linux and Windows.
 
+## Measured (2026-12-24)
+
+The real editor, every plugin linked in. From saving a file to the new code running, without the first edit of a crate,
+which takes about twice as long:
+
+| Edit | Linux, debug, 4 processors, software rendering | Windows, release, RTX 3060 |
+|---|---|---|
+| Render pass (`helio-pass-postprocess`) | 1.3 s | 4 s |
+| `helio-core` | 8 s | 17 s |
+| Editor panel (`ui_level_editor`) | 9 s | 68 s |
+| The editor stands still for | 3 to 37 ms | 6 to 10 ms |
+| Edits in one session, all applied | 22 | 28 |
+| New start, from Enter until the next edit can go in | 2 min (the old editor runs for the first 1.5) | 2 min |
+
+Not tried on the real editor: a debug build on Windows, a crate under `plugins/vendor`.
+
 ## Limits
 
 - x86-64 Linux and Windows only.
