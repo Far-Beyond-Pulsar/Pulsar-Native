@@ -317,6 +317,7 @@ impl DrawnResolution {
                 Some(helio::TsrQuality::Balanced) => "balanced",
                 Some(helio::TsrQuality::Quality) => "quality",
                 Some(helio::TsrQuality::Native) => "native",
+                Some(helio::TsrQuality::Dynamic) => "dynamic",
             },
         }
     }

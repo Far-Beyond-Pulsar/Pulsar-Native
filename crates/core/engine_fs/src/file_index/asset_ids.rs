@@ -455,10 +455,10 @@ fn read_durable_asset_id_manifest(path: &Path) -> Result<DurableAssetIdManifest>
 }
 
 fn write_durable_asset_id_manifest(path: &Path, manifest: &DurableAssetIdManifest) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("durable asset ID manifest has no parent directory")?;
-    crate::virtual_fs::create_dir_all(parent)?;
+    // The caller holds the manifest's lock, and a file event reaches the index on
+    // this thread: one for the folder would refresh it and, finding a file of it
+    // gone, wait for that lock forever. Writing makes the folder without one, and
+    // the index leaves the manifest itself out.
     let bytes = serde_json::to_vec_pretty(manifest)?;
     crate::virtual_fs::write_file_atomically(path, &bytes)
         .or_else(|_| crate::virtual_fs::write_file(path, &bytes))

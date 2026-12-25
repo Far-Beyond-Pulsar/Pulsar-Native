@@ -58,3 +58,33 @@ fn moving_paths_and_creating_ids_concurrently_never_deadlocks() {
     mover.join().unwrap();
     creator.join().unwrap();
 }
+
+/// The manifest is written with its lock held, and a file event the write sends
+/// reaches the index on the same thread. One that finds a file of `.pulsar` gone
+/// (a thumbnail, whose folder the watcher leaves out) wants that lock again.
+#[test]
+fn giving_an_id_beside_a_vanished_file_never_waits_on_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let gone = root.join(".pulsar").join("thumbnails").join("gone.png");
+    std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
+    std::fs::write(&gone, b"a").unwrap();
+    std::fs::write(root.join("a.bin"), b"a").unwrap();
+    let Some(index) = engine_fs::open_project_file_index(&root).unwrap() else {
+        return;
+    };
+    index.refresh_path(&gone).unwrap();
+    std::fs::remove_file(&gone).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let creator = std::thread::spawn(move || {
+        index
+            .ensure_typed_asset_id("image", &root.join("a.bin"))
+            .unwrap();
+        done_tx.send(()).unwrap();
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(60))
+        .expect("deadlock: ensure_typed_asset_id waits on the manifest lock it holds");
+    creator.join().unwrap();
+}

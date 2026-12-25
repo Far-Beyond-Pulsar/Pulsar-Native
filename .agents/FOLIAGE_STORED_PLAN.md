@@ -111,7 +111,7 @@ they get impostor drawing and sun shadows, no selection, no ray tracing.
 
 ## Near-field geometry seam (mapped from `meshes/feature/vg`)
 
-- **Virtual-geometry path:** a third run, `VgRun::FOLIAGE`, modelled on `SECONDARY` (portal instances):
+- **Virtual-geometry path** (since phase 4 of the virtual geometry plan there is no third run: the plants are rows of the frame's own, `plans/virtual-geometry.md`, "Plants and meshes in one run"; what follows is the first design)**:** a third run, `VgRun::FOLIAGE`, modelled on `SECONDARY` (portal instances):
   registry source (`GpuVgInstance` 16 B + one `StaticObjectRow` ~240 B per material section), `tree: None`,
   `builds_hiz_early`, own keys and a gate so its passes join the graph only while foliage publishes rows.
   `VgRun::remapped()` does too much (chain clip, remaps, stream key, dense tier): split it into `chained` and
@@ -174,29 +174,32 @@ the group-0 bindings 2 and 3.
 
 ## Near field as built (slice 7: virtual geometry, opt-in)
 
+The expansion publishes into the frame's own run (`VgRun::DIRECT.published()`, `helio_vg_format::VgPublished`), with
+the scene's meshes; the separate `VgRun::FOLIAGE` run and its node are gone (`plans/virtual-geometry.md`, "Plants and
+meshes in one run"). The gate says that some layer draws with virtual geometry and when the run's pipelines landed.
+
 ```text
 StoredFoliageComponent.virtual_geometry (default false) -> foliage_stored_layer_flags (word a layer)
 foliage_stored_cull   a plant is NEAR only if its layer asked (flag) and its type's geometry is resident
                       (key -> owned_geometry row, asset_slot != NOT_READY); everything else is FAR
 foliage_stored_vg     (before_phase GBuffer, order 3; a member only while some flag word is non-zero)
    cs_args  cs_list   a lane a listed NEAR plant: VgInstance (16 B) + one StaticObjectRow a section
-        │  registry buffers vg_foliage_instances / vg_foliage_objects (VgRun::FOLIAGE.registry_keys())
+        │  registry buffers vg_published_instances / _objects / _composed_parts / _count (`VgPublished`)
         ▼
-virtual_geometry_foliage  (drawer GBuffer order OCCLUDED_OCCURRENCE_ORDER + 5; passes gated by a VgRunGate
-                           the expansion pass opens): hiz from the frame depth, cull early/late, raster, shade
+virtual_geometry  (drawer GBuffer, after the terrain, before the impostors): the scene's rows, then these;
+                  one cull, one raster, one resolve and shade
 ```
 
 - **The rule (user decision):** with no layer flagged, the cull never lists a near-only plant, no geometry is
   requested (`StoredFoliageComponent::geometry_wants` is empty), and none of the run's passes are scheduled:
-  the expansion is not a member (`holds_rows` of the flags column: all-zero rows are dead rows) and the run's
-  passes follow its `VgRunGate` (closed). The flags' column is the only CPU-visible signal; nothing scans plants.
-- **Run flags:** `VgRun::remapped()` is split into `registry()` (instances published by a pass: later run, no
-  streaming, no Tier 3, no debug views of its own) and `chained()` (portal chains: remaps, chain clip, tagged
-  surfaces). `VgInstanceSource::Registry.remaps` is optional; `VgRun::FOLIAGE` has none, `SECONDARY` is unchanged.
+  the expansion is not a member (`holds_rows` of the flags column: all-zero rows are dead rows) and the run draws
+  the scene's rows alone. The flags' column is the only CPU-visible signal; nothing scans plants.
+- **Run flags:** a published row has `INST_PUBLISHED`: its `object_row` indexes the owner's object table. Only the
+  portal run is `chained()` (remaps, chain clip, tagged surfaces).
 - **Seam (meshes api, `helio_mesh_api::owned_geometry`):** `owned_geometry_key(mesh, materials)`; `OWNED_GEOMETRY`
   (`OwnedGeometryRow`, 32 B, sorted by key: VG asset slot or `NOT_READY`, section range, lod scale) and
   `OWNED_GEOMETRY_SECTIONS` (`StaticObjectRow` templates, identity placement); `VgRunOffers` (the owner offers
-  the run's gate; the VG feature builds the run only for an offered gate); re-exports of `VgRun`, `VgRunGate`,
+  its gate; the VG feature answers there: pipelines landed, clusters a bin holds); re-exports of `VgRun`, `VgRunGate`,
   `GpuVgInstance` and the `INST_*` flags. Foliage depends on this api crate only. The per-type key is a
   content-interned column (`foliage_stored_type_geometry`, `StoredTypeGeometry`), so it costs nothing per plant.
 - **Dissolve band:** the cull marks a band plant NEAR and FAR; the expansion sets `VG_INST_IMPOSTOR` on it and writes

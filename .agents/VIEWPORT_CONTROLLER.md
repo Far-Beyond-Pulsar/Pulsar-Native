@@ -7,7 +7,7 @@ controller. Mouse and keyboard work as before and can be mixed with it.
 
 | Control | Nothing selected | With a movable selection |
 |---|---|---|
-| Left stick | fly the camera, level with the ground | move the selection over the ground, relative to the camera |
+| Left stick | fly the camera, level with the ground (high over it, where it looks) | move the selection over the ground, relative to the camera |
 | Right trigger / left trigger | camera up / down | selection up / down |
 | Right stick | turn the camera | turn the camera |
 | Left bumper (hold) | | left stick and triggers fly the camera, keeping the selection |
@@ -67,3 +67,24 @@ Dead zones, speeds and bindings are constants; there are no settings for them.
 | `engine_backend/.../helio_renderer/pad_control.rs` | `PadInput` (in `CameraInput.pad`), `PadAction`, rates, camera-or-selection routing |
 | `.../renderer/pad_move.rs` | Applied once a frame on the render thread |
 | `.../interaction/nudge.rs` | A cursorless move of the gizmo drag's targets |
+
+## Flying between planets
+
+The same camera (`helio_renderer::fly_camera`) serves the keyboard, the
+controller and the game's fly camera.
+
+- **Near the ground** forward is level and the view turns with the local
+  vertical. **High over it** (`camera_ground::flight_freedom`: from 500 m, whole
+  at 5 km) forward goes where the eye looks, looking up goes on past the
+  vertical, and what the eye looks at stays in place while the horizon rolls to
+  the nearest planet's. Looking straight along the vertical (at the planet
+  ahead) there is no level way round, so the horizon waits until there is.
+  Speed grows with the height over the ground, as before.
+- **Focus** (F, or a double-click in the viewport) flies to the selected object
+  (`HelioEditorMailbox::fly_camera_to`, `camera_travel`): 0.4 s to a thing in the
+  room, about 3 s to another planet, its speed even on a logarithmic scale at
+  both ends. The path leaves along the vertical it starts at and comes down along
+  the one it ends at, so it goes through neither planet. Any camera input on the
+  way takes it over.
+- A click on a planet's ground selects it from any distance
+  (`INSTANCE_PICKING_PLAN.md`, P1).

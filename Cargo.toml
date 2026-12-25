@@ -654,7 +654,9 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
@@ -684,15 +686,16 @@ platform_windows_plugin            = { path = "plugins/vendor/platform_windows" 
 publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Quasar, the audio engine (its repository: Quasar): playback, and how sound gets through a level.
-quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
-quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
-quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "a3021dc0b573eafb11f953680a1ce0c18fbb8c12" }
+quasar-audio                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
+quasar-space                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
+quasar-voice                       = { git = "https://github.com/Far-Beyond-Pulsar/Quasar", rev = "07db860ef8a27e9963de19da9cfbf0843f7cd3a3" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
 gamma                              = { git = "https://github.com/Far-Beyond-Pulsar/Gamma", rev = "c8c52864aa7b3e129ab8be4b2d2d5e6af03c255b" }
 engine_class_derive                = { path = "crates/core/engine_class_derive" }
 pulsar_world_registry              = { path = "crates/core/pulsar_world_registry" }
 pulsar_hot_code                    = { path = "crates/core/pulsar_hot_code" }
+pulsar_game_link                   = { path = "crates/core/pulsar_game_link" }
 pulsar_hot_reload                  = { path = "crates/core/pulsar_hot_reload" }
 hot_patch                          = { path = "crates/editor/hot_patch" }
 source_changes                     = { path = "crates/editor/source_changes" }
@@ -1084,7 +1087,7 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 # Helio's wgpu: the upstream v31.0.1 tag plus Helio's patches, on our fork's
 # helio/v31.0.1 branch (acceleration-structure refit, sizes and safe
 # compaction; overlapping compute dispatches; allocation owners; the encoder
-# pool trim; pipeline constants by name). Patches only
+# pool trim; pipeline constants by name; opacity micromaps). Patches only
 # apply from the root manifest, so this mirrors Helio's own
 # `[patch.crates-io]`; patching the whole wgpu workspace keeps naga and
 # wgpu-types a single version. Change it together with Helio's.

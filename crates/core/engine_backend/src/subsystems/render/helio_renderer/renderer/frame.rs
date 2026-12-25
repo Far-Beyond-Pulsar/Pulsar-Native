@@ -104,6 +104,7 @@ impl HelioRenderer {
         frame_diagnostic!((self.frame_count, width, height));
 
         let camera_update = self.update_camera(clock.dt, req.crop.is_some());
+        self.publish_camera();
         phases.mark("camera");
         self.configure_gizmo_view();
         self.viewport_size = previous_viewport_size;
@@ -261,7 +262,8 @@ impl HelioRenderer {
                     || input.pan_delta_x != 0.0
                     || input.pan_delta_y != 0.0
                     || input.zoom_delta != 0.0
-                    || input.pad.is_active(),
+                    || input.pad.is_active()
+                    || self.travel.is_some(),
                 input.needs_resize,
             )
         };
@@ -366,7 +368,7 @@ impl HelioRenderer {
         }
         phases.mark("inspector");
 
-        self.track_camera_ground(inner, &mut phases);
+        self.track_camera_ground(inner, &mut phases, clock.dt);
         let t_prepare = Instant::now();
         let frame = self.prepare_scene_frame(inner, req, ortho_half_height);
         let camera = frame.camera;
