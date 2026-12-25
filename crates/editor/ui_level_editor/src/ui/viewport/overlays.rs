@@ -399,7 +399,8 @@ impl ViewportPanel {
     }
 }
 
-/// The centred progress card shown while a level loads.
+/// The progress card shown while a level loads or a pipeline builds. It is
+/// centred, or at the bottom while the previous pipeline still draws.
 fn loading_card<V>(
     overlays: PanelCanvas,
     state: &LevelEditorState,
@@ -411,6 +412,10 @@ where
     let Some(progress) = state.editor_loading.snapshot() else {
         return overlays;
     };
+    if let Some(build) = &progress.build {
+        let others = progress.active_tasks.saturating_sub(1);
+        return overlays.child(build_card(build, others, cx));
+    }
     overlays.child(
         div()
             .absolute()
@@ -453,6 +458,86 @@ where
                             ),
                     ),
             ),
+    )
+}
+
+/// The card of a pipeline build: what is built, the stage it is in, a segment
+/// of the bar for each of the two counted stages, and the counts.
+fn build_card<V>(
+    build: &engine_backend::subsystems::render::BuildSnapshot,
+    other_tasks: usize,
+    cx: &mut Context<V>,
+) -> Div
+where
+    V: 'static + EventEmitter<ui::dock::PanelEvent> + Render,
+{
+    let theme = cx.theme();
+    let (muted, foreground, fill) = (theme.muted_foreground, theme.foreground, theme.blue);
+    let (background, border, track) = (theme.background, theme.border, theme.muted);
+    let segment = |ratio: f32| {
+        div()
+            .flex_1()
+            .h(px(6.0))
+            .rounded_full()
+            .bg(track)
+            .child(div().h_full().w(relative(ratio)).rounded_full().bg(fill))
+    };
+    let [passes, pipelines] = build.segments();
+    let previous = build.previous_line();
+    let place = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .flex()
+        .justify_center();
+    let place = if previous.is_some() {
+        place.items_end().pb(px(24.0))
+    } else {
+        place.items_center()
+    };
+    place.child(
+        div()
+            .w(px(380.0))
+            .rounded(px(8.0))
+            .p(px(16.0))
+            .bg(background)
+            .border_1()
+            .border_color(border)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_sm().text_color(foreground).child(build.title()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(build.pipeline.clone()),
+            )
+            .child(
+                div()
+                    .pt_2()
+                    .text_xs()
+                    .text_color(foreground)
+                    .child(build.stage()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(segment(passes))
+                    .child(segment(pipelines)),
+            )
+            .child(div().text_xs().text_color(muted).child(build.counts()))
+            .children(previous.map(|line| div().text_xs().text_color(muted).child(line)))
+            .children((other_tasks > 0).then(|| {
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("The level is still loading.")
+            })),
     )
 }
 

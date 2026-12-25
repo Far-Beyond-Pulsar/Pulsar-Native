@@ -6,6 +6,9 @@ pub mod helio_renderer;
 pub mod picture_blit;
 
 pub use handle_utils::{handle_to_usize, usize_to_handle};
+/// The progress of a renderer's pipeline build
+/// (`HelioEditorMailbox::build_monitor`).
+pub use helio_core::shader::{BuildMonitor, BuildSnapshot};
 /// What a host publishes to show another participant's camera in the scene
 /// (`GpuRenderer::set_editor_markers`).
 pub use helio_frame_api::editor_markers::EditorMarker;

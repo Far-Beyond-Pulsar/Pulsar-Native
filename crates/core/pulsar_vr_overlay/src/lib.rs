@@ -14,7 +14,7 @@ use helio_frame_api::{FrameNode as _, Slot};
 
 pub use frame::{Follows, OverlayFrame, OverlayLine, OverlayPanel, OverlayRing, VR_OVERLAY};
 pub use geometry::{Geometry, Vertex};
-pub use pass::VrOverlayPass;
+pub use pass::{VrOverlayPass, VrOverlayPorts};
 
 pub struct VrOverlayFeature;
 
@@ -40,6 +40,7 @@ impl Feature for VrOverlayFeature {
             )
             // A game has no VR editor: its pipelines leave the node out.
             .editor_only()
+            .with_ports::<VrOverlayPorts>()
             // Over the selection outline and editor sprites, under the
             // performance overlay.
             .in_slot(Slot::Display, 18),

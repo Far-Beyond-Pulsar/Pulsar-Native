@@ -12,15 +12,57 @@
 //! crates: transparent surfaces (`helio-pass-transparent`) and the atlas's transmittance
 //! (`helio-pass-shadow-matrix`, with the allocator's own cases).
 
+use helio_core::render_environment::ENVIRONMENT;
 use helio_core::{
-    BufferHandle, BufferKey, FrameDemands, GpuCameraUniforms, PrepareContext, RenderPass,
-    ResourceKey, ResourceRegistry, SceneBufferProjection, FRAME_DEMANDS,
+    BufferHandle, GpuCameraUniforms, PassRead, PrepareContext, RenderEnvironment, RenderPass, StandalonePorts,
 };
-use helio_light_api::{DirectBuilt, DirectQuality, DIRECTIONAL_LIGHTS, SUN_SHADOW_MAPS};
+use helio_light_api::{DirectBuilt, DirectQuality, DIRECTIONAL_LIGHTS};
 use helio_pass_shadow_matrix::ShadowMatrixPass;
 use installed_plugins as _;
 
+/// The pin every pass that samples the sun's maps, and the allocator that
+/// draws them, calls them by.
+const SUN_SHADOW_MAPS_PIN: &str = "sun_shadow_maps";
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+fn prepare_context<'a>(
+    device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
+    camera: &'a wgpu::Buffer,
+    camera_data: &'a GpuCameraUniforms,
+    frame: u64,
+    ports: PassRead<'a>,
+) -> PrepareContext<'a> {
+    PrepareContext {
+        device,
+        queue,
+        frame_num: frame,
+        camera,
+        camera_data,
+        camera_generation: 0,
+        scene_signature: frame,
+        ports,
+        resize: false,
+        width: 64,
+        height: 64,
+        delta_time: 0.0,
+        time: 0.0,
+        time_delta: 0.0,
+        world_origin: glam::DVec3::ZERO,
+        owns_device: true,
+        uploads: None,
+    }
+}
+
+/// The environment the renderer supplies each frame.
+fn environment() -> RenderEnvironment {
+    RenderEnvironment {
+        clear_color: [0.0; 4],
+        ambient_color: [0.0; 3],
+        ambient_intensity: 0.0,
+        tlas: None,
+    }
+}
 
 struct Rig {
     device: wgpu::Device,
@@ -74,52 +116,40 @@ impl Rig {
     /// places the cascades.
     fn frame(&mut self, consumer: &mut dyn RenderPass, rows: &[&'static str]) -> bool {
         self.frame += 1;
-        let mut scene_buffers = SceneBufferProjection::empty();
-        for key in rows.iter().chain([&DIRECTIONAL_LIGHTS]) {
-            let handle = BufferHandle {
-                buffer: self.storage.clone(),
-                epoch: 1,
-                row_bytes: 16,
-                content_generation: self.frame,
-            };
-            scene_buffers.insert(BufferKey::of(key), handle);
-        }
-        let camera_data: GpuCameraUniforms = bytemuck::Zeroable::zeroed();
-        let empty = ResourceRegistry::empty();
-        let context = |registry| PrepareContext {
-            device: &self.device,
-            queue: &self.queue,
-            frame_num: self.frame,
-            camera: &self.storage,
-            camera_data: &camera_data,
-            camera_generation: 0,
-            scene_buffers: &scene_buffers,
-            registry,
-            resize: false,
-            width: 64,
-            height: 64,
-            delta_time: 0.0,
-            time: 0.0,
-            time_delta: 0.0,
-            world_origin: glam::DVec3::ZERO,
-            owns_device: true,
-            uploads: None,
+        let handle = BufferHandle {
+            buffer: self.storage.clone(),
+            epoch: 1,
+            row_bytes: 16,
+            content_generation: self.frame,
         };
-        let mut demands = FrameDemands::default();
-        consumer.declare_frame_demands(&context(&empty), &mut demands);
-        let mut registry = ResourceRegistry::empty();
-        registry.write(ResourceKey::new(FRAME_DEMANDS), &demands, "graph");
-        let context = context(&registry);
-        self.allocator.prepare(&context).unwrap();
-        consumer.prepare(&context).unwrap();
-        let mut asked = FrameDemands::default();
-        self.allocator.declare_frame_demands(&context, &mut asked);
-        let drawn = asked.contains(helio_frame_api::depth::HIZ_NEAREST);
-        assert_eq!(
-            drawn,
-            demands.contains(SUN_SHADOW_MAPS),
-            "the allocator follows the demand"
-        );
+        let ports_of = |pass: &dyn RenderPass| {
+            rows.iter()
+                .chain([&DIRECTIONAL_LIGHTS])
+                .fold(StandalonePorts::new(pass.ports()), |ports, key| {
+                    ports.with_rows(key, &handle)
+                })
+                .with_value(ENVIRONMENT.name, environment())
+        };
+        let camera_data: GpuCameraUniforms = bytemuck::Zeroable::zeroed();
+        let (device, queue, storage, frame) =
+            (&self.device, &self.queue, &self.storage, self.frame);
+        // As the graph runs them: every pass declares, then every pass prepares.
+        let consuming = ports_of(&*consumer);
+        let demands = consuming
+            .demands(|demands| consumer.declare_frame_demands(&prepare_context(device, queue, storage, &camera_data, frame, consuming.read()), demands));
+        let sampled = demands.contains(&SUN_SHADOW_MAPS_PIN);
+        let mut allocating = ports_of(&self.allocator);
+        if sampled {
+            allocating = allocating.with_demanded(SUN_SHADOW_MAPS_PIN);
+        }
+        self.allocator.prepare(&prepare_context(device, queue, storage, &camera_data, frame, allocating.read())).unwrap();
+        consumer.prepare(&prepare_context(device, queue, storage, &camera_data, frame, consuming.read())).unwrap();
+        let asked = allocating.demands(|demands| {
+            self.allocator
+                .declare_frame_demands(&prepare_context(device, queue, storage, &camera_data, frame, allocating.read()), demands)
+        });
+        let drawn = asked.contains(&"hiz_nearest");
+        assert_eq!(drawn, sampled, "the allocator follows the demand");
         drawn
     }
 

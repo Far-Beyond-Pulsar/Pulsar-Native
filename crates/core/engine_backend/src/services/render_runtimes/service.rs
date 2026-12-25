@@ -58,7 +58,7 @@ pub fn global() -> &'static RenderRuntimes {
 
 impl RenderRuntimes {
     /// Use `device` for the engine's GPU work that has no output of its own
-    /// (thumbnails, the render graph pin probe): the editor offers its
+    /// (thumbnails, tools): the editor offers its
     /// window's, the game its own. The latest offer counts: another device
     /// means the earlier one was replaced, and keeping hold of a lost one
     /// both hands out a dead device and keeps it, with what it holds, from

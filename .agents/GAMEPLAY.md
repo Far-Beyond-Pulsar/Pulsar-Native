@@ -703,6 +703,10 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
    boundary (`advance_pipeline`, never waits) installs the graph when it has ended. While it builds, a renderer that
    draws no pipeline shows the status screen "Building the render pipeline" (`PipelineStatus::Building`), and one that
    renders a pipeline keeps drawing it (`pipeline_building()` says one is on its way). `apply_pending_pipeline()` is the
+   Progress is counted on one `helio_core::shader::BuildMonitor` a renderer (graph nodes built, then queued GPU
+   pipelines compiled). The status screen draws it as a neutral card; the editor viewport says it presents it
+   itself (`set_presented_by_host`) and draws the card in its loading overlay, also while the previous pipeline
+   still draws.
    same path plus a wait, for a builder, a test or a tool. A resize during the build is applied to the new graph in place;
    a configuration rebuild waits for the build. The host choice is `SceneRendererOptions::pipeline_build`: the windowed
    game uses `PipelineBuildMode::Background` and follows the outcome in `SceneRenderer::follow_pipeline` (logged once,
