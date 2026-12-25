@@ -1,7 +1,9 @@
 //! What a plugin pays to use another plugin through its api, at the size of a
 //! big level: [`MANY`] objects. A call allocates nothing once its buffers are
-//! warm (what still does says how often), and reading or writing a component costs about what it costs its own
-//! plugin.
+//! warm (what still does says how often), and reading or writing a component
+//! costs about what it costs its own plugin. Run it optimized: an unoptimized
+//! build checks no times, and does not see what the implementation libraries
+//! allocate.
 //!
 //! Every `api` contract of the installed plugins has a case here or a reason in
 //! [`NOT_MEASURED`]: a new one fails until it has.
@@ -42,7 +44,11 @@ const ROUNDS: usize = 5;
 
 /// How much more than the component's own plugin another may pay to read or
 /// write a property, in an optimized build.
-const TIMES: u32 = 4;
+const TIMES: f64 = 4.0;
+
+/// Allocations a call may have on average and still count as having none: a
+/// log of changes that grows by a block now and then.
+const SELDOM: f64 = 0.001;
 
 /// The `api` contracts with no case, and why.
 const NOT_MEASURED: &[(&str, &str)] = &[
@@ -111,15 +117,15 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Runs `round`, which makes [`MANY`] calls, until its buffers are warm, and
-/// then answers what the best of a few takes. None of those may allocate.
-fn costs(name: &str, round: impl FnMut()) -> Duration {
-    costs_with(name, 0, round)
+/// What one call takes.
+struct Cost {
+    nanoseconds: f64,
+    allocations: f64,
 }
 
-/// [`costs`] of calls that still allocate, each up to `allowed` times. It may
-/// only fall.
-fn costs_with(name: &str, allowed: usize, mut round: impl FnMut()) -> Duration {
+/// Runs `round`, which makes [`MANY`] calls, until its buffers are warm, and
+/// then answers what a call takes: the time of the best of a few rounds.
+fn measure(name: &str, mut round: impl FnMut()) -> Cost {
     round();
     round();
     let before = ALLOCATIONS.get();
@@ -131,16 +137,30 @@ fn costs_with(name: &str, allowed: usize, mut round: impl FnMut()) -> Duration {
         })
         .min()
         .unwrap();
-    let allocations = (ALLOCATIONS.get() - before).div_ceil(ROUNDS * MANY);
-    println!(
-        "{name:<44} {:>7.1} ns",
-        best.as_nanos() as f64 / MANY as f64
-    );
+    let allocations = (ALLOCATIONS.get() - before) as f64 / (ROUNDS * MANY) as f64;
+    let nanoseconds = best.as_nanos() as f64 / MANY as f64;
+    println!("{name:<44} {nanoseconds:>7.1} ns, {allocations:.3} allocations");
+    Cost {
+        nanoseconds,
+        allocations,
+    }
+}
+
+/// [`measure`] of calls that may not allocate.
+fn costs(name: &str, round: impl FnMut()) -> Cost {
+    costs_with(name, 0, round)
+}
+
+/// [`costs`] of calls that still allocate, each up to `allowed` times. It may
+/// only fall.
+fn costs_with(name: &str, allowed: usize, round: impl FnMut()) -> Cost {
+    let cost = measure(name, round);
+    let allocations = cost.allocations;
     assert!(
-        allocations <= allowed,
+        allocations <= allowed as f64 + SELDOM,
         "{name} allocates {allocations} times"
     );
-    best
+    cost
 }
 
 fn object(world: &mut World, name: usize, position: DVec3) -> Entity {
@@ -185,14 +205,14 @@ fn hold<T: EngineClass + Component + Default, V: Copy + PartialEq + 'static>(
     });
     let instances: Vec<_> = objects.iter().map(|&o| found(&world, o)).collect();
     let mut turn = 0;
-    let own = costs(&format!("{name}: its own plugin writes"), || {
+    let own = measure(&format!("{name}: its own plugin writes"), || {
         turn += 1;
         for &instance in &instances {
             let mut component = world.get_mut::<T>(instance).unwrap();
             *field(&mut component) = black_box(values[turn % 2]);
         }
     });
-    let others = costs(&format!("{name}: another writes"), || {
+    let others = measure(&format!("{name}: another writes"), || {
         turn += 1;
         for &instance in &instances {
             assert!(property.set(&mut world, instance, black_box(values[turn % 2])));
@@ -203,12 +223,16 @@ fn hold<T: EngineClass + Component + Default, V: Copy + PartialEq + 'static>(
             assert!(property.get(&world, instance).is_some());
         }
     });
+    // The world itself may take a list for a write: of the assets a component
+    // names.
+    assert!(
+        others.allocations <= own.allocations + SELDOM,
+        "{name}: allocates more for others"
+    );
     if !cfg!(debug_assertions) {
-        assert!(
-            others < own * TIMES,
-            "{name}: {others:?} to write, not {own:?}"
-        );
-        assert!(reads < own * TIMES, "{name}: {reads:?} to read");
+        let most = own.nanoseconds * TIMES;
+        assert!(others.nanoseconds < most, "{name}: slow to write");
+        assert!(reads.nanoseconds < most, "{name}: slow to read");
     }
 }
 
@@ -275,7 +299,8 @@ fn physics_answers_without_allocating() {
 }
 
 /// What physics, fluids and NPCs stand on: terrain, whoever's it is. The voxels
-/// list what they sample of a column and the runs they find, a `Vec` each.
+/// list what they sample of a column and the runs they find, a `Vec` each, and
+/// three more for a question.
 #[test]
 fn voxel_ground_is_read_a_region_at_a_time() {
     let mut world = World::new();
@@ -286,7 +311,7 @@ fn voxel_ground_is_read_a_region_at_a_time() {
     let sources = sources(&world);
     let (_, terrain) = sources.first().expect("the terrain is solid");
     let mut columns = SolidColumns::default();
-    costs_with("voxel ground: 16 columns", 2 * 16, || {
+    costs_with("voxel ground: 16 columns", 2 * 16 + 3, || {
         for i in 0..MANY {
             columns.clear();
             let area = ColumnArea {
