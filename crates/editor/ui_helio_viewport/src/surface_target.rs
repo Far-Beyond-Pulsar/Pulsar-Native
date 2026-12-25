@@ -40,7 +40,7 @@ impl SurfaceTarget {
             surface.device_lost_flag(),
         );
         // The window's device is the engine's: GPU work with no surface of its
-        // own (the render graph pin probe) runs on it, not on a second one.
+        // own (a tool's thumbnails) runs on it, not on a second one.
         engine_backend::services::render_runtimes::global()
             .offer_device(surface.device().clone(), surface.queue().clone());
         // So is its submit permission, for GPU work with no surface of its

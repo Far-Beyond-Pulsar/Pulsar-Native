@@ -784,10 +784,11 @@ fn a_virtualized_mesh_hands_over_to_its_impostor_in_the_distance() {
 /// The depth bits of every resident tile of the sun's cached static layer (the
 /// scene has no other light and nothing movable).
 fn sun_faces(harness: &Harness, renderer: &HelioRenderer) -> Vec<Vec<u32>> {
-    let tiles: Vec<[u32; 3]> = renderer
-        .debug_pass::<helio_pass_shadow_matrix::ShadowMatrixPass>()
-        .expect("shadow matrices")
-        .residency()
+    let residency = renderer
+        .debug_offered(helio_light_api::SHADOW_VIEWS)
+        .and_then(|views| views.residency.clone())
+        .expect("shadow matrices");
+    let tiles: Vec<[u32; 3]> = residency
         .residents
         .iter()
         .filter(|r| r.owner != 0)
@@ -800,8 +801,7 @@ fn sun_faces(harness: &Harness, renderer: &HelioRenderer) -> Vec<Vec<u32>> {
         .collect();
     assert!(!tiles.is_empty(), "the sun has no shadow faces");
     let atlas = renderer
-        .debug_pass::<helio_pass_shadow_matrix::ShadowAtlasPass>()
-        .map(|pass| pass.static_atlas())
+        .debug_view_of(helio_light_api::STATIC_SHADOW_ATLAS)
         .expect("the static shadow atlas");
     tiles
         .iter()

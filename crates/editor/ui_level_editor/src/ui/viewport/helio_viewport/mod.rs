@@ -58,6 +58,9 @@ pub struct HelioViewport {
     window_presence: Option<gpui::Subscription>,
     /// The loading overlay's token while the runtime builds its renderer.
     initial_load: Option<crate::state::EditorLoadingTask>,
+    /// The progress of this view's pipeline builds. The loading overlay shows
+    /// it, so the renderer's status screen does not.
+    build_monitor: Option<engine_backend::subsystems::render::BuildMonitor>,
     /// Whether the level editor's tab and this view's dock tab are in front.
     editor_tab_active: bool,
     dock_tab_active: bool,
@@ -138,6 +141,15 @@ impl HelioViewport {
             },
             gpu_engine.clone(),
         );
+        // Nothing draws yet, so the lock is free.
+        let build_monitor = gpu_engine
+            .lock()
+            .ok()
+            .and_then(|engine| engine.editor_mailbox())
+            .map(|mailbox| mailbox.build_monitor());
+        if let Some(monitor) = &build_monitor {
+            monitor.set_presented_by_host(true);
+        }
         // The camera input is sampled as late as possible: right before the
         // frame reads it.
         runtime.set_before_frame(Box::new(|| crate::ui::viewport::input_latch::latch_now()));
@@ -150,6 +162,7 @@ impl HelioViewport {
             runtime,
             window_presence: None,
             initial_load: None,
+            build_monitor,
             editor_tab_active: true,
             dock_tab_active: true,
             frames_published: Arc::new(AtomicU64::new(0)),

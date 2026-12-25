@@ -65,6 +65,9 @@ pub struct SceneRendererOptions {
     pub construct_pump: Option<crate::scene::EditorConstructPump>,
     /// Where the render pipeline builds: see [`PipelineBuildMode`].
     pub pipeline_build: PipelineBuildMode,
+    /// Where the renderer publishes the progress of the pipeline it builds: a
+    /// host's handle, so it outlives a renderer replaced after a device loss.
+    pub build_monitor: helio_core::shader::BuildMonitor,
 }
 
 /// Where a renderer builds its render pipeline when it is assigned or
@@ -95,6 +98,7 @@ impl SceneRendererOptions {
             host_part_setups: Vec::new(),
             construct_pump: None,
             pipeline_build: PipelineBuildMode::Blocking,
+            build_monitor: Default::default(),
         }
     }
 }
@@ -390,6 +394,7 @@ impl SceneRenderer {
         // rebuild from a changed configuration too, instead of holding the
         // frame.
         renderer.set_blocking_builds(options.pipeline_build == PipelineBuildMode::Blocking);
+        renderer.set_build_monitor(options.build_monitor.clone());
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
@@ -508,9 +513,6 @@ impl SceneRenderer {
                 tracing::error!("Render pipeline `{id}` does not build: {reason}")
             }
             (None, _) => {
-                if let Some(id) = self.pipeline.id() {
-                    pipelines::log_routing(id, &self.renderer.routing_issues());
-                }
                 for part in &mut self.host_parts {
                     part.pipeline_installed();
                 }

@@ -13,15 +13,19 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use helio_core::graph::{ResourceBuilder, ResourceSize};
+use helio_core::graph::ports::{
+    Access, Buffer, Io, Opt, Port, PortDecl, Ports, Texture, Value,
+};
 use helio_core::{
     BlasGeometry, BlasManager, BlasSegment, BufferHandle, BufferKey, GpuCameraUniforms,
-    PassContext, RenderGraph, RenderPass, ResourceKey, SceneBufferProjection, SceneInput,
-    TlasInstanceInput, TlasManager,
+    PassContext, PassIo, PortReads, RenderEnvironment, RenderGraph, RenderPass,
+    SceneBufferProjection, SceneInput, TlasInstanceInput, TlasManager,
 };
 use helio_feature_api::{BuildEnv, Feature, FeatureSet, FrameDesc, NodeBuild, NodeRegistry};
+use helio_core::render_environment::ENVIRONMENT;
 use helio_frame_api::color::SCENE_COLOR;
 use helio_frame_api::depth::HIZ_NEAREST;
+use helio_frame_api::{color::GLARE, media};
 use helio_light_api::{GpuLight, LightType, LIGHT_LIST};
 use helio_mesh_api::{RayInstance, MESH_INDICES, MESH_VERTICES, RAY_INSTANCES};
 use installed_plugins as _;
@@ -97,80 +101,70 @@ impl SceneInput for Scene {
     }
 }
 
-/// The frame before the effect: a black scene colour, no depth, the TLAS and its rows,
+/// The frame before the effect: a black scene colour, no depth, the TLAS rows,
 /// the light grid (the sun in it) and the flare's settings.
 struct Stage {
-    casters: Option<(BlasManager, TlasManager, wgpu::Buffer)>,
+    decls: Vec<PortDecl>,
+    io: StagePorts,
+    rows: wgpu::Buffer,
     grid: wgpu::Buffer,
     flare: wgpu::Buffer,
+}
+
+#[derive(Clone, Copy)]
+struct StagePorts {
+    color: Port<Texture>,
+    nearest: Port<Texture>,
+    rows: Port<Buffer>,
+    zbins: Port<Value<helio_light_api::LightZBinGrid>>,
+    zbin_data: Port<Buffer>,
+    flare: Port<Buffer>,
+}
+
+impl Ports for StagePorts {
+    fn declare(io: &mut Io) -> Self {
+        Self {
+            color: io.draw("color", SCENE_COLOR),
+            // Zeros, as made: nothing is near.
+            nearest: io.write("nearest", HIZ_NEAREST, Access::StorageWrite),
+            rows: io.publish("ray_instances", RAY_INSTANCES),
+            zbins: io.publish("light_zbins", helio_light_api::LIGHT_ZBINS),
+            zbin_data: io.publish("light_zbin_data", helio_light_api::LIGHT_ZBIN_DATA),
+            flare: io.publish("flare_settings", helio_lens_api::FLARE_SETTINGS),
+        }
+    }
 }
 
 impl RenderPass for Stage {
     fn name(&self) -> &'static str {
         "Stage"
     }
-    fn writes(&self) -> &'static [&'static str] {
-        &[
-            SCENE_COLOR,
-            HIZ_NEAREST,
-            helio_core::resource_keys::RENDER_ENVIRONMENT,
-            RAY_INSTANCES,
-            helio_light_api::LIGHT_ZBINS,
-            helio_light_api::LIGHT_ZBIN_DATA,
-            helio_lens_api::FLARE_SETTINGS,
-        ]
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
-    fn declare_resources(&self, builder: &mut ResourceBuilder) {
-        builder.write_color_raw(SCENE_COLOR, HDR, ResourceSize::MatchSurface);
-        // Zeros, as made: nothing is near.
-        let nearest = wgpu::TextureFormat::R32Float;
-        builder.write_color_raw(HIZ_NEAREST, nearest, ResourceSize::MatchSurface);
-    }
-    fn publish<'a>(&self, registry: &mut helio_core::ResourceRegistry<'a>) {
-        // SAFETY: the pass outlives the frame it publishes to.
-        let this: &'a Self = unsafe { std::mem::transmute(self) };
-        registry.write(
-            ResourceKey::new(helio_light_api::LIGHT_ZBINS),
+    fn publish(&self, ports: &mut PassIo<'_>) {
+        ports.publish(
+            self.io.zbins,
             helio_light_api::LightZBinGrid {
-                data: &this.grid,
-                tile_light_counts: &this.grid,
+                data: self.grid.clone(),
+                tile_light_counts: self.grid.clone(),
                 num_tiles_x: 0,
                 num_tiles_y: 0,
                 tile_shift: 4,
             },
-            "Stage",
         );
-        registry.write_buffer_binding(helio_light_api::LIGHT_ZBIN_DATA, &this.grid, "Stage");
-        registry.write_buffer(
-            ResourceKey::new(helio_lens_api::FLARE_SETTINGS),
-            &this.flare,
-            "Stage",
-        );
-        let Some((_, tlas, rows)) = &this.casters else {
-            return;
-        };
-        registry.write(
-            helio_core::resource_keys::render_environment(),
-            helio_core::RenderEnvironment {
-                clear_color: [0.0; 4],
-                ambient_color: [0.0; 3],
-                ambient_intensity: 0.0,
-                tlas: tlas.tlas(),
-            },
-            "Stage",
-        );
-        registry.write_buffer(ResourceKey::new(RAY_INSTANCES), rows, "Stage");
+        ports.publish_buffer(self.io.zbin_data, &self.grid);
+        ports.publish_buffer(self.io.flare, &self.flare);
+        ports.publish_buffer(self.io.rows, &self.rows);
     }
     fn execute(&mut self, ctx: &mut PassContext) -> helio_core::Result<()> {
-        let view: &wgpu::TextureView = ctx
-            .registry
-            .get(ResourceKey::new(SCENE_COLOR))
-            .expect("the scene colour it declares");
+        let view = ctx.view(self.io.color);
+        let _ = self.io.nearest;
         let mut cmds = ctx.graphics_cmds();
         let _clear = cmds.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Stage"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
+                view: &view,
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
@@ -187,11 +181,39 @@ impl RenderPass for Stage {
     }
 }
 
+/// The image an effect writes.
+#[derive(Clone, Copy)]
+enum Image {
+    Colour,
+    Glare,
+    /// The medium's layer (its colour).
+    Layer,
+}
+
 /// Sums the image the effect wrote.
 struct Sum {
-    image: &'static str,
+    decls: Vec<PortDecl>,
+    io: SumPorts,
+    image: Image,
     pipeline: wgpu::ComputePipeline,
     output: wgpu::Buffer,
+}
+
+#[derive(Clone, Copy)]
+struct SumPorts {
+    colour: Opt<Texture>,
+    glare: Opt<Texture>,
+    layers: Port<Value<media::MediaLayer>>,
+}
+
+impl Ports for SumPorts {
+    fn declare(io: &mut Io) -> Self {
+        Self {
+            colour: io.maybe("colour", SCENE_COLOR),
+            glare: io.maybe("glare", GLARE),
+            layers: io.list("layers", media::LAYER),
+        }
+    }
 }
 
 const SUM: &str = "
@@ -213,11 +235,19 @@ impl RenderPass for Sum {
     fn name(&self) -> &'static str {
         "Sum"
     }
-    fn declare_resources(&self, builder: &mut ResourceBuilder) {
-        builder.read(self.image);
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
     fn execute(&mut self, ctx: &mut PassContext) -> helio_core::Result<()> {
-        let image: Option<&wgpu::TextureView> = ctx.registry.get(ResourceKey::new(self.image));
+        let image = match self.image {
+            Image::Colour => ctx.try_view(self.io.colour),
+            Image::Glare => ctx.try_view(self.io.glare),
+            Image::Layer => ctx
+                .reads()
+                .values(self.io.layers)
+                .next()
+                .map(|layer| layer.colour.clone()),
+        };
         let Some(view) = image else {
             // An effect with nothing to show yet publishes nothing.
             ctx.graphics_cmds().clear_buffer(&self.output, 0, None);
@@ -229,7 +259,7 @@ impl RenderPass for Sum {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: wgpu::BindingResource::TextureView(&view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -251,7 +281,7 @@ impl RenderPass for Sum {
 struct Effect {
     feature: fn(&mut FeatureSet),
     node: &'static str,
-    image: &'static str,
+    image: Image,
     rows: Vec<(&'static str, Vec<u8>)>,
     toward_sun: Vec3,
     settles: u32,
@@ -267,6 +297,8 @@ enum Wall {
 struct Rig {
     scene: Scene,
     graph: RenderGraph,
+    casters: Option<(BlasManager, TlasManager)>,
+    rows: wgpu::Buffer,
     lights: wgpu::Buffer,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -355,15 +387,25 @@ impl Rig {
             let handle = BufferHandle {
                 buffer,
                 epoch: 0,
-                row_bytes: 16,
+                // Untyped: the contract's stride is not checked.
+                row_bytes: 0,
                 content_generation: 0,
             };
             (BufferKey::of(name), handle)
         });
 
         let mut graph = RenderGraph::new_with_external_device(device, queue);
+        let ray_rows = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ray instances"),
+            size: std::mem::size_of::<RayInstance>() as u64,
+            usage: storage,
+            mapped_at_creation: false,
+        });
+        let (decls, io) = StagePorts::declared(Vec::new());
         graph.add_pass(Box::new(Stage {
-            casters: None,
+            decls,
+            io,
+            rows: ray_rows.clone(),
             grid: init(bytemuck::cast_slice(&grid), storage),
             flare: init(bytemuck::bytes_of(&flare), wgpu::BufferUsages::UNIFORM),
         }));
@@ -399,7 +441,10 @@ impl Rig {
             usage: storage,
             mapped_at_creation: false,
         });
+        let (decls, io) = SumPorts::declared(Vec::new());
         graph.add_pass(Box::new(Sum {
+            decls,
+            io,
             image: effect.image,
             pipeline: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: None,
@@ -446,6 +491,8 @@ impl Rig {
                 frame: 0,
             },
             graph,
+            casters: None,
+            rows: ray_rows,
             lights,
             vertices,
             indices,
@@ -466,14 +513,14 @@ impl Rig {
             Wall::Glass(tint) => tint.to_array(),
             _ => [0.0; 3],
         };
-        let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ray instances"),
-            contents: bytemuck::bytes_of(&RayInstance {
+        queue.write_buffer(
+            &self.rows,
+            0,
+            bytemuck::bytes_of(&RayInstance {
                 transmission,
                 ..Zeroable::zeroed()
             }),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        );
         let mut blas = BlasManager::new(device.clone());
         let mut tlas = TlasManager::new(device.clone(), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -515,7 +562,7 @@ impl Rig {
         tlas.build_masked(&mut encoder, &instances, &blas, &masks)
             .unwrap();
         queue.submit([encoder.finish()]);
-        self.graph.find_pass_mut::<Stage>().unwrap().casters = Some((blas, tlas, rows));
+        self.casters = Some((blas, tlas));
     }
 
     fn sun(&self, sun: GpuLight) {
@@ -532,6 +579,20 @@ impl Rig {
             self.scene.frame += 1;
             let dt = 1.0 / 60.0;
             self.graph.set_frame_clock(self.scene.frame as f32 * dt, dt);
+            if let Some(environment) = self.graph.host(ENVIRONMENT) {
+                self.graph.set_value(
+                    environment,
+                    RenderEnvironment {
+                        clear_color: [0.0; 4],
+                        ambient_color: [0.0; 3],
+                        ambient_intensity: 0.0,
+                        tlas: self
+                            .casters
+                            .as_ref()
+                            .and_then(|(_, tlas)| tlas.tlas().cloned()),
+                    },
+                );
+            }
             self.graph
                 .execute(&self.scene, &self.target, &self.depth)
                 .unwrap();
@@ -650,7 +711,7 @@ fn particles() {
         Effect {
             feature: |set| with(helio_pass_corona::CoronaFeature, set),
             node: "helio.pass.corona",
-            image: SCENE_COLOR,
+            image: Image::Colour,
             rows: vec![
                 (helio_pass_corona::CORONA_EMITTERS.name(), bytes_of(&placed)),
                 (
@@ -658,11 +719,11 @@ fn particles() {
                     bytes_of(&[collider]),
                 ),
                 (
-                    helio_pass_corona::PARTICLE_EMITTERS_BUFFER,
+                    helio_pass_corona::PARTICLE_EMITTERS_BUFFER.name(),
                     bytes_of(&[emitter]),
                 ),
                 (
-                    helio_pass_corona::PARTICLE_EMITTERS_HANDLES,
+                    helio_pass_corona::PARTICLE_EMITTERS_HANDLES.name(),
                     bytes_of(&[[0u32, 1]]),
                 ),
             ],
@@ -701,7 +762,7 @@ fn neural_fluids() {
         Effect {
             feature: |set| with(helio_pass_neural_fluids::NeuralFluidsFeature, set),
             node: "helio.pass.neural_fluids",
-            image: helio_pass_neural_fluids::NEURAL_FLUIDS_LAYER,
+            image: Image::Layer,
             rows: vec![(
                 helio_pass_neural_fluids::NEURAL_FLUIDS_VOLUMES,
                 bytes_of(&[volume]),
@@ -722,7 +783,7 @@ fn lens_flares() {
         Effect {
             feature: |set| with(helio_pass_flare::LensFlareFeature, set),
             node: "helio.pass.lens_flare",
-            image: helio_pass_flare::OUTPUT_KEY,
+            image: Image::Glare,
             // Any lens that is on: what the pass asks of the rows.
             rows: vec![("camera_lenses", bytes_of(&[1u32; 64]))],
             toward_sun: Vec3::new(1.15, 0.0, -1.0).normalize(),
@@ -756,7 +817,7 @@ fn water() {
         Effect {
             feature: |set| with(helio_pass_water_sim::WaterFeature, set),
             node: "helio.pass.water_sim",
-            image: SCENE_COLOR,
+            image: Image::Colour,
             rows: vec![("water_volumes", bytes_of(&[pool]))],
             toward_sun,
             settles: 4,
