@@ -162,8 +162,8 @@ pub struct LevelEditorFileState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<LevelEditorCameraState>,
     /// The plugins' editor data, each under its key
-    /// ([`crate::extend::EditorData`]: the foliage plugin's `foliage_sets`
-    /// palette). A key no enabled plugin reads is kept as it was.
+    /// ([`crate::extend::EditorData`]). A key no enabled plugin reads is kept
+    /// as it was.
     #[serde(flatten)]
     pub plugins: std::collections::BTreeMap<String, serde_json::Value>,
 }
