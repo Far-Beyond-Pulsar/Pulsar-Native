@@ -355,13 +355,14 @@ fn upscalers_on_a_level() {
         "{:<18} {:>12} {:>7} {:>8} {:>13} {:>7} {:>7} {:>9}",
         "mode", "still error", "detail", "flicker", "moving error", "detail", "gpu ms", "frame ms"
     );
-    let modes = ["off", "performance", "balanced", "quality", "native"]
-        .into_iter()
-        .flat_map(|quality| {
-            let vendors = vendors.iter().copied().filter(move |_| quality != "off");
-            std::iter::once(TSR)
-                .chain(vendors)
-                .map(move |upscaler| (upscaler, quality))
+    // One upscaler after the other, TSR first: no row depends on a vendor's being withdrawn.
+    let modes = std::iter::once(TSR)
+        .chain(vendors.iter().copied())
+        .flat_map(|upscaler| {
+            ["off", "performance", "balanced", "quality", "native"]
+                .into_iter()
+                .filter(move |quality| upscaler == TSR || *quality != "off")
+                .map(move |quality| (upscaler, quality))
         });
     for (upscaler, quality) in modes {
         let name = format!("{upscaler} {quality}");
