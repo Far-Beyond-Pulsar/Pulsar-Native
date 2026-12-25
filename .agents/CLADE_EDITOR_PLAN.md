@@ -83,6 +83,11 @@ The state in the toolbar is the preparer's own (`clade_job`), asked once a secon
 is `clade_prepare::rebuild`: it cooks again even a current plant, and the stored files stay until the new ones replace
 them. When a build ends the plant is read again and its Clade reloaded.
 
+The cook keeps the triangles the plant draws at its hand-over in the `.cladevg`, so a scan need not count them
+again. A stored plant without the count is counted once (needs its `.clade` to read) and written back. Over the
+budget is a `clade-budget` warning in the Problems panel; the plant is drawn as cooked. Added 2026-12-25, not yet
+verified by a run.
+
 ## The edit layer (`.plantedit`)
 
 The editor no longer writes it. A layer beside a source is still read by the cook (`helio_clade_build::layer`): JSON,
@@ -107,7 +112,7 @@ keeps the plant it loaded after a rebuild, until its holder is made again; the e
 | Trying Clade settings for a session, writing them to the project | Project Settings, Clade |
 | Forced level, thinning off | the project's `clade.force_level` |
 | Debug views of pieces, levels, ranks and enlargement | the level viewport's debug views |
-| "Why this level", what-if tuning, the live frame report | MCP `clade_why` and `clade_report`; nothing reads the frame report now |
+| "Why this level", what-if tuning, the live frame report | MCP `clade_why` and `clade_report`; the frame report is read by the MCP tool `clade_frame_report` (near tier only; added 2026-12-25, not yet verified by a run) |
 | The plant tree, properties, materials, stats, cook log, species list | the Tasks and Problems windows for the cook; the Content drawer for plants |
 
 ## Known limits
