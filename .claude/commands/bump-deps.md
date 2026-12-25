@@ -1,12 +1,10 @@
 # Bump Dependency Chain
 
-Get a change in Graphy or Plugin_Blueprints into Pulsar-Native.
+Get a change in another repository (Helio, a plugin, Graphy, SceneDB, Profiling) into Pulsar-Native.
 
-Both are submodules of Pulsar-Native: Graphy at `crates/third-party/graphy`, Plugin_Blueprints at
-`plugins/vendor/blueprint_editor`. Pulsar-Native uses them by path (the root `Cargo.toml` has a
-path dependency and a `[patch]` entry for Graphy, and `crates/core/engine` /
-`crates/core/pulsar_package` depend on the plugin by path). So bumping one means moving the
-submodule pin, not editing a `rev =` in Pulsar-Native.
+Every one is a submodule: Helio at `crates/renderer/helio`, each plugin at `plugins/vendor/<dir>`, Graphy at
+`crates/third-party/graphy`. Pulsar-Native uses them by path, so bumping one
+means moving the submodule pin, not editing a `rev =`.
 
 ## The rule
 
@@ -28,12 +26,13 @@ and `plugins/vendor/blueprint_editor/compiler/Cargo.toml`. Inside Pulsar-Native 
 redirects them to the submodule, so they only matter for the plugin's own builds; when you change
 them, change both to the same rev in a Plugin_Blueprints PR.
 
-## After a Plugin_Blueprints change merges
+## After a Helio or plugin change merges
 
 ```bash
-git -C plugins/vendor/blueprint_editor fetch origin main
-git -C plugins/vendor/blueprint_editor checkout origin/main
-git add plugins/vendor/blueprint_editor
+git -C plugins/vendor/<dir> fetch origin main          # or crates/renderer/helio
+git -C plugins/vendor/<dir> checkout origin/main
+git add plugins/vendor/<dir>
+just check-submodule-pins
 ```
 
 ## After a Pulsar-Native change a plugin needs
@@ -54,9 +53,8 @@ SceneDB by git: `crates/renderer/helio/Cargo.toml` (both crates) and
 that git source to the path, so those revs must equal the submodule's commit (Helio is a submodule, so
 **commit it first**: Helio PR merged to Helio main, then re-pin the submodule, then the Pulsar-Native PR).
 
-A generated game gets the same SceneDB: `engine_backend/build.rs` bakes the workspace dependency
-(absolute path) and the whole `[patch]` table into every game manifest, so a game resolves SceneDB
-from the engine checkout and not from a git checkout of its own. Nothing in the game tooling names a
+A generated game gets the same SceneDB: `pulsar_project` copies the engine's crates into the project and
+writes its manifest from the engine's own (`.agents/GAME_BUILD.md`). Nothing in the game tooling names a
 SceneDB rev.
 
 The old and new commits cannot coexist, so a SceneDB bump and the code it needs go in one

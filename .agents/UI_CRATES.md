@@ -1,13 +1,12 @@
 # UI Crate conventions
 
-The flat-layout pattern established during the `ui_file_manager` refactor.
-Applies to all editor crates in `crates/editor/`.
+How the crates in `crates/editor/` are laid out, and rules every panel follows.
+The steps of adding one are the `/add-editor-panel` skill.
 
-## One level deep, no sub-crates
+## Layout
 
-Every UI crate is a single `Cargo.toml` with source in `src/`.  No nested
-sub-crates, no `lib.rs` that re-exports a deep tree.  The module hierarchy
-is at most one directory deep:
+Every UI crate is a single `Cargo.toml` with source in `src/`, with no nested
+sub-crates. The shape for a panel (`ui_file_manager` is the model):
 
 ```
 src/
@@ -31,8 +30,8 @@ src/
 ```
 
 Not every crate needs all three directories.  A simple panel might just have
-`lib.rs` plus a few flat modules.  When you _do_ reach for subdirectories,
-use `components/`, `handlers/`, `utils/` — nothing else.
+`lib.rs` plus a few flat modules. Large crates (`ui_level_editor`, `ui_build`,
+`ui_flamegraph`) are split by feature first and go deeper.
 
 ## Asset pickers
 

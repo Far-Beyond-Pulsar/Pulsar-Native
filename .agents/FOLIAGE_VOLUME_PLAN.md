@@ -1,6 +1,7 @@
 # Foliage volume plan: one component for all foliage
 
-Phase V1 is built (see "As built" at the end); the rest is design. Decision (user, 2026-12-09): the old foliage component and the stored
+Phases V1 to V4 are built (see "As built" at the end, which also says what is not and what has not been run); the text
+before it is the design. Decision (user, 2026-12-09): the old foliage component and the stored
 foliage layer become ONE component, a foliage volume, that is editable, holds millions of plants as packed
 cell records, and draws meshes, blades and more. No old component stays. Virtual geometry is opt-in per
 volume (`virtual_geometry`, default off) with `smart_parts` (default off) under it; a volume's settings apply
@@ -60,7 +61,7 @@ levels store one object per tree: no parent/children/props, exactly one `StaticM
 `component/examples/convert_level.rs` rewrites such a level (162,055 plants converted, 1.6 km; 3 km and 10 km
 levels are slice 6, not done). Voxel meadows create `FoliageComponent` by class-name string
 (`voxel/component/src/others.rs:19`, `presets.rs:118-121`, six components on a Meadow object per
-`docs/voxel-system.md:122`).
+the voxel plugin's `docs/voxel-system.md`).
 
 ### Editor today
 
@@ -84,7 +85,7 @@ editor and goes with it.
 - Host tests: `plugins/installed/tests/{render_acceptance (lines 1124-1150, 2404-2420, 2516-2621, 4299-4324),
   absent_plugins, level_editor, zz_stored_bench}.rs`; `crates/editor/ui_level_editor/src/core/scene_edit/tests/level_rules.rs`
   (WindComponent only).
-- Docs: `.agents/FOLIAGE_STORED_PLAN.md`, `docs/voxel-system.md:122,178-182`, the plugin's `AGENTS.md`/`README.md`.
+- Docs: `.agents/FOLIAGE_STORED_PLAN.md`, the voxel plugin's `docs/voxel-system.md`, the plugin's `AGENTS.md`/`README.md`.
 - The SceneDB closure ledger rows in `plugins/vendor/foliage/ledger.toml` (`FoliageComponent`,
   `WindComponent`, schema `FoliageComponentGpuMirror`) and a row for any new class (checked by `cargo test -p scene_inventory`).
 
@@ -263,7 +264,7 @@ Other repositories / Pulsar-Native:
 - voxel: `component/src/others.rs:19`, `presets.rs:118-121`, `tests/{meadow_foliage,presets,voxel_example_levels}.rs`,
   `tools/voxel_editor_harness.rs`, `examples/water_world.rs` (uses `host_rows::FoliageTypeComponent`, check).
 - `plugins/installed/tests/render_acceptance.rs` (four foliage tests), `absent_plugins.rs`, `level_editor.rs`,
-  `zz_stored_bench.rs` (queries `StoredFoliageComponent`), `docs/voxel-system.md:122,178-182`.
+  `zz_stored_bench.rs` (queries `StoredFoliageComponent`), its `docs/voxel-system.md`.
 
 `WindComponent` stays: it is the level's wind, read by water, and not foliage data. It keeps its crate and
 registration. (If the user wants it folded into the volume, the water plugin loses its source: not proposed.)
