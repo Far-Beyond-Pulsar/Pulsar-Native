@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result};
+use live_edit_link::CompileError;
 use source_changes::Sources;
 
 use crate::disk;
@@ -31,7 +32,7 @@ pub struct Workshop {
 
 /// The compiler's own words, when the code is not right.
 #[derive(Debug)]
-pub struct Errors(pub String);
+pub struct Errors(pub Vec<CompileError>);
 
 impl Workshop {
     /// For `package`, which `call` compiles, with the `sources` the program was
@@ -77,8 +78,11 @@ impl Workshop {
             .output()
             .with_context(|| self.call.compiler.clone())?;
         if !output.status.success() {
-            let words = String::from_utf8_lossy(&output.stderr).into_owned();
-            return Ok(Err(Errors(words)));
+            let words = String::from_utf8_lossy(&output.stderr);
+            // The compiler was told the copy is where the package is, from the
+            // folder it runs in.
+            let errors = read_errors(&words, &self.call.folder, &self.copy, &self.package.folder);
+            return Ok(Err(Errors(errors)));
         }
         let library = self.call.library().context("the call makes no library")?;
         Ok(Ok(out.join(library.file_name().unwrap_or_default())))
@@ -123,6 +127,7 @@ impl Workshop {
         arguments.extend([
             "--crate-type=rlib".to_owned(),
             "--emit=link".to_owned(),
+            "--error-format=json".to_owned(),
             "-Awarnings".to_owned(),
             format!("--remap-path-prefix={}={}", text(&self.copy), text(named)),
             format!("--out-dir={}", text(out)),
@@ -160,6 +165,57 @@ impl Workshop {
             }
         }
     }
+}
+
+/// The errors in what the compiler wrote, one JSON object a line. What is not
+/// JSON (a crash, a linker) is one error of its own.
+fn read_errors(words: &str, from: &Path, copy: &Path, real: &Path) -> Vec<CompileError> {
+    let mut errors = Vec::new();
+    let mut rest = String::new();
+    for line in words.lines() {
+        let Ok(said) = serde_json::from_str::<serde_json::Value>(line) else {
+            rest.push_str(line);
+            rest.push('\n');
+            continue;
+        };
+        let message = said["message"].as_str().unwrap_or_default();
+        if said["level"] != "error" || message.starts_with("aborting due to") {
+            continue;
+        }
+        let spans = said["spans"].as_array();
+        let span = spans.and_then(|spans| spans.iter().find(|span| span["is_primary"] == true));
+        let file = span
+            .and_then(|span| span["file_name"].as_str())
+            .map(|name| {
+                let name = Path::new(name);
+                match name.strip_prefix(copy) {
+                    Ok(inside) => real.join(inside),
+                    Err(_) => from.join(name),
+                }
+            });
+        let number = |of: &str| span.and_then(|span| span[of].as_u64()).unwrap_or(0) as u32;
+        errors.push(CompileError {
+            message: message.to_owned(),
+            rendered: said["rendered"].as_str().unwrap_or(message).to_owned(),
+            file,
+            line: number("line_start"),
+            column: number("column_start"),
+        });
+    }
+    if errors.is_empty() {
+        errors.push(CompileError {
+            message: rest
+                .lines()
+                .next()
+                .unwrap_or("the compiler failed")
+                .to_owned(),
+            rendered: rest,
+            file: None,
+            line: 0,
+            column: 0,
+        });
+    }
+    errors
 }
 
 /// The files of `from` at `to`, but for Rust files, which are written there, and

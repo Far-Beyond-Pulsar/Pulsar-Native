@@ -1,0 +1,10 @@
+[package]
+name = "live_edit_link"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The messages between `tools/live_edit` and the editor it started. Used by both, so it depends on nothing of the engine."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

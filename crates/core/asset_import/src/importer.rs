@@ -53,6 +53,22 @@ pub struct ImportedPart {
     pub slots: Vec<Option<u32>>,
 }
 
+/// A file already there that importing into `asset` could write over: `asset`
+/// itself, or one [`Importer::may_write`] names. Reads the disk. A folder that
+/// cannot be listed counts `asset` as taken unless it is known to be missing.
+pub fn replaced_file(importer: &dyn Importer, asset: &Path) -> Option<PathBuf> {
+    use engine_fs::virtual_fs;
+    if !matches!(virtual_fs::exists(asset), Ok(false)) {
+        return Some(asset.to_path_buf());
+    }
+    let folder = asset.parent()?;
+    let entries = virtual_fs::list_dir(folder).ok()?;
+    entries
+        .into_iter()
+        .map(|entry| folder.join(entry.name))
+        .find(|file| importer.may_write(asset, file))
+}
+
 pub trait Importer: Send + Sync {
     /// Stable id stored in [`crate::ImportRecord::importer`].
     fn id(&self) -> &'static str;
@@ -62,6 +78,12 @@ pub trait Importer: Send + Sync {
     fn options_schema(&self, ext: &str) -> Option<OptionsSchema>;
     /// Where the native asset for `source` goes, in directory `dir`.
     fn asset_path(&self, dir: &Path, source: &Path) -> PathBuf;
+    /// Whether an import into `asset` could write over `file`, which is in the
+    /// same folder. An importer that writes more than `asset` (a file per
+    /// part of the source) says which other names it can take.
+    fn may_write(&self, asset: &Path, file: &Path) -> bool {
+        file == asset
+    }
     /// Decode saved options (falling back to legacy storage or schema defaults).
     fn stored_options(&self, asset: &Path, ext: &str, saved: Option<&Value>) -> OptionValues;
     /// Serialize runtime options for the import database.
@@ -149,6 +171,15 @@ mod test_importer {
             dir.join(source.file_stem().unwrap_or_default())
                 .with_extension("mesh")
         }
+        /// Like a source with several meshes: `<stem>_<part>.mesh` too.
+        fn may_write(&self, asset: &Path, file: &Path) -> bool {
+            let part = format!(
+                "{}_",
+                asset.file_stem().unwrap_or_default().to_string_lossy()
+            );
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            file == asset || (name.starts_with(&part) && name.ends_with(".mesh"))
+        }
         fn stored_options(
             &self,
             _asset: &Path,
@@ -182,5 +213,28 @@ mod test_importer {
             origin: pulsar_plugins::engine_origin!(),
             importer: &TestModelImporter,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_the_importer_may_write_counts_as_replaced() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let importer = importer_for("fbx").unwrap();
+        let asset = root.join("chair.mesh");
+        assert_eq!(replaced_file(importer, &asset), None);
+        std::fs::write(root.join("chair_leg.png"), b"texture").unwrap();
+        assert_eq!(replaced_file(importer, &asset), None);
+        std::fs::write(root.join("chair_leg.mesh"), b"mesh").unwrap();
+        assert_eq!(
+            replaced_file(importer, &asset),
+            Some(root.join("chair_leg.mesh"))
+        );
+        std::fs::write(&asset, b"mesh").unwrap();
+        assert_eq!(replaced_file(importer, &asset), Some(asset));
     }
 }

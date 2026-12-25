@@ -290,16 +290,6 @@ test = "crates/editor/ui_level_editor/src/core/commands/tests.rs"
 status = "verified"
 
 [[site]]
-pattern = "property-edit"
-file = "crates/editor/ui_level_editor/src/core/commands/class.rs"
-count = 1
-owner = "editor::ui_level_editor::core::commands::class"
-disposition = "converted (Phase 3): SetClassVariable writes the class variable through the same typed reflected setter as a component property"
-target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
-test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/classes.rs reverts_and_variable_edits_are_undoable_commands"
-status = "verified"
-
-[[site]]
 pattern = "record-attach"
 file = "crates/editor/ui_level_editor/src/core/scene_edit/components.rs"
 count = 2
@@ -527,7 +517,7 @@ status = "verified"
 [[buffer]]
 key = "component_owners"
 producers = ["ComponentOwner"]
-consumers = ["helio-scene-join"]
+consumers = ["helio-pass-sprite-batch", "helio-scene-join"]
 owner = "pulsar_scene_model::attachments"
 disposition = "keep: each component instance's owner object and enabled flag as a GPU row (Phase 1, D1), the join a GPU consumer uses from an instance's row to its object; Phase 2 consumes it for render rows"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
@@ -858,16 +848,6 @@ status = "unverified"
 
 [[site]]
 pattern = "mirror-replay"
-file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/pipelines.rs"
-count = 1
-owner = "crates/core/engine_backend/src/subsystems/render/helio_renderer/pipelines.rs"
-disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
-target_contract = "Phase C; plugin-migration.md"
-test = "none: no test names this row; the owning plugin's suites cover its behaviour"
-status = "unverified"
-
-[[site]]
-pattern = "mirror-replay"
 file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/scene_renderer.rs"
 count = 1
 owner = "crates/core/engine_backend/src/subsystems/render/helio_renderer/scene_renderer.rs"
@@ -879,7 +859,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"
@@ -1265,7 +1245,7 @@ status = "unverified"
 [[buffer]]
 key = "owned_geometry_sections"
 producers = []
-consumers = ["helio-pass-foliage-place", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-instance-sets", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
 disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
 target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
@@ -1300,4 +1280,14 @@ owner = "helio-pass-light-tree"
 disposition = "keep: the frame's light tree over every light kind's records (helio_frame_api::rays::light_samples); over frame contracts alone, reads no scene buffer"
 target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree/tests/light_tree_gpu.rs"
+status = "unverified"
+
+[[pass]]
+crate = "helio-pass-air-light"
+in_default_graph = true
+reads = []
+owner = "helio-pass-air-light"
+disposition = "keep: the light that reaches the air from all sides (helio_frame_api::air_light), over frame contracts alone; reads no scene buffer"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests"
 status = "unverified"

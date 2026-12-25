@@ -14,6 +14,10 @@ const BUILD_ERROR_SOUND: &[u8] = include_bytes!(concat!(
     "/../../../assets/sound/error.mp3"
 ));
 
+/// `success.mp3` is mastered 10 LU louder than `error.mp3` (-8 and -18 LUFS,
+/// Pulsar-Native#2659): played at -10 dB, both cues are as loud at one volume.
+const SUCCESS_GAIN: f32 = 0.316;
+
 /// The default output's mixer. The `OutputStream` itself cannot live in a
 /// static: on macOS its CoreAudio stream is not `Send`. It is opened once and
 /// leaked, as a static would keep it, so the mixer keeps playing.
@@ -23,14 +27,14 @@ pub fn play_build_success() {
     if !enabled("play_success_sound") {
         return;
     }
-    play(BUILD_SUCCESS_SOUND);
+    play(BUILD_SUCCESS_SOUND, SUCCESS_GAIN);
 }
 
 pub fn play_build_error() {
     if !enabled("play_error_sound") {
         return;
     }
-    play(BUILD_ERROR_SOUND);
+    play(BUILD_ERROR_SOUND, 1.0);
 }
 
 fn enabled(key: &str) -> bool {
@@ -58,7 +62,7 @@ fn volume() -> f32 {
         .clamp(0.0, 1.0) as f32
 }
 
-fn play(sound: &'static [u8]) {
+fn play(sound: &'static [u8], gain: f32) {
     // Device setup and MP3 decoding can take a moment. Keep it off the UI task.
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new("ui build: play", editor_task_queue::ThreadRole::Io)
@@ -86,9 +90,30 @@ fn play(sound: &'static [u8]) {
             };
 
             let sink = Sink::connect_new(mixer);
-            sink.set_volume(volume());
+            sink.set_volume(volume() * gain);
             sink.append(decoder);
             sink.detach();
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rms(sound: &'static [u8]) -> f64 {
+        let decoder = Decoder::try_from(Cursor::new(sound)).expect("the sound decodes");
+        let (sum, count) = decoder.fold((0.0_f64, 0_u64), |(sum, count), sample| {
+            let sample = f64::from(sample);
+            (sum + sample * sample, count + 1)
+        });
+        (sum / count.max(1) as f64).sqrt()
+    }
+
+    #[test]
+    fn the_success_cue_is_not_much_louder_than_the_error_cue() {
+        let success = rms(BUILD_SUCCESS_SOUND) * f64::from(SUCCESS_GAIN);
+        // Within 6 dB.
+        assert!(success < rms(BUILD_ERROR_SOUND) * 2.0, "{success}");
+    }
 }

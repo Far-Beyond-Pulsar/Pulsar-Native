@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
+use live_edit_link::CompileError;
 use memmap2::Mmap;
 use source_changes::{Edited, ProgramChange, Sources, compare_program};
 use tracing::debug;
@@ -32,7 +33,7 @@ pub enum Outcome {
     /// The program does the new thing.
     Live(Live),
     /// The compiler does not accept it.
-    Errors(String),
+    Errors(Vec<CompileError>),
     /// It needs a new start: why.
     Restart(String),
 }
@@ -152,6 +153,19 @@ impl Session {
         Ok(live.map_or(Outcome::Absent, Outcome::Live))
     }
 
+    /// The packages of `edited` that `package` uses. It is compiled against them
+    /// as they were built, so it does not see what is new in them.
+    pub fn edited_dependencies(&self, package: &str, edited: &BTreeSet<String>) -> Vec<String> {
+        let uses = |other: &&String| {
+            other.as_str() != package
+                && self.snapshot.calls(other).iter().any(|call| {
+                    let users = self.snapshot.dependents(call);
+                    users.iter().any(|(user, _)| *user == package)
+                })
+        };
+        edited.iter().filter(uses).cloned().collect()
+    }
+
     /// What the compiler has to say about source that is no Rust.
     fn errors(&mut self, package: &str, now: &Sources) -> Result<Outcome> {
         for call in self.snapshot.calls(package).to_vec() {
@@ -159,8 +173,8 @@ impl Session {
                 Ok(unit) => unit.workshop.compile(now)?.map(drop),
                 Err(errors) => Err(errors),
             };
-            if let Err(Errors(words)) = compiled {
-                return Ok(Outcome::Errors(words));
+            if let Err(Errors(errors)) = compiled {
+                return Ok(Outcome::Errors(errors));
             }
         }
         Ok(Outcome::Restart("the source could not be read".to_owned()))
@@ -183,7 +197,7 @@ impl Session {
         };
         let new_path = match compiled {
             Ok(library) => library,
-            Err(Errors(words)) => return Ok(Outcome::Errors(words)),
+            Err(Errors(errors)) => return Ok(Outcome::Errors(errors)),
         };
         let unit = &self.units[&path];
         let compiled = started.elapsed();

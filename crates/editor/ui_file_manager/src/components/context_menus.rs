@@ -102,14 +102,16 @@ pub fn folder_context_menu(
                         }
                     }
 
-                    top_level_items.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+                    top_level_items.sort_by_cached_key(|file_type| {
+                        pulsar_plugins::translated(&file_type.display_name)
+                    });
 
                     for file_type in top_level_items {
                         let icon = Icon::new(file_type.icon.clone())
                             .size_4()
                             .text_color(file_type.color);
                         submenu = submenu.menu_with_icon(
-                            file_type.display_name.clone(),
+                            pulsar_plugins::translated(&file_type.display_name),
                             icon,
                             Box::new(CreateAsset {
                                 file_type_id: file_type.id.as_str().to_string(),
@@ -124,9 +126,9 @@ pub fn folder_context_menu(
                     sorted_categories.sort_by(|a, b| a.0.cmp(&b.0));
 
                     for (cat_name, mut cat_node) in sorted_categories {
-                        cat_node
-                            .items
-                            .sort_by(|a, b| a.display_name.cmp(&b.display_name));
+                        cat_node.items.sort_by_cached_key(|file_type| {
+                            pulsar_plugins::translated(&file_type.display_name)
+                        });
 
                         let subcategories = cat_node.subcategories.clone();
 
@@ -139,7 +141,7 @@ pub fn folder_context_menu(
                                     let icon = Icon::new(file_type.icon.clone())
                                         .text_color(file_type.color);
                                     cat_submenu = cat_submenu.menu_with_icon(
-                                        file_type.display_name.clone(),
+                                        pulsar_plugins::translated(&file_type.display_name),
                                         icon,
                                         Box::new(CreateAsset {
                                             file_type_id: file_type.id.as_str().to_string(),
@@ -155,9 +157,9 @@ pub fn folder_context_menu(
                                 sorted_subcats.sort_by(|a, b| a.0.cmp(&b.0));
 
                                 for (subcat_name, mut subcat_node) in sorted_subcats {
-                                    subcat_node
-                                        .items
-                                        .sort_by(|a, b| a.display_name.cmp(&b.display_name));
+                                    subcat_node.items.sort_by_cached_key(|file_type| {
+                                        pulsar_plugins::translated(&file_type.display_name)
+                                    });
 
                                     cat_submenu = cat_submenu.submenu(
                                         &subcat_name,
@@ -168,7 +170,9 @@ pub fn folder_context_menu(
                                                 let icon = Icon::new(file_type.icon.clone())
                                                     .text_color(file_type.color);
                                                 sub_submenu = sub_submenu.menu_with_icon(
-                                                    file_type.display_name.clone(),
+                                                    pulsar_plugins::translated(
+                                                        &file_type.display_name,
+                                                    ),
                                                     icon,
                                                     Box::new(CreateAsset {
                                                         file_type_id: file_type

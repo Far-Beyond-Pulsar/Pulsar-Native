@@ -75,6 +75,9 @@ instance's own objects. The variables of the game instance and of global scripts
 
 ## Design
 
+**The rules' state is saved too**: the checkpoint (`game::set_spawn_point`), the match clock and the
+match result (`GAMEPLAY_FRAMEWORK_PLAN.md`). Added 2026-12-25, not yet verified by a run.
+
 **A save is a patch of the level file, keyed by StableId.** It says which of the level's objects are gone,
 which are new and what they are made from, and which values differ. Loading a save loads the level, patches
 it, and lets the ordinary level load do the rest. So:

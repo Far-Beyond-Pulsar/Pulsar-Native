@@ -82,7 +82,9 @@ Estimate: 2-4 days for 1-3, depending on what fails after setup; about a week fo
 1. Build & Run to this machine; check the package folder, the dashboard log, Stop, multiplayer copies.
 2. Copy the folder to a machine without Rust or Visual Studio and start it: confirms the carried C++
    runtime. Check that a release build opens no console, and sign with a test certificate.
-3. Icon and version resource.
+3. Icon and version resource: written, not yet run. `platform_windows`'s `resources.rs` writes them into
+   the packaged program before signing (the version from `Pulsar.toml`, the `.ico` from the project
+   setting `project.windows.icon`, empty: no icon). `pulsar package` (the CLI) does not add them.
 
 Done when: the copied folder starts on a clean machine. Estimate: 2-3 days.
 

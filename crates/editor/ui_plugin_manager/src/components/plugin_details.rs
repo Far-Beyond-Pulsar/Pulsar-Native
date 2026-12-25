@@ -64,7 +64,7 @@ pub fn render_detail_row(
             .w_full()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .child(entry.description.clone())
+            .child(pulsar_plugins::translated(&entry.description))
             .into_any_element(),
         DetailRow::Problems => {
             let color = cx.theme().danger;
@@ -168,7 +168,7 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                                 .text_lg()
                                 .font_semibold()
                                 .text_color(cx.theme().foreground)
-                                .child(entry.name.clone()),
+                                .child(pulsar_plugins::translated(&entry.name)),
                         )
                         .child(tag(entry.kind.label(), cx))
                         .child(tag(state, cx)),

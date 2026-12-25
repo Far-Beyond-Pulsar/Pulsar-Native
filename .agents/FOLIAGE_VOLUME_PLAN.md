@@ -457,3 +457,40 @@ still recommendations.
 `FoliageComponent` (blades and blocks) is still its own class. Folding it into `FoliageVolume` is phase V2
 here: `plants[]`, several type rows per component in the scene join, and the voxel plugin's meadows and tests,
 which name `FoliageComponent`. Until then grass and stored plants are two components.
+
+### V4, editing (2026-12-25, not yet compiled or run)
+
+- `helio_foliage_api::stored_edit`: `PlantEdits` over a base layer (removed, moved and added plants;
+  `remove`/`restore`/`place`/`add`) and `apply_mapped`, which packs again only the squares an edit reaches,
+  copies every other cell's records and says where each plant stands. A plant has a number no edit changes
+  (`PlantNumbers`); it is the sub-object handle, so selections and undo steps survive edits and saves.
+  At most `MAX_EDITED_PLANTS` placements are held.
+- `foliage_component::stored::edit`: the volume's edits. The arrays get a content key of their own (the
+  file's again once nothing is changed). `SubObjectFns.apply` is set, so the existing Delete key, gizmo
+  and undo history edit stored plants. `save_edits` is the level's save hook (`foliage.plants`), writing
+  through `virtual_fs::write_file_atomically`. A file that changes on disk drops unsaved edits with a
+  warning. Two volumes of one file edited apart: only one is written, with a warning.
+- The Foliage mode's erase tool removes plants under the brush (radius and erase density); a stroke is one
+  undo step (`foliage.stroke` interaction).
+- Undo memory: a step holds handle ranges, not plants, and the history keeps 32 steps.
+- Upload: an edit leaves every other cell's records in place (`StoredFoliage::keep_places`; a cell that
+  outgrows its place goes to the end) and the instance and cell columns are `#[gpu(patch)]`, so SceneDB
+  writes the 1 KiB blocks that differ (`InternedVarLenPool::set_patchable`). The first edit of a file
+  several volumes draw, and growth past a column's room, upload the column whole. Saving packs again.
+- Not built: region select beyond the viewport's box select, embedded storage, autosave of edits, sharing
+  edits in a collaboration session.
+
+### V4, painting and converting (2026-12-25, not yet compiled or run)
+
+- Ground: `engine_backend::scene::pick::Surfaces`, kind-agnostic: the pick contracts of the shown objects
+  (coarse hits do not count) and components' `ground_altitude`. The brush ignores objects with a volume.
+- Tools (`stored/edit/paint.rs`): paint fills a jittered lattice fixed to the volume up to the palette
+  mesh's density, so a held stroke does not stack; scatter drops plants at random once a click; replace
+  turns the plants under the brush into the selected mesh's type; erase as above. A stroke is one undo
+  step. A green ring shows the brush.
+- Limits: a volume takes only the types its file already has (matched by mesh path), so a volume with no
+  file cannot be painted. `align_to_normal` and slope are ignored, the ground is looked for along world
+  Y, and the content under the brush is collected again for every sample (not measured on a large level).
+- Convert: the panel's button turns the selected plant objects (all, with none selected) into one file and
+  one volume per category, with the rules and sizes of `convert_level`, as one undo step. It runs on the
+  UI thread and the files stay when it is undone.

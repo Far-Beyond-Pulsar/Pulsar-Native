@@ -24,7 +24,7 @@ crates/
 Core and editor know no kind, subsystem or tool (Pulsar-Native#1605). Every crate
 has a layer by directory: **kernel** (`crates/core`, `crates/editor`,
 `crates/subsystems`, and the chat's `agent_chat_core` /
-`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`,
+`agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`, `ui_live_edit`,
 `ui_flamegraph`, `ui_log_viewer`, `ui_fab_search`), **plugin**
 (`plugins/vendor`), **host** (the `engine` binary, `plugins/installed`, `plugins/linked` (what the editor links: `render_bps`, and every installed plugin with `--features link-plugins`),
 `pulsar_package`, `level_migrate`, `scene_inventory`) and **foundation** (UI,
@@ -65,6 +65,7 @@ The heart of the engine.
 | `pulsar_hot_code` | The replaced functions of a game whose code changed while it runs, and `current(function)`, which every engine call of game code goes through (`.agents/HOT_RELOAD.md`) |
 | `pulsar_game_link` | The connection between the editor and a game it started: loopback TCP, a token in the game's environment, one JSON value a line. Hot reload and `engine_backend::services::game_line` (what the editor asks a game) talk over it |
 | `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
+| `live_edit_link` | The messages between `tools/live_edit` and the editor it started (the Reload Code button); `.agents/LIVE_EDIT.md` |
 | `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/LANGUAGE_PLUGINS_PLAN.md`) |
 | `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/LANGUAGE_PLUGINS_PLAN.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
 | `pulsar_macros` | Various derive macros |
@@ -75,7 +76,7 @@ The heart of the engine.
 | `pulsar_world_registry` | Typed component classes in SceneDB's `World`: registration, boundary decode, object feeds, change watches, component lifecycles |
 | `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread; what walks (NPCs) asks for the footing, which counts what stands on the ground and names what is still loading; what collides (physics) takes a source's surface instead, as blocks of triangles around its bodies, in the source's own frame, so one that moves (a planet) keeps them. What is solid and moves with an object (doors, lifts) is in none of these, and whoever asks for it (sound) gets it as boxes; what is still, upright and thinner than a reader's columns (a pane, a fence) it gets as flat panels (`SolidSource::panels`). Each may name the surface type it is made of (a collider the one of its `.physmat`, a voxel terrain what stands in each column), and who hits a source's blocks asks for it at that place (`SolidSource::surface_at`); a source also says whose it is (`PlacedSource::of`), so a body that lands on it hits that object, and what stands on one that moves goes along with it. What leads elsewhere at once (a portal) registers its `Passage`s (`PassagesRegistration`). A planet says that it is a ball and answers columns out of its middle, all the way round, in its own frame (`round`). What physics moves without an object (an asteroid field's rocks, what fell off a terrain) is its `loose` module: physics takes in the bodies near what moves and those that fall, and says where they went |
 | `pulsar_gravity` | Which way is down, and how strongly things are pulled there: the level's one direction (World Settings), and what pulls toward its own centre as far as it reaches (`Well`), which a plugin registers (`GravityRegistration`). Whatever falls, stands or looks for the way up asks `Gravity::at`/`up` |
-| `pulsar_liquids` | Whether a point is in a liquid, how deep, and how it flows there: level surfaces, flat or round a planet, and simulated ones (`LiveLiquid`), which a plugin registers (`LiquidsRegistration`). Whatever floats or swims asks `Liquids::at` |
+| `pulsar_liquids` | Whether a point is in a liquid, how deep, and how it flows there: level surfaces, flat or round a planet, and simulated ones (`LiveLiquid`), which a plugin registers (`LiquidsRegistration`). Whatever floats or swims asks `Liquids::at`. Who moves the bodies (physics) tells a simulated one what stands in it, and it makes room (`LiveLiquid::make_room`) |
 | `pulsar_settings` | Settings store (wraps `pulsar-config`) |
 | `pulsar_script_module` | The script module format (JSON and binary), `Type`, the verifier and the errors, without the VM. Links no shared library, so build scripts can use it; `pulsar_script_vm` re-exports it |
 | `pulsar_script_vm` | Language-neutral script bytecode: `pulsar_script_module`'s format and verifier, linker, VM, natives, shared `exec` semantics, `compiled` code contract, `migrate` planner, and `module_builder` (`ModuleBuilder`/`FunctionBuilder`: typed registers, labels and loops, constants and imports, native calls checked against the registry, variables with stable ids, events, debug info; what a text language's lowering emits through, `.agents/SCRIPT_LANGUAGES.md`) |
@@ -113,13 +114,26 @@ them. `asset_import` handles them:
 - `scan`: importable sources with no record, linked sources whose file changed,
   and records whose source is gone. The file manager runs it as a task when a
   drawer opens and again (debounced) when an importable file changes. Each
-  source is offered to the user once per session.
+  source is offered to the user once per session, whether a scan found it or it
+  was dropped in (`OfferedOnce::mark`). Plugins' samples
+  (`engine_fs::virtual_fs::is_plugin_examples_path`) are not offered.
 - `db`: the import database, `.pulsar/import_db.json`. One record per *linked*
   source: its project-relative path, content hash and size, the native asset
   it produced and the importer id. Sources the user declined are listed as
   ignored.
 - `importer`: the per-format conversion, chosen by extension.
-- `service`: every conversion runs as an `editor_task_queue` task. In
+- `options`: what a format's importer lets the user set, as plain data
+  (`ImportField`: group, label, help, kind, default). `ImportField::check` is
+  the one place a value is checked and brought into its stored form; the
+  import window and the MCP tools both use it. An importer lists only options
+  it acts on.
+- `presets`: settings kept per format in `.pulsar/import_presets.json`: named
+  ones, those of the last import, and those that new files get without asking.
+  `ImportPresets::split_automatic` decides what is imported without asking:
+  always linked, never over an existing asset.
+- `service`: every conversion runs as an `editor_task_queue` task. `submit`
+  takes an `ImportRequest` and tells its caller how each source ended
+  (`ImportOutcome`: the files written, failed, or cancelled). In
   `ImportMode::Link` the source stays and gets a record, so later edits are
   detected and reimported with the same options. In
   `ImportMode::ConvertInPlace` the native asset replaces the source, which
@@ -129,6 +143,12 @@ Linked imports store their importer options on the corresponding record in
 `.pulsar/import_db.json`. Existing linked records migrate options from the
 legacy `.pulsar/import_options.json` on load. Legacy entries for convert-in-place
 assets remain available as a fallback because those assets have no link record.
+
+The window is `ui_file_manager::configurator`: one per project, for all
+formats, with a checkbox per file, the settings of each format, and then the
+results. Files that a scan finds are announced in a message
+(`utils::import_scan::announce_new_files`), whose button opens the window;
+files that are dropped in or picked open it directly.
 
 **Mesh default materials.** A native `.mesh` carries one `MeshMaterialSlot`
 per material slot (`helio_component::mesh_cache`). `material_asset` is the
@@ -201,6 +221,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_flamegraph` | The profiler (a tool): recorder, session screen, MCP tools; `.agents/PROFILER.md` |
 | `ui_friends` | Friends list |
 | `ui_git_manager` | Git integration (a tool: status-bar button, title-bar sync state, Git Settings, hook sync on load) |
+| `ui_live_edit` | The Reload Code button for `just live` (a tool: status-bar item) |
 | `ui_level_editor` | Level / scene editor |
 | `ui_helio_viewport` | Shared Helio frame pacing and publish-driven repaint pump |
 | `ui_loading_screen` | Splash + loading progress |

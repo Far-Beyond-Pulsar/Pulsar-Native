@@ -4,10 +4,11 @@
 //! rendering performance. It probes available GPUs, prompts the user if no discrete
 //! GPU is available, and configures WGPU environment variables accordingly.
 
+use engine_state::settings::any_backends;
 use pulsar_dialog_protocol::{
     client, ButtonKind, DialogButton, DialogRequest, DialogResponse, Severity,
 };
-use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+use wgpu::{DeviceType, Instance, InstanceDescriptor};
 
 #[derive(Debug, Clone)]
 struct GpuPolicyProbe {
@@ -61,14 +62,14 @@ fn is_wsl() -> bool {
 /// Probe the system for available GPUs and detect if a discrete GPU is present
 fn probe_gpu_policy() -> GpuPolicyProbe {
     let instance = Instance::new(InstanceDescriptor {
-        backends: Backends::all(),
+        backends: any_backends(),
         flags: wgpu::InstanceFlags::default(),
         backend_options: wgpu::BackendOptions::default(),
         display: None,
         memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
     });
 
-    let adapters = futures::executor::block_on(instance.enumerate_adapters(Backends::all()));
+    let adapters = futures::executor::block_on(instance.enumerate_adapters(any_backends()));
     let mut has_discrete_gpu = false;
     let mut selected_gpu_name = None;
     let mut found = Vec::new();
