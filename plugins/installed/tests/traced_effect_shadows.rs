@@ -150,7 +150,6 @@ impl RenderPass for Stage {
                 tile_light_counts: self.grid.clone(),
                 num_tiles_x: 0,
                 num_tiles_y: 0,
-                tile_shift: 4,
             },
         );
         ports.publish_buffer(self.io.zbin_data, &self.grid);
