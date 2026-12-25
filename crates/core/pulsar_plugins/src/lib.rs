@@ -299,6 +299,8 @@ pub use handled::Handled;
 
 mod icon;
 pub use icon::{icon_of, IconFormat, PluginIcon};
+mod translation;
+pub use translation::{translated, translated_by, Translations};
 mod contracts;
 pub use contracts::{AbsentOptional, ContractKind, Problem, ProvidedContract, RequiredContract};
 

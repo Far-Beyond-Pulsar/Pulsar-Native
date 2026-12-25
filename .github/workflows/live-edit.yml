@@ -9,6 +9,7 @@ on:
     paths:
       - "tools/live_edit/**"
       - "crates/editor/source_changes/**"
+      - "crates/core/live_edit_link/**"
       - "rust-toolchain.toml"
       - ".github/workflows/live-edit.yml"
   workflow_dispatch:

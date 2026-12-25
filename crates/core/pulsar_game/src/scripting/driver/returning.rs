@@ -114,6 +114,7 @@ impl ScriptDriver {
         let kept = |object| place(&object).is_some() || savable.is(object);
         self.capture_variables(world, of_the_level.into_iter(), &kept, capture);
         capture.spawn_serial = self.spawn_serial;
+        capture.rules = self.kept_rules_state(world);
         let named = |object| world.stable_id_of(object).is_some();
         for (player, scripts) in of_players {
             let who = places.players.get(&player);

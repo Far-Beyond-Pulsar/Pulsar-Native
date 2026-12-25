@@ -2856,7 +2856,9 @@ Written, not built or run. The step 2 and step 3 designs above are replaced by t
   see the run's pipeline gate: if a first compile outlasts the plants' load, they draw as impostors meanwhile.
 - **Level changes.** The cluster cut already holds a refined group to `tau / (1 + TAU_HYST)`
   (`group_refines`; the CPU twin `cut_draws_held`, tested in `vg-cull/tests/hysteresis.rs`), so no second
-  hysteresis and no per-plant state.
+  hysteresis and no per-plant state. The share is the project setting `virtual_geometry.level_hysteresis`
+  ("Level Hysteresis", live, default 0.25 = `TAU_HYST`, the value it was fixed at; 0 turns the memory off).
+  It is a virtual-geometry setting, not `clade.level_hysteresis`, because the one cut serves meshes and Clades.
 - **The hand-over fade** is `impostors.dissolve_band` (default 0, off; compiled out of the raster then), the
   one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
   take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
@@ -3034,7 +3036,12 @@ dither ("Thinned leaf dither" below).
   NEAR_PARTS class, cross-fade, shadows, wind; so no in-editor A/B and no
   measurement of gate (b) (+1.0 ms at `switch_pixels` 200).
 - Phase 4 (species into the bench level).
-- The `.mesh` route into the cook (needs the USD composition in Solid3D, M0 revision 4).
+- The `.mesh` route into the cook is built (Plugin_Meshes #164): the import option "Plant" (USD, off by default)
+  writes the whole file as one `.mesh` and, beside it, a `.plantsrc` with every mesh of the file as one prototype
+  of one piece, placed where the file draws it (`component/src/import/plant.rs`). Its materials are the mesh's
+  sections; the Clade preparer cooks it like any authored source. The file's own nested grouping (a twig as one
+  prototype) is not kept: the loader places meshes, not instancers. A source over the loader's baked triangle
+  limit cannot be imported this way. Not run on the bench assets.
 
 ## Report (helio-architecture)
 
@@ -3196,6 +3203,23 @@ dither ("Thinned leaf dither" below).
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
 - Not built: Plant Overdraw (id 120). (`clade.cull` was built later, Item 5's "As built".)
+
+### Far shading, growth cap and drop reports (2026-12-24, written, not yet built or run)
+
+- **Crown-normal blend and broad transmission (Plugin_Meshes#48).** Settings `clade.crown_normal_blend` (default 0),
+  `clade.broad_transmission` (default off) and `clade.crown_starts_under` (800 display px; full at a quarter of it,
+  by the plant sphere's width on screen, so it needs no knowledge of the impostor). Carried in the composed header's
+  flags (`helio_vg_format::crown`), applied by `vg_shade` (`vg_crown.wgsl`) to composed instances only; the proxy,
+  one plain instance, is not changed. Broad transmission is the impostor's `surface_as_crown` (a glossy leaf takes the
+  crown sheen too), on for a fixed share of pixels that rises with the weight, so no piece switches at once. The M6
+  band measurement that would set a default is not made.
+- **Per-plant leaf growth cap (Plugin_Meshes#36).** `"overrides": {"max_boost": 4 | 6 | 8}` in `<name>.plantedit`
+  (`PlantTuning::max_boost`, plant word bits 25-26, `mp_max_boost`; it scales `clade.max_boost`, as the other
+  per-plant values scale their settings). Off by default and never chosen by the cook. Measured before (`study35`):
+  spruce 1.36 M -> 390 k at 6, worst camera 2 to 4% off in area; with the one-triangle needle about half that is
+  computed, not measured. Beech_B needs nothing: the cook's choice draws 363 k (`study34`).
+- **Dropped rows (Plugin_Meshes#54).** The stored VG pass reports `foliage.stored.vg_dropped` (last read-back) and
+  `foliage.stored.vg_dropped_frames`; 30 read-backs in a row with drops are a warning, so buffer growth alone is not.
 
 ### Crown sky occlusion (2026-12-21, written, not yet built or run)
 

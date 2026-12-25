@@ -96,7 +96,7 @@ pub fn type_label(item: &FileItem) -> String {
         return format!("{language} Class");
     }
     if item.file_type_def.is_some() || item.is_folder {
-        return item.display_name().to_string();
+        return pulsar_plugins::translated(item.display_name());
     }
     match item.path.extension().and_then(|e| e.to_str()) {
         Some(ext) if !ext.is_empty() => format!("{} file", ext.to_uppercase()),

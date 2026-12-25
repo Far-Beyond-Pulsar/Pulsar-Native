@@ -154,6 +154,22 @@ build produced. The symbols inside were the same: byte-patching only the import 
 - Two file names for one library are two copies in the process (split statics). Never make both names exist beside
   the engine; rename the plugin's import, not the library.
 
+### The other side: a path dylib's name has no hash, so builds overwrite each other
+
+`wgpui_dylib.dll`, `ui_dylib.dll` and `reflection_dylib.dll` keep one name for every feature set and every worktree
+that shares the target directory. A build without `-p pulsar_workspace_hack` can give a crate inside them another hash
+(measured: `getrandom` 0.2 gets `["std"]` instead of the pinned features, so `ring` is a second copy) and writes its
+library over the one the pinned builds use. Cargo can still count the pinned library as fresh. The next link then
+fails with unresolved symbols of a crate the library holds, referenced from an rlib that is linked statically (seen:
+`ring` from `librcgen`, in `pulsar_game`'s `latency_chain` tests and `fog_plugin.dll`). No source change causes it.
+
+- Check: `dumpbin /exports deps/wgpui_dylib.dll` shows the `ring` hash it holds (`Cs..._4ring`);
+  `llvm-nm -u` on the `librcgen` rlib shows the one that was wanted.
+- Pass the hack to every `cargo build` and `cargo test` in a shared target directory (`just test-crate`), crate
+  tests included.
+- Recover: delete that library's `.dll` and `.dll.lib` from `deps/`, or `cargo clean -p` it, with no other build
+  running; cargo then builds it again.
+
 ## 6. Prebuilt crates (Cargo SDK): what an SDK must contain
 
 Cargo recompiles the crates inside a shared library for every consumer, because rustc needs their metadata. The

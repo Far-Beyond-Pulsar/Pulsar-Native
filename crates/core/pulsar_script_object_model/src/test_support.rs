@@ -150,6 +150,7 @@ pulsar_world_registry::inventory::submit! {
         get_as_engine_class: test_gizmo_get,
         get_as_engine_class_mut: test_gizmo_get_mut,
         property_written: pulsar_world_registry::values::erased::no_property_written,
+        carry_over: None,
         requires: &[],
         presentation: pulsar_world_registry::Presentation::Component,
     }

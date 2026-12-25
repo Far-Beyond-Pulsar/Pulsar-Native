@@ -6,10 +6,9 @@ use std::time::{Duration, Instant};
 use glam::{DVec3, Vec3};
 use parking_lot::Mutex;
 
-use super::super::interaction::{PendingPick, PickQuery, PickedObject};
+use super::super::interaction::{PendingPick, PickQuery, PickedObject, SceneInteraction};
 use super::HelioRenderer;
 use crate::scene::lock::SceneLockExt as _;
-use crate::scene::SceneWorldExt as _;
 
 /// What a click does with the object it hit.
 pub(super) enum PickAction {
@@ -103,22 +102,11 @@ impl HelioRenderer {
                 self.select_inside(id, origin, direction);
             }
             PickAction::Toggle => {
-                let mut store = self.scene_store.write_traced();
-                let world = &mut store.world;
-                let Some(hit) = id.and_then(|id| world.entity_for(&id)) else {
-                    return;
-                };
-                let mut selection = world.selection();
-                match selection.iter().position(|entity| *entity == hit) {
-                    Some(at) => {
-                        selection.remove(at);
-                    }
-                    None => selection.push(hit),
-                }
-                world.select_all(&selection);
-                crate::scene::pick::clear_instance_selection(world);
-                drop(store);
-                self.gizmo_dirty = true;
+                let toggled = SceneInteraction::toggle_picked(
+                    &mut self.scene_store.write_traced().world,
+                    id.as_deref(),
+                );
+                self.gizmo_dirty |= toggled;
             }
         }
     }
@@ -126,6 +114,7 @@ impl HelioRenderer {
     /// Selects the object `id` and what the ray hits inside it, when it holds
     /// sub-objects (a layer's plants).
     fn select_inside(&mut self, id: Option<String>, origin: DVec3, direction: Vec3) {
+        // The ray runs under a read lock: a large layer must not hold writers off.
         let handle = match (&self.inner, id.as_deref()) {
             (Some(inner), Some(id)) => inner.interaction.pick_sub_object(
                 &self.scene_store.read_traced().world,
@@ -137,17 +126,11 @@ impl HelioRenderer {
         };
         self.select_object_atomic(id.clone());
         if let (Some(handle), Some(id)) = (handle, id) {
-            let mut scene = self.scene_store.write_traced();
-            if let Some(entity) = scene.world.entity_for(&id) {
-                scene.world.insert(
-                    entity,
-                    crate::scene::InstanceSelection {
-                        set: crate::scene::HandleSet::single(handle),
-                        truncated: false,
-                    },
-                );
-                crate::scene::pick::sync_instance_proxy(&mut scene.world);
-            }
+            SceneInteraction::select_sub_object(
+                &mut self.scene_store.write_traced().world,
+                &id,
+                handle,
+            );
         }
     }
 }
