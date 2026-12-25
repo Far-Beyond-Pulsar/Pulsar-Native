@@ -60,6 +60,7 @@ pub fn place(
     object
 }
 
+#[allow(dead_code)] // Not every test file that has this module builds one.
 /// The blocks, and the basin filled 1.5 m deep. Returns one of its walls.
 pub fn build(world: &mut World) -> Entity {
     build_with(world, &blocks(), [0.0, 1.5, 0.0])
