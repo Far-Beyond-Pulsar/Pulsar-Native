@@ -679,6 +679,181 @@ fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
     );
 }
 
+/// A tree crown of `cards` leaf cards, 2 m wide each, turned every way in a ball
+/// of 3 m.
+fn crown(key: u128, cards: u32, material: &str) -> StaticMeshComponent {
+    let mut state = 0x9e37_79b9_u32;
+    let mut unit = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as f32 / u32::MAX as f32
+    };
+    let mut mesh = mesh_card(key, Vec3::ZERO, 1.0, 1.0, material);
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    for _ in 0..cards {
+        let mut ball = || loop {
+            let p = Vec3::from_array(std::array::from_fn(|_| unit() * 2.0 - 1.0));
+            if (0.01..1.0).contains(&p.length()) {
+                break p;
+            }
+        };
+        let (centre, normal) = (ball() * 3.0, ball().normalize());
+        let (u, v) = normal.any_orthonormal_pair();
+        let base = vertices.len() as u32;
+        for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            vertices.push(PackedVertex::from_components(
+                (centre + u * a + v * b).to_array(),
+                normal.to_array(),
+                [(a + 1.0) * 0.5, (1.0 - b) * 0.5],
+                u.to_array(),
+                1.0,
+            ));
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|corner| base + corner));
+    }
+    mesh.mesh_sections[0].index_count = indices.len() as u32;
+    mesh.vertices = vertices.into();
+    mesh.indices = indices.into();
+    mesh.bounds_local = [0.0, 0.0, 0.0, 4.5];
+    mesh
+}
+
+/// A measurement, run by name on a device with opacity micromaps: a grove of 25
+/// crowns of leaf cards, drawn with `ray_tracing.cut_out_micromaps` on and off by
+/// turns. Prints each GPU pass both ways, and how far the frames are apart
+/// against two of the same setting. `RAY_TIER_DUMP_DIR` gets the frames.
+#[test]
+#[ignore = "a measurement: run it by name on a device with opacity micromaps"]
+fn a_grove_with_and_without_micromaps() {
+    use engine_state::settings::{NS_PROJECT, global_config};
+    use std::collections::BTreeMap;
+
+    const SIZE: [u32; 2] = [1600, 900];
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    if !device
+        .features()
+        .contains(wgpu::Features::EXPERIMENTAL_OPACITY_MICROMAP)
+    {
+        eprintln!("skipped: no opacity micromaps");
+        return;
+    }
+    let frames = Frames::sized(device, queue, SIZE);
+    let dir = assets();
+    let leaves = dir.join("leaves.png");
+    // Eight by eight leaves, each an ellipse a little over a third of its cell.
+    write_png(&leaves, 512, |x, y| {
+        let of = |t: u32| ((t % 64) as f32 + 0.5) / 32.0 - 1.0;
+        let edge = (of(x) / 0.55).hypot(of(y) / 0.85) - 1.0;
+        let alpha = (0.5 - edge * 8.0).clamp(0.0, 1.0);
+        [60, 130, 45, (alpha * 255.0) as u8]
+    });
+    let leaves = textured_graph(&dir.join("leaves"), &leaves, true);
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        let half = Vec3::new(60.0, 0.1, 60.0);
+        place(
+            &mut world,
+            "ground",
+            [0.0, 0.0, 0.0],
+            mesh_box(0x7a7e_0201, Vec3::ZERO, half, "", [0.6; 3]),
+        );
+        for tree in 0..25 {
+            let at = |i: i32| f64::from(i - 2) * 7.0;
+            place(
+                &mut world,
+                &format!("tree {tree}"),
+                [at(tree % 5), 4.5, at(tree / 5) - 16.0],
+                crown(0x7a7e_0202, 1500, &leaves),
+            );
+        }
+        sun(&mut world, [-50.0, 25.0, 0.0]);
+    }
+    pulsar_settings::register_all_settings(global_config());
+    let switch = |on: bool| {
+        global_config()
+            .owner_handle(NS_PROJECT, "ray_tracing")
+            .expect("the ray tracing settings")
+            .set("cut_out_micromaps", on)
+            .expect("set");
+    };
+    let mut renderer = renderer_for(&state);
+    frames.render(&mut renderer, 300);
+
+    let mut passes: BTreeMap<&str, [Vec<f32>; 2]> = BTreeMap::new();
+    let mut last: [Vec<Vec<u8>>; 2] = Default::default();
+    for run in 0..6 {
+        let on = run % 2 == 0;
+        switch(on);
+        frames.render(&mut renderer, 240);
+        let traced_with = renderer
+            .frame_stats()
+            .and_then(|stats| stats.get("meshes.ray_micromaps"))
+            .unwrap_or(0);
+        assert_eq!(traced_with, u64::from(on), "run {run}");
+        for _ in 0..8 {
+            let pixels = frames.render(&mut renderer, 31);
+            let gpu = renderer.get_gpu_profiler_data();
+            let each = gpu
+                .render_metrics
+                .iter()
+                .map(|pass| (pass.name, pass.gpu_ms));
+            for (name, ms) in each.chain([("total", gpu.total_gpu_ms)]) {
+                passes.entry(name).or_default()[usize::from(on)].extend(ms);
+            }
+            last[usize::from(on)].push(pixels);
+        }
+    }
+    let median = |values: &mut Vec<f32>| {
+        values.sort_by(f32::total_cmp);
+        values.get(values.len() / 2).copied().unwrap_or(0.0)
+    };
+    for (name, [off, on]) in &mut passes {
+        let (off, on) = (median(off), median(on));
+        if off.max(on) >= 0.05 {
+            eprintln!("[grove] {name}: {off:.3} ms without, {on:.3} ms with");
+        }
+    }
+
+    // The mean of a setting's frames, so that what stays apart is not noise.
+    let mean = |frames: &[Vec<u8>]| -> Vec<f32> {
+        (0..frames[0].len())
+            .map(|i| frames.iter().map(|f| f32::from(f[i])).sum::<f32>() / frames.len() as f32)
+            .collect()
+    };
+    let apart = |a: &[f32], b: &[f32]| {
+        a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32
+    };
+    let [off, on] = &last;
+    let (first, second) = off.split_at(off.len() / 2);
+    let noise = apart(&mean(first), &mean(second));
+    let (off, on) = (mean(off), mean(on));
+    let light = |mean: &[f32]| mean.iter().sum::<f32>() / mean.len() as f32;
+    eprintln!(
+        "[grove] frames apart by {:.3} of 255 (two halves of one setting: {noise:.3}); mean {:.3} without, {:.3} with",
+        apart(&off, &on),
+        light(&off),
+        light(&on),
+    );
+    if let Ok(dir) = std::env::var("RAY_TIER_DUMP_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, mean) in [("grove_without", &off), ("grove_with", &on)] {
+            let bytes = mean.iter().map(|v| v.round() as u8).collect();
+            image::RgbaImage::from_raw(SIZE[0], SIZE[1], bytes)
+                .unwrap()
+                .save(Path::new(&dir).join(format!("{name}.png")))
+                .unwrap();
+        }
+    }
+    assert!(
+        (light(&off) - light(&on)).abs() < 0.5,
+        "the grove's brightness"
+    );
+}
+
 /// #1744: a static mesh that can deform (`Dynamic`) and whose vertices
 /// change in place (no content key: a private GPU range) is refit in the
 /// engine world's TLAS, its BLAS kept; a change of its triangles rebuilds
