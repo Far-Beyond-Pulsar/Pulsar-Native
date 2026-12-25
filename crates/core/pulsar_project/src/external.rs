@@ -342,7 +342,10 @@ mod tests {
         assert_eq!(told, [(5, 18), (11, 18), (18, 18)]);
         assert_eq!(store.state(ID, &external, "windows"), State::Ready);
         let library = store.dir(ID, &external).join("bin/x.dll");
-        assert_eq!(std::fs::read(library).unwrap(), b"library");
+        assert_eq!(
+            engine_fs::virtual_fs::read_file(&library).unwrap(),
+            b"library"
+        );
     }
 
     #[test]
@@ -372,7 +375,9 @@ mod tests {
             .download(ID, &external, "windows", &server, &mut |_, _| true)
             .unwrap_err();
         assert!(error.contains("bin/x.dll"), "{error}");
-        assert!(!store.dir(ID, &external).join("bin/x.dll").exists());
+        assert!(!engine_fs::virtual_fs::is_file(
+            &store.dir(ID, &external).join("bin/x.dll")
+        ));
 
         // The files that were right stay: only the wrong one is asked again.
         assert_eq!(store.state(ID, &external, "windows"), State::NeedsFiles(7));

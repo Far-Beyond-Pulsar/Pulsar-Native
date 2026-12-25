@@ -201,6 +201,41 @@ fn a_plugin_that_lacks_its_vendor_s_files_is_left_out() {
     assert!(f.game_manifest().contains("spinner_plugin"));
 }
 
+/// The loading screen credits what the game is built with, from the plugin's
+/// folder, and nothing of a plugin that is not in it.
+#[test]
+fn a_project_plugin_s_credits_are_shown_while_it_is_in_the_game() {
+    let f = fixture();
+    spinner(&f.project);
+    let folder = f.project.join("extensions/spinner");
+    let descriptor = folder.join("pulsar-plugin.toml");
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[credits]]\nname = \"Example\"\nlogo = \"credits/x.svg\"\n\
+             [[credits]]\nname = \"No image\"\nlogo = \"credits/none.png\"\n",
+            read(&descriptor)
+        ),
+    );
+    write(&folder.join("credits/x.svg"), "<svg/>");
+    let shown = |listed| pulsar_project::credits::shown(Some(&f.project), &listed, &f.trust);
+    let on = pulsar_plugins::ProjectPlugins::default;
+    assert!(shown(on()).is_empty(), "not allowed");
+
+    f.trust.allow(&f.project).unwrap();
+    let credits = shown(on());
+    assert_eq!(credits.len(), 2);
+    assert_eq!(
+        credits[0].logo,
+        Some((pulsar_plugins::IconFormat::Svg, b"<svg/>".to_vec()))
+    );
+    assert_eq!(
+        (credits[1].name.as_str(), &credits[1].logo),
+        ("No image", &None)
+    );
+    assert!(shown(on().with(&["game.spinner"], false)).is_empty());
+}
+
 #[test]
 fn a_disabled_project_plugin_is_not_built() {
     let f = fixture();

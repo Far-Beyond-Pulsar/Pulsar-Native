@@ -23,6 +23,7 @@
 //! outside the project. See `.agents/PROJECT_GENERATION_PLAN.md`.
 
 pub mod apply;
+pub mod credits;
 pub mod descriptor;
 pub mod error;
 pub mod external;

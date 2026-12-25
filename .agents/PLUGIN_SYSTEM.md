@@ -696,6 +696,44 @@ A project adds to the engine without changing it: a plugin folder in the project
   `editor` feature needing editor crates the SDK does not give games fails the
   game build ("Broken" above).
 
+## A vendor's files (`[[external]]`)
+
+A plugin that needs files it may not carry (a vendor's SDK under the vendor's own license)
+lists them in its descriptor, and the repository never holds them:
+
+```toml
+[[external]]
+id = "sdk"
+name = "Example SDK"
+vendor = "Example Corporation"
+version = "1.2.3"
+url = "https://example.com/sdk/1.2.3"      # the vendor's own address, https, of this version
+license = { path = "LICENSE.txt", size = 1200, sha256 = "..." }
+files = [
+    { path = "include/example.h", size = 900, sha256 = "..." },
+    { path = "bin/example.dll", size = 5000, sha256 = "...", os = "windows", ship = true },
+]
+```
+
+- **Order.** The Extensions window shows the plugin's "Files from its vendor"; its button opens
+  the license, read from the vendor, with a notice that Pulsar is not affiliated with them. Only
+  after the box and the button are the files downloaded (`pulsar_project::external`,
+  `ui_plugin_manager::license_window`). Another license text or version is asked about again.
+- **Pinned.** A file whose size or SHA-256 differs is not kept.
+- **Where.** `<app data>/external/<plugin>/<id>/<version>/` (`pulsar_install_layout::external_dir`),
+  never in a project. A build script of the plugin finds them there.
+- **Until then** the plugin is left out of the game with a problem that says so, and the project
+  builds without it.
+
+## Credits (`[[credits]]`)
+
+`[[credits]]` (`name`, optional `text`, optional `logo`: a PNG, JPEG, WebP or SVG in the plugin's
+folder) is shown in the About window and on the project's loading screen while the plugin is in
+the project (`pulsar_project::credits`, drawn by `ui_common::credits`). An engine plugin, and one
+that a game is to credit itself, also compiles the image in from its root `build`
+(`pulsar_plugins::CreditLogo`). A project plugin's is read from its folder, so the loading screen
+has it before any library of the project's is loaded.
+
 ## Translations
 
 A plugin ships its own text. The crate that draws it (the root, or its editor crate) has:

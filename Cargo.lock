@@ -22304,6 +22304,7 @@ name = "ui_about"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "engine_state",
  "gpui-ce",
  "image",
  "smallvec",
@@ -22374,6 +22375,7 @@ dependencies = [
  "pulsar_auth",
  "pulsar_language",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_settings",
  "pulsar_world_registry",

@@ -93,7 +93,7 @@ impl External {
         }
         let mut seen = std::collections::BTreeSet::new();
         for file in std::iter::once(&self.license).chain(&self.files) {
-            if !file.path.split('/').all(is_name) {
+            if !is_path(&file.path) {
                 return fail(format!("`{}` is not a relative path", file.path));
             }
             if !seen.insert(file.path.to_ascii_lowercase()) {
@@ -109,6 +109,11 @@ impl External {
         }
         Ok(())
     }
+}
+
+/// A path that stays in the folder it is joined to.
+pub(crate) fn is_path(path: &str) -> bool {
+    path.split('/').all(is_name)
 }
 
 /// Safe as one component of a path and of an address.

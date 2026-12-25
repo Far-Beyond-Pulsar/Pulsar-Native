@@ -26,6 +26,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         editor_only: false,
         client_only: false,
         external: Vec::new(),
+        credits: Vec::new(),
     }
 }
 
