@@ -188,7 +188,7 @@ absolute path, and opens it read-only):
 | Tool | Answers |
 |---|---|
 | `profile_status` | recording running (and from where), recordable processes, the recordings folder |
-| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate, capture_memory}` | start the recorder; it stops itself after the duration (a registered timer thread) |
+| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate, capture_memory}` | start the recorder; it stops itself after the duration (a registered timer thread). `uncap_frame_rate` lifts both the viewports' pace and the windows' vsync: without it no frame rate above the display's refresh can be measured |
 | `profile_stop` | stop whoever's recording, save, return the overview and top scopes |
 | `profile_list_recordings` | the project's recordings with events, span, frame scope and count |
 | `profile_query_sql` `{sql, limit}` | one read-only statement, at most 5000 rows; no `sql`: the schema, column meanings, examples |
