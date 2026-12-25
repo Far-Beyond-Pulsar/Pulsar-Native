@@ -4490,6 +4490,7 @@ name = "engine_class_derive"
 version = "0.1.0"
 dependencies = [
  "gpui-ce",
+ "helio-core",
  "pollster 1.0.1",
  "proc-macro2",
  "pulsar_reflection",
@@ -5224,8 +5225,12 @@ dependencies = [
 name = "fog_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "fog_component",
+ "glam 0.33.5",
+ "helio",
  "rust-i18n",
+ "scenedb_api",
  "ui_level_editor",
 ]
 
@@ -5250,6 +5255,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "ui_level_editor",
  "wgpu",
@@ -5337,6 +5343,7 @@ dependencies = [
  "gpui-ce",
  "parking_lot 0.12.5",
  "rust-i18n",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
@@ -5370,6 +5377,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "ui_level_editor",
@@ -6890,6 +6898,7 @@ dependencies = [
 name = "helio-clade-format"
 version = "0.1.0"
 dependencies = [
+ "helio-core",
  "pollster 0.4.0",
  "wgpu",
 ]
@@ -8720,6 +8729,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-media-composite",
  "helio-pass-reference",
+ "image",
  "pollster 0.4.0",
  "profiling_api",
  "scenedb_api",
@@ -10344,6 +10354,7 @@ dependencies = [
  "pulsar_script_object_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "tempfile",
@@ -11263,6 +11274,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "skeletal_assets",
@@ -17278,6 +17290,7 @@ dependencies = [
 name = "pulsar_world_store"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "futures-util",
  "rusqlite",
  "sqlx",
@@ -17324,7 +17337,7 @@ dependencies = [
 [[package]]
 name = "quasar-audio"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
 dependencies = [
  "ebur128",
  "quasar-core",
@@ -17335,12 +17348,12 @@ dependencies = [
 [[package]]
 name = "quasar-core"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
 
 [[package]]
 name = "quasar-dsp"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
 dependencies = [
  "quasar-core",
 ]
@@ -17348,12 +17361,12 @@ dependencies = [
 [[package]]
 name = "quasar-space"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
 
 [[package]]
 name = "quasar-voice"
 version = "0.2.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=07db860ef8a27e9963de19da9cfbf0843f7cd3a3#07db860ef8a27e9963de19da9cfbf0843f7cd3a3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Quasar?rev=b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453#b1f4cc4c1b3fe87893ee45ab5fdc50dbd2101453"
 dependencies = [
  "opus1",
  "quasar-audio",
@@ -20143,6 +20156,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_world_registry",
+ "rust-i18n",
  "sprite_component",
  "sprite_editor",
  "sprite_format",
@@ -20257,6 +20271,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "sprites_component",
  "sprites_editor",

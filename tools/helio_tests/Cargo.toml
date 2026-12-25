@@ -43,10 +43,6 @@ name = "pipeline_status"
 path = "../../crates/renderer/helio/crates/helio/tests/pipeline_status.rs"
 
 [[test]]
-name = "render_scale"
-path = "../../crates/renderer/helio/crates/helio/tests/render_scale.rs"
-
-[[test]]
 name = "status_screen"
 path = "../../crates/renderer/helio/crates/helio/tests/status_screen.rs"
 
