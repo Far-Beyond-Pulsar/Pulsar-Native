@@ -2924,6 +2924,11 @@ against the code:
 | The tile tier | Handled: `vg_tri_setup` culls with the same flags |
 | The dense tier (`tier3`, off by default) | Open: the opaque peel (`peel.wgsl`, `setup_tri`) draws both windings. Cut-out leaves never reach it |
 
+**Sidedness through the tiers (2026-12-25, run on an RTX 4090).** `gpu_composed_masked` (hardware, atomic and tiled
+rasters, plain and composed, mirrored or not) passes on DX12 and Vulkan: a one-sided back face covers 0 pixels. DX12
+clears the `R32Uint` visibility target to 0, not `VIS_EMPTY`, so that test keeps its cluster off row 0 and a reader
+decides by depth. The coverage ratio looking up (`clade_ab`) has not been measured since.
+
 The composed cook also gave every vertex any perpendicular of its normal as tangent, so normal maps lay at an
 arbitrary angle on each leaf; it now runs the importer's MikkTSpace over each level (`corner_tangents`).
 Composed file version 7: plants cook again. Whether either fix closes the measured gaps needs `clade_ab`: the
