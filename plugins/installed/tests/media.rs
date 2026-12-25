@@ -431,7 +431,8 @@ fn low_clouds() -> Object {
 }
 
 /// Clouds take from the smoke and the fog behind them what light crossing them
-/// loses, and nothing from those before them.
+/// loses, and nothing from those before them. They scatter nothing here: drawn
+/// clouds do not take the glow of other media, which the traced ones would.
 #[test]
 fn the_clouds_hide_what_lies_behind_them_as_light_does() {
     let Some(screen) = screen() else { return };
@@ -453,7 +454,11 @@ fn the_clouds_hide_what_lies_behind_them_as_light_does() {
         ("fog_over_clouds", large(glowing_fog(above), 6.0)),
         ("fog_under_clouds", glowing_fog(below)),
     ]
-    .map(|(name, object)| (name, vec![low_clouds(), object]));
+    .map(|(name, object)| {
+        let mut clouds = low_clouds();
+        clouds.properties["cloud_albedo"] = json!([0.0, 0.0, 0.0]);
+        (name, vec![clouds, object])
+    });
     agree(&screen, camera, levels, None);
 }
 
