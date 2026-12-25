@@ -124,7 +124,7 @@ leaves and twigs whose coverage matters).
 **T2 Assemblies.** Already our structure (`.plantsrc` prototypes and placements). What the published method adds:
 the part transform is composed while traversing the cluster hierarchy, so a part's clusters exist once on disk
 and in memory. Maps to plan 3.4's composed instance fetch and two-level cull (branch then part). Our choice of
-classic drawer for parts vs routing parts as VG instances (smart parts' unbuilt GPU port,
+classic drawer for parts vs routing parts as VG instances (as smart parts, since removed, intended;
 `VG_SHAPE_FIDELITY.md`) should go the VG way if T7 is adopted: the VG cull already traverses clusters per
 instance. The documented wind path uses a bone hierarchy (skinning) so cluster bounds stay tight; our plan 3.6's
 branch-node wind is the same idea and should compute cluster bounds from the branch transforms, not from a
