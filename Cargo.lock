@@ -23697,6 +23697,7 @@ dependencies = [
  "gpui-ce",
  "helio-mats",
  "helio-pass-voxel-planet",
+ "helio-voxel-world",
  "helio_component",
  "image",
  "parking_lot 0.12.5",
