@@ -9,7 +9,8 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use super::core::{CameraInput, GpuProfilerData, RenderMetrics, RenderSpikeLogConfig};
 use crate::scene::{GizmoType, SceneWorldExt};
 
-use super::camera_ground::{altitude_speed_scale, CameraGround};
+use super::camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
+use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::interaction::SceneInteraction;
 use super::pad_control::{PadAction, PadInput};
@@ -237,12 +238,22 @@ pub struct EditorCameraState {
     pub pitch: f32,
 }
 
-/// A pose waiting in the mailbox, and whether it is a cut to another view (the history starts over) or a step of a
-/// continuous motion.
+/// How the camera takes a queued pose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CameraMove {
+    /// A cut to another view: the temporal history starts over.
+    Jump,
+    /// A step of a continuous motion of the host's.
+    Step,
+    /// The camera flies there ([`CameraTravel`]).
+    Flight,
+}
+
+/// A pose waiting in the mailbox.
 #[derive(Clone, Copy, Debug)]
 struct QueuedCamera {
     state: EditorCameraState,
-    jump: bool,
+    how: CameraMove,
     /// Set for a level's saved camera: apply it only while the camera has not been moved since this mark.
     unmoved_since: Option<u64>,
 }
@@ -580,23 +591,29 @@ impl HelioEditorMailbox {
     /// Apply a loaded level camera at the next render-frame boundary: a jump, so the temporal history starts over. A
     /// host that moves its camera every frame uses [`Self::move_camera`].
     pub fn queue_camera(&self, camera: EditorCameraState) {
-        self.queue_pose(camera, true);
+        self.queue_pose(camera, CameraMove::Jump);
     }
 
     /// One step of a camera the host moves itself (a preview's orbit, zoom or fly), applied at the next frame, which
     /// it wakes. The temporal history stays and is reprojected, as for the viewport's own camera.
     pub fn move_camera(&self, camera: EditorCameraState) {
-        self.queue_pose(camera, false);
+        self.queue_pose(camera, CameraMove::Step);
+    }
+
+    /// Fly the camera to `camera` from the next frame on; flying it by hand on the way takes it over.
+    pub fn fly_camera_to(&self, camera: EditorCameraState) {
+        self.queue_pose(camera, CameraMove::Flight);
     }
 
     /// The latest pose wins; a jump not yet drawn stays a jump.
-    fn queue_pose(&self, state: EditorCameraState, jump: bool) {
+    fn queue_pose(&self, state: EditorCameraState, how: CameraMove) {
         if let Ok(mut pending) = self.pending_camera_state.lock() {
-            let jump = jump || pending.is_some_and(|queued| queued.jump);
+            let cut = pending.is_some_and(|queued| queued.how == CameraMove::Jump);
+            let how = if cut { CameraMove::Jump } else { how };
             self.camera_moves.fetch_add(1, Ordering::AcqRel);
             *pending = Some(QueuedCamera {
                 state,
-                jump,
+                how,
                 unmoved_since: None,
             });
         }
@@ -614,7 +631,7 @@ impl HelioEditorMailbox {
             if self.camera_mark() == mark {
                 *pending = Some(QueuedCamera {
                     state,
-                    jump: true,
+                    how: CameraMove::Jump,
                     unmoved_since: Some(mark),
                 });
             }
@@ -941,6 +958,8 @@ pub struct HelioRenderer {
     active_space_traversal: bool,
     // Smoothed local-space velocity: x=right, y=up, z=forward (units/sec).
     cam_local_velocity: Vec3,
+    /// The flight to a pose the camera is on.
+    travel: Option<CameraTravel>,
     viewport_size: (u32, u32),
     /// The vertical field of view the last frame drew with (`rendering.camera_fov_y_degrees`, or the one the
     /// view's lens sets, `PreparedFrame::fov_y`): what picking
@@ -1201,6 +1220,7 @@ impl HelioRenderer {
             camera_space: 0,
             active_space_traversal: false,
             cam_local_velocity: Vec3::ZERO,
+            travel: None,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
             drawn_field_of_view: None,
@@ -1279,6 +1299,7 @@ impl HelioRenderer {
     /// Put the camera at `state`; [`Self::set_editor_camera_state`] also counts it as a move.
     fn place_camera(&mut self, state: EditorCameraState) {
         self.camera_space = 0;
+        self.travel = None;
         // Over a voxel world the frame at the new position is known next frame.
         self.cam.set_pose(
             DVec3::from_array(state.position),
@@ -1293,6 +1314,24 @@ impl HelioRenderer {
             input.clear_transient_deltas();
         }
         self.publish_camera();
+    }
+
+    /// Set off for `state`: a flight in a perspective view, at once in the
+    /// others and before there is a scene.
+    fn travel_to(&mut self, state: EditorCameraState) {
+        let to = DVec3::from_array(state.position);
+        let travel = self.inner.as_mut().and_then(|inner| {
+            let ups = [self.cam.position, to].map(|at| inner.scene.camera_ground(at).up);
+            let from = (self.cam.position, self.cam.forward());
+            CameraTravel::new(from, (to, direction(state.yaw, state.pitch)), ups)
+        });
+        match travel.filter(|_| !self.active_view.is_orthographic()) {
+            Some(travel) => {
+                self.camera_space = 0;
+                self.travel = Some(travel);
+            }
+            None => self.place_camera(state),
+        }
     }
 
     /// The ground under the camera as of the last frame, as the scene's

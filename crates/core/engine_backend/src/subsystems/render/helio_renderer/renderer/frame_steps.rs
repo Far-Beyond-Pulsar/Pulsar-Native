@@ -125,7 +125,8 @@ impl HelioRenderer {
         self.camera_ground = ground;
         phases.mark("ground");
         if ground.up.is_some() || !self.active_space_traversal {
-            self.cam.follow_ground(ground.up, seconds);
+            self.cam
+                .follow_ground(ground.up, flight_freedom(&ground), seconds);
         }
     }
 
