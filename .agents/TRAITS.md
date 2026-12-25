@@ -15,7 +15,7 @@ add its own kind. The engine uses traits to give gameplay **roles** to classes
 |---|---|---|
 | Trait asset | `ui_types_common::TraitAsset` (`types.rs`); editor in `plugins/vendor/trait_editor` (the `pulsar.trait_editor` plugin) | `.trait.json`: `id`, `name`, `methods`, `supertraits`, `meta` (`contractVersion`) |
 | Records | `pulsar_traits::records` (`TraitRecord`) | Tolerant parse of a trait asset, no `ui_types_common` needed (runtime-safe) |
-| Engine traits | `pulsar_traits::builtin`, files in `crates/core/pulsar_traits/content/traits/` | `IntoGraph` and the four role traits, provided into every project at `plugins/Pulsar/traits/` (the engine's plugin folder; `plugins/pulsar/traits/...` in a stored reference still resolves) |
+| Engine traits | `pulsar_traits::builtin`, files in `crates/core/pulsar_traits/content/traits/` | `IntoGraph`, the four role traits and the game instance's, provided into every project at `plugins/Pulsar/traits/` (the engine's plugin folder; `plugins/pulsar/traits/...` in a stored reference still resolves) |
 | `TraitDb` | `pulsar_traits::db` | Resolved in-memory model: maps, supertrait closure, effective implementers, each implementer's source kind |
 | Sources | `pulsar_traits::sources` | `TraitImplementerSource` (kind, file scan, listed implementers), `Binding` (how the runtime reaches an implementer), `NativeTraitImpl` + `implements!` (native components) |
 | Index | `pulsar_traits::TraitIndex` (`index.rs`) | The project's one index over every source and the mounted traits; stores `.pulsar/trait_index.json` (schema 3), incremental `update_path` |
@@ -471,11 +471,13 @@ entry points: `Events/Input/<Action>/On input::<Action>.<phase>`
 
 ### Seams for what is missing
 
-**Still missing for a playable game:** no control link between controller and character
-beyond the events above (the controller cannot yet issue movement); one local player
-only; `on_player_removed` is never called (no leave path yet); actor references are
-plain integers; the view target is single-player only (no per-output ownership, blend or
-script nodes).
+**Players over the network** are seated like the local one
+(`scripting/driver/possession/seats.rs`): each join calls `on_player_joined(id)`, each leave
+`on_player_removed(id)` (`MULTIPLAYER_GAME.md`).
+
+**Still missing:** no control link between controller and character beyond the events above
+(the controller cannot yet issue movement); one player per machine; actor references are plain
+integers; the view target has no per-output ownership, blend or script nodes.
 
 What the roles do today:
 

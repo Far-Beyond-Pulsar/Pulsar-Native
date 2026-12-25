@@ -18,7 +18,7 @@ log = the build's output, shown live in the Build Dashboard):
    `.pulsar/sdk/`, the generated crates under `.pulsar/build/` (the game, the Play library, the crate of
    `src/`), the root virtual-workspace `Cargo.toml` and `Cargo.lock`. The user writes only `Pulsar.toml`,
    `src/` and `scripts/`. A project of the previous builder is migrated first (its files move to
-   `.pulsar/trash/old-build/`). See `.agents/GAME_CODE_AND_BUILD_PLAN.md`.
+   `.pulsar/trash/old-build/`). See `.agents/GAME_BUILD.md`.
 2. **Pack content** (`pulsar_package::pack_content`, through the `pulsar_content::ContentPacker`
    registration): compile every class with each language plugin (`ScriptLanguage::compile_project`),
    verify and link every module against the engine's natives and the project's declared events, cook
@@ -28,7 +28,7 @@ log = the build's output, shown live in the Build Dashboard):
 3. **Build** `cargo build` of the package the target platform made around the project ("Entry points"
    below; `CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured: the output folder is Cargo's own
    answer). Skipped, with no Cargo process, when nothing it reads has changed since the last build of
-   this machine's target (`.agents/QUICK_BUILD_PLAN.md`, "As built: skipping the Rust build"); the log
+   this machine's target (`.agents/GAME_BUILD.md`, "When Cargo does not run"); the log
    names what made it run.
 4. **Run**: the platform plugin starts the game, watches it and collects what it says, wherever it
    runs; the engine starts no game itself. `ship` is given a `LaunchRequest` (arguments, variables,
@@ -235,7 +235,7 @@ loads (the checkout's `target/release/plugins/editor` held libraries from 22 Nov
 ### Generated games and SceneDB
 
 SceneDB is the submodule `crates/external/scenedb`, used by path. `pulsar_project` writes a
-game's manifest from the engine's own (`PROJECT_GENERATION_PLAN.md`), so a game uses the engine's SceneDB and nothing in
+game's manifest from the engine's own (`GAME_BUILD.md`), so a game uses the engine's SceneDB and nothing in
 the game tooling names a revision. "Multiple versions of crate `pulsar_scenedb`" in a game build means the engine that
 wrote the manifest is older than the sources: rebuild the engine.
 
