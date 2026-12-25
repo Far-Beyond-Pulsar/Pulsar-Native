@@ -1164,6 +1164,8 @@ fn meadow(
     plant.general.enabled = true;
     edit(&mut plant);
     FoliageVolume {
+        // A default volume is switched off and grows nothing.
+        enabled: true,
         plants: vec![plant],
         ..Default::default()
     }
