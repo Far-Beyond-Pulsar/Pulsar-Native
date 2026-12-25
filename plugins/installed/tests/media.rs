@@ -503,3 +503,48 @@ fn what_the_media_cost() {
         }
     }
 }
+
+/// Fog behind a low bank of clouds, as the media's debug views show it.
+#[test]
+#[ignore = "diagnostic: writes pictures"]
+fn what_the_clouds_hide() {
+    let Some(screen) = screen() else { return };
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 40.0],
+        yaw: 0.0,
+        pitch: 1.0,
+    };
+    let far = || Object {
+        scale: [6.0; 3],
+        ..glowing_fog([0.0, 95.0, -20.0])
+    };
+    let sun = json!({
+        "general": { "light_type": "Directional" },
+        "intensity": { "intensity": 3.0 },
+    });
+    let sun = Object {
+        rotation: [-40.0, 30.0, 0.0],
+        ..Object::new("LightComponent", [0.0, 500.0, 0.0], sun)
+    };
+    for (scene, lights) in [("dark", vec![]), ("sunlit", vec![sun])] {
+        let mut objects = vec![low_clouds(), far(), scene_light()];
+        objects.extend(lights);
+        let level = level(&objects);
+        let mut renderer = stage(&level, camera);
+        for (view, mode) in [
+            ("picture", 0),
+            ("light", 430),
+            ("transmittance", 431),
+            ("distances", 432),
+            ("picture_later", 0),
+        ] {
+            renderer.editor_mailbox().set_viewport_debug_mode(mode);
+            let image = screen.frame(&level, &mut renderer, &format!("clouds_{scene}_{view}"));
+            println!(
+                "{scene} {view}: low {:.1?}, high {:.1?}",
+                mean(&image, [45, 34, 55, 40]),
+                mean(&image, [45, 14, 55, 20]),
+            );
+        }
+    }
+}
