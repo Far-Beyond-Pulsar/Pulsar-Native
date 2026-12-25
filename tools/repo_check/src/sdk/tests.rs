@@ -88,6 +88,12 @@ fn the_copy_of_a_package_has_no_tests() {
     assert!(!copied(package, Path::new("/repo/assets/a.txt")));
 }
 
+#[test]
+fn a_game_does_not_link_an_editor_tool() {
+    assert!(editor_only("id = \"tool\"\neditor_only = true").expect("valid"));
+    assert!(!editor_only("id = \"kind\"").expect("valid"));
+}
+
 fn package(name: &str, features: &[(&str, &[&str])], dependencies: Vec<Dependency>) -> Package {
     Package {
         name: name.into(),

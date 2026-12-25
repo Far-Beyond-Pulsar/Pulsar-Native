@@ -7,8 +7,8 @@
 //! game links and fails when one embeds a file that is in neither.
 //!
 //! Which packages those are follows Cargo's features over `cargo metadata --no-deps`, from the
-//! game's crate and the installed plugins, into the workspaces they depend on (Helio): nothing is
-//! fetched. What a game does not build is not read: tests, benches, examples, and the items and
+//! game's crate and the installed plugins that are not `editor_only`, into the workspaces they
+//! depend on (Helio): nothing is fetched. What a game does not build is not read: tests, benches, examples, and the items and
 //! modules of a feature that is off in a game (`#[cfg(feature = "editor")]`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -256,6 +256,12 @@ fn copied(directory: &Path, file: &Path) -> bool {
     })
 }
 
+/// Whether a plugin's descriptor says that it is an editor tool: a game never links it.
+fn editor_only(descriptor: &str) -> Result<bool> {
+    let descriptor: toml::Table = toml::from_str(descriptor)?;
+    Ok(descriptor.get("editor_only").and_then(toml::Value::as_bool) == Some(true))
+}
+
 fn sdk_files(root: &Path) -> Result<Vec<PathBuf>> {
     let manifest: toml::Table = toml::from_str(&disk::read(&root.join("Cargo.toml"))?)?;
     let listed = ["workspace", "metadata", "pulsar"]
@@ -308,7 +314,19 @@ pub fn run(root: &Path) -> Result<bool> {
         .ok_or_else(|| format!("no `{INSTALLED}` package: not an engine checkout"))?;
     let plugins = installed.dependencies.iter().filter(|d| d.kind.is_none());
     let mut roots = GAME.to_vec();
-    roots.extend(plugins.map(|d| d.name.as_str()));
+    for plugin in plugins {
+        let descriptor = by_name
+            .get(plugin.name.as_str())
+            .map(|package| package.directory().join("pulsar-plugin.toml"))
+            .filter(|file| disk::exists(file));
+        let tool = match descriptor {
+            Some(file) => editor_only(&disk::read(&file)?)?,
+            None => false,
+        };
+        if !tool {
+            roots.push(&plugin.name);
+        }
+    }
 
     let linked: Vec<(&Package, BTreeSet<&str>)> = linked(&by_name, &roots)
         .into_iter()
