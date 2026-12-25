@@ -1079,7 +1079,7 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 # Helio's wgpu: the upstream v31.0.1 tag plus Helio's patches, on our fork's
 # helio/v31.0.1 branch (acceleration-structure refit, sizes and safe
 # compaction; overlapping compute dispatches; allocation owners; the encoder
-# pool trim; pipeline constants by name). Patches only
+# pool trim; pipeline constants by name; opacity micromaps). Patches only
 # apply from the root manifest, so this mirrors Helio's own
 # `[patch.crates-io]`; patching the whole wgpu workspace keeps naga and
 # wgpu-types a single version. Change it together with Helio's.
