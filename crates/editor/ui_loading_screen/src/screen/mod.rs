@@ -214,7 +214,7 @@ impl Render for LoadingScreen {
                     .absolute()
                     .top(px(24.0))
                     .right(px(32.0))
-                    .w(px(340.0))
+                    .w(px(380.0))
                     .flex()
                     .flex_col()
                     .items_end()
