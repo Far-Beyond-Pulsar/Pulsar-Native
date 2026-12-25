@@ -11139,6 +11139,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skeletal_assets",
+ "smallvec",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
