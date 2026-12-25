@@ -9362,6 +9362,7 @@ dependencies = [
  "helio-presets",
  "helio-ui-api",
  "helio-vg-format",
+ "helio-water-api",
  "helio-xr",
  "helio_component",
  "image",
