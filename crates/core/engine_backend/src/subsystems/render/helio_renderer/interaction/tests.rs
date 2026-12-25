@@ -858,6 +858,7 @@ static TEST_THINGS: crate::scene::pick::SubObjectFns = crate::scene::pick::SubOb
         })
     },
     count: |_, _| 3,
+    numbering: None,
     pick_volume: None,
     apply: None,
 };
@@ -879,15 +880,14 @@ inventory::submit! {
 
 #[test]
 fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_construction() {
-    use crate::scene::{HandleSet, InstanceHandle, InstanceSelection, Transient};
+    use crate::scene::{HandleSet, InstanceHandle, Transient};
     let mut world = World::new();
     let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
-    world.insert(
+    crate::scene::pick::select_sub_objects(
+        &mut world,
         layer,
-        InstanceSelection {
-            set: HandleSet::single(InstanceHandle(1)),
-            truncated: false,
-        },
+        HandleSet::single(InstanceHandle(1)),
+        false,
     );
     let listed = world.query::<&StableId>().count();
 
@@ -956,6 +956,7 @@ static TEST_MOVERS: crate::scene::pick::SubObjectFns = crate::scene::pick::SubOb
             .get::<TestMovers>(object)
             .map_or(0, |movers| movers.0.len() as u64)
     },
+    numbering: None,
     pick_volume: Some(|world, object, volume, limit| {
         let mut hits = crate::scene::pick::VolumeHits::default();
         let points = world
@@ -1008,13 +1009,8 @@ inventory::submit! {
 }
 
 fn select_sub_object(world: &mut World, layer: Entity, handle: u64) {
-    world.insert(
-        layer,
-        crate::scene::InstanceSelection {
-            set: crate::scene::HandleSet::single(crate::scene::InstanceHandle(handle)),
-            truncated: false,
-        },
-    );
+    let set = crate::scene::HandleSet::single(crate::scene::InstanceHandle(handle));
+    crate::scene::pick::select_sub_objects(world, layer, set, false);
 }
 
 #[test]
@@ -1143,4 +1139,75 @@ fn a_volume_tells_a_box_inside_across_and_outside_apart() {
     assert_eq!(at(-0.5, 0.5), VolumeRelation::Inside);
     assert_eq!(at(0.5, 2.0), VolumeRelation::Partial);
     assert_eq!(at(1.5, 2.0), VolumeRelation::Outside);
+}
+
+// ── What a click and a box do with what they hit ──
+
+/// A kind with a coarse structure around it (a layer's cell box) and no surface.
+struct TestCoarse;
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.coarse",
+        shape: |world, object| {
+            world.get::<TestCoarse>(object).map(|_| PickShape::Custom {
+                min: Vec3::splat(-20.0),
+                max: Vec3::splat(20.0),
+            })
+        },
+        hit: Some(|world, object, _| {
+            world.get::<TestCoarse>(object)?;
+            Some(RayTest::Coarse(0.0))
+        }),
+        triangles: None,
+        sub_objects: None,
+    }
+}
+
+#[test]
+fn an_object_inside_a_coarse_structure_is_clicked_and_placed_on_not_the_structure() {
+    let mut world = World::new();
+    spawn_marked(&mut world, "cells", -10.0, TestCoarse);
+    let interaction = SceneInteraction::default();
+    // The eye is inside the box: alone it is what a click takes, and nothing is placed on it.
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, -Vec3::Z),
+        Some("cells".into())
+    );
+    assert_eq!(
+        interaction.placement_point(&world, DVec3::ZERO, -Vec3::Z, None),
+        None
+    );
+    spawn_marked(&mut world, "house", -12.0, TestBox);
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, -Vec3::Z),
+        Some("house".into())
+    );
+    let at = interaction
+        .placement_point(&world, DVec3::ZERO, -Vec3::Z, None)
+        .expect("the house's face");
+    assert!((at.z + 11.5).abs() < 1e-3, "{at}");
+}
+
+#[test]
+fn a_click_replaces_the_selection_and_a_shift_click_toggles_it() {
+    let mut world = World::new();
+    spawn_cube(&mut world, "a", -10.0);
+    spawn_cube(&mut world, "b", -10.0);
+    let (a, b) = (
+        world.entity_for("a").unwrap(),
+        world.entity_for("b").unwrap(),
+    );
+    assert!(SceneInteraction::select_picked(&mut world, Some("a")));
+    assert_eq!(world.selection(), vec![a]);
+    assert!(SceneInteraction::toggle_picked(&mut world, Some("b")));
+    assert_eq!(world.selection(), vec![a, b]);
+    assert!(SceneInteraction::toggle_picked(&mut world, Some("a")));
+    assert_eq!(world.selection(), vec![b]);
+    // A Shift-click over empty space changes nothing; a plain one clears.
+    assert!(!SceneInteraction::toggle_picked(&mut world, None));
+    assert_eq!(world.selection(), vec![b]);
+    assert!(SceneInteraction::select_picked(&mut world, None));
+    assert!(world.selection().is_empty());
 }
