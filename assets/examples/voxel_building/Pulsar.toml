@@ -1,0 +1,3 @@
+# Pulsar project: Building: a house with a roof of stairs, posts, panels and paths of slabs.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_building
+# The Sculpt tool's block buttons place the same shapes.

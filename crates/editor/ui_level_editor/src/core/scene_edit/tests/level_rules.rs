@@ -145,7 +145,7 @@ fn a_second_atmosphere_is_refused_with_a_message() {
     assert!(!again.changed);
     assert_eq!(
         again.no_op_reason,
-        installed_plugins::sky_plugin::sky_component::ONE_ATMOSPHERE
+        installed_plugins::sky_plugin::sky_component::ONE_GROUND_SKY
     );
 
     // Add Component on another object (class default and a typed value).
@@ -164,7 +164,7 @@ fn a_second_atmosphere_is_refused_with_a_message() {
         assert!(!result.changed);
         assert_eq!(
             result.no_op_reason,
-            installed_plugins::sky_plugin::sky_component::ONE_ATMOSPHERE
+            installed_plugins::sky_plugin::sky_component::ONE_GROUND_SKY
         );
     }
 
@@ -180,7 +180,7 @@ fn a_second_atmosphere_is_refused_with_a_message() {
     assert!(!result.changed);
     assert_eq!(
         result.no_op_reason,
-        installed_plugins::sky_plugin::sky_component::ONE_ATMOSPHERE
+        installed_plugins::sky_plugin::sky_component::ONE_GROUND_SKY
     );
 
     // Duplicating the sky component, or its object.
@@ -195,7 +195,7 @@ fn a_second_atmosphere_is_refused_with_a_message() {
     assert!(!result.changed);
     assert_eq!(
         result.no_op_reason,
-        installed_plugins::sky_plugin::sky_component::ONE_ATMOSPHERE
+        installed_plugins::sky_plugin::sky_component::ONE_GROUND_SKY
     );
     let copy = objects::duplicate_object(&mut state.scene.world_mut(), &sky_object)
         .expect("the object is copied");
@@ -276,6 +276,51 @@ fn a_level_file_with_two_skies_loads_with_the_first_one_enabled() {
     assert_eq!(enabled, [true, false]);
     let found = sky::level_sky(&loaded.world).unwrap();
     assert_eq!(found.object_name, sky::SKY_OBJECT_NAME);
+}
+
+/// Planets have air of their own beside the level's sky, and may be copied;
+/// one cannot be edited into a second sky over the ground.
+#[test]
+fn every_planet_may_have_its_own_air() {
+    use installed_plugins::sky_plugin::sky_component::AtmospherePlacement;
+    let mut state = LevelEditorState::new();
+    assert!(sky::create_sky(&mut state).changed);
+    let planet = add_object(&mut state, "Planet");
+    let air = AtmosphereComponent {
+        placement: AtmospherePlacement::PlanetAtOwner,
+        ..Default::default()
+    };
+    let added = execute_command(
+        &mut state,
+        SceneCommand::AddComponent {
+            id: planet.clone(),
+            class_name: "AtmosphereComponent".into(),
+            value: Some(Box::new(air)),
+        },
+    );
+    assert!(added.changed, "{}", added.no_op_reason);
+    let copy = objects::duplicate_object(&mut state.scene.world_mut(), &planet)
+        .expect("the object is copied");
+    assert_eq!(components::component_count(&state.scene.world(), &copy), 1);
+    assert_eq!(atmosphere_count(&state), 3);
+    let found = sky::level_sky(&state.scene.world()).unwrap();
+    assert_eq!(found.object_name, sky::SKY_OBJECT_NAME);
+
+    let grounded = execute_command(
+        &mut state,
+        SceneCommand::SetComponentProperty {
+            id: planet.clone(),
+            class_name: "AtmosphereComponent".into(),
+            component_index: 0,
+            prop_name: "placement".into(),
+            value: Box::new(AtmospherePlacement::GroundAtOrigin),
+        },
+    );
+    assert!(!grounded.changed);
+    let instance = components::instance_at(&state.scene.world(), &planet, 0).unwrap();
+    let world = state.scene.world();
+    let kept = world.get::<AtmosphereComponent>(instance).unwrap();
+    assert_eq!(kept.placement, AtmospherePlacement::PlanetAtOwner);
 }
 
 /// The global wind: World Settings creates the level's one wind and

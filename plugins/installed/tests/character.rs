@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use character_plugin::{CharacterComponent, CHARACTER_CLASS_NAME, MEMBERS};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use pulsar_game::camera_selection::select_world_camera;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::{
     self, NewInstance, UnresolvedComponent,
@@ -422,6 +423,255 @@ fn a_character_crouches_under_a_beam_and_stands_up_past_it() {
     until(&mut world, "walks at its own speed again", &|w| {
         desired(w, owner)[0] == 4.0
     });
+}
+
+/// The radius of the planet of the tests, which is the object "planet".
+const PLANET: f64 = 20.0;
+
+fn planets(world: &World, wells: &mut Vec<pulsar_gravity::Well>) {
+    wells.extend(world.entity_for("planet").map(|object| {
+        pulsar_gravity::Well {
+            object,
+            centre: world
+                .get::<Transform>(object)
+                .unwrap()
+                .load()
+                .position
+                .into(),
+            radius: PLANET,
+            pull: 9.81,
+            reach: PLANET * 3.0,
+        }
+    }));
+}
+
+pulsar_plugins::inventory::submit! {
+    pulsar_gravity::GravityRegistration {
+        origin: "engine",
+        name: "test.planets",
+        wells: planets,
+    }
+}
+
+/// Forward, on and on, takes a character around a planet: everywhere its body
+/// and its camera stand away from the centre and look level along its way.
+#[test]
+fn a_character_walks_around_a_planet_upright() {
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut scene = engine_backend::scene::new_scene();
+    let world = &mut scene.world;
+    let planet = world
+        .spawn_object(SpawnObject::new("Planet").with_id("planet"))
+        .unwrap();
+    pulsar_world_registry::place_component(
+        world,
+        planet,
+        NewInstance::new("ColliderComponent"),
+        ComponentPayload::Default,
+    )
+    .unwrap();
+    for (property, value) in [
+        ("shape", serde_json::json!("Sphere")),
+        ("radius", serde_json::json!(PLANET)),
+    ] {
+        pulsar_world_registry::set_component_property(
+            world,
+            planet,
+            "ColliderComponent",
+            0,
+            property,
+            value,
+        )
+        .unwrap();
+    }
+    let (owner, instance) = character(world);
+    let transform = world.get_mut::<Transform>(owner).unwrap();
+    { transform }.get_mut().position = [0.0, PLANET + 1.0, 0.0];
+    let camera = NewInstance::new("CameraComponent");
+    pulsar_world_registry::place_component(world, owner, camera, ComponentPayload::Default)
+        .unwrap();
+    let follows = serde_json::json!(true);
+    let property = "use_pawn_control_rotation";
+    pulsar_world_registry::set_component_property(
+        world,
+        owner,
+        "CameraComponent",
+        0,
+        property,
+        follows,
+    )
+    .unwrap();
+    world.insert(owner, Course::default());
+    world
+        .get_mut::<CharacterComponent>(instance)
+        .unwrap()
+        .move_input = [0.0, 1.0];
+
+    let mut state = ComponentRuntimeState::default();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    // Quarters of the way around it has been at.
+    let mut quarters = [false; 4];
+    while quarters != [true; 4] {
+        let world = &mut scene.world;
+        assert!(Instant::now() < deadline, "got to {quarters:?}");
+        tick(world, &hub, &mut state, 1);
+        std::thread::sleep(Duration::from_millis(2));
+        let value = world.get::<Transform>(owner).unwrap().load();
+        let at = glam::DVec3::from(value.position);
+        let up = at.normalize().as_vec3();
+        let height = at.length() - PLANET;
+        assert!((0.7..1.3).contains(&height), "{at}: {height} m up");
+        assert!(at.x.abs() < 0.5, "straight on: {at}");
+        // Ahead, away from where it came from: about -x.
+        let ahead = up.cross(glam::Vec3::X);
+        let [pitch, yaw, roll] = value.rotation.map(f32::to_radians);
+        let body = glam::Quat::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll);
+        let stands = (body * glam::Vec3::Y).dot(up);
+        let looks = (body * glam::Vec3::NEG_Z).dot(ahead);
+        assert!(stands > 0.995 && looks > 0.995, "{at}: {stands} {looks}");
+        let camera = select_world_camera(&scene, None).expect("its camera");
+        assert!(camera.up.dot(up) > 0.995, "{at}: {}", camera.up);
+        assert!(
+            camera.forward.dot(ahead) > 0.995,
+            "{at}: {}",
+            camera.forward
+        );
+        let world = &mut scene.world;
+        let mut course = world.get_mut::<Course>(owner).unwrap();
+        course.heard();
+        let way = (course.way[0] - at).as_vec3().normalize();
+        assert!(way.dot(ahead) > 0.99, "{at}: {way}");
+        let quarter = (-at.z).atan2(at.y).rem_euclid(std::f64::consts::TAU);
+        quarters[(quarter / std::f64::consts::FRAC_PI_2) as usize % 4] = true;
+    }
+}
+
+/// Water all the way round a planet: a character that looks along the surface
+/// swims on around it with its head out, upright everywhere, and one that
+/// looks down dives. It says that it swims, and gets there at its swimming
+/// speed.
+#[test]
+fn a_character_swims_around_a_planet() {
+    use installed_plugins::water_plugin::water_component::WATER_VOLUME_CLASS_NAME;
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    // Its sea is 5 m over its ground.
+    let planet = world
+        .spawn_object(SpawnObject::new("Planet").with_id("planet"))
+        .unwrap();
+    for (class, properties) in [
+        (
+            "ColliderComponent",
+            [
+                ("shape", serde_json::json!("Sphere")),
+                ("radius", serde_json::json!(PLANET)),
+            ],
+        ),
+        (
+            WATER_VOLUME_CLASS_NAME,
+            [
+                ("bounded", serde_json::json!(false)),
+                ("surface_height_offset", serde_json::json!(5.0)),
+            ],
+        ),
+    ] {
+        let new = NewInstance::new(class);
+        pulsar_world_registry::place_component(&mut world, planet, new, ComponentPayload::Default)
+            .unwrap();
+        for (property, value) in properties {
+            pulsar_world_registry::set_component_property(
+                &mut world, planet, class, 0, property, value,
+            )
+            .unwrap();
+        }
+    }
+    let (owner, instance) = character(&mut world);
+    let transform = world.get_mut::<Transform>(owner).unwrap();
+    { transform }.get_mut().position = [0.0, PLANET + 4.5, 0.0];
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.move_input = [0.0, 1.0];
+    character.swim_speed = 6.0;
+    drop(character);
+
+    let mut state = ComponentRuntimeState::default();
+    let at =
+        |world: &World| glam::DVec3::from(world.get::<Transform>(owner).unwrap().load().position);
+    let swims = |world: &World| world.get::<CharacterComponent>(instance).unwrap().swimming;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut quarters = [false; 4];
+    let mut swum = 0;
+    while quarters != [true; 4] {
+        assert!(Instant::now() < deadline, "got to {quarters:?}");
+        tick(&mut world, &hub, &mut state, 1);
+        std::thread::sleep(Duration::from_millis(1));
+        let at = at(&world);
+        swum += 1;
+        if swum < 300 {
+            continue;
+        }
+        assert!(swims(&world), "{at}");
+        // Its middle, with 1.53 m of its 1.8 under.
+        let height = at.length() - PLANET - 5.0;
+        assert!(
+            (-0.75..-0.5).contains(&height),
+            "{at}: {height} m over the sea"
+        );
+        assert!(at.x.abs() < 0.5, "straight on: {at}");
+        let quarter = (-at.z).atan2(at.y).rem_euclid(std::f64::consts::TAU);
+        quarters[(quarter / std::f64::consts::FRAC_PI_2) as usize % 4] = true;
+    }
+
+    let velocity = glam::DVec3::from_slice(&desired(&world, owner));
+    assert!((velocity.length() - 6.0).abs() < 0.1, "{velocity}");
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.move_input = [0.0, 0.0];
+    character.crouch = true;
+    drop(character);
+    for _ in 0..400 {
+        tick(&mut world, &hub, &mut state, 1);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let depth = at(&world).length() - PLANET;
+    assert!((0.5..1.3).contains(&depth), "at the bottom: {depth}");
+    assert!(swims(&world));
+}
+
+/// Swimming, it goes where it looks; a little off level is level.
+#[test]
+fn swimming_goes_where_the_view_looks() {
+    use character_plugin::swim_velocity;
+    let ahead = character_plugin::movement_direction(90.0, [0.0, 1.0]);
+    let level = swim_velocity(ahead, 90.0, -10.0, false, 2.0);
+    let near = |got: [f32; 3], want: glam::Vec3| {
+        assert!(
+            (glam::Vec3::from(got) - want).length() < 1e-4,
+            "{got:?} for {want}"
+        );
+    };
+    near(level, glam::Vec3::from(ahead) * 2.0);
+    near(
+        swim_velocity(ahead, 90.0, -90.0, false, 2.0),
+        glam::Vec3::NEG_Y * 2.0,
+    );
+    // Backwards while looking down it comes up.
+    let back = ahead.map(|part| -part);
+    near(
+        swim_velocity(back, 90.0, -90.0, false, 2.0),
+        glam::Vec3::Y * 2.0,
+    );
+    // Sideways it stays level whatever it looks at.
+    let right = character_plugin::movement_direction(90.0, [1.0, 0.0]);
+    near(
+        swim_velocity(right, 90.0, -80.0, false, 2.0),
+        glam::Vec3::from(right) * 2.0,
+    );
+    // Going down as well never makes it faster.
+    let down = swim_velocity(ahead, 90.0, 0.0, true, 2.0);
+    assert!(down[1] < -1.0 && glam::Vec3::from(down).length() < 2.001);
 }
 
 /// Run the movement system `ticks` times.

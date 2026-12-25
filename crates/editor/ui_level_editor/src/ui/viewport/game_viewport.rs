@@ -583,7 +583,7 @@ impl GameViewport {
         let building = self.shared_state.read().play.pie.building;
         if running {
             if self.captured {
-                "Playing — press Esc to release the mouse".into()
+                "Playing · Esc releases the mouse · F8 flies, and puts you down again".into()
             } else {
                 "Click to control · Esc releases".into()
             }

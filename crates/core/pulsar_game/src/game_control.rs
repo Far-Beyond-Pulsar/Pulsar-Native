@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use engine_backend::scene::EditorCamera;
+use glam::DVec3;
 
 /// Who the player's devices belong to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,9 +86,17 @@ struct State {
     input_mode: AtomicU8,
     quit: AtomicBool,
     in_background: AtomicBool,
+    ejected: AtomicBool,
+    landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
     levels: Mutex<VecDeque<LevelEvent>>,
+}
+
+fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The shared state; see the module doc.
@@ -143,11 +152,29 @@ impl GameControl {
         self.0.in_background.store(in_background, Ordering::SeqCst);
     }
 
+    /// Whether the player at this machine left their character to fly the free
+    /// camera (Play-in-Editor's F8). The character stays where it is and hears
+    /// no device.
+    pub fn is_ejected(&self) -> bool {
+        self.0.ejected.load(Ordering::SeqCst)
+    }
+
+    pub fn set_ejected(&self, ejected: bool) {
+        self.0.ejected.store(ejected, Ordering::SeqCst);
+    }
+
+    /// Back into the character, which the next tick puts at `position`.
+    pub fn land(&self, position: DVec3) {
+        *lock(&self.0.landing) = Some(position);
+        self.set_ejected(false);
+    }
+
+    pub(crate) fn take_landing(&self) -> Option<DVec3> {
+        lock(&self.0.landing).take()
+    }
+
     fn levels(&self) -> MutexGuard<'_, VecDeque<LevelEvent>> {
-        self.0
-            .levels
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        lock(&self.0.levels)
     }
 
     pub(crate) fn publish_level(&self, event: LevelEvent) {
@@ -183,5 +210,16 @@ mod tests {
         assert_eq!(control.frame_rate_cap(), Some(0));
         control.clone().set_frame_rate_cap(60);
         assert_eq!(control.frame_rate_cap(), Some(60));
+    }
+
+    #[test]
+    fn landing_ends_the_flight_and_is_taken_once() {
+        let control = GameControl::default();
+        control.set_ejected(true);
+        assert!(control.is_ejected() && control.take_landing().is_none());
+        control.land(DVec3::X);
+        assert!(!control.is_ejected());
+        assert_eq!(control.take_landing(), Some(DVec3::X));
+        assert_eq!(control.take_landing(), None);
     }
 }

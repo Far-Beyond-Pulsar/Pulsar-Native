@@ -10,6 +10,10 @@ use glam::{DVec3, Quat, Vec3};
 /// Pitch is kept within this many radians of level.
 pub const PITCH_LIMIT: f32 = 1.5;
 
+/// How fast the frame turns to another up, radians per second: around the
+/// Earth in seconds is slower.
+const TURNS: f32 = 3.0;
+
 #[derive(Clone, Copy, Debug)]
 pub struct FlyCamera {
     /// The eye in world space, in f64: a planet's surface is millions of
@@ -57,9 +61,10 @@ impl FlyCamera {
         self.pending_forward = Some(forward);
     }
 
-    /// Follow the local vertical `up` of the ground at the eye (`None`: no
-    /// voxel ground, +Y).
-    pub fn follow_ground(&mut self, up: Option<DVec3>) {
+    /// Follow the local vertical `up` at the eye (`None`: nothing has one
+    /// there, +Y), `seconds` after the last time: from one planet's to
+    /// another's it turns over a moment.
+    pub fn follow_ground(&mut self, up: Option<DVec3>, seconds: f32) {
         let target = up.map_or(Vec3::Y, |up| up.as_vec3()).normalize_or(Vec3::Y);
         match self.pending_forward.take() {
             // A pose set from outside: its view direction within the frame at it.
@@ -67,7 +72,7 @@ impl FlyCamera {
                 self.frame = Quat::from_rotation_arc(Vec3::Y, target);
                 self.set_forward(forward);
             }
-            None => self.frame = transported(self.frame, target),
+            None => self.frame = transported(self.frame, target, TURNS * seconds),
         }
     }
 
@@ -157,9 +162,13 @@ fn basis(frame: Quat, yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
     (forward, right, up)
 }
 
-/// `frame` turned by the smallest rotation that takes its up to `up`.
-fn transported(frame: Quat, up: Vec3) -> Quat {
-    (Quat::from_rotation_arc(frame * Vec3::Y, up) * frame).normalize()
+/// `frame` turned by the smallest rotation that takes its up to `up`, by at
+/// most `most` radians.
+fn transported(frame: Quat, up: Vec3, most: f32) -> Quat {
+    let turn = Quat::from_rotation_arc(frame * Vec3::Y, up);
+    let angle = Quat::IDENTITY.angle_between(turn);
+    let part = if angle > most { most / angle } else { 1.0 };
+    (Quat::IDENTITY.slerp(turn, part) * frame).normalize()
 }
 
 #[cfg(test)]
@@ -183,7 +192,7 @@ mod tests {
     fn the_frame_follows_the_local_vertical_with_a_level_horizon() {
         // 30 degrees from the pole of a planet centred at the origin.
         let local_up = Vec3::new(0.5, 0.866_025_4, 0.0);
-        let frame = transported(Quat::IDENTITY, local_up);
+        let frame = transported(Quat::IDENTITY, local_up, f32::MAX);
         assert!((frame * Vec3::Y).abs_diff_eq(local_up, 1e-5));
         for yaw in [0.0, 1.0, 2.5, -2.0] {
             let (forward, right, up) = basis(frame, yaw, 0.0);
@@ -207,7 +216,7 @@ mod tests {
         for step in 1..=450 {
             let angle = (step as f32 * 0.1).to_radians();
             let up = Vec3::new(angle.sin(), angle.cos(), 0.0);
-            frame = transported(frame, up);
+            frame = transported(frame, up, TURNS / 60.0);
             let forward = basis(frame, 0.4, -0.2).0;
             // The view turns only as much as the vertical does.
             assert!(
@@ -227,7 +236,7 @@ mod tests {
         let wanted = Vec3::new(0.2, 0.1, -0.9).normalize();
         let mut camera = FlyCamera::new(DVec3::ZERO, 0.0, 0.0);
         camera.set_pose(eye, wanted);
-        camera.follow_ground(Some(up));
+        camera.follow_ground(Some(up), 0.0);
         assert!(camera.forward().abs_diff_eq(wanted, 1e-5));
         assert!(camera.frame_up().abs_diff_eq(up.as_vec3(), 1e-5));
         // Flying forward stays level: the height above the centre holds to
@@ -239,10 +248,28 @@ mod tests {
         assert!(moved.dot(up).abs() < 1e-6);
     }
 
+    /// From one planet to the one above it: the horizon rolls over in about a
+    /// second, not in a frame, and ends upright there.
+    #[test]
+    fn another_planets_up_is_taken_over_a_moment() {
+        let mut camera = FlyCamera::new(DVec3::ZERO, 0.3, 0.1);
+        camera.follow_ground(Some(DVec3::Y), 0.0);
+        let mut frames = 0;
+        while !camera.frame_up().abs_diff_eq(Vec3::NEG_Y, 1e-3) {
+            let before = camera.frame_up();
+            camera.follow_ground(Some(DVec3::NEG_Y), 1.0 / 60.0);
+            let turned = before.angle_between(camera.frame_up());
+            assert!(turned < 0.051, "frame {frames}: {turned}");
+            frames += 1;
+            assert!(frames < 70);
+        }
+        assert!(frames > 50, "{frames}");
+    }
+
     #[test]
     fn flat_worlds_keep_y_up() {
         let mut camera = FlyCamera::new(DVec3::new(1.0, 2.0, 3.0), 0.4, -0.2);
-        camera.follow_ground(None);
+        camera.follow_ground(None, 0.0);
         assert!(camera.frame_up().abs_diff_eq(Vec3::Y, 1e-6));
         let (yaw, pitch) = camera.world_yaw_pitch();
         assert!((yaw - 0.4).abs() < 1e-5 && (pitch + 0.2).abs() < 1e-5);

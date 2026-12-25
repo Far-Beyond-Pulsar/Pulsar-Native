@@ -1,6 +1,7 @@
 //! The level editor toolbars: the global toolbar, mode and snap controls, playback and
 //! time scale, view modes and the menus.
 
+use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use rust_i18n::t;
@@ -46,6 +47,7 @@ impl ToolbarPanel {
         state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         gpu_engine: Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
+        mailbox: Option<HelioEditorMailbox>,
         cx: &mut Context<V>,
     ) -> impl IntoElement
     where
@@ -95,12 +97,10 @@ impl ToolbarPanel {
                 .child(self.render_separator(cx))
                 .child({
                     let _scope = gpui::render_stats::scope("toolbar: save button");
-                    self.render_save_button(state_arc.clone(), gpu_engine.clone())
+                    self.render_save_button(state_arc.clone(), mailbox.clone())
                 })
                 .when(Self::is_source_build(), |el| {
-                    el.child(
-                        self.render_save_as_default_button(state_arc.clone(), gpu_engine.clone()),
-                    )
+                    el.child(self.render_save_as_default_button(state_arc.clone(), mailbox))
                 }),
         )
     }
@@ -145,7 +145,7 @@ impl ToolbarPanel {
     fn render_save_button(
         &self,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-        gpu_engine: Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
+        mailbox: Option<HelioEditorMailbox>,
     ) -> impl IntoElement {
         let state_clone = state_arc.clone();
         Button::new("toolbar_save_scene")
@@ -171,23 +171,11 @@ impl ToolbarPanel {
                 crate::ui::save::save_level(
                     state_clone.clone(),
                     path,
-                    Self::editor_camera(&gpu_engine),
+                    mailbox.as_ref().map(crate::ui::panel::editor_camera),
                     window,
                     cx,
                 );
             })
-    }
-
-    /// The editor camera pose to store in the saved level.
-    fn editor_camera(
-        gpu_engine: &Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
-    ) -> Option<crate::scene_edit::LevelEditorCameraState> {
-        let camera = gpu_engine.try_lock().ok()?.editor_camera_state()?;
-        Some(crate::scene_edit::LevelEditorCameraState {
-            position: camera.position,
-            yaw: camera.yaw,
-            pitch: camera.pitch,
-        })
     }
 
     fn is_source_build() -> bool {
@@ -204,7 +192,7 @@ impl ToolbarPanel {
     fn render_save_as_default_button(
         &self,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-        gpu_engine: Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
+        mailbox: Option<HelioEditorMailbox>,
     ) -> impl IntoElement {
         let state_clone = state_arc.clone();
         Button::new("save_as_default_level")
@@ -261,7 +249,7 @@ impl ToolbarPanel {
                 crate::ui::save::save_in_background(
                     state_clone.clone(),
                     path,
-                    Self::editor_camera(&gpu_engine),
+                    mailbox.as_ref().map(crate::ui::panel::editor_camera),
                     crate::ui::save::SaveKind::Copy,
                     window,
                     cx,
