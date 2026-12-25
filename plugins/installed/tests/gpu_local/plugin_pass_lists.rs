@@ -214,6 +214,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "IndirectDispatch",
                     "OcclusionCull",
                     "GBuffer",
+                    "GBufferFeedbackDraws",
                     "GBufferFeedback",
                     "TransparentPass",
                     "TransparentFeedbackPass",

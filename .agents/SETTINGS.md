@@ -317,7 +317,7 @@ root's `configure_renderer` and read by every kind's feedback node with `BuildEn
 `FeedbackConfig` (the live values, `helio_mats::FeedbackConfig`, handed to the table through
 `TextureDemandPort::set_config` by the host part, which holds a `pulsar_settings::project::Watch` on the owner:
 one atomic load a frame, a read of the database only after a change) and the host's ring depth. Each default is the
-constant the pass was built with (`helio_mats::feedback::{DECIMATE, PERIOD, DEPTH_EPSILON, DEPTH_SLOPE_SCALE}`,
+constant the pass was built with (`helio_mats::feedback::{DECIMATE, PERIOD, SHARE, DEPTH_EPSILON, DEPTH_SLOPE_SCALE}`,
 `engine_backend::scene::texture_demand_feedback::DEMAND_RING`); tests assert the numbers, that every key changes
 exactly the reader it names, and which keys rebuild.
 
@@ -326,6 +326,7 @@ exactly the reader it names, and which keys rebuild.
 | `enabled` | true | switch | `texture_feedback_layout`: the kinds' nodes register no feedback pass, the table never runs one (no measurement, nothing submitted, every texture stays at the level the budget gives it) | rebuilds the graph |
 | `resolution_divisor` | 4 | 1, 2, 4, 8, 16 | `texture_feedback_layout`: the pass's viewport, `TextureFeedbackParams::decimate`, the pipelines' `TEXTURE_DEMAND_FOOTPRINT = 1/divisor` | rebuilds the graph |
 | `period_frames` | 1 | 1 to 64 | `FeedbackClock::advance` (the table counts its own renders; see "the clock" in `feedback.rs`) | live |
+| `share` | 4 | 1 to 16 | `FeedbackClock::slice`: runs that together draw every visible mesh instance, each another part of them (`FeedbackSlice`; the meshes' `GBufferFeedbackDraws` thins the culled indirect draws) | live |
 | `sample_pattern` | `bayer` | `bayer`, `raster` | `feedback::origin`: which texel of each block a run samples | live |
 | `depth_epsilon` | 1e-5 | 1e-7 to 1e-3 | `TextureFeedbackParams`, read by `texture_feedback_visible`: relative tolerance of "the same surface" | live (a uniform) |
 | `depth_slope_scale` | 0.5 | 0 to 4 | the same: the share of the visible surface's own depth change across a pixel the guard allows | live (a uniform) |
