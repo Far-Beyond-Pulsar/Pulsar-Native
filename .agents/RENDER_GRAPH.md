@@ -158,7 +158,7 @@ and `enabled` off bypasses them, declared ports, disabled plugin => absent).
 | meshes | `helio.pass.virtual_geometry_portals`, `virtual_geometry_sets` | the same chain for what portals show, and for instance sets | phase GBuffer drawers |
 | meshes | `helio.pass.portal_occurrence_cull`, `gbuffer_portal_occurrences` | Culling / Geometry: Through Portals | slot Visibility, 20; phase GBuffer drawer |
 | meshes | `helio.pass.gbuffer_classic_sources` | Geometry: GBuffer Offered Instances | phase GBuffer drawer: instances another plugin offers |
-| meshes | `helio.pass.mesh_instance_sets`, `mesh_instance_set_shadow` | instance sets: cull, and their shadows | `MESH_INSTANCE_SETS_PLAN.md` |
+| meshes | `helio.pass.mesh_instance_sets`, `mesh_instance_set_shadow` | instance sets: cull, and their shadows | `MESH_INSTANCE_SETS.md` |
 | meshes | `helio.pass.impostor_*` (cull, gbuffer, gbuffer_late, trace_grid, trace, coarse_sun and two debug nodes) | mesh impostors | `MESH_IMPOSTOR_PLAN.md` |
 | meshes | `helio.pass.mesh_ground` | Meshes: Foliage Ground | before phase GBuffer, 1 |
 | meshes | `helio.pass.canopy_sky_occlusion` | Meshes: Canopy Sky Occlusion | slot LightingInputs, -20 |

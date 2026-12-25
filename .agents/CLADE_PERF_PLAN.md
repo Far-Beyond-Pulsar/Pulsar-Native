@@ -2,8 +2,8 @@
 
 > **Newest numbers: "As built, near passes (2026-12-22)" at the end of this file.** They replace the timings below.
 > **State on 2026-12-21, which overrides every "nothing was compiled or run" below.** P0 to P6b, the flicker fix
-> and the raster change are compiled and are in the editors built from 2026-12-20 20:45 on. They are still
-> uncommitted. Measured in the editor on `forest_ref_layout`, low over a tree, Clade on for the tree layer: frame
+> and the raster change are compiled and are in the editors built from 2026-12-20 20:45 on. They are
+> on main. Measured in the editor on `forest_ref_layout`, low over a tree, Clade on for the tree layer: frame
 > 26.9 ms, `GBufferClassicSources` about 0, `VgRasterEarlyFoliage` 11.6 ms (10.7 before the raster change),
 > `VgCullEarlyFoliage` 5.5 ms (5.4 before). **The full-mesh path is gone, the 10 ms target is not met, and the
 > raster change gave no gain.** The leaf flashing was still seen with the budget fix in and with two-phase

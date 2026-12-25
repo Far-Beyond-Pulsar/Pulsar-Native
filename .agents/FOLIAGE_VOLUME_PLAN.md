@@ -1,6 +1,7 @@
 # Foliage volume plan: one component for all foliage
 
-Phase V1 is built (see "As built" at the end); the rest is design. Decision (user, 2026-12-09): the old foliage component and the stored
+Phases V1 to V4 are built (see "As built" at the end, which also says what is not and what has not been run); the text
+before it is the design. Decision (user, 2026-12-09): the old foliage component and the stored
 foliage layer become ONE component, a foliage volume, that is editable, holds millions of plants as packed
 cell records, and draws meshes, blades and more. No old component stays. Virtual geometry is opt-in per
 volume (`virtual_geometry`, default off) with `smart_parts` (default off) under it; a volume's settings apply
