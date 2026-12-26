@@ -334,9 +334,28 @@ fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
     project.assert_tabs(&["Old/Maps copy/b.txt", "Levels/b.txt", "Old/Maps/b.txt"]);
 }
 
+struct NoTabs;
+
+impl file_tabs::FileTabs for NoTabs {
+    fn rename_refused(&self, _: &Path, _: &App) -> Option<String> {
+        None
+    }
+
+    fn renamed(&self, _: &Path, _: &Path, _: &mut App) {}
+}
+
 #[gpui::test]
 fn a_refusal_is_shown_while_another_program_is_in_use(cx: &mut TestAppContext) {
+    // Opened before the editor window, and draws no messages.
+    cx.update(ui::init);
+    cx.update(ui::themes::init);
+    let settings = cx.add_window(|window, cx| {
+        let view = cx.new(|_| gpui::Empty);
+        ui::Root::new(view.into(), window, cx)
+    });
+    let settings = gpui::AnyWindowHandle::from(settings);
     let (project, cx) = Project::open(&["a.txt", "b.txt"], cx);
+    cx.update(|window, cx| file_tabs::install(NoTabs, window.window_handle(), cx));
     project.orphan("b.txt");
     cx.deactivate_window();
     let shown = |cx: &mut VisualTestContext| cx.update(|w, cx| w.notifications(cx).len());
@@ -348,8 +367,13 @@ fn a_refusal_is_shown_while_another_program_is_in_use(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown(cx), 1);
 
+    // Nobody saw it yet, so it does not hide itself.
     project.act(cx, |_, _, _| ());
-    assert_eq!(shown(cx), 0);
+    assert_eq!(shown(cx), 1);
+    let elsewhere = settings.update(cx, |_, w, cx| w.notifications(cx).len());
+    assert_eq!(elsewhere.unwrap(), 0);
+    cx.update(|window, cx| window.clear_notifications(cx));
+    project.act(cx, |_, _, _| ());
 }
 
 #[gpui::test]
