@@ -11,7 +11,7 @@ use pulsar_scenedb::{Entity, World};
 use std::sync::Arc;
 
 use super::plan::{part_of, StreamedCells};
-use super::{length, StreamingSettings};
+use super::{length, ObjectsOut, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
     RuntimeLevelError,
@@ -62,12 +62,18 @@ pub struct LevelStreaming {
     /// Where the sources were when everything near them was in and the rest
     /// was out.
     settled_at: Option<Vec<[f64; 3]>>,
+    /// The streaming objects whose stand-ins are drawn.
+    out: ObjectsOut,
+    /// The entities that hold the stand-ins.
+    holders: Vec<Entity>,
 }
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
         let mut unit_of = HashMap::with_capacity(plan.objects());
+        let out = ObjectsOut::default();
         for cell in &plan.cells {
+            out.set(cell.numbers.iter().copied(), true);
             for unit in cell.units.clone() {
                 for object in &cell.file.objects[plan.units[unit].objects.clone()] {
                     unit_of.insert(object.id.clone(), unit);
@@ -81,6 +87,8 @@ impl LevelStreaming {
             destroyed: HashSet::new(),
             work: None,
             settled_at: None,
+            out,
+            holders: Vec::new(),
             plan,
         }
     }
@@ -124,6 +132,11 @@ impl LevelStreaming {
     pub fn step(&mut self, world: &mut World, sources: &[[f64; 3]], budget: Duration) -> bool {
         profiling::profile_scope!("level_streaming::step");
         let started = Instant::now();
+        for stand_ins in std::mem::take(&mut self.plan.stand_ins) {
+            let holder = world.spawn();
+            stand_ins.place(world, holder, self.out.clone());
+            self.holders.push(holder);
+        }
         loop {
             let Some(work) = self.work.take().or_else(|| self.next_work(world, sources)) else {
                 return true;
@@ -140,6 +153,13 @@ impl LevelStreaming {
             if started.elapsed() >= budget {
                 return false;
             }
+        }
+    }
+
+    /// The level ends: what stood in for its objects goes.
+    pub fn end(&mut self, world: &mut World) {
+        for holder in self.holders.drain(..) {
+            world.despawn(holder);
         }
     }
 
@@ -253,11 +273,13 @@ impl LevelStreaming {
         match hydration.step(world, budget) {
             Ok(HydrationProgress::More) => Some(Work::Load { cell, hydration }),
             Ok(HydrationProgress::Done(_)) => {
-                for unit in self.plan.cells[cell].units.clone() {
+                let of = &self.plan.cells[cell];
+                for unit in of.units.clone() {
                     if self.units[unit] == Presence::Out {
                         self.units[unit] = Presence::In;
                     }
                 }
+                self.out.set(of.numbers.iter().copied(), false);
                 None
             }
             Err(error) => {
@@ -331,6 +353,11 @@ impl LevelStreaming {
         if !as_authored {
             return Presence::Stays;
         }
+        // One play destroyed has no stand-in either.
+        let numbers = &self.plan.cells[cell].numbers[self.plan.units[unit].objects.clone()];
+        let left = members.iter().zip(numbers);
+        let left = left.filter(|(object, _)| !self.destroyed.contains(&object.id));
+        self.out.set(left.map(|(_, number)| *number), true);
         world.despawn_tree(entity);
         Presence::Out
     }

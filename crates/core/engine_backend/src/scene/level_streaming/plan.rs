@@ -8,7 +8,8 @@ use glam::DMat4;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
-use super::{Box3, Reach, StreamingClassRegistration};
+use super::stand_ins::Makers;
+use super::{Box3, PlaceStandIns, Reach, StandInObject, StreamingClassRegistration};
 use crate::scene::hierarchy_transform::{file_has_world_space_transforms, to_matrix};
 use crate::scene::runtime_level::{
     component_records_of, object_type, persisted_components, version_string, ComponentRecord,
@@ -58,6 +59,8 @@ pub struct StreamedCells {
     pub(super) settings: StreamingSettings,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
+    /// What is drawn of the objects that are out, until it is in the world.
+    pub(super) stand_ins: Vec<Box<dyn PlaceStandIns>>,
 }
 
 /// Objects that come and go together.
@@ -67,6 +70,8 @@ pub(super) struct Cell {
     pub(super) range: f64,
     /// Its objects and their components, unit after unit.
     pub(super) file: Arc<SceneFile>,
+    /// What [`super::ObjectsOut`] calls each object of `file`.
+    pub(super) numbers: Vec<u32>,
     /// Its units, in [`StreamedCells::units`].
     pub(super) units: Range<usize>,
 }
@@ -117,7 +122,8 @@ impl PreparedLevelFile {
             pulsar_plugins::registered::<StreamingClassRegistration>()
                 .map(|class| (class.class_name, class.reach))
                 .collect();
-        let tree = Tree::of(&self.file, &reaches, kept);
+        let mut makers = Makers::registered();
+        let tree = Tree::of(&self.file, &reaches, kept, &mut makers);
         let units = tree.units(settings);
         // What an author asks first: why is this level still whole?
         tracing::info!(
@@ -130,7 +136,7 @@ impl PreparedLevelFile {
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
-        Some(take_units(file, &tree, units, settings))
+        Some(take_units(file, &tree, units, settings, makers))
     }
 }
 
@@ -162,10 +168,29 @@ struct Own<'a> {
     kept_by: Option<&'a str>,
 }
 
+impl Own<'_> {
+    /// The object as a subtree of its own, placed by `matrix`.
+    fn at(&self, matrix: &DMat4) -> Subtree {
+        let scale = [matrix.x_axis, matrix.y_axis, matrix.z_axis]
+            .map(|axis| axis.truncate().length())
+            .into_iter()
+            .fold(0.0, f64::max);
+        Subtree {
+            streams: self.streams,
+            has_components: self.has_components,
+            bounds: Box3::sphere(
+                matrix.w_axis.truncate().to_array(),
+                f64::from(self.reach) * scale,
+            ),
+        }
+    }
+}
+
 fn own<'a>(
     object: &SceneObject,
     records: &'a [ComponentRecord],
     reaches: &HashMap<&str, Reach>,
+    mut stand_in: impl FnMut(&str, &dyn std::any::Any),
 ) -> Own<'a> {
     let mut own = Own {
         streams: object_type(object.object_type) != ObjectType::Camera
@@ -185,8 +210,12 @@ fn own<'a>(
                 enabled: record.enabled,
                 data: record.data.clone(),
             };
-            let value = pulsar_world_registry::instances::decode_record(&record);
-            reach(value.ok()??.as_ref())
+            let value = pulsar_world_registry::instances::decode_record(&record).ok()??;
+            let reach = reach(value.as_ref());
+            if reach.is_some() && record.enabled {
+                stand_in(&record.class_name, value.as_ref());
+            }
+            reach
         });
         match reach {
             Some(reach) if reach.is_finite() => own.reach = own.reach.max(reach),
@@ -199,8 +228,36 @@ fn own<'a>(
     own
 }
 
+/// The children of each object, and the objects with no parent.
+fn children_of(parent: &[Option<usize>]) -> (Vec<Vec<usize>>, Vec<usize>) {
+    let mut children = vec![Vec::new(); parent.len()];
+    let mut roots = Vec::new();
+    for (index, parent) in parent.iter().enumerate() {
+        match parent {
+            Some(parent) => children[*parent].push(index),
+            None => roots.push(index),
+        }
+    }
+    (children, roots)
+}
+
+/// Whether each object is shown: a hidden one hides what is under it. Parents
+/// come before children.
+fn visible(objects: &[SceneObject], parent: &[Option<usize>]) -> Vec<bool> {
+    let mut visible = Vec::with_capacity(objects.len());
+    for (object, parent) in objects.iter().zip(parent) {
+        visible.push(object.visible && parent.is_none_or(|parent| visible[parent]));
+    }
+    visible
+}
+
 impl Tree {
-    fn of(file: &SceneFile, reaches: &HashMap<&str, Reach>, kept: &HashSet<String>) -> Self {
+    fn of(
+        file: &SceneFile,
+        reaches: &HashMap<&str, Reach>,
+        kept: &HashSet<String>,
+        makers: &mut Makers,
+    ) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -211,14 +268,8 @@ impl Tree {
             .iter()
             .map(|object| by_id.get(object.parent.as_deref()?).copied())
             .collect();
-        let mut children = vec![Vec::new(); objects.len()];
-        let mut roots = Vec::new();
-        for (index, parent) in parent.iter().enumerate() {
-            match parent {
-                Some(parent) => children[*parent].push(index),
-                None => roots.push(index),
-            }
-        }
+        let (children, roots) = children_of(&parent);
+        let visible = visible(objects, &parent);
 
         let persisted = persisted_components(&file.components);
         let mut named = References::new(&by_id);
@@ -243,22 +294,20 @@ impl Tree {
             for value in object.props.values() {
                 named.read(Some(index), value);
             }
-            let own = own(object, &records, reaches);
+            let own = own(object, &records, reaches, |class, component| {
+                if visible[index] {
+                    let object = StandInObject {
+                        number: index as u32,
+                        id: &object.id,
+                        transform: &matrix,
+                    };
+                    makers.add(class, object, component);
+                }
+            });
             if let Some(class) = own.kept_by {
                 *kept_by.entry(class.to_owned()).or_insert(0) += 1;
             }
-            let scale = [matrix.x_axis, matrix.y_axis, matrix.z_axis]
-                .map(|axis| axis.truncate().length())
-                .into_iter()
-                .fold(0.0, f64::max);
-            subtree.push(Subtree {
-                streams: own.streams,
-                has_components: own.has_components,
-                bounds: Box3::sphere(
-                    matrix.w_axis.truncate().to_array(),
-                    f64::from(own.reach) * scale,
-                ),
-            });
+            subtree.push(own.at(&matrix));
         }
         for id in file.blueprint_bindings.keys() {
             if let Some(object) = by_id.get(id.as_str()) {
@@ -394,6 +443,7 @@ fn take_units(
     tree: &Tree,
     tops: Vec<usize>,
     settings: StreamingSettings,
+    makers: Makers,
 ) -> StreamedCells {
     let mut by_place: BTreeMap<Place, Vec<usize>> = BTreeMap::new();
     for top in tops {
@@ -422,10 +472,12 @@ fn take_units(
         let first = units.len();
         let mut bounds = Box3::EMPTY;
         let mut own_objects: Vec<SceneObject> = Vec::new();
+        let mut numbers: Vec<u32> = Vec::new();
         for top in tops {
             bounds = bounds.with(tree.subtree[top].bounds);
             let start = own_objects.len();
             let members = tree.objects_of(top);
+            numbers.extend(members.iter().map(|at| *at as u32));
             own_objects.extend(members.into_iter().filter_map(|at| objects[at].take()));
             units.push(Unit {
                 objects: start..own_objects.len(),
@@ -439,15 +491,18 @@ fn take_units(
             bounds,
             range: settings.load_range * f64::from(level).exp2(),
             file: Arc::new(part_of(file, own_objects, Value::Object(own_components))),
+            numbers,
             units: first..units.len(),
         });
     }
+    let stand_ins = makers.finish(&|number| objects[number as usize].is_none());
     file.objects = objects.into_iter().flatten().collect();
     file.components = Value::Object(components);
     StreamedCells {
         settings,
         cells,
         units,
+        stand_ins,
     }
 }
 

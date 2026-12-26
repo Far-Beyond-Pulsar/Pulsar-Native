@@ -552,9 +552,12 @@ impl TickLoop {
     /// native script actors go on.
     pub(super) fn end_level(&mut self) {
         profiling::profile_scope!("TickLoop::end_level");
-        self.levels.streaming = None;
+        let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
+        if let Some(mut streaming) = streaming {
+            streaming.end(world);
+        }
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {
             let mut driver = driver
