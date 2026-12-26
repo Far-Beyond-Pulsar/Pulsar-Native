@@ -1,0 +1,67 @@
+name: Comment Guard
+
+# Hides comments by outsiders that contain a command which downloads and runs code, and warns the
+# thread. What it looks for and how to add it to another repository: .github/scripts/comment-guard/README.md
+#
+# These events always run the copy of this file on the default branch, so a pull request can't change
+# the guard that reads it. What people write is only ever read from the event file by the script: never
+# put `github.event.*.body`, or any other text a stranger can write, in a `run:` line of this file.
+# jactionlint ignore=concurrency-limits
+on:
+  issues:
+    types: [opened, edited]
+  # Safe here: the job runs only the script from `main`, and the script checks who wrote the comment.
+  # jactionlint ignore=dangerous-triggers
+  issue_comment:
+    types: [created, edited]
+  discussion:
+    types: [created, edited]
+  discussion_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  # Reviews of a pull request from a fork get a read-only token, so nothing can be hidden when they
+  # arrive. The sweep finds those, and anything an event missed.
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      alert:
+        description: GitHub login to mention when something is hidden
+        type: string
+        default: Tuafo
+
+permissions: {}
+
+jobs:
+  guard:
+    name: comment guard
+    if: >-
+      github.repository_owner == 'Far-Beyond-Pulsar' &&
+      (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the script
+      issues: write # hide comments on issues, post the notice
+      pull-requests: write # the same on pull requests
+      discussions: write # the same on discussions
+    steps:
+      # Named in full because another repository can call this workflow, and always `main`: never the
+      # code of the pull request a comment is on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Far-Beyond-Pulsar/Pulsar-Native
+          ref: main
+          sparse-checkout: .github/scripts/comment-guard
+          persist-credentials: false
+
+      - name: Look for download-and-run commands
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALERT: ${{ inputs.alert || 'Tuafo' }}
+          MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'sweep' || 'event' }}
+        run: node .github/scripts/comment-guard/guard.mjs "$MODE"

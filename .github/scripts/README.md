@@ -40,3 +40,7 @@ If the GitHub Models API request fails (rate limits, network issues, etc.), the 
 - requests
 
 These are automatically installed by the workflow.
+
+## comment-guard/
+
+Hides comments by outsiders that contain a download-and-run command. See [its README](comment-guard/README.md).

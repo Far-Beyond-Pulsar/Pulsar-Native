@@ -1,0 +1,27 @@
+name: Comment Guard Tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/scripts/comment-guard/**"
+      - ".github/workflows/comment-guard*.yml"
+
+concurrency:
+  group: comment-guard-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: comment guard tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts/comment-guard
+          persist-credentials: false
+
+      - run: node --test .github/scripts/comment-guard/*.test.mjs
