@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "awk -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-download-and-run.awk\" || exit 1",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
