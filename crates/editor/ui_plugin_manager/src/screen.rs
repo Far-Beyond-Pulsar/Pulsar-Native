@@ -6,16 +6,17 @@ use pulsar_project::external::{self, State};
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
-use ui_common::PulsarWindowExt as _;
 use ui::{
+    ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState, TextInput},
-    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
+    v_flex,
 };
+use ui_common::PulsarWindowExt as _;
 
 use crate::components::{
-    detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
+    DetailRow, detail_rows, render_detail_row, render_empty_state, render_plugin_item,
 };
 use crate::handlers;
 use crate::license_window::{LicenseRequest, LicenseWindow};

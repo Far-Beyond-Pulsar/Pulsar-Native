@@ -402,14 +402,20 @@ mod tests {
 
     fn cards(mut config: helio::RendererConfig) -> helio::RendererConfig {
         if ON.get()[0] {
-            config.features.edit::<UpscalerChoice>().prefer("test.cards");
+            config
+                .features
+                .edit::<UpscalerChoice>()
+                .prefer("test.cards");
         }
         config
     }
 
     fn any(mut config: helio::RendererConfig) -> helio::RendererConfig {
         if ON.get()[1] {
-            config.features.edit::<UpscalerChoice>().otherwise("test.any");
+            config
+                .features
+                .edit::<UpscalerChoice>()
+                .otherwise("test.any");
         }
         config
     }
