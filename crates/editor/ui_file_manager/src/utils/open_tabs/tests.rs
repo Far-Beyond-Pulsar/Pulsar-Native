@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
 use pulsar_lsp::{path_key, LspTextEdit};
+use ui::ContextModal as _;
 
 use super::*;
 use crate::components::FileManagerDrawer;
@@ -331,6 +332,24 @@ fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
         drawer.paste_into(&old, cx);
     });
     project.assert_tabs(&["Old/Maps copy/b.txt", "Levels/b.txt", "Old/Maps/b.txt"]);
+}
+
+#[gpui::test]
+fn a_refusal_is_shown_while_another_program_is_in_use(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "b.txt"], cx);
+    project.orphan("b.txt");
+    cx.deactivate_window();
+    let shown = |cx: &mut VisualTestContext| cx.update(|w, cx| w.notifications(cx).len());
+    assert_eq!(shown(cx), 0);
+    project.drawer.update_in(cx, |drawer, _, cx| {
+        let renamed = drawer.rename_path(&project.path("a.txt"), "b.txt", cx);
+        assert!(renamed.is_err());
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(cx), 1);
+
+    project.act(cx, |_, _, _| ());
+    assert_eq!(shown(cx), 0);
 }
 
 #[gpui::test]

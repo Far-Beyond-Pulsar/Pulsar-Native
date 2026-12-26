@@ -36,16 +36,20 @@ pub fn rename_refused(path: &Path, cx: &App) -> Option<String> {
 }
 
 /// Show `reason` for a rename or move that did not happen, in the window in use.
+///
+/// During a drop from another program no window of ours is in use: then the
+/// first editor window shows it.
 pub fn say_refused(reason: String, cx: &mut App) {
     // Often called inside an update of that window.
     cx.defer(move |cx| {
-        let Some(window) = cx.active_window() else {
+        let mut windows = cx.active_window().into_iter().chain(cx.windows());
+        // Not through the typed handle: that holds the root, which the message needs.
+        let Some(window) = windows.find(|window| window.downcast::<ui::Root>().is_some()) else {
+            tracing::warn!("no window can show a refused rename: {reason}");
             return;
         };
         let shown = window.update(cx, |_, window, cx| {
-            if window.root::<ui::Root>().flatten().is_some() {
-                window.push_notification(Notification::warning(reason), cx);
-            }
+            window.push_notification(Notification::warning(reason), cx);
         });
         if let Err(error) = shown {
             tracing::warn!("a refused rename could not be shown: {error}");
