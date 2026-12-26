@@ -37,6 +37,7 @@ use super::super::nav_sidebar::model::SavedSidebar;
 use super::dormant::{self, AnchorKey, DormantLeaf, DormantRoot};
 use super::owned;
 use super::probe::Probed;
+use super::repeats;
 use super::window_geometry::SavedWindow;
 
 /// Bump when the format changes incompatibly.
@@ -448,6 +449,15 @@ impl SavedWindowLayout {
             if let Some(AnchorKey::File(file)) = &mut leaf.anchor {
                 *file = absolute_path(file, root);
             }
+        }
+    }
+
+    /// Leave each file one tab per saved tree (see [`repeats`]). Call after
+    /// [`Self::absolutize`].
+    pub fn drop_repeated_files(&mut self) {
+        edit_roots(&mut self.dock, &mut |_, tree| repeats::drop_repeats(tree));
+        for popout in &mut self.popouts {
+            repeats::drop_repeats(&mut popout.dock);
         }
     }
 
