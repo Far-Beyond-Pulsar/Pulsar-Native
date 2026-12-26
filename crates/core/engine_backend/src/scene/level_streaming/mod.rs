@@ -14,7 +14,7 @@ mod plan;
 mod run;
 
 pub(super) use plan::part_of;
-pub use plan::{StreamedCells, StreamingSettings};
+pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
 pub use run::LevelStreaming;
 
 /// How far a component matters around its object, in the object's own units (a
