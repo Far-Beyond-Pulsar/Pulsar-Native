@@ -79,6 +79,9 @@ pub struct SceneDomain {
     /// The level file being loaded, until it is the current one or its load
     /// failed (see [`Self::begin_opening`]).
     opening: Option<PathBuf>,
+    /// A level is being loaded into the scene: its world is partly the old
+    /// level and partly the new one, so nothing saves it.
+    loading: bool,
     /// Whether the scene has unsaved changes.
     pub has_unsaved_changes: bool,
     /// Monotonic revision counter — bumped on every mutation so pollers
@@ -220,6 +223,7 @@ impl Default for SceneDomain {
             class_updates: 0,
             current_scene: None,
             opening: None,
+            loading: false,
             has_unsaved_changes: false,
             revision: 0,
             pending_selection_sync: false,
@@ -250,6 +254,7 @@ impl SceneDomain {
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
             opening: self.opening.clone(),
+            loading: self.loading,
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             pending_selection_sync: self.pending_selection_sync,
@@ -395,6 +400,7 @@ impl SceneDomain {
     /// later for a large level; until then [`Self::tab_file`] answers for it.
     pub fn begin_opening(&mut self, path: Option<PathBuf>) {
         self.opening = path;
+        self.loading = true;
     }
 
     /// The load of `path` ended, loaded or not. A later request for another
@@ -402,7 +408,13 @@ impl SceneDomain {
     pub fn finish_opening(&mut self, path: Option<&Path>) {
         if self.opening.as_deref() == path {
             self.opening = None;
+            self.loading = false;
         }
+    }
+
+    /// Whether a level is being loaded into the scene.
+    pub fn is_loading(&self) -> bool {
+        self.loading
     }
 
     /// The file the editor's tab stands for: the level being loaded, else the
