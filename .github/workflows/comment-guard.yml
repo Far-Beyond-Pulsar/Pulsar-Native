@@ -28,11 +28,6 @@ on:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
   workflow_call:
-    inputs:
-      alert:
-        description: GitHub login to mention when something is hidden
-        type: string
-        default: Tuafo
 
 permissions: {}
 
@@ -62,6 +57,5 @@ jobs:
       - name: Look for download-and-run commands
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ALERT: ${{ inputs.alert || 'Tuafo' }}
           MODE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'sweep' || 'event' }}
         run: node .github/scripts/comment-guard/guard.mjs "$MODE"

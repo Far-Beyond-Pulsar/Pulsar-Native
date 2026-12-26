@@ -1,7 +1,7 @@
 # Comment guard
 
 Attackers answer new issues with a fake fix: a command that downloads a script and runs it. The guard hides such
-comments when an outsider posts them, warns the thread, and mentions a maintainer. The workflow is
+comments when an outsider posts them, warns the thread, and mentions the owners. The workflow is
 [`comment-guard.yml`](../../workflows/comment-guard.yml).
 
 ## What it does
@@ -21,6 +21,14 @@ comment alone unless its author edits it.
 
 Every 15 minutes a sweep reads what was written in the last 90. It is needed for reviews of pull requests from forks,
 where GitHub gives the event a read-only token.
+
+## Who is told
+
+The notice mentions every login in [`alert.txt`](alert.txt), one per line. All repositories read the list on this
+repository's `main`, so this is the only place to change it.
+
+It lists people and not a team, because a workflow's own token cannot see the organization's teams, so its mention of
+one notifies nobody. That would take a token that can read the organization's members.
 
 ## What it does not catch
 
@@ -73,4 +81,3 @@ jobs:
 ```
 
 Add `discussion` and `discussion_comment`, both with `types: [created, edited]`, if the repository has discussions.
-Someone else can be alerted with `with: { alert: their-login }` under `uses`.

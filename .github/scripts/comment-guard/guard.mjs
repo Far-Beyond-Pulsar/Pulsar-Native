@@ -157,7 +157,7 @@ const HEADLINES = {
   opening: "Be careful with the text that opens this thread",
 };
 
-/** `state` is a key of `HEADLINES`: what became of the text the notice is about. */
+/** `alert` lists the logins to mention; `state` is a key of `HEADLINES`: what became of the text the notice is about. */
 export function noticeFor({ id, url, author }, reason, alert, state) {
   return [
     `⚠️ **${HEADLINES[state]}: it ${reason}.**`,
@@ -166,7 +166,7 @@ export function noticeFor({ id, url, author }, reason, alert, state) {
       "Fake fixes like this are used to steal passwords and keys. If you already ran it, disconnect that computer " +
       "from the internet and change your passwords from another one.",
     "",
-    `${alert ? `@${alert}, please check ` : "Maintainers, please check "}[what \`${author}\` wrote](${url}). ` +
+    `${alert.map((login) => `@${login}`).join(" ") || "Maintainers"}, please check [what \`${author}\` wrote](${url}). ` +
       "If it is an attack, delete it and report the account. " +
       (state === "hidden"
         ? "If it is harmless, choose **Unhide** in the comment's menu."
@@ -256,14 +256,15 @@ export async function sweep(client, options, now = new Date()) {
 }
 
 async function main() {
-  const { GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_GRAPHQL_URL, GITHUB_EVENT_PATH, ALERT } = process.env;
+  const { GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_GRAPHQL_URL, GITHUB_EVENT_PATH } = process.env;
   const client = createClient({
     token: GITHUB_TOKEN,
     repository: GITHUB_REPOSITORY,
     apiUrl: GITHUB_API_URL,
     graphqlUrl: GITHUB_GRAPHQL_URL,
   });
-  const options = { alert: ALERT };
+  const list = await readFile(new URL("alert.txt", import.meta.url), "utf8");
+  const options = { alert: list.split(/\s+/).filter(Boolean) };
   if (process.argv[2] === "sweep") return sweep(client, options);
   const target = itemFromEvent(JSON.parse(await readFile(GITHUB_EVENT_PATH, "utf8")));
   if (target && !(await check(client, target, options))) console.log("Nothing to hide.");
