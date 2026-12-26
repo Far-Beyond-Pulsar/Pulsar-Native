@@ -41,7 +41,9 @@ mod drawn {
             Some(json) => pipelines::render_pipeline_of_level(json),
             None => pipelines::fallback_pipeline(),
         };
-        if requested.is_some() {
+        // The editor already registered its open project's graphs and watches
+        // them: Play must not read them all again on the UI thread.
+        if requested.is_some() && !pipelines::project_pipelines_registered(content_root) {
             let report = pipelines::refresh_project_pipelines(content_root);
             for (graph, error) in &report.failed {
                 tracing::warn!(graph = %graph, "Render graph not offered: {error}");

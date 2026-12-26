@@ -3,7 +3,7 @@
 //! conflicts settled, and the sync run while editing stays blocked.
 //!
 //! The transfer itself is behind [`JoinBackend`]; [`FakeJoinBackend`] stands in
-//! for it in tests and previews. See `.agents/PROJECT_SESSION_PLAN.md`,
+//! for it in tests and previews. See `docs/public/docs/engine-dev/multiplayer/project-sessions.md`,
 //! section 4.1.
 
 mod components;

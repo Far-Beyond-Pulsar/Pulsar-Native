@@ -301,6 +301,7 @@ members = [
     "plugins/vendor/meshes/impostor/bake",
     "plugins/vendor/meshes/impostor/format",
     "plugins/vendor/meshes/vg/build",
+    "plugins/vendor/meshes/vg/codec",
     "plugins/vendor/meshes/vg/format",
     "plugins/vendor/meshes/vg/stream",
     "plugins/vendor/meshes/plant/build",
@@ -434,7 +435,7 @@ codegen-units = 16
 # repeats the debug info of everything linked into it: 10.2 GB of 27.6 GB for one test binary). Line tables
 # keep what a backtrace, the profiler and the allocation tracker read (function names and, for this
 # workspace, file:line); dependencies keep function names but lose file:line (see `[profile.dev.package]`).
-# Measured in .agents/BUILD_LESSONS.md section 10. For a debugger session that needs more, build once with
+# Measured in docs/public/docs/engine-dev/building/build-lessons.md section 10. For a debugger session that needs more, build once with
 # CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
@@ -464,6 +465,8 @@ helio-lens-optics = { opt-level = 3 }
 # The virtual-geometry cluster-DAG builder runs on worker threads when a mesh
 # first gets a VirtualGeometryComponent; unoptimized it takes minutes.
 helio-vg-build = { opt-level = 3 }
+# Decodes every streamed page on the loading threads.
+helio-vg-codec = { opt-level = 3 }
 # The Clade cook, its fidelity measure and the rasteriser behind the editor's still pictures: millions of
 # triangles a picture, unusable unoptimized.
 helio-clade-build = { opt-level = 3 }
@@ -862,6 +865,7 @@ plant_species_editor = { path = "plugins/vendor/plant_species/editor" }
 plant_species_gen = { path = "plugins/vendor/plant_species/gen" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }
+helio-vg-codec = { path = "plugins/vendor/meshes/vg/codec" }
 scenedb-inspector-agent = { path = "crates/renderer/helio/crates/scenedb-inspector-agent" }
 helio_snapshot = { package = "helio-snapshot", path = "plugins/vendor/meshes/snapshot" }
 helio-settings = { path = "crates/renderer/helio/crates/helio-settings" }
@@ -1066,10 +1070,15 @@ style = { level = "allow", priority = -1 }
 # the SDK a game is built from carries them (`pulsar_project::sdk`).
 [workspace.metadata.pulsar]
 sdk-files = [
+    "assets/examples/voxel_asteroids/scene/default.level",
     "assets/examples/voxel_blocks/scene/default.level",
     "assets/examples/voxel_desert/scene/default.level",
+    "assets/examples/voxel_ice/scene/default.level",
+    "assets/examples/voxel_islands/scene/default.level",
     "assets/examples/voxel_moon/scene/default.level",
     "assets/examples/voxel_planet/scene/default.level",
+    "assets/examples/voxel_red_desert/scene/default.level",
+    "assets/examples/voxel_volcanic/scene/default.level",
     "assets/images/logo_sqrkl.png",
     "assets/images/logo_sqrkl_mac.png",
     "assets/meshes/primitives",

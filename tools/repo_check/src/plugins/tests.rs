@@ -30,10 +30,10 @@ fn package(name: &str, directory: &str, dependencies: &[&str]) -> metadata::Pack
             .iter()
             .map(|name| metadata::Dependency {
                 name: (*name).into(),
-                kind: None,
-                path: None,
+                ..Default::default()
             })
             .collect(),
+        ..Default::default()
     }
 }
 

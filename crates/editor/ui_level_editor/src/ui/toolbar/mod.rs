@@ -5,7 +5,6 @@ use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -133,15 +132,6 @@ impl ToolbarPanel {
             )
     }
 
-    fn default_level_path() -> Option<PathBuf> {
-        let project_str = engine_state::get_project_path()?;
-        Some(
-            PathBuf::from(project_str)
-                .join("scene")
-                .join("default.level"),
-        )
-    }
-
     fn render_save_button(
         &self,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -153,24 +143,9 @@ impl ToolbarPanel {
             .primary()
             .tooltip("Save scene")
             .on_click(move |_, window, cx| {
-                let target_path = {
-                    let state = state_clone.read();
-                    state
-                        .scene
-                        .current_scene
-                        .clone()
-                        .or_else(Self::default_level_path)
-                };
-
-                let Some(path) = target_path else {
-                    tracing::warn!("Save skipped: no current scene and no project path");
-                    return;
-                };
-
-                // Background save; sets the level's path on success.
-                crate::ui::save::save_level(
+                // Asks for a file when the level has none (a new scene).
+                crate::ui::save::save_or_ask(
                     state_clone.clone(),
-                    path,
                     mailbox.as_ref().map(crate::ui::panel::editor_camera),
                     window,
                     cx,

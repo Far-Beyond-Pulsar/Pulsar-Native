@@ -91,7 +91,7 @@ disallowed-methods = [
     { path = "memmap2::MmapOptions::map_copy_read_only", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
     { path = "memmap2::MmapOptions::map_raw", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
     { path = "memmap2::MmapOptions::map_raw_read_only", reason = "use engine_fs::virtual_fs::open_read (or read_file)" },
-    # The UI framework (crates/ui, outside this rule: .agents/FILESYSTEM.md) opens a
+    # The UI framework (crates/ui, outside this rule: docs/public/docs/engine-dev/foundations/filesystem.md) opens a
     # path it is handed itself, on this machine's disk.
     { path = "gpui::Resource::Path", reason = "gpui reads the local disk: read the bytes through engine_fs::virtual_fs and give it an Image" },
     { path = "gpui::Svg::external_path", reason = "gpui reads the local disk: read the bytes through engine_fs::virtual_fs and give it an Image" },

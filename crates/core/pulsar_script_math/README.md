@@ -6,4 +6,4 @@ glam math types as script value types, with natives.
 - Entry points: the registration functions in `src/natives.rs`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: it is linked by the editor and packaged games, never by the VM itself (`pulsar_script_vm` does not depend on it).
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md).

@@ -1,5 +1,5 @@
 //! A language is one plugin registration (`pulsar_language::Language`), and the
-//! host only routes (see `.agents/SCRIPT_LANGUAGES.md`):
+//! host only routes (see `docs/public/docs/engine-dev/gameplay/script-languages.md`):
 //!
 //! - a class with two languages' marker files is one `MultipleLanguages`
 //!   problem, raised by the host at scan; neither plugin names the other;

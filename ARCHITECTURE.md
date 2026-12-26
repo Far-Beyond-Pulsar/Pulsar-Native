@@ -2,7 +2,7 @@
 
 Read this page first. It explains the parts of the engine and how they connect, for someone who has never
 opened the code. Each section names the crates to open and links the document that owns the details. All
-documents, by topic, are in [`.agents/INDEX.md`](.agents/INDEX.md).
+documents, by topic, are in [`docs/public/docs/engine-dev/index.md`](docs/public/docs/engine-dev/index.md).
 
 - [The picture](#the-picture)
 - [Repositories](#repositories)
@@ -67,7 +67,7 @@ workspace without them: clone with `--recursive`, or run `just submodule-init`.
 | `Plugin_*` | `plugins/vendor/<dir>` | one repository per plugin |
 
 A change that spans repositories merges dependency first: the submodule's pull request, then the new pin here
-([`.agents/CRATES.md`](.agents/CRATES.md), "Submodule pins"). What each crate does is in the same document.
+([`docs/public/docs/engine-dev/foundations/crates.md`](docs/public/docs/engine-dev/foundations/crates.md), "Submodule pins"). What each crate does is in the same document.
 
 ## Layers: who may know whom
 
@@ -114,7 +114,7 @@ How a plugin gets into a program:
 | Tests | all linked in, through `plugins/installed` |
 
 A project can also bring plugins of its own in `extensions/`. Everything about plugins:
-[`.agents/PLUGIN_SYSTEM.md`](.agents/PLUGIN_SYSTEM.md). To write one: the `/add-plugin` skill.
+[`docs/public/docs/engine-dev/foundations/plugin-system.md`](docs/public/docs/engine-dev/foundations/plugin-system.md). To write one: the `/add-plugin` skill.
 
 ## The scene: one world
 
@@ -134,9 +134,9 @@ and incremental readers follow a change journal.
 A component class is registered with a `ClassSpec`. It can have a lifecycle (`construct`, `begin_play`, `tick`,
 `end_play`), which runs only while a game plays, except `construct`, which also runs in the editor.
 
-Details: [`.agents/SCENE_DATA.md`](.agents/SCENE_DATA.md) (how Pulsar stores a scene),
-[`.agents/ECS.md`](.agents/ECS.md) (the `World` and lifecycles),
-[`.agents/REFLECTION.md`](.agents/REFLECTION.md) (how the editor and files see a type).
+Details: [`docs/public/docs/engine-dev/scene-data/scene-data.md`](docs/public/docs/engine-dev/scene-data/scene-data.md) (how Pulsar stores a scene),
+[`docs/public/docs/engine-dev/scene-data/ecs.md`](docs/public/docs/engine-dev/scene-data/ecs.md) (the `World` and lifecycles),
+[`docs/public/docs/engine-dev/scene-data/reflection.md`](docs/public/docs/engine-dev/scene-data/reflection.md) (how the editor and files see a type).
 
 ## A rendered frame
 
@@ -161,8 +161,8 @@ The editor's viewports, a game and Play in Editor all build the renderer the sam
 (`helio_renderer::SceneRenderer`). The engine owns every renderer it runs and decides when each draws.
 
 Details: [Helio's README](https://github.com/Far-Beyond-Pulsar/Helio#readme) (slots, contracts, writing a pass),
-[`.agents/RENDER_GRAPH.md`](.agents/RENDER_GRAPH.md) (pipelines),
-[`.agents/RENDER_RUNTIMES.md`](.agents/RENDER_RUNTIMES.md) (who draws when). Any change to rendering must load the
+[`docs/public/docs/engine-dev/rendering/render-graph.md`](docs/public/docs/engine-dev/rendering/render-graph.md) (pipelines),
+[`docs/public/docs/engine-dev/rendering/render-runtimes.md`](docs/public/docs/engine-dev/rendering/render-runtimes.md) (who draws when). Any change to rendering must load the
 `helio-architecture` skill first.
 
 ## Game code and scripts
@@ -178,9 +178,9 @@ They are listed, placed, spawned and called the same way.
 Both reach the engine through the same doors: component methods, `pulsar_std` nodes and events. What a class *is*
 in the game (the player, the game mode) comes from **traits**, and World Settings picks which class fills each role.
 
-Details: [`.agents/SCRIPT_LANGUAGES.md`](.agents/SCRIPT_LANGUAGES.md),
-[`docs/rust-game-code.md`](docs/rust-game-code.md), [`.agents/TRAITS.md`](.agents/TRAITS.md),
-[`.agents/GAMEPLAY.md`](.agents/GAMEPLAY.md), and the `/blueprint-system` skill.
+Details: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](docs/public/docs/engine-dev/gameplay/script-languages.md),
+[Writing a game in Rust](docs/public/docs/guides/rust-game-code.md), [`docs/public/docs/engine-dev/gameplay/traits.md`](docs/public/docs/engine-dev/gameplay/traits.md),
+[`docs/public/docs/engine-dev/gameplay/gameplay.md`](docs/public/docs/engine-dev/gameplay/gameplay.md), and the `/blueprint-system` skill.
 
 ## From the editor to a running game
 
@@ -203,18 +203,18 @@ Three ways to change code while something runs, which are easy to mix up:
 
 | | Changes | Document |
 |---|---|---|
-| Play in Editor | the project's game: scripts are loaded again while it plays, Rust code with the next Play | [`GAME_CODE_AND_BUILD_PLAN.md`](.agents/GAME_CODE_AND_BUILD_PLAN.md) |
-| Hot reload | a built game's Rust code, while it runs | [`HOT_RELOAD.md`](.agents/HOT_RELOAD.md) |
-| Live edit (`just live`) | the engine's own code, while the editor runs | [`LIVE_EDIT.md`](.agents/LIVE_EDIT.md) |
+| Play in Editor | the project's game: scripts are loaded again while it plays, Rust code with the next Play | [`GAME_BUILD.md`](docs/public/docs/engine-dev/building/game-build.md) |
+| Hot reload | a built game's Rust code, while it runs | [`HOT_RELOAD.md`](docs/public/docs/engine-dev/building/hot-reload.md) |
+| Live edit (`just live`) | the engine's own code, while the editor runs | [`LIVE_EDIT.md`](docs/public/docs/engine-dev/building/live-edit.md) |
 
 ## Two kinds of "multiplayer"
 
 They share the network transport (`pulsar_net`) and nothing else:
 
 - **A multiplayer game**: players connected to a server that has the last word (`pulsar_game::net`, `server`,
-  `zones`). See [`.agents/MULTIPLAYER_GAME.md`](.agents/MULTIPLAYER_GAME.md).
+  `zones`). See [`docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`](docs/public/docs/engine-dev/multiplayer/multiplayer-game.md).
 - **Editing together**: several people in one project in the editor (`project_session`, `engine_collaboration`).
-  See [`.agents/PROJECT_SESSION_PLAN.md`](.agents/PROJECT_SESSION_PLAN.md).
+  See [`docs/public/docs/engine-dev/multiplayer/project-sessions.md`](docs/public/docs/engine-dev/multiplayer/project-sessions.md).
 
 ## How the editor starts
 
@@ -224,18 +224,18 @@ link) opens through the loading screen, which also loads the plugin libraries. W
 Pulsar Hub is what offers a list of projects.
 
 Services that live as long as the program are in `EngineContext`; there is no subsystem registry. Details:
-[`.agents/ENGINE_LIFECYCLE.md`](.agents/ENGINE_LIFECYCLE.md).
+[`docs/public/docs/engine-dev/foundations/engine-lifecycle.md`](docs/public/docs/engine-dev/foundations/engine-lifecycle.md).
 
 ## Rules every part follows
 
 | Rule | Where it is explained |
 |---|---|
-| A thread that draws or takes input never reads a file, waits for an asset or compiles. That is an **editor task** | [`EDITOR_TASKS.md`](.agents/EDITOR_TASKS.md), [`LEVEL_LOADING.md`](.agents/LEVEL_LOADING.md) |
-| Files go through `engine_fs::virtual_fs`, not `std::fs`: a project may be on another machine. The files allowed to differ are listed in `architecture/std-fs-allowed.txt` | [`FILESYSTEM.md`](.agents/FILESYSTEM.md) |
-| Everything written to disk has a size limit | [`DISK_USAGE.md`](.agents/DISK_USAGE.md) |
-| A setting is declared once; the settings windows are made from it | [`SETTINGS.md`](.agents/SETTINGS.md) |
-| A problem the user can act on is a **finding** in the Problems panel, not only a log line | [`PROBLEMS.md`](.agents/PROBLEMS.md) |
-| Memory is held by what uses it and freed when nothing does | [`MEMORY.md`](.agents/MEMORY.md) |
+| A thread that draws or takes input never reads a file, waits for an asset or compiles. That is an **editor task** | [`EDITOR_TASKS.md`](docs/public/docs/engine-dev/foundations/editor-tasks.md), [`LEVEL_LOADING.md`](docs/public/docs/engine-dev/scene-data/level-loading.md) |
+| Files go through `engine_fs::virtual_fs`, not `std::fs`: a project may be on another machine. The files allowed to differ are listed in `architecture/std-fs-allowed.txt` | [`FILESYSTEM.md`](docs/public/docs/engine-dev/foundations/filesystem.md) |
+| Everything written to disk has a size limit | [`DISK_USAGE.md`](docs/public/docs/engine-dev/foundations/disk-usage.md) |
+| A setting is declared once; the settings windows are made from it | [`SETTINGS.md`](docs/public/docs/engine-dev/foundations/settings.md) |
+| A problem the user can act on is a **finding** in the Problems panel, not only a log line | [`PROBLEMS.md`](docs/public/docs/engine-dev/foundations/problems.md) |
+| Memory is held by what uses it and freed when nothing does | [`MEMORY.md`](docs/public/docs/engine-dev/memory/memory.md) |
 
 ## One edit, followed through the code
 
@@ -268,8 +268,8 @@ unless they say otherwise.
 | `just arch` | layers, names of kinds, access to the disk |
 | `cargo test -p one_owner` | no copied shader function or key: every concept has one owner |
 | `cargo test -p installed_plugins` | the plugins together, and each one absent |
-| `just render-regress` | rendered frames against stored pictures; needs a GPU ([`RENDER_REGRESSION.md`](.agents/RENDER_REGRESSION.md)) |
+| `just render-regress` | rendered frames against stored pictures; needs a GPU ([`RENDER_REGRESSION.md`](docs/public/docs/engine-dev/rendering/render-regression.md)) |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its main |
 
-What CI runs, and when: [`.agents/CI.md`](.agents/CI.md). Before you change linking, features or a CI build, read
-[`.agents/BUILD_LESSONS.md`](.agents/BUILD_LESSONS.md).
+What CI runs, and when: [`docs/public/docs/engine-dev/building/ci.md`](docs/public/docs/engine-dev/building/ci.md). Before you change linking, features or a CI build, read
+[`docs/public/docs/engine-dev/building/build-lessons.md`](docs/public/docs/engine-dev/building/build-lessons.md).

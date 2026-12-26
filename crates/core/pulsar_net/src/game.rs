@@ -37,7 +37,7 @@ use std::net::{SocketAddr, UdpSocket};
 use crate::udp::{Datagrams, MAX_DATAGRAM, MAX_PAYLOAD};
 
 #[cfg(not(target_family = "wasm"))]
-pub use browser::{Identity, IdentityError};
+pub use browser::{self_signed, Identity, IdentityError};
 pub use client::{Client, HOST};
 pub use host::{Host, Outlet, Socket, Traffic, MAX_PEERS};
 

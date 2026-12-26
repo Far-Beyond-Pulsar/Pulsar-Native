@@ -146,7 +146,7 @@ fn library_setup(plugin: &LocalPlugin, path: &Path) -> Result<(), String> {
         Err(format!(
             "the game uses it, but to load in the editor its root crate also needs \
              `crate-type = [\"cdylib\", \"rlib\"]` under `[lib]` and a `dll` feature \
-             ({}/Cargo.toml; .agents/PLUGIN_SYSTEM.md, \"A project's own plugins\")",
+             ({}/Cargo.toml; docs/public/docs/engine-dev/foundations/plugin-system.md, \"A project's own plugins\")",
             plugin.dir
         ))
     }

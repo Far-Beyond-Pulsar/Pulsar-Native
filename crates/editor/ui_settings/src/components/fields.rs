@@ -113,12 +113,23 @@ impl SliderRelease {
     }
 }
 
+/// A float as short as it was written: one that came from an `f32` shows as
+/// that, not as its long `f64` expansion.
+fn float_text(value: f64) -> String {
+    let single = value as f32;
+    if f64::from(single) == value {
+        single.to_string()
+    } else {
+        value.to_string()
+    }
+}
+
 /// The text a value shows in a text or dropdown control.
 fn value_text(value: &ConfigValue) -> String {
     match value {
         ConfigValue::String(s) => s.clone(),
         ConfigValue::Int(i) => i.to_string(),
-        ConfigValue::Float(f) => f.to_string(),
+        ConfigValue::Float(f) => float_text(*f),
         ConfigValue::Bool(b) => b.to_string(),
         ConfigValue::Color(c) => format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a),
         ConfigValue::Array(items) => items.iter().map(value_text).collect::<Vec<_>>().join(", "),
@@ -721,5 +732,15 @@ mod tests {
             a: 255,
         };
         assert_eq!(to_color(to_hsla(&color)), color);
+    }
+}
+
+#[cfg(test)]
+mod float_text_tests {
+    #[test]
+    fn a_single_precision_value_shows_as_written() {
+        assert_eq!(super::float_text(f64::from(0.02_f32)), "0.02");
+        assert_eq!(super::float_text(0.1), "0.1");
+        assert_eq!(super::float_text(12.5), "12.5");
     }
 }

@@ -6,4 +6,4 @@ The script-facing object model: handles that address live scene state with valid
 - Entry points: modules `refs`, `access`, `dispatch`, `errors`, `world_host`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md).

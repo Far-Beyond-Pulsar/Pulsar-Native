@@ -305,7 +305,7 @@ pub struct BuildSteps {
     /// Launch the built game.
     pub run: bool,
     /// Bring changes of the project's Rust code into the launched game while it
-    /// runs (`.agents/HOT_RELOAD.md`). Only with a run.
+    /// runs (`docs/public/docs/engine-dev/building/hot-reload.md`). Only with a run.
     pub hot_reload: bool,
 }
 

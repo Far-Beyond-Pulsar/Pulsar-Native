@@ -1,13 +1,13 @@
 # Add a Language
 
-How a scripting language (and optionally its language server) is added: one plugin whose root registers one `Language`, with a front end that compiles a class's source to a script `Module` through `ModuleBuilder`. Reference: `.agents/SCRIPT_LANGUAGES.md` (the contract, the builder, what the VM can express). The plugin mechanics are `/add-plugin`; the shipped examples are `plugins/vendor/typescript` (compiler + server) and `plugins/vendor/rust` (server only).
+How a scripting language (and optionally its language server) is added: one plugin whose root registers one `Language`, with a front end that compiles a class's source to a script `Module` through `ModuleBuilder`. Reference: `docs/public/docs/engine-dev/gameplay/script-languages.md` (the contract, the builder, what the VM can express). The plugin mechanics are `/add-plugin`; the shipped examples are `plugins/vendor/typescript` (compiler + server) and `plugins/vendor/rust` (server only).
 
 ---
 
 ## Step 1: decide what the language is
 
 - Which **marker file** makes a directory a class (`class.foo`)? Nobody else may use it.
-- Which **VM types** does it need? The VM has `int`, `float`, `bool`, `string`, `Entity`, components, registered value types, lists, maps, tuples, and no closures or structs (`.agents/SCRIPT_LANGUAGES.md`). Write down the subset and what each construct lowers to before writing code; reject the rest with a message.
+- Which **VM types** does it need? The VM has `int`, `float`, `bool`, `string`, `Entity`, components, registered value types, lists, maps, tuples, and no closures or structs (`docs/public/docs/engine-dev/gameplay/script-languages.md`). Write down the subset and what each construct lowers to before writing code; reject the rest with a message.
 - Does it carry a **server**? Which executable, how it is found, what roots it runs in.
 
 ## Step 2: the plugin
@@ -16,8 +16,8 @@ Copy the shape of `plugins/vendor/typescript` (`/add-plugin` for the descriptor,
 
 ```
 plugins/vendor/foo/
-├── pulsar-plugin.toml          id = "pulsar.foo", root = "plugin_foo", editor_only = true
-├── Cargo.toml                  root crate plugin_foo; compiler as a path dependency
+├── pulsar-plugin.toml          id = "pulsar.foo", root = "foo_plugin", editor_only = true
+├── Cargo.toml                  root crate foo_plugin (`cdylib` + `rlib`, feature `dll`); compiler as a path dependency
 ├── compiler/                   foo_compiler: front end -> Module (GPUI-free, depends on pulsar_script_vm only)
 └── src/{lib,language,compile}.rs
 ```
@@ -44,6 +44,9 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.add(LANGUAGE);
     // p.add(PluginSettings { origin: p.origin(), id: "", schema: settings::schema });   // own settings
 }
+
+#[cfg(feature = "dll")]
+plugin_editor_api::export_library_plugin!();       // else `plugin_builder` refuses it (/add-plugin)
 ```
 
 Name no other language anywhere: the one-language-per-class rule is the host's (`pulsar_class::language`).
@@ -77,11 +80,12 @@ In `compiler/`: parse, type-check against the script types and `natives`, and lo
 ## Checklist
 
 - [ ] `Language` registered once, from the root `build`; no other language named in the plugin
+- [ ] Root builds as its own library: `cdylib`, `dll` feature, `export_library_plugin!()`
 - [ ] Class marker unique; classes found with no per-language host code
 - [ ] Front end builds through `ModuleBuilder`; `finish()` verifies; golden test
 - [ ] Stable field ids and `class_version`; debug info on every statement
 - [ ] `compile_project`, `validate_project` (and `check_source`) implemented; stale modules removed
 - [ ] Server (if any): locate order, missing is a status, managed install is approved never silent
 - [ ] Installed block regenerated; `plugins/installed/tests` assembly test; disable test
-- [ ] Layer gate clean; language terms in `[kinds]` only after scanning; docs: `.agents/CRATES.md` table row
-- [ ] Submodule: own repository `Plugin_<Name>`, pin to its `main` (`.agents/CRATES.md`, "Submodule pins")
+- [ ] Layer gate clean; language terms in `[kinds]` only after scanning; docs: `docs/public/docs/engine-dev/foundations/crates.md` table row
+- [ ] Submodule: own repository `Plugin_<Name>`, pin to its `main` (`docs/public/docs/engine-dev/foundations/crates.md`, "Submodule pins")

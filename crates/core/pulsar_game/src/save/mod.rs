@@ -2,7 +2,7 @@
 //!
 //! A save is a **patch of the level file**, keyed by StableId: the objects
 //! that are gone, the ones spawned in play, what differs on the others, and
-//! the scripts' variables. Design, limits and format: `.agents/SAVE_GAMES.md`.
+//! the scripts' variables. Design, limits and format: `docs/public/docs/engine-dev/gameplay/save-games.md`.
 //!
 //! | Module | What |
 //! |---|---|

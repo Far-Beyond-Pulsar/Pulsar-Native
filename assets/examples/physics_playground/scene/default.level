@@ -191,7 +191,7 @@
             "below_horizon": "SunlitGround",
             "sun_angular_radius_deg": 0.26785776019096375,
             "aerial_perspective_density": 1.0,
-            "aerial_perspective_start_m": 0.0,
+            "aerial_haze_start_m": 100.0,
             "rayleigh_scattering": [
               0.005801999941468239,
               0.013558000326156616,

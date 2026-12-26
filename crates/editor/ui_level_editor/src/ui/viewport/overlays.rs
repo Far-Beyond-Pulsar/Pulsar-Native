@@ -1,7 +1,7 @@
 //! Floating viewport controls, performance HUDs and debug-view legends.
 //!
 //! The movable overlays are RnD panels on a Panel Canvas
-//! (`ui::panel_canvas`, see `.agents/PANEL_CANVAS.md`).
+//! (`ui::panel_canvas`, see `docs/public/docs/engine-dev/editor/panel-canvas.md`).
 
 use super::*;
 

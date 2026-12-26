@@ -14,6 +14,9 @@
 //!            graph's timer may not cover: `frame ms` is the time from submitting a frame to the card being done.
 //! Every picture is written as a PNG.
 //!
+//! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
+//! the picture has stopped changing.
+//!
 //! Ignored: it needs a graphics card with Vulkan and a project. Settings are changed in memory only.
 //!
 //! ```text
@@ -26,10 +29,10 @@
 //! `UPSCALER_BENCH_SETTLE` (96), `UPSCALER_BENCH_VENDORS` (the linked plugins' settings, `dlss,fsr`),
 //! `UPSCALER_BENCH_REQUIRED=1`: fail where a vendor's does not draw.
 
-use installed_plugins as _;
+use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine_backend::subsystems::render::helio_renderer::{pipelines, renderer::CaptureView};
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
@@ -41,6 +44,10 @@ const PAN: usize = 48;
 const PAN_YAW: f32 = 0.004;
 /// The engine's own, as the table calls it.
 const TSR: &str = "tsr";
+/// How long a level may take to load.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// The most two views of a loaded level differ, `UPSCALER_BENCH_SETTLE` frames apart (0..255): temporal noise.
+const LOADED_DIFFERENCE: f32 = 0.5;
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -157,6 +164,39 @@ impl Gpu {
             });
         }
         started.elapsed().as_secs_f32() * 1000.0
+    }
+
+    /// Draws until the view holds all of the level: twice in a row, `every` frames apart, no pipeline was on
+    /// its way or asked for, and the picture stayed as it was.
+    fn load(
+        &self,
+        renderer: &mut HelioRenderer,
+        target: &wgpu::Texture,
+        camera: EditorCameraState,
+        every: usize,
+    ) {
+        let started = Instant::now();
+        let mut last: Option<Picture> = None;
+        let mut unchanged = 0;
+        while unchanged < 2 {
+            assert!(
+                started.elapsed() < LOAD_TIMEOUT,
+                "the view still changes after {LOAD_TIMEOUT:?}"
+            );
+            let idle = helio_core::compile::in_flight() == 0;
+            let asked = helio_core::compile::started();
+            for i in 0..every {
+                self.frame(renderer, target, camera, i);
+            }
+            let now = self.read(target);
+            let still = idle
+                && helio_core::compile::started() == asked
+                && last
+                    .as_ref()
+                    .is_some_and(|last| last.difference(&now) < LOADED_DIFFERENCE);
+            unchanged = if still { unchanged + 1 } else { 0 };
+            last = Some(now);
+        }
     }
 }
 
@@ -317,6 +357,10 @@ fn upscalers_on_a_level() {
     let state = ui_level_editor::LevelEditorState::new();
     ui_level_editor::scene_edit::level_io::load_from_file(&mut state.scene.world_mut(), level)
         .expect("the level");
+    assert!(
+        wait_for_voxel_worlds(&mut state.scene.world_mut(), LOAD_TIMEOUT),
+        "the level's voxel worlds did not build"
+    );
     let mut renderer = HelioRenderer::new(state.scene.shared_scene());
     // Nothing moves on its own: every mode sees the same moment.
     renderer.editor_mailbox().set_viewport_realtime(false);
@@ -341,6 +385,7 @@ fn upscalers_on_a_level() {
         ConfigValue::String("native".into()),
     );
     let large = gpu.target(size.map(|v| v * 2));
+    gpu.load(&mut renderer, &large, camera, settle);
     for i in 0..settle * 3 {
         gpu.frame(&mut renderer, &large, camera, i);
     }
@@ -355,7 +400,7 @@ fn upscalers_on_a_level() {
         "{:<18} {:>12} {:>7} {:>8} {:>13} {:>7} {:>7} {:>9}",
         "mode", "still error", "detail", "flicker", "moving error", "detail", "gpu ms", "frame ms"
     );
-    // One upscaler after the other, TSR first: no row depends on a vendor's being withdrawn.
+    // One upscaler after the other, TSR first.
     let modes = std::iter::once(TSR)
         .chain(vendors.iter().copied())
         .flat_map(|upscaler| {

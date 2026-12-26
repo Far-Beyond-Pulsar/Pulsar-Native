@@ -6,4 +6,4 @@ Traits and gameplay roles: a trait is a named contract of methods (`*.trait.json
 - Entry points: `TraitDb`, `TraitRecord`, `TraitImplementerSource`, `NativeTraitImpl`, `RoleRegistration`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/TRAITS.md`](../../../.agents/TRAITS.md).
+- See: [`docs/public/docs/engine-dev/gameplay/traits.md`](../../../docs/public/docs/engine-dev/gameplay/traits.md).

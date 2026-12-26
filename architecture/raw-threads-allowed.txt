@@ -3,7 +3,7 @@
 # `submit_async`, the engine pools in `editor_task_queue::pools`). Each such
 # thread is invisible in the Tasks window, so each has a line here with its
 # reason. This list may only shrink; checked by
-# crates/core/editor_task_queue/tests/raw_threads.rs. See .agents/EDITOR_TASKS.md.
+# crates/core/editor_task_queue/tests/raw_threads.rs. See docs/public/docs/engine-dev/foundations/editor-tasks.md.
 #
 # path | reason
 

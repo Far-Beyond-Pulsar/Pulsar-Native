@@ -2,7 +2,7 @@
 //!
 //! A pipeline is a `.rendergraph` asset in the project, a plugin's folder
 //! included: the shipped ones are the `pulsar.default_pipelines` plugin's files
-//! (`plugins/pulsar.default_pipelines/default/Deferred.rendergraph`, ...). One
+//! (`plugins/Default Pipelines/default/Deferred.rendergraph`, ...). One
 //! process-wide [`RenderPipelineRegistry`] holds every asset compiled into a
 //! pipeline, by its project-relative path ([`refresh_project_pipelines`]), and
 //! the editors' private preview pipelines. The engine registers the open
@@ -509,6 +509,17 @@ pub fn ensure_project_pipelines() {
         let report = refresh_project_pipelines(&root);
         log_report(&report);
     }
+}
+
+/// Whether [`ensure_project_pipelines`] has registered `project_root`'s render
+/// graphs: its watcher keeps them up to date, so they need no second reading.
+pub fn project_pipelines_registered(project_root: &std::path::Path) -> bool {
+    registered_project()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+        .as_deref()
+        == Some(project_root)
 }
 
 fn log_report(report: &ProjectGraphReport) {

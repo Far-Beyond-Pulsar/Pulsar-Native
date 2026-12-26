@@ -4,7 +4,7 @@
 //! Every tuning value of the texture path (the demand delay and margin, the
 //! dead band of the budget, eviction, slot reporting, the per-frame limits, the
 //! retries) is a project setting of the `streaming` owner
-//! (`pulsar_settings::project::streaming`, listed in `.agents/SETTINGS.md`,
+//! (`pulsar_settings::project::streaming`, listed in `docs/public/docs/engine-dev/foundations/settings.md`,
 //! "Texture streaming settings"). Nothing on a frame reads the settings
 //! database for them: [`current`] hands out an `Arc` of the typed values and
 //! reads the database again only after the owner changed, which a

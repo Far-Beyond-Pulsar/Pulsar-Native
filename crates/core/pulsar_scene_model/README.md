@@ -6,4 +6,4 @@ The engine's scene vocabulary: plain components stored directly in SceneDB, plus
 - Entry points: modules `components`, `attachments`, `sublevels`, `world_ext` (`SceneWorldExt`).
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/SCENE_DATA.md`](../../../.agents/SCENE_DATA.md), [`.agents/FRAMES.md`](../../../.agents/FRAMES.md).
+- See: [`docs/public/docs/engine-dev/scene-data/scene-data.md`](../../../docs/public/docs/engine-dev/scene-data/scene-data.md), [`docs/public/docs/engine-dev/scene-data/frames.md`](../../../docs/public/docs/engine-dev/scene-data/frames.md).

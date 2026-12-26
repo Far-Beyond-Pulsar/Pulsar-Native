@@ -5,6 +5,7 @@
 //! and render-graph assets (`pipelines`).
 
 use helio_feature_api::FeatureSet;
+use helio_frame_api::upscale::UpscalerChoice;
 use pulsar_settings::overrides::{SettingOverride, SettingRef};
 
 /// A plugin's features and how they read the project's settings.
@@ -162,6 +163,7 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
 /// `config` with the project's settings of Helio's own features (the ambient
 /// occlusion, which darkens the indirect light of creases finer than the
 /// indirect diffuse resolves, and the denoiser) and every registered plugin's.
+/// The plugins' upscalers are asked for anew each time ([`asked_anew`]).
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
     let occlusion = helio_presets::AoSettings::from_settings(&super::project_settings::resolved(
         &helio::helio_settings::AMBIENT_OCCLUSION,
@@ -170,10 +172,24 @@ pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
         &super::project_settings::resolved(&helio::helio_settings::DENOISE),
     );
     let config = config.with_feature(occlusion).with_feature(denoiser);
-    pulsar_plugins::registered::<RenderFeatureRegistration>()
-        .fold(config, |config, registration| {
-            (registration.configure)(config)
-        })
+    asked_anew(
+        config,
+        pulsar_plugins::registered::<RenderFeatureRegistration>()
+            .map(|registration| registration.configure),
+    )
+}
+
+/// `config` as `plugins` set it, starting with no upscaler asked for. A plugin
+/// only ever adds its request to the [`UpscalerChoice`], so one kept from the
+/// running renderer's config would hold a switched-off upscaler on.
+fn asked_anew(
+    config: helio::RendererConfig,
+    plugins: impl Iterator<Item = fn(helio::RendererConfig) -> helio::RendererConfig>,
+) -> helio::RendererConfig {
+    plugins.fold(
+        config.with_feature(UpscalerChoice::default()),
+        |config, ask| ask(config),
+    )
 }
 
 /// How much wider than its frame a camera's view must render, as whatever
@@ -372,4 +388,49 @@ pub fn editor_lines(world: &pulsar_scenedb::World) -> Vec<(&'static str, Box<dyn
     pulsar_plugins::registered::<EditorLinesRegistration>()
         .map(|registration| (registration.name, (registration.new)(world)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The test plugins' switches: the card's vendor, and any card's.
+        static ON: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
+    }
+
+    fn cards(mut config: helio::RendererConfig) -> helio::RendererConfig {
+        if ON.get()[0] {
+            config.features.edit::<UpscalerChoice>().prefer("test.cards");
+        }
+        config
+    }
+
+    fn any(mut config: helio::RendererConfig) -> helio::RendererConfig {
+        if ON.get()[1] {
+            config.features.edit::<UpscalerChoice>().otherwise("test.any");
+        }
+        config
+    }
+
+    #[test]
+    fn an_upscaler_switched_off_is_no_longer_asked_for() {
+        let plugins: [fn(helio::RendererConfig) -> helio::RendererConfig; 2] = [cards, any];
+        let mut config = helio::RendererConfig::new(64, 64, wgpu::TextureFormat::Rgba8Unorm);
+        // The same config, configured again as a changed setting does.
+        for on in [[true, true], [false, true], [true, false], [false, false]] {
+            ON.set(on);
+            config = asked_anew(config, plugins.into_iter());
+            let choice = config.features.get::<UpscalerChoice>().unwrap();
+            assert_eq!(
+                [choice.asks_for("test.cards"), choice.asks_for("test.any")],
+                on
+            );
+        }
+        assert_eq!(
+            config.features.get::<UpscalerChoice>(),
+            Some(&UpscalerChoice::default())
+        );
+    }
 }

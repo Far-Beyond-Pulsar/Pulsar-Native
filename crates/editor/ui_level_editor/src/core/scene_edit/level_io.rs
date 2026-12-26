@@ -280,7 +280,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
 /// Before a save puts a class older editors cannot read
 /// (`pulsar_class::records::NewerFormatClassRegistration`) into a level file
 /// that has none, copy the file as it is to `<file>.bak`. One copy a level,
-/// the first; an existing one is kept (`.agents/DISK_USAGE.md`). A copy that
+/// the first; an existing one is kept (`docs/public/docs/engine-dev/foundations/disk-usage.md`). A copy that
 /// cannot be made stops the save. `existing` is `None` for a file this editor
 /// does not parse, which is then copied too.
 fn keep_older_format(
@@ -683,7 +683,7 @@ fn finish_prepared_hydration_with_registry(
 ) {
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
-    // slot (`.agents/FRAMES.md`).
+    // slot (`docs/public/docs/engine-dev/scene-data/frames.md`).
     engine_backend::scene::frames::sync_spaces(world);
     // Objects that show another level get its contents.
     if deferred {

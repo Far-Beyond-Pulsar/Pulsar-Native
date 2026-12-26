@@ -2,7 +2,7 @@
 name = "ui_live_edit"
 version = "0.1.0"
 edition = "2024"
-description = "The Reload Code button of the status bar: the editor's side of `just live` (tools/live_edit, `.agents/LIVE_EDIT.md`)."
+description = "The Reload Code button of the status bar: the editor's side of `just live` (tools/live_edit, `docs/public/docs/engine-dev/building/live-edit.md`)."
 
 [dependencies]
 editor_task_queue = { workspace = true }

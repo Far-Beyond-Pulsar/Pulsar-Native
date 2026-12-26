@@ -578,7 +578,11 @@ impl PulsarApp {
             "layout: saving"
         );
         if sync {
-            if let Err(error) = LayoutStore::global().save_slot(&root, slot, &layout) {
+            let saved = editor_task_queue::allow_blocking(
+                "the window is closing: a task would not finish before the process exits",
+                || LayoutStore::global().save_slot(&root, slot, &layout),
+            );
+            if let Err(error) = saved {
                 tracing::warn!("could not save the editor layout: {error}");
             }
         } else {

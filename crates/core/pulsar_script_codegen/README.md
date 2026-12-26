@@ -6,4 +6,4 @@ Rust code generation for script modules, used by the standalone Rust export. It 
 - Entry points: `generate`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: GPUI; any scripting language front end; `pulsar_script_vm` or SceneDB (build scripts use this crate, see `pulsar_script_module`).
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md).

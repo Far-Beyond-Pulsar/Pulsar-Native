@@ -90,12 +90,12 @@ run-linked *args: build-linked
 run-linked *args: build-linked
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/pulsar_engine" {{args}}
 
-# Run the editor and change the engine's own code while it runs (.agents/LIVE_EDIT.md): save a Rust file
+# Run the editor and change the engine's own code while it runs (docs/public/docs/engine-dev/building/live-edit.md): save a Rust file
 # of the engine, a plugin or Helio, and the running editor has it. Enter starts the editor again with the
 # open work. Arguments go to the editor:
 #   just live --project-path /path/to/project
 # Every plugin is linked in, as an edit of one is brought into the program that has it. Release on
-# Windows, whose linker does not take the shared libraries of a debug build (.agents/CI.md).
+# Windows, whose linker does not take the shared libraries of a debug build (docs/public/docs/engine-dev/building/ci.md).
 [windows]
 live *args:
     cargo run --locked --manifest-path tools/live_edit/Cargo.toml -- --build "--release -p {{project}} {{impls}} --features pulsar_engine/link-plugins,{{impl_features}}" -- {{args}}
@@ -106,7 +106,7 @@ live *args:
 
 # Build ONE self-contained editor (release): every installed plugin linked in, and the frameworks and
 # Rust's std linked statically, so no *_dylib library and no std-<hash> sits beside the executable
-# (.agents/PLUGIN_SYSTEM.md, "Static bundle"). .cargo/static-bundle.toml turns `prefer-dynamic` off.
+# (docs/public/docs/engine-dev/foundations/plugin-system.md, "Static bundle"). .cargo/static-bundle.toml turns `prefer-dynamic` off.
 # It builds into <target>/static, so the default build and the plugin libraries built for it stay as
 # they are. Plugin libraries cannot be loaded by this editor. Not the default.
 [windows]
@@ -151,7 +151,7 @@ load-test *args:
 
 # Load-test a game's multiplayer server: a headless server and headless players in two processes, over the real
 # transport with loss and delay, and a report of tick time, bytes and memory (tools/net_bots,
-# .agents/MULTIPLAYER_LOAD_TEST.md). `just net-bots --bots 100 --objects 10000 --out <folder>`; no GPU is used.
+# docs/public/docs/engine-dev/multiplayer/load-testing.md). `just net-bots --bots 100 --objects 10000 --out <folder>`; no GPU is used.
 [windows]
 net-bots *args:
     cargo build --release --locked -p net_bots {{server_impls}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/net_bots.exe") {{args}}; exit $LASTEXITCODE
@@ -185,7 +185,7 @@ conformance:
     cargo test -p pulsar_script_conformance
     cargo test -p pulsar_script_conformance --release
 
-# The render regression suite (tools/render_regress, .agents/RENDER_REGRESSION.md): the cases the
+# The render regression suite (tools/render_regress, docs/public/docs/engine-dev/rendering/render-regression.md): the cases the
 # plugins contribute (regression/cases.toml), each a GPU run of a built executable, judged against
 # stored references with tolerances from a measured noise floor; a report and exit 1 on a failure.
 # `just render-regress-build [cases]` first, then `just render-regress run [cases] --lock <gpu lock script>`,
@@ -225,7 +225,8 @@ clippy:
 # tool and name no kind beyond architecture/kind-names.txt; `--update` records
 # fixed violations. Then the file access gate: who lifts clippy.toml's ban on
 # std::fs is in architecture/std-fs-allowed.txt. Then the plugin gate: how plugins
-# use each other, with architecture/plugin-access-allowed.txt. All are tools/repo_check.
+# use each other, with architecture/plugin-access-allowed.txt. Then the SDK gate:
+# a game has every file its crates embed. All are tools/repo_check.
 arch *args:
     cargo repo-check arch {{args}}
 
