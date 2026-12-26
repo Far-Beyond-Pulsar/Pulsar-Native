@@ -7,6 +7,7 @@
 //! crate-name probing). Re-exported at the `panel` level so existing
 //! `crate::ui::panel::begin_pie` paths keep compiling.
 
+use engine_backend::scene::level_streaming::StreamingSettings;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{App, Window};
 use rust_i18n::t;
@@ -125,17 +126,24 @@ pub(crate) fn begin_pie(
         move |task| {
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
-            let registry = crate::scene_edit::classes::project_registry();
-            let snapshot = {
-                let scene = play_scene.read_traced();
-                crate::scene_edit::level_io::snapshot_level(
-                    &scene.world,
-                    &registry,
-                    view.clone(),
-                    play_settings,
-                )
+            // A running game that streams has only part of its level in the
+            // world: the snapshot this Play session began with stays.
+            let written = if reload && snapshot_streams(&scene_path) {
+                Ok(())
+            } else {
+                let registry = crate::scene_edit::classes::project_registry();
+                let snapshot = {
+                    let scene = play_scene.read_traced();
+                    crate::scene_edit::level_io::snapshot_level(
+                        &scene.world,
+                        &registry,
+                        view.clone(),
+                        play_settings,
+                    )
+                };
+                crate::scene_edit::level_io::write_level(snapshot, &scene_path)
             };
-            let result = crate::scene_edit::level_io::write_level(snapshot, &scene_path)
+            let result = written
                 .map_err(|e| {
                     t!("Notification.Message.FailedToWriteScene", error => e).to_string()
                 })
@@ -184,6 +192,19 @@ pub(crate) fn begin_pie(
             }
         },
     );
+}
+
+/// Whether the level written for Play at `path` streams.
+fn snapshot_streams(path: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(default)]
+        world_settings: serde_json::Value,
+    }
+    engine_fs::virtual_fs::read_to_string(path)
+        .ok()
+        .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
+        .is_some_and(|level| StreamingSettings::of(&level.world_settings).is_some())
 }
 
 /// Ask the viewport to tear down the embedded game, then exit play mode.
@@ -614,6 +635,22 @@ mod tests {
         assert!(!stamp_matches(&dylib, &now));
         write_stamp(&dylib, &now);
         assert!(stamp_matches(&dylib, &now));
+    }
+
+    #[test]
+    fn a_snapshot_streams_when_its_level_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("play.level");
+        assert!(!snapshot_streams(&path), "nothing written yet");
+        for (settings, streams) in [
+            (r#"{"level_streaming": true}"#, true),
+            (r#"{"level_streaming": false}"#, false),
+            ("{}", false),
+        ] {
+            let level = format!(r#"{{"version": "2.3", "world_settings": {settings}}}"#);
+            std::fs::write(&path, level).unwrap();
+            assert_eq!(snapshot_streams(&path), streams, "{settings}");
+        }
     }
 
     #[test]
