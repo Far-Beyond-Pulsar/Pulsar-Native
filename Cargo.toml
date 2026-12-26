@@ -979,6 +979,7 @@ thiserror = "2.0"
 pulsar_reflection_derive = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_derive" }
 dashmap = "6.1.0"
 inventory = "0.3"
+hashbrown = { version = "0.16.1", default-features = false, features = ["default-hasher", "inline-more"] }
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }

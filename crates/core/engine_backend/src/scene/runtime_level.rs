@@ -395,6 +395,16 @@ impl LevelHydration {
         budget: std::time::Duration,
     ) -> Result<HydrationProgress, RuntimeLevelError> {
         profiling::profile_scope!("level_hydration::step");
+        let progress = self.work_until(world, budget);
+        pulsar_scene_model::follow_indexes(world);
+        progress
+    }
+
+    fn work_until(
+        &mut self,
+        world: &mut World,
+        budget: std::time::Duration,
+    ) -> Result<HydrationProgress, RuntimeLevelError> {
         let started = crate::clock::Instant::now();
         loop {
             match self.stage {
