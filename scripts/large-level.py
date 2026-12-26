@@ -20,6 +20,28 @@ from pathlib import Path
 CUBE = 200.0
 CUBE_SOURCE = Path(__file__).resolve().parents[1] / "plugins/vendor/meshes/component/primitives/SM_Cube.mesh"
 CUBE_MESH = "assets/meshes/city_block.mesh"
+# As the editor saves it: the engine fills in what a level leaves out when the
+# mesh loads, and an object that differs from its level is never streamed out.
+CUBE_SLOTS = {
+    "slots": [
+        {
+            "source_material": 0,
+            "name": "Material 1",
+            "material_asset": "",
+            "imported_surface": {
+                "base_color": [0.800000011920929, 0.800000011920929, 0.800000011920929, 1.0],
+                "roughness": 0.27216553688049316,
+                "metallic": 1.0,
+                "emissive": [0.0, 0.0, 0.0],
+                "emissive_intensity": 1.0,
+                "alpha": 1.0,
+                "double_sided": False,
+                "alpha_cutoff": None,
+            },
+            "surface_override": None,
+        }
+    ]
+}
 BLOCK = 125.0
 STREET = 21.0
 FLIGHT_HEIGHT = 12.0
@@ -32,7 +54,7 @@ def component(name, **data):
 def box(size):
     """A solid cube and the scale that gives it `size`, in metres."""
     return [
-        component("StaticMeshComponent", mesh_asset=CUBE_MESH, movability="Static"),
+        component("StaticMeshComponent", mesh_asset=CUBE_MESH, material_slots=CUBE_SLOTS, movability="Static"),
         # A collider is in metres: the scale of its object does not change it.
         component("ColliderComponent", shape="Box", half_extents=[round(axis * 0.5, 3) for axis in size], layer="World"),
     ], [axis / CUBE for axis in size]
