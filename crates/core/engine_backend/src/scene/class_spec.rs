@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, one_server, presentation })`.
+//! streams, stand_ins, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -19,6 +19,8 @@
 //! - **streams**: how far it matters around its object, when an object that
 //!   carries it may be taken out of the world while it is far away
 //!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
+//! - **stand_ins**: what is drawn of its objects while they are out of the
+//!   world ([`crate::scene::level_streaming::StandInMaker`]). Absent, nothing.
 //! - **one_server**: its objects act by themselves, so in a world that several
 //!   servers share one of them alone has each ([`is_one_servers`]). Absent,
 //!   they are scenery, which is on every server.
@@ -37,7 +39,9 @@
 //! identity, data and plugin: a disabled plugin's member loads unresolved
 //! with its data, the rest keep working.
 
-use crate::scene::level_streaming::{Reach, StreamingClassRegistration};
+use crate::scene::level_streaming::{
+    Reach, StandInClassRegistration, StandIns, StreamingClassRegistration,
+};
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
     Actor, ActorCx, ActorTable, ConstructInfo, ConstructReason, SessionKind, SessionScope,
@@ -64,6 +68,8 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
+    /// What is drawn of its objects while they are out of the world.
+    pub stand_ins: Option<StandIns>,
     /// Of several servers that share a world, one alone has its objects.
     pub one_server: bool,
     pub presentation: Presentation,
@@ -151,6 +157,13 @@ impl Components<'_> {
                 origin,
                 class_name,
                 reach,
+            });
+        }
+        if let Some(stand_ins) = spec.stand_ins {
+            self.builder.add(StandInClassRegistration {
+                origin,
+                class_name,
+                stand_ins,
             });
         }
         if spec.one_server {

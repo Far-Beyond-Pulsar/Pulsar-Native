@@ -2,12 +2,13 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    LevelStreaming, StreamedCells, StreamingClassRegistration,
+    LevelStreaming, ObjectsOut, OutCursor, PlaceStandIns, StandInClassRegistration, StandInMaker,
+    StandInObject, StreamedCells, StreamingClassRegistration,
 };
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt, Transform, Visibility};
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -315,4 +316,113 @@ fn a_budget_spreads_a_cell_over_ticks() {
     }
     assert!(steps > 50, "one unit of work a step: {steps}");
     assert_eq!(ids(&world).len(), 50);
+}
+
+/// The blocks of a level that may be out: their numbers, ids and places.
+#[derive(Default)]
+struct Blocks(Vec<(u32, String, [f64; 3])>);
+
+/// [`Blocks`] in a world.
+struct PlacedBlocks(Blocks, ObjectsOut);
+
+impl StandInMaker for Blocks {
+    fn add(&mut self, object: StandInObject<'_>, component: &dyn std::any::Any) {
+        assert!(component.is::<StreamingBlock>());
+        let at = object.transform.w_axis.truncate().to_array();
+        self.0.push((object.number, object.id.to_owned(), at));
+    }
+
+    fn finish(
+        mut self: Box<Self>,
+        streams: &dyn Fn(u32) -> bool,
+    ) -> Option<Box<dyn PlaceStandIns>> {
+        self.0.retain(|block| streams(block.0));
+        (!self.0.is_empty()).then_some(self as Box<dyn PlaceStandIns>)
+    }
+}
+
+impl PlaceStandIns for Blocks {
+    fn place(self: Box<Self>, world: &mut World, holder: Entity, out: ObjectsOut) {
+        world.insert(holder, PlacedBlocks(*self, out));
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    StandInClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingBlock",
+        stand_ins: || Box::<Blocks>::default(),
+    }
+}
+
+/// The blocks a stand-in is drawn of.
+fn drawn(world: &World) -> Vec<String> {
+    let mut drawn = Vec::new();
+    for (_, PlacedBlocks(blocks, out)) in world.query::<&PlacedBlocks>() {
+        out.read(&mut OutCursor::default(), |number, _| {
+            let block = blocks.0.iter().find(|block| block.0 == number);
+            drawn.extend(block.map(|block| block.1.clone()));
+        });
+    }
+    drawn.sort();
+    drawn
+}
+
+#[test]
+fn what_is_out_has_a_stand_in_and_what_is_in_has_none() {
+    let mut hidden = object("hidden", 300.0, None, block(1.0));
+    hidden["visible"] = json!(false);
+    let mut disabled = object("disabled", 300.0, None, block(1.0));
+    disabled["component_instances"][0]["enabled"] = json!(false);
+    let (mut world, cells) = load(vec![
+        object("here", 0.0, None, block(1.0)),
+        object("there", 300.0, None, block(1.0)),
+        object("tree", 600.0, None, block(1.0)),
+        object("branch", 1.0, Some("tree"), block(1.0)),
+        hidden,
+        disabled,
+        // It stays in the world, so nothing stands in for it.
+        object("mixed", 900.0, None, block(1.0)),
+        object("mixed_child", 1.0, Some("mixed"), undeclared("")),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(drawn(&world), ["branch", "there", "tree"]);
+
+    go(&mut streaming, &mut world, 600.0);
+    assert_eq!(drawn(&world), ["here", "there"]);
+    // Where the level has it: under its turned parent.
+    let branch = glam::DQuat::from_rotation_y(30f64.to_radians()) * glam::DVec3::X;
+    let (_, placed) = world.query::<&PlacedBlocks>().next().unwrap();
+    let (_, _, at) = placed.0 .0.iter().find(|b| b.1 == "branch").unwrap();
+    let expected = glam::DVec3::new(600.0, 0.0, 0.0) + branch;
+    assert!((glam::DVec3::from_array(*at) - expected).length() < 1e-9);
+
+    // Destroyed by play: gone from afar too. Changed: it is in the world.
+    let branch = world.entity_for("branch").unwrap();
+    world.despawn_tree(branch);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(drawn(&world), ["there", "tree"]);
+
+    streaming.end(&mut world);
+    assert!(world.query::<&PlacedBlocks>().next().is_none());
+}
+
+#[test]
+fn an_object_play_keeps_in_the_world_has_no_stand_in() {
+    let (mut world, cells) = load(vec![
+        object("moved", 0.0, None, block(1.0)),
+        object("same", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    assert!(drawn(&world).is_empty());
+    let moved = world.entity_for("moved").unwrap();
+    world
+        .get_mut::<Transform>(moved)
+        .unwrap()
+        .get_mut()
+        .position[1] = 7.0;
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(drawn(&world), ["same"]);
 }

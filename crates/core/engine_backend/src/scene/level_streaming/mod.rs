@@ -5,17 +5,23 @@
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
 //! near the viewer and takes the others out, a few milliseconds a tick.
 //!
-//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
+//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]),
+//! and may be drawn by a stand-in while it is out ([`stand_ins`]).
 //! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
 
 mod plan;
 mod run;
+mod stand_ins;
 
 pub(super) use plan::part_of;
 pub use plan::{StreamedCells, StreamingSettings};
 pub use run::LevelStreaming;
+pub use stand_ins::{
+    ObjectsOut, OutCursor, PlaceStandIns, StandInClassRegistration, StandInMaker, StandInObject,
+    StandIns,
+};
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range). `None`: this one has no known

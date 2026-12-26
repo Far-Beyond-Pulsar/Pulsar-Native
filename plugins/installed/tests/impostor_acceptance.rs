@@ -800,6 +800,123 @@ fn write_mesh_file(path: &std::path::Path, mesh: &StaticMeshComponent, material:
     std::fs::write(path, encode_asset(&asset, id)).expect("write the mesh");
 }
 
+/// A level that streams, with one mesh drawn from its impostor.
+fn rock_level() -> serde_json::Value {
+    serde_json::json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "world_settings": {"level_streaming": true},
+        "objects": [{
+            "id": "rock", "name": "rock", "object_type": "Empty", "visible": true,
+            "locked": false, "props": {},
+            "transform": {"position": [3.0, -2.0, 1.0], "rotation": [10.0, 30.0, 5.0],
+                          "scale": [1.1, 0.9, 1.0]},
+            "component_instances": [{
+                "class_name": "StaticMeshComponent",
+                "data": {"mesh_asset": "assets/lumpy.mesh", "impostor": true},
+            }],
+        }],
+    })
+}
+
+/// A streamed level's mesh whose cell is out is drawn from its atlas, as the
+/// object itself is once its cell is in; no frame of the change is without it.
+#[test]
+fn a_mesh_whose_cell_is_out_is_drawn_as_the_one_that_is_in() {
+    use engine_backend::scene::level_streaming::LevelStreaming;
+    use engine_backend::scene::RuntimeLevel;
+    let Some((harness, project, _held)) = setup("impostor-stand-in") else {
+        return;
+    };
+    // Any atlas shows which one draws: a small one is baked sooner.
+    let _baking = [
+        ("bake_views", 4.0, 12.0),
+        ("bake_resolution", 64.0, 256.0),
+        ("bake_texel_cm", 0.0, 5.5),
+        ("bake_supersample", 1.0, 3.0),
+        ("bake_occlusion_rays", 0.0, 6.0),
+        ("bake_visibility_rays", 0.0, 12.0),
+    ]
+    .map(|(key, value, shipped)| ImpostorSetting::set(key, value, shipped));
+    write_surface(&project.join(PAINT), [0.9, 0.2, 0.1]);
+    write_mesh_file(
+        &project.join("assets/lumpy.mesh"),
+        &lumpy_mesh(false),
+        PAINT,
+    );
+    let path = project.join("far.level");
+    std::fs::write(&path, rock_level().to_string()).expect("write the level");
+    let mut prepared = RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default())
+        .expect("the level loads");
+    let cells = prepared
+        .split_for_streaming(&Default::default())
+        .expect("the mesh streams");
+    let mut state = LevelEditorState::new();
+    RuntimeLevel::apply_prepared(prepared, &mut state.scene.world_mut()).expect("it applies");
+    add_sun(&mut state, Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    let mut go = |x: f64| {
+        let shared = state.scene.shared_scene();
+        let world = &mut shared.write().world;
+        assert!(streaming.step(world, &[[x, 0.0, 0.0]], Duration::MAX));
+        world.entity_for("rock")
+    };
+    let covered = |frame: &Frame| {
+        let pixels = 0..(SIZE * SIZE) as usize;
+        pixels.filter(|&pixel| frame.drawn(pixel)).count()
+    };
+
+    let (away, far) = (1e5, camera(6.0));
+    assert!(go(away).is_none(), "the cell is out");
+    let mut renderer = harness.unjittered(&state, far);
+    harness.until_resident(&mut renderer, far).dump("stand_in");
+    let instances =
+        |renderer: &HelioRenderer| stat(renderer, helio_mesh_api::stats::IMPOSTOR_INSTANCES);
+    assert_eq!(instances(&renderer), 1);
+    let out = harness.sequence(&mut renderer, far);
+    let whole = covered(&out[0]);
+    assert!(whole > 5000, "nothing stands in for the mesh: {whole}");
+
+    // Past the switch size too: there is no geometry to hand over to.
+    let near = harness.frames(&mut renderer, camera(1.2), 12);
+    assert!(covered(&near) > 4 * whole, "a wide one is not drawn");
+    harness.frames(&mut renderer, far, SETTLE);
+
+    assert!(go(0.0).is_some(), "the cell is in");
+    for frame in 0..60 {
+        let now = covered(&harness.frames(&mut renderer, far, 1));
+        assert!(
+            now * 10 > whole * 9,
+            "frame {frame} of coming in: {now} of {whole}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(instances(&renderer), 1, "the object alone");
+    harness.frames(&mut renderer, far, SETTLE);
+    let inside = harness.sequence(&mut renderer, far);
+    let difference = against_all(&out, &inside);
+    println!("stand-in against its object: {difference:?}");
+    assert!(
+        difference.coverage_error < 0.02 && difference.color_error < 1.0,
+        "the change shows: {difference:?}"
+    );
+
+    assert!(go(away).is_none());
+    for frame in 0..8 {
+        let now = covered(&harness.frames(&mut renderer, far, 1));
+        assert!(
+            now * 10 > whole * 9,
+            "frame {frame} of going out: {now} of {whole}"
+        );
+    }
+
+    // What play destroyed is gone from afar too.
+    let rock = go(0.0).expect("in again");
+    let scene = state.scene.shared_scene();
+    scene.write().world.despawn_tree(rock);
+    assert!(go(away).is_none());
+    let left = covered(&harness.frames(&mut renderer, far, 12));
+    assert!(left * 50 < whole, "{left} pixels of a destroyed mesh");
+}
 /// With virtual geometry on the same mesh, a view small enough on screen draws
 /// the impostor and no clusters, and a near one the clusters.
 #[test]
