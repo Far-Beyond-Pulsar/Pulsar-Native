@@ -108,7 +108,7 @@ impl RuntimeRenderer for Counting {
         _format: wgpu::TextureFormat,
     ) -> Option<wgpu::SubmissionIndex> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        Some(queue.submit(std::iter::empty::<wgpu::CommandBuffer>()))
+        queue.submit(std::iter::empty::<wgpu::CommandBuffer>())
     }
 }
 
