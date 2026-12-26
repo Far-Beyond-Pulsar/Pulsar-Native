@@ -69,6 +69,12 @@ fn update_modes_decide_whether_a_runtime_wants_frames() {
     assert!(!runtime.wants_frames());
     handle.request_frames(2);
     assert!(runtime.wants_frames());
+    handle.set_mode(UpdateMode::OnDemand(0));
+    for _ in 0..3 {
+        handle.want_frame();
+    }
+    let owed = runtime.demanded.load(std::sync::atomic::Ordering::Acquire);
+    assert_eq!(owed, 1, "asking again does not queue another frame");
     handle.set_mode(UpdateMode::Disabled);
     assert!(!runtime.wants_frames());
 }

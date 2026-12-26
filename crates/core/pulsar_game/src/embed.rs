@@ -806,7 +806,7 @@ impl EmbeddedGame {
                 drawing: true,
             } => {
                 self.orders.lock().due = true;
-                runtime.request_frames(1);
+                runtime.want_frame();
             }
             Frames::Scheduled { drawing: false, .. } => {
                 // A frame still being drawn steps the scene itself.

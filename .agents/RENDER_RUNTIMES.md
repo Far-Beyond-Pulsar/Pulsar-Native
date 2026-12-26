@@ -33,6 +33,7 @@ The handle (`RuntimeHandle`, cheap to clone) is the owner's control:
 | `resume()` | Draw again (after a stop the renderer builds again, as a task) |
 | `set_mode(mode)` | `Always`, `WhenVisible`, `OnDemand(n)`, `Disabled` (Godot's viewport update modes) |
 | `request_frames(n)` | `n` more frames for an on-demand runtime |
+| `want_frame()` | Owe one frame, however often it is asked before that frame is drawn |
 | `set_visible(bool)` | Whether its output is shown (a tab in front); `WhenVisible` draws only then |
 | `set_before_frame(f)` | Called right before each frame on the scheduler's thread (late input sampling) |
 | `reset_history()` | The next frame starts its temporal history over |
@@ -159,7 +160,7 @@ camera, mailbox) and Play-in-Editor's `pulsar_game::game_view::GameView`.
 
 An in-editor game (scripts only) ticks on the UI thread and is drawn on the scheduler's thread, straight into the
 Game tab's surface. Each tick leaves `FrameOrders` (game time passed, the view target, eject, a level's pipeline
-change) and calls `request_frames(1)`; the runtime is `OnDemand`. Orders nobody has drawn yet accumulate, so a
+change) and calls `want_frame()` (one frame owed at most: the game ticks faster than it is drawn); the runtime is `OnDemand`. Orders nobody has drawn yet accumulate, so a
 slow renderer draws the newest state once and never holds up the tick or the editor's UI. The next tick runs
 while a frame is still being drawn: the frame holds its turn with the scene while it prepares and uploads
 (`SceneLockExt::turn`). Ending the game waits out the frame in flight before the world is restored.

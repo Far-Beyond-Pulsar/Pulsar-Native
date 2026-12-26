@@ -275,6 +275,13 @@ impl RuntimeHandle {
         global().wake();
     }
 
+    /// Ask for a frame unless one is owed already: for an owner that asks
+    /// every time its state changes, faster than frames are drawn.
+    pub fn want_frame(&self) {
+        self.runtime.demanded.fetch_max(1, Ordering::AcqRel);
+        global().wake();
+    }
+
     /// Call `callback` right before each frame, on the scheduler's thread
     /// (sample input as late as possible).
     pub fn set_before_frame(&self, callback: Box<dyn Fn() + Send + Sync>) {
