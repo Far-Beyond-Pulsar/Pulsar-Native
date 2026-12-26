@@ -7,11 +7,14 @@
 //   Call `logging::init(verbose)` at the start of main().
 //   Keep the returned guard alive for the program's duration.
 
+use crate::panic_log;
 use chrono::Local;
 use directories::ProjectDirs;
 use engine_fs::disk_budget::CappedLog;
 use serde_json;
 use std::fs;
+use std::io::{self, Write};
+use std::sync::{Arc, Mutex, PoisonError};
 use tracing::Subscriber;
 use tracing_subscriber::fmt::{
     format::{FormatEvent, FormatFields, Writer},
@@ -72,7 +75,43 @@ pub fn init(verbose: bool) -> LogGuard {
             CappedLog::open(fallback_path, LOG_SEGMENT_BYTES)
         })
         .expect("Failed to open engine.log for writing");
-    let (non_blocking, guard) = tracing_appender::non_blocking(engine_log_file);
+    let guard = subscribe(engine_log_file, verbose);
+
+    // Earlier runs' logs and the other per-user folders, off this thread.
+    let appdata = appdata_dir.to_path_buf();
+    editor_task_queue::spawn_named(
+        editor_task_queue::ThreadSpec::new(
+            "engine: trim app data",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("engine"),
+        move || engine_fs::disk_budget::sweep_user(&appdata),
+    );
+
+    guard
+}
+
+/// The log file, shared by the appender's thread and the threads that panic.
+#[derive(Clone)]
+struct SharedLog(Arc<Mutex<CappedLog>>);
+
+impl Write for SharedLog {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        log.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        log.flush()
+    }
+}
+
+/// Send the process's tracing output and panics to `log`, and to the console
+/// when `verbose`.
+pub(crate) fn subscribe(log: CappedLog, verbose: bool) -> LogGuard {
+    let log = SharedLog(Arc::new(Mutex::new(log)));
+    let (non_blocking, guard) = tracing_appender::non_blocking(log.clone());
 
     // Set up tracing subscriber with file output (engine.log) and console
     use tracing_subscriber::prelude::*;
@@ -80,10 +119,22 @@ pub fn init(verbose: bool) -> LogGuard {
     let env_filter = match rust_log {
         Ok(val) => tracing_subscriber::EnvFilter::new(val),
         Err(_) => tracing_subscriber::EnvFilter::new("info,wgpu_hal=warn,wgpu_core=warn,naga=warn"),
-    };
+    }
+    .add_directive(
+        format!("{}=error", panic_log::TARGET)
+            .parse()
+            .expect("a target and a level are a directive"),
+    );
+    // A panic may end the process before the appender's thread gets to write
+    // it, so the thread that panics writes it itself. Chosen by the writer, not
+    // by two filtered layers: those would hide the filter's level from the
+    // logging macros, which skip a disabled level by it.
+    let file_writer = (move || log.clone())
+        .with_filter(|event| event.target() == panic_log::TARGET)
+        .or_else(non_blocking);
     // File log: plain formatting, no ANSI/color codes
     let file_layer = tracing_subscriber::fmt::layer()
-        .with_writer(non_blocking)
+        .with_writer(file_writer)
         .with_ansi(false)
         .with_target(true)
         .with_thread_ids(true);
@@ -109,17 +160,7 @@ pub fn init(verbose: bool) -> LogGuard {
     } else {
         registry.init();
     }
-
-    // Earlier runs' logs and the other per-user folders, off this thread.
-    let appdata = appdata_dir.to_path_buf();
-    editor_task_queue::spawn_named(
-        editor_task_queue::ThreadSpec::new(
-            "engine: trim app data",
-            editor_task_queue::ThreadRole::Io,
-        )
-        .owner("engine"),
-        move || engine_fs::disk_budget::sweep_user(&appdata),
-    );
+    panic_log::install();
 
     LogGuard(guard)
 }
