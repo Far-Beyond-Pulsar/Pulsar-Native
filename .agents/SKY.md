@@ -81,7 +81,7 @@ reference values) on flat ground; per-kilometre coefficients, heights in km:
 | Mie scattering, absorption, scale height, g | 3.996e-3, 0.404e-3 (extinction 4.4e-3), 1.2 km, 0.8 |
 | ozone absorption, peak height, width | (0.65, 1.881, 0.085) e-3, 25 km, 30 km |
 | ground albedo, sun angular radius | 0.3, 0.004675 rad |
-| aerial perspective density | 1 |
+| aerial perspective density, start | 1, 100 m |
 | clouds | off (cumulus shape when turned on) |
 
 A level may author hazier air (the foliage bench level uses
@@ -99,6 +99,11 @@ scattering and absorption of this air only (`sky_aerial_air`): the sky, the
 sun's colour and the ambient light keep the authored air, at no added cost.
 Large values make distant land differ from the sky at the horizon. The row
 stores it less one, so a zeroed row is unchanged.
+`aerial_haze_start_m` (default 100 m, `AERIAL_START_KM`) is where the
+haze begins: the volume is sunlit air and knows no shadow but the clouds', so
+the air in a room or a shaded street is left clear instead of glowing with a
+sun that does not reach it. Levels saved while the setting was called
+`aerial_perspective_start_m` (default 0) take the default.
 
 ## Stars and shooting stars
 

@@ -23620,6 +23620,7 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_fs",
+ "helio",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_content",
@@ -23627,6 +23628,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
  "vehicles_assets",
  "vehicles_component",
  "vehicles_editor",
