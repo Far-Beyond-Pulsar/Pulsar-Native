@@ -17,7 +17,7 @@ together from pieces. If a check blocks a command, do not reword it to get past 
 
 Claude Code checks each shell command for these shapes here (`.claude/hooks/block-download-and-run.awk`). To have the
 check in every repository and in cloud threads, turn on the
-[`agent-guard` plugin](https://github.com/Far-Beyond-Pulsar/.github/tree/main/plugins/agent-guard), whose README also
+[Pulsar Agent Guard plugin](https://github.com/Far-Beyond-Pulsar/.github/tree/main/plugins/agent-guard), whose README also
 says what the check cannot catch.
 
 ## The documentation

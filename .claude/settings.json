@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "awk -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-download-and-run.awk\" || exit 1",
+            "command": "CLAUDE_PLUGIN_ROOT=\"$CLAUDE_PROJECT_DIR/.claude\" sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh\"",
             "timeout": 10
           }
         ]
