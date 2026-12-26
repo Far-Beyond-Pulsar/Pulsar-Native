@@ -146,6 +146,19 @@ fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
     (world, cells)
 }
 
+/// [`load`], with the cells that are out on disk.
+fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
+    let (world, cells) = load(objects);
+    let folder = tempfile::tempdir().unwrap();
+    let mut cells = cells.unwrap();
+    assert!(cells.keep_on_disk(&folder.path().join("cells")).unwrap() > 0);
+    (world, Some(cells))
+}
+
+type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
+/// What a level does is the same wherever its cells wait.
+const WAYS: [Load; 2] = [load, load_on_disk];
+
 fn ids(world: &World) -> Vec<String> {
     let mut ids: Vec<String> = world
         .descendants_of(None)
@@ -227,6 +240,10 @@ fn a_level_streams_only_when_it_asks_to() {
 
 #[test]
 fn a_walk_brings_objects_in_and_out_and_back_as_they_were() {
+    WAYS.map(a_walk_brings_objects_in_and_out_and_back_as_they_were_with);
+}
+
+fn a_walk_brings_objects_in_and_out_and_back_as_they_were_with(load: Load) {
     let objects = (0..100)
         .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
         .collect();
@@ -279,6 +296,10 @@ fn a_bigger_object_comes_in_from_further() {
 
 #[test]
 fn what_play_did_is_kept() {
+    WAYS.map(what_play_did_is_kept_with);
+}
+
+fn what_play_did_is_kept_with(load: Load) {
     let (mut world, cells) = load(vec![
         object("gone", 0.0, None, block(1.0)),
         object("moved", 1.0, None, block(1.0)),
@@ -468,6 +489,10 @@ fn what_leaving_costs() {
 
 #[test]
 fn content_of_a_destroyed_folder_does_not_come_back() {
+    WAYS.map(content_of_a_destroyed_folder_does_not_come_back_with);
+}
+
+fn content_of_a_destroyed_folder_does_not_come_back_with(load: Load) {
     let (mut world, cells) = load(vec![
         object("folder", 0.0, None, json!([])),
         object("near", 5.0, Some("folder"), block(1.0)),
@@ -592,4 +617,106 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     world.insert(edge, body(962.0, 0.0));
     tick(&mut streaming, &mut world, Duration::MAX);
     assert!(has(&world, "small"));
+}
+
+/// A body does not wait for the disk to be asked in turn, nor for the budget.
+#[test]
+fn a_body_finds_ground_that_is_on_disk() {
+    let floors = (0..500)
+        .map(|n| object(&format!("f{n:03}"), f64::from(n) * 10.0, None, floor(4.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(floors);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    // Leaves the cells around the viewer still being read.
+    let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+    let traveller = world.spawn();
+    for x in [2000.0, 4000.0, 1000.0, 2000.0] {
+        world.insert(traveller, body(x, 0.0));
+        streaming.follow_bodies(&world);
+        assert!(!streaming.is_reading(), "there is more to do than wait");
+        streaming.secure_bodies(&mut world);
+        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
+        let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+    }
+}
+
+#[test]
+fn cells_on_disk_are_in_memory_only_while_they_are_needed() {
+    let row = |count: u32| {
+        (0..count)
+            .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+            .collect()
+    };
+    let (mut world, cells) = load_on_disk(row(100));
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    assert_eq!(streaming.cells_in_memory(), 0);
+    assert!(streaming.is_streamed_out("o50"), "known without its cell");
+    for x in [0.0, 1000.0, 1980.0, 0.0] {
+        go(&mut streaming, &mut world, x);
+        let (loaded, all) = streaming.cells();
+        assert_eq!(streaming.cells_in_memory(), loaded, "at {x}");
+        assert!(loaded < 12 && all == 100, "{loaded} of {all} at {x}");
+    }
+}
+
+/// With a frame's budget a step never waits for the disk: it says so, and the
+/// cells come in once they are read.
+#[test]
+fn a_step_does_not_wait_for_the_disk() {
+    let objects = (0..30)
+        .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut step = |world: &mut World, x: f64| {
+        let started = std::time::Instant::now();
+        while !streaming.step(world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {
+            assert!(!streaming.is_settled(&[[x, 0.0, 0.0]]));
+            while streaming.is_reading() {
+                assert!(started.elapsed() < Duration::from_secs(20), "it never came");
+                std::thread::yield_now();
+            }
+        }
+    };
+    step(&mut world, 0.0);
+    assert_eq!(ids(&world), ["o00", "o01", "o02", "o03", "o04", "o05"]);
+    // There and back before all of it was read.
+    let _ = streaming.step(&mut world, &[[500.0, 0.0, 0.0]], Duration::ZERO);
+    let _ = streaming.step(&mut world, &[[500.0, 0.0, 0.0]], Duration::ZERO);
+    let mut step = |world: &mut World, x: f64| {
+        while !streaming.step(world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {}
+    };
+    step(&mut world, 0.0);
+    assert_eq!(ids(&world), ["o00", "o01", "o02", "o03", "o04", "o05"]);
+}
+
+#[test]
+fn the_file_of_the_cells_leaves_nothing_behind() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut world, cells) = load(vec![object("a", 0.0, None, block(1.0))]);
+    let mut cells = cells.unwrap();
+    cells.keep_on_disk(folder.path()).unwrap();
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["a"]);
+    drop(streaming);
+    // Its thread ends by itself.
+    let started = std::time::Instant::now();
+    while std::fs::read_dir(folder.path()).unwrap().count() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::yield_now();
+    }
+}
+
+/// No room, no folder: the level streams from memory.
+#[test]
+fn cells_that_cannot_be_written_stay_in_memory() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a file");
+    std::fs::write(&file, "x").unwrap();
+    let (mut world, cells) = load(vec![object("a", 0.0, None, block(1.0))]);
+    let mut cells = cells.unwrap();
+    assert!(cells.keep_on_disk(&file).is_err());
+    go(&mut LevelStreaming::new(cells), &mut world, 0.0);
+    assert_eq!(ids(&world), ["a"]);
 }

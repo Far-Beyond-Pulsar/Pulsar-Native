@@ -3,7 +3,8 @@
 //! A level that opts in ([`StreamingSettings`]) is split by the worker that
 //! prepares it ([`plan`]): what must always be there stays in the level, the rest
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
-//! near the viewer and takes the others out, a few milliseconds a tick.
+//! near the viewer and takes the others out, a few milliseconds a tick. The
+//! cells that are out wait on disk when they were put there ([`store`]).
 //!
 //! A class streams only when its plugin says so ([`super::ClassSpec::streams`],
 //! or [`super::ClassSpec::solid`] for what bodies stand on: that is in the world
@@ -15,6 +16,7 @@ use std::any::Any;
 mod bodies;
 mod plan;
 mod run;
+mod store;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
