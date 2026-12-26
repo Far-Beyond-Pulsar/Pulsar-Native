@@ -95,6 +95,7 @@ pub mod gpu_policy; // GPU detection and policy enforcement
 pub mod init; // Initialization dependency graph
 pub mod logging; // Logging setup and configuration
 pub mod macos_permissions;
+mod panic_log; // Panics, written to the log file
 #[cfg(all(windows, target_arch = "aarch64"))]
 mod prompts; // Startup prompts, shown by the pulsar-dialog helper (only DXC install prompts them)
 pub mod runtime; // Async runtime setup and management
