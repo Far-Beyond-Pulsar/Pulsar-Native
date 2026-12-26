@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext, Window};
 use pulsar_lsp::{path_key, LspTextEdit};
+use ui::ContextModal as _;
 
 use super::*;
 use crate::components::FileManagerDrawer;
@@ -32,6 +33,10 @@ impl BufferEdits<App> for Tabs {
     fn text(&self, path: &Path, _: &mut App) -> Option<String> {
         let open = |tab: &PathBuf| path_key(tab) == path_key(path);
         self.paths().iter().any(open).then(String::new)
+    }
+
+    fn open_in(&self, path: &Path, _: &mut App) -> Option<PathBuf> {
+        self.paths().into_iter().find(|tab| tab.starts_with(path))
     }
 
     fn apply(&self, _: &Path, _: &[LspTextEdit], _: &mut App) -> Result<(), String> {
@@ -106,7 +111,13 @@ impl Project {
         cx: &mut VisualTestContext,
         act: impl FnOnce(&mut FileManagerDrawer, &mut Window, &mut Context<FileManagerDrawer>) -> R,
     ) -> R {
-        self.drawer.update_in(cx, act)
+        let done = self.drawer.update_in(cx, act);
+        cx.run_until_parked();
+        // Messages hide themselves: a timer holds them until then.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(10));
+        cx.run_until_parked();
+        done
     }
 
     #[track_caller]
@@ -255,6 +266,114 @@ fn a_new_file_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
         assert_eq!(project.path(file).exists(), there, "{file}");
     }
     project.assert_tabs(&files);
+}
+
+#[gpui::test]
+fn a_new_asset_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["NewNote.note", "NewKit.kit/kit.json"], cx);
+    project.orphan("NewNote.note");
+    project.orphan("NewKit.kit/kit.json");
+    std::fs::remove_dir(project.path("NewKit.kit")).unwrap();
+    let file_type = |name: &str, structure| plugin_editor_api::FileTypeDefinition {
+        id: plugin_editor_api::FileTypeId::new(name),
+        extension: name.to_lowercase(),
+        display_name: name.into(),
+        icon: ui::IconName::Cube,
+        color: gpui::Hsla::default(),
+        structure,
+        default_content: serde_json::Value::Null,
+        categories: Vec::new(),
+        creation_directory: None,
+        cook: plugin_editor_api::copy_file_for_cook,
+    };
+    let kit = plugin_editor_api::FileStructure::FolderBased {
+        marker_file: "kit.json".into(),
+        template_structure: Vec::new(),
+    };
+    project.act(cx, |drawer, _, cx| {
+        drawer.selected_folder = Some(project.root.clone());
+        drawer.registered_file_types = vec![
+            file_type("Note", plugin_editor_api::FileStructure::Standalone),
+            file_type("Kit", kit),
+        ];
+        assert!(drawer.create_asset_of_type("Note", cx));
+        assert!(drawer.create_asset_of_type("Kit", cx));
+    });
+    for (file, there) in [
+        ("NewNote.note", false),
+        ("NewNote_1.note", true),
+        ("NewKit.kit", false),
+        ("NewKit_1.kit/kit.json", true),
+    ] {
+        assert_eq!(project.path(file).exists(), there, "{file}");
+    }
+}
+
+#[gpui::test]
+fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
+    let files = ["Maps/b.txt", "Levels/b.txt", "Old/Maps/b.txt"];
+    let (project, cx) = Project::open(&files, cx);
+    let (maps, old) = (project.path("Maps"), project.path("Old"));
+    for (file, folder) in [("Levels/b.txt", "Levels"), ("Old/Maps/b.txt", "Old/Maps")] {
+        project.orphan(file);
+        std::fs::remove_dir(project.path(folder)).unwrap();
+    }
+
+    project.act(cx, |drawer, window, cx| {
+        let refused = drawer.rename_path(&maps, "Levels", cx).unwrap_err();
+        assert!(refused.contains("b.txt"), "says which file: {refused}");
+        drawer.handle_drop_on_folder_new(&old, &[maps.clone()], window, cx);
+    });
+    assert!(maps.join("b.txt").exists(), "neither renamed nor moved");
+    project.assert_tabs(&files);
+
+    project.act(cx, |drawer, _, cx| {
+        drawer.set_clipboard(vec![maps.clone()], true);
+        drawer.paste_into(&old, cx);
+    });
+    project.assert_tabs(&["Old/Maps copy/b.txt", "Levels/b.txt", "Old/Maps/b.txt"]);
+}
+
+struct NoTabs;
+
+impl file_tabs::FileTabs for NoTabs {
+    fn rename_refused(&self, _: &Path, _: &App) -> Option<String> {
+        None
+    }
+
+    fn renamed(&self, _: &Path, _: &Path, _: &mut App) {}
+}
+
+#[gpui::test]
+fn a_refusal_is_shown_while_another_program_is_in_use(cx: &mut TestAppContext) {
+    // Opened before the editor window, and draws no messages.
+    cx.update(ui::init);
+    cx.update(ui::themes::init);
+    let settings = cx.add_window(|window, cx| {
+        let view = cx.new(|_| gpui::Empty);
+        ui::Root::new(view.into(), window, cx)
+    });
+    let settings = gpui::AnyWindowHandle::from(settings);
+    let (project, cx) = Project::open(&["a.txt", "b.txt"], cx);
+    cx.update(|window, cx| file_tabs::install(NoTabs, window.window_handle(), cx));
+    project.orphan("b.txt");
+    cx.deactivate_window();
+    let shown = |cx: &mut VisualTestContext| cx.update(|w, cx| w.notifications(cx).len());
+    assert_eq!(shown(cx), 0);
+    project.drawer.update_in(cx, |drawer, _, cx| {
+        let renamed = drawer.rename_path(&project.path("a.txt"), "b.txt", cx);
+        assert!(renamed.is_err());
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(cx), 1);
+
+    // Nobody saw it yet, so it does not hide itself.
+    project.act(cx, |_, _, _| ());
+    assert_eq!(shown(cx), 1);
+    let elsewhere = settings.update(cx, |_, w, cx| w.notifications(cx).len());
+    assert_eq!(elsewhere.unwrap(), 0);
+    cx.update(|window, cx| window.clear_notifications(cx));
+    project.act(cx, |_, _, _| ());
 }
 
 #[gpui::test]

@@ -37,6 +37,7 @@ pub mod composite_editor;
 pub mod composite_model;
 pub mod credits;
 pub mod file_picker;
+pub mod file_tabs;
 pub mod file_utils;
 pub mod frame_pump;
 pub mod generic_window;
