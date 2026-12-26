@@ -5,7 +5,6 @@ use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
