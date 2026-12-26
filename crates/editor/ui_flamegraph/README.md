@@ -5,7 +5,7 @@ this editor or another process (a running game, another editor) and views
 recordings of any size.
 
 How it works, the file format, the data sources and the budgets are in
-[`.agents/PROFILER.md`](../../../.agents/PROFILER.md).
+[`docs/public/docs/engine-dev/editor/profiler.md`](../../../docs/public/docs/engine-dev/editor/profiler.md).
 
 ## Modules
 
@@ -25,5 +25,5 @@ cargo test --release -p ui_flamegraph
 ```
 
 Build all targets first with the same selection, so the implementation DLLs
-match (see `.agents/BUILD_LESSONS.md`). The recording store's own tests and
+match (see `docs/public/docs/engine-dev/building/build-lessons.md`). The recording store's own tests and
 benchmark are in `crates/external/pulsar-profiling/crates/profiling_store`.

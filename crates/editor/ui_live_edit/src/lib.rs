@@ -1,5 +1,5 @@
 //! The Reload Code button at the right end of the status bar, for an editor that
-//! `just live` started (`.agents/LIVE_EDIT.md`): how many crates wait, what
+//! `just live` started (`docs/public/docs/engine-dev/building/live-edit.md`): how many crates wait, what
 //! became of each edit, and the new start when one is needed.
 //!
 //! The tool owns the state and this shows it. Nothing here patches anything.

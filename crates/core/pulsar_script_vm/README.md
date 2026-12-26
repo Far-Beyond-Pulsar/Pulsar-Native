@@ -6,4 +6,4 @@ Engine script bytecode and its virtual machine: the only thing the engine core k
 - Entry points: modules `module`, `module_builder`, `verify`, `link`, `interp`, `native`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: any scripting language: front ends are plugins that compile to its modules.
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md).

@@ -85,7 +85,7 @@ generated game crate; the Blueprint editor writes no Rust. It is a `#[derive(Eng
 `pulsar_game::scripting::export::ExportedScript` with `impl pulsar_game::lifecycle::NativeActor`.
 
 **The game compiles it but still runs the module:** nothing binds a placed object to the compiled form yet
-(`.agents/GAME_BUILD.md`, "Rust classes"). The graph needs at least one event node, and classes with component-scoped event
+(`docs/public/docs/engine-dev/building/game-build.md`, "Rust classes"). The graph needs at least one event node, and classes with component-scoped event
 subscriptions are refused ("Use the VM compile target for this class"); both then run as scripts, with a warning in the
 build's log.
 
@@ -93,7 +93,7 @@ build's log.
 
 A Blueprint class on an object is a `ClassInstance` component whose lifecycle is the engine's
 component lifecycle (`crates/core/pulsar_class/src/lifecycle.rs`, a `WorldActor` table submitted
-as an `EngineActor`; `.agents/COMPONENT_LIFECYCLE.md`, "Scripts: a class instance is a component"). Its callbacks run no
+as an `EngineActor`; `docs/public/docs/engine-dev/scene-data/component-lifecycle.md`, "Scripts: a class instance is a component"). Its callbacks run no
 script: they post `ClassEvent::{Begin, Construct, End}` to a `ClassInbox` the `ScriptDriver` holds
 in the session scope, and the driver applies them at the start of the script phase. The session
 end ends every instance before the host restores its snapshot.

@@ -1,6 +1,6 @@
 //! The keyboard shortcuts window and the per-project keybinding overrides.
 //!
-//! See `.agents/KEYBINDINGS.md`.
+//! See `docs/public/docs/engine-dev/editor/keybindings.md`.
 
 rust_i18n::i18n!("locales", fallback = "en");
 

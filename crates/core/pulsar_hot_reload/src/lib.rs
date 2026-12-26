@@ -1,5 +1,5 @@
 //! Hot reload of a running game: what the editor and a game it started say to
-//! each other. `.agents/HOT_RELOAD.md` has the whole of it.
+//! each other. `docs/public/docs/engine-dev/building/hot-reload.md` has the whole of it.
 //!
 //! The editor starts the game with [`LINK`] set (`pulsar_game_link`). The game
 //! connects, says where it is loaded, and then does what it is told between

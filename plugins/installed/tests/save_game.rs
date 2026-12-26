@@ -1,5 +1,5 @@
 //! Saved games in a packaged game, end to end with every installed plugin
-//! (`.agents/SAVE_GAMES.md`): a Blueprint saves with the `Save Game` node
+//! (`docs/public/docs/engine-dev/gameplay/save-games.md`): a Blueprint saves with the `Save Game` node
 //! while a physics body falls, plays on, and loads with the `Load Game` node; and
 //! it goes to another level and comes back, to a sublevel as it was left.
 

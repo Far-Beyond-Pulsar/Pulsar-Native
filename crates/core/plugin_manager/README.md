@@ -6,4 +6,4 @@ The host side of dynamic editor plugins: loading native plugin libraries, and th
 - Entry points: `PluginManager`, `PermanentLibrary`, `plan_load_order`, `EditorRegistry`, `FileTypeRegistry`, `PluginToolBridge`, `attach_world_runtime`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: any specific plugin; its tests use fixtures under `tests/fixtures`. Also tools or host crates.
-- See: [`.agents/PLUGIN_SYSTEM.md`](../../../.agents/PLUGIN_SYSTEM.md), section "Dynamic editor plugins".
+- See: [`docs/public/docs/engine-dev/foundations/plugin-system.md`](../../../docs/public/docs/engine-dev/foundations/plugin-system.md), section "Dynamic editor plugins".

@@ -2,7 +2,7 @@
 //!
 //! The chat agent has no general filesystem or shell access: every capability
 //! is a tool call, and file mutations end in an inline review (see
-//! `.agents/CODE_EDITOR_AI.md`). This module decides which of those calls may
+//! `docs/public/docs/engine-dev/editor/code-editor-ai.md`). This module decides which of those calls may
 //! run on their own and which must wait for the user's approval.
 //!
 //! The model, agreed with the project owner:

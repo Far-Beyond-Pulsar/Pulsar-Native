@@ -100,7 +100,7 @@ pub struct SceneDomain {
     /// The editor's `construct` pump: an editing session over this scene,
     /// run once per viewport frame (`engine_backend::scene::construct_pump`).
     /// Suspended while a Play-in-Editor game owns the world (the world's one
-    /// owner at a time, `.agents/COMPONENT_LIFECYCLE.md`, "The session") and resumed
+    /// owner at a time, `docs/public/docs/engine-dev/scene-data/component-lifecycle.md`, "The session") and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
     /// The shared editing session over this scene, while one is open

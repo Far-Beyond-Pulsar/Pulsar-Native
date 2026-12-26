@@ -66,7 +66,7 @@ impl PluginManager {
     /// in the Tasks window while it runs, everything the editor logs while
     /// being built goes to that task's log, and the watchdog reports it if it
     /// holds the UI thread. A plugin cannot opt out; there is no other path
-    /// from a file to an editor. See `.agents/EDITOR_TASKS.md`.
+    /// from a file to an editor. See `docs/public/docs/engine-dev/foundations/editor-tasks.md`.
     ///
     /// Building runs on the UI thread, so a constructor must not read or
     /// parse: it starts a task and paints a loading state. One that takes

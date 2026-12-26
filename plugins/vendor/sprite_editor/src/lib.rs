@@ -10,7 +10,7 @@
 //!
 //! The crates: `sprite_format` (the file, raster tools, playback; no UI),
 //! `sprite_component` (the animator), `sprite_editor` (the panel).
-//! Design: `.agents/SPRITE_EDITOR.md`.
+//! Design: `docs/public/docs/engine-dev/gameplay/sprite-editor.md`.
 
 // The descriptor and the build: linking the root installs the plugin.
 pulsar_plugins::installed!("pulsar-plugin.toml", build);

@@ -56,7 +56,7 @@ own node kinds.
 
 ## A generated game does not compile
 
-The game's Cargo files are generated (`.agents/GAME_BUILD.md`); do not edit them. Build or Play runs
+The game's Cargo files are generated (`docs/public/docs/engine-dev/building/game-build.md`); do not edit them. Build or Play runs
 `pulsar_project::sync` first, which rewrites them, copies the engine's crates into `.pulsar/sdk/`
 and seeds `Cargo.lock` from the engine's when the engine changed.
 

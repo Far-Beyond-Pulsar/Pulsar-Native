@@ -6,7 +6,7 @@
 //! near the viewer and takes the others out, a few milliseconds a tick.
 //!
 //! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
-//! The design and what does not stream yet: `.agents/LEVEL_STREAMING_PLAN.md`.
+//! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
 

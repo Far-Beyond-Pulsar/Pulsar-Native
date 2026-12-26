@@ -28,7 +28,7 @@ gpui-ce = { workspace = true }
 # collapsing to the same single copy every other consumer resolves, per the
 # root Cargo.toml's own "unify to one copy" pattern for this exact situation.
 # `telemetry` as the other builds have it: this proc-macro's dev dependencies are built for the host, and
-# without it `scenedb_api.dll` is built twice under one file name (.agents/BUILD_LESSONS.md section 2).
+# without it `scenedb_api.dll` is built twice under one file name (docs/public/docs/engine-dev/building/build-lessons.md section 2).
 pulsar_scenedb = { workspace = true, features = ["gpu", "telemetry"] }
 pulsar_reflection = { workspace = true }
 # Every `#[derive(EngineClass)]`-processed struct now also gets a generated

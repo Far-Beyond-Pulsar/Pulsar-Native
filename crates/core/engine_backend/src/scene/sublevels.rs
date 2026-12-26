@@ -2,7 +2,7 @@
 //!
 //! A sublevel placement (an object carrying
 //! [`SubLevelActorRow`](pulsar_scene_model::SubLevelActorRow)) is one
-//! of the things that define a **space** (`.agents/FRAMES.md`): the content
+//! of the things that define a **space** (`docs/public/docs/engine-dev/scene-data/frames.md`): the content
 //! placed there is the object's descendants, drawn through one entry of the
 //! coordinate-space table, so moving the placement moves the whole sublevel with
 //! one matrix and rewrites none of its members.

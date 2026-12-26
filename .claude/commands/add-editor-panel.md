@@ -9,7 +9,7 @@ How to add UI to the Pulsar editor. First choose what it is; each has its own wa
 | something inside the level editor (a create entry, a tool mode, an overlay, a section, a panel of a tool) | the types of `ui_level_editor::extend`, from the plugin's `build` | `plugins/vendor/fog/src/editor.rs`, `crates/editor/ui_level_editor/docs/adding-a-tool-mode.md` |
 
 UI for one kind of object, or an optional feature, belongs to a plugin (`/add-plugin`): the kernel's editor crates may
-not depend on it (`just arch`). Layout and conventions: `.agents/UI_CRATES.md`. GPUI idioms: `/gpui-patterns`.
+not depend on it (`just arch`). Layout and conventions: `docs/public/docs/engine-dev/editor/ui-crates.md`. GPUI idioms: `/gpui-patterns`.
 
 ## Async work, loading and logging (read first)
 
@@ -22,7 +22,7 @@ with `tracing` inside the task and call `ctx.set_phase(..)` per stage. Your
 editor's creation (`create_editor` in the plugin or provider) is already run
 inside a framework `scope` task, so its `tracing` output is captured to that
 tab's task automatically; there is nothing to opt into. Full rules:
-`.agents/EDITOR_TASKS.md`.
+`docs/public/docs/engine-dev/foundations/editor-tasks.md`.
 
 ## Anatomy of a panel
 

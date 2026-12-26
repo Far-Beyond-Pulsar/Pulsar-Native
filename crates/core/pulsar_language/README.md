@@ -6,4 +6,4 @@ Languages as plugin contributions: the `Language` registration and the registry 
 - Entry points: `LanguageRegistry::current`, `for_path`, `class_languages`, `compilers`, `with_servers`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: GPUI; any specific language or server.
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md).

@@ -6,4 +6,4 @@ Class assets and placed class instances: a class is a directory under `<project>
 - Entry points: modules `id` (`ClassId`), `registry`, `prefab`, `language`, `overrides`, `migrate`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: GPUI; plugins, tools or host crates.
-- See: [`.agents/SCRIPT_LANGUAGES.md`](../../../.agents/SCRIPT_LANGUAGES.md), [`.agents/COMPONENT_LIFECYCLE.md`](../../../.agents/COMPONENT_LIFECYCLE.md).
+- See: [`docs/public/docs/engine-dev/gameplay/script-languages.md`](../../../docs/public/docs/engine-dev/gameplay/script-languages.md), [`docs/public/docs/engine-dev/scene-data/component-lifecycle.md`](../../../docs/public/docs/engine-dev/scene-data/component-lifecycle.md).

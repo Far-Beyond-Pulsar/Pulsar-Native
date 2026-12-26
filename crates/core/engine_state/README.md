@@ -6,4 +6,4 @@ Typed engine state: the global context and the resource store the rest of the en
 - Entry points: `EngineContext::global`, `StateStore::get_or_init`, `ResourceHandle`, `set_project_path`, `register_default_settings`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: plugins, tools or host crates.
-- See: [`.agents/ENGINE_LIFECYCLE.md`](../../../.agents/ENGINE_LIFECYCLE.md).
+- See: [`docs/public/docs/engine-dev/foundations/engine-lifecycle.md`](../../../docs/public/docs/engine-dev/foundations/engine-lifecycle.md).
