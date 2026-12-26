@@ -15972,6 +15972,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "hashbrown 0.16.1",
  "inventory",
  "pulsar_reflection",
  "scenedb_api",

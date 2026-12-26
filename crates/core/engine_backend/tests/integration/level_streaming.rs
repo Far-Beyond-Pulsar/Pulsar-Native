@@ -141,11 +141,15 @@ fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
 }
 
 fn prepare(objects: Vec<Value>) -> PreparedLevelFile {
+    prepare_within(100.0, objects)
+}
+
+fn prepare_within(load_range: f64, objects: Vec<Value>) -> PreparedLevelFile {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.level");
     let level = json!({
         "version": "2.3", "objects": objects, "components": {}, "metadata": {},
-        "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": 100.0},
+        "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": load_range},
     });
     std::fs::write(&path, level.to_string()).unwrap();
     RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
@@ -533,6 +537,64 @@ fn what_leaving_costs() {
     }
 }
 
+/// How long a tick is while a whole level comes in and goes out again, and the
+/// slowest single units of work with how many objects were in the world then.
+/// `just test-crate-release engine_backend --test integration
+/// what_a_streaming_tick_costs -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn what_a_streaming_tick_costs() {
+    const HERE: [f64; 3] = [0.0; 3];
+    const AWAY: [f64; 3] = [1.0e9, 0.0, 0.0];
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    for count in [10_000_u32, 50_000, 200_000] {
+        // 100 objects a cell.
+        let objects = (0..count)
+            .map(|n| object(&format!("o{n}"), f64::from(n) * 0.1, None, block(0.1)))
+            .collect();
+        let level = prepare_within(1.0e6, objects);
+        for (what, budget) in [("tick", Duration::from_millis(2)), ("unit", Duration::ZERO)] {
+            let cells = level.clone().split_for_streaming(&Default::default());
+            let mut world = World::new();
+            let mut streaming = LevelStreaming::new(cells.unwrap());
+            for round in 1..=3 {
+                for (way, source) in [("load", HERE), ("unload", AWAY)] {
+                    let mut times = Vec::new();
+                    // Those over the budget of a tick, and the objects then.
+                    let mut slow = Vec::new();
+                    loop {
+                        let started = std::time::Instant::now();
+                        let settled = streaming.step(&mut world, &[source], budget);
+                        let took = started.elapsed();
+                        times.push(took);
+                        if took > budget + Duration::from_micros(500) {
+                            slow.push((took, world.query::<&StreamingBlock>().count()));
+                        }
+                        if settled {
+                            break;
+                        }
+                    }
+                    times.sort();
+                    slow.sort_by(|a, b| b.cmp(a));
+                    let slowest: Vec<String> = slow
+                        .iter()
+                        .take(8)
+                        .map(|(took, objects)| format!("{:.2} at {objects}", ms(*took)))
+                        .collect();
+                    println!(
+                        "{count} objects, {way} {round}: {} {what}s, median {:.4} ms, worst {:.2} ms, {} slow [{}]",
+                        times.len(),
+                        ms(times[times.len() / 2]),
+                        ms(times[times.len() - 1]),
+                        slow.len(),
+                        slowest.join(", ")
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// `just test-crate-release engine_backend --test integration what_bodies_cost
 /// -- --ignored --nocapture`
 #[test]
@@ -636,6 +698,34 @@ fn a_budget_spreads_a_cell_over_ticks() {
     }
     assert!(steps > 50, "one unit of work a step: {steps}");
     assert_eq!(ids(&world).len(), 50);
+}
+
+/// What a step writes it also reads into the indexes of the scene, so no later
+/// one pays for the cells before it.
+#[test]
+fn no_step_leaves_the_indexes_behind() {
+    let objects = (0..50)
+        .flat_map(|n| {
+            let (id, x) = (format!("o{n}"), f64::from(n) * 5.0);
+            let child = object(&format!("{id}c"), 0.1, Some(&id), block(0.1));
+            [object(&id, x, None, block(0.1)), child]
+        })
+        .collect();
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    for source in [0.0, 5000.0, 0.0] {
+        while !streaming.step(&mut world, &[[source, 0.0, 0.0]], Duration::ZERO) {
+            assert!(!pulsar_scene_model::follow_indexes(&world));
+        }
+        assert!(!pulsar_scene_model::follow_indexes(&world));
+    }
+    assert!(!ids(&world).is_empty());
+    let o0 = world.entity_for("o0").unwrap();
+    world.despawn_tree(o0);
+    assert!(
+        pulsar_scene_model::follow_indexes(&world),
+        "what others write is behind until it is read"
+    );
 }
 
 /// `f000` to `f499`, solid, 10 m apart; and as many blocks that are not.

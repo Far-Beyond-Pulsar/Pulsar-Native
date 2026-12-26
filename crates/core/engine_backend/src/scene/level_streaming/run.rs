@@ -551,6 +551,9 @@ impl LevelStreaming {
             return Presence::Stays;
         }
         world.despawn_tree(entity);
+        // Unloading does not read all of them, and the next load would pay. A
+        // load does this itself, in each of its steps.
+        pulsar_scene_model::follow_indexes(world);
         Presence::Out
     }
 }

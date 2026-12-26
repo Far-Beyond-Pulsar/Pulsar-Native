@@ -7,13 +7,14 @@
 //! components the hierarchy is made of ([`crate::journal_follower`]) and is
 //! never a second source of truth.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{Parent, SiblingIndex, StableId};
 use crate::journal_follower::{Behind, JournalFollower};
+use crate::spread_map::SpreadMap;
 
 /// An object's place among its siblings: its [`SiblingIndex`], then its entity
 /// bits, so the order is total.
@@ -31,9 +32,9 @@ struct State {
 #[derive(Default)]
 struct Links {
     /// Ordered children by parent; the roots are under `None`. No empty sets.
-    children: HashMap<Option<Entity>, BTreeSet<Place>>,
+    children: SpreadMap<Option<Entity>, BTreeSet<Place>>,
     /// Where each object is in `children`.
-    of: HashMap<Entity, (Option<Entity>, SiblingIndex)>,
+    of: SpreadMap<Entity, (Option<Entity>, SiblingIndex)>,
 }
 
 impl Links {
@@ -65,8 +66,7 @@ impl Links {
         }
         if let Some((parent, order)) = now {
             self.children
-                .entry(parent)
-                .or_default()
+                .get_or_insert_with(parent, BTreeSet::new)
                 .insert((order, entity.bits()));
         }
     }
@@ -80,12 +80,12 @@ impl Links {
     }
 }
 
-/// `read` the world's links, caught up with it.
-fn with_links<R>(world: &World, read: impl FnOnce(&Links) -> R) -> R {
+/// `read` the world's links, caught up with it. Also whether they were behind.
+fn with_links<R>(world: &World, read: impl FnOnce(&Links) -> R) -> (R, bool) {
     let index = world.extension::<ChildIndex>();
     let mut state = index.0.lock().unwrap_or_else(|poison| poison.into_inner());
     let State { follower, links } = &mut *state;
-    follower.catch_up(
+    let was_behind = follower.catch_up(
         world,
         |world| {
             vec![
@@ -104,12 +104,17 @@ fn with_links<R>(world: &World, read: impl FnOnce(&Links) -> R) -> R {
             }
         },
     );
-    read(links)
+    (read(links), was_behind)
+}
+
+/// Read what changed since the index was last used; whether anything had.
+pub(crate) fn follow(world: &World) -> bool {
+    with_links(world, |_| ()).1
 }
 
 /// The ordered children of `parent`, or the roots for `None`.
 pub(crate) fn children_of(world: &World, parent: Option<Entity>) -> Vec<Entity> {
-    with_links(world, |links| links.children(parent).collect())
+    with_links(world, |links| links.children(parent).collect()).0
 }
 
 /// Everything beneath `root` (every object for `None`), depth first: a parent
@@ -124,6 +129,7 @@ pub(crate) fn descendants_of(world: &World, root: Option<Entity>) -> Vec<Entity>
         }
         found
     })
+    .0
 }
 
 #[cfg(test)]
