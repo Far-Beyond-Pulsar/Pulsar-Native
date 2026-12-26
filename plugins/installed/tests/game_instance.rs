@@ -20,6 +20,8 @@
 //!   open level plays after the game instance, Load Level of it reads the
 //!   unsaved editor world, Quit is reported, and Stop restores the editor's
 //!   world exactly.
+//! - Play-in-Editor of a level that streams
+//!   (`play_in_editor_streams_the_open_level_and_stop_restores`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -856,6 +858,109 @@ fn play_in_editor_switches_levels_and_stop_restores() {
         0
     );
     assert!(scene.world.entity_for("pulsar_game_instance").is_none());
+}
+
+/// A level that streams plays from the Play snapshot with only what is near
+/// the editor camera in the world, unsaved objects included, and Stop gives
+/// the editor its whole world back, whatever play did to it.
+#[test]
+fn play_in_editor_streams_the_open_level_and_stop_restores() {
+    let _guard = lock();
+    let source = tempfile::tempdir().unwrap();
+    let root: PathBuf = source.path().to_path_buf();
+    write(&root.join("Pulsar.toml"), "[project]\nname = \"Streams\"\n");
+    let content = ContentRoot::project(root.clone());
+    content.install();
+    standalone::prepare_engine(&content).unwrap();
+
+    // Lamps up a column, 500 m apart; the last one was never saved.
+    let lamps = ["lamp0", "lamp1", "lamp2", "unsaved"];
+    let objects = lamps
+        .iter()
+        .zip(0..)
+        .map(|(id, n)| object(id, f64::from(n) * 500.0));
+    let lights: serde_json::Map<String, Value> = lamps
+        .iter()
+        .map(|id| {
+            (
+                id.to_string(),
+                json!([component("LightComponent", json!({}))]),
+            )
+        })
+        .collect();
+    let settings = json!({
+        "level_streaming": true, "streaming_cell_size": 64.0, "streaming_load_range": 100.0
+    });
+    let open = root.join("open.level");
+    write(
+        &open,
+        &level(objects.collect(), lights.into(), settings.clone()),
+    );
+    write(
+        &root.join("scene/a.level"),
+        &level(vec![], json!({}), settings.clone()),
+    );
+
+    let mut editor = ui_level_editor::LevelEditorState::new();
+    for (key, value) in settings.as_object().unwrap() {
+        let values = &mut editor.scene.world_settings.values;
+        values.insert(key.clone(), value.clone());
+    }
+    let shared = editor.scene.shared_scene();
+    RuntimeLevel::load_into(&open, &mut shared.write().world).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let before = level_json(
+        &shared.read().world,
+        &root,
+        &scratch.path().join("before.level"),
+    );
+
+    editor.scene.enter_play_mode();
+    let play_level = root.join("target/pie/play.level");
+    let registry = pulsar_class::ClassRegistry::scan(&root);
+    let written = ui_level_editor::scene_edit::level_io::snapshot_level(
+        &shared.read().world,
+        &registry,
+        None,
+        editor.scene.world_settings.clone(),
+    );
+    ui_level_editor::scene_edit::level_io::write_level(written, &play_level).unwrap();
+
+    let mut tick_loop = TickLoop::with_scene_store(
+        Arc::clone(&shared),
+        TickMode::Fixed { dt: HEADLESS_STEP },
+        1,
+    );
+    tick_loop.enable_project_scripting().unwrap();
+    tick_loop.load_world_roles(&play_level, &root);
+    tick_loop.set_level_source("scene/a.level", play_level.clone());
+    tick_loop.set_blocking_level_loads(true);
+    let mut session = pulsar_game::embed::PieSession::new(tick_loop, Some("scene/a.level".into()));
+    session.tick();
+    assert_eq!(session.tick_loop.current_level(), Some("scene/a.level"));
+    assert_eq!(objects_of(&shared.read().world), ["lamp0"]);
+
+    // Up to the unsaved lamp, which play destroys.
+    engine_backend::scene::set_asset_focus(&shared, [0.0, 1500.0, 0.0]);
+    session.tick();
+    assert_eq!(objects_of(&shared.read().world), ["unsaved"]);
+    {
+        let mut scene = shared.write();
+        let lamp = scene.world.entity_for("unsaved").unwrap();
+        scene.world.despawn_tree(lamp);
+    }
+    session.tick();
+
+    session.shutdown();
+    drop(session);
+    editor.scene.exit_play_mode();
+    let after = level_json(
+        &shared.read().world,
+        &root,
+        &scratch.path().join("after.level"),
+    );
+    assert_eq!(objects_of(&shared.read().world), lamps);
+    assert_eq!(after, before, "Stop restores the editor's world");
 }
 
 // ── The Blueprint editor ────────────────────────────────────────────────────

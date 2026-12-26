@@ -75,6 +75,9 @@ impl PieSession {
     /// roles are set already). The project's game instance starts before
     /// anything of that level ticks; a level it asks for in `on_init`
     /// replaces the open one, as it would the startup level.
+    ///
+    /// The session plays the level that is in the world, unless it streams:
+    /// then it leaves the world and is loaded as a packaged game loads it.
     pub fn new(mut tick_loop: TickLoop, level: Option<String>) -> Self {
         // Scripts follow the shared world: the driver `setup()`
         // enabled finds the level the host already hydrated at its first
@@ -91,9 +94,16 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
-        tick_loop.adopt_open_level(&level.unwrap_or_default());
+        let level = level.unwrap_or_default();
+        let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
+        if !streams {
+            tick_loop.adopt_open_level(&level);
+        }
         if let Some(content) = pulsar_content::current() {
             crate::standalone::start_game_instance(&mut tick_loop, &content);
+        }
+        if streams && !tick_loop.level_load_pending() {
+            tick_loop.request_level(level);
         }
         Self {
             tick_loop,
@@ -459,7 +469,7 @@ impl EmbeddedGame {
             None => FreeCam::default(),
         };
         // The world comes pre-hydrated; this names the level it holds
-        // (`LevelLoaded`, `on_level_loaded`).
+        // (`LevelLoaded`, `on_level_loaded`), and what to load if it streams.
         let level = level_name.or_else(|| scene_path.map(|p| p.display().to_string()));
         let session = PieSession::new(tick_loop, level);
 
@@ -615,8 +625,9 @@ impl EmbeddedGame {
         std::env::set_var(pulsar_content::PROJECT_ROOT_ENV, &project_root);
 
         // NOTE: `setup()` deliberately runs AFTER adoption so project actors
-        // register against the host's world. The scene file is NOT loaded:
-        // under v2 the shared world already holds the hydrated level.
+        // register against the host's world. The scene file is NOT loaded
+        // here: under v2 the shared world already holds the hydrated level
+        // (`PieSession::new` loads it when the level streams).
         setup(&mut tick_loop).map_err(|e| format!("Project setup failed: {e}"))?;
         engine_state::set_project_path(project_root.display().to_string());
 

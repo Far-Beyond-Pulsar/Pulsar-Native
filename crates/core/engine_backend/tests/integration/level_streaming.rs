@@ -2,9 +2,12 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    LevelStreaming, StreamedCells, StreamingClassRegistration,
+    KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
+    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
 };
-use engine_backend::scene::{RuntimeLevel, SceneWorldExt, Transform, Visibility};
+use engine_backend::scene::{
+    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
+};
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
@@ -58,6 +61,58 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
+/// Something to stand on, `metres` around its object.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingFloor {
+    #[property]
+    pub metres: f32,
+}
+
+#[register_world_component]
+impl StreamingFloor {}
+
+pulsar_plugins::inventory::submit! {
+    SolidClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingFloor",
+        reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+    }
+}
+
+/// A body of the test's own, on an entity that is no object of the level.
+#[derive(Clone, Copy)]
+struct TestBody(StreamingBody);
+
+pulsar_plugins::inventory::submit! {
+    StreamingBodiesRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.bodies",
+        bodies: |world, out| {
+            out.extend(world.query::<&TestBody>().map(|(_, body)| body.0));
+        },
+    }
+}
+
+fn body(x: f64, speed: f64) -> TestBody {
+    TestBody(StreamingBody {
+        position: [x, 0.0, 0.0],
+        velocity: [speed, 0.0, 0.0],
+        radius: 1.0,
+    })
+}
+
+fn floor(metres: f32) -> Value {
+    json!([{"class_name": "StreamingFloor", "data": {"metres": metres}}])
+}
+
 fn object(id: &str, x: f64, parent: Option<&str>, components: Value) -> Value {
     json!({
         "id": id, "name": id, "object_type": "Empty", "parent": parent,
@@ -77,6 +132,15 @@ fn undeclared(target: &str) -> Value {
 
 /// The level's lasting part in a world, and its cells.
 fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
+    let mut prepared = prepare(objects);
+    prepared.validate().unwrap();
+    let cells = prepared.split_for_streaming(&Default::default());
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    (world, cells)
+}
+
+fn prepare(objects: Vec<Value>) -> PreparedLevelFile {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.level");
     let level = json!({
@@ -84,14 +148,21 @@ fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
         "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": 100.0},
     });
     std::fs::write(&path, level.to_string()).unwrap();
-    let mut prepared =
-        RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap();
-    prepared.validate().unwrap();
-    let cells = prepared.split_for_streaming(&Default::default());
-    let mut world = World::new();
-    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
-    (world, cells)
+    RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
 }
+
+/// [`load`], with the cells that are out on disk.
+fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
+    let (world, cells) = load(objects);
+    let folder = tempfile::tempdir().unwrap();
+    let mut cells = cells.unwrap();
+    assert!(cells.keep_on_disk(&folder.path().join("cells")).unwrap() > 0);
+    (world, Some(cells))
+}
+
+type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
+/// What a level does is the same wherever its cells wait.
+const WAYS: [Load; 2] = [load, load_on_disk];
 
 fn ids(world: &World) -> Vec<String> {
     let mut ids: Vec<String> = world
@@ -150,6 +221,47 @@ fn only_what_is_known_to_be_safe_streams() {
 }
 
 #[test]
+fn the_report_says_why_objects_stay() {
+    let report = prepare(vec![
+        object("alone", 0.0, None, block(1.0)),
+        object("mixed", 40.0, None, block(1.0)),
+        object("mixed_child", 1.0, Some("mixed"), undeclared("")),
+        object("unbounded", 60.0, None, block(-1.0)),
+        object("named", 80.0, None, block(1.0)),
+        object("named_child", 1.0, Some("named"), block(1.0)),
+        object("namer", 0.0, None, undeclared("named_child")),
+    ])
+    .streaming_report()
+    .expect("it streams");
+
+    let group = |reason, cause: &[&str], objects| KeptGroup {
+        reason,
+        causes: cause.iter().map(|id| id.to_string()).collect(),
+        objects,
+    };
+    let undeclared = KeptReason::UndeclaredClass("StreamingUndeclared".into());
+    assert_eq!(report.streaming, 1);
+    assert_eq!(
+        report.kept,
+        [
+            // The cause is the object the reason is about, not its tree's top.
+            group(undeclared, &["mixed_child", "namer"], 3),
+            group(
+                KeptReason::UnknownReach("StreamingBlock".into()),
+                &["unbounded"],
+                1
+            ),
+            group(
+                KeptReason::ReferencedBy("namer".into()),
+                &["named_child"],
+                2
+            ),
+        ]
+    );
+    assert_eq!(report.kept_objects() + report.streaming, 7);
+}
+
+#[test]
 fn a_level_streams_only_when_it_asks_to() {
     let level = |settings: Value| {
         json!({"version": "2.3", "objects": [object("a", 0.0, None, block(1.0))],
@@ -174,6 +286,10 @@ fn a_level_streams_only_when_it_asks_to() {
 
 #[test]
 fn a_walk_brings_objects_in_and_out_and_back_as_they_were() {
+    WAYS.map(a_walk_brings_objects_in_and_out_and_back_as_they_were_with);
+}
+
+fn a_walk_brings_objects_in_and_out_and_back_as_they_were_with(load: Load) {
     let objects = (0..100)
         .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
         .collect();
@@ -226,6 +342,10 @@ fn a_bigger_object_comes_in_from_further() {
 
 #[test]
 fn what_play_did_is_kept() {
+    WAYS.map(what_play_did_is_kept_with);
+}
+
+fn what_play_did_is_kept_with(load: Load) {
     let (mut world, cells) = load(vec![
         object("gone", 0.0, None, block(1.0)),
         object("moved", 1.0, None, block(1.0)),
@@ -281,8 +401,144 @@ fn what_play_did_is_kept() {
     assert_eq!(ids(&world), ["given", "hidden", "same", "tree"]);
 }
 
+/// A value play wrote is there when its cell was left and entered again; one a
+/// system touched and left as it was does not keep its object.
+#[test]
+fn a_value_play_wrote_is_kept() {
+    let (mut world, cells) = load(vec![
+        object("written", 0.0, None, block(1.0)),
+        object("touched", 1.0, None, block(1.0)),
+        object("tree", 2.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+        object("same", 3.0, None, block(1.0)),
+        object("there", 5000.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let write = |world: &mut World, id: &str, radius: f32| {
+        let instance = attachments::instances(world, world.entity_for(id).unwrap())[0];
+        world.get_mut::<StreamingBlock>(instance).unwrap().radius = radius;
+    };
+    let radius = |world: &World, id: &str| {
+        let instance = attachments::instances(world, world.entity_for(id).unwrap())[0];
+        world.get::<StreamingBlock>(instance).unwrap().radius
+    };
+    go(&mut streaming, &mut world, 0.0);
+    write(&mut world, "written", 7.0);
+    // Read on another tick than the one that takes the cell out.
+    streaming.follow(&world);
+    write(&mut world, "touched", 1.0);
+    write(&mut world, "leaf", 8.0);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "there", "tree", "written"]);
+    write(&mut world, "there", 9.0);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(
+        ids(&world),
+        ["leaf", "same", "there", "touched", "tree", "written"]
+    );
+    for (id, expected) in [
+        ("written", 7.0),
+        ("leaf", 8.0),
+        ("there", 9.0),
+        ("tree", 1.0),
+        ("touched", 1.0),
+        ("same", 1.0),
+    ] {
+        assert_eq!(radius(&world, id), expected, "{id}");
+    }
+}
+
+/// More writes than a journal holds: which instances they were is not known,
+/// so each is compared.
+#[test]
+fn a_value_is_kept_when_the_journal_ran_over() {
+    let (mut world, cells) = load(vec![
+        object("written", 0.0, None, block(1.0)),
+        object("busy", 1.0, None, block(1.0)),
+        object("same", 2.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    let instance =
+        |world: &World, id: &str| attachments::instances(world, world.entity_for(id).unwrap())[0];
+    let (written, busy) = (instance(&world, "written"), instance(&world, "busy"));
+    let mut journal = world.open_change_cursor::<StreamingBlock>();
+    world.get_mut::<StreamingBlock>(written).unwrap().radius = 7.0;
+    for _ in 0..70_000 {
+        world.get_mut::<StreamingBlock>(busy).unwrap().radius = 1.0;
+    }
+    assert_eq!(
+        world.read_changes(&mut journal, &mut Vec::new()),
+        pulsar_scenedb::ChangeRead::Overflowed
+    );
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["written"]);
+    assert_eq!(world.get::<StreamingBlock>(written).unwrap().radius, 7.0);
+}
+
+/// Another component of the same class in place of the level's.
+#[test]
+fn a_replaced_component_is_kept() {
+    let (mut world, cells) = load(vec![object("given", 0.0, None, block(1.0))]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    let given = world.entity_for("given").unwrap();
+    let records = [pulsar_scene_model::ComponentInstance {
+        class_name: "StreamingBlock".into(),
+        enabled: true,
+        data: json!({"radius": 3.0}),
+    }];
+    pulsar_world_registry::replace_records(&mut world, given, &records).unwrap();
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["given"]);
+}
+
+/// What a value check costs a cell that leaves. `cargo test --release ... --
+/// --ignored --nocapture what_leaving_costs`
+#[test]
+#[ignore = "a measurement"]
+fn what_leaving_costs() {
+    const OBJECTS: u32 = 20_000;
+    let objects = (0..OBJECTS)
+        .map(|n| object(&format!("o{n}"), f64::from(n % 100) * 0.1, None, block(0.1)))
+        .collect();
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut times = [Vec::new(), Vec::new()];
+    for round in 0..20 {
+        go(&mut streaming, &mut world, 0.0);
+        let touched = round % 2;
+        if touched == 1 {
+            for object in world.descendants_of(None) {
+                let instance = attachments::instances(&world, object)[0];
+                world.get_mut::<StreamingBlock>(instance).unwrap().radius = 0.1;
+            }
+        }
+        let started = std::time::Instant::now();
+        go(&mut streaming, &mut world, 5000.0);
+        times[touched].push(started.elapsed());
+        assert!(ids(&world).is_empty());
+    }
+    for (what, times) in ["untouched", "every value written"].iter().zip(&mut times) {
+        times.sort();
+        let each = |time: Duration| time / OBJECTS;
+        println!(
+            "{what}: median {:?} an object, {:?} to {:?}",
+            each(times[times.len() / 2]),
+            each(times[0]),
+            each(times[times.len() - 1])
+        );
+    }
+}
+
 #[test]
 fn content_of_a_destroyed_folder_does_not_come_back() {
+    WAYS.map(content_of_a_destroyed_folder_does_not_come_back_with);
+}
+
+fn content_of_a_destroyed_folder_does_not_come_back_with(load: Load) {
     let (mut world, cells) = load(vec![
         object("folder", 0.0, None, json!([])),
         object("near", 5.0, Some("folder"), block(1.0)),
@@ -315,4 +571,198 @@ fn a_budget_spreads_a_cell_over_ticks() {
     }
     assert!(steps > 50, "one unit of work a step: {steps}");
     assert_eq!(ids(&world).len(), 50);
+}
+
+/// `f000` to `f499`, solid, 10 m apart; and as many blocks that are not.
+fn long_floor() -> (World, LevelStreaming) {
+    let floors =
+        (0..500).map(|n| object(&format!("f{n:03}"), f64::from(n) * 10.0, None, floor(4.0)));
+    let blocks =
+        (0..500).map(|n| object(&format!("b{n:03}"), f64::from(n) * 10.0, None, block(1.0)));
+    let (world, cells) = load(floors.chain(blocks).collect());
+    (world, LevelStreaming::new(cells.unwrap()))
+}
+
+fn has(world: &World, id: &str) -> bool {
+    world.entity_for(id).is_some()
+}
+
+/// As a tick does: the viewer is at the start of the level.
+fn tick(streaming: &mut LevelStreaming, world: &mut World, budget: Duration) {
+    streaming.follow_bodies(world);
+    streaming.secure_bodies(world);
+    streaming.step(world, &[[0.0; 3]], budget);
+}
+
+#[test]
+fn a_body_at_rest_far_away_keeps_its_floor() {
+    let (mut world, mut streaming) = long_floor();
+    let crate_ = world.spawn();
+    world.insert(crate_, body(3000.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "f300"), "under the body");
+    assert!(!has(&world, "b300"), "nothing a body needs");
+    assert!(!has(&world, "f200") && !has(&world, "f400"));
+    assert!(has(&world, "f000") && has(&world, "b000"), "at the viewer");
+    assert!(streaming.is_settled(&[[0.0; 3]]));
+    streaming.follow_bodies(&world);
+    assert!(streaming.is_settled(&[[0.0; 3]]), "it lies still");
+
+    world.despawn(crate_);
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(!has(&world, "f300"), "nobody needs it any more");
+}
+
+#[test]
+fn a_fast_body_finds_ground_whatever_the_budget() {
+    let (mut world, mut streaming) = long_floor();
+    let runner = world.spawn();
+    const DT: f64 = 1.0 / 60.0;
+    for speed in [30.0, 300.0] {
+        let mut x = 1000.0;
+        while x < 4000.0 {
+            world.insert(runner, body(x, speed));
+            tick(&mut streaming, &mut world, Duration::ZERO);
+            // Until what the next tick brings in is solid.
+            for ahead in [0.0, DT, 2.0 * DT, 0.5] {
+                let under = format!("f{:03}", ((x + speed * ahead) / 10.0).round());
+                assert!(has(&world, &under), "{under} at {x} and {speed} m/s");
+            }
+            x += speed * DT;
+        }
+    }
+    // It leaves nothing behind.
+    while !streaming.step(&mut world, &[[0.0; 3]], Duration::MAX) {}
+    assert!(!has(&world, "f200") && has(&world, "f400"));
+}
+
+#[test]
+fn a_body_put_somewhere_else_finds_ground_there() {
+    let (mut world, mut streaming) = long_floor();
+    let traveller = world.spawn();
+    for x in [2000.0, 4000.0, 1000.0, 2000.0] {
+        world.insert(traveller, body(x, 0.0));
+        tick(&mut streaming, &mut world, Duration::ZERO);
+        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
+    }
+    // Nowhere, and faster than there is world: it needs nothing, or a lot.
+    for (x, speed) in [(f64::NAN, 0.0), (1.0e300, 1.0e300), (2000.0, 1.0e12)] {
+        world.insert(traveller, body(x, speed));
+        streaming.follow_bodies(&world);
+    }
+}
+
+/// Metres are metres: what is solid does not shrink with its object.
+#[test]
+fn a_scaled_object_is_as_solid_as_it_was() {
+    let mut small = object("small", 1000.0, None, floor(40.0));
+    small["transform"]["scale"] = json!([0.01, 0.01, 0.01]);
+    let (mut world, cells) = load(vec![small]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let edge = world.spawn();
+    world.insert(edge, body(962.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "small"));
+}
+
+/// A body does not wait for the disk to be asked in turn, nor for the budget.
+#[test]
+fn a_body_finds_ground_that_is_on_disk() {
+    let floors = (0..500)
+        .map(|n| object(&format!("f{n:03}"), f64::from(n) * 10.0, None, floor(4.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(floors);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    // Leaves the cells around the viewer still being read.
+    let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+    let traveller = world.spawn();
+    for x in [2000.0, 4000.0, 1000.0, 2000.0] {
+        world.insert(traveller, body(x, 0.0));
+        streaming.follow_bodies(&world);
+        assert!(!streaming.is_reading(), "there is more to do than wait");
+        streaming.secure_bodies(&mut world);
+        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
+        let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+    }
+}
+
+#[test]
+fn cells_on_disk_are_in_memory_only_while_they_are_needed() {
+    let row = |count: u32| {
+        (0..count)
+            .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+            .collect()
+    };
+    let (mut world, cells) = load_on_disk(row(100));
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    assert_eq!(streaming.cells_in_memory(), 0);
+    assert!(streaming.is_streamed_out("o50"), "known without its cell");
+    for x in [0.0, 1000.0, 1980.0, 0.0] {
+        go(&mut streaming, &mut world, x);
+        let (loaded, all) = streaming.cells();
+        assert_eq!(streaming.cells_in_memory(), loaded, "at {x}");
+        assert!(loaded < 12 && all == 100, "{loaded} of {all} at {x}");
+    }
+}
+
+/// With a frame's budget a step never waits for the disk: it says so, and the
+/// cells come in once they are read.
+#[test]
+fn a_step_does_not_wait_for_the_disk() {
+    let objects = (0..30)
+        .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut step = |world: &mut World, x: f64| {
+        let started = std::time::Instant::now();
+        while !streaming.step(world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {
+            assert!(!streaming.is_settled(&[[x, 0.0, 0.0]]));
+            while streaming.is_reading() {
+                assert!(started.elapsed() < Duration::from_secs(20), "it never came");
+                std::thread::yield_now();
+            }
+        }
+    };
+    step(&mut world, 0.0);
+    assert_eq!(ids(&world), ["o00", "o01", "o02", "o03", "o04", "o05"]);
+    // There and back before all of it was read.
+    let _ = streaming.step(&mut world, &[[500.0, 0.0, 0.0]], Duration::ZERO);
+    let _ = streaming.step(&mut world, &[[500.0, 0.0, 0.0]], Duration::ZERO);
+    let mut step = |world: &mut World, x: f64| {
+        while !streaming.step(world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {}
+    };
+    step(&mut world, 0.0);
+    assert_eq!(ids(&world), ["o00", "o01", "o02", "o03", "o04", "o05"]);
+}
+
+#[test]
+fn the_file_of_the_cells_leaves_nothing_behind() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut world, cells) = load(vec![object("a", 0.0, None, block(1.0))]);
+    let mut cells = cells.unwrap();
+    cells.keep_on_disk(folder.path()).unwrap();
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["a"]);
+    drop(streaming);
+    // Its thread ends by itself.
+    let started = std::time::Instant::now();
+    while std::fs::read_dir(folder.path()).unwrap().count() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::yield_now();
+    }
+}
+
+/// No room, no folder: the level streams from memory.
+#[test]
+fn cells_that_cannot_be_written_stay_in_memory() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a file");
+    std::fs::write(&file, "x").unwrap();
+    let (mut world, cells) = load(vec![object("a", 0.0, None, block(1.0))]);
+    let mut cells = cells.unwrap();
+    assert!(cells.keep_on_disk(&file).is_err());
+    go(&mut LevelStreaming::new(cells), &mut world, 0.0);
+    assert_eq!(ids(&world), ["a"]);
 }

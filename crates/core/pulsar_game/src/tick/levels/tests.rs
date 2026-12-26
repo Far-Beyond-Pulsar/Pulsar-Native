@@ -53,6 +53,103 @@ fn in_world(game: &TickLoop, id: &str) -> bool {
     engine_backend::scene::script_ref_bridge::entity_with_stable_id(&store.world, id).is_some()
 }
 
+/// A level of 100 objects 10 m apart, `{name}0` to `{name}99`.
+fn row_of_blocks(name: &str, streams: bool) -> String {
+    let objects: Vec<_> = (0..100)
+        .map(|n| {
+            serde_json::json!({
+                "id": format!("{name}{n}"), "name": "Block", "object_type": "Empty",
+                "transform": {
+                    "position": [f64::from(n) * 10.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
+                },
+                "visible": true, "locked": false, "props": {},
+                "component_instances":
+                    [{"class_name": "LevelFlowStreamed", "data": {"radius": 1.0}}],
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "world_settings": {
+            "level_streaming": streams,
+            "streaming_cell_size": 10.0,
+            "streaming_load_range": 100.0
+        },
+    })
+    .to_string()
+}
+
+/// Play-in-Editor plays the open level from its snapshot when it streams, a
+/// cell at a time from the first tick on, and adopts the editor's world when
+/// it does not.
+#[test]
+fn play_in_editor_streams_the_open_level() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let before = pulsar_content::current();
+    for (streams, named) in [(true, true), (true, false), (false, true)] {
+        let project = tempfile::tempdir().unwrap();
+        pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+        // The level's own file is older than what the editor has open.
+        std::fs::write(
+            project.path().join("open.level"),
+            row_of_blocks("old", streams),
+        )
+        .unwrap();
+        let play = project.path().join("target/pie/play.level");
+        std::fs::create_dir_all(play.parent().unwrap()).unwrap();
+        std::fs::write(&play, row_of_blocks("a", streams)).unwrap();
+        let editor = RuntimeLevel::load(&play).unwrap().scene();
+        let entity = |id: &str| editor.read().world.entity_for(id);
+        let first = entity("a0").unwrap();
+
+        let mut game =
+            TickLoop::with_scene_store(Arc::clone(&editor), crate::TickMode::default(), 0);
+        game.load_world_roles(&play, project.path());
+        // A level that was never saved has only its snapshot.
+        let level = if named {
+            game.set_level_source("open.level", play.clone());
+            "open.level".to_owned()
+        } else {
+            play.display().to_string()
+        };
+        let mut session = crate::embed::PieSession::new(game, Some(level));
+        assert_eq!(
+            entity("a0"),
+            (!streams).then_some(first),
+            "a level that streams leaves the world before anything ticks"
+        );
+        session.tick();
+        let started = std::time::Instant::now();
+        while session.tick_loop.level_load_pending() {
+            assert!(started.elapsed().as_secs() < 30, "the level never loaded");
+            assert!(entity("a90").is_none(), "never whole on the way");
+            std::thread::sleep(Duration::from_millis(1));
+            session.tick();
+        }
+
+        let name = if named {
+            "open.level"
+        } else {
+            "target/pie/play.level"
+        };
+        assert_eq!(session.tick_loop.current_level(), Some(name));
+        assert_eq!(session.tick_loop.level_streaming().is_some(), streams);
+        assert!(entity("a0").is_some(), "from the snapshot, not the file");
+        assert_eq!(entity("a90").is_none(), streams);
+        if streams {
+            session.tick_loop.set_blocking_level_loads(true);
+            engine_backend::scene::set_asset_focus(&editor, [900.0, 0.0, 0.0]);
+            session.tick();
+            assert!(entity("a0").is_none() && entity("a90").is_some());
+        }
+        session.shutdown();
+    }
+    pulsar_content::set_current(before);
+}
+
 /// A requested level streams around the camera while the game ticks, and
 /// the next level takes over whole.
 #[test]
@@ -62,33 +159,8 @@ fn a_requested_level_streams_around_the_viewer() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let project = tempfile::tempdir().unwrap();
     let level = |name: &str, streams: bool| {
-        let objects: Vec<_> = (0..100)
-            .map(|n| {
-                serde_json::json!({
-                    "id": format!("{name}{n}"), "name": "Block", "object_type": "Empty",
-                    "transform": {
-                        "position": [f64::from(n) * 10.0, 0.0, 0.0],
-                        "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
-                    },
-                    "visible": true, "locked": false, "props": {},
-                    "component_instances":
-                        [{"class_name": "LevelFlowStreamed", "data": {"radius": 1.0}}],
-                })
-            })
-            .collect();
-        let json = serde_json::json!({
-            "version": "2.3", "objects": objects, "components": {}, "metadata": {},
-            "world_settings": {
-                "level_streaming": streams,
-                "streaming_cell_size": 10.0,
-                "streaming_load_range": 100.0
-            },
-        });
-        std::fs::write(
-            project.path().join(format!("{name}.level")),
-            json.to_string(),
-        )
-        .unwrap();
+        let file = project.path().join(format!("{name}.level"));
+        std::fs::write(file, row_of_blocks(name, streams)).unwrap();
     };
     level("a", true);
     level("b", false);

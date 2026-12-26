@@ -29,7 +29,10 @@
 //!
 //! A level that streams (`engine_backend::scene::level_streaming`) hydrates what
 //! always stays and then the cells around where it starts; from then on each
-//! tick brings cells in and out ([`TickLoop::stream_level`]).
+//! tick brings cells in and out ([`TickLoop::stream_level`]). The level the
+//! editor has open does too when it is played: it is taken out of the editor's
+//! world and loaded from the snapshot of it
+//! ([`TickLoop::take_out_streaming_level`]).
 //!
 //! A blocking loop ([`TickLoop::set_blocking_level_loads`], the headless
 //! runner and tests) does all of it inside one tick, so a run is the same
@@ -47,7 +50,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{LevelStreaming, StreamedCells};
+use engine_backend::scene::level_streaming::{LevelStreaming, StreamedCells, StreamingSettings};
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
 };
@@ -320,7 +323,8 @@ fn prepare(
             let kept = saved.as_ref().map(|saved| saved.save.strings());
             prepared.split_for_streaming(&kept.unwrap_or_default())
         })
-        .flatten();
+        .flatten()
+        .map(|cells| keep_cells_on_disk(cells, content));
     Ok(Prepared {
         level,
         saved,
@@ -331,6 +335,19 @@ fn prepare(
         roles,
         pipeline,
     })
+}
+
+/// The cells of a level wait on disk while they are out. Where they cannot, the
+/// level plays all the same, with them in memory.
+fn keep_cells_on_disk(mut cells: StreamedCells, content: &ContentRoot) -> StreamedCells {
+    let Some(cache) = crate::save::store::cache_folder(content) else {
+        return cells;
+    };
+    match cells.keep_on_disk(&cache.join("level_cells")) {
+        Ok(bytes) => tracing::info!(bytes, "The level's cells wait on disk"),
+        Err(error) => tracing::warn!("The level's cells stay in memory: {error}"),
+    }
+    cells
 }
 
 /// Every scene object of `world`, by root tree, except the trees of `keep`.
@@ -437,6 +454,21 @@ impl TickLoop {
                 .begin_level(level.to_owned());
         }
         self.follow_changes(None);
+    }
+
+    /// Take the level the host put into the world out of it again when it
+    /// streams, so that it can be loaded a cell at a time like any other
+    /// (Play-in-Editor: from the snapshot, [`Self::set_level_source`]; Stop
+    /// restores the editor's world). Its settings are the session's already
+    /// ([`Self::load_world_roles`]). Call it before anything of the level
+    /// played. `false`, and the world untouched, when it does not stream.
+    pub(crate) fn take_out_streaming_level(&mut self) -> bool {
+        let streams = StreamingSettings::of(self.world_roles.settings()).is_some();
+        if !streams || !self.may_stream() {
+            return false;
+        }
+        self.end_level();
+        true
     }
 
     /// Load every requested level now, blocking: for a host that has nothing
