@@ -24,6 +24,11 @@ fn display_on(world: &mut World, name: &str, level: &str, at: [f64; 3]) -> Entit
 
 /// A level file with a root object, a child of it and a loose object.
 fn write_level(dir: &Path, name: &str, extra: &str) -> String {
+    write_level_with(dir, name, extra, "")
+}
+
+/// [`write_level`] with the entries of its `components` section.
+fn write_level_with(dir: &Path, name: &str, extra: &str, components: &str) -> String {
     let json = format!(
         r#"{{
         "version": "2.2",
@@ -36,12 +41,71 @@ fn write_level(dir: &Path, name: &str, extra: &str) -> String {
               "parent": "hall", "visible": true, "locked": false, "props": {{}}}}
             {extra}
         ],
-        "components": {{}}, "metadata": {{}}
+        "components": {{{components}}}, "metadata": {{}}
     }}"#
     );
     let file = dir.join(name);
     std::fs::write(&file, json).unwrap();
     file.to_string_lossy().into_owned()
+}
+
+/// A component as a level the editor saved has it: with an instance id.
+const SAVED_LIGHT: &str = r#""lamp": [{"class_name": "LightComponent", "enabled": true,
+    "data": {"__instance_id": "0123456789abcdef0123456789abcdef"}}]"#;
+
+/// A level that two displays show: each copy has its component, under an id of
+/// its own that the next load gives it again.
+#[test]
+fn a_level_with_saved_component_ids_can_be_shown_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let level = write_level_with(dir.path(), "lit.level", "", SAVED_LIGHT);
+    let mut world = World::new();
+    let first = display_on(&mut world, "door a", &level, [100.0, 0.0, 0.0]);
+    let second = display_on(&mut world, "door b", &level, [200.0, 0.0, 0.0]);
+    sync_level_instances(&mut world);
+
+    let ids = |world: &World| -> Vec<_> {
+        [first, second]
+            .map(|display| {
+                assert_eq!(members_of(world, display).len(), 2);
+                let owner = world.stable_id_of(display).unwrap();
+                let lamp = world.entity_for(&format!("{owner}/lamp")).unwrap();
+                let instances = pulsar_scene_model::attachments::instances(world, lamp);
+                assert_eq!(instances.len(), 1);
+                pulsar_scene_model::attachments::meta(world, instances[0])
+                    .unwrap()
+                    .id
+            })
+            .to_vec()
+    };
+    let before = ids(&world);
+    assert_ne!(before[0], before[1]);
+
+    for display in [first, second] {
+        clear_members(&mut world, display);
+        world.remove::<LevelInstanceState>(display);
+    }
+    sync_level_instances(&mut world);
+    assert_eq!(ids(&world), before);
+}
+
+/// A level whose components do not load leaves none of its objects behind.
+#[test]
+fn a_level_that_fails_to_hydrate_leaves_nothing_in_the_world() {
+    let dir = tempfile::tempdir().unwrap();
+    // Two components under one id: refused once the objects are in the world.
+    let one = r#"{"class_name": "LightComponent",
+        "data": {"__instance_id": "0123456789abcdef0123456789abcdef"}}"#;
+    let broken = format!(r#""lamp": [{one}, {one}]"#);
+    let level = write_level_with(dir.path(), "broken.level", "", &broken);
+    let mut world = World::new();
+    let shown = display_on(&mut world, "door", &level, [0.0; 3]);
+    sync_level_instances(&mut world);
+
+    assert!(!world.get::<LevelInstanceState>(shown).unwrap().loaded);
+    let owner = world.stable_id_of(shown).unwrap().to_string();
+    assert!(world.entity_for(&format!("{owner}/hall")).is_none());
+    assert!(world.entity_for(&format!("{owner}/lamp")).is_none());
 }
 
 #[test]
