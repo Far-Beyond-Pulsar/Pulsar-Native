@@ -2,7 +2,8 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    LevelStreaming, StreamedCells, StreamingClassRegistration,
+    LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
+    StreamingBody, StreamingClassRegistration,
 };
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt, Transform, Visibility};
 use engine_class_derive::{engine_class, register_world_component};
@@ -56,6 +57,58 @@ pulsar_plugins::inventory::submit! {
             (radius >= 0.0).then_some(radius)
         },
     }
+}
+
+/// Something to stand on, `metres` around its object.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingFloor {
+    #[property]
+    pub metres: f32,
+}
+
+#[register_world_component]
+impl StreamingFloor {}
+
+pulsar_plugins::inventory::submit! {
+    SolidClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingFloor",
+        reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+    }
+}
+
+/// A body of the test's own, on an entity that is no object of the level.
+#[derive(Clone, Copy)]
+struct TestBody(StreamingBody);
+
+pulsar_plugins::inventory::submit! {
+    StreamingBodiesRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.bodies",
+        bodies: |world, out| {
+            out.extend(world.query::<&TestBody>().map(|(_, body)| body.0));
+        },
+    }
+}
+
+fn body(x: f64, speed: f64) -> TestBody {
+    TestBody(StreamingBody {
+        position: [x, 0.0, 0.0],
+        velocity: [speed, 0.0, 0.0],
+        radius: 1.0,
+    })
+}
+
+fn floor(metres: f32) -> Value {
+    json!([{"class_name": "StreamingFloor", "data": {"metres": metres}}])
 }
 
 fn object(id: &str, x: f64, parent: Option<&str>, components: Value) -> Value {
@@ -447,4 +500,96 @@ fn a_budget_spreads_a_cell_over_ticks() {
     }
     assert!(steps > 50, "one unit of work a step: {steps}");
     assert_eq!(ids(&world).len(), 50);
+}
+
+/// `f000` to `f499`, solid, 10 m apart; and as many blocks that are not.
+fn long_floor() -> (World, LevelStreaming) {
+    let floors =
+        (0..500).map(|n| object(&format!("f{n:03}"), f64::from(n) * 10.0, None, floor(4.0)));
+    let blocks =
+        (0..500).map(|n| object(&format!("b{n:03}"), f64::from(n) * 10.0, None, block(1.0)));
+    let (world, cells) = load(floors.chain(blocks).collect());
+    (world, LevelStreaming::new(cells.unwrap()))
+}
+
+fn has(world: &World, id: &str) -> bool {
+    world.entity_for(id).is_some()
+}
+
+/// As a tick does: the viewer is at the start of the level.
+fn tick(streaming: &mut LevelStreaming, world: &mut World, budget: Duration) {
+    streaming.follow_bodies(world);
+    streaming.secure_bodies(world);
+    streaming.step(world, &[[0.0; 3]], budget);
+}
+
+#[test]
+fn a_body_at_rest_far_away_keeps_its_floor() {
+    let (mut world, mut streaming) = long_floor();
+    let crate_ = world.spawn();
+    world.insert(crate_, body(3000.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "f300"), "under the body");
+    assert!(!has(&world, "b300"), "nothing a body needs");
+    assert!(!has(&world, "f200") && !has(&world, "f400"));
+    assert!(has(&world, "f000") && has(&world, "b000"), "at the viewer");
+    assert!(streaming.is_settled(&[[0.0; 3]]));
+    streaming.follow_bodies(&world);
+    assert!(streaming.is_settled(&[[0.0; 3]]), "it lies still");
+
+    world.despawn(crate_);
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(!has(&world, "f300"), "nobody needs it any more");
+}
+
+#[test]
+fn a_fast_body_finds_ground_whatever_the_budget() {
+    let (mut world, mut streaming) = long_floor();
+    let runner = world.spawn();
+    const DT: f64 = 1.0 / 60.0;
+    for speed in [30.0, 300.0] {
+        let mut x = 1000.0;
+        while x < 4000.0 {
+            world.insert(runner, body(x, speed));
+            tick(&mut streaming, &mut world, Duration::ZERO);
+            // Until what the next tick brings in is solid.
+            for ahead in [0.0, DT, 2.0 * DT, 0.5] {
+                let under = format!("f{:03}", ((x + speed * ahead) / 10.0).round());
+                assert!(has(&world, &under), "{under} at {x} and {speed} m/s");
+            }
+            x += speed * DT;
+        }
+    }
+    // It leaves nothing behind.
+    while !streaming.step(&mut world, &[[0.0; 3]], Duration::MAX) {}
+    assert!(!has(&world, "f200") && has(&world, "f400"));
+}
+
+#[test]
+fn a_body_put_somewhere_else_finds_ground_there() {
+    let (mut world, mut streaming) = long_floor();
+    let traveller = world.spawn();
+    for x in [2000.0, 4000.0, 1000.0, 2000.0] {
+        world.insert(traveller, body(x, 0.0));
+        tick(&mut streaming, &mut world, Duration::ZERO);
+        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
+    }
+    // Nowhere, and faster than there is world: it needs nothing, or a lot.
+    for (x, speed) in [(f64::NAN, 0.0), (1.0e300, 1.0e300), (2000.0, 1.0e12)] {
+        world.insert(traveller, body(x, speed));
+        streaming.follow_bodies(&world);
+    }
+}
+
+/// Metres are metres: what is solid does not shrink with its object.
+#[test]
+fn a_scaled_object_is_as_solid_as_it_was() {
+    let mut small = object("small", 1000.0, None, floor(40.0));
+    small["transform"]["scale"] = json!([0.01, 0.01, 0.01]);
+    let (mut world, cells) = load(vec![small]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let edge = world.spawn();
+    world.insert(edge, body(962.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "small"));
 }
