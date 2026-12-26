@@ -69,6 +69,18 @@ pub enum SaveError {
     Disk(String),
 }
 
+/// Where the game whose content is `content` keeps what can be made again: the
+/// player's cache folder for a packaged game, the project's `.pulsar/cache`
+/// when run from the project. `None`: the player has no home folder.
+pub(crate) fn cache_folder(content: &ContentRoot) -> Option<PathBuf> {
+    if !content.is_packaged() {
+        return Some(content.root().join(".pulsar/cache"));
+    }
+    let name = game_folder(&content.settings().name);
+    let dirs = directories::ProjectDirs::from("", "", &name)?;
+    Some(dirs.cache_dir().to_path_buf())
+}
+
 fn disk(error: anyhow::Error) -> SaveError {
     SaveError::Disk(format!("{error:#}"))
 }

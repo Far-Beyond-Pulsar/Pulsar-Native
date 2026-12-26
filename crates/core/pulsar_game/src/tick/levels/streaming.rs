@@ -60,7 +60,9 @@ impl TickLoop {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
             let sources = viewed_from(&store.world, &self.view_targets);
-            if streaming.is_settled(&sources) {
+            // Or there is nothing to do but wait for the disk.
+            let waits = !self.levels.blocking && streaming.is_reading();
+            if waits || streaming.is_settled(&sources) {
                 self.saves.follow(&store.world);
                 return;
             }

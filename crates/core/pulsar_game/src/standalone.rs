@@ -377,15 +377,9 @@ fn keep_pipeline_cache(content: &ContentRoot) {
     if std::env::var_os("PULSAR_PIPELINE_CACHE").is_some() {
         return;
     }
-    let folder = if content.is_packaged() {
-        let name = crate::save::store::game_folder(&content.settings().name);
-        match directories::ProjectDirs::from("", "", &name) {
-            Some(dirs) => dirs.cache_dir().to_path_buf(),
-            // No home folder: the driver's cache is not kept.
-            None => return,
-        }
-    } else {
-        content.root().join(".pulsar/cache")
+    // No home folder: the driver's cache is not kept.
+    let Some(folder) = crate::save::store::cache_folder(content) else {
+        return;
     };
     std::env::set_var("PULSAR_PIPELINE_CACHE", folder.join("pipeline_cache.bin"));
 }

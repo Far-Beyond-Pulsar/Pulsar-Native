@@ -3,7 +3,8 @@
 //! A level that opts in ([`StreamingSettings`]) is split by the worker that
 //! prepares it ([`plan`]): what must always be there stays in the level, the rest
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
-//! near the viewer and takes the others out, a few milliseconds a tick.
+//! near the viewer and takes the others out, a few milliseconds a tick. The
+//! cells that are out wait on disk when they were put there ([`store`]).
 //!
 //! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
 //! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
@@ -12,6 +13,7 @@ use std::any::Any;
 
 mod plan;
 mod run;
+mod store;
 
 pub(super) use plan::part_of;
 pub use plan::{StreamedCells, StreamingSettings};
