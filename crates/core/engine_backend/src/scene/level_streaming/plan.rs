@@ -8,6 +8,7 @@ use glam::DMat4;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
+use super::store::{CellStore, Extent};
 use super::{Box3, Reach, StreamingClassRegistration};
 use crate::scene::hierarchy_transform::{file_has_world_space_transforms, to_matrix};
 use crate::scene::runtime_level::{
@@ -58,6 +59,11 @@ pub struct StreamedCells {
     pub(super) settings: StreamingSettings,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
+    /// Each streaming object's unit.
+    pub(super) unit_of: HashMap<String, usize>,
+    /// Where the cells are that are not in memory
+    /// ([`StreamedCells::keep_on_disk`]).
+    pub(super) store: Option<CellStore>,
 }
 
 /// Objects that come and go together.
@@ -65,8 +71,12 @@ pub(super) struct Cell {
     pub(super) bounds: Box3,
     /// How near a source brings it in.
     pub(super) range: f64,
-    /// Its objects and their components, unit after unit.
-    pub(super) file: Arc<SceneFile>,
+    /// Its objects and their components, unit after unit; `None` while they
+    /// are only on disk.
+    pub(super) file: Option<Arc<SceneFile>>,
+    pub(super) stored: Option<Extent>,
+    /// How many objects it has.
+    pub(super) objects: usize,
     /// Its units, in [`StreamedCells::units`].
     pub(super) units: Range<usize>,
 }
@@ -90,7 +100,7 @@ impl StreamedCells {
 
     /// How many objects stream.
     pub fn objects(&self) -> usize {
-        self.cells.iter().map(|cell| cell.file.objects.len()).sum()
+        self.cells.iter().map(|cell| cell.objects).sum()
     }
 }
 
@@ -417,6 +427,7 @@ fn take_units(
     };
     let mut cells = Vec::with_capacity(by_place.len());
     let mut units = Vec::new();
+    let mut unit_of = HashMap::new();
     for ((level, _), mut tops) in by_place {
         tops.sort_unstable();
         let first = units.len();
@@ -427,6 +438,8 @@ fn take_units(
             let start = own_objects.len();
             let members = tree.objects_of(top);
             own_objects.extend(members.into_iter().filter_map(|at| objects[at].take()));
+            let ids = own_objects[start..].iter().map(|object| &object.id);
+            unit_of.extend(ids.map(|id| (id.clone(), units.len())));
             units.push(Unit {
                 objects: start..own_objects.len(),
             });
@@ -438,7 +451,13 @@ fn take_units(
         cells.push(Cell {
             bounds,
             range: settings.load_range * f64::from(level).exp2(),
-            file: Arc::new(part_of(file, own_objects, Value::Object(own_components))),
+            objects: own_objects.len(),
+            file: Some(Arc::new(part_of(
+                file,
+                own_objects,
+                Value::Object(own_components),
+            ))),
+            stored: None,
             units: first..units.len(),
         });
     }
@@ -448,6 +467,8 @@ fn take_units(
         settings,
         cells,
         units,
+        unit_of,
+        store: None,
     }
 }
 

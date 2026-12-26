@@ -2,9 +2,10 @@
 
 use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use pulsar_scene::format::SceneObject;
+use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
 use pulsar_scenedb::{Entity, World};
@@ -14,7 +15,6 @@ use super::plan::{part_of, StreamedCells};
 use super::{length, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
-    RuntimeLevelError,
 };
 use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibility};
 
@@ -23,6 +23,8 @@ use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibi
 const LEAVE_BEYOND: f64 = 1.15;
 /// A source that moved less than this share of a cell changes nothing.
 const NOTICE_MOVES: f64 = 1.0 / 16.0;
+/// How many cells are read from disk ahead of the one to go in next.
+const READ_AHEAD: usize = 8;
 
 /// Whether a unit is in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,39 +50,42 @@ enum Work {
     },
 }
 
+/// What [`LevelStreaming::step`] does next.
+enum Next {
+    Work(Work),
+    /// Every cell to bring in is still being read.
+    Wait,
+    Settled,
+}
+
 /// The cells of the level in the world; see the module doc.
 pub struct LevelStreaming {
     plan: StreamedCells,
     /// Which cells are in the world.
     loaded: Vec<bool>,
     units: Vec<Presence>,
-    /// Each streaming object's unit.
-    unit_of: HashMap<String, usize>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
     work: Option<Work>,
     /// Where the sources were when everything near them was in and the rest
     /// was out.
     settled_at: Option<Vec<[f64; 3]>>,
+    /// The cells asked of the store and not read yet.
+    reading: HashSet<usize>,
+    /// The last step had nothing to do until one of them is.
+    waiting: bool,
 }
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
-        let mut unit_of = HashMap::with_capacity(plan.objects());
-        for cell in &plan.cells {
-            for unit in cell.units.clone() {
-                for object in &cell.file.objects[plan.units[unit].objects.clone()] {
-                    unit_of.insert(object.id.clone(), unit);
-                }
-            }
-        }
         Self {
             loaded: vec![false; plan.cells.len()],
             units: vec![Presence::Out; plan.units.len()],
-            unit_of,
             destroyed: HashSet::new(),
             work: None,
             settled_at: None,
+            reading: HashSet::new(),
+            waiting: false,
             plan,
         }
     }
@@ -95,11 +100,20 @@ impl LevelStreaming {
         (loaded, self.loaded.len())
     }
 
+    /// How many cells have their objects in memory: with the cells on disk
+    /// ([`StreamedCells::keep_on_disk`]), those in the world and those about to
+    /// be.
+    pub fn cells_in_memory(&self) -> usize {
+        let held = |cell: &&super::plan::Cell| cell.file.is_some();
+        self.plan.cells.iter().filter(held).count()
+    }
+
     /// Whether the object `stable_id` is not in the world because its cell is
     /// out. An object that is absent and not streamed out was destroyed by
     /// play; whoever records what play did (a save) must tell the two apart.
     pub fn is_streamed_out(&self, stable_id: &str) -> bool {
-        self.unit_of
+        self.plan
+            .unit_of
             .get(stable_id)
             .is_some_and(|unit| self.units[*unit] == Presence::Out)
             && !self.destroyed.contains(stable_id)
@@ -118,15 +132,36 @@ impl LevelStreaming {
         self.work.is_none() && (sources.is_empty() || self.settled_at.as_ref().is_some_and(there))
     }
 
+    /// Whether [`Self::step`] would only find that the cells it needs are
+    /// still being read, as the last one did.
+    pub fn is_reading(&mut self) -> bool {
+        self.take_read(false);
+        self.waiting
+    }
+
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
-    /// left to do for where the sources are.
+    /// left to do for where the sources are. It waits for the disk only when
+    /// the budget is [`Duration::MAX`].
     pub fn step(&mut self, world: &mut World, sources: &[[f64; 3]], budget: Duration) -> bool {
         profiling::profile_scope!("level_streaming::step");
         let started = Instant::now();
         loop {
-            let Some(work) = self.work.take().or_else(|| self.next_work(world, sources)) else {
-                return true;
+            let next = match self.work.take() {
+                Some(work) => Next::Work(work),
+                None => self.next_work(world, sources),
+            };
+            let work = match next {
+                Next::Work(work) => work,
+                Next::Settled => return true,
+                Next::Wait if budget == Duration::MAX => {
+                    self.take_read(true);
+                    continue;
+                }
+                Next::Wait => {
+                    self.waiting = true;
+                    return false;
+                }
             };
             let left = budget.saturating_sub(started.elapsed());
             self.work = match work {
@@ -143,16 +178,52 @@ impl LevelStreaming {
         }
     }
 
+    /// Take in the cells that were read; `wait` for one if there is none.
+    fn take_read(&mut self, mut wait: bool) {
+        while !self.reading.is_empty() {
+            let Some(store) = &self.plan.store else {
+                return;
+            };
+            match store.take(wait) {
+                Ok((cell, Ok(objects))) => {
+                    self.reading.remove(&cell);
+                    self.plan.cells[cell].file = Some(objects);
+                }
+                Ok((cell, Err(error))) => self.not_read(cell, &error),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    for cell in self.reading.clone() {
+                        self.not_read(cell, "the thread that reads the level's cells ended");
+                    }
+                }
+            }
+            self.waiting = false;
+            wait = false;
+        }
+    }
+
+    /// Out of the search until the viewer has been away, like a cell that
+    /// fails to load.
+    fn not_read(&mut self, cell: usize, error: &str) {
+        self.reading.remove(&cell);
+        self.loaded[cell] = true;
+        self.failed(cell, error);
+    }
+
     /// The nearest cell that is wanted and out, or else the furthest that is
     /// in and not wanted.
-    fn next_work(&mut self, world: &World, sources: &[[f64; 3]]) -> Option<Work> {
+    fn next_work(&mut self, world: &World, sources: &[[f64; 3]]) -> Next {
         if self.is_settled(sources) {
-            return None;
+            return Next::Settled;
         }
         profiling::profile_scope!("level_streaming::search");
-        let mut nearest = (1.0, None);
+        // What was settled there is about to change.
+        self.settled_at = None;
+        self.take_read(false);
+        // Nearest first.
+        let mut wanted: Vec<(f64, usize)> = Vec::with_capacity(READ_AHEAD + 1);
         let mut furthest = (LEAVE_BEYOND, None);
-        for (index, cell) in self.plan.cells.iter().enumerate() {
+        for (index, cell) in self.plan.cells.iter_mut().enumerate() {
             // In units of the cell's own range: a large cell's 500 m is as
             // near as a small one's 250 m.
             let distance = sources
@@ -160,38 +231,68 @@ impl LevelStreaming {
                 .map(|source| cell.bounds.distance_to(*source) / cell.range)
                 .fold(f64::INFINITY, f64::min);
             if !self.loaded[index] {
-                if distance <= nearest.0 {
-                    nearest = (distance, Some(index));
+                if distance <= 1.0 {
+                    let place = wanted.partition_point(|(nearer, _)| *nearer <= distance);
+                    if place < READ_AHEAD {
+                        wanted.insert(place, (distance, index));
+                        wanted.truncate(READ_AHEAD);
+                    }
+                } else if distance > LEAVE_BEYOND && cell.stored.is_some() {
+                    // Read, and the viewer turned back.
+                    cell.file = None;
                 }
             } else if distance > furthest.0 {
                 furthest = (distance, Some(index));
             }
         }
-        if let Some(cell) = nearest.1 {
+        for (_, index) in &wanted {
+            let cell = &self.plan.cells[*index];
+            if let (None, Some(extent), Some(store)) = (&cell.file, cell.stored, &self.plan.store) {
+                if self.reading.insert(*index) {
+                    store.ask(*index, extent);
+                }
+            }
+        }
+        let ready = wanted.into_iter().find_map(|(_, cell)| {
+            let file = self.plan.cells[cell].file.clone()?;
+            Some((cell, file))
+        });
+        if let Some((cell, file)) = ready {
             // Out of the search whatever comes of it: a cell that fails is
             // not tried every tick.
             self.loaded[cell] = true;
-            return self.begin_load(world, cell);
+            return match self.begin_load(world, cell, file) {
+                Some(work) => Next::Work(work),
+                None => self.next_work(world, sources),
+            };
         }
+        // While the disk is busy too.
         if let Some(cell) = furthest.1 {
             let of = &self.plan.cells[cell];
-            return Some(Work::Unload {
+            return Next::Work(Work::Unload {
                 cell,
                 unit: of.units.start,
-                authored: persisted_components(&of.file.components),
+                authored: of
+                    .file
+                    .as_ref()
+                    .map(|file| persisted_components(&file.components))
+                    .unwrap_or_default(),
             });
         }
+        if !self.reading.is_empty() {
+            return Next::Wait;
+        }
         self.settled_at = Some(sources.to_vec());
-        None
+        Next::Settled
     }
 
     /// The cell's objects that play has not destroyed or kept.
-    fn begin_load(&mut self, world: &World, cell: usize) -> Option<Work> {
+    fn begin_load(&mut self, world: &World, cell: usize, all: Arc<SceneFile>) -> Option<Work> {
         let of = &self.plan.cells[cell];
         let mut objects: Option<Vec<SceneObject>> = None;
         for unit in of.units.clone() {
             let range = self.plan.units[unit].objects.clone();
-            let members = &of.file.objects[range.clone()];
+            let members = &all.objects[range.clone()];
             // The object it hangs under went, and everything below with it.
             let orphan = members[0]
                 .parent
@@ -215,7 +316,7 @@ impl LevelStreaming {
                 }
             }
             if !skipped.is_empty() && objects.is_none() {
-                objects = Some(of.file.objects[of_start(of, &self.plan)..range.start].to_vec());
+                objects = Some(all.objects[of_start(of, &self.plan)..range.start].to_vec());
             }
             if let Some(objects) = &mut objects {
                 let kept = members
@@ -225,10 +326,10 @@ impl LevelStreaming {
             }
         }
         let file = match objects {
-            None => Arc::clone(&of.file),
+            None => all,
             Some(objects) => {
-                let components = of.file.components.clone();
-                Arc::new(part_of(&of.file, objects, components))
+                let components = all.components.clone();
+                Arc::new(part_of(&all, objects, components))
             }
         };
         match LevelHydration::of_part(file) {
@@ -237,7 +338,7 @@ impl LevelStreaming {
                 hydration: Box::new(hydration),
             }),
             Err(error) => {
-                self.failed(cell, &error);
+                self.failed(cell, &error.to_string());
                 None
             }
         }
@@ -264,15 +365,15 @@ impl LevelStreaming {
                 for entity in hydration.spawned().iter().rev() {
                     world.despawn_tree(*entity);
                 }
-                self.failed(cell, &error);
+                self.failed(cell, &error.to_string());
                 None
             }
         }
     }
 
-    fn failed(&self, cell: usize, error: &RuntimeLevelError) {
+    fn failed(&self, cell: usize, error: &str) {
         tracing::error!(
-            objects = self.plan.cells[cell].file.objects.len(),
+            objects = self.plan.cells[cell].objects,
             at = ?self.plan.cells[cell].bounds.centre(),
             "A part of the level could not be streamed in: {error}"
         );
@@ -288,6 +389,10 @@ impl LevelStreaming {
     ) -> Option<Work> {
         if unit >= self.plan.cells[cell].units.end {
             self.loaded[cell] = false;
+            let out = &mut self.plan.cells[cell];
+            if out.stored.is_some() {
+                out.file = None;
+            }
             return None;
         }
         if self.units[unit] == Presence::In {
@@ -307,7 +412,9 @@ impl LevelStreaming {
         unit: usize,
         authored: &HashMap<String, Vec<ComponentRecord>>,
     ) -> Presence {
-        let file = &self.plan.cells[cell].file;
+        let Some(file) = &self.plan.cells[cell].file else {
+            return Presence::In;
+        };
         let members = &file.objects[self.plan.units[unit].objects.clone()];
         let mut here = Vec::with_capacity(members.len());
         for object in members {

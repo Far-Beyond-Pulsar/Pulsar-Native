@@ -320,7 +320,8 @@ fn prepare(
             let kept = saved.as_ref().map(|saved| saved.save.strings());
             prepared.split_for_streaming(&kept.unwrap_or_default())
         })
-        .flatten();
+        .flatten()
+        .map(|cells| keep_cells_on_disk(cells, content));
     Ok(Prepared {
         level,
         saved,
@@ -331,6 +332,19 @@ fn prepare(
         roles,
         pipeline,
     })
+}
+
+/// The cells of a level wait on disk while they are out. Where they cannot, the
+/// level plays all the same, with them in memory.
+fn keep_cells_on_disk(mut cells: StreamedCells, content: &ContentRoot) -> StreamedCells {
+    let Some(cache) = crate::save::store::cache_folder(content) else {
+        return cells;
+    };
+    match cells.keep_on_disk(&cache.join("level_cells")) {
+        Ok(bytes) => tracing::info!(bytes, "The level's cells wait on disk"),
+        Err(error) => tracing::warn!("The level's cells stay in memory: {error}"),
+    }
+    cells
 }
 
 /// Every scene object of `world`, by root tree, except the trees of `keep`.
