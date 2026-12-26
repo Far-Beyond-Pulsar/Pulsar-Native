@@ -572,6 +572,7 @@ impl LevelEditorPanel {
                 Option<(u64, bool)>,
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
+            let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
             loop {
                 // A shared session moves presence (carets, cameras, selections)
                 // through this loop: a frame, not three, between a key press
@@ -622,6 +623,18 @@ impl LevelEditorPanel {
                 // Undo/redo from a caller without a renderer handle (the AI
                 // tools) may have changed the selection. Cleared only once
                 // the gizmo follows it.
+                // What a streaming level keeps loaded, and a finding's
+                // "Select these objects".
+                if let Some(ids) = streaming.follow(&poll_state) {
+                    let mut s = poll_state.write();
+                    s.scene.select_objects(&ids);
+                    s.scene.pending_selection_sync = true;
+                    s.scene.bump_revision(false);
+                    drop(s);
+                    cx.update(|cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
                 // Viewports added by the split buttons (dropped ones pruned).
                 let extras = poll_extras.live();
                 if poll_state.read().scene.pending_selection_sync {
