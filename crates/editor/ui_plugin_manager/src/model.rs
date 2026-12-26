@@ -11,7 +11,7 @@
 //! as the registrations summarize themselves.
 
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{External, ProjectPlugins, Summary};
+use pulsar_plugins::{External, PluginDescriptor, ProjectPlugins, Summary};
 use pulsar_project::external::{ExternalStore, State, HOST};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
@@ -351,6 +351,28 @@ impl Extensions {
                         .problems
                         .push(format!("Not loaded in the editor: {why}"));
                 }
+            }
+        }
+    }
+
+    /// The vendors' files of the plugins this program links, and how each
+    /// stands.
+    pub fn add_installed_externals(
+        &mut self,
+        installed: &[PluginDescriptor],
+        store: &ExternalStore,
+    ) {
+        for descriptor in installed {
+            let entry = self.entries.iter_mut().find(|e| e.id == descriptor.id);
+            if let Some(entry) = entry {
+                entry.external = descriptor
+                    .external
+                    .iter()
+                    .map(|external| {
+                        let state = store.state(&descriptor.id, external, HOST);
+                        (external.clone(), state)
+                    })
+                    .collect();
             }
         }
     }

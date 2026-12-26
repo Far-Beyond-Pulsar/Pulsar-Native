@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common::{cargo, project, read, write, Engine};
-use pulsar_project::local_plugins::{self, TrustStore};
+use pulsar_project::local_plugins::{self, editor, TrustStore};
 use pulsar_project::{sync_trusting, EngineSdk, SyncOptions, SyncReport};
 
 struct Fixture {
@@ -322,4 +322,78 @@ fn nothing_in_a_project_allows_its_own_plugins() {
         "not json",
     );
     assert!(!f.trust.allows(&other));
+}
+
+/// A plugin that waits for its vendor's files is refused with what to do, and
+/// the others are still offered for building; once it has them it is offered
+/// too, whatever was said of it before.
+#[test]
+fn a_blocked_plugin_does_not_hold_the_others_from_building_for_the_editor() {
+    let f = fixture();
+    let library = |folder: &str, id: &str, package: &str| {
+        plugin(&f.project, folder, id, package, "");
+        let manifest = f.project.join(format!("extensions/{folder}/Cargo.toml"));
+        write(
+            &manifest,
+            &format!(
+                "{}\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[features]\ndll = []\n",
+                read(&manifest)
+            ),
+        );
+    };
+    library("ready", "game.ready", "ready_plugin");
+    library("vendor", "game.vendor", "vendor_plugin");
+    let descriptor = f.project.join("extensions/vendor/pulsar-plugin.toml");
+    let sha = "0".repeat(64);
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[external]]\nid = \"sdk\"\nname = \"Stand-in SDK\"\nvendor = \"Nobody\"\n\
+             version = \"1\"\nurl = \"https://x.test\"\n\
+             license = {{ path = \"LICENSE.txt\", size = 5, sha256 = \"{sha}\" }}\n\
+             files = [{{ path = \"x.h\", size = 6, sha256 = \"{sha}\" }}]\n",
+            read(&descriptor)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default()).unwrap();
+    let ids = |plan: &editor::Plan| -> Vec<String> {
+        plan.build.iter().map(|plugin| plugin.id.clone()).collect()
+    };
+    let status = |id: &str, state| editor::Status {
+        id: id.to_owned(),
+        dir: String::new(),
+        state,
+    };
+    let refused = status("game.vendor", editor::LoadState::Failed("license".into()));
+
+    let blocked = plan();
+    assert_eq!(ids(&blocked), ["game.ready"]);
+    assert_eq!(blocked.refused[0].id, "game.vendor");
+    assert!(blocked.refused[0].why.contains("accepted its license"));
+    assert!(!blocked.offers_build(std::slice::from_ref(&refused)));
+    let waiting = status("game.ready", editor::LoadState::NeedsBuild);
+    assert!(blocked.offers_build(&[refused.clone(), waiting]));
+
+    let parsed = pulsar_plugins::PluginDescriptor::parse(&read(&descriptor)).unwrap();
+    let (store, external) = (f.trust.external(), &parsed.external[0]);
+    store.accept(&parsed.id, external).unwrap();
+    let dir = store.dir(&parsed.id, external);
+    write(&dir.join("LICENSE.txt"), "terms");
+    write(&dir.join("x.h"), "header");
+    let ready = plan();
+    assert_eq!(ids(&ready), ["game.ready", "game.vendor"]);
+    assert!(ready.offers_build(std::slice::from_ref(&refused)));
+
+    editor::set_status(
+        &f.project,
+        "game.vendor",
+        "extensions/vendor",
+        editor::LoadState::Failed("license".into()),
+    );
+    editor::mark_needs_build(&f.project, "game.vendor", "extensions/vendor");
+    assert_eq!(
+        editor::statuses(&f.project)[0].state,
+        editor::LoadState::NeedsBuild
+    );
 }

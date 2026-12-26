@@ -213,7 +213,7 @@ fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyE
                             "Download",
                         ),
                         State::NeedsLicense => (
-                            "The plugin cannot be built until you accept its license".to_owned(),
+                            "The plugin cannot be used until you accept its license".to_owned(),
                             "Read the license",
                         ),
                     };
