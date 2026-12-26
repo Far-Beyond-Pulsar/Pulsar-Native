@@ -172,11 +172,16 @@ mod tests {
         assert!(Shown::new(of.clone()).is_err(), "there are none");
         let write = |file: &Path, pem: String| std::fs::write(file, pem).expect("writes");
         let [one, two] = ["one", "two"].map(|name| {
-            let made = rcgen::generate_simple_self_signed([name.to_owned()]);
-            made.expect("a certificate")
+            let params = rcgen::CertificateParams::new([name.to_owned()]).expect("a name");
+            let (certificate, key) = pulsar_net::game::self_signed(params).expect("a certificate");
+            let pem = |tag, der: &[u8]| pem::encode(&pem::Pem::new(tag, der));
+            (
+                pem("CERTIFICATE", &certificate),
+                pem("PRIVATE KEY", key.secret_pkcs8_der()),
+            )
         });
-        write(&certificate, one.cert.pem());
-        write(&key, one.signing_key.serialize_pem());
+        write(&certificate, one.0.clone());
+        write(&key, one.1.clone());
         let (mut shown, first) = Shown::new(of).expect("they are read");
         assert!(shown.next().is_none(), "it is not due");
         let mut renew = || {
@@ -185,9 +190,9 @@ mod tests {
         };
         assert_eq!(renew(), None, "it is the same");
         // The certificate is there and its key not yet.
-        write(&certificate, two.cert.pem());
+        write(&certificate, two.0.clone());
         assert_eq!(renew(), None);
-        write(&key, two.signing_key.serialize_pem());
+        write(&key, two.1.clone());
         let second = renew().expect("another");
         assert_ne!(second, first.hash());
     }
