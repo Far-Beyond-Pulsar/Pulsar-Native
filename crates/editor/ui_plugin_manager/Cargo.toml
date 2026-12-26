@@ -18,6 +18,10 @@ pulsar_plugins = { workspace = true }
 pulsar_project = { workspace = true }
 engine_state = { workspace = true }
 tracing.workspace = true
+# The files of a vendor's that a plugin needs, downloaded in a task.
+editor_task_queue = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+smol = { workspace = true }
 
 [lints]
 workspace = true

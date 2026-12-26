@@ -8,6 +8,8 @@ publish = false
 ui_shell = { workspace = true }
 # Thumbnail renderers count only while their plugin is enabled.
 pulsar_plugins = { workspace = true }
+# Whom the enabled plugins credit.
+pulsar_project = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
 # The per-frame heartbeat (`frame_pump`) names its polls for the profiler.

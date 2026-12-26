@@ -1,9 +1,8 @@
 //! Placing GPU timestamps on the wall clock the profiler records in.
 //!
-//! wgpu exposes no calibration, but its Vulkan backend opens devices through a
-//! callback that may add extensions (`open_with_callback`; `Adapter::open` is
-//! that call with none), so engine devices are opened with
-//! `VK_EXT_calibrated_timestamps` where the adapter has it. A calibration is
+//! wgpu exposes no calibration, so engine devices are opened with
+//! `VK_EXT_calibrated_timestamps` where the adapter has it
+//! ([`super::device_extensions`]). A calibration is
 //! one reading of the GPU timestamp counter and the CPU's performance counter
 //! taken together, with the driver's bound on how far apart they can be.
 //!
@@ -11,7 +10,7 @@
 //! (`GetClockCalibration`), whoever opened the device.
 //!
 //! Elsewhere (Metal, a Vulkan driver without the extension, a Vulkan device
-//! the engine did not open) there is no calibration: only a pass's duration is
+//! opened without it) there is no calibration: only a pass's duration is
 //! known, and the viewer draws such passes as of unknown position.
 
 use crate::clock::Instant;
@@ -152,60 +151,7 @@ mod vulkan {
     #[cfg(target_os = "linux")]
     const HOST_DOMAIN: vk::TimeDomainEXT = vk::TimeDomainEXT::CLOCK_MONOTONIC;
 
-    /// Open `adapter`'s device with the extension. `None` when it cannot have
-    /// it, so the caller opens the device the ordinary way.
-    pub(super) fn request_device(
-        adapter: &wgpu::Adapter,
-        desc: &wgpu::DeviceDescriptor<'_>,
-    ) -> Option<(wgpu::Device, wgpu::Queue)> {
-        let extension = ash::ext::calibrated_timestamps::NAME;
-        // SAFETY: the guard is only read from, and the device it opens is
-        // created from this adapter and handed straight to wgpu.
-        let (open, functions) = unsafe {
-            let hal = adapter.as_hal::<Vulkan>()?;
-            if !hal
-                .physical_device_capabilities()
-                .supports_extension(extension)
-            {
-                return None;
-            }
-            let open = hal.open_with_callback(
-                desc.required_features,
-                &desc.required_limits,
-                &desc.memory_hints,
-                Some(Box::new(move |args| args.extensions.push(extension))),
-            );
-            let open = match open {
-                Ok(open) => open,
-                Err(e) => {
-                    tracing::warn!(
-                        "GPU clock calibration unavailable: opening the device failed: {e}"
-                    );
-                    return None;
-                }
-            };
-            let functions = ash::ext::calibrated_timestamps::Device::new(
-                open.device.shared_instance().raw_instance(),
-                open.device.raw_device(),
-            );
-            (open, functions)
-        };
-        // SAFETY: `open` came from this adapter with `desc`'s features and
-        // limits.
-        match unsafe { adapter.create_device_from_hal::<Vulkan>(open, desc) } {
-            Ok((device, queue)) => {
-                remember(device.clone(), functions);
-                Some((device, queue))
-            }
-            Err(e) => {
-                tracing::warn!("GPU clock calibration unavailable: {e}");
-                None
-            }
-        }
-    }
-
-    /// Calibrate a device someone else opened (OpenXR's), if it was opened
-    /// with the extension.
+    /// Calibrate a device that was opened with the extension.
     pub(super) fn adopt(device: &wgpu::Device) -> bool {
         let extension = ash::ext::calibrated_timestamps::NAME;
         // SAFETY: the guard is only read from; `functions` are called only
@@ -279,22 +225,9 @@ mod vulkan {
     }
 }
 
-/// Open the engine's device, with calibration where the adapter allows it.
-pub fn request_device(
-    adapter: &wgpu::Adapter,
-    desc: &wgpu::DeviceDescriptor<'_>,
-) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
-    #[cfg(any(windows, target_os = "linux"))]
-    if let Some(opened) = vulkan::request_device(adapter, desc) {
-        tracing::info!("Engine device: GPU timestamps can be calibrated to the profiler's clock");
-        return Ok(opened);
-    }
-    pollster::block_on(adapter.request_device(desc))
-}
-
-/// The Vulkan device extensions calibration wants. A host that opens the
-/// engine's device itself (through OpenXR) enables those the GPU has, then
-/// calls [`adopt`].
+/// The Vulkan device extensions calibration wants. Whoever opens the engine's
+/// device ([`super::device_extensions`], a host through OpenXR) enables those
+/// the GPU has, then calls [`adopt`].
 pub fn vulkan_extensions() -> &'static [&'static std::ffi::CStr] {
     #[cfg(any(windows, target_os = "linux"))]
     {
@@ -307,7 +240,7 @@ pub fn vulkan_extensions() -> &'static [&'static std::ffi::CStr] {
     }
 }
 
-/// Calibrate a device opened elsewhere with [`vulkan_extensions`]. `false`
+/// Calibrate a device opened with [`vulkan_extensions`]. `false`
 /// when it cannot be.
 pub fn adopt(device: &wgpu::Device) -> bool {
     #[cfg(any(windows, target_os = "linux"))]
@@ -344,7 +277,7 @@ pub fn forget(device: &wgpu::Device) {
 }
 
 /// This moment on both clocks: a DX12 queue's own, or that of a Vulkan device
-/// [`request_device`] opened with calibration. `None` otherwise.
+/// opened with calibration ([`adopt`]). `None` otherwise.
 pub fn calibrate(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Calibration> {
     #[cfg(windows)]
     if let Some(calibration) = dx12::calibrate(queue) {
@@ -405,7 +338,7 @@ mod tests {
         }))
         .unwrap();
         println!("adapter {:?}", adapter.get_info().backend);
-        let (device, queue) = request_device(
+        let (device, queue) = crate::services::device_extensions::request_device(
             &adapter,
             &wgpu::DeviceDescriptor {
                 required_features: wgpu::Features::TIMESTAMP_QUERY
