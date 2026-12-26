@@ -281,6 +281,138 @@ fn what_play_did_is_kept() {
     assert_eq!(ids(&world), ["given", "hidden", "same", "tree"]);
 }
 
+/// A value play wrote is there when its cell was left and entered again; one a
+/// system touched and left as it was does not keep its object.
+#[test]
+fn a_value_play_wrote_is_kept() {
+    let (mut world, cells) = load(vec![
+        object("written", 0.0, None, block(1.0)),
+        object("touched", 1.0, None, block(1.0)),
+        object("tree", 2.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+        object("same", 3.0, None, block(1.0)),
+        object("there", 5000.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let write = |world: &mut World, id: &str, radius: f32| {
+        let instance = attachments::instances(world, world.entity_for(id).unwrap())[0];
+        world.get_mut::<StreamingBlock>(instance).unwrap().radius = radius;
+    };
+    let radius = |world: &World, id: &str| {
+        let instance = attachments::instances(world, world.entity_for(id).unwrap())[0];
+        world.get::<StreamingBlock>(instance).unwrap().radius
+    };
+    go(&mut streaming, &mut world, 0.0);
+    write(&mut world, "written", 7.0);
+    // Read on another tick than the one that takes the cell out.
+    streaming.follow(&world);
+    write(&mut world, "touched", 1.0);
+    write(&mut world, "leaf", 8.0);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "there", "tree", "written"]);
+    write(&mut world, "there", 9.0);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(
+        ids(&world),
+        ["leaf", "same", "there", "touched", "tree", "written"]
+    );
+    for (id, expected) in [
+        ("written", 7.0),
+        ("leaf", 8.0),
+        ("there", 9.0),
+        ("tree", 1.0),
+        ("touched", 1.0),
+        ("same", 1.0),
+    ] {
+        assert_eq!(radius(&world, id), expected, "{id}");
+    }
+}
+
+/// More writes than a journal holds: which instances they were is not known,
+/// so each is compared.
+#[test]
+fn a_value_is_kept_when_the_journal_ran_over() {
+    let (mut world, cells) = load(vec![
+        object("written", 0.0, None, block(1.0)),
+        object("busy", 1.0, None, block(1.0)),
+        object("same", 2.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    let instance =
+        |world: &World, id: &str| attachments::instances(world, world.entity_for(id).unwrap())[0];
+    let (written, busy) = (instance(&world, "written"), instance(&world, "busy"));
+    let mut journal = world.open_change_cursor::<StreamingBlock>();
+    world.get_mut::<StreamingBlock>(written).unwrap().radius = 7.0;
+    for _ in 0..70_000 {
+        world.get_mut::<StreamingBlock>(busy).unwrap().radius = 1.0;
+    }
+    assert_eq!(
+        world.read_changes(&mut journal, &mut Vec::new()),
+        pulsar_scenedb::ChangeRead::Overflowed
+    );
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["written"]);
+    assert_eq!(world.get::<StreamingBlock>(written).unwrap().radius, 7.0);
+}
+
+/// Another component of the same class in place of the level's.
+#[test]
+fn a_replaced_component_is_kept() {
+    let (mut world, cells) = load(vec![object("given", 0.0, None, block(1.0))]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    let given = world.entity_for("given").unwrap();
+    let records = [pulsar_scene_model::ComponentInstance {
+        class_name: "StreamingBlock".into(),
+        enabled: true,
+        data: json!({"radius": 3.0}),
+    }];
+    pulsar_world_registry::replace_records(&mut world, given, &records).unwrap();
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["given"]);
+}
+
+/// What a value check costs a cell that leaves. `cargo test --release ... --
+/// --ignored --nocapture what_leaving_costs`
+#[test]
+#[ignore = "a measurement"]
+fn what_leaving_costs() {
+    const OBJECTS: u32 = 20_000;
+    let objects = (0..OBJECTS)
+        .map(|n| object(&format!("o{n}"), f64::from(n % 100) * 0.1, None, block(0.1)))
+        .collect();
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut times = [Vec::new(), Vec::new()];
+    for round in 0..20 {
+        go(&mut streaming, &mut world, 0.0);
+        let touched = round % 2;
+        if touched == 1 {
+            for object in world.descendants_of(None) {
+                let instance = attachments::instances(&world, object)[0];
+                world.get_mut::<StreamingBlock>(instance).unwrap().radius = 0.1;
+            }
+        }
+        let started = std::time::Instant::now();
+        go(&mut streaming, &mut world, 5000.0);
+        times[touched].push(started.elapsed());
+        assert!(ids(&world).is_empty());
+    }
+    for (what, times) in ["untouched", "every value written"].iter().zip(&mut times) {
+        times.sort();
+        let each = |time: Duration| time / OBJECTS;
+        println!(
+            "{what}: median {:?} an object, {:?} to {:?}",
+            each(times[times.len() / 2]),
+            each(times[0]),
+            each(times[times.len() - 1])
+        );
+    }
+}
+
 #[test]
 fn content_of_a_destroyed_folder_does_not_come_back() {
     let (mut world, cells) = load(vec![
