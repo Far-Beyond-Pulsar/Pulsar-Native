@@ -34,6 +34,7 @@ p.components().class::<MyComponent>(ClassSpec {
     actor: Some(ActorTable::of::<MyComponent>()),        // lifecycle
     gpu: None,                                           // source rows + join
     streams: None,                                       // may leave the world while far away
+    solid: None,                                         // the same for what bodies stand on, in metres
     one_server: false,                                   // true: of several servers sharing a world, one has it
     presentation: Presentation::default(),
 });
@@ -46,6 +47,7 @@ p.components().class::<MyComponent>(ClassSpec {
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`docs/public/docs/engine-dev/scene-data/level-streaming.md`); leave it out for a class with state or behaviour that goes on unseen.
+- **solid**: in place of `streams`, for a class bodies stand on or run into: its reach is in metres, and a streaming level keeps it wherever a body is or is going.
 - **one_server**: when several dedicated servers share a world, only one of them has its objects (`docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`).
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
 
