@@ -2,9 +2,11 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    LevelStreaming, StreamedCells, StreamingClassRegistration,
+    KeptGroup, KeptReason, LevelStreaming, StreamedCells, StreamingClassRegistration,
 };
-use engine_backend::scene::{RuntimeLevel, SceneWorldExt, Transform, Visibility};
+use engine_backend::scene::{
+    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
+};
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
@@ -77,6 +79,15 @@ fn undeclared(target: &str) -> Value {
 
 /// The level's lasting part in a world, and its cells.
 fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
+    let mut prepared = prepare(objects);
+    prepared.validate().unwrap();
+    let cells = prepared.split_for_streaming(&Default::default());
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    (world, cells)
+}
+
+fn prepare(objects: Vec<Value>) -> PreparedLevelFile {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.level");
     let level = json!({
@@ -84,13 +95,7 @@ fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
         "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": 100.0},
     });
     std::fs::write(&path, level.to_string()).unwrap();
-    let mut prepared =
-        RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap();
-    prepared.validate().unwrap();
-    let cells = prepared.split_for_streaming(&Default::default());
-    let mut world = World::new();
-    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
-    (world, cells)
+    RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
 }
 
 fn ids(world: &World) -> Vec<String> {
@@ -147,6 +152,47 @@ fn only_what_is_known_to_be_safe_streams() {
             "unbounded"
         ]
     );
+}
+
+#[test]
+fn the_report_says_why_objects_stay() {
+    let report = prepare(vec![
+        object("alone", 0.0, None, block(1.0)),
+        object("mixed", 40.0, None, block(1.0)),
+        object("mixed_child", 1.0, Some("mixed"), undeclared("")),
+        object("unbounded", 60.0, None, block(-1.0)),
+        object("named", 80.0, None, block(1.0)),
+        object("named_child", 1.0, Some("named"), block(1.0)),
+        object("namer", 0.0, None, undeclared("named_child")),
+    ])
+    .streaming_report()
+    .expect("it streams");
+
+    let group = |reason, cause: &[&str], objects| KeptGroup {
+        reason,
+        causes: cause.iter().map(|id| id.to_string()).collect(),
+        objects,
+    };
+    let undeclared = KeptReason::UndeclaredClass("StreamingUndeclared".into());
+    assert_eq!(report.streaming, 1);
+    assert_eq!(
+        report.kept,
+        [
+            // The cause is the object the reason is about, not its tree's top.
+            group(undeclared, &["mixed_child", "namer"], 3),
+            group(
+                KeptReason::UnknownReach("StreamingBlock".into()),
+                &["unbounded"],
+                1
+            ),
+            group(
+                KeptReason::ReferencedBy("namer".into()),
+                &["named_child"],
+                2
+            ),
+        ]
+    );
+    assert_eq!(report.kept_objects() + report.streaming, 7);
 }
 
 #[test]

@@ -13,6 +13,7 @@ pub(crate) mod save;
 pub(crate) mod selection;
 #[cfg(test)]
 mod state_lock_tests;
+mod streaming_findings;
 mod toolbar;
 mod viewport;
 pub(crate) mod vr;
