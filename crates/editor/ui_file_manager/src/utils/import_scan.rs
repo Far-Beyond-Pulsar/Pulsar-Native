@@ -197,13 +197,14 @@ impl FileManagerDrawer {
         }
         cx.spawn_in(window, async move |this, cx| {
             let (tx, rx) = smol::channel::bounded(1);
+            // `take_new` reads the sources' times: on the scan's thread.
+            let scanned = root.clone();
             asset_import::submit_scan(root.clone(), move |report| {
-                let _ = tx.try_send(report);
+                let _ = tx.try_send(OFFERED.lock().take_new(&scanned, report));
             });
             let Ok(report) = rx.recv().await else {
                 return;
             };
-            let report = OFFERED.lock().take_new(&root, report);
             if report.is_empty() {
                 return;
             }

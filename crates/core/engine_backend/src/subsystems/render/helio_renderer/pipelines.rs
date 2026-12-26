@@ -511,6 +511,17 @@ pub fn ensure_project_pipelines() {
     }
 }
 
+/// Whether [`ensure_project_pipelines`] has registered `project_root`'s render
+/// graphs: its watcher keeps them up to date, so they need no second reading.
+pub fn project_pipelines_registered(project_root: &std::path::Path) -> bool {
+    registered_project()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+        .as_deref()
+        == Some(project_root)
+}
+
 fn log_report(report: &ProjectGraphReport) {
     for (path, error) in &report.failed {
         tracing::warn!("Render graph {path} is not offered as a pipeline: {error}");
