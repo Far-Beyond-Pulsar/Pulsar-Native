@@ -92,6 +92,17 @@ pub struct WorldComponentRegistration {
     /// mirror dispatch. Defaults to a no-op (`property_written = path`
     /// overrides it with a `fn(&mut Self, Option<&str>)`).
     pub property_written: fn(&mut dyn EngineClass, Option<&str>),
+    /// Its properties by number, for typed access without names or boxes
+    /// ([`crate::class_access`]).
+    pub properties: crate::PropertyAccess,
+    /// Takes over, from the value being replaced, what the class holds that
+    /// its data does not: unsaved runtime edits (`carry_over = path`, a
+    /// `fn(&Self, &mut Self)`). Run when a value replaces a live value of the
+    /// same component: a decoded or restored one written over an instance
+    /// ([`crate::insert_world_component_value`]), an object's records replaced
+    /// ([`crate::replace_records`]) and a class instance rebuilt
+    /// ([`crate::instances::CarriedValue`]). `None`: the data is all of it.
+    pub carry_over: Option<fn(&dyn std::any::Any, &mut dyn std::any::Any)>,
     /// The classes placed with this one (`ClassSpec::requires`): attaching
     /// it attaches each one the object lacks, as its own component-instance
     /// entity nested under it ([`crate::instances::place_component`]). Each must
@@ -114,6 +125,15 @@ pub enum Presentation {
     /// input binding. The members stay real components; the facade's
     /// methods are the script surface.
     Facade,
+    /// Its plugin makes and removes it, on objects of its own, and nobody
+    /// adds one: the editor does not offer it.
+    Internal,
+}
+
+/// Whether the class called `class_name` is one a plugin keeps to itself
+/// ([`Presentation::Internal`]).
+pub fn is_internal(class_name: &str) -> bool {
+    crate::find(class_name).is_some_and(|class| class.presentation == Presentation::Internal)
 }
 
 /// A world component class (`#[world_component]` implements it): its

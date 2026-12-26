@@ -27,7 +27,7 @@ idioms = ["high water mark"]
 # Who may touch the real disk (`cargo repo-check fs`): the
 # trees whose Rust files are read, and the trees inside them with their own
 # rules (a clippy.toml of their own): the vendored and shared repositories (why
-# the UI framework is one: .agents/FILESYSTEM.md, "The UI framework") and the web
+# the UI framework is one: docs/public/docs/engine-dev/foundations/filesystem.md, "The UI framework") and the web
 # demos' host tool. The root clippy.toml bans the methods;
 # architecture/std-fs-allowed.txt lists the files that may use them.
 dirs = ["crates", "plugins", "tools"]
@@ -69,6 +69,7 @@ names_kinds = true
 "crates/subsystems" = { layer = "kernel" }
 "crates/agent-providers" = { layer = "tool" }
 "crates/editor/ui_git_manager" = { layer = "tool" }
+"crates/editor/ui_live_edit" = { layer = "tool" }
 "crates/editor/ui_flamegraph" = { layer = "tool" }
 "crates/editor/ui_vram_map" = { layer = "tool" }
 "crates/editor/ui_scene_inspector" = { layer = "tool" }

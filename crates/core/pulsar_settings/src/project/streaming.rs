@@ -222,7 +222,7 @@ pub mod defaults {
     pub const PREDICT_HYSTERESIS_PCT: u32 = 50;
     /// The pool of the tiled residency path (`<group>_residency` = tiled, and every texture on a
     /// device without binding arrays), in MB of page memory. About 61 MB held the touched tiles of
-    /// the measured scene at 1080p, 104 MB at 2160p (`.agents/TEXTURE_STREAMING_NEXT_PLAN.md`, 6.6).
+    /// the measured scene at 1080p, 104 MB at 2160p (`docs/public/docs/engine-dev/memory/texture-streaming.md`).
     pub const TILED_POOL_MB: u64 = 64;
     /// How long a tile page nobody asked for stays resident (the hysteresis against thrash).
     pub const TILED_HOLD_MS: u64 = 4_000;

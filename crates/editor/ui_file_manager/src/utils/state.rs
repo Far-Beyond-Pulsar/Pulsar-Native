@@ -33,7 +33,7 @@ impl FileManagerDrawer {
         let mut name = "untitled.txt".to_string();
         let mut suffix = 1;
         let mut np = cloud_join(f, &name);
-        while engine_fs::virtual_fs::exists(&np).unwrap_or(false) {
+        while crate::utils::open_tabs::is_taken(&np, cx) {
             name = format!("untitled ({suffix}).txt");
             suffix += 1;
             np = cloud_join(f, &name);

@@ -224,7 +224,7 @@ impl AgentChatPanel {
 
         let raw_prompt = self.prompt_input.read(cx).text().to_string();
         // A leading `/name` runs a project prompt template instead of being sent
-        // as text (see `.agents/AGENT_CHAT_COMMANDS.md`). A command the project does
+        // as text (see `docs/public/docs/engine-dev/editor/agent-chat-commands.md`). A command the project does
         // not have is reported locally — sending "/foo: no such command" to the model
         // would have it answer noise, and persisting that bubble would junk the history.
         let raw_prompt = match super::commands::expand_slash_command(&raw_prompt) {

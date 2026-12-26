@@ -1,6 +1,6 @@
 //! Sub-objects: things an object holds by the million that are not entities (a foliage layer's
 //! plants), as the world and the editor see them. The kind decides what a handle means; nothing
-//! here knows (`.agents/INSTANCE_PICKING_PLAN.md`, sections 3 and 5).
+//! here knows (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections 3 and 5).
 
 /// An opaque handle to one sub-object of an object: the kind decides what it is (a plant's index
 /// in its file, a chunk's coordinate).
@@ -123,6 +123,10 @@ pub struct InstanceSelection {
     pub set: HandleSet,
     /// A box select held more sub-objects than its limit: `set` is not all of them.
     pub truncated: bool,
+    /// What the handles were counted over when they were selected (the engine's
+    /// `sub_object_numbering`). Once it differs, `set` names other sub-objects and the
+    /// selection is not to be read or acted on.
+    pub numbering: u64,
 }
 
 /// Marks an entity that exists for the editor only: never saved, not listed in the hierarchy or the

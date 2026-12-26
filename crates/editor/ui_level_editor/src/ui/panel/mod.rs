@@ -393,6 +393,9 @@ impl Render for LevelEditorPanel {
                 // Ignore repeats so releasing RMB while a movement key is still
                 // held cannot unexpectedly switch tools.
                 if !this.focus_handle.contains_focused(window, cx)
+                    // A search or property field is a child of this panel:
+                    // its letters are text, not tool keys.
+                    || window.has_focused_input(cx)
                     || event.is_held
                     || window.pressed_mouse_button().is_some()
                     || this

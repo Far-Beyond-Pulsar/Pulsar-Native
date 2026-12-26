@@ -103,7 +103,7 @@ pub fn renderer_config(
 /// included.
 pub fn configure(config: helio::RendererConfig, settings: &Resolved) -> helio::RendererConfig {
     let config = config.with_settings(settings);
-    match helio::tsr_quality(settings) {
+    match helio::TsrQuality::of(settings) {
         Some(quality) => config.with_tsr_quality(quality),
         None => config.without_tsr(),
     }

@@ -1,6 +1,6 @@
 //! Content spaces: which sublevel's content an object belongs to.
 //!
-//! A sublevel is *content*, not an entity (`.agents/FRAMES.md`): a set of
+//! A sublevel is *content*, not an entity (`docs/public/docs/engine-dev/scene-data/frames.md`): a set of
 //! objects authored together that a level places somewhere. [`ContentSpace`]
 //! tags the objects of one such set so the set can be listed, loaded and
 //! unloaded as a unit while it all lives in the one world the renderer and

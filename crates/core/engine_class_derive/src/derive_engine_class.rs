@@ -12,6 +12,7 @@ use crate::properties::{
     extract_property_categories, generate_property_metadata, generate_property_method_items,
     parse_property_attr, property_defaults_impl,
 };
+use crate::property_fields::property_fields_impl;
 
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -138,6 +139,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         &json,
     );
     let property_defaults = property_defaults_impl(input, &property_fields, &sub_props_fields);
+    let property_access = property_fields_impl(input, &property_fields, &sub_props_fields);
     let events_opt_outs = events_opt_outs(&input.data);
     let registration = if markers.skip_registration {
         quote! {}
@@ -153,6 +155,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     Ok(quote! {
         #generated
         #property_defaults
+        #property_access
         #registration
         #(#sub_props_assertions)*
         #(

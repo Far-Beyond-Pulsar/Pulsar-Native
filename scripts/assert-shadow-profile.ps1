@@ -3,7 +3,7 @@
   Fails when a recording of the game shows the shadow pass redrawing its static layer at a cost the scene cannot explain.
 
 .DESCRIPTION
-  Reads a recording through the editor's MCP server (`profile_gpu`, `profile_frame_times`, `.agents/MCP.md`) and checks, for a recording of the
+  Reads a recording through the editor's MCP server (`profile_gpu`, `profile_frame_times`, `docs/public/docs/engine-dev/building/mcp.md`) and checks, for a recording of the
   packaged game walking, turning and jumping in the Bistro level (`profile_start { target: "game", duration_seconds: 20 }` while the game is driven):
 
     - `Shadow: static layer` GPU time per serviced frame stays under -StaticLayerP95Ms at the 95th percentile and -StaticLayerMaxMs at its worst

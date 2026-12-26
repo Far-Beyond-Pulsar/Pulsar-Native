@@ -1,5 +1,5 @@
-//! E0: the tiled-residency MEASUREMENT harness (`.agents/TEXTURE_STREAMING_NEXT_PLAN.md`,
-//! "E0 results"). It adds no sampling path and changes no shader the renderer uses.
+//! E0: the tiled-residency MEASUREMENT harness (`docs/public/docs/engine-dev/memory/texture-streaming.md`,
+//! "Measured"). It adds no sampling path and changes no shader the renderer uses.
 //!
 //! Question: if textures were held as visible 128x128 BC7 tiles instead of whole mip
 //! levels (what the per-texture demand streaming holds today), how many fewer texture

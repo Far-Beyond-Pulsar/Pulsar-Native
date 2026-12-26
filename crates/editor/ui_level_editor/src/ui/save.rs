@@ -95,6 +95,57 @@ pub(crate) fn save_level(
     );
 }
 
+/// The editor's Save: write the level to its own file, or ask where to when it
+/// has none. A level with no file is never written to a path the user did not
+/// choose.
+pub(crate) fn save_or_ask(
+    state: StateArc,
+    editor_camera: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let current = state.read().scene.current_scene.clone();
+    match current {
+        Some(path) => save_level(state, path, editor_camera, window, cx),
+        None => save_as(state, editor_camera, window, cx),
+    }
+}
+
+/// Ask where to save the level (Save As), then save it there.
+pub(crate) fn save_as(
+    state: StateArc,
+    editor_camera: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // The kind of the current file gives the default's extension: a 2D
+    // level saves as `untitled.level2d`, not `untitled.level`.
+    let current = state.read().scene.current_scene.clone();
+    let default_name = crate::extend::save_as_default_name(current.as_deref());
+    // Start beside the current level, else in the project's scene folder.
+    let folder = current
+        .as_deref()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .or_else(|| Some(PathBuf::from(engine_state::get_project_path()?).join("scene")));
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save Scene As")
+        .add_filter("Level file", &crate::extend::level_file_extensions())
+        .set_file_name(default_name);
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
+    window
+        .spawn(cx, async move |cx| {
+            if let Some(handle) = dialog.save_file().await {
+                let path = handle.path().to_path_buf();
+                // Background save; on success the level's path becomes `path`.
+                cx.update(|window, cx| save_level(state, path, editor_camera, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+}
+
 /// Save in the background, then call `then(result)` on the UI thread (e.g.
 /// for a success notification; failures are already notified).
 pub(crate) fn save_in_background(
@@ -218,6 +269,9 @@ pub(crate) fn snapshot(
         // open level.
         if state.scene.is_play_mode() {
             return Err("Stop Play before saving: the world is the running game's".into());
+        }
+        if state.scene.is_loading() {
+            return Err("The level is still loading: save when it has finished".into());
         }
         if kind == SaveKind::Level {
             state.scene.has_unsaved_changes = false;
@@ -546,6 +600,25 @@ mod tests {
         assert!(kept.contains("Old") && !kept.contains("New"));
         assert_eq!(only_level_files(dir.path()), vec!["e.level".to_string()]);
         assert!(!WRITERS.lock().contains_key(&path), "the path is released");
+    }
+
+    /// A level with no file is asked for one (`save_or_ask`), and while a
+    /// level loads the world is neither level, so nothing is written.
+    #[test]
+    fn nothing_is_saved_while_a_level_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.level");
+        std::fs::write(&path, "old").unwrap();
+        let state = state_with_object("Half");
+        state.write().scene.begin_opening(None);
+
+        let n = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
+        assert!(save_blocking(&state, &path, None, SaveKind::Level, n).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+
+        state.write().scene.finish_opening(None);
+        let n = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
+        assert!(save_blocking(&state, &path, None, SaveKind::Level, n).is_ok());
     }
 
     /// A level save keeps the viewport renderer's chunks of the voxel

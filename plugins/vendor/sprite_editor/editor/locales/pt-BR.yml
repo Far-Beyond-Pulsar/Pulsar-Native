@@ -285,3 +285,5 @@ Sprite.Timeline.OnionAfter: Depois %{count}
 Sprite.Timeline.PlaysTag: Reproduz a tag '%{name}'
 Sprite.Timeline.PlaysAll: Reproduz todos os quadros
 Sprite.Timeline.Duration: "%{ms} ms, total %{total} ms"
+
+

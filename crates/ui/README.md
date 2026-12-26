@@ -1,10 +1,12 @@
 # ui
 
-Vendored UI framework repos, added as git submodules and referenced as path deps from the root workspace.
+The UI framework, used by path from the root workspace.
 
-| Submodule | Path dep for |
+| Folder | What it is |
 |---|---|
 | `wgpui/` | `gpui-ce` — community fork of Zed's GPU-accelerated UI framework |
+| `wgpui-base/` | Behaviour and interaction foundations for GPUI applications (from gpui-kit); lives in this repository |
 | `wgpui-component/` | `ui` + `ui-macros` — rich UI primitives built on GPUI |
 
-Changes to these submodules are committed directly in the Pulsar-Native tree.
+`wgpui` and `wgpui-component` are submodules. A change is merged in their repository first, then the pin moves here
+(`docs/public/docs/engine-dev/foundations/crates.md`, "Submodule pins").

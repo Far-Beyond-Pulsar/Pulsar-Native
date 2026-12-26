@@ -254,7 +254,7 @@ pub(crate) fn respond(request: &Request, policy: &Policy) -> Response {
         let mut response = Response::text(
             401,
             "Unauthorized",
-            "send `Authorization: Bearer <token>`; the token is in the endpoint file the editor wrote (see .agents/MCP.md)",
+            "send `Authorization: Bearer <token>`; the token is in the endpoint file the editor wrote (see docs/public/docs/engine-dev/building/mcp.md)",
         );
         response
             .headers

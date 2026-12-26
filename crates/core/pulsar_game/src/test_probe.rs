@@ -132,6 +132,8 @@ pulsar_world_registry::inventory::submit! {
         get_as_engine_class: vm_probe_get,
         get_as_engine_class_mut: vm_probe_get_mut,
         property_written: pulsar_world_registry::values::erased::no_property_written,
+        properties: pulsar_world_registry::PropertyAccess::NONE,
+        carry_over: None,
         requires: &[],
         presentation: pulsar_world_registry::Presentation::Component,
     }

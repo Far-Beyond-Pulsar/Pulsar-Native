@@ -1,5 +1,5 @@
 //! Multiplayer in a game: one server holds the world, clients mirror it
-//! (`.agents/MULTIPLAYER_GAME_PLAN.md`, phase M3).
+//! (`docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`).
 //!
 //! A listen server is a game that [`host`](TickLoop::host)s and plays, a
 //! dedicated server ([`crate::server`]) one that only
@@ -17,7 +17,8 @@
 //! (`pulsar_scene_model::piloted`); where the two differ, the server is right.
 //!
 //! What components keep that grows without end goes to every player piece by
-//! piece ([`logs`]).
+//! piece ([`logs`]). What plugins simulate for the whole level goes to every
+//! player too, the newest of each part of it ([`states`]).
 //!
 //! The server's game thread only publishes what changed, as frames of
 //! `pulsar_scenedb::cells`, and never waits for the network: a thread of
@@ -51,6 +52,7 @@ mod remote;
 mod server;
 mod shown;
 mod slots;
+mod states;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

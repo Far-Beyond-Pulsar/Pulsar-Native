@@ -6,7 +6,7 @@
 //! two crates ask without owning the groups: *is the tiled read needed?* The shader that reads
 //! the scene texture table is built with the tiled path only when it is (the table's read is
 //! the hot path of every kind, and a read that can be tiled costs more than one that cannot,
-//! `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20), and the loader of a texture asks the
+//! `docs/public/docs/engine-dev/memory/texture-streaming.md`, "Tiles"), and the loader of a texture asks the
 //! same question before it holds one tiled, so the two cannot disagree.
 
 use pulsar_config::{ConfigManager, ConfigValue};

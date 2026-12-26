@@ -1155,6 +1155,22 @@ fn environment_components_reach_the_frame() {
     }
 }
 
+/// A foliage volume growing one enabled blade type, as `edit` leaves it.
+fn meadow(
+    edit: impl FnOnce(&mut installed_plugins::foliage_plugin::foliage_component::PlantType),
+) -> installed_plugins::foliage_plugin::foliage_component::FoliageVolume {
+    use installed_plugins::foliage_plugin::foliage_component::{FoliageVolume, PlantType};
+    let mut plant = PlantType::default();
+    plant.general.enabled = true;
+    edit(&mut plant);
+    FoliageVolume {
+        // A default volume is switched off and grows nothing.
+        enabled: true,
+        plants: vec![plant],
+        ..Default::default()
+    }
+}
+
 /// Foliage reaches the foliage passes: grass grows on the ground plane
 /// inside its owner's layer, and goes away when the layer moves away or the
 /// component is disabled. The scene has no light, so blades are
@@ -1162,7 +1178,6 @@ fn environment_components_reach_the_frame() {
 /// camera stands 4 m from the origin, 0.7 m up.
 #[test]
 fn foliage_reaches_the_frame() {
-    use installed_plugins::foliage_plugin::foliage_component::FoliageComponent;
     use ui_level_editor::commands::TypedComponent;
 
     let _ = tracing_subscriber::fmt()
@@ -1188,9 +1203,7 @@ fn foliage_reaches_the_frame() {
     let mut state = LevelEditorState::new();
     let mut renderer = harness.renderer(&state);
     let before = harness.frames(&mut renderer, || {});
-    let mut foliage = FoliageComponent::default();
-    foliage.general.enabled = true;
-    foliage.placement.layer_extent = 20.0;
+    let foliage = meadow(|plant| plant.placement.layer_extent = 20.0);
     let added = execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -2547,7 +2560,6 @@ fn set_global_wind(
 /// foliage LOD cross-fade dither), so an unchanged frame is identical.
 #[test]
 fn foliage_sways_in_the_global_wind_on_the_frame_clock() {
-    use installed_plugins::foliage_plugin::foliage_component::FoliageComponent;
     use ui_level_editor::commands::TypedComponent;
 
     let _ = tracing_subscriber::fmt()
@@ -2563,12 +2575,12 @@ fn foliage_sways_in_the_global_wind_on_the_frame_clock() {
     let harness = Harness::new(device, queue, 1.0);
 
     let mut state = LevelEditorState::new();
-    let mut foliage = FoliageComponent::default();
-    foliage.general.enabled = true;
-    foliage.placement.layer_extent = 20.0;
-    // Calm on its own: only the global wind moves it.
-    foliage.wind.wind_speed = 0.0;
-    foliage.wind.trunk_sway = 1.0;
+    let foliage = meadow(|plant| {
+        plant.placement.layer_extent = 20.0;
+        // Calm on its own: only the global wind moves it.
+        plant.wind.wind_speed = 0.0;
+        plant.wind.trunk_sway = 1.0;
+    });
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -2659,7 +2671,6 @@ fn foliage_sways_in_the_global_wind_on_the_frame_clock() {
 /// the viewport goes idle again.
 #[test]
 fn a_realtime_viewport_keeps_rendering_animated_content() {
-    use installed_plugins::foliage_plugin::foliage_component::FoliageComponent;
     use installed_plugins::particles_plugin::particles_component::ParticleEmitterComponent;
     use ui_level_editor::commands::TypedComponent;
 
@@ -2769,9 +2780,7 @@ fn a_realtime_viewport_keeps_rendering_animated_content() {
     assert!(goes_idle(&mut renderer), "disabled water kept rendering");
 
     // Foliage in the global wind.
-    let mut foliage = FoliageComponent::default();
-    foliage.general.enabled = true;
-    foliage.wind.wind_speed = 0.0;
+    let foliage = meadow(|plant| plant.wind.wind_speed = 0.0);
     add(&mut state, "meadow", TypedComponent::new(foliage));
     assert!(plugin_kinds::create_wind(&mut state).changed);
     assert!(
@@ -4852,7 +4861,6 @@ fn a_portal_shows_the_decals_of_the_far_side() {
 /// far one differs, and its blades are depth.
 #[test]
 fn a_portal_shows_the_foliage_of_the_far_side() {
-    use installed_plugins::foliage_plugin::foliage_component::FoliageComponent;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .with_test_writer()
@@ -4874,12 +4882,10 @@ fn a_portal_shows_the_foliage_of_the_far_side() {
         }
         harness.frames(&mut renderer, || {})
     };
-    let scene = |meadow: bool| {
+    let scene = |with_meadow: bool| {
         let mut state = portal_scene_at(radius, 5, 5, false, 100.0);
-        if meadow {
-            let mut foliage = FoliageComponent::default();
-            foliage.general.enabled = true;
-            foliage.placement.layer_extent = 20.0;
+        if with_meadow {
+            let foliage = meadow(|plant| plant.placement.layer_extent = 20.0);
             add_with_component(
                 &mut state,
                 "meadow",

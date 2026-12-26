@@ -261,5 +261,7 @@ LevelEditor.Streaming.Title: "Потокове завантаження рівн
 LevelEditor.Streaming.StreamDistant: "Підвантажувати далекі об'єкти"
 LevelEditor.Streaming.LoadRange: "Дальність завантаження"
 LevelEditor.Streaming.CellSize: "Розмір комірки"
+LevelEditor.PlayerStart.Title: "Старт гравця"
+LevelEditor.PlayerStart.Position: "Положення"
 LevelEditor.Properties.Search: "Пошук властивостей…"
 LevelEditor.WorldSettings.Search: "Пошук налаштувань світу…"

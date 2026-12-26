@@ -1,6 +1,5 @@
-//! The component lifecycle registry's proofs (the component lifecycle plan,
-//! phase 1: `.agents/COMPONENT_LIFECYCLE_PLAN.md`), over every installed
-//! plugin plus a fixture plugin (`tests/fixtures/lifecycle_plugin`) whose
+//! The component lifecycle registry's proofs
+//! (`docs/public/docs/engine-dev/scene-data/component-lifecycle.md`), over every installed plugin plus a fixture plugin (`tests/fixtures/lifecycle_plugin`) whose
 //! class has an `ActorTable`.
 //!
 //! - A class with a table gets `begin_play` on its first frame, `tick` each

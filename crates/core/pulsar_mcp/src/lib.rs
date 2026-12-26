@@ -13,7 +13,7 @@
 //!   authenticated, origin-checked, running as editor services.
 //!
 //! The editor starts the server from its Editor Settings (`editor / mcp`); see
-//! `.agents/MCP.md` for the tool catalogue and how to connect a client.
+//! `docs/public/docs/engine-dev/building/mcp.md` for the tool catalogue and how to connect a client.
 
 pub mod catalog;
 mod http;

@@ -120,6 +120,7 @@ impl Bot {
             | ServerMessage::Controls { .. }
             | ServerMessage::Call(_)
             | ServerMessage::Log { .. }
+            | ServerMessage::State { .. }
             | ServerMessage::Bye => {}
         }
     }

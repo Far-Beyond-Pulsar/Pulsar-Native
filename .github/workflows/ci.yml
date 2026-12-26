@@ -17,7 +17,7 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - ".agents/**"
+      - "docs"
       - ".github/FUNDING.yml"
       - "LICENSE*"
   push:
@@ -26,7 +26,7 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - ".agents/**"
+      - "docs"
       - ".github/FUNDING.yml"
       - "LICENSE*"
   schedule:
@@ -55,14 +55,15 @@ env:
   RUSTUP_MAX_RETRIES: "10"
   # The toolchain action turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
   # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
-  # file name (.agents/BUILD_LESSONS.md, section 2).
+  # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
 # jactionlint ignore=pipeline-without-pipefail,shellcheck
 jobs:
-  # Below 1.0.0 no tests run, here or in release.yml: the steps and jobs that
-  # test are skipped. Formatting, clippy, the guards and the compile checks run.
+  # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
+  # the other steps and jobs that test are skipped. Formatting, clippy, the
+  # guards and the compile checks run.
   version:
     name: engine version
     runs-on: ubuntu-latest
@@ -597,6 +598,63 @@ jobs:
       # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
       - name: File access gate
         run: cargo repo-check fs
+
+      # A plugin uses another only through what the other offers, never by
+      # name in a frame (architecture/plugin-access-allowed.txt).
+      - name: Plugin gate
+        run: cargo repo-check plugins
+
+      # A game is built from a copy of the crates it links, and compiles only if
+      # every file they embed is in it (Cargo.toml, `sdk-files`).
+      - name: SDK gate
+        run: cargo repo-check sdk
+
+  # What one plugin pays to use another (Pulsar-Native#2750): the one test that
+  # runs below 1.0.0, because nothing else sees an api get slow. Unoptimized, it
+  # checks allocations only, never times, so a busy runner cannot fail it. Its
+  # own job, beside the linux lane; no cache, which would evict main's.
+  plugin-costs:
+    name: plugins use each other without allocating
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
+          cache: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
+            clang libclang-dev
+
+      # The plugins as a game links them, without the editor. Built first: the
+      # test loads the implementation libraries at run time, and they must come
+      # from the same package selection.
+      - name: Count what each api allocates
+        run: |
+          selection=(--locked -p installed_plugins -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack
+            --no-default-features --features "scenedb_impl/gpu,scenedb_impl/telemetry")
+          cargo build "${selection[@]}" --lib
+          cargo test "${selection[@]}" --test plugin_api_costs -- --nocapture
 
   # No manifest may take Pulsar-Native as a git source (#1662): cargo would
   # fetch the whole engine with its submodules, some private, so a generated

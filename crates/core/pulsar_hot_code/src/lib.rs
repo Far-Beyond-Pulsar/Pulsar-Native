@@ -1,6 +1,6 @@
 //! Which code a function pointer of the game runs now.
 //!
-//! A hot patch (`.agents/HOT_RELOAD.md`) loads new code beside the old and
+//! A hot patch (`docs/public/docs/engine-dev/building/hot-reload.md`) loads new code beside the old and
 //! never unloads or overwrites the old. The engine reaches a game's code
 //! through function pointers it stored when the program started: a class's
 //! lifecycle table, its reflected methods. Whoever calls such a pointer calls

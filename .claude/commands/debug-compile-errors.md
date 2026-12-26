@@ -35,8 +35,8 @@ root `[patch]` tables don't redirect to the in-tree copy.
 
 ## Blueprint compile: "No event nodes found in graph"
 
-The Rust compile target (the default) needs at least one event node (Begin Play, Tick, a custom
-event…). Add one, or switch the toolbar to the VM target.
+The Rust compile target needs at least one event node (Begin Play, Tick, a custom event…). Add one,
+or switch the toolbar to the VM target.
 
 ## Blueprint compile: "… Use the VM compile target for this class."
 
@@ -54,29 +54,17 @@ own node kinds.
 
 ---
 
-## "file not found for module `ExampleClass`"
+## A generated game does not compile
 
-```
-error[E0583]: file not found for module `ExampleClass`
-  --> src/classes/mod.rs:10:1
-```
+The game's Cargo files are generated (`docs/public/docs/engine-dev/building/game-build.md`); do not edit them. Build or Play runs
+`pulsar_project::sync` first, which rewrites them, copies the engine's crates into `.pulsar/sdk/`
+and seeds `Cargo.lock` from the engine's when the engine changed.
 
-**Cause:** `src/classes/mod.rs` declares a class that no longer has a directory with a `mod.rs`,
-e.g. after a class was deleted or renamed, or a Rust-target compile appended `pub mod <Name>;` for
-a class whose directory later moved.
-
-**Fix:** Run Build Core (or PIE). `ensure_core_bootstrap` in
-`crates/core/engine_backend/src/services/core_project_builder.rs` rebuilds `src/classes/mod.rs`
-from the class directories on disk. Or delete the stale line by hand.
-
----
-
-## Generated project fails against old engine crates
-
-A generated game's `Cargo.toml` takes its dependencies and the full `[patch]` table from the
-workspace (`crates/core/engine_backend/build.rs` bakes them in). If the project's `Cargo.lock`
-still holds older revisions, run `cargo update` in the project, or use the "Update, Build & Run"
-build configuration, the default configuration that includes the Update step.
+- **`couldn't read .../.pulsar/sdk/.../assets/...`:** an engine crate embeds a file from outside its own
+  folder. List it in the root `Cargo.toml`, `[workspace.metadata.pulsar] sdk-files` (`cargo repo-check sdk` names what is missing).
+- **`SyncError::Unowned`:** a file the generator wants to write exists and is not its own. Move it away.
+- **Errors in a mirrored crate that the engine compiles fine:** the running editor is older than the
+  sources. Rebuild the engine.
 
 ---
 

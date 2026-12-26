@@ -1,4 +1,4 @@
-//! The project-wide editing session (`.agents/PROJECT_SESSION_PLAN.md`).
+//! The project-wide editing session (`docs/public/docs/engine-dev/multiplayer/project-sessions.md`).
 //!
 //! One [`Session`] per process carries everything over one encrypted transport
 //! (direct over `pulsar_net`, or through a relay session): the project's files

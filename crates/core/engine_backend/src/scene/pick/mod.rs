@@ -5,14 +5,19 @@
 //! A kind registers a [`PickRegistration`]: its object's pick shape (a box, a
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
-//! kind. (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
+//! kind. (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections A and B.)
 mod proxy;
+#[cfg(feature = "render")]
+mod surface;
 mod volume;
+#[cfg(feature = "render")]
+pub use surface::Surfaces;
 
 #[cfg(feature = "render")]
 pub(crate) use proxy::proxy_of;
 pub use proxy::{
-    clear_instance_selection, commit_instance_edit, despawn_instance_proxies, proxy_move,
+    clear_instance_selection, commit_instance_edit, commit_numbered_edit, despawn_instance_proxies,
+    drop_stale_instance_selection, live_instance_selection, proxy_move, select_sub_objects,
     spawn_instance_proxy, sync_instance_proxy, EditError, InstanceEdit, InstanceProxy,
 };
 pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
@@ -79,16 +84,20 @@ pub type DeferredRayTest = Box<dyn FnOnce() -> Option<f32> + Send>;
 pub enum RayTest {
     /// Tested, from what is in memory.
     Done(Option<f32>),
+    /// The ray met only the content's coarse structure (a layer's cell), no surface of it. A click
+    /// takes it when the ray meets no surface of any object, however near; placement never does.
+    Coarse(f32),
     /// Still to test: the content may not be in memory. The caller's thread
     /// must not wait for the disk.
     Deferred(DeferredRayTest),
 }
 
 impl RayTest {
-    /// The answer, waiting for the disk if need be.
+    /// The surface hit, waiting for the disk if need be; a [`Self::Coarse`] one is no surface.
     pub fn resolve(self) -> Option<f32> {
         match self {
             Self::Done(hit) => hit,
+            Self::Coarse(_) => None,
             Self::Deferred(test) => test(),
         }
     }
@@ -167,6 +176,12 @@ pub struct SubObjectFns {
     pub resolve: fn(world: &World, object: Entity, handle: InstanceHandle) -> Option<InstanceInfo>,
     /// How many sub-objects the object holds.
     pub count: fn(world: &World, object: Entity) -> u64,
+    /// A token of what the object's handles are counted over (the files its sub-objects were
+    /// read from). When it changes, the same handle names another sub-object, and undo steps
+    /// taken before are refused ([`commit_numbered_edit`]). Edits of the sub-objects and a
+    /// component rebuild that keeps them leave it as it is. Absent: a handle never comes to name
+    /// another sub-object.
+    pub numbering: Option<fn(world: &World, object: Entity) -> u64>,
     /// The sub-objects inside a volume in the object's local space (a box select), at most
     /// `limit`, nearest first when the limit cuts. From the kind's own spatial structure, never
     /// a pass over every sub-object. Absent: a box select does not take them.
@@ -191,6 +206,41 @@ pub struct SubObjectSummary {
     pub total: u64,
 }
 
+/// The count row of an object with selected sub-objects ("1 of 4,007,012 plants selected"):
+/// `None` when nothing inside it is selected.
+pub fn sub_object_line(world: &World, object: Entity) -> Option<String> {
+    let selection = live_instance_selection(world, object)?;
+    let (selected, truncated) = (selection.set.len(), selection.truncated);
+    if selected == 0 {
+        return None;
+    }
+    let summary = sub_object_summary(world, object)?;
+    let row = format!(
+        "{} of {} {} selected",
+        grouped(selected),
+        grouped(summary.total),
+        summary.noun
+    );
+    Some(if truncated {
+        format!("{row} (limit reached: the box held more, the nearest were taken)")
+    } else {
+        row
+    })
+}
+
+/// `n` with thousands separators.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// The sub-objects `object` holds, when a kind registered any.
 pub fn sub_object_summary(world: &World, object: Entity) -> Option<SubObjectSummary> {
     pulsar_plugins::registered::<PickRegistration>().find_map(|registration| {
@@ -201,6 +251,20 @@ pub fn sub_object_summary(world: &World, object: Entity) -> Option<SubObjectSumm
             total,
         })
     })
+}
+
+/// Every kind's [`SubObjectFns::numbering`] of `object` as one token, to keep with a step that
+/// holds handles. Asks every kind, not only one that counts sub-objects now: after a delete of all
+/// of them none does.
+pub fn sub_object_numbering(world: &World, object: Entity) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut token = std::collections::hash_map::DefaultHasher::new();
+    for registration in pulsar_plugins::registered::<PickRegistration>() {
+        if let Some(numbering) = registration.sub_objects.and_then(|fns| fns.numbering) {
+            numbering(world, object).hash(&mut token);
+        }
+    }
+    token.finish()
 }
 
 /// The sub-object functions of the kind that holds sub-objects in `object`.
@@ -359,6 +423,19 @@ fn ray_capsule(origin: Vec3, direction: Vec3, a: Vec3, b: Vec3, radius: f32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_are_grouped_in_thousands() {
+        for (n, text) in [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1,000"),
+            (100_000, "100,000"),
+            (4_007_012, "4,007,012"),
+        ] {
+            assert_eq!(grouped(n), text);
+        }
+    }
 
     #[test]
     fn a_sphere_is_hit_at_its_near_surface_and_missed_beside_it() {

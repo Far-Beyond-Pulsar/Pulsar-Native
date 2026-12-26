@@ -18,7 +18,7 @@ use pulsar_class::world as class_world;
 use pulsar_class::{ClassInstance, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
 
-use super::{SceneWorldExt, StableId};
+use super::{attachments, SceneWorldExt, StableId};
 
 /// The current project's classes (scanned from `src/classes`). Empty when
 /// no project is open.
@@ -113,6 +113,8 @@ pub fn rebuild_class_instance(
 ) -> Option<Vec<Entity>> {
     let instance = class_world::class_instance_of(world, root)?;
     let def = registry.definition_for(&instance)?;
+    // What the slot components hold beyond their data survives the rebuild.
+    let held = CarriedSlots::of(world, root);
     for child in class_world::generated_children(world, root)
         .into_iter()
         .rev()
@@ -128,7 +130,70 @@ pub fn rebuild_class_instance(
         class_world::store_class_instance(world, root, &fixed);
     }
     class_world::expand_class_instance(world, root, &def);
-    Some(instance_entities(world, root))
+    let rebuilt = instance_entities(world, root);
+    held.carry_into(world, &rebuilt);
+    Some(rebuilt)
+}
+
+/// What a class instance's slot components hold beyond their data (`carry_over`), by slot, taken
+/// before the instance is torn down: by a rebuild, or by an undo history that keeps a placed class
+/// without its generated children.
+#[derive(Clone, Default)]
+pub struct CarriedSlots(std::sync::Arc<[(String, pulsar_world_registry::CarriedValue)]>);
+
+impl std::fmt::Debug for CarriedSlots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(
+                self.0
+                    .iter()
+                    .map(|(slot, value)| (slot, value.class_name())),
+            )
+            .finish()
+    }
+}
+
+impl CarriedSlots {
+    /// The values of the instance rooted at `root` and its generated children.
+    pub fn of(world: &World, root: Entity) -> Self {
+        // A class placed under itself is a generated child with the same slot
+        // ids. The root's own come first and are the only ones built again, so
+        // another object's value must not land on them.
+        let mut slots = std::collections::HashSet::new();
+        Self(
+            instance_entities(world, root)
+                .into_iter()
+                .flat_map(|object| attachments::instances(world, object))
+                .filter_map(|component| {
+                    let slot = class_world::instance_slot_id(world, component)?.to_string();
+                    let value = pulsar_world_registry::CarriedValue::of(world, component)?;
+                    slots.insert(slot.clone()).then_some((slot, value))
+                })
+                .collect(),
+        )
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Hands each value to the component of its slot among `objects` (a built instance).
+    pub fn carry_into(&self, world: &mut World, objects: &[Entity]) {
+        for (slot, value) in self.0.iter() {
+            let found = objects
+                .iter()
+                .flat_map(|object| attachments::instances(world, *object))
+                .find(|component| {
+                    class_world::instance_slot_id(world, *component)
+                        .is_some_and(|id| id == slot.as_str())
+                        && attachments::meta(world, *component)
+                            .is_some_and(|meta| meta.class_name == value.class_name())
+                });
+            if let Some(component) = found {
+                value.carry_into(world, component);
+            }
+        }
+    }
 }
 
 /// The class instance roots in `world`.

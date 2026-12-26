@@ -33,15 +33,18 @@
 
 ## Overview
 
-Pulsar is a **Rust-first game engine** designed around scalable world simulation, modular subsystems, and an explicit, maintainable architecture.
+Pulsar is a **Rust-first game engine**. The editor is the program that runs the game while you make it, and a finished game is its own program with only the parts it uses.
 
 ### Key Features
 
-- **Scalable world simulation:** Spatial partitioning and data-driven pipelines for complex scenes and worlds.
-- **Explicit architecture:** Layered systems designed for clarity, extensibility, and long-term maintenance.
-- **Integrated editor and runtime:** A unified workflow that keeps editing and runtime functionality closely connected.
-- **Modular plugin model:** Extensible subsystems designed to integrate without rebuilding the engine core.
-- **Helio renderer:** A modular, GPU-focused rendering pipeline.
+- **One world for everything:** The editor, the renderer, scripts and physics read and write the same typed components.
+- **Everything is a plugin:** Meshes, lights, sky, terrain, physics, audio, NPCs and more. A project turns on the ones it needs.
+- **Three ways to write a game:** Blueprints, TypeScript and Rust, side by side in one project.
+- **Voxel worlds:** Whole planets, moons and asteroid fields that you can dig and build on.
+- **Multiplayer:** Games with a server that decides, and several people editing one project together.
+- **[Helio](https://github.com/Far-Beyond-Pulsar/Helio) renderer:** A GPU-driven renderer that costs what changed or what is visible, not everything that exists.
+
+New to the code? [`ARCHITECTURE.md`](docs/public/docs/engine-dev/architecture.md) explains on one page how the engine, the renderer and the plugins fit together.
 
 For current development priorities, see the [project roadmap](https://github.com/orgs/Far-Beyond-Pulsar/projects/1).
 
@@ -100,17 +103,10 @@ There are two ways to build the editor. Run all commands from the repository roo
 |---|---|---|
 | Plugins | Every plugin is built into the editor executable | Each plugin is its own library in `plugins/editor/` (`render_bps` stays in the executable) |
 | Use it when | You want to run the editor | You want the editor to load plugins as separate libraries, as the default build does |
-| Platforms | Windows, Linux, macOS | Windows |
 
 ##### Path A: every plugin built into the editor (linked mode)
 
-Build and run in one step:
-
-```bash
-just run-linked
-```
-
-To open a project directly, pass the editor's arguments after the recipe:
+Build and run in one step, with the project to open:
 
 ```bash
 just run-linked --project-path assets/examples/voxel_planet
@@ -136,24 +132,31 @@ Then start the built editor from the repository root:
 .\target\release\pulsar_engine.exe --project-path assets/examples/voxel_planet
 ```
 
-Leave out `--project-path` to start without a project. If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
+`--project-path` is needed: without a project the editor closes (Pulsar Hub opens it with one). If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
 
 Start the executable itself. `just run`, `just example` and `cargo run` rebuild the editor with a different package selection, which the installed plugin libraries may not match. After changing code, run `just plugins` again.
 
-This path does not currently work on Linux or macOS: the plugin builder looks for Rust's standard library under its Windows file name. Use path A there.
+On Linux and macOS the executable is `target/release/pulsar_engine`.
 
 ### Example Projects
 
-The voxel examples are in `assets/examples`:
+The examples are in [`assets/examples`](assets/examples):
 
-- `voxel_planet`
-- `voxel_moon`
-- `voxel_desert`
-- `voxel_blocks`
-- `voxel_worlds`: Earth with a moon and a desert planet in its sky
-- `voxel_asteroids`: five hundred rocks that turn and can be dug
-- `voxel_falling`: posts, a bridge, a tree and balanced rocks that come down when they are dug while the game plays
-- `voxel_sea`: a small planet with a round sea, a beach and a raft that sails to where you stand on it
+| Project | What it shows |
+|---|---|
+| `voxel_planet` | Earth: woods, meadow, clouds and haze. Start here |
+| `voxel_worlds` | Earth with a moon and a desert planet in its sky |
+| `voxel_moon` | A cratered moon |
+| `voxel_desert`, `voxel_red_desert` | A desert planet, and a cold, dusty one |
+| `voxel_ice`, `voxel_volcanic` | A frozen planet, and one of basalt and lava |
+| `voxel_islands` | A small planet of green islands in a sea |
+| `voxel_sea` | A small planet with a round sea, a beach and a raft that sails to where you stand on it |
+| `voxel_blocks` | Endless flat grassland to build on |
+| `voxel_building` | A house with a roof of stairs, posts, panels and paths of slabs |
+| `voxel_falling` | A bridge, a tree and balanced rocks that come down when you dig them while the game plays |
+| `voxel_asteroids` | Five hundred rocks that turn and can be dug |
+| [`physics_playground`](assets/examples/physics_playground/README.md) | Rigid bodies, colliders, a trigger, force fields and joints |
+| [`vehicle_yard`](assets/examples/vehicle_yard/README.md) | One car to drive, with ramps, a hill and several surfaces |
 
 Open one by passing its folder as `--project-path`, using either path above.
 
@@ -163,7 +166,7 @@ To create terrain within the editor, open a level, select **Terrain** from the t
 
 ### [Helio Renderer](https://github.com/Far-Beyond-Pulsar/Helio)
 
-Helio is Pulsar's modular GPU rendering pipeline.
+Helio is the renderer: it owns the frame and knows no kind of object. Meshes, lights, sky and the rest reach it as plugins.
 
 ### [Horizon Game Server](https://github.com/Far-Beyond-Dev/Horizon)
 
@@ -174,6 +177,14 @@ Horizon is a related project focused on multiplayer game server infrastructure.
     <img src="https://github.com/user-attachments/assets/54a8e1a6-32ce-42fb-853f-04e38a52ae00" alt="Horizon Game Server" width="360" />
   </a>
 </p>
+
+## Documentation
+
+| Read | For |
+|---|---|
+| [`ARCHITECTURE.md`](docs/public/docs/engine-dev/architecture.md) | How the parts fit together, on one page |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to build, test and send changes |
+| [`docs/public/docs/engine-dev/index.md`](docs/public/docs/engine-dev/index.md) | Every document, by topic |
 
 ## Community & Contributions
 
@@ -186,6 +197,10 @@ Pulsar is an open-source project in active development. Contributions, testing, 
 You can also star, fork, or watch the repository to follow its progress.
 
 ## Legal & Credits
+
+### License
+
+Pulsar is licensed under the [Mozilla Public License 2.0](LICENSE.md). Helio and other submodules carry their own license files.
 
 ### Trademarks
 

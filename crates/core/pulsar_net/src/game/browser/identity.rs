@@ -92,6 +92,24 @@ impl SigningKey for Key {
     }
 }
 
+/// A certificate of `params` signed with a key made for it (ECDSA P-256), and
+/// that key. Its serial number is made from the key, whatever `params` says.
+///
+/// Use this and not rcgen's own keys anywhere in this workspace: turning on
+/// rcgen's `ring` feature in one crate turns it on for every build that holds
+/// that crate, and plugin libraries then do not link on Windows.
+pub fn self_signed(
+    mut params: CertificateParams,
+) -> Result<(CertificateDer<'static>, PrivatePkcs8KeyDer<'static>), rcgen::Error> {
+    let key = Key::generate()?;
+    let mut serial =
+        ring::digest::digest(&ring::digest::SHA256, key.der_bytes()).as_ref()[..20].to_vec();
+    serial[0] &= 0x7f;
+    params.serial_number = Some(SerialNumber::from(serial));
+    let certificate = params.self_signed(&key)?;
+    Ok((certificate.der().clone(), PrivatePkcs8KeyDer::from(key.pkcs8)))
+}
+
 /// A certificate and its key.
 pub struct Identity {
     crypto: Arc<QuicServerConfig>,
@@ -110,18 +128,12 @@ impl Identity {
     /// One nobody vouches for, that holds for twelve days. A page has to be
     /// told its [`hash`](Self::hash).
     pub fn made_here() -> Result<Self, IdentityError> {
-        let key = Key::generate().map_err(IdentityError::Unmade)?;
         let mut params =
             CertificateParams::new(["localhost".to_owned()]).map_err(IdentityError::Unmade)?;
         params.not_before = OffsetDateTime::now_utc() - BEFORE;
         params.not_after = params.not_before + HOLDS;
-        let mut serial =
-            ring::digest::digest(&ring::digest::SHA256, key.der_bytes()).as_ref()[..20].to_vec();
-        serial[0] &= 0x7f;
-        params.serial_number = Some(SerialNumber::from(serial));
-        let certificate = params.self_signed(&key).map_err(IdentityError::Unmade)?;
-        let key = PrivatePkcs8KeyDer::from(key.pkcs8);
-        Self::new(vec![certificate.der().clone()], key.into())
+        let (certificate, key) = self_signed(params).map_err(IdentityError::Unmade)?;
+        Self::new(vec![certificate], key.into())
     }
 
     fn new(

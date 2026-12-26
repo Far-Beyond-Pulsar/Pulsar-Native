@@ -193,6 +193,7 @@ impl ObjectTypeFieldsSection {
             .get_class_names()
             .into_iter()
             .filter(|name| *name != pulsar_class::CLASS_INSTANCE)
+            .filter(|name| !pulsar_world_registry::is_internal(name))
             .map(|s| s.to_string())
             .collect();
 
@@ -200,7 +201,9 @@ impl ObjectTypeFieldsSection {
             let pm = pm.read();
             let plugin_defs = pm.get_all_component_definitions();
             for def in &plugin_defs {
-                if !items.contains(&def.id) {
+                // A plugin's menu entry does not offer what its class keeps
+                // to itself.
+                if !items.contains(&def.id) && !pulsar_world_registry::is_internal(&def.id) {
                     items.push(def.id.clone());
                 }
             }

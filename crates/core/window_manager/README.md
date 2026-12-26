@@ -12,7 +12,7 @@ window_manager
 ├── WindowManager    — GPUI Global; routes all cx.open_window calls; runs hooks + telemetry
 ├── WindowRegistry   — GPUI Global; name → opener map; drives dynamic dispatch
 ├── PulsarWindow     — trait every window type implements once
-├── PulsarWindowExt  — blanket extension in ui_common that adds open() and register()
+├── PulsarWindowExt  — blanket extension in ui_shell that adds open() and register()
 ├── WindowConfig     — named WindowOptions presets
 └── #[register_window] — proc macro; auto-submits zero-param windows to inventory
 ```
@@ -50,7 +50,7 @@ That's it. Your window is now in the registry and can be opened from anywhere.
 | Method | Size | Use for |
 |---|---|---|
 | `WindowConfig::editor()` | 1600×900 | Main editor window |
-| `WindowConfig::entry()` | 1100×700 | Entry / project-selection screen |
+| `WindowConfig::entry()` | 1450×850 | Entry / project-selection screen |
 | `WindowConfig::dialog(w, h)` | custom | Settings, About, Docs, any dialog |
 
 `default_window_options(w, h)` is an alias for `WindowConfig::dialog(w, h)`.
@@ -98,11 +98,11 @@ gpui_app.run(|cx| {
     cx.set_global(WindowManager::new());
     cx.set_global(WindowRegistry::new());
 
-    // 2. inventory::submit! registrants across all linked crates run automatically
-    window_manager::register_all_windows(cx);
-
-    // 3. Wire GPUI menu actions to registry names (no window type imports needed)
+    // 2. Wire GPUI menu actions to registry names (no window type imports needed)
     ui_core::init(cx);
+
+    // 3. inventory::submit! registrants across all linked crates run automatically
+    window_manager::register_all_windows(cx);
 
     // 4. Open the first window
     open_via_loading_screen(path, cx);
