@@ -189,7 +189,8 @@ pub(super) fn publish_playback_status(host_id: u64, state: &LevelEditorState) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{takes_play, FrontEditor};
+    use std::sync::atomic::AtomicU64;
 
     #[test]
     fn play_goes_to_the_front_editor_whatever_window_is_active() {
