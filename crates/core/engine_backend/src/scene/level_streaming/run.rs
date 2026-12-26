@@ -10,6 +10,7 @@ use pulsar_scene_model::components::Name;
 use pulsar_scenedb::{Entity, World};
 use std::sync::Arc;
 
+use super::bodies::{Need, Needed};
 use super::plan::{part_of, StreamedCells};
 use super::{length, StreamingSettings};
 use crate::scene::runtime_level::{
@@ -48,6 +49,14 @@ enum Work {
     },
 }
 
+impl Work {
+    fn cell(&self) -> usize {
+        match self {
+            Self::Load { cell, .. } | Self::Unload { cell, .. } => *cell,
+        }
+    }
+}
+
 /// The cells of the level in the world; see the module doc.
 pub struct LevelStreaming {
     plan: StreamedCells,
@@ -62,6 +71,8 @@ pub struct LevelStreaming {
     /// Where the sources were when everything near them was in and the rest
     /// was out.
     settled_at: Option<Vec<[f64; 3]>>,
+    /// What the bodies of the world need.
+    needed: Needed,
 }
 
 impl LevelStreaming {
@@ -81,6 +92,7 @@ impl LevelStreaming {
             destroyed: HashSet::new(),
             work: None,
             settled_at: None,
+            needed: Needed::new(&plan),
             plan,
         }
     }
@@ -118,6 +130,52 @@ impl LevelStreaming {
         self.work.is_none() && (sources.is_empty() || self.settled_at.as_ref().is_some_and(there))
     }
 
+    /// Look at where the bodies of `world` are and go
+    /// ([`super::StreamingBodiesRegistration`]): the solid cells there are
+    /// wanted like those near a source, and before them. Call it before
+    /// [`Self::is_settled`] and [`Self::step`].
+    pub fn follow_bodies(&mut self, world: &World) {
+        if self.needed.follow(world, &self.plan, &self.loaded) {
+            self.settled_at = None;
+        }
+    }
+
+    /// Bring in, whatever it takes, the solid cells a body may touch before
+    /// the next tick's have come in. [`Self::step`] brings them in ahead of
+    /// that, so there is work here only for what appeared, was put somewhere
+    /// else or is faster than the budget.
+    pub fn secure_bodies(&mut self, world: &mut World) {
+        for cell in self.needed.now() {
+            if self.work.as_ref().is_some_and(|work| work.cell() == cell) {
+                let work = self.work.take();
+                self.finish(world, work);
+            }
+            if !self.loaded[cell] {
+                profiling::profile_scope!("level_streaming::secure");
+                self.loaded[cell] = true;
+                let work = self.begin_load(world, cell);
+                self.finish(world, work);
+            }
+        }
+    }
+
+    fn finish(&mut self, world: &mut World, mut work: Option<Work>) {
+        while let Some(at) = work {
+            work = self.advance(world, at, Duration::MAX);
+        }
+    }
+
+    fn advance(&mut self, world: &mut World, work: Work, budget: Duration) -> Option<Work> {
+        match work {
+            Work::Load { cell, hydration } => self.load(world, cell, hydration, budget),
+            Work::Unload {
+                cell,
+                unit,
+                authored,
+            } => self.unload(world, cell, unit, authored),
+        }
+    }
+
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are.
@@ -129,26 +187,20 @@ impl LevelStreaming {
                 return true;
             };
             let left = budget.saturating_sub(started.elapsed());
-            self.work = match work {
-                Work::Load { cell, hydration } => self.load(world, cell, hydration, left),
-                Work::Unload {
-                    cell,
-                    unit,
-                    authored,
-                } => self.unload(world, cell, unit, authored),
-            };
+            self.work = self.advance(world, work, left);
             if started.elapsed() >= budget {
                 return false;
             }
         }
     }
 
-    /// The nearest cell that is wanted and out, or else the furthest that is
-    /// in and not wanted.
+    /// A cell a body needs, the nearest that is wanted and out, or else the
+    /// furthest that is in and not wanted.
     fn next_work(&mut self, world: &World, sources: &[[f64; 3]]) -> Option<Work> {
         if self.is_settled(sources) {
             return None;
         }
+        self.settled_at = None;
         profiling::profile_scope!("level_streaming::search");
         let mut nearest = (1.0, None);
         let mut furthest = (LEAVE_BEYOND, None);
@@ -159,11 +211,17 @@ impl LevelStreaming {
                 .iter()
                 .map(|source| cell.bounds.distance_to(*source) / cell.range)
                 .fold(f64::INFINITY, f64::min);
+            let needed = self.needed.of(index);
             if !self.loaded[index] {
+                let distance = match needed {
+                    Some(Need::Now) => -2.0,
+                    Some(Need::Soon) => -1.0,
+                    Some(Need::Stay) | None => distance,
+                };
                 if distance <= nearest.0 {
                     nearest = (distance, Some(index));
                 }
-            } else if distance > furthest.0 {
+            } else if needed.is_none() && distance > furthest.0 {
                 furthest = (distance, Some(index));
             }
         }

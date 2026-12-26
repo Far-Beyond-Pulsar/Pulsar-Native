@@ -8,7 +8,7 @@ use glam::DMat4;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
-use super::{Box3, Reach, StreamingClassRegistration};
+use super::{Box3, Reach, SolidClassRegistration, StreamingClassRegistration};
 use crate::scene::hierarchy_transform::{file_has_world_space_transforms, to_matrix};
 use crate::scene::runtime_level::{
     component_records_of, object_type, persisted_components, version_string, ComponentRecord,
@@ -62,7 +62,10 @@ pub struct StreamedCells {
 
 /// Objects that come and go together.
 pub(super) struct Cell {
+    pub(super) place: Place,
     pub(super) bounds: Box3,
+    /// Around what of it is solid to bodies; [`Box3::EMPTY`] when nothing is.
+    pub(super) solid: Box3,
     /// How near a source brings it in.
     pub(super) range: f64,
     /// Its objects and their components, unit after unit.
@@ -113,10 +116,13 @@ impl PreparedLevelFile {
             );
             return None;
         }
-        let reaches: HashMap<&str, Reach> =
-            pulsar_plugins::registered::<StreamingClassRegistration>()
-                .map(|class| (class.class_name, class.reach))
-                .collect();
+        let mut reaches: Reaches = pulsar_plugins::registered::<StreamingClassRegistration>()
+            .map(|class| (class.class_name, Declared::Scaled(class.reach)))
+            .collect();
+        reaches.extend(
+            pulsar_plugins::registered::<SolidClassRegistration>()
+                .map(|class| (class.class_name, Declared::Solid(class.reach))),
+        );
         let tree = Tree::of(&self.file, &reaches, kept);
         let units = tree.units(settings);
         // What an author asks first: why is this level still whole?
@@ -133,6 +139,17 @@ impl PreparedLevelFile {
         Some(take_units(file, &tree, units, settings))
     }
 }
+
+/// What a class declared of how far it matters.
+#[derive(Clone, Copy)]
+enum Declared {
+    /// In its object's own units.
+    Scaled(Reach),
+    /// In metres, and solid to bodies.
+    Solid(Reach),
+}
+
+type Reaches<'a> = HashMap<&'a str, Declared>;
 
 /// The level's objects with what the split asks about each subtree. Objects
 /// are named by their place in the file.
@@ -151,6 +168,8 @@ struct Subtree {
     streams: bool,
     has_components: bool,
     bounds: Box3,
+    /// Of it, around what is solid.
+    solid: Box3,
 }
 
 /// What one object alone says.
@@ -158,28 +177,45 @@ struct Own<'a> {
     streams: bool,
     has_components: bool,
     reach: f32,
+    /// How far what is solid of it goes, in metres.
+    solid: Option<f32>,
     /// The first class of it that does not stream.
     kept_by: Option<&'a str>,
 }
 
-fn own<'a>(
-    object: &SceneObject,
-    records: &'a [ComponentRecord],
-    reaches: &HashMap<&str, Reach>,
-) -> Own<'a> {
+impl Own<'_> {
+    /// Around all of the object, and around what is solid of it.
+    fn boxes(&self, world: &DMat4) -> (Box3, Box3) {
+        let at = world.w_axis.truncate().to_array();
+        let scale = [world.x_axis, world.y_axis, world.z_axis]
+            .map(|axis| axis.truncate().length())
+            .into_iter()
+            .fold(0.0, f64::max);
+        let solid = self.solid.map_or(Box3::EMPTY, |reach| {
+            Box3::sphere(at, f64::from(reach.max(0.0)))
+        });
+        let bounds = Box3::sphere(at, f64::from(self.reach) * scale).with(solid);
+        (bounds, solid)
+    }
+}
+
+fn own<'a>(object: &SceneObject, records: &'a [ComponentRecord], reaches: &Reaches) -> Own<'a> {
     let mut own = Own {
         streams: object_type(object.object_type) != ObjectType::Camera
             && !object.props.contains_key(FRAME_PROP)
             && !object.props.contains_key(CONTENT_SPACE_PROP),
         has_components: !records.is_empty(),
         reach: 0.0,
+        solid: None,
         kept_by: None,
     };
     for record in records {
         if !own.streams {
             break;
         }
-        let reach = reaches.get(record.class_name.as_str()).and_then(|reach| {
+        let declared = reaches.get(record.class_name.as_str()).copied();
+        let reach = declared.and_then(|declared| {
+            let (Declared::Scaled(reach) | Declared::Solid(reach)) = declared;
             let record = pulsar_scene_model::ComponentInstance {
                 class_name: record.class_name.clone(),
                 enabled: record.enabled,
@@ -188,8 +224,11 @@ fn own<'a>(
             let value = pulsar_world_registry::instances::decode_record(&record);
             reach(value.ok()??.as_ref())
         });
-        match reach {
-            Some(reach) if reach.is_finite() => own.reach = own.reach.max(reach),
+        match (reach.filter(|reach| reach.is_finite()), declared) {
+            (Some(reach), Some(Declared::Scaled(_))) => own.reach = own.reach.max(reach),
+            (Some(reach), Some(Declared::Solid(_))) => {
+                own.solid = Some(own.solid.unwrap_or(0.0).max(reach));
+            }
             _ => {
                 own.streams = false;
                 own.kept_by = Some(&record.class_name);
@@ -200,7 +239,7 @@ fn own<'a>(
 }
 
 impl Tree {
-    fn of(file: &SceneFile, reaches: &HashMap<&str, Reach>, kept: &HashSet<String>) -> Self {
+    fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -247,17 +286,12 @@ impl Tree {
             if let Some(class) = own.kept_by {
                 *kept_by.entry(class.to_owned()).or_insert(0) += 1;
             }
-            let scale = [matrix.x_axis, matrix.y_axis, matrix.z_axis]
-                .map(|axis| axis.truncate().length())
-                .into_iter()
-                .fold(0.0, f64::max);
+            let (bounds, solid) = own.boxes(&matrix);
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
-                bounds: Box3::sphere(
-                    matrix.w_axis.truncate().to_array(),
-                    f64::from(own.reach) * scale,
-                ),
+                bounds,
+                solid,
             });
         }
         for id in file.blueprint_bindings.keys() {
@@ -289,6 +323,7 @@ impl Tree {
                 above.streams &= below.streams;
                 above.has_components |= below.has_components;
                 above.bounds = above.bounds.with(below.bounds);
+                above.solid = above.solid.with(below.solid);
             }
         }
         Self {
@@ -309,6 +344,7 @@ impl Tree {
                 streams,
                 has_components,
                 bounds,
+                ..
             } = self.subtree[object];
             // Nothing but empty objects: marks for scripts, and no cost.
             if !has_components {
@@ -387,7 +423,7 @@ impl<'a> References<'a> {
 }
 
 /// A cell's key: its grid level, then its place.
-type Place = (i32, [i64; 3]);
+pub(super) type Place = (i32, [i64; 3]);
 
 fn take_units(
     file: &mut SceneFile,
@@ -417,13 +453,15 @@ fn take_units(
     };
     let mut cells = Vec::with_capacity(by_place.len());
     let mut units = Vec::new();
-    for ((level, _), mut tops) in by_place {
+    for (place, mut tops) in by_place {
         tops.sort_unstable();
         let first = units.len();
         let mut bounds = Box3::EMPTY;
+        let mut solid = Box3::EMPTY;
         let mut own_objects: Vec<SceneObject> = Vec::new();
         for top in tops {
             bounds = bounds.with(tree.subtree[top].bounds);
+            solid = solid.with(tree.subtree[top].solid);
             let start = own_objects.len();
             let members = tree.objects_of(top);
             own_objects.extend(members.into_iter().filter_map(|at| objects[at].take()));
@@ -436,8 +474,10 @@ fn take_units(
             .filter_map(|object| components.remove_entry(&object.id))
             .collect();
         cells.push(Cell {
+            place,
             bounds,
-            range: settings.load_range * f64::from(level).exp2(),
+            solid,
+            range: settings.load_range * f64::from(place.0).exp2(),
             file: Arc::new(part_of(file, own_objects, Value::Object(own_components))),
             units: first..units.len(),
         });

@@ -5,14 +5,18 @@
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
 //! near the viewer and takes the others out, a few milliseconds a tick.
 //!
-//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
+//! A class streams only when its plugin says so ([`super::ClassSpec::streams`],
+//! or [`super::ClassSpec::solid`] for what bodies stand on: that is in the world
+//! wherever a body is or is going, [`StreamingBodiesRegistration`]).
 //! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
 
+mod bodies;
 mod plan;
 mod run;
 
+pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub(super) use plan::part_of;
 pub use plan::{StreamedCells, StreamingSettings};
 pub use run::LevelStreaming;
@@ -43,6 +47,30 @@ impl pulsar_plugins::Contribution for StreamingClassRegistration {
 }
 
 pulsar_plugins::registration!(StreamingClassRegistration);
+
+/// A class that is solid to bodies and whose objects may leave the world while
+/// they are far away from the viewer and from every body
+/// ([`super::ClassSpec::solid`]).
+pub struct SolidClassRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    /// In metres: what is solid does not follow its object's scale.
+    pub reach: Reach,
+}
+
+impl pulsar_plugins::Contribution for SolidClassRegistration {
+    const CATEGORY: &'static str = "level.solid_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SolidClassRegistration);
 
 /// A box in world space, its sides along the axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
