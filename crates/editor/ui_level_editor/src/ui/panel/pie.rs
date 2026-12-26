@@ -281,7 +281,12 @@ fn build_pie_dylib(
             scripts_only: reload && loaded_artifact.is_none(),
         });
     }
-    tracing::info!("PiE: the project has code of its own; building its game library");
+    // Said before the long build: the library uses the editor's shared libraries, whose
+    // symbol names a build in the project's workspace does not match.
+    tracing::warn!(
+        "PiE: the project has Rust code, which Play may not be able to load; if it fails, use \
+         Build & Run. Building its game library"
+    );
 
     // PiE uses the release library (faster at runtime, and matches the artifact
     // `cargo build --release` / `cargo run --release` produce).
