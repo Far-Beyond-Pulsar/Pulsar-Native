@@ -61,6 +61,7 @@ impl PulsarApp {
             window.window_handle(),
             cx,
         );
+        ui_common::file_tabs::install(super::file_tabs::DockTabs, cx);
         install_docks(&dock_area, center_dock_item, &center_tabs, window, cx);
 
         // Store project_path before moving it

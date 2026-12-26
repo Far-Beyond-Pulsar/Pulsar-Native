@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use ui::notification::Notification;
 use ui::ContextModal;
+use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::open_tabs;
@@ -15,7 +16,10 @@ impl FileManagerDrawer {
     fn move_with_tabs(&self, paths: &[PathBuf], target: &Path, cx: &mut App) -> anyhow::Result<()> {
         for path in paths {
             let moved = target.join(path.file_name().unwrap_or_default());
-            if let Some(reason) = open_tabs::hold_name(&moved, cx) {
+            if moved == *path {
+                continue; // There already.
+            }
+            if let Some(reason) = open_tabs::rename_refused(path, &moved, cx) {
                 anyhow::bail!(reason);
             }
         }
@@ -61,6 +65,7 @@ impl FileManagerDrawer {
             }
             Err(e) => {
                 tracing::error!("Failed to move items: {}", e);
+                w.push_notification(Notification::error(e.to_string()), cx);
                 self.hovered_drop_folder = None;
                 self.show_drop_hint = false;
             }
@@ -165,6 +170,19 @@ impl FileManagerDrawer {
                 .map(|ext| asset_import::importer_for(ext).is_some())
                 .unwrap_or(false)
         });
+
+        // Not a failed move, for which the file is copied instead.
+        let (refused, others): (Vec<PathBuf>, Vec<PathBuf>) =
+            others
+                .into_iter()
+                .partition(|path| match file_tabs::rename_refused(path, cx) {
+                    Some(reason) if move_others => {
+                        w.push_notification(Notification::warning(reason), cx);
+                        true
+                    }
+                    _ => false,
+                });
+        tracing::debug!("{} files not moved: open in an editor", refused.len());
 
         let mut any_ok = false;
 

@@ -2,14 +2,16 @@
 //! follow the file, or close. Untold, a tab would save to the old path and
 //! write the old file again.
 //!
-//! Without an [`EditHost`] (no code editor yet) nothing is open, so there is
-//! nobody to tell.
+//! The code editor hears of it through its [`EditHost`], the tabs of every other
+//! editor through [`ui_common::file_tabs`]. Without them nothing is open, so there
+//! is nobody to tell.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::App;
 use pulsar_lsp::{BufferEdits, EditHost};
+use ui_common::file_tabs;
 
 fn host(cx: &App) -> Option<Arc<dyn BufferEdits<App>>> {
     cx.try_global::<EditHost>().map(|host| host.0.clone())
@@ -20,6 +22,7 @@ pub(crate) fn renamed(from: &Path, to: &Path, cx: &mut App) {
     if let Some(host) = host(cx) {
         host.renamed(from, to, cx);
     }
+    file_tabs::renamed(from, to, cx);
 }
 
 /// `paths`, files or folders, are gone from where they were.
@@ -29,6 +32,11 @@ pub(crate) fn deleted(paths: &[PathBuf], cx: &mut App) {
             host.deleted(path, cx);
         }
     }
+}
+
+/// Why `from`, a file or a folder, may not be renamed or moved to `to`.
+pub(crate) fn rename_refused(from: &Path, to: &Path, cx: &mut App) -> Option<String> {
+    hold_name(to, cx).or_else(|| file_tabs::rename_refused(from, cx))
 }
 
 /// Why nothing may be renamed or moved to `path`, though nothing is there: a

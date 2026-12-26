@@ -110,7 +110,13 @@ impl Project {
         cx: &mut VisualTestContext,
         act: impl FnOnce(&mut FileManagerDrawer, &mut Window, &mut Context<FileManagerDrawer>) -> R,
     ) -> R {
-        self.drawer.update_in(cx, act)
+        let done = self.drawer.update_in(cx, act);
+        cx.run_until_parked();
+        // Messages hide themselves: a timer holds them until then.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(10));
+        cx.run_until_parked();
+        done
     }
 
     #[track_caller]
