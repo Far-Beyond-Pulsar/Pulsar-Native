@@ -282,7 +282,7 @@ fn build_pie_dylib(
         });
     }
     // Said before the long build: the library uses the editor's shared libraries, whose
-    // symbol names a build in the project's workspace does not match (#2663).
+    // symbol names a build in the project's workspace does not match.
     tracing::warn!(
         "PiE: the project has Rust code, which Play may not be able to load; if it fails, use \
          Build & Run. Building its game library"
