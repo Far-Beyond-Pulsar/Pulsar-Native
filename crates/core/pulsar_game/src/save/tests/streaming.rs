@@ -108,6 +108,34 @@ fn an_object_whose_cell_is_out_is_neither_destroyed_nor_new() {
     assert_eq!(back.objects, changed.objects);
 }
 
+/// Written, left for elsewhere, saved there and loaded: it is there in the
+/// running game and in the loaded one.
+#[test]
+fn a_value_written_before_its_cell_was_left_is_saved() {
+    let project = streaming_project();
+    let mut game = play(project.path());
+    {
+        let mut store = game.scene_store.write();
+        let changed = vaults(&store.world, "n0")[0].0;
+        let mut vault = store.world.get_mut::<VaultComponent>(changed).unwrap();
+        vault.coins = 50;
+    }
+    // Ticks that bring nothing in or out read the write too.
+    game.tick_once();
+    go_to(&mut game, 900.0);
+    assert!(!present(&game, "n1"));
+    let saved = save(&mut game, "away");
+    assert_eq!(ids(saved.objects.keys()), ["n0"]);
+    go_to(&mut game, 0.0);
+    assert!(present(&game, "n1"));
+    assert_eq!(coins(&game, "n0"), 50);
+    assert_eq!(save(&mut game, "back").objects, saved.objects);
+    drop(game);
+
+    let game = load(project.path(), "away");
+    assert_eq!(coins(&game, "n0"), 50);
+}
+
 #[test]
 fn a_streamed_game_goes_on_where_it_was_saved() {
     let project = streaming_project();
