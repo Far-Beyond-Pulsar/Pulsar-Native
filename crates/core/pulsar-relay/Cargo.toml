@@ -21,7 +21,11 @@ tower-http = { workspace = true, features = ["trace", "cors", "timeout"] }
 quinn = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pemfile = "2.1"
-rcgen = "0.14"
+# No crypto of its own: rcgen's `ring` feature here would turn it on across the
+# workspace, and plugin libraries then do not link on Windows. The certificate
+# is signed through `pulsar_net`.
+rcgen = { version = "0.14", default-features = false }
+pulsar_net = { path = "../pulsar_net" }
 webpki-roots = "0.26"
 # Commented out post-quantum until aws-lc-sys Windows support improves
 # rustls-post-quantum = "0.2"
