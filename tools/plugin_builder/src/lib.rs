@@ -23,6 +23,20 @@ pub const IMPLEMENTATION_LIBRARIES: &[&str] = &["scenedb_impl", "profiling_impl"
 /// The package that pins the feature set of the shared libraries: part of every build.
 pub const FEATURE_PIN: &str = "pulsar_workspace_hack";
 
+/// The editor's package, built with the libraries.
+pub const EDITOR_PACKAGE: &str = "pulsar_engine";
+
+/// The shared UI and renderer libraries (each in its owner repository): the editor and every plugin library link
+/// them dynamically, so they ship beside the editor executable, not in `plugins/editor`.
+pub const SHARED_LIBRARIES: &[&str] = &[
+    "wgpui_dylib",
+    "ui_dylib",
+    "profiling_api",
+    "reflection_dylib",
+    "scenedb_api",
+    "helio_dylib",
+];
+
 /// An implementation library's features mirror its API's, and it does not compile when they differ. Each entry:
 /// the implementation, its API, and the features it mirrors; the build enables on the implementation exactly the
 /// ones this package selection gives the API.
@@ -44,14 +58,10 @@ pub fn cargo() -> Command {
     command
 }
 
-/// The implementation features (`MIRRORED_FEATURES`) that give each implementation the set its API resolves to
-/// for this package selection, as `package/feature`. `dev`: the build has a target that takes its packages'
-/// dev-dependencies (an example, a test), which then count in the resolution.
-pub fn mirrored_features(
-    selection: &[&str],
-    features: &[String],
-    dev: bool,
-) -> Result<Vec<String>> {
+/// What `cargo tree` resolves for a build of `selection` with `features`, one `{p}|{f}` line per package.
+/// Cargo refuses a `-p` package outside the workspace (`helio_dylib`) that nothing else selected depends on.
+/// `dev` as in [`mirrored_features`].
+fn feature_tree(selection: &[&str], features: &[String], dev: bool) -> Result<String> {
     let mut command = cargo();
     let edges = if dev {
         "normal,build,dev"
@@ -69,9 +79,62 @@ pub fn mirrored_features(
     }
     let output = command.stderr(Stdio::inherit()).output()?;
     if !output.status.success() {
-        return Err("cargo tree could not resolve the libraries' features".into());
+        return Err(format!("cargo tree could not resolve {}", selection.join(", ")).into());
     }
-    let tree = String::from_utf8(output.stdout)?;
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// The packages inside the shared libraries that a build of the project plugins `roots`, without the editor,
+/// would resolve with other features than the editor's build. Such a build would rewrite the shared libraries
+/// beside a running editor, and its plugin libraries would not load in it.
+///
+/// The editor's side is the editor with every installed plugin linked, which `tools/workspace_hack` pins the
+/// shared libraries to, whether the editor links its plugins or loads them.
+pub fn shared_features_changed(roots: &[&str]) -> Result<Vec<String>> {
+    let mut libraries: Vec<&str> = SHARED_LIBRARIES.to_vec();
+    libraries.extend(IMPLEMENTATION_LIBRARIES);
+    libraries.push(FEATURE_PIN);
+
+    let mut build: Vec<&str> = libraries.clone();
+    build.extend(roots);
+    let mut build_features: Vec<String> = roots.iter().map(|root| format!("{root}/dll")).collect();
+    let mirrored = mirrored_features(&build, &build_features, false)?;
+    build_features.extend(mirrored.iter().cloned());
+
+    // With the editor selected: without it (or a plugin) nothing reaches `helio_dylib`.
+    let mut editor: Vec<&str> = vec![EDITOR_PACKAGE];
+    editor.extend(&libraries);
+    let mut editor_features = vec![format!("{EDITOR_PACKAGE}/link-plugins")];
+    editor_features.extend(mirrored);
+
+    let pinned = feature_tree(&[FEATURE_PIN], &[], false)?;
+    let pinned: BTreeSet<&str> = pinned
+        .lines()
+        .filter_map(|line| line.split_once('|'))
+        .map(|(package, _)| package)
+        .collect();
+    let changed = changed_features(
+        &feature_tree(&editor, &editor_features, false)?,
+        &feature_tree(&build, &build_features, false)?,
+    );
+    Ok(changed
+        .into_iter()
+        .filter(|package| {
+            let name = package.split(' ').next().unwrap_or_default();
+            pinned.contains(package.as_str()) || SHARED_LIBRARIES.contains(&name)
+        })
+        .collect())
+}
+
+/// The implementation features (`MIRRORED_FEATURES`) that give each implementation the set its API resolves to
+/// for this package selection, as `package/feature`. `dev`: the build has a target that takes its packages'
+/// dev-dependencies (an example, a test), which then count in the resolution.
+pub fn mirrored_features(
+    selection: &[&str],
+    features: &[String],
+    dev: bool,
+) -> Result<Vec<String>> {
+    let tree = feature_tree(selection, features, dev)?;
     let mut mirrored = Vec::new();
     for (implementation, api, names) in MIRRORED_FEATURES {
         let line = tree
@@ -148,10 +211,8 @@ pub fn strip_members(manifest: &str) -> String {
         .collect()
 }
 
-/// The packages of `baseline` whose features `with` changes, from two `cargo
-/// tree --prefix none --format {p}|{f}` outputs. A project plugin that
-/// changes any would rebuild the shared libraries the running editor uses into
-/// other ones, so it is refused.
+/// The packages of `baseline` whose features `with` changes or that `with` lacks,
+/// from two `cargo tree --prefix none --format {p}|{f}` outputs.
 pub fn changed_features(baseline: &str, with: &str) -> Vec<String> {
     let parse = |tree: &str| {
         let mut packages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
