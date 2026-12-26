@@ -29,12 +29,19 @@ pub use run::LevelStreaming;
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
+/// Does to the value a level gives (the second) what the class's own loading
+/// did to the one in the world (the first), such as a mesh that lists the
+/// material slots of its file. What differs after that is play's doing.
+pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
+
 /// A class whose objects may leave the world while they are far away
 /// ([`super::ClassSpec::streams`]).
 pub struct StreamingClassRegistration {
     pub origin: &'static str,
     pub class_name: &'static str,
     pub reach: Reach,
+    /// `None` for a class whose loading changes nothing a level saves.
+    pub as_loaded: Option<AsLoaded>,
 }
 
 impl pulsar_plugins::Contribution for StreamingClassRegistration {

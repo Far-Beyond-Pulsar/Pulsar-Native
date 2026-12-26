@@ -27,6 +27,10 @@ use std::time::Duration;
 pub struct StreamingBlock {
     #[property]
     pub radius: f32,
+    /// Loading fills it in where the level says nothing (0).
+    #[property]
+    #[serde(default)]
+    pub from_file: f32,
 }
 
 #[register_world_component]
@@ -58,6 +62,13 @@ pulsar_plugins::inventory::submit! {
             let radius = value.downcast_ref::<StreamingBlock>()?.radius;
             (radius >= 0.0).then_some(radius)
         },
+        as_loaded: Some(|now, authored| {
+            let now = now.downcast_ref::<StreamingBlock>().unwrap();
+            let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
+            if authored.from_file == 0.0 {
+                authored.from_file = now.from_file;
+            }
+        }),
     }
 }
 
@@ -447,6 +458,26 @@ fn a_value_play_wrote_is_kept() {
     ] {
         assert_eq!(radius(&world, id), expected, "{id}");
     }
+}
+
+/// What a class's own loading fills in is nothing play changed, and does not
+/// hide what play did.
+#[test]
+fn what_loading_filled_in_keeps_nothing() {
+    let (mut world, cells) = load(vec![
+        object("loaded", 0.0, None, block(1.0)),
+        object("written", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    for (id, radius) in [("loaded", 1.0), ("written", 7.0)] {
+        let instance = attachments::instances(&world, world.entity_for(id).unwrap())[0];
+        let mut block = world.get_mut::<StreamingBlock>(instance).unwrap();
+        block.from_file = 3.0;
+        block.radius = radius;
+    }
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["written"]);
 }
 
 /// More writes than a journal holds: which instances they were is not known,

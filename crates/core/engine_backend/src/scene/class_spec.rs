@@ -19,6 +19,9 @@
 //! - **streams**: how far it matters around its object, when an object that
 //!   carries it may be taken out of the world while it is far away
 //!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
+//! - **as_loaded**: what its own loading changes of the value a level gives, so
+//!   that streaming does not take it for something play changed
+//!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
 //! - **solid**: the same for a class bodies stand on or run into, in metres: its
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
@@ -41,7 +44,9 @@
 //! identity, data and plugin: a disabled plugin's member loads unresolved
 //! with its data, the rest keep working.
 
-use crate::scene::level_streaming::{Reach, SolidClassRegistration, StreamingClassRegistration};
+use crate::scene::level_streaming::{
+    AsLoaded, Reach, SolidClassRegistration, StreamingClassRegistration,
+};
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
     Actor, ActorCx, ActorTable, ConstructInfo, ConstructReason, SessionKind, SessionScope,
@@ -68,6 +73,9 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
+    /// With `streams`, for a class whose loading fills in what a level may
+    /// leave out.
+    pub as_loaded: Option<AsLoaded>,
     /// As `streams`, for what is solid: how far its shape goes from its object
     /// in metres, whatever the object's scale. Set one of the two.
     pub solid: Option<Reach>,
@@ -158,6 +166,7 @@ impl Components<'_> {
                 origin,
                 class_name,
                 reach,
+                as_loaded: spec.as_loaded,
             });
         }
         if let Some(reach) = spec.solid {

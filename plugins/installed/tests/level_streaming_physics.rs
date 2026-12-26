@@ -6,6 +6,7 @@ use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;
 use engine_backend::scene::{SceneWorldExt, Transform};
+use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
@@ -246,4 +247,69 @@ fn what_moves_goes_the_same_way_with_streaming_and_without() {
         flies[0] > 50.0 && rolls[0] > -900.0,
         "they went far: {rolls:?}, {flies:?}"
     );
+}
+
+/// A level need not list the material slots of its meshes. Loading fills them
+/// in, which is nothing play changed: the object leaves when it is far away.
+#[test]
+fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
+    let _project = PROJECT.lock().unwrap_or_else(|failed| failed.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    );
+    std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
+    let mesh = |id: &str, x: f64| {
+        let shown = component("StaticMeshComponent", json!({ "mesh_asset": "cube.mesh" }));
+        let mut object = at(id, [x, 0.0, 0.0], vec![shown]);
+        object["transform"]["scale"] = json!([0.01, 0.01, 0.01]);
+        object
+    };
+    let level = json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "objects": [mesh("near", 0.0), mesh("painted", 1.0), mesh("far", 5000.0)],
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.set_blocking_level_loads(true);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    assert!(in_world(&game, "near") && !in_world(&game, "far"));
+
+    let slots = |game: &TickLoop, id: &str| {
+        let store = game.scene_store.read();
+        let entity = store.world.entity_for(id).unwrap();
+        let mesh = pulsar_scene_model::attachments::instances(&store.world, entity)[0];
+        let shown = store.world.get::<StaticMeshComponent>(mesh).unwrap();
+        shown.material_slots.slots.len()
+    };
+    for _ in 0..500 {
+        if slots(&game, "near") > 0 && slots(&game, "painted") > 0 {
+            break;
+        }
+        tick(&mut game);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(slots(&game, "near") > 0, "loading fills them in");
+    {
+        let mut store = game.scene_store.write();
+        let entity = store.world.entity_for("painted").unwrap();
+        let mesh = pulsar_scene_model::attachments::instances(&store.world, entity)[0];
+        let mut shown = store.world.get_mut::<StaticMeshComponent>(mesh).unwrap();
+        shown.material_slots.slots[0].material_asset = "materials/limestone.mat".into();
+        drop(shown);
+        store.world.set_asset_focus([5000.0, 0.0, 0.0]);
+    }
+    for _ in 0..10 {
+        tick(&mut game);
+    }
+    assert!(in_world(&game, "far") && !in_world(&game, "near"));
+    assert!(in_world(&game, "painted"), "play changed it");
 }

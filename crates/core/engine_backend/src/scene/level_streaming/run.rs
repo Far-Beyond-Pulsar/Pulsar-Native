@@ -16,7 +16,7 @@ use std::sync::Arc;
 use super::bodies::{Need, Needed};
 use super::plan::{part_of, StreamedCells};
 use super::written::Written;
-use super::{length, StreamingSettings};
+use super::{length, AsLoaded, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
 };
@@ -610,15 +610,30 @@ fn has_authored_components(
 
 /// Whether the value of `instance` is what a load makes of `record`, as far as
 /// a level or a save can say it. A system may have written to it and changed
-/// nothing of that.
+/// nothing of that, or no more than loading does ([`AsLoaded`]).
 fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
     profiling::profile_scope!("level_streaming::compare_value");
     let record = record.into_instance();
-    let now = instance_engine_class(world, instance).and_then(|value| value.to_json().ok());
-    let authored = decode_record(&record).ok().flatten().and_then(|value| {
-        value_engine_class(&record.class_name, value.as_ref())?
-            .to_json()
-            .ok()
-    });
+    let Some(value) = instance_engine_class(world, instance) else {
+        return false;
+    };
+    let now = value.to_json().ok();
+    let authored = decode_record(&record)
+        .ok()
+        .flatten()
+        .and_then(|mut authored| {
+            if let Some(as_loaded) = as_loaded_of(&record.class_name) {
+                as_loaded(value.as_any(), authored.as_mut());
+            }
+            value_engine_class(&record.class_name, authored.as_ref())?
+                .to_json()
+                .ok()
+        });
     now.is_some() && now == authored
+}
+
+fn as_loaded_of(class_name: &str) -> Option<AsLoaded> {
+    pulsar_plugins::registered::<StreamingClassRegistration>()
+        .find(|class| class.class_name == class_name)?
+        .as_loaded
 }
