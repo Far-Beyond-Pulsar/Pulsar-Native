@@ -879,12 +879,14 @@ fn play_in_editor_streams_the_open_level_and_stop_restores() {
         .iter()
         .zip(0..)
         .map(|(id, n)| object(id, f64::from(n) * 500.0));
+    // A light reaches 1000 m unless it says so.
+    let near = json!({ "range": 10.0 });
     let lights: serde_json::Map<String, Value> = lamps
         .iter()
         .map(|id| {
             (
                 id.to_string(),
-                json!([component("LightComponent", json!({}))]),
+                json!([component("LightComponent", near.clone())]),
             )
         })
         .collect();
