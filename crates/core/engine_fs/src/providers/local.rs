@@ -592,7 +592,7 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .canonicalize()?;
-    let destination = destination_parent.join(destination.file_name().ok_or_else(|| {
+    let destination_path = destination_parent.join(destination.file_name().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "Destination has no file name",
@@ -611,7 +611,7 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         Ok(encoded)
     };
     let staged_path = encode_path(&staged_path)?;
-    let destination = encode_path(&destination)?;
+    let destination = encode_path(&destination_path)?;
 
     let flags = MOVEFILE_WRITE_THROUGH
         | if replace {
@@ -622,6 +622,7 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
     // Windows refuses to replace a file while anything has it open, a reader
     // that shares deletion too. Viewers, indexers and virus scanners hold one
     // for a moment, so a refused replacement is tried again before it is lost.
+    // A read-only destination is refused with the same code and stays so.
     let mut pause = Duration::from_millis(1);
     loop {
         let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
@@ -633,12 +634,19 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
             error.raw_os_error(),
             Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
         );
-        if !(replace && held) || pause > LONGEST_PAUSE {
+        if !(replace && held) || pause > LONGEST_PAUSE || is_read_only_file(&destination_path) {
             return Err(error);
         }
         std::thread::sleep(pause);
         pause *= 2;
     }
+}
+
+/// Whether the file at `path` has the read-only attribute. Asked only after a
+/// refusal, so a replacement that works costs no extra call.
+#[cfg(windows)]
+fn is_read_only_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.permissions().readonly())
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -1031,6 +1039,31 @@ mod tests {
         closing.join().expect("reader thread");
 
         assert_eq!(std::fs::read(&path).expect("read replaced file"), b"new");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_over_a_read_only_file_fails_at_once() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider =
+            LocalFsProvider::with_root(temp.path().to_path_buf()).expect("create local provider");
+        let path = temp.path().join("locked.toml");
+        std::fs::write(&path, b"old").expect("write existing file");
+        let writable = std::fs::metadata(&path).expect("metadata").permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).expect("make read-only");
+
+        let started = std::time::Instant::now();
+        let result = provider.write_file_atomically(&path, b"new");
+        let took = started.elapsed();
+        // Before the asserts, so the temporary folder can always be removed.
+        std::fs::set_permissions(&path, writable).expect("make writable");
+
+        result.expect_err("a read-only file is not replaced");
+        // The pauses for a held file add up to about a second.
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+        assert_eq!(std::fs::read(&path).expect("read kept file"), b"old");
     }
 
     #[test]
