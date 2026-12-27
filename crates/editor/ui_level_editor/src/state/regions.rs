@@ -167,7 +167,7 @@ impl SceneDomain {
 
 /// How long the scene is held before others get at it, while regions come in. As
 /// long as a load holds it.
-const SLICE: Duration = Duration::from_millis(8);
+pub(crate) const SLICE: Duration = Duration::from_millis(8);
 
 /// Held while regions come in, in any editor: who opens another one in the
 /// meantime waits, without a thread. It is taken before the state, never under it.
@@ -244,9 +244,18 @@ fn begin_loading(state: &LevelEditorState) -> EditorLoadingTask {
     state.editor_loading.begin("Opening regions…")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What the person does after this thread's next slice that is not the last.
+    pub(crate) static AFTER_SLICE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Bring `prepared` into the world. The scene and the state are free for others
-/// after each `slice`, of one step at least. `None`: `stays` said that this is no
-/// longer wanted, and what had come in is out again.
+/// after each `slice`, of one step at least. The spaces and the shown levels are
+/// brought up to date in one step, which in a large level takes longer than a
+/// slice. `None`: `stays` said that this is no longer wanted, and what had come in
+/// is out again.
 fn bring_in(
     state: &RwLock<LevelEditorState>,
     prepared: PreparedLevel,
@@ -254,13 +263,15 @@ fn bring_in(
     loading: &EditorLoadingTask,
     stays: &dyn Fn(&SceneDomain) -> bool,
 ) -> Option<Arriving> {
-    let mut arriving = Arriving::new(&state.read().scene.world(), prepared);
+    // It looks at every object: the state is free meanwhile. `stays` is asked
+    // before the first step, so another level by then is no harm.
+    let shared = state.read().scene.shared_scene();
+    let mut arriving = Arriving::new(&shared.read_traced().world, prepared);
     loop {
         // Nobody opens, plays or stops while this is held.
-        let state = state.read();
-        let shared = state.scene.shared_scene();
+        let open = state.read();
         // Before the write lock: it reads the world.
-        let stays = stays(&state.scene);
+        let stays = stays(&open.scene);
         let mut scene = shared.write_traced();
         if !stays {
             arriving.take_back(&mut scene.world);
@@ -276,6 +287,11 @@ fn bring_in(
         if !is_more {
             return Some(arriving);
         }
+        drop(open);
+        #[cfg(test)]
+        if let Some(then) = AFTER_SLICE.take() {
+            then();
+        }
     }
 }
 
@@ -283,8 +299,12 @@ fn bring_in(
 /// closed for the editor, which takes them out with the rest of what the game
 /// leaves. Runs on a worker, in slices as [`open_in_steps`]. It is done once for
 /// each time Play starts, and not at all when Play stops meanwhile.
-pub(crate) async fn bring_closed_regions(state: &RwLock<LevelEditorState>) -> Result<(), String> {
-    // A second Play waits for the first one's objects.
+pub(crate) async fn bring_closed_regions(
+    state: &RwLock<LevelEditorState>,
+    slice: Duration,
+) -> Result<(), String> {
+    // A Play that was stopped may still be reading: the next one waits until it
+    // has seen that.
     let _one = ONE_AT_A_TIME.lock().await;
     let (files, regions, epoch) = {
         let state = state.read();
@@ -307,7 +327,7 @@ pub(crate) async fn bring_closed_regions(state: &RwLock<LevelEditorState>) -> Re
         let stays = |scene: &SceneDomain| {
             scene.lacks_closed_regions && scene.rebuild_epoch == epoch && is_open(scene, &files)
         };
-        if bring_in(state, prepared, SLICE, &loading, &stays).is_none() {
+        if bring_in(state, prepared, slice, &loading, &stays).is_none() {
             return Ok(());
         }
     }

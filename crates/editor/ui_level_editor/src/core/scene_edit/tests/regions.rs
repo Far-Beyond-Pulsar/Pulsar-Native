@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use engine_backend::scene::{new_scene, SceneWorldExt as _};
 use level_files::Region;
@@ -11,14 +12,15 @@ use std::sync::Arc;
 
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::extend::ExtensionUndo;
-use crate::scene_edit::arrival::Arriving;
 use crate::scene_edit::level_io::{
     hydrate, load_from_file, prepare_level_in_part, prepare_regions, save_to_file, write_level,
     PreparedLevel,
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
-use crate::state::regions::{bring_closed_regions, open_in_steps, open_prepared, RegionsBusy};
+use crate::state::regions::{
+    bring_closed_regions, open_in_steps, open_prepared, RegionsBusy, AFTER_SLICE, SLICE,
+};
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
 use crate::ui::save::{save_now, snapshot, SaveKind};
@@ -348,24 +350,43 @@ fn a_region_that_is_interrupted_goes_out_again() {
     let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
     editor.state.write().scene.close_regions(&all).unwrap();
     let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
-    let read = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
-    let count = || get_all_objects(&editor.state.read().scene.world()).len();
-    {
-        let state = editor.state.read();
-        let mut world = state.scene.world_mut();
-        let mut arriving = Arriving::new(&world, read);
-        for number in 1..=4 {
-            assert!(arriving.step(&mut world));
-            assert_eq!(get_all_objects(&world).len(), number, "one at a time");
+    let count = |state: &RwLock<LevelEditorState>| {
+        let state = state.read();
+        let count = get_all_objects(&state.scene.world()).len();
+        count
+    };
+    let slice = std::time::Duration::ZERO;
+    for plays in [false, true] {
+        let (here, is_done) = (Arc::clone(&editor.state), Arc::new(AtomicBool::new(false)));
+        let done = Arc::clone(&is_done);
+        AFTER_SLICE.set(Some(Box::new(move || {
+            assert_eq!(count(&here), 1, "one at a time");
+            let mut state = here.write();
+            if plays {
+                state.scene.exit_play_mode();
+            } else {
+                state.scene.begin_opening(None);
+            }
+            done.store(true, Ordering::Relaxed);
+        })));
+        if plays {
+            editor.state.write().scene.enter_play_mode();
+            smol::block_on(bring_closed_regions(&editor.state, slice)).unwrap();
+        } else {
+            let read = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
+            open_read(&editor.state, &files, read);
+            // That level cannot be loaded.
+            editor.state.write().scene.finish_opening(None);
         }
-        arriving.take_back(&mut world);
+        assert!(is_done.load(Ordering::Relaxed));
+        assert_eq!(count(&editor.state), 0);
+        assert!(editor.regions().iter().all(|it| !it.is_open));
+        assert!(!editor.state.read().scene.is_held());
     }
-    assert_eq!(count(), 0);
-    assert!(editor.regions().iter().all(|it| !it.is_open));
     editor.save();
     assert_eq!(editor.files(), before);
     editor.open(&all);
-    assert_eq!(count(), 9);
+    assert_eq!(count(&editor.state), 9);
 }
 
 /// Undo opens the region first, without stopping the editor, and then steps.
@@ -402,13 +423,13 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     editor.state.write().scene.enter_play_mode();
     // A second time, as when Play is pressed again, nothing comes twice.
     for _ in 0..2 {
-        smol::block_on(bring_closed_regions(&editor.state)).unwrap();
+        smol::block_on(bring_closed_regions(&editor.state, SLICE)).unwrap();
         assert_eq!(count(), 9);
     }
     editor.state.write().scene.exit_play_mode();
     assert_eq!(count(), 0);
     // Play was stopped before they were read.
-    smol::block_on(bring_closed_regions(&editor.state)).unwrap();
+    smol::block_on(bring_closed_regions(&editor.state, SLICE)).unwrap();
     assert_eq!(count(), 0);
     let before = editor.files();
     editor.save();

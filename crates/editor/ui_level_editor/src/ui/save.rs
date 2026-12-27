@@ -45,6 +45,7 @@ use rust_i18n::t;
 use ui::ContextModal as _;
 
 use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
+use crate::state::regions;
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -271,7 +272,7 @@ pub(super) async fn saves_done(state: &StateArc) {
 /// to read the world, which is the editor's until this changes it.
 pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
     saves_done(state).await;
-    crate::state::regions::bring_closed_regions(state).await
+    regions::bring_closed_regions(state, regions::SLICE).await
 }
 
 /// Save now on the calling thread, in order with every other save. For
