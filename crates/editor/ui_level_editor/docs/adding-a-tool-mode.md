@@ -21,6 +21,21 @@ The dropdown, toolbar, status bar, dock layout, and viewport dispatch use the
 selected trait object. They do not need a mode-specific branch for pointer
 events.
 
+## Keys and commands
+
+The active mode is offered input before the editor acts on it, and returns
+`true` to consume it:
+
+- `on_key`: a key pressed with the level editor focused. A consumed key never
+  reaches the editor's shortcuts (Q, W, E, R, Space, F, Ctrl+A). Repeats are
+  not offered.
+- `on_command`: `EditorCommand::Delete`, `Duplicate` (from menus and bound
+  keys) and `Cancel` (Escape; unconsumed, it clears the selection). The
+  hierarchy's own delete controls act on objects and do not ask the mode.
+
+Neither is called while a text field has the keys or the camera is being
+flown.
+
 ## State and UI updates
 
 Keep state used only by the mode on the mode struct. Put state used by other

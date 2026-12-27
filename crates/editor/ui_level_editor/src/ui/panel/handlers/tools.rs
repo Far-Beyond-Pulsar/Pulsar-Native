@@ -1,4 +1,5 @@
 use super::*;
+use ui::ContextModal as _;
 
 impl LevelEditorPanel {
     /// Redraw the views that show the transform tool: the toolbar and the
@@ -53,6 +54,65 @@ impl LevelEditorPanel {
             tracing::warn!(%error, "Could not persist viewport snap setting");
         }
         cx.notify();
+    }
+
+    /// Whether a key typed now is for the level editor: its focus, no text
+    /// field, and the camera not being flown.
+    pub(in crate::ui::panel) fn has_editor_keys(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.focus_handle.contains_focused(window, cx)
+            // A search or property field is a child of this panel: its
+            // letters are text.
+            && !window.has_focused_input(cx)
+            && !self
+                .viewport_panel
+                .as_ref()
+                .and_then(|panel| panel.upgrade())
+                .is_some_and(|panel| panel.read(cx).is_camera_navigating())
+    }
+
+    /// Offer a key to the active tool mode; whether it consumed it.
+    pub(in crate::ui::panel) fn mode_takes_key(
+        &mut self,
+        key: &gpui::Keystroke,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let camera =
+            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
+        let consumed = crate::tool_modes::ToolModeDispatcher::dispatch_key(
+            &mut self.shared_state.write(),
+            &self.gpu_engine,
+            key,
+            camera,
+        );
+        self.after_mode_took(consumed, cx)
+    }
+
+    /// Offer an editor command to the active tool mode; whether it consumed it.
+    pub(in crate::ui::panel) fn mode_takes_command(
+        &mut self,
+        command: crate::tool_modes::EditorCommand,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let camera =
+            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
+        let consumed = crate::tool_modes::ToolModeDispatcher::dispatch_command(
+            &mut self.shared_state.write(),
+            &self.gpu_engine,
+            command,
+            camera,
+        );
+        self.after_mode_took(consumed, cx)
+    }
+
+    /// A consumed key or command may have changed the selection and what the
+    /// tool views show.
+    fn after_mode_took(&mut self, consumed: bool, cx: &mut Context<Self>) -> bool {
+        if consumed {
+            self.sync_gizmo_to_helio();
+            self.notify_tool_views(cx);
+            cx.notify();
+        }
+        consumed
     }
 
     // Action handlers

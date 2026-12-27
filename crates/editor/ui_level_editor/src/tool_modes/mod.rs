@@ -103,6 +103,22 @@ impl PartialEq for ToolPointerResult {
     }
 }
 
+// ── Editor Commands ──────────────────────────────────────────────────────
+
+/// An editor command the active mode is offered before the editor runs it.
+/// A mode that edits something inside an object (faces, points) consumes the
+/// ones meant for that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorCommand {
+    /// Delete, from its menu entries or a bound key.
+    Delete,
+    /// Duplicate, from its menu entries or a bound key.
+    Duplicate,
+    /// Escape: stop the running operation. Unconsumed, the editor clears the
+    /// selection.
+    Cancel,
+}
+
 // ── Declarative Toolbar Widgets ────────────────────────────────────────────
 
 /// Declarative toolbar widget that a mode requests the toolbar shell to render.
@@ -260,6 +276,21 @@ pub trait ToolMode: Send + Sync {
         event: &ToolPointerEvent,
         ctx: &mut ToolModeContext,
     ) -> ToolPointerResult;
+
+    /// A key pressed in the level editor, offered before the editor's own
+    /// shortcuts (modified keys included, repeats not). Return `true` to
+    /// consume it. Not called while a text field has the keys or the camera is
+    /// being flown. Escape arrives as [`EditorCommand::Cancel`] instead, and a
+    /// key bound to an action runs that action.
+    fn on_key(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
+
+    /// An editor command, offered before the editor runs it. Return `true` to
+    /// consume it.
+    fn on_command(&mut self, _command: EditorCommand, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
 
     /// Helper for boxing clones in the trait registry.
     fn clone_box(&self) -> Box<dyn ToolMode>;
