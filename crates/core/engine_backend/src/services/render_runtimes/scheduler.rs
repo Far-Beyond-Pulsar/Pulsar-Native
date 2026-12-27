@@ -378,7 +378,8 @@ impl RenderRuntimes {
         Step::Drew(now + interval)
     }
 
-    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set: it
+    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set, or a
+    /// game plays in the editor (`play`): it
     /// frees its renderer's GPU resources once hidden that long and builds
     /// nothing until it is shown (the scene stays; showing it builds the
     /// renderer again on the task pool). `None`: the normal path.
@@ -412,7 +413,7 @@ impl RenderRuntimes {
             Ok(renderer) => renderer.is_initialized(),
             Err(_) => return None,
         };
-        let step = super::pacing::current().hidden_step(
+        let step = super::play::applied(super::pacing::current()).hidden_step(
             visible,
             built,
             &mut runtime

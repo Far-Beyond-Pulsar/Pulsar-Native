@@ -100,6 +100,7 @@ impl GameViewport {
             game.stop();
         }
         self.loaded = None;
+        self.play_hold = None;
         self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
@@ -171,6 +172,9 @@ impl GameViewport {
             old.stop();
         }
 
+        // Before the game's renderer is built, so the two do not add up.
+        self.play_hold
+            .get_or_insert_with(engine_backend::services::render_runtimes::hold_for_play);
         let started = match &req.library {
             Some(library) => self.load_library(surface, &req, library, w, h),
             None => self.start_in_editor(surface, &req, w, h),
@@ -197,6 +201,7 @@ impl GameViewport {
             }
             Err(e) => {
                 tracing::error!("PiE load failed: {e}");
+                self.play_hold = None;
                 // On a failed reload the previous game is already gone;
                 // surface why instead of leaving a dead viewport silent.
                 let mut st = self.shared_state.write();

@@ -51,6 +51,7 @@ mod memory;
 mod offscreen;
 mod pacing;
 mod performance;
+mod play;
 mod replaced_pools;
 mod runtime;
 mod scheduler;
@@ -65,6 +66,7 @@ pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use performance::RuntimePerformance;
+pub use play::{hold_for_play, PlayHold};
 pub use runtime::RuntimeHandle;
 pub use service::{global, RenderRuntimes, SubmitGate};
 pub use types::{
