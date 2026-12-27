@@ -187,7 +187,7 @@ impl PreparedLevelFile {
 
 /// What a class declared of how far it matters.
 #[derive(Clone, Copy)]
-enum Declared {
+pub(super) enum Declared {
     /// In its object's own units.
     Scaled(Reach),
     /// In metres, and solid to bodies.
@@ -196,10 +196,10 @@ enum Declared {
     Role(StreamingRole),
 }
 
-type Reaches<'a> = HashMap<&'a str, Declared>;
+pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
 /// The reach of every class the enabled plugins declare.
-fn own_reaches() -> Reaches<'static> {
+pub(super) fn own_reaches() -> Reaches<'static> {
     let scaled = pulsar_plugins::registered::<StreamingClassRegistration>()
         .map(|class| (class.class_name, Declared::Scaled(class.reach)));
     let solid = pulsar_plugins::registered::<SolidClassRegistration>()
@@ -212,16 +212,16 @@ fn own_reaches() -> Reaches<'static> {
 
 /// The level's objects with what the split asks about each subtree. Objects
 /// are named by their place in the file.
-struct Tree {
+pub(super) struct Tree {
     frames: Vec<Frame>,
     /// The space each object is in: see [`Frame::within`].
     frame_of: Vec<usize>,
     /// Whether an object is one of the `frames`.
     is_frame: Vec<bool>,
     children: Vec<Vec<usize>>,
-    roots: Vec<usize>,
+    pub(super) roots: Vec<usize>,
     has_components: Vec<bool>,
-    subtree: Vec<Subtree>,
+    pub(super) subtree: Vec<Subtree>,
     /// Why each object may not leave by itself.
     reasons: Vec<Option<KeptReason>>,
     parent: Vec<Option<usize>>,
@@ -233,15 +233,15 @@ struct Tree {
 }
 
 #[derive(Clone, Copy)]
-struct Subtree {
+pub(super) struct Subtree {
     /// Everything in it may leave the world.
-    streams: bool,
+    pub(super) streams: bool,
     has_components: bool,
     /// Something in it says how far it matters.
     has_extent: bool,
     /// In the space it is in; without meaning when part of it is in another,
     /// and then it does not stream.
-    bounds: Box3,
+    pub(super) bounds: Box3,
     /// Of it, around what is solid.
     solid: Box3,
 }
@@ -342,7 +342,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
 }
 
 impl Tree {
-    fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
+    pub(super) fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()

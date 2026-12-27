@@ -169,24 +169,33 @@ impl SaveFlow {
         }
     }
 
+    /// Whether a server writes this world down as it is played.
+    pub(super) fn keeps_world(&self) -> bool {
+        self.keep.is_some()
+    }
+
     /// Bring parts of the level in and out of `world` with `step`: what it does
     /// is not a change of play's. `is_out` says of an object's id that its part
-    /// is out afterwards.
+    /// is out afterwards, and `is_changed` that play changed it before.
     pub(super) fn around_streaming<S>(
         &mut self,
         world: &mut World,
         parts: &mut S,
         step: impl FnOnce(&mut World, &mut S),
         is_out: impl Fn(&World, &S, &str) -> bool,
+        is_changed: impl Fn(&S, &str) -> bool,
     ) {
         self.follow(world);
         step(world, parts);
         if let Some(tracker) = &mut self.tracker {
             // Nothing of the session streams.
             let savable = Savable::new(world, HashSet::new());
-            tracker.follow_streaming(world, &|object| savable.is(object), &|id| {
-                is_out(world, parts, id)
-            });
+            tracker.follow_streaming(
+                world,
+                &|object| savable.is(object),
+                &|id| is_out(world, parts, id),
+                &|id| is_changed(parts, id),
+            );
         }
     }
 }
@@ -487,6 +496,9 @@ impl TickLoop {
             savable = savable.leaving();
         }
         let mut capture = capture_objects(world, tracker, &savable);
+        if let Some(streaming) = &self.levels.streaming {
+            capture.changed_out = streaming.changed_out();
+        }
         if !leaving {
             // A level entered again is entered where it starts.
             capture.viewed_from = viewed_from(world, &self.view_targets);

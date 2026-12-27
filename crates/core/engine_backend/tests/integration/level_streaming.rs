@@ -610,6 +610,80 @@ fn what_play_did_is_kept_with(load: Load) {
     assert_eq!(ids(&world), ["given", "hidden", "same", "tree"]);
 }
 
+/// Allowed to leave, what play changed comes back as it was left, any number of
+/// times, but not what a script holds or what is somewhere else now.
+#[test]
+fn what_play_changed_leaves_and_comes_back() {
+    WAYS.map(what_play_changed_leaves_and_comes_back_with);
+}
+
+fn what_play_changed_leaves_and_comes_back_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("moved", 1.0, None, block(1.0)),
+        object("far", 2.0, None, block(1.0)),
+        object("held", 3.0, None, block(1.0)),
+        object("tree", 4.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+        object("fruit", 1.0, Some("tree"), block(1.0)),
+        object("filled", 5.0, None, block(1.0)),
+        object("same", 6.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave(|world| world.entity_for("held").into_iter().collect());
+    go(&mut streaming, &mut world, 0.0);
+    let at = |world: &World, id: &str| world.entity_for(id).unwrap();
+    let height = |world: &World, id: &str| {
+        let object = world.entity_for(id).unwrap();
+        world.get::<Transform>(object).unwrap().load().position[1]
+    };
+    let lift = |world: &mut World, id: &str, to: f64| {
+        let object = world.entity_for(id).unwrap();
+        let mut transform = world.get_mut::<Transform>(object).unwrap();
+        transform.get_mut().position[1] = to;
+    };
+    lift(&mut world, "moved", 0.5);
+    lift(&mut world, "far", 500.0);
+    lift(&mut world, "held", 0.5);
+    let leaf = attachments::instances(&world, at(&world, "leaf"))[0];
+    world.get_mut::<StreamingBlock>(leaf).unwrap().radius = 1.5;
+    let fruit = at(&world, "fruit");
+    world.despawn_tree(fruit);
+    let filled = at(&world, "filled");
+    let more = StreamingBlock {
+        radius: 0.5,
+        from_file: 2.0,
+    };
+    pulsar_world_registry::instances::attach_value(&mut world, filled, more).unwrap();
+
+    for turn in 0..3 {
+        go(&mut streaming, &mut world, 5000.0);
+        assert_eq!(ids(&world), ["far", "held"], "in turn {turn}");
+        assert!(streaming.is_streamed_out("moved"));
+        assert_eq!(streaming.changed_out().len(), 3, "moved, tree and filled");
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(
+            ids(&world),
+            ["far", "filled", "held", "leaf", "moved", "same", "tree"],
+            "in turn {turn}"
+        );
+        assert!(streaming.changed_out().is_empty());
+        assert_eq!(height(&world, "moved"), 0.5);
+        let leaf = attachments::instances(&world, at(&world, "leaf"))[0];
+        assert_eq!(world.get::<StreamingBlock>(leaf).unwrap().radius, 1.5);
+        let filled = attachments::instances(&world, at(&world, "filled"));
+        assert_eq!(filled.len(), 2);
+        assert_eq!(
+            world.get::<StreamingBlock>(filled[1]).unwrap().from_file,
+            2.0
+        );
+    }
+    // Changed again, on top of the first change.
+    lift(&mut world, "moved", 1.0);
+    go(&mut streaming, &mut world, 5000.0);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(height(&world, "moved"), 1.0);
+}
+
 /// A value play wrote is there when its cell was left and entered again; one a
 /// system touched and left as it was does not keep its object.
 #[test]

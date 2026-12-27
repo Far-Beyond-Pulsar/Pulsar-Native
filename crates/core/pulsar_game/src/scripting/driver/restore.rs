@@ -67,6 +67,22 @@ impl ScriptDriver {
         capture.rules = self.rules_state(world);
     }
 
+    /// Every entity a script's variables refer to.
+    pub(crate) fn held_entities(&self, world: &World) -> HashSet<Entity> {
+        profiling::profile_scope!("Script::held_entities");
+        let mut held = HashSet::new();
+        for id in self.runtime.instance_ids() {
+            if let Some(state) = self.runtime.capture_state(id) {
+                state.each_entity(&mut |entity| {
+                    if world.is_alive(entity) {
+                        held.insert(entity);
+                    }
+                });
+            }
+        }
+        held
+    }
+
     /// The checkpoint and the match as they stand; `None` while nothing of
     /// them was set.
     pub(crate) fn rules_state(&self, world: &World) -> Option<RulesState> {

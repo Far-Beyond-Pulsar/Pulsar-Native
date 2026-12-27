@@ -14,6 +14,7 @@
 use std::any::Any;
 
 mod bodies;
+mod changed;
 mod cooked;
 pub mod events;
 mod grid;
@@ -24,6 +25,7 @@ mod store;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
+pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
@@ -148,6 +150,19 @@ impl Box3 {
             min: axis.map(|a| self.min[a].min(other.min[a])),
             max: axis.map(|a| self.max[a].max(other.max[a])),
         }
+    }
+
+    /// With `margin` more on every side.
+    pub(crate) fn grown(self, margin: f64) -> Self {
+        Self {
+            min: self.min.map(|v| v - margin),
+            max: self.max.map(|v| v + margin),
+        }
+    }
+
+    /// Whether all of `other` is in it.
+    pub(crate) fn has(&self, other: Self) -> bool {
+        (0..3).all(|axis| self.min[axis] <= other.min[axis] && self.max[axis] >= other.max[axis])
     }
 
     pub(crate) fn centre(&self) -> [f64; 3] {

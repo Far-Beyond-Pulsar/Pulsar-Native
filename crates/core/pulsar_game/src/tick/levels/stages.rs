@@ -267,7 +267,7 @@ impl TickLoop {
             );
         }
         self.pace_sublevels(true);
-        self.levels.streaming = cells.map(LevelStreaming::new);
+        self.levels.streaming = cells.map(|cells| self.streaming_of(cells));
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         crate::level_pipeline::set_level_pipeline(pipeline);
         self.control.publish_level(LevelEvent::Begun {

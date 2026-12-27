@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
     Transform, Visibility,
@@ -33,6 +34,9 @@ pub(crate) struct Capture {
     /// Ids of the objects alive that the level did not bring.
     pub appeared: HashSet<String>,
     pub objects: HashMap<String, CapturedObject>,
+    /// Objects of the level that play changed and that are not in the world
+    /// now, because nobody is near them.
+    pub changed_out: Vec<ChangedPart>,
     /// Script variables, by script instance id.
     pub scripts: Vec<(String, CapturedState)>,
     /// The objects those variables refer to.
