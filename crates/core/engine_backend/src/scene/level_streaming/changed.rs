@@ -26,6 +26,11 @@ use super::{Box3, LevelStreaming};
 use crate::scene::runtime_level::{component_records_of, persisted_components, ComponentRecord};
 use crate::scene::{attachments, Name, RenderProps, SceneWorldExt as _, Transform, Visibility};
 
+/// How far a changed unit may be outside its place in the level and still
+/// leave, in smallest cells. A guess: from further away, its cell would come in
+/// too late.
+const MOVED_AT_MOST: f64 = 0.25;
+
 /// What scripts hold now: objects and component instances.
 pub(super) type Held = Box<dyn FnMut(&World) -> HashSet<Entity> + Send>;
 
@@ -84,7 +89,8 @@ impl LevelStreaming {
 
 /// The objects `here` of each tree of a unit, as they are in `world`. `None`
 /// for one that has to stay; see the module doc. `authored` is the unit as the
-/// level has it; with `from_anywhere` it need not be near there.
+/// level has it; with `from_anywhere` it need not be near there. That is for a
+/// layer that is turned off: it takes its units out wherever they are.
 pub(super) fn record(
     world: &World,
     here: &[Vec<(&SceneObject, Entity)>],
@@ -127,7 +133,7 @@ pub(super) fn record(
     let file = part_of(level, objects, Value::Object(components));
     let (now, streams) = extent(&file);
     let (then, _) = extent(&authored);
-    let near = then.grown(settings.cell_size * 0.25);
+    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
     (streams && (from_anywhere || near.has(now))).then(|| Changed {
         file: Arc::new(file),
         trees,

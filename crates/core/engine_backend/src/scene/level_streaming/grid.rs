@@ -21,7 +21,7 @@ pub(super) const LEVEL: FrameKey = FrameKey(0);
 /// What the cells hold: ordinary objects.
 const OBJECTS: Channel = Channel(0);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
-/// and go.
+/// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
 
 /// A space of the level that moves as a whole ([`super::plan::Frame`]).

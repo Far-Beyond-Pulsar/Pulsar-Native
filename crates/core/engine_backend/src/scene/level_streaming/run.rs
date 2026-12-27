@@ -34,8 +34,9 @@ use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibi
 pub(super) enum Presence {
     Out,
     In,
-    /// Play changed it, and it cannot leave as it is ([`super::changed`]), so it
-    /// is the world's until the level ends.
+    /// It does not leave with its cell: play changed it in a way that cannot be
+    /// written down ([`super::changed`]), or [`LevelStreaming::keep`] was asked.
+    /// Only its layer takes it out.
     Stays,
 }
 
@@ -129,6 +130,7 @@ impl LevelStreaming {
         }
     }
 
+    /// The sizes the level's cells were made with.
     pub fn settings(&self) -> StreamingSettings {
         self.plan.settings
     }
@@ -369,8 +371,9 @@ impl LevelStreaming {
     }
 
     /// Bring in the unit with the object `stable_id` if it is out, and leave
-    /// it in the world until the level ends. `false` for an object that does
-    /// not stream, or that play destroyed. It waits for the disk.
+    /// it in the world until the level ends or its layer is turned off. `false`
+    /// for an object that does not stream, that play destroyed, or whose layer
+    /// is off. It waits for the disk.
     pub fn keep(&mut self, world: &mut World, stable_id: &str) -> bool {
         // Its layer may have been turned on since the last step.
         self.follow_layers(world);

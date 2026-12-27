@@ -47,6 +47,7 @@ impl StreamingSettings {
     pub const SPLIT_KEY: &'static str = "split_into_regions";
     pub const CELL_SIZE_KEY: &'static str = "streaming_cell_size";
     pub const LOAD_RANGE_KEY: &'static str = "streaming_load_range";
+    /// What a level has that sets neither. Both are guesses.
     pub const DEFAULT: Self = Self {
         cell_size: 64.0,
         load_range: 256.0,
@@ -157,6 +158,7 @@ impl StreamedCells {
         &self.layers
     }
 
+    /// Whether nothing streams.
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
@@ -659,7 +661,7 @@ impl<'a> References<'a> {
 /// The grid level of what reaches further than any world.
 const LARGEST: f64 = 100.0;
 
-/// How much further than it is heard a sound is brought in.
+/// How much further than it is heard a sound is brought in. A guess.
 const HEARD_EARLY: f64 = 1.25;
 
 /// A cell's key: its grid level, then its place.

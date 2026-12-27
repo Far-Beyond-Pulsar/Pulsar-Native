@@ -43,6 +43,7 @@ impl CellChanges {
 /// is near, follow [`super::sources::streaming_sources`] in its place: a level
 /// that does not stream has no cells.
 pub struct CellEventsRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
     /// Stable id within the plugin; they run in the order of their names.
     pub name: &'static str,

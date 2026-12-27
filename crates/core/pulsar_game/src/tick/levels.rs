@@ -81,7 +81,7 @@ pub(super) use streaming::viewed_from;
 pub const HYDRATION_BUDGET: Duration = Duration::from_millis(4);
 
 /// What one tick spends bringing cells of a streaming level in and out, while
-/// the game runs.
+/// the game runs. A guess: an eighth of a frame at 60 frames a second.
 pub const STREAMING_BUDGET: Duration = Duration::from_millis(2);
 
 /// A saved game, read.

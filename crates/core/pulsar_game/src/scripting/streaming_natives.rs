@@ -158,7 +158,7 @@ inventory::submit! {
     NativeRegistration {
         build: || {
             NativeFn::builder("streaming::is_layer_ready")
-                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, or it is off and gone.")
+                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, or it is off and gone. It waits for everything else that is streaming in, and is also true when a part of the layer could not be read (the log says which).")
                 .side_effect_free()
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Is Layer Ready")

@@ -88,7 +88,9 @@ pub fn is_on(world: &World, layer: &str) -> bool {
 }
 
 /// Whether what was last asked of `layer` is done: it is on and what of it is
-/// near is in the world, or it is off and out of it.
+/// near is in the world, or it is off and out of it. It waits for everything
+/// else that is streaming in, and is also true when a part of the layer could
+/// not be read; the log says which.
 pub fn is_ready(world: &World, layer: &str) -> bool {
     with_state(world, |state| state.settled.contains(layer))
 }
