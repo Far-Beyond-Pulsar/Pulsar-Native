@@ -158,6 +158,16 @@ fn describe(plan: &Plan) -> Value {
     })
 }
 
+/// Fails while a game runs or a build is going: both read the project's files.
+fn ensure_idle() -> Result<()> {
+    let playback = engine_state::playback::playback().get();
+    ensure!(
+        !playback.build_running && !playback.game_running && playback.is_stopped(),
+        "Packages cannot change while a game runs or a build is going."
+    );
+    Ok(())
+}
+
 fn apply_json(
     context: &Context<'_>,
     project: &Path,
@@ -178,6 +188,8 @@ fn apply_json(
         plan.turn_on_plugins()?;
     }
     let mut done = describe(&plan);
+    // Planning may have downloaded for a long time.
+    ensure_idle()?;
     package_manager::apply(context, &plan)?;
     done["applied"] = json!(true);
     Ok(done)
@@ -299,11 +311,7 @@ pub fn packages_apply(
     rev: Option<String>,
     turn_on_plugins: Option<bool>,
 ) -> Result<Value> {
-    let playback = engine_state::playback::playback().get();
-    ensure!(
-        !playback.build_running && !playback.game_running && playback.is_stopped(),
-        "Packages cannot change while a game runs or a build is going."
-    );
+    ensure_idle()?;
     let project = project_root()?;
     let ask = Ask {
         action,
