@@ -25,6 +25,11 @@ pub struct ViewportPanelWrapper {
 }
 
 impl ViewportPanelWrapper {
+    /// The camera for a tool mode: the renderer's now, or the last one read.
+    pub(crate) fn tool_camera(&self) -> crate::tool_modes::CameraFrame {
+        self.viewport_panel.tool_camera()
+    }
+
     pub(crate) fn is_camera_navigating(&self) -> bool {
         self.viewport_panel.is_camera_navigating()
     }
@@ -82,6 +87,8 @@ impl Render for ViewportPanelWrapper {
                     // renderer and re-draw the controls on the same tick.
                     this.viewport_panel
                         .sync_view_settings(&this.state, window, cx);
+                    // Kept for the pointer events that find the renderer busy.
+                    this.viewport_panel.tool_camera();
                     let next = this
                         .viewport_panel
                         .controls_signature(&this.state.read(), cx);

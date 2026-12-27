@@ -70,14 +70,22 @@ impl LevelEditorPanel {
                 .is_some_and(|panel| panel.read(cx).is_camera_navigating())
     }
 
+    /// The camera for a tool mode: the primary viewport's.
+    fn tool_camera(&self, cx: &App) -> crate::tool_modes::CameraFrame {
+        self.viewport_panel
+            .as_ref()
+            .and_then(|panel| panel.upgrade())
+            .map(|panel| panel.read(cx).tool_camera())
+            .unwrap_or_default()
+    }
+
     /// Offer a key to the active tool mode; whether it consumed it.
     pub(in crate::ui::panel) fn mode_takes_key(
         &mut self,
         key: &gpui::Keystroke,
         cx: &mut Context<Self>,
     ) -> bool {
-        let camera =
-            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
+        let camera = self.tool_camera(cx);
         let consumed = crate::tool_modes::ToolModeDispatcher::dispatch_key(
             &mut self.shared_state.write(),
             &self.gpu_engine,
@@ -93,8 +101,7 @@ impl LevelEditorPanel {
         command: crate::tool_modes::EditorCommand,
         cx: &mut Context<Self>,
     ) -> bool {
-        let camera =
-            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
+        let camera = self.tool_camera(cx);
         let consumed = crate::tool_modes::ToolModeDispatcher::dispatch_command(
             &mut self.shared_state.write(),
             &self.gpu_engine,
@@ -179,8 +186,7 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let camera =
-            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
+        let camera = self.tool_camera(cx);
         let mut state = self.shared_state.write();
         crate::tool_modes::ToolModeDispatcher::select_tool_mode(
             &mut state,

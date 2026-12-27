@@ -450,6 +450,7 @@ impl ViewportPanel {
             state_arc: state_arc.clone(),
             gpu_engine: gpu_engine.clone(),
             owner_view,
+            camera_frame: self.camera_frame.clone(),
         }
     }
 
