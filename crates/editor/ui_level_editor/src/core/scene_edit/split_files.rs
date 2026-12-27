@@ -142,6 +142,26 @@ pub(super) fn open(path: &Path) -> Result<Option<(Value, SplitLevel)>, String> {
     Ok(Some((read.level, split)))
 }
 
+/// The level in `path` without what is in the regions `closed`, whose files are
+/// not read. `None` when it has to be read whole ([`open`]).
+pub(super) fn open_in_part(
+    path: &Path,
+    closed: &BTreeSet<Region>,
+    cache: Option<&Path>,
+) -> Option<level_files::ReadInPart> {
+    if closed.is_empty() {
+        return None;
+    }
+    match level_files::read_in_part(path, closed, cache) {
+        Ok(read) => read,
+        Err(error) => {
+            // Reading it whole says what is wrong with it.
+            tracing::debug!("The level cannot be read in part: {error:#}");
+            None
+        }
+    }
+}
+
 /// What is wrong, for the log.
 fn describe(problem: &Problem) -> String {
     match problem {

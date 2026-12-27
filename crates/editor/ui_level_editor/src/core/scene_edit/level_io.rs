@@ -621,6 +621,49 @@ pub(crate) fn prepare_level_for_hydration<P: AsRef<Path>>(
     prepare_level_for_hydration_with_registry(path, &project_registry())
 }
 
+/// [`prepare_level_for_hydration`] without what is in the regions `closed`. Of
+/// a level that is in order, their files are not read, but for their heads:
+/// `cache` keeps those.
+pub(crate) fn prepare_level_in_part(
+    path: &Path,
+    closed: &BTreeSet<level_files::Region>,
+    cache: Option<&Path>,
+) -> Result<PreparedLevel, String> {
+    let registry = project_registry();
+    let read = super::split_files::open_in_part(path, closed, cache);
+    let read = read.and_then(|read| Some((closed_in(&read)?, read)));
+    let Some((closed_objects, read)) = read else {
+        let mut prepared = prepare_level_for_hydration_with_registry(path, &registry)?;
+        prepared.close(closed);
+        return Ok(prepared);
+    };
+    let mut prepared = prepare_level_value_for_hydration(read.level, path, &registry)?;
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+    prepared.split = Some(read.split);
+    prepared.closed = closed_objects.values().map(|it| it.region).collect();
+    prepared.closed_objects = closed_objects;
+    prepared.regions = read.regions;
+    prepared.order = read.order;
+    Ok(prepared)
+}
+
+/// The objects of `read` that are not open; `None` when what one of them is
+/// cannot be told.
+fn closed_in(read: &level_files::ReadInPart) -> Option<BTreeMap<ObjectId, ClosedObject>> {
+    let closed = read.closed.iter().map(|object| {
+        let closed = ClosedObject {
+            name: object.name.clone(),
+            object_type: serde_json::from_value(object.object_type.clone()).ok()?,
+            parent: object.parent.clone(),
+            region: *read.regions.get(&object.id)?,
+            // It gets one when the others are there.
+            place: 0,
+        };
+        Some((object.id.clone(), closed))
+    });
+    closed.collect()
+}
+
 fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
