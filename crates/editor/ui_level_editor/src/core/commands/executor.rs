@@ -81,12 +81,12 @@ fn apply_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResu
 /// something (`CommandResult::changed`) -- a no-op command shouldn't leave a
 /// stale checkpoint an undo would just restore right back to.
 ///
-/// While the level is held (`SceneDomain::is_held`) every command but a selection
-/// does nothing.
+/// While the level loads or is held (`SceneDomain::is_held`) every command but a
+/// selection does nothing.
 pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResult {
     let is_undoable = !matches!(cmd, SceneCommand::SelectObject { .. });
     if is_undoable && state.scene.refuses_edits() {
-        return CommandResult::noop("The level is being converted, or its regions open");
+        return CommandResult::noop("The level loads, is being converted, or its regions open");
     }
     let scope = command_scope(&state.scene.world(), &cmd);
     let label = command_label(&cmd);

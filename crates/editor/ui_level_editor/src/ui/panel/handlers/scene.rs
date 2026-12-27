@@ -161,7 +161,8 @@ impl LevelEditorPanel {
                             });
                         })
                         .ok();
-                        // Not before the load has begun, which keeps edits out too.
+                        // Not before the load has begun: edits are refused while it
+                        // runs too.
                         drop((held, loading));
                     })
                     .detach();

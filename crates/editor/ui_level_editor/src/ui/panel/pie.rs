@@ -40,10 +40,14 @@ pub(crate) fn begin_pie(
         );
         return;
     }
-    if shared_state.write().scene.refuses_edits() {
-        return;
+    {
+        // One lock: nobody holds the level between the question and the snapshot.
+        let mut state = shared_state.write();
+        if state.scene.refuses_play() {
+            return;
+        }
+        enter_play(&mut state);
     }
-    enter_play(&mut shared_state.write());
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(

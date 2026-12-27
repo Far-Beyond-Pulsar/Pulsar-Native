@@ -73,8 +73,8 @@ impl SceneDomain {
         Arc::strong_count(&self.saving) > 1
     }
 
-    /// Whether an undo has to wait: the level is held, or a save is running and
-    /// the undo may have to open a region. The person is told.
+    /// Whether an undo has to wait: the level loads or is held, or a save is
+    /// running and the undo may have to open a region. The person is told.
     pub(super) fn history_waits(&mut self) -> bool {
         if self.refuses_edits() {
             return true;

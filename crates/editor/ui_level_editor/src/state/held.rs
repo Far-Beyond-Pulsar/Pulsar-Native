@@ -36,16 +36,30 @@ impl SceneDomain {
 
     /// Why the level has to stay as it is; `None` when it is free.
     pub(crate) fn why_held(&self) -> Option<RegionsBusy> {
-        if self.is_converted {
+        // While it loads there is nothing for the person to do.
+        if self.is_converted && !self.is_loading() {
             return Some(RegionsBusy::Converted);
         }
-        (Arc::strong_count(&self.held) > 1).then_some(RegionsBusy::Held)
+        let is_held = self.is_converted || Arc::strong_count(&self.held) > 1;
+        is_held.then_some(RegionsBusy::Held)
     }
 
-    /// Whether an edit has to be refused because the level is held. The person is
-    /// told.
+    /// Whether an edit has to be refused: the level is held, or one is on its way
+    /// into the world, which would replace what was edited. The person is told.
     pub(crate) fn refuses_edits(&mut self) -> bool {
+        let loading = self.is_loading().then_some(RegionsBusy::Held);
+        let why = loading.or(self.why_held());
+        self.is_refused(why)
+    }
+
+    /// Whether Play has to be refused because the level is held. It may begin while
+    /// a level loads. The person is told.
+    pub(crate) fn refuses_play(&mut self) -> bool {
         let why = self.why_held();
+        self.is_refused(why)
+    }
+
+    fn is_refused(&mut self, why: Option<RegionsBusy>) -> bool {
         if let Some(why) = why {
             self.pending_notice = Some(why.text());
         }

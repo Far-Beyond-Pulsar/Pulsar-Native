@@ -598,6 +598,30 @@ fn a_level_that_is_converted_stays_as_it_is() {
     drop((state, held));
 }
 
+/// The level that is loaded replaces what was edited, and the unsaved mark with it.
+#[test]
+fn nothing_is_edited_while_a_level_loads() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let mut state = editor.state.write();
+    let rename = |state: &mut LevelEditorState, name: &str| {
+        let (id, name) = (id.clone(), name.into());
+        execute_command(state, SceneCommand::SetName { id, name }).changed
+    };
+    assert!(rename(&mut state, "Mill"));
+    let level = Some(editor.level.clone());
+    state.scene.begin_opening(level.clone());
+    assert!(!rename(&mut state, "Inn"));
+    assert!(!state.scene.undo() && !state.scene.redo());
+    assert!(state.scene.pending_notice.is_some());
+    assert!(!state.scene.refuses_play(), "Play may begin");
+    // It could not be loaded: the level that is open goes on.
+    state.scene.finish_opening(level.as_deref());
+    assert!(rename(&mut state, "Inn"));
+    assert!(state.scene.undo());
+}
+
 /// Its files have the other form. The person has opened another level meanwhile,
 /// which cannot be read, or the level itself cannot be read for a moment.
 #[test]
