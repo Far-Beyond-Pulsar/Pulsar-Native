@@ -224,6 +224,10 @@ fn migrate_file(path: &Path, project: Option<&Path>) -> Result<(), String> {
         engine_fs::virtual_fs::read_to_string(path).map_err(|e| format!("failed to read: {e}"))?;
     let mut root: Value =
         serde_json::from_str(&content).map_err(|e| format!("not valid JSON: {e}"))?;
+    if level_files::is_split(&root) {
+        // Its objects are not in this file, and one backup would not do.
+        return Err("this level has a file per object: in the editor, use Project, Convert to One File first".into());
+    }
 
     let backup_path = backup_path_for(path);
     if engine_fs::virtual_fs::exists(&backup_path).unwrap_or(false) {

@@ -14,7 +14,7 @@ fn fs_delete(path: &Path) -> Result<()> {
 }
 
 fn fs_rename(from: &Path, to: &Path) -> Result<()> {
-    engine_fs::virtual_fs::rename(from, to)
+    level_files::rename(from, to)
 }
 
 fn fs_exists(path: &Path, remote: bool) -> bool {
@@ -92,8 +92,15 @@ impl FileOperations {
                     return Err(error);
                 }
                 // A rename across devices fails: copy, then delete.
+                let objects = level_files::objects_beside(src);
+                if let Some(objects) = &objects {
+                    copy_local(objects, &level_files::objects_folder(&dst))?;
+                }
                 copy_local(src, &dst)?;
                 fs_delete(src)?;
+                if let Some(objects) = objects {
+                    fs_delete(&objects)?;
+                }
             }
             moved.push((src.clone(), dst));
         }

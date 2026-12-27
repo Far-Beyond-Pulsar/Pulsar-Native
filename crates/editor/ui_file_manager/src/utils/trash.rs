@@ -51,7 +51,15 @@ impl Deletion {
         let folder = new_folder(root);
         let mut items = Vec::new();
         let mut failures = Failures::new();
+        // The objects of a split level go with it.
+        let with_level: Vec<PathBuf> = paths
+            .iter()
+            .filter_map(|path| level_files::objects_beside(path))
+            .collect();
         for path in outermost(paths) {
+            if with_level.iter().any(|objects| path.starts_with(objects)) {
+                continue;
+            }
             let moved = slot(&folder, root, path).and_then(|slot| {
                 move_item(path, &slot)?;
                 Ok(slot)
@@ -130,7 +138,7 @@ fn move_item(from: &Path, to: &Path) -> anyhow::Result<()> {
     if let Some(parent) = to.parent() {
         virtual_fs::create_dir_all(parent)?;
     }
-    virtual_fs::rename(from, to)
+    level_files::rename(from, to)
 }
 
 /// A folder in the trash no other delete uses.
@@ -215,7 +223,12 @@ impl FileManagerDrawer {
             let mut deleted = Vec::new();
             let mut failures = Failures::new();
             for path in gone {
-                match virtual_fs::delete_path(&path) {
+                let objects = level_files::objects_beside(&path);
+                let gone = virtual_fs::delete_path(&path).and_then(|()| match objects {
+                    Some(objects) => virtual_fs::delete_path(&objects),
+                    None => Ok(()),
+                });
+                match gone {
                     Ok(()) => deleted.push(path),
                     Err(error) => failures.push((path, format!("{error:#}"))),
                 }

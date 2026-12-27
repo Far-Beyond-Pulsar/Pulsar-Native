@@ -495,3 +495,24 @@ fn what_a_large_level_costs() {
         assert_eq!(saved.written, 1);
     });
 }
+
+#[test]
+fn a_level_is_renamed_with_its_objects() {
+    let project = split_town();
+    let to = project.folder.path().join("city.level");
+    let before = read(&project.level).unwrap().level;
+    let taken = objects_folder(&to);
+    std::fs::create_dir(&taken).unwrap();
+    assert!(rename(&project.level, &to).is_err());
+    assert_eq!(read(&project.level).unwrap().level, before, "nothing moved");
+    std::fs::remove_dir(&taken).unwrap();
+    rename(&project.level, &to).unwrap();
+    assert_eq!(read(&to).unwrap().level, before);
+    assert!(!project.level.exists() && !objects_folder(&project.level).exists());
+
+    // Another file beside a level's objects is none of theirs.
+    let other = project.folder.path().join("city.level2d");
+    std::fs::write(&other, "{}").unwrap();
+    assert_eq!(objects_beside(&other), None);
+    assert_eq!(objects_beside(&to), Some(taken));
+}

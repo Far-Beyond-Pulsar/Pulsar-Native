@@ -16,6 +16,8 @@ ui_types_common.workspace = true
 
 # Engine
 engine_fs = { workspace = true }
+# A level whose objects are files of their own goes with them.
+level_files = { workspace = true }
 # Class marker files of the enabled languages (folders shown as one file).
 pulsar_language = { workspace = true }
 # Copying a plugin's read-only class into the project as a new, editable class.
