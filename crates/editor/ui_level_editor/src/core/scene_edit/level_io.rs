@@ -679,13 +679,12 @@ pub(crate) fn prepare_new_level_for_hydration(
         Some(bytes) => {
             let mut level: serde_json::Value =
                 serde_json::from_slice(&bytes).map_err(|e| format!("Failed to parse JSON: {e}"))?;
-            if split && !level_files::is_split(&level) {
+            if split {
                 level_files::make_new_split(&mut level)
                     .map_err(|e| format!("Failed to split the level: {e:#}"))?;
             }
-            let is_split = level_files::is_split(&level);
             let mut prepared = prepare_level_value_for_hydration(level, path, &project_registry())?;
-            if is_split {
+            if prepared.world_settings.is_split() {
                 // It has no files yet: the first save writes them all.
                 prepared.split = Some(level_files::SplitLevel::default());
                 prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
