@@ -52,8 +52,8 @@ use std::process::{Command, Stdio};
 use engine_fs::edit_journal::{uncommitted_changes, EditJournal, Recovery};
 use engine_fs::virtual_fs;
 use plugin_builder::{
-    cargo, changed_features, mirrored_features, repo_root, splice_members, strip_members,
-    FEATURE_PIN, IMPLEMENTATION_LIBRARIES, STAGE_DIR,
+    cargo, mirrored_features, repo_root, shared_features_changed, splice_members, strip_members,
+    EDITOR_PACKAGE, FEATURE_PIN, IMPLEMENTATION_LIBRARIES, SHARED_LIBRARIES, STAGE_DIR,
 };
 use pulsar_install_layout::{plugin_library_extension, InstallLayout, PluginRecord};
 
@@ -61,20 +61,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Plugins the editor links into its binary instead of loading.
 const LINKED: &[&str] = &["pulsar.render_graph"];
-
-/// The editor's package, built with the libraries.
-const EDITOR_PACKAGE: &str = "pulsar_engine";
-
-/// The shared UI and renderer libraries (each in its owner repository): the editor and every plugin library link
-/// them dynamically, so they ship beside the editor executable, not in `plugins/editor`.
-const SHARED_LIBRARIES: &[&str] = &[
-    "wgpui_dylib",
-    "ui_dylib",
-    "profiling_api",
-    "reflection_dylib",
-    "scenedb_api",
-    "helio_dylib",
-];
 
 /// The `repo_url` of a record this tool installs: `local:<plugin id>`.
 const RECORD_PREFIX: &str = "local:";
@@ -620,31 +606,6 @@ fn copy_sources(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The `cargo tree` of the shared libraries, with or without the plugins.
-fn feature_tree(selection: &[&str], features: &[String]) -> Result<String> {
-    let mut command = cargo();
-    command.args([
-        "tree",
-        "--edges",
-        "normal,build",
-        "--prefix",
-        "none",
-        "--format",
-        "{p}|{f}",
-    ]);
-    for package in selection {
-        command.args(["-p", package]);
-    }
-    if !features.is_empty() {
-        command.args(["--features", &features.join(",")]);
-    }
-    let output = command.stderr(Stdio::inherit()).output()?;
-    if !output.status.success() {
-        return Err("cargo tree could not resolve the plugin's dependencies".into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
 /// Build a project's own plugins (`--plugin-dir`) into `--out`.
 fn run_project(root: &Path, mut options: Options) -> Result<()> {
     let out = options.out.clone().ok_or("--plugin-dir needs --out")?;
@@ -665,23 +626,13 @@ fn run_project(root: &Path, mut options: Options) -> Result<()> {
         .into());
     }
 
-    let mut baseline: Vec<&str> = SHARED_LIBRARIES.to_vec();
-    baseline.extend(IMPLEMENTATION_LIBRARIES);
-    baseline.push(FEATURE_PIN);
-    let mut selection = baseline.clone();
-    selection.extend(plugins.iter().map(|plugin| plugin.root.as_str()));
-    let features: Vec<String> = plugins
-        .iter()
-        .map(|plugin| format!("{}/dll", plugin.root))
-        .collect();
-    let changed = changed_features(
-        &feature_tree(&baseline, &[])?,
-        &feature_tree(&selection, &features)?,
-    );
+    let roots: Vec<&str> = plugins.iter().map(|plugin| plugin.root.as_str()).collect();
+    let changed = shared_features_changed(&roots)?;
     if !changed.is_empty() {
         return Err(format!(
-            "the plugin would change the features of packages the editor is built with, so \
-             its library would not load: {}",
+            "building the plugin would rebuild the editor's shared libraries with other features, \
+             so its library would not load: {}. The plugin asks for features the editor does not \
+             have, or tools/workspace_hack is out of date (`cargo run -p hack_gen`)",
             changed.join(", ")
         )
         .into());

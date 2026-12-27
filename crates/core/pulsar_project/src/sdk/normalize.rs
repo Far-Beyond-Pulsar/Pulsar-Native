@@ -13,9 +13,11 @@
 //! - `[package]` paths to files that are not mirrored (`readme`,
 //!   `license-file`) and `package.workspace` are removed;
 //! - optional dependencies on packages that are not mirrored (an editor crate
-//!   behind a plugin's `editor` feature) are removed, with the features that
-//!   name them: Cargo reads the manifest of one a weak feature (`x?/y`) names
-//!   even when nothing enables it.
+//!   behind a plugin's `editor` feature, by path or by a repository the engine
+//!   patches with its own copy) are removed, with the features that name them:
+//!   Cargo reads the manifest of one a weak feature (`x?/y`) names even when
+//!   nothing enables it, and of every one a feature of a project's own plugin
+//!   reaches.
 //!
 //! Normalizing a normalized manifest changes nothing, so an exported SDK
 //! (already normalized) mirrors through the same code.
@@ -41,15 +43,24 @@ const DEP_TABLES: &[&str] = &["dependencies", "build-dependencies", "build_depen
 const TARGET_LISTS: &[&str] = &["test", "bench", "example"];
 const DROPPED_PACKAGE_KEYS: &[&str] = &["workspace", "readme", "license-file", "license_file"];
 
+/// Where a dependency's package comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source<'a> {
+    /// A directory, relative to the SDK root.
+    Dir(&'a str),
+    /// A repository's package.
+    Git { url: &'a str, package: &'a str },
+}
+
 /// Normalize `manifest`, the manifest of the package at `package_dir`
 /// (relative to the SDK root), against `workspace`: the directory (relative to
 /// the SDK root) and tables of the workspace it inherits from, if any.
-/// `is_mirrored` says whether the package in a directory is in the mirror.
+/// `is_mirrored` says whether the game gets the package of a dependency.
 pub fn normalize(
     manifest: &str,
     package_dir: &str,
     workspace: Option<(&str, &SdkWorkspace)>,
-    is_mirrored: &dyn Fn(&str) -> bool,
+    is_mirrored: &dyn Fn(Source<'_>) -> bool,
 ) -> Result<String, String> {
     let body = manifest.strip_prefix(HEADER).unwrap_or(manifest);
     let mut doc: toml::Table = toml::from_str(body).map_err(|e| e.to_string())?;
@@ -107,18 +118,29 @@ pub fn normalize(
     Ok(format!("{HEADER}\n{body}"))
 }
 
-/// Remove the optional path dependencies whose package is not mirrored, and
-/// every feature value naming one.
-fn drop_unmirrored(doc: &mut toml::Table, package_dir: &str, is_mirrored: &dyn Fn(&str) -> bool) {
+/// Remove the optional dependencies whose package is not mirrored, and every
+/// feature value naming one.
+fn drop_unmirrored(
+    doc: &mut toml::Table,
+    package_dir: &str,
+    is_mirrored: &dyn Fn(Source<'_>) -> bool,
+) {
     let mut dropped: Vec<String> = Vec::new();
     let mut drop_from = |deps: &mut toml::Table| {
         deps.retain(|name, spec| {
+            let text = |key: &str| spec.get(key).and_then(toml::Value::as_str);
             let optional = spec.get("optional").and_then(toml::Value::as_bool) == Some(true);
-            let dir = spec
-                .get("path")
-                .and_then(toml::Value::as_str)
+            let dir = text("path")
                 .and_then(|path| paths::normalize_rel(&format!("{package_dir}/{path}")));
-            let keep = !optional || dir.is_none_or(|dir| is_mirrored(&dir));
+            let source = match (&dir, text("git")) {
+                (Some(dir), _) => Some(Source::Dir(dir)),
+                (None, Some(url)) => Some(Source::Git {
+                    url,
+                    package: text("package").unwrap_or(name),
+                }),
+                (None, None) => None,
+            };
+            let keep = !optional || source.is_none_or(is_mirrored);
             if !keep {
                 dropped.push(name.to_string());
             }
@@ -371,12 +393,23 @@ path = "tests/lights.rs"
     #[test]
     fn an_optional_dependency_that_is_not_mirrored_goes_with_its_features() {
         let manifest = "[package]\nname = \"x\"\n\
-            [features]\neditor = [\"dep:ed\", \"other\"]\nbuiltin = [\"ed?/builtin\", \"keep?/b\"]\n\
+            [features]\neditor = [\"dep:ed\", \"ui/x\", \"other\"]\nbuiltin = [\"ed?/builtin\", \"keep?/b\"]\n\
             [dependencies]\ned = { path = \"editor\", optional = true }\n\
+            ui = { git = \"https://x.test/ui\", package = \"ui-kit\", optional = true }\n\
+            math = { git = \"https://x.test/math\", optional = true }\n\
             keep = { path = \"keep\", optional = true }\n";
-        let out = normalize(manifest, "plugins/x", None, &|dir| dir == "plugins/x/keep").unwrap();
+        let ui = Source::Git {
+            url: "https://x.test/ui",
+            package: "ui-kit",
+        };
+        let out = normalize(manifest, "plugins/x", None, &|source| {
+            source != Source::Dir("plugins/x/editor") && source != ui
+        })
+        .unwrap();
         let doc: toml::Table = toml::from_str(&out).unwrap();
         assert!(doc["dependencies"].get("ed").is_none());
+        assert!(doc["dependencies"].get("ui").is_none());
+        assert!(doc["dependencies"].get("math").is_some());
         assert!(doc["dependencies"].get("keep").is_some());
         let features = |name: &str| doc["features"][name].as_array().unwrap().clone();
         assert_eq!(features("editor"), vec![toml::Value::from("other")]);

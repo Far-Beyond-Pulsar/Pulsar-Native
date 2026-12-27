@@ -29,6 +29,7 @@ pub struct LoadingScreen {
     created_at: std::time::Instant,
     on_complete: Arc<dyn Fn(PathBuf, &mut App) + Send + Sync>,
     splash: Option<Arc<RenderImage>>,
+    credits: Option<ui_common::credits::Credits>,
     rx: std::sync::mpsc::Receiver<LoadingEvent>,
     running_since: Option<Instant>,
     /// Plugins being installed on this thread, one per frame, once their
@@ -63,6 +64,8 @@ impl LoadingScreen {
             .owner("ui_loading_screen"),
             move || {
                 let project = project_path_for_thread.as_path();
+                let credits = ui_common::credits::Credits::read(Some(project));
+                let _ = tx.send(LoadingEvent::Credits(credits));
                 for (idx, task) in tasks_for_thread.iter().enumerate() {
                     let label = &task.label;
                     let result = task.run(project);
@@ -107,6 +110,7 @@ impl LoadingScreen {
             running_since: Some(Instant::now()),
             on_complete,
             splash: splash_handle(),
+            credits: None,
             rx,
             plugin_install: None,
         }
@@ -140,15 +144,19 @@ impl LoadingScreen {
 
 impl Render for LoadingScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        while let Ok(LoadingEvent::TaskDone {
-            idx,
-            elapsed,
-            detail,
-        }) = self.rx.try_recv()
-        {
-            self.advance(idx, elapsed, detail);
-            if idx == PREPARE_PLUGINS_TASK {
-                self.begin_plugin_install();
+        while let Ok(event) = self.rx.try_recv() {
+            match event {
+                LoadingEvent::Credits(credits) => self.credits = Some(credits),
+                LoadingEvent::TaskDone {
+                    idx,
+                    elapsed,
+                    detail,
+                } => {
+                    self.advance(idx, elapsed, detail);
+                    if idx == PREPARE_PLUGINS_TASK {
+                        self.begin_plugin_install();
+                    }
+                }
             }
             cx.notify();
         }
@@ -200,6 +208,20 @@ impl Render for LoadingScreen {
             .children(splash_background(&self.splash))
             .child(vignette_overlay())
             .child(top_tint())
+            .children(self.credits.as_ref().map(|credits| {
+                let color = gpui::white().opacity(0.75);
+                div()
+                    .absolute()
+                    .top(px(24.0))
+                    .right(px(32.0))
+                    .w(px(380.0))
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(12.0))
+                    .child(credits.logos(64.0, color))
+                    .child(credits.texts(color).text_right())
+            }))
             .child(
                 div()
                     .absolute()

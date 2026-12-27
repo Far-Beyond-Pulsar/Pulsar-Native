@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common::{cargo, project, read, write, Engine};
-use pulsar_project::local_plugins::{self, TrustStore};
+use pulsar_project::local_plugins::{self, editor, TrustStore};
 use pulsar_project::{sync_trusting, EngineSdk, SyncOptions, SyncReport};
 
 struct Fixture {
@@ -70,6 +70,26 @@ fn spinner(project: &Path) {
     );
 }
 
+/// Cargo resolves the generated game.
+fn assert_resolves(project: &Path) {
+    let output = cargo()
+        .args([
+            "metadata",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(project.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo metadata:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
     let f = fixture();
@@ -96,26 +116,124 @@ fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
         .game_manifest()
         .contains("spinner_plugin = { path = \"../../../extensions/spinner\" }"));
     assert!(f.game_plugins().contains("use spinner_plugin as _;"));
-    let output = cargo()
-        .args([
-            "metadata",
-            "--offline",
-            "--format-version",
-            "1",
-            "--manifest-path",
-        ])
-        .arg(f.project.join("Cargo.toml"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "cargo metadata:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_resolves(&f.project);
 
     f.trust.revoke(&f.project).unwrap();
     f.sync();
     assert!(!f.game_manifest().contains("spinner_plugin"));
+}
+
+/// A plugin's editor library feature reaches packages only the engine has, some
+/// by a repository the engine patches. Cargo resolves every feature of a
+/// workspace's member, on or off, and must not go looking for those.
+#[test]
+fn a_plugin_s_editor_library_feature_does_not_reach_outside_the_sdk() {
+    let f = fixture();
+    let manifest = f.engine.root.join("crates/pulsar_game/Cargo.toml");
+    let with_feature = read(&manifest).replace(
+        "[features]\n",
+        "[features]\nshared-libraries = [\"dep:shared_ui\"]\n",
+    );
+    write(
+        &manifest,
+        &format!(
+            "{with_feature}\n[dependencies.shared_ui]\npackage = \"unused_editor\"\n\
+             git = \"https://example.com/upstream\"\noptional = true\n"
+        ),
+    );
+    spinner(&f.project);
+    let plugin = f.project.join("extensions/spinner/Cargo.toml");
+    write(
+        &plugin,
+        &format!(
+            "{}\n[features]\ndll = [\"pulsar_game/shared-libraries\"]\n",
+            read(&plugin)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_resolves(&f.project);
+}
+
+/// The game is built without a plugin whose vendor's files are not here, and
+/// says what to do; turned off, it says nothing.
+#[test]
+fn a_plugin_that_lacks_its_vendor_s_files_is_left_out() {
+    let f = fixture();
+    spinner(&f.project);
+    let descriptor = f.project.join("extensions/spinner/pulsar-plugin.toml");
+    let sha = "0".repeat(64);
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[external]]\nid = \"sdk\"\nname = \"Example SDK\"\nvendor = \"Example\"\n\
+             version = \"1\"\nurl = \"https://x.test\"\n\
+             license = {{ path = \"LICENSE.txt\", size = 5, sha256 = \"{sha}\" }}\n\
+             files = [{{ path = \"x.h\", size = 6, sha256 = \"{sha}\" }}]\n",
+            read(&descriptor)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    assert!(report.problems[0].contains("accepted its license"));
+    assert!(!f.game_manifest().contains("spinner_plugin"));
+
+    let project = f.project.join("Pulsar.toml");
+    let on = read(&project);
+    write(
+        &project,
+        "[project]\nname = \"Star Fall\"\n\n[plugins]\n\"game.spinner\" = false\n",
+    );
+    assert!(f.sync().problems.is_empty());
+    write(&project, &on);
+
+    let plugin = pulsar_plugins::PluginDescriptor::parse(&read(&descriptor)).unwrap();
+    let (store, external) = (f.trust.external(), &plugin.external[0]);
+    store.accept(&plugin.id, external).unwrap();
+    assert!(f.sync().problems[0].contains("not downloaded"));
+    let dir = store.dir(&plugin.id, external);
+    write(&dir.join("LICENSE.txt"), "terms");
+    write(&dir.join("x.h"), "header");
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(f.game_manifest().contains("spinner_plugin"));
+}
+
+/// The loading screen credits what the game is built with, from the plugin's
+/// folder, and nothing of a plugin that is not in it.
+#[test]
+fn a_project_plugin_s_credits_are_shown_while_it_is_in_the_game() {
+    let f = fixture();
+    spinner(&f.project);
+    let folder = f.project.join("extensions/spinner");
+    let descriptor = folder.join("pulsar-plugin.toml");
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[credits]]\nname = \"Example\"\nlogo = \"credits/x.svg\"\n\
+             [[credits]]\nname = \"No image\"\nlogo = \"credits/none.png\"\n",
+            read(&descriptor)
+        ),
+    );
+    write(&folder.join("credits/x.svg"), "<svg/>");
+    let shown = |listed| pulsar_project::credits::shown(Some(&f.project), &listed, &f.trust);
+    let on = pulsar_plugins::ProjectPlugins::default;
+    assert!(shown(on()).is_empty(), "not allowed");
+
+    f.trust.allow(&f.project).unwrap();
+    let credits = shown(on());
+    assert_eq!(credits.len(), 2);
+    assert_eq!(
+        credits[0].logo,
+        Some((pulsar_plugins::IconFormat::Svg, b"<svg/>".to_vec()))
+    );
+    assert_eq!(
+        (credits[1].name.as_str(), &credits[1].logo),
+        ("No image", &None)
+    );
+    assert!(shown(on().with(&["game.spinner"], false)).is_empty());
 }
 
 #[test]
@@ -204,4 +322,78 @@ fn nothing_in_a_project_allows_its_own_plugins() {
         "not json",
     );
     assert!(!f.trust.allows(&other));
+}
+
+/// A plugin that waits for its vendor's files is refused with what to do, and
+/// the others are still offered for building; once it has them it is offered
+/// too, whatever was said of it before.
+#[test]
+fn a_blocked_plugin_does_not_hold_the_others_from_building_for_the_editor() {
+    let f = fixture();
+    let library = |folder: &str, id: &str, package: &str| {
+        plugin(&f.project, folder, id, package, "");
+        let manifest = f.project.join(format!("extensions/{folder}/Cargo.toml"));
+        write(
+            &manifest,
+            &format!(
+                "{}\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[features]\ndll = []\n",
+                read(&manifest)
+            ),
+        );
+    };
+    library("ready", "game.ready", "ready_plugin");
+    library("vendor", "game.vendor", "vendor_plugin");
+    let descriptor = f.project.join("extensions/vendor/pulsar-plugin.toml");
+    let sha = "0".repeat(64);
+    write(
+        &descriptor,
+        &format!(
+            "{}\n[[external]]\nid = \"sdk\"\nname = \"Stand-in SDK\"\nvendor = \"Nobody\"\n\
+             version = \"1\"\nurl = \"https://x.test\"\n\
+             license = {{ path = \"LICENSE.txt\", size = 5, sha256 = \"{sha}\" }}\n\
+             files = [{{ path = \"x.h\", size = 6, sha256 = \"{sha}\" }}]\n",
+            read(&descriptor)
+        ),
+    );
+    f.trust.allow(&f.project).unwrap();
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default()).unwrap();
+    let ids = |plan: &editor::Plan| -> Vec<String> {
+        plan.build.iter().map(|plugin| plugin.id.clone()).collect()
+    };
+    let status = |id: &str, state| editor::Status {
+        id: id.to_owned(),
+        dir: String::new(),
+        state,
+    };
+    let refused = status("game.vendor", editor::LoadState::Failed("license".into()));
+
+    let blocked = plan();
+    assert_eq!(ids(&blocked), ["game.ready"]);
+    assert_eq!(blocked.refused[0].id, "game.vendor");
+    assert!(blocked.refused[0].why.contains("accepted its license"));
+    assert!(!blocked.offers_build(std::slice::from_ref(&refused)));
+    let waiting = status("game.ready", editor::LoadState::NeedsBuild);
+    assert!(blocked.offers_build(&[refused.clone(), waiting]));
+
+    let parsed = pulsar_plugins::PluginDescriptor::parse(&read(&descriptor)).unwrap();
+    let (store, external) = (f.trust.external(), &parsed.external[0]);
+    store.accept(&parsed.id, external).unwrap();
+    let dir = store.dir(&parsed.id, external);
+    write(&dir.join("LICENSE.txt"), "terms");
+    write(&dir.join("x.h"), "header");
+    let ready = plan();
+    assert_eq!(ids(&ready), ["game.ready", "game.vendor"]);
+    assert!(ready.offers_build(std::slice::from_ref(&refused)));
+
+    editor::set_status(
+        &f.project,
+        "game.vendor",
+        "extensions/vendor",
+        editor::LoadState::Failed("license".into()),
+    );
+    editor::mark_needs_build(&f.project, "game.vendor", "extensions/vendor");
+    assert_eq!(
+        editor::statuses(&f.project)[0].state,
+        editor::LoadState::NeedsBuild
+    );
 }

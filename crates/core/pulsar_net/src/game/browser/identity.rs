@@ -107,7 +107,10 @@ pub fn self_signed(
     serial[0] &= 0x7f;
     params.serial_number = Some(SerialNumber::from(serial));
     let certificate = params.self_signed(&key)?;
-    Ok((certificate.der().clone(), PrivatePkcs8KeyDer::from(key.pkcs8)))
+    Ok((
+        certificate.der().clone(),
+        PrivatePkcs8KeyDer::from(key.pkcs8),
+    ))
 }
 
 /// A certificate and its key.
