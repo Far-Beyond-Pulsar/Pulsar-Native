@@ -248,11 +248,11 @@ impl LevelEditorPanel {
                             use crate::state::regions;
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
-                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
                             level_io::prepare_level_in_part(
                                 &path,
-                                &closed.unwrap_or_default(),
+                                closed.as_ref(),
                                 heads.as_deref(),
                             )?
                         }

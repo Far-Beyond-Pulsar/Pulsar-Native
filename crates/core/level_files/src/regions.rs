@@ -19,7 +19,8 @@ use crate::object::{file_of, Descriptor, Object};
 use crate::split::{join, SplitLevel};
 use crate::{hash_of, is_split, journal, objects_folder};
 
-/// A region, by its number along x and z.
+/// A region, by its number along x and z. Which ground that is depends on the
+/// [`RegionSize`].
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
 )]
@@ -28,28 +29,69 @@ pub struct Region {
     pub z: i64,
 }
 
-impl Region {
-    /// The side of a region, in metres.
-    pub const SIZE: f64 = 512.0;
+/// The side of a level's regions, in metres. It is a setting of the level, and
+/// a level that is open keeps the one it was opened with.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegionSize(f64);
 
-    /// The one `position` is in.
-    pub fn of(position: [f64; 3]) -> Self {
-        let number = |at: f64| (at / Self::SIZE).floor() as i64;
-        Self {
+impl RegionSize {
+    /// Its key in the level's `world_settings`.
+    pub const KEY: &'static str = "streaming_region_size";
+    /// Of a level that does not say.
+    pub const DEFAULT: Self = Self(512.0);
+    /// What is lower counts as this.
+    pub const LOWEST: Self = Self(64.0);
+
+    /// What `level`, or the header of a split level, says now.
+    pub fn of(level: &Value) -> Self {
+        let metres = level["world_settings"][Self::KEY].as_f64();
+        let metres = metres.filter(|metres| metres.is_finite());
+        metres.map_or(Self::DEFAULT, |it| Self(it.max(Self::LOWEST.0)))
+    }
+
+    pub const fn metres(self) -> f64 {
+        self.0
+    }
+
+    /// The region `position` is in.
+    pub fn region_at(self, position: [f64; 3]) -> Region {
+        let number = |at: f64| (at / self.0).floor() as i64;
+        Region {
             x: number(position[0]),
             z: number(position[2]),
         }
     }
 
-    /// Its corner with the lowest x and z, in metres.
-    pub fn corner(self) -> [f64; 2] {
-        [self.x as f64 * Self::SIZE, self.z as f64 * Self::SIZE]
+    /// The corner of `region` with the lowest x and z, in metres.
+    pub fn corner(self, region: Region) -> [f64; 2] {
+        [region.x as f64 * self.0, region.z as f64 * self.0]
+    }
+}
+
+/// The regions of a level that are closed, and the size they are of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClosedRegions {
+    pub size: RegionSize,
+    pub regions: BTreeSet<Region>,
+}
+
+impl ClosedRegions {
+    /// Everything is open.
+    pub fn none(size: RegionSize) -> Self {
+        Self {
+            size,
+            regions: BTreeSet::new(),
+        }
     }
 }
 
 /// The region of every object of a level in one file, but for the topmost
 /// objects `placeless` and what is under them.
-pub fn regions_of(level: &Value, placeless: &HashSet<String>) -> HashMap<String, Region> {
+pub fn regions_of(
+    level: &Value,
+    size: RegionSize,
+    placeless: &HashSet<String>,
+) -> HashMap<String, Region> {
     let objects = level["objects"].as_array().map_or(&[][..], Vec::as_slice);
     // Parents come before their children.
     let mut regions: HashMap<String, Region> = HashMap::with_capacity(objects.len());
@@ -65,7 +107,7 @@ pub fn regions_of(level: &Value, placeless: &HashSet<String>) -> HashMap<String,
                     .get("position")
                     .unwrap_or(&object["position"]);
                 let place = [0, 1, 2].map(|axis| place[axis].as_f64().unwrap_or(0.0));
-                Some(Region::of(place))
+                Some(size.region_at(place))
             }
         };
         if let Some(region) = region {
@@ -93,17 +135,19 @@ pub struct ReadInPart {
 /// `cache` ([`Index::open`]) only the files of what is open are read, and those
 /// that changed since.
 ///
-/// `None` when something is wrong with the files, or the level is in one file:
-/// [`crate::read`] says what, and reads it all. A closed object whose file is
-/// damaged after its head is found when its region opens.
+/// `None` when something is wrong with the files, the level is in one file, or
+/// `closed` are regions of another size than it has: [`crate::read`] says what
+/// is wrong, and reads it all. A closed object whose file is damaged after its
+/// head is found when its region opens.
 pub fn read_in_part(
     path: &Path,
-    closed: &BTreeSet<Region>,
+    closed: &ClosedRegions,
     cache: Option<&Path>,
 ) -> Result<Option<ReadInPart>> {
     journal::recover(path)?;
     let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
-    if !is_split(&header) {
+    let size = RegionSize::of(&header);
+    if !is_split(&header) || closed.size != size {
         return Ok(None);
     }
     let (index, problems) = Index::open(path, cache)?;
@@ -127,7 +171,7 @@ pub fn read_in_part(
     let (mut not_open, mut open) = (Vec::new(), Vec::new());
     let mut next: Vec<(&Descriptor, Option<Region>)> = Vec::new();
     for object in under(&mut children, None) {
-        let region = region_of(&object.transform);
+        let region = region_of(&object.transform, size);
         if region.is_none() && !object.placeless {
             return Ok(None);
         }
@@ -142,7 +186,7 @@ pub fn read_in_part(
         if let Some(region) = region {
             regions.insert(object.id.clone(), region);
         }
-        if region.is_some_and(|region| closed.contains(&region)) {
+        if region.is_some_and(|region| closed.regions.contains(&region)) {
             not_open.push(object.clone());
         } else {
             open.push(object);
@@ -188,10 +232,10 @@ fn under<'a>(
 }
 
 /// The region of a topmost object with this transform.
-fn region_of(transform: &Value) -> Option<Region> {
+fn region_of(transform: &Value, size: RegionSize) -> Option<Region> {
     let place = transform.get("position")?;
     let at = |axis: usize| place[axis].as_f64();
-    Some(Region::of([at(0)?, at(1)?, at(2)?]))
+    Some(size.region_at([at(0)?, at(1)?, at(2)?]))
 }
 
 impl SplitLevel {

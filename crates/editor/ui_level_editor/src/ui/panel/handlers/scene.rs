@@ -259,8 +259,7 @@ fn focus_camera(
 fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
     // It opens whole: what was closed in it before was of its old files.
     if let Some(project) = engine_state::get_project_path() {
-        let nothing = std::collections::BTreeSet::new();
-        if let Err(error) = crate::state::regions::remember(project.as_ref(), path, nothing) {
+        if let Err(error) = crate::state::regions::remember(project.as_ref(), path, None) {
             tracing::warn!("Which regions were closed is not forgotten: {error:#}");
         }
     }

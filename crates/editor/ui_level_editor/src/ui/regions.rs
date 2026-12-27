@@ -62,7 +62,7 @@ fn remember(state: &StateArc, cx: &mut App) {
     let (Some(level), Some(project)) = (state.scene.current_scene.clone(), project) else {
         return;
     };
-    let closed = split_files::closed_regions(&state.scene.world());
+    let closed = split_files::closed_with_size(&state.scene.world());
     let write = async move {
         if let Err(error) = regions::remember(project.as_ref(), &level, closed) {
             tracing::warn!("Which regions are closed is not remembered: {error:#}");

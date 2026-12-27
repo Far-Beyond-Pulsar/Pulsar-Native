@@ -517,7 +517,7 @@ fn what_is_open_does_not_show_in_the_files() {
         let nothing = HashSet::new();
         split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
 
-        let regions = regions_of(&level, &HashSet::new());
+        let regions = regions_of(&level, RegionSize::DEFAULT, &HashSet::new());
         assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
         assert_eq!(regions[&ids[3]], Region { x: 1, z: -1 });
         let mut edit = |region: Region, name: &str| {
@@ -583,20 +583,24 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     save(&project, &mut split.unwrap(), &level, &[]);
     let whole = read(&project.level).unwrap().level;
     let lamp = id_of(&whole, "Lamp");
-    let far = Region::of([5000.0, 0.0, 0.0]);
-    let open = |closed: &BTreeSet<Region>| {
+    let size = RegionSize::DEFAULT;
+    let far = size.region_at([5000.0, 0.0, 0.0]);
+    let open = |closed: &ClosedRegions| {
         let read = read_in_part(&project.level, closed, Some(&cache));
         read.unwrap().unwrap()
     };
 
     // With nothing closed it is the level.
-    let all = open(&BTreeSet::new());
+    let all = open(&ClosedRegions::none(size));
     assert_eq!(all.level, whole);
-    let regions = regions_of(&whole, &HashSet::new());
+    let regions = regions_of(&whole, size, &HashSet::new());
     assert_eq!(all.regions, regions);
     assert!(all.closed.is_empty());
 
-    let closed = BTreeSet::from([far]);
+    let closed = ClosedRegions {
+        size,
+        regions: BTreeSet::from([far]),
+    };
     let part = open(&closed);
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
     assert_eq!(part.regions, regions);
@@ -625,7 +629,7 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
     assert_eq!(names(&open(&closed).level), ["Town", "Mill", "Inn"]);
     // What is damaged and open is for `read`, which says so.
-    let none = read_in_part(&project.level, &BTreeSet::new(), Some(&cache));
+    let none = read_in_part(&project.level, &ClosedRegions::none(size), Some(&cache));
     assert!(none.unwrap().is_none());
     std::fs::write(&file, text).unwrap();
     let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
@@ -640,7 +644,7 @@ fn what_has_no_place_is_in_no_region() {
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
     let placeless = HashSet::from([town.clone()]);
-    let regions = regions_of(&level, &placeless);
+    let regions = regions_of(&level, RegionSize::DEFAULT, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
         [&id_of(&level, "Lamp")],
@@ -651,10 +655,54 @@ fn what_has_no_place_is_in_no_region() {
     let saved = split.save(&project.level, &level, &HashSet::new(), &describe);
     assert_eq!(saved.unwrap().written, 1);
 
-    let closed = regions.values().copied().collect();
+    let closed = ClosedRegions {
+        size: RegionSize::DEFAULT,
+        regions: regions.values().copied().collect(),
+    };
     let part = read_in_part(&project.level, &closed, None)
         .unwrap()
         .unwrap();
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
     assert_eq!(part.regions, regions);
+}
+
+#[test]
+fn a_level_says_how_large_its_regions_are() {
+    let of = |set: Value| {
+        let level = json!({"world_settings": {(RegionSize::KEY): set}});
+        RegionSize::of(&level).metres()
+    };
+    assert_eq!(of(json!(100.5)), 100.5);
+    assert_eq!([of(json!(63.0)), of(json!(-5))], [64.0, 64.0]);
+    assert_eq!([of(json!("large")), of(Value::Null)], [512.0, 512.0]);
+    assert_eq!(RegionSize::of(&json!({})), RegionSize::DEFAULT);
+
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    level["world_settings"][RegionSize::KEY] = json!(100.0);
+    change(&mut level, "Lamp")["transform"] = json!({"position": [250.0, 0.0, -1.0]});
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let whole = read(&project.level).unwrap().level;
+    let size = RegionSize::of(&whole);
+    let regions = regions_of(&whole, size, &HashSet::new());
+    let far = Region { x: 2, z: -1 };
+    assert_eq!(regions[&id_of(&whole, "Lamp")], far);
+    assert_eq!(regions[&id_of(&whole, "Mill")], Region { x: 0, z: -1 });
+    assert_eq!(size.corner(far), [200.0, -100.0]);
+
+    let mut closed = ClosedRegions {
+        size,
+        regions: BTreeSet::from([far]),
+    };
+    let part = read_in_part(&project.level, &closed, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
+    assert_eq!(part.regions, regions);
+    // The same numbers of another size are other ground.
+    closed.size = RegionSize::DEFAULT;
+    let none = read_in_part(&project.level, &closed, None);
+    assert!(none.unwrap().is_none());
 }
