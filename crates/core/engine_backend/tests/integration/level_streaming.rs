@@ -16,6 +16,8 @@ use pulsar_scenedb::World;
 use serde_json::{json, Value};
 use std::time::Duration;
 
+mod on_the_way;
+
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
     category = "Test",
