@@ -1,4 +1,5 @@
 use super::*;
+use engine_backend::scene::level_streaming::placeless;
 use rust_i18n::t;
 use ui::confirm::Confirmation;
 use ui::ContextModal as _;
@@ -256,12 +257,19 @@ fn focus_camera(
 
 /// Runs on a worker. What to tell the user.
 fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
+    // It opens whole: what was closed in it before was of its old files.
+    if let Some(project) = engine_state::get_project_path() {
+        let nothing = std::collections::BTreeSet::new();
+        if let Err(error) = crate::state::regions::remember(project.as_ref(), path, nothing) {
+            tracing::warn!("Which regions were closed is not forgotten: {error:#}");
+        }
+    }
     if split {
         let name = engine_state::get_project_path()
             .and_then(|project| Some(path.strip_prefix(project).ok()?.to_owned()))
             .unwrap_or_else(|| path.to_owned());
         let name = name.to_string_lossy().replace('\\', "/");
-        let done = level_files::split_into_regions(path, &name, &|_, _| {})
+        let done = level_files::split_into_regions(path, &name, placeless)
             .map_err(|e| format!("{e:#}"))?;
         for (old, new) in &done.ids {
             tracing::debug!("The object {old} is {new} now");

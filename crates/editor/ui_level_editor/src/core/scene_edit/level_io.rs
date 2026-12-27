@@ -11,6 +11,7 @@ use super::classes::{self, project_registry};
 use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
+use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 
 use super::components::{get_components, replace_components};
@@ -664,7 +665,7 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     let files = super::split_files::open(path.as_ref())?;
     let mut prepared = match files {
         Some((level, split)) => {
-            let regions = level_files::regions_of(&level);
+            let regions = level_files::regions_of(&level, &placeless(&level));
             let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
             prepared.split = Some(split);
             prepared.regions = regions;
@@ -689,7 +690,7 @@ pub(crate) fn prepare_level_contents_for_hydration(
     // What the next save writes to.
     let files = super::split_files::open(path)?;
     if let Some((level, split)) = files {
-        prepared.regions = level_files::regions_of(&level);
+        prepared.regions = level_files::regions_of(&level, &placeless(&level));
         prepared.split = Some(split);
     }
     // Everything in the files that is not in the contents was deleted.
@@ -897,7 +898,7 @@ pub(crate) fn close_regions(
     for object in get_all_objects(world) {
         let region = match &object.parent {
             Some(parent) => gone.get(parent).map(|parent| parent.region),
-            None => Some(level_files::Region::of(object.transform.position)),
+            None => super::split_files::region_of(world, &object.id),
         };
         let Some(region) = region.filter(|it| regions.contains(it)) else {
             continue;

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
@@ -28,7 +29,8 @@ struct Files {
     /// Objects the world was given when the level opened. One of these that is
     /// not there any more was deleted.
     came_in: HashSet<ObjectId>,
-    /// The region of every object the files have.
+    /// The region of every object the files have, but for those that are in
+    /// none.
     regions: HashMap<ObjectId, Region>,
     closed: BTreeSet<Region>,
     /// What the Hierarchy shows of objects that are not open.
@@ -289,6 +291,14 @@ pub fn closed_regions_of(world: &World, ids: &[ObjectId]) -> BTreeSet<Region> {
     of.filter(|region| files.closed.contains(region)).collect()
 }
 
+/// The region the object `id` was in when the level was saved last. `None`: it
+/// has no place, and is always open.
+pub(super) fn region_of(world: &World, id: &str) -> Option<Region> {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    files.as_ref()?.regions.get(id).copied()
+}
+
 /// Every closed region.
 pub fn closed_regions(world: &World) -> BTreeSet<Region> {
     let open = world.extension::<Open>();
@@ -398,9 +408,12 @@ pub(super) fn save(
         None => files.came_in.clone(),
     };
     deleted.retain(|id| !here.contains(id));
+    let placeless = placeless(&level);
     let split = elsewhere.as_mut().unwrap_or(&mut files.level);
     let saved = split
-        .save_in_order(path, &level, &deleted, &places, &|_, _| {})
+        .save_in_order(path, &level, &deleted, &places, &|_, head| {
+            head.placeless = placeless.contains(&head.id);
+        })
         .map_err(|e| failed(&e))?;
     let closed = files.not_here(&files.closed);
     for id in &saved.missing {
@@ -413,12 +426,14 @@ pub(super) fn save(
         files.level = split;
         files.path = path.to_owned();
     }
-    here.retain(|id| !closed.contains(id));
-    files.came_in = here;
-    for id in &deleted {
+    // What has no place any more is in none.
+    for id in here.iter().chain(&deleted) {
         files.regions.remove(id);
     }
-    files.regions.extend(level_files::regions_of(&level));
+    let regions = level_files::regions_of(&level, &placeless);
+    files.regions.extend(regions);
+    here.retain(|id| !closed.contains(id));
+    files.came_in = here;
     files.revision = next_revision();
     Ok(())
 }

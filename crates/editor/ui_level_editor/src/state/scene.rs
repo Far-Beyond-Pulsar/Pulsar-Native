@@ -71,6 +71,9 @@ pub struct SceneDomain {
     /// rest, including entities spawned during Play without a StableId
     /// (which the snapshot restore can't see).
     play_entities: Option<HashSet<Entity>>,
+    /// Play started, and what is in closed regions is not in the world yet
+    /// ([`super::regions::bring_closed_regions`]).
+    pub(super) lacks_closed_regions: bool,
     /// Current editor mode.
     pub editor_mode: EditorMode,
     /// Bumped when a class update rebuilt placed instances, from
@@ -245,6 +248,7 @@ impl Default for SceneDomain {
             rebuild_epoch: 0,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
@@ -280,6 +284,7 @@ impl SceneDomain {
             rebuild_epoch: self.rebuild_epoch,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
@@ -954,8 +959,8 @@ impl SceneDomain {
                 .map(|(entity, ())| entity)
                 .collect();
             self.play_entities = Some(live);
-            // After it, so that Stop takes them out again.
-            self.bring_closed_regions();
+            // They come after it, so that Stop takes them out again.
+            self.lacks_closed_regions = true;
         }
         // The game's session owns the shared world from here: the editor's
         // construct pump delivers nothing until Stop (the game's own session
@@ -980,6 +985,7 @@ impl SceneDomain {
     /// once the game stopped (see `end_pie`), so no game code runs against
     /// the restored world.
     pub fn exit_play_mode(&mut self) {
+        self.lacks_closed_regions = false;
         if let Some(before) = self.play_entities.take() {
             let mut world = self.world_mut();
             let spawned: Vec<Entity> = world

@@ -108,25 +108,17 @@ impl SceneDomain {
     /// about to change them. `false` when they cannot be read.
     pub(super) fn open_regions_of(&mut self, ids: &[ObjectId]) -> bool {
         let regions = split_files::closed_regions_of(&self.world(), ids);
-        self.bring_regions(&regions, true)
+        self.read_and_open(&regions)
     }
 
     /// Open every region: a plugin's edit does not say what it changes. `false`
     /// when they cannot be read.
     pub(super) fn open_all_regions(&mut self) -> bool {
         let regions = split_files::closed_regions(&self.world());
-        self.bring_regions(&regions, true)
+        self.read_and_open(&regions)
     }
 
-    /// Every closed region into the world, for a game to play in. They are
-    /// still closed for the editor, which takes them out with the rest of what
-    /// the game leaves.
-    pub(super) fn bring_closed_regions(&mut self) {
-        let regions = split_files::closed_regions(&self.world());
-        self.bring_regions(&regions, false);
-    }
-
-    fn bring_regions(&mut self, regions: &BTreeSet<Region>, open: bool) -> bool {
+    fn read_and_open(&mut self, regions: &BTreeSet<Region>) -> bool {
         if regions.is_empty() {
             return true;
         }
@@ -136,8 +128,7 @@ impl SceneDomain {
         };
         let registry = classes::project_registry();
         match level_io::prepare_regions(&files, regions, &registry) {
-            Ok(prepared) if open => level_io::open_regions(&mut self.world_mut(), prepared),
-            Ok(mut prepared) => level_io::bring(&mut self.world_mut(), &mut prepared),
+            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
             Err(error) => {
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
@@ -147,6 +138,51 @@ impl SceneDomain {
         self.construct_pump.request_rescan();
         true
     }
+}
+
+/// Every closed region into the world, for a game to play in. They are still
+/// closed for the editor, which takes them out with the rest of what the game
+/// leaves. Runs on a worker, once for each time Play starts; it does nothing
+/// when Play stopped meanwhile.
+pub(crate) fn bring_closed_regions(
+    state: &parking_lot::RwLock<crate::state::LevelEditorState>,
+) -> Result<(), String> {
+    let closed = |scene: &SceneDomain| {
+        let world = scene.world();
+        (
+            split_files::files_of(&world),
+            split_files::closed_regions(&world),
+        )
+    };
+    let (files, regions) = {
+        let state = state.read();
+        if !state.scene.lacks_closed_regions {
+            return Ok(());
+        }
+        closed(&state.scene)
+    };
+    let prepared = match &files {
+        Some(files) if !regions.is_empty() => {
+            let registry = classes::project_registry();
+            Some(level_io::prepare_regions(files, &regions, &registry)?)
+        }
+        _ => None,
+    };
+    let mut state = state.write();
+    let scene = &mut state.scene;
+    let now = closed(scene);
+    let same_files = match (&files, &now.0) {
+        (Some(files), Some(now)) => Arc::ptr_eq(files, now),
+        (files, now) => files.is_none() && now.is_none(),
+    };
+    if !scene.lacks_closed_regions || !same_files || now.1 != regions {
+        return Ok(());
+    }
+    scene.lacks_closed_regions = false;
+    if let Some(mut prepared) = prepared {
+        level_io::bring(&mut scene.world_mut(), &mut prepared);
+    }
+    Ok(())
 }
 
 /// The most levels whose closed regions are remembered.

@@ -788,6 +788,11 @@ pub struct HierarchyPanel {
     /// The undo history's revision the rows were built at: edits to a
     /// component's fields (a mesh's movability) reach a row only this way.
     history_revision: Option<u64>,
+    /// [`split_files::regions_revision`] the rows were built at: closed objects
+    /// have rows and are not in the world.
+    ///
+    /// [`split_files::regions_revision`]: crate::scene_edit::split_files::regions_revision
+    regions_revision: Option<u64>,
     /// The other participants' selection the rows were built with.
     remote_seen: Vec<(u32, Vec<collab::ObjectId>)>,
     /// Whether the rows have been built at all.
@@ -871,6 +876,7 @@ impl HierarchyPanel {
             watch: None,
             pending: Default::default(),
             history_revision: None,
+            regions_revision: None,
             remote_seen: Vec::new(),
             built: false,
             cached_items: Arc::from([]),
@@ -897,11 +903,14 @@ impl HierarchyPanel {
                 }
             }
         };
+        let regions = Some(crate::scene_edit::split_files::regions_revision(&world));
         drop(world);
         let history = plugin_editor_api::undo::lock(state.scene.history()).revision();
         let edited = self.history_revision != Some(history);
         self.history_revision = Some(history);
-        self.pending.structure |= changes.structure || edited;
+        let opened = self.regions_revision != regions;
+        self.regions_revision = regions;
+        self.pending.structure |= changes.structure || edited || opened;
         self.pending.selection |= changes.selection;
         let remote = remote_selection(state);
         if remote != self.remote_seen {

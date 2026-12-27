@@ -41,11 +41,12 @@ fn unique_id(level: &str, id: &str) -> String {
 ///
 /// Every id that is not unique by itself is replaced, with all that names it.
 /// An id is a text like any other, so a text that is the same as an id by
-/// chance is replaced too.
+/// chance is replaced too. `placeless` says which topmost objects of the level,
+/// with their new ids, are in no region ([`Descriptor::placeless`]).
 pub fn split_into_regions(
     path: &Path,
     name: &str,
-    describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+    placeless: impl FnOnce(&Value) -> HashSet<String>,
 ) -> Result<Converted> {
     let mut level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
     anyhow::ensure!(!is_split(&level), "the level is split already");
@@ -61,7 +62,9 @@ pub fn split_into_regions(
         "the level has classes in an old form: open it in the editor and save it first"
     );
     let converted = make_split(&mut level, name)?;
-    SplitLevel::default().save(path, &level, &HashSet::new(), describe)?;
+    let placeless = placeless(&level);
+    let describe = |_: &Value, head: &mut Descriptor| head.placeless = placeless.contains(&head.id);
+    SplitLevel::default().save(path, &level, &HashSet::new(), &describe)?;
     Ok(converted)
 }
 

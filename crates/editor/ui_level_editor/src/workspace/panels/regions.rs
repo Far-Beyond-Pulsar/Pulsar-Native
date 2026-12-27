@@ -90,7 +90,8 @@ impl RegionsPanel {
         let side = (320.0 / widest as f32).clamp(6.0, 48.0);
         let place = |number: i64| px(number as f32 * side);
         let theme = cx.theme();
-        let (open, closed, border) = (theme.primary, theme.muted, theme.border);
+        // The lines are the panel's colour: they show between closed squares too.
+        let (open, closed, line) = (theme.primary, theme.muted, theme.sidebar);
         let squares: Vec<_> = self
             .shown
             .iter()
@@ -113,7 +114,7 @@ impl RegionsPanel {
                     .top(place(region.z - top))
                     .size(px(side))
                     .border_1()
-                    .border_color(border)
+                    .border_color(line)
                     .bg(if is_open { open } else { closed })
                     .cursor_pointer()
                     .tooltip(move |window, cx| {

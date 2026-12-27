@@ -1,6 +1,6 @@
 //! Regions of a split level that open and close in the editor.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_backend::scene::SceneWorldExt as _;
@@ -16,7 +16,7 @@ use crate::scene_edit::level_io::{
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
-use crate::state::regions::RegionsBusy;
+use crate::state::regions::{bring_closed_regions, RegionsBusy};
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
 use crate::ui::save::save_now;
@@ -66,7 +66,7 @@ impl Editor {
                 add_object(&mut world, data, parent);
             }
             crate::scene_edit::level_io::save_to_file(&world, &level).unwrap();
-            level_files::split_into_regions(&level, "town.level", &|_, _| {}).unwrap();
+            level_files::split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
             load_from_file(&mut world, &level).unwrap();
         }
         state.scene.set_current_scene(Some(level.clone()), false);
@@ -184,15 +184,20 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     let folder = tempfile::tempdir().unwrap();
     let editor = Editor::new(folder.path(), true);
     let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
-    let mut state = editor.state.write();
-    state.scene.close_regions(&all).unwrap();
-    let count = |state: &LevelEditorState| get_all_objects(&state.scene.world()).len();
-    assert_eq!(count(&state), 0);
-    state.scene.enter_play_mode();
-    assert_eq!(count(&state), 9);
-    state.scene.exit_play_mode();
-    assert_eq!(count(&state), 0);
-    drop(state);
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let count = || get_all_objects(&editor.state.read().scene.world()).len();
+    assert_eq!(count(), 0);
+    editor.state.write().scene.enter_play_mode();
+    // A second time, as when Play is pressed again, nothing comes twice.
+    for _ in 0..2 {
+        bring_closed_regions(&editor.state).unwrap();
+        assert_eq!(count(), 9);
+    }
+    editor.state.write().scene.exit_play_mode();
+    assert_eq!(count(), 0);
+    // Play was stopped before they were read.
+    bring_closed_regions(&editor.state).unwrap();
+    assert_eq!(count(), 0);
     let before = editor.files();
     editor.save();
     assert_eq!(editor.files(), before);

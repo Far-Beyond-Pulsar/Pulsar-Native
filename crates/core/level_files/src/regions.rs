@@ -2,9 +2,10 @@
 //!
 //! An object is in the region its topmost parent stands in, so what belongs
 //! together opens together. No file says which region it is in: moving an
-//! object changes its own file and nothing else.
+//! object changes its own file and nothing else. What has no place, like the
+//! sun, is in no region ([`Descriptor::placeless`]): it is always open.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
@@ -46,8 +47,9 @@ impl Region {
     }
 }
 
-/// The region of every object of a level in one file.
-pub fn regions_of(level: &Value) -> HashMap<String, Region> {
+/// The region of every object of a level in one file, but for the topmost
+/// objects `placeless` and what is under them.
+pub fn regions_of(level: &Value, placeless: &HashSet<String>) -> HashMap<String, Region> {
     let objects = level["objects"].as_array().map_or(&[][..], Vec::as_slice);
     // Parents come before their children.
     let mut regions: HashMap<String, Region> = HashMap::with_capacity(objects.len());
@@ -55,14 +57,20 @@ pub fn regions_of(level: &Value) -> HashMap<String, Region> {
         let Some(id) = object["id"].as_str() else {
             continue;
         };
-        let above = object["parent"].as_str().and_then(|it| regions.get(it));
-        let region = above.copied().unwrap_or_else(|| {
-            let place = object["transform"]
-                .get("position")
-                .unwrap_or(&object["position"]);
-            Region::of([0, 1, 2].map(|axis| place[axis].as_f64().unwrap_or(0.0)))
-        });
-        regions.insert(id.to_owned(), region);
+        let region = match object["parent"].as_str() {
+            Some(parent) => regions.get(parent).copied(),
+            None if placeless.contains(id) => None,
+            None => {
+                let place = object["transform"]
+                    .get("position")
+                    .unwrap_or(&object["position"]);
+                let place = [0, 1, 2].map(|axis| place[axis].as_f64().unwrap_or(0.0));
+                Some(Region::of(place))
+            }
+        };
+        if let Some(region) = region {
+            regions.insert(id.to_owned(), region);
+        }
     }
     regions
 }
@@ -77,7 +85,7 @@ pub struct ReadInPart {
     pub closed: Vec<Descriptor>,
     /// Every object, in the level's order.
     pub order: Vec<String>,
-    /// The region of every object.
+    /// The region of every object that is in one.
     pub regions: HashMap<String, Region>,
 }
 
@@ -117,25 +125,30 @@ pub fn read_in_part(
     let mut order = Vec::with_capacity(index.len());
     let mut regions = HashMap::with_capacity(index.len());
     let (mut not_open, mut open) = (Vec::new(), Vec::new());
-    let mut next: Vec<(&Descriptor, Option<Region>)> =
-        under(&mut children, None).map(|it| (it, None)).collect();
-    while let Some((object, region)) = next.pop() {
-        let Some(region) = region.or_else(|| region_of(&object.transform)) else {
+    let mut next: Vec<(&Descriptor, Option<Region>)> = Vec::new();
+    for object in under(&mut children, None) {
+        let region = region_of(&object.transform);
+        if region.is_none() && !object.placeless {
             return Ok(None);
-        };
+        }
+        next.push((object, region.filter(|_| !object.placeless)));
+    }
+    while let Some((object, region)) = next.pop() {
         // Its file is from before its head had this.
         if object.object_type.is_null() {
             return Ok(None);
         }
         order.push(object.id.clone());
-        regions.insert(object.id.clone(), region);
-        if closed.contains(&region) {
+        if let Some(region) = region {
+            regions.insert(object.id.clone(), region);
+        }
+        if region.is_some_and(|region| closed.contains(&region)) {
             not_open.push(object.clone());
         } else {
             open.push(object);
         }
         let below = under(&mut children, Some(&object.id));
-        next.extend(below.map(|below| (below, Some(region))));
+        next.extend(below.map(|below| (below, region)));
     }
 
     let folder = objects_folder(path);

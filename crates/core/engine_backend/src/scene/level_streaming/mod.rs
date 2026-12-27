@@ -33,7 +33,9 @@ pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
-pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
+pub use plan::{
+    placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+};
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 

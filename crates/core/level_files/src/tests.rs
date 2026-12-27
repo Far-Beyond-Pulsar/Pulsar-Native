@@ -44,7 +44,7 @@ fn split_town() -> Project {
     let folder = tempfile::tempdir().unwrap();
     let level = folder.path().join("town.level");
     std::fs::write(&level, town().to_string()).unwrap();
-    let converted = split_into_regions(&level, "town.level", &|_, _| {}).unwrap();
+    let converted = split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
     assert_eq!((converted.objects, converted.ids.len()), (4, 4));
     Project { folder, level }
 }
@@ -138,7 +138,7 @@ fn there_and_back_changes_nothing() {
     assert!(one.split.is_none());
     assert_eq!(one.level["objects"], before["objects"]);
     assert_eq!(one.level["components"], before["components"]);
-    let again = split_into_regions(&project.level, "town.level", &|_, _| {}).unwrap();
+    let again = split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
     assert!(again.ids.is_empty(), "the ids are unique now");
     assert_eq!(files(project.folder.path()), split);
 }
@@ -473,7 +473,7 @@ fn what_a_large_level_costs() {
     };
     let cache = folder.path().join("index.json");
     time("split", &mut || {
-        drop(split_into_regions(&path, "large.level", &|_, _| {}).unwrap())
+        drop(split_into_regions(&path, "large.level", |_| HashSet::new()).unwrap())
     });
     time("index, no cache", &mut || {
         drop(Index::open(&path, Some(&cache)).unwrap())
@@ -517,7 +517,7 @@ fn what_is_open_does_not_show_in_the_files() {
         let nothing = HashSet::new();
         split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
 
-        let regions = regions_of(&level);
+        let regions = regions_of(&level, &HashSet::new());
         assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
         assert_eq!(regions[&ids[3]], Region { x: 1, z: -1 });
         let mut edit = |region: Region, name: &str| {
@@ -592,13 +592,14 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     // With nothing closed it is the level.
     let all = open(&BTreeSet::new());
     assert_eq!(all.level, whole);
-    assert_eq!(all.regions, regions_of(&whole));
+    let regions = regions_of(&whole, &HashSet::new());
+    assert_eq!(all.regions, regions);
     assert!(all.closed.is_empty());
 
     let closed = BTreeSet::from([far]);
     let part = open(&closed);
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
-    assert_eq!(part.regions, regions_of(&whole));
+    assert_eq!(part.regions, regions);
     let objects = whole["objects"].as_array().unwrap().iter();
     let order: Vec<&str> = objects.map(|it| it["id"].as_str().unwrap()).collect();
     assert_eq!(part.order, order);
@@ -629,4 +630,31 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     std::fs::write(&file, text).unwrap();
     let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
     assert_eq!(names(&some.unwrap()), ["Lamp"]);
+}
+
+/// What is said to have no place is open with every region closed, and so is
+/// what is under it.
+#[test]
+fn what_has_no_place_is_in_no_region() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let town = id_of(&level, "Town");
+    let placeless = HashSet::from([town.clone()]);
+    let regions = regions_of(&level, &placeless);
+    assert_eq!(
+        regions.keys().collect::<Vec<_>>(),
+        [&id_of(&level, "Lamp")],
+        "only what stands alone is in one"
+    );
+    let describe = |_: &Value, head: &mut Descriptor| head.placeless = head.id == town;
+    let mut split = split.unwrap();
+    let saved = split.save(&project.level, &level, &HashSet::new(), &describe);
+    assert_eq!(saved.unwrap().written, 1);
+
+    let closed = regions.values().copied().collect();
+    let part = read_in_part(&project.level, &closed, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
+    assert_eq!(part.regions, regions);
 }
