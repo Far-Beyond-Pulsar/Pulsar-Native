@@ -585,9 +585,9 @@ impl Tree {
                 *kept_by.entry(class.clone()).or_insert(0) += 1;
             }
             let (bounds, solid) = own.boxes(&matrix);
-            reasons.push(own.reason);
             solid_as_shown.push(own.solid_as_shown);
             seen.push(own.seen(&in_world));
+            reasons.push(own.reason);
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
