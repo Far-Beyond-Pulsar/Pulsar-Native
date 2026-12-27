@@ -282,7 +282,7 @@ impl QueueInner {
                     shared: Arc::clone(&shared),
                 },
             );
-            Self::prune(&mut state)
+            Self::prune(&mut state, MAX_FINISHED_TASKS)
         };
         for id in forgotten {
             log::unregister(id);
@@ -298,14 +298,23 @@ impl QueueInner {
         shared
     }
 
-    /// Forget the oldest finished, unstarred tasks beyond the history limit.
-    fn prune(state: &mut QueueState) -> Vec<TaskId> {
+    /// Forget every finished, unstarred task and its log.
+    pub(crate) fn clear_history(&self) {
+        let forgotten = Self::prune(&mut self.state.lock(), 0);
+        for id in forgotten {
+            log::unregister(id);
+        }
+        self.changed();
+    }
+
+    /// Forget the oldest finished, unstarred tasks beyond the newest `keep`.
+    fn prune(state: &mut QueueState, keep: usize) -> Vec<TaskId> {
         let finished = state
             .records
             .values()
             .filter(|record| record.snapshot.status.is_finished())
             .count();
-        if finished <= MAX_FINISHED_TASKS {
+        if finished <= keep {
             return Vec::new();
         }
         let drop_ids: Vec<TaskId> = state
@@ -313,7 +322,7 @@ impl QueueInner {
             .values()
             .filter(|record| record.snapshot.status.is_finished() && !record.snapshot.starred)
             .map(|record| record.snapshot.id)
-            .take(finished - MAX_FINISHED_TASKS)
+            .take(finished - keep)
             .collect();
         for id in &drop_ids {
             state.records.remove(id);
