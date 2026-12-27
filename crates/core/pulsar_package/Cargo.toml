@@ -24,6 +24,8 @@ scripting = []
 link-plugins = ["dep:installed_plugins", "installed_plugins/editor"]
 
 [dependencies]
+# A level in one file or many.
+level_files = { workspace = true }
 pulsar_content = { workspace = true }
 engine_fs = { workspace = true }
 # Every installed plugin's root crate (feature `link-plugins`): the cook runs their record

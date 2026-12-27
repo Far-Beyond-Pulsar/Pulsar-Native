@@ -315,7 +315,7 @@ fn prepare(
         patch_level(&mut prepared, &saved.save);
     }
     prepared.validate().map_err(|e| e.to_string())?;
-    let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
+    let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
     let cells = shape

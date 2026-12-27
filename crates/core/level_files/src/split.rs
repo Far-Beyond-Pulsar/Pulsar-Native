@@ -208,7 +208,6 @@ impl SplitLevel {
         // Sections of the objects.
         header.remove("objects");
         header.remove("components");
-        header.remove("blueprint_bindings");
         header.insert("version".into(), SPLIT_VERSION.into());
         let list = level.get("objects").and_then(Value::as_array);
         let list = list.map_or(&[][..], Vec::as_slice);
@@ -232,14 +231,13 @@ impl SplitLevel {
                 orders[*place] = key;
             }
         }
-        let section = |section: &str, id: &str| level.get(section)?.get(id);
         let ids: HashSet<&str> = list.iter().filter_map(|value| text(value, "id")).collect();
         let mut objects = Vec::with_capacity(list.len());
         for (value, order) in list.iter().zip(orders) {
             let map = value.as_object().context("an object is no object")?;
             let id = text(value, "id").unwrap_or_default();
-            let mut object = Object::new(map, section("components", id), order);
-            object.bindings = section("blueprint_bindings", id).cloned();
+            let components = level.get("components").and_then(|all| all.get(id));
+            let mut object = Object::new(map, components, order);
             // Its parent may come back: another branch has it, or its file
             // could not be read.
             let lost = self.objects.get(id).and_then(|it| it.lost_parent.as_ref());
@@ -354,7 +352,6 @@ fn join(header: Value, objects: Vec<Object>) -> Value {
     };
     let mut list = Vec::with_capacity(objects.len());
     let mut components = Map::new();
-    let mut bindings = Map::new();
     // What comes next, and the names above it.
     let mut next: Vec<(usize, String)> = Vec::new();
     next.extend(
@@ -368,7 +365,6 @@ fn join(header: Value, objects: Vec<Object>) -> Value {
             descriptor,
             object,
             components: own,
-            bindings: bound,
         } = &objects[place];
         let mut object = object.clone();
         let scene_path = format!("{above}{}", descriptor.name);
@@ -386,9 +382,6 @@ fn join(header: Value, objects: Vec<Object>) -> Value {
         if let Some(own) = own {
             components.insert(descriptor.id.clone(), own.clone());
         }
-        if let Some(bound) = bound {
-            bindings.insert(descriptor.id.clone(), bound.clone());
-        }
         let below = below.iter().rev();
         next.extend(below.map(|place| (*place, format!("{scene_path}/"))));
     }
@@ -399,8 +392,5 @@ fn join(header: Value, objects: Vec<Object>) -> Value {
     level.insert("version".into(), OBJECTS_VERSION.into());
     level.insert("objects".into(), list.into());
     level.insert("components".into(), components.into());
-    if !bindings.is_empty() {
-        level.insert("blueprint_bindings".into(), bindings.into());
-    }
     Value::Object(level)
 }

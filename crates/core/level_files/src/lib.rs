@@ -26,7 +26,7 @@ use serde_json::Value;
 
 pub use convert::{convert_to_one_file, new_id, split_into_regions, Converted};
 pub use index::Index;
-pub use object::Descriptor;
+pub use object::{is_unique_id, Descriptor};
 pub use split::{Saved, SplitLevel};
 
 /// The format of a split level's header. Engines that do not know it refuse
@@ -100,7 +100,11 @@ pub fn read_text(path: &Path) -> Result<String> {
     if !split {
         return Ok(text);
     }
-    Ok(serde_json::to_string(&read(path)?.level)?)
+    let read = read(path)?;
+    for problem in &read.problems {
+        tracing::warn!(level = %path.display(), ?problem, "Something is wrong with the level's files");
+    }
+    Ok(serde_json::to_string(&read.level)?)
 }
 
 /// `value` as text that is the same whoever writes it: sorted keys, one per

@@ -10,3 +10,4 @@ mod example_levels;
 mod level_rules;
 mod newer_format;
 mod objects;
+mod split_files;

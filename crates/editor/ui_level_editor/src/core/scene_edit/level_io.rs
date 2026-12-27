@@ -138,6 +138,7 @@ pub(crate) fn save_with_classes_and_settings<P: AsRef<Path>>(
 }
 
 fn read_existing_world_settings(path: &Path) -> WorldSettingsData {
+    // The header is enough of a split level.
     virtual_fs::read_file(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -166,6 +167,9 @@ pub struct LevelSnapshot {
     /// The plugins' editor data by key ([`crate::extend::EditorData`]).
     /// None for world-only saves, which preserve the file's.
     pub editor_data: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    /// The files of the level, when it is split and this is a save of the
+    /// level itself. A copy is one file.
+    pub split: Option<super::split_files::Handle>,
 }
 
 /// Capture what [`write_level`] writes. `registry` should be the project's
@@ -197,6 +201,7 @@ pub fn snapshot_level(
         editor_camera,
         world_settings,
         editor_data: None,
+        split: None,
     }
 }
 
@@ -210,6 +215,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         editor_camera,
         world_settings,
         editor_data,
+        split,
     } = snapshot;
     if let Some(parent_dir) = path.parent() {
         virtual_fs::create_dir_all(parent_dir)
@@ -222,7 +228,8 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     // destroy it).
     let existing_json = virtual_fs::read_file(path)
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok());
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(super::split_files::header_as_level);
     let existing_file = existing_json
         .as_deref()
         .and_then(|json| serde_json::from_str::<LevelFile>(json).ok());
@@ -266,6 +273,11 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         world_settings,
         editor,
     };
+    if let Some(split) = split {
+        super::split_files::save(&split, path, &level_file)?;
+        tracing::info!("Scene saved to: {} and its objects", path.display());
+        return Ok(());
+    }
     let json = serde_json::to_string_pretty(&level_file)
         .map_err(|e| format!("Failed to serialize: {e}"))?;
     // Staged and renamed into place: a crash or a full disk mid-write must
@@ -513,6 +525,10 @@ pub(crate) struct PreparedLevel {
     pub(crate) editor: LevelEditorFileState,
     pub(crate) world_settings: WorldSettingsData,
     registry: ClassRegistry,
+    /// The files of a split level.
+    split: Option<level_files::SplitLevel>,
+    /// The objects that hydration has to bring in.
+    object_ids: Vec<ObjectId>,
 }
 
 impl PreparedLevel {
@@ -538,9 +554,21 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
 ) -> Result<PreparedLevel, String> {
-    let bytes =
-        virtual_fs::read_file(path.as_ref()).map_err(|e| format!("Failed to read file: {e}"))?;
-    prepare_level_bytes_for_hydration(bytes, path, registry)
+    let files = super::split_files::open(path.as_ref())?;
+    let mut prepared = match files {
+        Some((level, split)) => {
+            let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
+            prepared.split = Some(split);
+            prepared
+        }
+        None => {
+            let bytes = virtual_fs::read_file(path.as_ref())
+                .map_err(|e| format!("Failed to read file: {e}"))?;
+            prepare_level_bytes_for_hydration(bytes, path, registry)?
+        }
+    };
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+    Ok(prepared)
 }
 
 /// Prepare the level at `path` with other contents than the file has.
@@ -548,7 +576,15 @@ pub(crate) fn prepare_level_contents_for_hydration(
     contents: Vec<u8>,
     path: &Path,
 ) -> Result<PreparedLevel, String> {
-    prepare_level_bytes_for_hydration(contents, path, &project_registry())
+    let mut prepared = prepare_level_bytes_for_hydration(contents, path, &project_registry())?;
+    // What the next save writes to.
+    let files = super::split_files::open(path)?;
+    prepared.split = files.map(|(_, split)| split);
+    // Everything in the files that is not in the contents was deleted.
+    if let Some(split) = &prepared.split {
+        prepared.object_ids = split.ids().map(str::to_owned).collect();
+    }
+    Ok(prepared)
 }
 
 /// Prepare an untitled scene on the loader worker, without a temporary file.
@@ -565,6 +601,8 @@ pub(crate) fn prepare_new_level_for_hydration(
             editor: LevelEditorFileState::default(),
             world_settings: WorldSettingsData::default(),
             registry: ClassRegistry::default(),
+            split: None,
+            object_ids: Vec::new(),
         }),
     }
 }
@@ -607,8 +645,16 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
     registry: &ClassRegistry,
 ) -> Result<PreparedLevel, String> {
     let json = String::from_utf8(bytes).map_err(|e| format!("File is not valid UTF-8: {e}"))?;
-    let mut value: serde_json::Value =
+    let value: serde_json::Value =
         serde_json::from_str(&json).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+    prepare_level_value_for_hydration(value, path, registry)
+}
+
+fn prepare_level_value_for_hydration<P: AsRef<Path>>(
+    mut value: serde_json::Value,
+    path: P,
+    registry: &ClassRegistry,
+) -> Result<PreparedLevel, String> {
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
     if report.changed() {
         tracing::info!(
@@ -638,6 +684,8 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
         editor: level_file.editor.unwrap_or_default(),
         world_settings,
         registry: registry.clone(),
+        split: None,
+        object_ids: Vec::new(),
     })
 }
 
@@ -681,6 +729,12 @@ fn finish_prepared_hydration_with_registry(
     registry: &ClassRegistry,
     deferred: bool,
 ) {
+    super::split_files::opened(
+        world,
+        &prepared.path,
+        prepared.split.clone(),
+        &prepared.object_ids,
+    );
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
     // slot (`docs/public/docs/engine-dev/scene-data/frames.md`).
@@ -746,6 +800,8 @@ mod interactive_hydration_tests {
                 editor: LevelEditorFileState::default(),
                 world_settings: WorldSettingsData::default(),
                 registry: ClassRegistry::default(),
+                split: None,
+                object_ids: Vec::new(),
             };
             {
                 let mut store = loading_scene.write();

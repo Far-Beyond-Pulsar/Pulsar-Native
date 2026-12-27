@@ -817,9 +817,8 @@ fn load_scene_file(
         path: path.display().to_string(),
         message,
     };
-    let bytes = engine_fs::virtual_fs::read_file(path).map_err(|e| io_error(e.to_string()))?;
-    let mut value: Value =
-        serde_json::from_slice(&bytes).map_err(|e| parse_error(e.to_string()))?;
+    let text = level_files::read_text(path).map_err(|e| io_error(e.to_string()))?;
+    let mut value: Value = serde_json::from_str(&text).map_err(|e| parse_error(e.to_string()))?;
     // Migrate on the raw JSON first: it still sees fields the typed
     // `SceneFile` drops (a `Blueprint` object type, a flat `script_asset`).
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);

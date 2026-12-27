@@ -64,7 +64,7 @@ mod drawn {
     /// own (`tick::levels`).
     pub fn select_level_pipeline(content_root: &Path, level: Option<&Path>) {
         let json = level.and_then(|path| {
-            engine_fs::virtual_fs::read_to_string(path)
+            level_files::read_text(path)
                 .map_err(|error| {
                     tracing::warn!(level = %path.display(), "Level not read for its render pipeline: {error}");
                 })

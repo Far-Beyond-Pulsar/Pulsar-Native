@@ -44,7 +44,6 @@ pub(crate) struct Object {
     pub object: Map<String, Value>,
     /// `None`: the level has no list for it.
     pub components: Option<Value>,
-    pub bindings: Option<Value>,
 }
 
 /// Follow from the other objects, so they are in no file.
@@ -106,7 +105,6 @@ impl Object {
             },
             object,
             components: components.cloned(),
-            bindings: None,
         }
     }
 
@@ -116,14 +114,11 @@ impl Object {
         struct File {
             descriptor: Value,
             #[serde(skip_serializing_if = "Option::is_none")]
-            blueprint_bindings: Option<Value>,
-            #[serde(skip_serializing_if = "Option::is_none")]
             components: Option<Value>,
             object: Value,
         }
         let file = File {
             descriptor: crate::sorted(&serde_json::to_value(&self.descriptor)?),
-            blueprint_bindings: self.bindings.as_ref().map(crate::sorted),
             components: self.components.as_ref().map(crate::sorted),
             object: crate::sorted(&Value::Object(self.object.clone())),
         };
@@ -137,8 +132,6 @@ impl Object {
         struct File {
             descriptor: Descriptor,
             #[serde(default)]
-            blueprint_bindings: Option<Value>,
-            #[serde(default)]
             components: Option<Value>,
             #[serde(default)]
             object: Map<String, Value>,
@@ -149,7 +142,6 @@ impl Object {
             descriptor: file.descriptor,
             object: file.object,
             components: file.components,
-            bindings: file.blueprint_bindings,
         })
     }
 }
@@ -209,7 +201,7 @@ fn add_names(value: &Value, names: &mut BTreeSet<String>) {
 }
 
 /// Whether it is written as [`new_id`](crate::convert::new_id) writes them.
-pub(crate) fn is_unique_id(text: &str) -> bool {
+pub fn is_unique_id(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(place, byte)| match place {
             8 | 13 | 18 | 23 => byte == b'-',

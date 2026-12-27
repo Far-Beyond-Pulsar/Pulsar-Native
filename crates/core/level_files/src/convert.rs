@@ -55,6 +55,11 @@ pub fn split_into_regions(
         "{} is there already",
         folder.display()
     );
+    let bindings = level.get("blueprint_bindings").and_then(Value::as_object);
+    anyhow::ensure!(
+        bindings.is_none_or(Map::is_empty),
+        "the level has classes in an old form: open it in the editor and save it first"
+    );
     let mut converted = Converted::default();
     let objects = level.get("objects").and_then(Value::as_array);
     for object in objects.into_iter().flatten() {
@@ -96,7 +101,7 @@ fn rename_ids(level: &mut Value, ids: &HashMap<String, String>) {
                     }
                 }
             }
-            ("components" | "blueprint_bindings", Value::Object(of)) => {
+            ("components", Value::Object(of)) => {
                 let entries = std::mem::take(of).into_iter();
                 let renamed = entries.map(|(id, mut value)| {
                     rename(&mut value, ids);

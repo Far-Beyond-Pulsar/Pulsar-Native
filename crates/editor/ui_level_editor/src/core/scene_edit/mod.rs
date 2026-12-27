@@ -33,6 +33,7 @@ pub mod history;
 pub mod level_io;
 pub mod objects;
 pub mod origin;
+pub mod split_files;
 
 #[cfg(test)]
 mod default_level;
