@@ -26,7 +26,9 @@ use std::sync::Arc;
 /// against a real project yet; a reasonable starting point for a v1.
 /// Hard cap on retained undo/redo checkpoints. These contain scene snapshots,
 /// so this is a memory and worst-case restore-cost limit, not just a UI limit.
-const MAX_UNDO_HISTORY: usize = 32;
+/// Modelling takes many small steps, so the history is deep; the entries are
+/// also held to the history's byte budget ([`SceneEdit::bytes`]).
+const MAX_UNDO_HISTORY: usize = 256;
 
 // ── Editor mode ────────────────────────────────────────────────────────────
 
@@ -143,7 +145,19 @@ impl UndoEntry for SceneEdit {
             SceneEdit::Extension(edit) => edit.label(),
         }
     }
+
+    fn bytes(&self) -> usize {
+        match self {
+            SceneEdit::Scene(delta) => {
+                delta.before.estimated_bytes() + delta.after.estimated_bytes()
+            }
+            SceneEdit::Extension(_) => 0,
+        }
+    }
 }
+
+const OVERTAKEN_UNDO_NOTICE: &str = "Someone else changed this object after your edit, \
+     and undo would take their change back too. Undo again to do it anyway.";
 
 const STALE_SELECTION_NOTICE: &str = "The selection inside this object was dropped: what it \
     held has been replaced since (its file changed). Nothing was changed; select again.";
@@ -552,28 +566,35 @@ impl SceneDomain {
                 return false;
             }
             let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
-            let shared_post = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
-            let post = scene_edit::history::capture_history_subset(&world, &ids);
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*before);
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
-            shared_pair = shared_post.map(|post| {
-                (
-                    self.collab
-                        .as_ref()
-                        .map(|s| s.lock().capture(&world, &ids))
-                        .unwrap_or_default(),
-                    post,
-                )
-            });
+            let shared_pre = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*now);
                 }
             }
+            // A kind may take the drag into its own data (scale into the
+            // shape), in this same step.
+            for (entity, _, before, _) in &changed {
+                for bake in crate::extend::transform_bakes() {
+                    (bake.bake)(&mut world, *entity, before);
+                }
+            }
+            let post = scene_edit::history::capture_history_subset(&world, &ids);
+            shared_pair = shared_pre.map(|pre| {
+                (
+                    pre,
+                    self.collab
+                        .as_ref()
+                        .map(|s| s.lock().capture(&world, &ids))
+                        .unwrap_or_default(),
+                )
+            });
             (pre, post)
         };
         self.commit_labeled_checkpoint(
@@ -784,6 +805,13 @@ impl SceneDomain {
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
         if let Some(session) = self.collab.clone() {
+            // Someone else changed what our edit changed: ask once, and take
+            // it back when undo is asked again.
+            let hold = session.lock().hold_undo(&self.world());
+            if hold {
+                self.pending_notice = Some(OVERTAKEN_UNDO_NOTICE.to_string());
+                return false;
+            }
             // In a shared session undo is this participant's own: it takes back
             // their last edit and leaves other people's edits to the object alone.
             let stepped = session.lock().undo();
@@ -808,6 +836,15 @@ impl SceneDomain {
                 }
             })
             .is_some()
+    }
+
+    /// The names and colours of the other people in a shared session who have
+    /// the object `id` selected. Empty outside one, or while it is busy.
+    pub fn others_selecting(&self, id: &str) -> Vec<(String, u32)> {
+        self.collab
+            .as_ref()
+            .and_then(|session| Some(session.try_lock()?.others_on(id)))
+            .unwrap_or_default()
     }
 
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's

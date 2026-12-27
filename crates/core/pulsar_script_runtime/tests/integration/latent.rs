@@ -485,3 +485,46 @@ fn a_call_waiting_on_frames_survives_a_reload_that_keeps_its_code_shape() {
     tick(&mut rt, &mut world, 2);
     assert_eq!(state(&rt), 2, "the countdown carried over");
 }
+
+#[test]
+fn the_construction_hook_runs_only_when_asked() {
+    let mut module = class(Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // `construct` sets state = 1; `begin_play` copies state into `fired`.
+    module.functions = vec![
+        function(
+            "construct",
+            Vec::new(),
+            Type::Unit,
+            vec![Type::Int],
+            vec![
+                Const { dst: 0, index: 0 },
+                StoreVar { var: 0, src: 0 },
+                Return { value: None },
+            ],
+        ),
+        function(
+            "begin_play",
+            Vec::new(),
+            Type::Unit,
+            vec![Type::Int],
+            vec![
+                LoadVar { dst: 0, var: 0 },
+                StoreVar { var: 2, src: 0 },
+                Return { value: None },
+            ],
+        ),
+    ];
+    let mut rt = runtime();
+    let mut world = World::new();
+    rt.load_class(module).unwrap();
+
+    rt.spawn("a", "Actor", None, &[]).unwrap();
+    assert!(rt.dispatch_pending_begin_play(&mut world).is_empty());
+    assert_eq!(rt.variable("a", "fired").and_then(Value::as_int), Some(0));
+
+    // Building an instance runs the hook alone: nothing of begin_play happens.
+    rt.spawn("b", "Actor", None, &[]).unwrap();
+    rt.construct("b", &mut world).unwrap();
+    assert_eq!(rt.variable("b", "state").and_then(Value::as_int), Some(1));
+    assert_eq!(rt.variable("b", "fired").and_then(Value::as_int), Some(0));
+}

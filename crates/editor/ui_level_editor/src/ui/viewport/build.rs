@@ -501,8 +501,27 @@ impl ViewportPanel {
             // With objects selected, the menu acts on them; the usual
             // level menu moves into a submenu.
             let selection = selection_state.read().scene.selected_objects();
+            // The active tool mode's own entries replace the editor's menu.
+            let tool_items = {
+                let state = selection_state.read();
+                state.editor.tool_mode_registry.selected().context_menu(&state)
+            };
             let menu = PopupMenu::build(window, cx, |menu, window, cx| {
-                if selection.is_empty() {
+                if !tool_items.is_empty() {
+                    let mut menu = menu.action_context(action_context.clone());
+                    for item in &tool_items {
+                        menu = if item.id.is_empty() {
+                            menu.separator()
+                        } else {
+                            menu.menu_with_disabled(
+                                item.label.clone(),
+                                Box::new(crate::ui::toolbar::RunToolMenuItem(item.id)),
+                                !item.enabled,
+                            )
+                        };
+                    }
+                    menu
+                } else if selection.is_empty() {
                     build_context_menu(menu, window, cx, world_position)
                 } else {
                     build_selection_menu(

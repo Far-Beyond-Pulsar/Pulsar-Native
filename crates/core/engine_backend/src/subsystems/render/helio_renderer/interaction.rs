@@ -272,6 +272,14 @@ impl SceneInteraction {
         let movable = |entity: Entity| {
             world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
         };
+        // A tool mode's handle stands in for its object.
+        if let Some(handle) = crate::scene::tool_handle::tool_handle_of(world, &selection) {
+            let transform = world_transform_of(world, handle)?;
+            return Some(GizmoTargets {
+                objects: vec![(handle, transform)],
+                pivot: transform,
+            });
+        }
         // Sub-objects selected inside the one selected object are what moves: their proxy.
         if let &[only] = selection.as_slice() {
             if movable(only) {
