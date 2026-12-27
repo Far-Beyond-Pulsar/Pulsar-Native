@@ -295,6 +295,9 @@ pub(super) struct Subtree {
     pub(super) bounds: Box3,
     /// Of it, around what is solid.
     solid: Box3,
+    /// From how far something in it matters that is not seen, a sound, in
+    /// metres.
+    heard: f64,
 }
 
 /// What one object alone says.
@@ -303,7 +306,7 @@ struct Own {
     has_components: bool,
     has_extent: bool,
     reach: f32,
-    /// The same in metres.
+    /// How far it matters without being seen, in metres.
     metres: f32,
     /// How far what is solid of it goes, in metres.
     solid: Option<f32>,
@@ -322,7 +325,7 @@ impl Own {
         let solid = self.solid.map_or(Box3::EMPTY, |reach| {
             Box3::sphere(at, f64::from(reach.max(0.0)))
         });
-        let reach = (f64::from(self.reach) * scale).max(f64::from(self.metres));
+        let reach = f64::from(self.reach) * scale;
         let bounds = Box3::sphere(at, reach).with(solid);
         (bounds, solid)
     }
@@ -511,6 +514,7 @@ impl Tree {
                 mixed: false,
                 bounds,
                 solid,
+                heard: f64::from(own.metres),
             });
         }
         for id in file.blueprint_bindings.keys() {
@@ -543,6 +547,7 @@ impl Tree {
                 above.has_extent |= below.has_extent;
                 above.mixed |= below.mixed || other;
                 above.bounds = above.bounds.with(below.bounds);
+                above.heard = above.heard.max(below.heard);
                 above.solid = above.solid.with(below.solid);
             }
         }
@@ -651,6 +656,9 @@ impl<'a> References<'a> {
 /// The grid level of what reaches further than any world.
 const LARGEST: f64 = 100.0;
 
+/// How much further than it is heard a sound is brought in.
+const HEARD_EARLY: f64 = 1.25;
+
 /// A cell's key: its grid level, then its place.
 pub(super) type Place = (i32, [i64; 3]);
 
@@ -673,7 +681,13 @@ fn take_units(
             continue;
         }
         let bounds = tree.bounds_of(&tops);
+        // What is large is seen from afar, so a cell of a level is wanted from
+        // twice as far as one of the level below. A sound is there a little
+        // before it is heard.
+        let heard = tops.iter().map(|top| tree.subtree[*top].heard);
+        let heard = heard.fold(0.0, f64::max) * HEARD_EARLY;
         let level = (bounds.diagonal() / settings.cell_size)
+            .max(heard / settings.load_range)
             .log2()
             .ceil()
             .clamp(0.0, LARGEST);

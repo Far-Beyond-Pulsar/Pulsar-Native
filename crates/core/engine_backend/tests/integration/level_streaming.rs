@@ -1284,8 +1284,9 @@ fn a_reach_in_metres_is_the_same_at_any_scale() {
     let mut streaming = LevelStreaming::new(cells.unwrap());
     tick(&mut streaming, &mut world, Duration::MAX);
     assert!(has(&world, "small") && has(&world, "large") && !has(&world, "far"));
-    // 3 km would be the large one's reach if it grew with its object.
-    streaming.step(&mut world, &[[-1000.0, 0.0, 0.0]], Duration::MAX);
+    // Nobody hears it from here. It would still be there if it were as large as
+    // it is loud, or its reach grew with its object.
+    go(&mut streaming, &mut world, -250.0);
     assert!(!has(&world, "small") && !has(&world, "large"));
 }
 
