@@ -386,7 +386,9 @@ impl GameViewport {
             Some(PlayEnd::Quit) => tracing::info!("PiE: the game quit; stopping Play"),
             Some(PlayEnd::DrawFailed(reason)) => {
                 tracing::error!("PiE: the game cannot be drawn ({reason}); stopping Play");
-                self.shared_state.write().play.pie.last_error = Some(format!(
+                let mut st = self.shared_state.write();
+                st.play.pie.draw_failed = true;
+                st.play.pie.last_error = Some(format!(
                     "The game could not be drawn, so Play stopped: {reason}"
                 ));
             }
