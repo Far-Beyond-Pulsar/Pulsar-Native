@@ -71,7 +71,10 @@ impl TypeRegistry {
         let own = Self::global();
         let new = Self::collect();
         let same = new.components.len() == own.components.len()
-            && new.components.keys().all(|name| own.components.contains_key(name));
+            && new
+                .components
+                .keys()
+                .all(|name| own.components.contains_key(name));
         if !same {
             *GLOBAL.write().unwrap_or_else(PoisonError::into_inner) = Box::leak(Box::new(new));
         }
