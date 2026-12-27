@@ -106,6 +106,9 @@ pub struct PacingPolicy {
     /// they are built again when it is shown. 0 never frees them, and then a
     /// hidden tab still builds at once.
     pub hidden_release_secs: f32,
+    /// Whether a hidden tab is freed soon while a game plays in the editor,
+    /// whatever `hidden_release_secs` says (`render_runtimes/play.rs`).
+    pub free_hidden_while_playing: bool,
 }
 
 impl Default for PacingPolicy {
@@ -115,6 +118,7 @@ impl Default for PacingPolicy {
             unfocused_fps: 8.0,
             ambient_fps: 15.0,
             hidden_release_secs: 0.0,
+            free_hidden_while_playing: true,
         }
     }
 }
@@ -300,6 +304,15 @@ impl PacingPolicy {
             ambient_fps: ambient_fps_override()
                 .unwrap_or_else(|| read("ambient_fps", defaults.ambient_fps)),
             hidden_release_secs: read("hidden_release_seconds", defaults.hidden_release_secs),
+            free_hidden_while_playing: config
+                .get(
+                    engine_state::settings::NS_EDITOR,
+                    "viewport",
+                    "free_hidden_while_playing",
+                )
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(defaults.free_hidden_while_playing),
         }
     }
 }

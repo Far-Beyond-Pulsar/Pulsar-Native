@@ -1347,6 +1347,9 @@ pub fn pie_shutdown() {
             // objects; subscriptions, queued events and timers go with them.
             game.session.shutdown();
             drop(game);
+            // Nothing draws from this library again until the next Play, so
+            // what its caches keep for a next renderer would stay on the card.
+            engine_backend::services::vram::release_idle_gpu_caches();
         }
     });
 }

@@ -2,7 +2,7 @@
 //! starting it (in the editor, or by loading the game library), ticking it
 //! and blitting its output.
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine_backend::services::{PieBlit, PieHost, PieLibraryCopy};
 use gpui::WgpuSurfaceHandle;
@@ -11,6 +11,10 @@ use pulsar_game::embed::{InEditorGame, InEditorStart};
 use super::running::{EditorHosted, RunningGame};
 use super::GameViewport;
 use crate::state::PieStartRequest;
+
+/// The longest a game waits for hidden viewports to be freed before it loads
+/// beside them (a viewport still building holds its renderer for seconds).
+const MEMORY_WAIT: Duration = Duration::from_secs(5);
 
 /// Why the Game tab ends Play after a game's frame.
 #[derive(Debug, PartialEq)]
@@ -114,11 +118,57 @@ impl GameViewport {
     }
 
     /// Take the stop flag and the pending start from the shared play state.
-    fn take_play_requests(&self) -> (bool, Option<PieStartRequest>) {
+    /// A start stays there while it waits for video memory, which keeps the
+    /// Game tab open and the frames coming.
+    fn take_play_requests(&mut self) -> (bool, Option<PieStartRequest>) {
+        // One that arrives after this check is taken by the next frame, so
+        // none is loaded without having been checked.
+        let take_start = self.start_may_proceed();
         let mut st = self.shared_state.write();
         let stop = std::mem::take(&mut st.play.pie.stop_requested);
-        let pending = st.play.pie.pending_start.take();
+        let pending = if take_start || stop {
+            st.play.pie.pending_start.take()
+        } else {
+            None
+        };
         (stop, pending)
+    }
+
+    /// Whether there is a pending start to take now. A game about to load
+    /// waits while hidden viewports give their video memory back, so that it
+    /// does not take its own beside theirs.
+    fn start_may_proceed(&mut self) -> bool {
+        let (pending, play_mode) = {
+            let state = self.shared_state.read();
+            (
+                state.play.pie.pending_start.is_some(),
+                state.scene.is_play_mode(),
+            )
+        };
+        // A start in edit mode is dropped, not loaded, and a running game
+        // being replaced has had hidden viewports freed already.
+        if !pending || !play_mode || self.game.is_some() {
+            self.waiting_for_memory = None;
+            // No game and none starting: a start was cancelled while it
+            // waited (Stop, or Play again and a new build).
+            if self.game.is_none() {
+                self.play_hold = None;
+            }
+            return pending;
+        }
+        self.play_hold
+            .get_or_insert_with(engine_backend::services::render_runtimes::hold_for_play);
+        let since = *self.waiting_for_memory.get_or_insert_with(Instant::now);
+        if !engine_backend::services::render_runtimes::frees_pending() {
+            return true;
+        }
+        let waited_enough = since.elapsed() >= MEMORY_WAIT;
+        if waited_enough {
+            tracing::warn!(
+                "PiE: hidden viewports still hold their video memory after {MEMORY_WAIT:?}; loading the game beside them"
+            );
+        }
+        waited_enough
     }
 
     fn stop_game(&mut self) {
@@ -127,6 +177,7 @@ impl GameViewport {
         }
         self.loaded = None;
         self.play_hold = None;
+        self.waiting_for_memory = None;
         self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
@@ -198,15 +249,27 @@ impl GameViewport {
             old.stop();
         }
 
-        // Before the game's renderer is built, so the two do not add up.
+        self.waiting_for_memory = None;
         self.play_hold
             .get_or_insert_with(engine_backend::services::render_runtimes::hold_for_play);
+        // A game library has its own copy of every cache, so what the editor's
+        // copy keeps for its freed viewports would be held twice. A game in the
+        // editor's process takes it back instead.
+        if req.library.is_some() {
+            engine_backend::services::vram::release_idle_gpu_caches();
+        }
+        // wgpu returns what was dropped at its next maintain; do one now,
+        // before the game allocates.
+        let _ = surface.device().poll(wgpu::PollType::Poll);
         let started = match &req.library {
             Some(library) => self.load_library(surface, &req, library, w, h),
             None => self.start_in_editor(surface, &req, w, h),
         };
         match started {
             Ok(game) => {
+                if let Some(hold) = &mut self.play_hold {
+                    hold.game_loaded();
+                }
                 let mut st = self.shared_state.write();
                 st.play.pie.active = true;
                 st.play.pie.last_error = None;
