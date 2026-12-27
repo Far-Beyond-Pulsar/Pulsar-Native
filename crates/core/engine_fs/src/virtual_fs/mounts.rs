@@ -36,6 +36,16 @@
 //! themselves), which emits the file event the file drawer and the project
 //! watcher follow, like any other file change.
 //!
+//! **A package's files are a folder here too**, `plugins/<package id>/`, over a
+//! directory on disk: one project's, added and removed while it is open
+//! ([`set_package_mounts`]), read-only, streamed, and never leading out of the
+//! directory. A packaged game serves the ones the packager listed in
+//! `plugins/packages.list` ([`PACKAGE_LIST_NAME`]).
+//!
+//! **Plugin libraries see the same mounts.** Each has its own copy of this
+//! crate; the host hands it the table of mounted projects and packages before
+//! its code runs ([`export_host_mounts`]).
+//!
 //! **A plugin folder is the plugin's content, not the project's.** Nothing
 //! else writes there: [`MountedFs`] is the layer every
 //! [`virtual_fs`](super) call goes through, and every write, create, delete
@@ -69,25 +79,37 @@ mod cache;
 mod layer;
 mod memory;
 mod packaged;
+mod packages;
 mod projects;
+mod shared;
 mod tree;
 
+#[cfg(test)]
+mod package_tests;
 #[cfg(test)]
 mod tests;
 
 pub use cache::CacheFolder;
 pub use layer::MountedFs;
 pub use memory::{EmbeddedFile, MemoryFolder};
+pub use packages::{
+    package_files, package_mounts, set_package_mounts, PackageMount, PackageMountError,
+    PACKAGE_LIST_NAME,
+};
 pub use projects::{
     canonical_mount_path, is_plugin_examples_path, is_read_only, mount_of, mount_owner_id,
     mount_problems, mount_project, unmount_project, ReadOnlyMount,
 };
+pub use shared::{attach_exported, export_host_mounts, AttachFn, ATTACH_SYMBOL};
 pub use tree::{plugin_snapshot, provided_files, serve_packaged_folders};
 
 use packaged::{dir_entry, dir_metadata, not_found_inner, PackagedFolder};
+use packages::{valid_package_id, Packages};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use projects::path_in_project;
 use projects::{locate, not_found, projects, refuse, Located};
+use shared::table;
+pub(super) use tree::forget_packaged_tree;
 use tree::{tree, Folder, Tree, PACKAGED};
 
 use std::collections::HashMap;
@@ -96,7 +118,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 
-use crate::providers::{FsEntry, FsMetadata, ManifestEntry};
+use crate::providers::{FsEntry, FsMetadata, ManifestEntry, ReadSeek};
 use crate::{events, FsChangeKind};
 
 /// The virtual folder holding one folder per providing plugin,
@@ -134,6 +156,26 @@ pub trait FolderSource: Send + Sync + 'static {
 
     /// What is at `path`; `None` when nothing is.
     fn metadata(&self, project: &Path, path: &str) -> Option<FsMetadata>;
+
+    /// A file as a stream. By default over [`read_file`](Self::read_file), so
+    /// the whole file is in memory: a source over files of any size overrides
+    /// this and [`open_read_streams`](Self::open_read_streams).
+    fn open_read(&self, project: &Path, path: &str) -> Result<Box<dyn ReadSeek>> {
+        Ok(Box::new(std::io::Cursor::new(
+            self.read_file(project, path)?,
+        )))
+    }
+
+    /// Whether [`open_read`](Self::open_read) reads the file where it lies.
+    fn open_read_streams(&self, _project: &Path, _path: &str) -> bool {
+        false
+    }
+
+    /// The file on this machine's disk holding exactly these bytes, opened for
+    /// reading; `None` when there is none.
+    fn open_disk_file(&self, _project: &Path, _path: &str) -> Option<std::fs::File> {
+        None
+    }
 
     /// Every entry under `path`, relative to it. By default a walk over
     /// [`list_dir`](Self::list_dir).
