@@ -45,6 +45,9 @@ pub struct PieControl {
     pub build_generation: u64,
     /// Last build/start error, surfaced by the viewport/toolbar.
     pub last_error: Option<String>,
+    /// [`Self::last_error`] is a running game that could not be drawn, not a
+    /// build or a start: its notification is titled for that.
+    pub draw_failed: bool,
     /// Asset updates (e.g. an edited class) waiting to be forwarded to the
     /// running game; the viewport delivers them on the render thread.
     pub pending_asset_updates: Vec<plugin_editor_api::AssetUpdated>,
@@ -92,6 +95,14 @@ pub struct GameScreenshotRequest {
     pub reply: Sender<Result<McpScreenshotOutcome, String>>,
 }
 
+impl PieControl {
+    /// The error still to be shown, with whether it is a failed draw.
+    pub fn take_error(&mut self) -> Option<(String, bool)> {
+        let draw_failed = std::mem::take(&mut self.draw_failed);
+        self.last_error.take().map(|error| (error, draw_failed))
+    }
+}
+
 /// Problems kept in [`PieControl::problems`].
 pub const MAX_PIE_PROBLEMS: usize = 200;
 
@@ -130,4 +141,22 @@ pub struct PieStartRequest {
     /// With `scripts_only`: what tells the running game to reload its
     /// classes, listed by the build task.
     pub reload_events: Vec<plugin_editor_api::AssetUpdated>,
+}
+
+#[cfg(test)]
+mod pie_error_tests {
+    use super::PieControl;
+
+    #[test]
+    fn a_failed_draw_is_told_apart_from_the_next_error() {
+        let mut pie = PieControl {
+            last_error: Some("drawing".into()),
+            draw_failed: true,
+            ..Default::default()
+        };
+        assert_eq!(pie.take_error(), Some(("drawing".into(), true)));
+        assert_eq!(pie.take_error(), None);
+        pie.last_error = Some("cargo".into());
+        assert_eq!(pie.take_error(), Some(("cargo".into(), false)));
+    }
 }

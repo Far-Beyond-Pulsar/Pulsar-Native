@@ -197,6 +197,7 @@ Language.Portuguese: "포르투갈어"
 Language.Russian: "러시아어"
 
 Notification.Title.PlayInEditorBuildFailed: "에디터에서 실행 빌드 실패"
+Notification.Title.PlayInEditorDrawFailed: "게임을 그릴 수 없음"
 Notification.Title.PlayInEditor: "에디터에서 실행"
 Notification.Title.SaveAsDefaultLevel: "기본 레벨로 저장"
 Notification.Title.AddingToScene: "씬에 추가 중"

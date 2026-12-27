@@ -197,6 +197,7 @@ Language.Portuguese: "Portugais"
 Language.Russian: "Russe"
 
 Notification.Title.PlayInEditorBuildFailed: "Échec de la génération « Play In Editor »"
+Notification.Title.PlayInEditorDrawFailed: "Impossible d’afficher le jeu"
 Notification.Title.PlayInEditor: "Play In Editor"
 Notification.Title.SaveAsDefaultLevel: "Enregistrer comme niveau par défaut"
 Notification.Title.AddingToScene: "Ajout à la scène"

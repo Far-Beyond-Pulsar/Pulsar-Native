@@ -197,6 +197,7 @@ Language.Portuguese: "ポルトガル語"
 Language.Russian: "ロシア語"
 
 Notification.Title.PlayInEditorBuildFailed: "エディタ内プレイのビルドに失敗しました"
+Notification.Title.PlayInEditorDrawFailed: "ゲームを描画できませんでした"
 Notification.Title.PlayInEditor: "エディタ内プレイ"
 Notification.Title.SaveAsDefaultLevel: "デフォルトレベルとして保存"
 Notification.Title.AddingToScene: "シーンに追加中"

@@ -89,6 +89,7 @@ pub(crate) fn begin_pie(
         st.play.pie.building = true;
         st.play.pie.stop_requested = false;
         st.play.pie.last_error = None;
+        st.play.pie.draw_failed = false;
         st.play.pie.pending_start = None;
         // This Play's session; a Stop or another Play before the build
         // finishes retires it (see the completion below).
