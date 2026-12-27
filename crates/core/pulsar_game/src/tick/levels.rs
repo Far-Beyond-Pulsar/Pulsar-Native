@@ -293,7 +293,6 @@ fn open_file_index() {
 /// How much of a level is taken.
 #[derive(Clone)]
 struct Shape {
-    streams: bool,
     /// Only what this zone has.
     zone: Option<(Arc<ZoneMap>, Zone)>,
 }
@@ -337,7 +336,7 @@ fn prepare(
         .iter()
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
-    if let (None, None, None, true) = (&source, &saved, &shape.zone, shape.streams) {
+    if let (None, None, None) = (&source, &saved, &shape.zone) {
         if let Some((prepared, cells)) = open_cooked(content, &level) {
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
@@ -364,14 +363,15 @@ fn prepare(
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    let cells = shape
-        .streams
-        .then(|| {
-            // What the save knows about is there from the start and stays.
-            let kept = saved.as_ref().map(|saved| saved.save.strings());
-            prepared.split_for_streaming(&kept.unwrap_or_default())
-        })
-        .flatten()
+    // What the save knows about is there from the start and stays. So does what
+    // only this zone has: no other server could say where it is. The scenery of
+    // a level is on every server, and each has what is around its players.
+    let mut kept = saved
+        .as_ref()
+        .map_or_else(HashSet::new, |saved| saved.save.strings());
+    kept.extend(shared_out.iter().flatten().cloned());
+    let cells = prepared
+        .split_for_streaming(&kept)
         .map(|cells| keep_cells_on_disk(cells, content));
     Ok(Prepared {
         level,

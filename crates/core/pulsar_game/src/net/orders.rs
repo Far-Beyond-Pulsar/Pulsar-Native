@@ -30,6 +30,8 @@ pub(super) enum Order {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Play turned a layer of the level on or off.
+    Layer { layer: String, on: bool },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
     /// What players at the other gateways of the world say.

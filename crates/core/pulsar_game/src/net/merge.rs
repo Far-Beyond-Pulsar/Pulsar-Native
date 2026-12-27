@@ -97,6 +97,7 @@ pub(super) struct Merge {
     last_number: u32,
     players: BTreeMap<u32, Player>,
     destroyed: HashSet<String>,
+    layers: BTreeMap<String, bool>,
     level: Option<String>,
     /// The tick at which it began.
     since: u32,
@@ -129,6 +130,7 @@ impl Merge {
             last_number: 0,
             players: BTreeMap::new(),
             destroyed: HashSet::new(),
+            layers: BTreeMap::new(),
             level: None,
             since: 0,
             tick: 0,
@@ -216,6 +218,11 @@ impl Merge {
                 self.take(zone, *news, now);
             }
             ZoneSays::Speech(speech) => self.take_speech(speech),
+            ZoneSays::Layer { layer, on } => {
+                if self.layers.insert(layer.clone(), on) != Some(on) {
+                    self.orders.push(Order::Layer { layer, on });
+                }
+            }
             ZoneSays::Destroyed { stable_id } => {
                 let known = self.ids.get(&stable_id).copied();
                 let object = known.and_then(|net| self.objects.get(&net));
