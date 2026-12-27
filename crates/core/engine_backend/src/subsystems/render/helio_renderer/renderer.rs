@@ -947,8 +947,6 @@ pub struct HelioRenderer {
     pub pending_errors: Arc<Mutex<Vec<String>>>,
 
     inner: Option<HelioInner>,
-    applied_graph_settings: Option<Arc<ProjectGraphSettings>>,
-    graph_settings_cache: ProjectGraphSettingsCache,
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
@@ -1077,8 +1075,6 @@ struct HelioInner {
     /// watching the scene; created with the first sync.
     editor_lines: Option<Vec<(&'static str, Box<dyn super::render_features::EditorLines>)>>,
 }
-
-use super::project_settings::{ProjectGraphSettings, ProjectGraphSettingsCache};
 
 impl HelioInner {
     /// Hand the queued per-view payloads to the scene; true when there were any.
@@ -1224,8 +1220,6 @@ impl HelioRenderer {
             reported_device_loss: false,
             lost_last_device: false,
             inner: None,
-            applied_graph_settings: None,
-            graph_settings_cache: ProjectGraphSettingsCache::new(),
             requested_pipeline: Default::default(),
             requested_view_window: Default::default(),
             view_window: None,
@@ -1728,7 +1722,6 @@ impl HelioRenderer {
         self.stand_in = None;
         self.blit = None;
         self.device_loss = None;
-        self.applied_graph_settings = None;
         self.applied_pipeline = None;
         self.reset_taa_next_frame = true;
     }

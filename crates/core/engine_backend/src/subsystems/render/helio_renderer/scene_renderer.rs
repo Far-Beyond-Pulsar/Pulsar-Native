@@ -205,7 +205,8 @@ pub struct SceneRenderer {
     pub renderer: Renderer,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
-    project_settings: super::project_settings::ProjectGraphSettingsCache,
+    /// The project's settings, and those the graph was built from.
+    project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
     rebuilding: pulsar_settings::project::rendering::Rebuilding,
     scene: SharedScene,
@@ -321,6 +322,8 @@ impl SceneRenderer {
         // they run under their own names) is Helio's (`helio_core::vram`); the
         // host parts open their own owners below.
         let _vram_owner = helio_core::vram::helio();
+        // What the graph is built from, to notice a later change.
+        let project_settings = super::project_settings::GraphSettingsRecord::new();
         // Every renderer setting comes from the project, through Helio's
         // description of them.
         let settings = super::project_settings::renderer();
@@ -389,7 +392,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
-            project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
+            project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
             queue,
@@ -421,11 +424,24 @@ impl SceneRenderer {
         this
     }
 
+    /// Rebuilds the graph when a project setting it is built from changed.
+    /// [`Self::prepare_frame`] does it, so every host follows the settings; a
+    /// host that must build outside a lock of its own calls it before that.
+    pub(super) fn follow_graph_settings(&mut self) {
+        if let Some(reasons) = self.project_settings.take_rebuild() {
+            tracing::info!(
+                ?reasons,
+                "Rebuilding the render graph because graph-affecting project settings changed"
+            );
+            self.apply_graph_settings();
+        }
+    }
+
     /// Takes the project's settings as they are now, for those the graph is
-    /// built from: the graph rebuilds off the frame thread and the one that
-    /// renders draws on until it is done. The renderer, its host parts, its
-    /// scene derivations and the loaded content stay.
-    pub fn apply_graph_settings(&mut self) {
+    /// built from. The renderer, its host parts, its scene derivations and the
+    /// loaded content stay; where the graph builds, and whether the one that
+    /// renders draws on meanwhile, is the host's [`PipelineBuildMode`].
+    fn apply_graph_settings(&mut self) {
         let _vram_owner = helio_core::vram::helio();
         let settings = super::project_settings::renderer();
         let config = super::project_settings::configure(self.renderer.renderer_config(), &settings);
@@ -699,6 +715,7 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_follow_pipeline");
             self.follow_pipeline();
         }
+        self.follow_graph_settings();
         let turn = self.scene.turn();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
