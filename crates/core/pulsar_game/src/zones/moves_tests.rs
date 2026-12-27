@@ -332,6 +332,12 @@ fn a_store_is_one_zones() {
         begin(0, Some(kept.clone())),
         Err(ZoneError::OtherZone { .. })
     ));
+    // One that was written before stores said how the level is divided.
+    let mut own = serde_json::to_value(&kept.own).unwrap();
+    own.as_object_mut().unwrap().remove("division").unwrap();
+    let mut old = kept.clone();
+    old.own = serde_json::from_value(own).unwrap();
+    assert_eq!(begin(1, Some(old)).err(), Some(ZoneError::OtherDivision));
     let mut other = kept;
     other.own.ground = "elsewhere".into();
     assert_eq!(begin(1, Some(other)).err(), Some(ZoneError::OtherGround));
