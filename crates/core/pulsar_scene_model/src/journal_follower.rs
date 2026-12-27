@@ -28,16 +28,18 @@ pub enum Behind<'a> {
 
 impl JournalFollower {
     /// Hand `update` what changed since the last call. `open` opens a cursor
-    /// for each component read; it runs once.
+    /// for each component read; it runs once. Returns whether there was
+    /// anything to hand over.
     pub fn catch_up(
         &mut self,
         world: &World,
         open: impl FnOnce(&World) -> Vec<ChangeCursor>,
         update: impl FnOnce(Behind<'_>),
-    ) {
+    ) -> bool {
         if self.cursors.is_empty() {
             self.cursors = open(world);
-            return update(Behind::Everything);
+            update(Behind::Everything);
+            return true;
         }
         self.changes.clear();
         let mut complete = true;
@@ -52,5 +54,6 @@ impl JournalFollower {
         } else {
             update(Behind::Everything);
         }
+        !(complete && self.changes.is_empty())
     }
 }

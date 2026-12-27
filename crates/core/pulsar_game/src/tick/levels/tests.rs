@@ -45,6 +45,7 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:level_flow_test",
         class_name: "LevelFlowStreamed",
         reach: |value| Some(value.downcast_ref::<LevelFlowStreamed>()?.radius),
+        as_loaded: None,
     }
 }
 

@@ -29,6 +29,7 @@ pub mod piloted;
 pub mod pivots;
 pub mod runtime;
 pub mod shown;
+mod spread_map;
 pub mod sub_objects;
 pub mod sublevels;
 pub mod talk;
@@ -59,8 +60,8 @@ pub use payload_catalog::{
 pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
 pub use world_ext::{
-    clear_id_namespace, new_id_namespace_owner, set_id_namespace, SceneError, SceneWorldExt,
-    SpawnObject,
+    clear_id_namespace, follow_indexes, new_id_namespace_owner, set_id_namespace, SceneError,
+    SceneWorldExt, SpawnObject,
 };
 
 /// Same type as [`EditorObjectId`]; the alias the editor spells it as.

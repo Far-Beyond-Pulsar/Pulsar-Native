@@ -133,6 +133,20 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn move_path(&self, from: &Path, to: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::move_path");
+        self.move_rows(from, to, false)
+    }
+
+    /// [`Self::move_path`] for a rename that somebody else reports, maybe late:
+    /// with a file at `from` again nothing moves. Whoever renames records it
+    /// after the rename, so under the lock the disk and the rows agree.
+    #[track_caller]
+    pub(crate) fn follow_move(&self, from: &Path, to: &Path) -> Result<()> {
+        editor_task_queue::blocking_call("file_index::follow_move");
+        self.move_rows(from, to, true)
+    }
+
+    fn move_rows(&self, from: &Path, to: &Path, only_if_gone: bool) -> Result<()> {
+        let source = from;
         let (Some(mut old), Some(new)) = (self.relative_path(from), self.relative_path(to)) else {
             anyhow::bail!("file-index move paths must be inside the project root");
         };
@@ -164,6 +178,9 @@ impl ProjectFileIndex {
         // watcher reports the same rename, and whichever call finds the rows
         // moved already returns only once the other has written.
         let tables = asset_ids::lock_id_tables();
+        if only_if_gone && crate::virtual_fs::exists(source).unwrap_or(false) {
+            return Ok(());
+        }
         let mut connection = self.connection.lock();
         let tx = connection.transaction()?;
         // Ids at the destination are discarded, ids at the source move.

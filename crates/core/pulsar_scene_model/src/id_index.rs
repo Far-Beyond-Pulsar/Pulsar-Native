@@ -7,7 +7,6 @@
 //! id ([`crate::journal_follower`]).
 
 use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::Mutex;
@@ -15,6 +14,7 @@ use std::sync::Mutex;
 use pulsar_scenedb::{Component, Entity, World};
 
 use crate::journal_follower::{Behind, JournalFollower};
+use crate::spread_map::SpreadMap;
 
 /// A component that identifies its entity.
 pub(crate) trait Identifies: Component {
@@ -39,15 +39,15 @@ impl<C: Identifies> Default for IdIndex<C> {
 struct Ids<K> {
     /// Ids are unique by contract; the list only exceeds one entry while an id
     /// moves between entities.
-    by_id: HashMap<K, Vec<Entity>>,
-    id_of: HashMap<Entity, K>,
+    by_id: SpreadMap<K, Vec<Entity>>,
+    id_of: SpreadMap<Entity, K>,
 }
 
 impl<K> Default for Ids<K> {
     fn default() -> Self {
         Self {
-            by_id: HashMap::new(),
-            id_of: HashMap::new(),
+            by_id: SpreadMap::default(),
+            id_of: SpreadMap::default(),
         }
     }
 }
@@ -71,22 +71,21 @@ impl<K: Clone + Eq + Hash> Ids<K> {
         }
         self.forget(entity);
         self.id_of.insert(entity, id.clone());
-        self.by_id.entry(id.clone()).or_default().push(entity);
+        self.by_id
+            .get_or_insert_with(id.clone(), Vec::new)
+            .push(entity);
     }
 }
 
 impl<C: Identifies> IdIndex<C> {
-    fn find<Q>(&self, world: &World, id: &Q) -> Option<Entity>
-    where
-        C::Id: Borrow<Q>,
-        Q: Eq + Hash + ?Sized,
-    {
+    /// `read` the ids, caught up with the world. Also whether they were behind.
+    fn with_ids<R>(&self, world: &World, read: impl FnOnce(&Ids<C::Id>) -> R) -> (R, bool) {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         let (follower, ids) = &mut *state;
-        follower.catch_up(
+        let was_behind = follower.catch_up(
             world,
             |world| vec![world.open_change_cursor::<C>()],
             |behind| match behind {
@@ -106,9 +105,7 @@ impl<C: Identifies> IdIndex<C> {
                 }
             },
         );
-        ids.by_id
-            .get(id)
-            .and_then(|holders| holders.first().copied())
+        (read(ids), was_behind)
     }
 }
 
@@ -119,7 +116,14 @@ where
     C::Id: Borrow<Q>,
     Q: Eq + Hash + ?Sized,
 {
-    world.extension::<IdIndex<C>>().find(world, id)
+    let index = world.extension::<IdIndex<C>>();
+    let first = |ids: &Ids<C::Id>| ids.by_id.get(id)?.first().copied();
+    index.with_ids(world, first).0
+}
+
+/// Read what changed since the index was last used; whether anything had.
+pub(crate) fn follow<C: Identifies>(world: &World) -> bool {
+    world.extension::<IdIndex<C>>().with_ids(world, |_| ()).1
 }
 
 #[cfg(test)]

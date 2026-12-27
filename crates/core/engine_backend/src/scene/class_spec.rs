@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, one_server, presentation })`.
+//! streams, solid, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -19,6 +19,13 @@
 //! - **streams**: how far it matters around its object, when an object that
 //!   carries it may be taken out of the world while it is far away
 //!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
+//! - **as_loaded**: what its own loading changes of the value a level gives, so
+//!   that streaming does not take it for something play changed
+//!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
+//! - **solid**: the same for a class bodies stand on or run into, in metres: its
+//!   objects may leave the world too, but never from around a body
+//!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
+//!   of `streams`.
 //! - **one_server**: its objects act by themselves, so in a world that several
 //!   servers share one of them alone has each ([`is_one_servers`]). Absent,
 //!   they are scenery, which is on every server.
@@ -37,7 +44,9 @@
 //! identity, data and plugin: a disabled plugin's member loads unresolved
 //! with its data, the rest keep working.
 
-use crate::scene::level_streaming::{Reach, StreamingClassRegistration};
+use crate::scene::level_streaming::{
+    AsLoaded, Reach, SolidClassRegistration, StreamingClassRegistration,
+};
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
     Actor, ActorCx, ActorTable, ConstructInfo, ConstructReason, SessionKind, SessionScope,
@@ -64,6 +73,12 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
+    /// With `streams`, for a class whose loading fills in what a level may
+    /// leave out.
+    pub as_loaded: Option<AsLoaded>,
+    /// As `streams`, for what is solid: how far its shape goes from its object
+    /// in metres, whatever the object's scale. Set one of the two.
+    pub solid: Option<Reach>,
     /// Of several servers that share a world, one alone has its objects.
     pub one_server: bool,
     pub presentation: Presentation,
@@ -148,6 +163,14 @@ impl Components<'_> {
         }
         if let Some(reach) = spec.streams {
             self.builder.add(StreamingClassRegistration {
+                origin,
+                class_name,
+                reach,
+                as_loaded: spec.as_loaded,
+            });
+        }
+        if let Some(reach) = spec.solid {
+            self.builder.add(SolidClassRegistration {
                 origin,
                 class_name,
                 reach,
