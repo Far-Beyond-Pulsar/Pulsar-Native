@@ -106,7 +106,7 @@ pub fn read_in_part(
         return Ok(None);
     };
 
-    let mut children: HashMap<Option<&str>, Vec<&Descriptor>> = HashMap::new();
+    let mut children = Children::new();
     for object in index.iter() {
         let siblings = children.entry(object.parent.as_deref()).or_default();
         siblings.push(object);
@@ -114,12 +114,11 @@ pub fn read_in_part(
     for siblings in children.values_mut() {
         siblings.sort_by_key(|it| (&it.order, &it.id));
     }
-    let under = |parent: Option<&str>| children.get(&parent).into_iter().flatten().rev();
     let mut order = Vec::with_capacity(index.len());
     let mut regions = HashMap::with_capacity(index.len());
     let (mut not_open, mut open) = (Vec::new(), Vec::new());
     let mut next: Vec<(&Descriptor, Option<Region>)> =
-        under(None).map(|object| (*object, None)).collect();
+        under(&mut children, None).map(|it| (it, None)).collect();
     while let Some((object, region)) = next.pop() {
         let Some(region) = region.or_else(|| region_of(&object.transform)) else {
             return Ok(None);
@@ -135,7 +134,8 @@ pub fn read_in_part(
         } else {
             open.push(object);
         }
-        next.extend(under(Some(&object.id)).map(|below| (*below, Some(region))));
+        let below = under(&mut children, Some(&object.id));
+        next.extend(below.map(|below| (below, Some(region))));
     }
 
     let folder = objects_folder(path);
@@ -160,6 +160,18 @@ pub fn read_in_part(
         order,
         regions,
     }))
+}
+
+/// Objects by the one they are under, siblings in their order.
+type Children<'a> = HashMap<Option<&'a str>, Vec<&'a Descriptor>>;
+
+/// Take the objects under `parent` out of `children`, the last one first.
+fn under<'a>(
+    children: &mut Children<'a>,
+    parent: Option<&'a str>,
+) -> impl Iterator<Item = &'a Descriptor> {
+    let below = children.remove(&parent).unwrap_or_default();
+    below.into_iter().rev()
 }
 
 /// The region of a topmost object with this transform.
