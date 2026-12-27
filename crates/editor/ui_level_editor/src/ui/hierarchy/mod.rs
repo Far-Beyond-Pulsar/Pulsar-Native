@@ -48,6 +48,8 @@ enum ClassRole {
     /// added to an in-memory instance): rebuilt from its source, never saved
     /// with this level, edited by changing the source.
     Instanced,
+    /// In a region that is not open: only its file has it.
+    Closed,
 }
 
 #[derive(Clone)]
@@ -467,7 +469,9 @@ impl HierarchyItem for SceneObjectItem {
         }
         match self.class_role {
             ClassRole::Root => return cx.theme().primary,
-            ClassRole::Owned | ClassRole::Instanced => return cx.theme().muted_foreground,
+            ClassRole::Owned | ClassRole::Instanced | ClassRole::Closed => {
+                return cx.theme().muted_foreground;
+            }
             ClassRole::None => {}
         }
         if self.object.icon_asset.is_some() {
@@ -502,6 +506,17 @@ impl HierarchyItem for SceneObjectItem {
     where
         V: Render,
     {
+        if self.class_role == ClassRole::Closed {
+            let text = t!("LevelEditor.RegionsPanel.Closed").into_owned();
+            let color = cx.theme().muted_foreground;
+            return Some(
+                div()
+                    .text_xs()
+                    .text_color(color)
+                    .child(text)
+                    .into_any_element(),
+            );
+        }
         let visibility_id = self.object.id.clone();
         let visibility_state = self.state_arc.clone();
         let is_visible = self.object.visible;
@@ -601,6 +616,7 @@ impl HierarchyItem for SceneObjectItem {
                 .child(badge("class-owned", cx))
                 .child(visibility_button)
                 .into_any_element(),
+            ClassRole::Closed => row.into_any_element(),
             // Content of a shown level comes and goes with the display that shows it.
             ClassRole::Instanced => row
                 .child(badge("level instance", cx))
@@ -630,6 +646,21 @@ impl HierarchyItem for SceneObjectItem {
 
         if matches!(self.class_role, ClassRole::Owned | ClassRole::Instanced) {
             return menu;
+        }
+        if self.class_role == ClassRole::Closed {
+            let (state, id) = (self.state_arc.clone(), self.object.id.clone());
+            let label = t!("LevelEditor.RegionsPanel.OpenRegion").into_owned();
+            return menu.menu_handler_with_icon(label, IconName::Folder, move |window, cx| {
+                let regions = {
+                    let state = state.read();
+                    let world = state.scene.world();
+                    crate::scene_edit::split_files::closed_regions_of(
+                        &world,
+                        std::slice::from_ref(&id),
+                    )
+                };
+                crate::ui::regions::open(state.clone(), regions, window, cx);
+            });
         }
         let is_rigid_frame = {
             use engine_backend::scene::SceneWorldExt;
@@ -760,6 +791,11 @@ pub struct HierarchyPanel {
     /// The undo history's revision the rows were built at: edits to a
     /// component's fields (a mesh's movability) reach a row only this way.
     history_revision: Option<u64>,
+    /// [`split_files::regions_revision`] the rows were built at: closed objects
+    /// have rows and are not in the world.
+    ///
+    /// [`split_files::regions_revision`]: crate::scene_edit::split_files::regions_revision
+    regions_revision: Option<u64>,
     /// The other participants' selection the rows were built with.
     remote_seen: Vec<(u32, Vec<collab::ObjectId>)>,
     /// Whether the rows have been built at all.
@@ -780,12 +816,70 @@ pub struct HierarchyPanel {
     tree_generation: u64,
 }
 
+/// Rows for the objects in closed regions, each where it is among its siblings.
+pub(crate) fn add_closed(
+    world: &pulsar_scenedb::World,
+    rows: &mut Vec<crate::scene_edit::objects::HierarchyObjectProjection>,
+    roots: &mut Vec<String>,
+) {
+    use engine_backend::scene::SiblingIndex;
+    let closed = crate::scene_edit::split_files::closed_objects(world);
+    if closed.is_empty() {
+        return;
+    }
+    let mut children: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut top = Vec::new();
+    for (id, object) in &closed {
+        match object.parent.as_ref().filter(|it| closed.contains_key(*it)) {
+            Some(parent) => children.entry(parent.clone()).or_default().push(id.clone()),
+            None => top.push(id.clone()),
+        }
+    }
+    let place = |id: &String| closed.get(id).map_or(0, |object| object.place);
+    top.sort_by_key(place);
+    let entities: std::collections::HashMap<&str, _> = rows
+        .iter()
+        .filter_map(|row| Some((row.id.as_str(), row.entity?)))
+        .collect();
+    let of_open = |id: &String| {
+        let entity = entities.get(id.as_str())?;
+        world.get::<SiblingIndex>(*entity).map(|place| place.0)
+    };
+    // The open ones keep their order, whatever it is.
+    let mut top = top.into_iter().peekable();
+    let mut merged = Vec::with_capacity(roots.len() + top.len());
+    for root in std::mem::take(roots) {
+        if let Some(open) = of_open(&root) {
+            merged.extend(std::iter::from_fn(|| top.next_if(|id| place(id) < open)));
+        }
+        merged.push(root);
+    }
+    merged.extend(top);
+    *roots = merged;
+    for (id, object) in &closed {
+        let mut children = children.remove(id).unwrap_or_default();
+        children.sort_by_key(place);
+        rows.push(crate::scene_edit::objects::HierarchyObjectProjection {
+            entity: None,
+            id: id.clone(),
+            name: object.name.clone(),
+            object_type: object.object_type,
+            visible: true,
+            hidden_by_parent: false,
+            children,
+            icon_asset: None,
+            kind_icon: None,
+        });
+    }
+}
+
 impl HierarchyPanel {
     pub fn new() -> Self {
         Self {
             watch: None,
             pending: Default::default(),
             history_revision: None,
+            regions_revision: None,
             remote_seen: Vec::new(),
             built: false,
             cached_items: Arc::from([]),
@@ -812,11 +906,14 @@ impl HierarchyPanel {
                 }
             }
         };
+        let regions = Some(crate::scene_edit::split_files::regions_revision(&world));
         drop(world);
         let history = plugin_editor_api::undo::lock(state.scene.history()).revision();
         let edited = self.history_revision != Some(history);
         self.history_revision = Some(history);
-        self.pending.structure |= changes.structure || edited;
+        let opened = self.regions_revision != regions;
+        self.regions_revision = regions;
+        self.pending.structure |= changes.structure || edited || opened;
         self.pending.selection |= changes.selection;
         let remote = remote_selection(state);
         if remote != self.remote_seen {
@@ -866,7 +963,9 @@ impl HierarchyPanel {
         }
 
         let _snapshot_scope = gpui::render_stats::scope("hierarchy: ECS snapshot");
-        let (all_objects, root_ids) = crate::scene_edit::objects::get_hierarchy_projection(&world);
+        let (mut all_objects, mut root_ids) =
+            crate::scene_edit::objects::get_hierarchy_projection(&world);
+        add_closed(&world, &mut all_objects, &mut root_ids);
         drop(_snapshot_scope);
         self.cached_items = all_objects
             .into_iter()
@@ -876,16 +975,23 @@ impl HierarchyPanel {
                 // By entity: an id lookup (`entity_for`) scans every object,
                 // which per row made this rebuild O(n²).
                 let entity = obj.entity;
-                let class_role = if pulsar_class::world::is_class_root(&world, entity) {
+                let class_role = if entity.is_none() {
+                    ClassRole::Closed
+                } else if entity.is_some_and(|it| pulsar_class::world::is_class_root(&world, it)) {
                     ClassRole::Root
-                } else if pulsar_class::world::is_generated_child(&world, entity) {
+                } else if entity
+                    .is_some_and(|it| pulsar_class::world::is_generated_child(&world, it))
+                {
                     ClassRole::Owned
-                } else if engine_backend::scene::level_instances::is_member(&world, entity) {
+                } else if entity
+                    .is_some_and(|it| engine_backend::scene::level_instances::is_member(&world, it))
+                {
                     ClassRole::Instanced
                 } else {
                     ClassRole::None
                 };
-                let movability = helio_component::components::object_movability(&world, entity);
+                let movability = entity
+                    .and_then(|it| helio_component::components::object_movability(&world, it));
                 let obj_id = obj.id.clone();
                 SceneObjectItem {
                     object: Rc::new(obj),

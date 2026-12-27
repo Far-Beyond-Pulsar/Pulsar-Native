@@ -73,6 +73,8 @@ pulsar_class    = { workspace = true }
 pulsar_events   = { workspace = true }
 engine_state    = { workspace = true }
 pulsar_settings = { workspace = true }
+# A level that streams says that the world has only part of it.
+pulsar_solids = { workspace = true }
 # Shipped content (#926): the content root (pak or loose files, found from
 # the executable), project settings, and virtual_fs reads of class modules.
 pulsar_content  = { workspace = true }
