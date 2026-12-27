@@ -43,6 +43,17 @@ pub(crate) struct SourceSlot {
     pub(crate) current: Vec<Diagnostic>,
 }
 
+/// How far a diagnostic's file preview is.
+pub(crate) enum Preview {
+    /// Being read; dropping the task drops its result.
+    Reading(#[allow(dead_code)] gpui::Task<()>),
+    /// Read: the lines around the problem and how many, or `None` when the
+    /// file has no such line.
+    Read(Option<(String, usize)>),
+    /// The editor showing them, and their count.
+    Shown(Entity<InputState>, usize),
+}
+
 pub struct ProblemsDrawer {
     pub(crate) focus_handle: FocusHandle,
     /// Every source's diagnostics, in source-name order.
@@ -55,9 +66,9 @@ pub struct ProblemsDrawer {
     /// Show only this source's items.
     pub(crate) filtered_source: Option<String>,
     pub(crate) search_query: String,
-    /// The open diagnostic's file preview, by (file, line): the editor and its
-    /// line count, or `None` when the file has no such line (read once).
-    pub(crate) preview_inputs: HashMap<(String, usize), Option<(Entity<InputState>, usize)>>,
+    /// The open diagnostic's file preview, by (file, line). Clearing it drops
+    /// the reads still running, so an old read never shows for a new list.
+    pub(crate) previews: HashMap<(String, usize), Preview>,
     pub(crate) diff_editors: HashMap<(usize, usize), (Entity<InputState>, Entity<InputState>)>,
     pub(crate) search_input: Entity<InputState>,
     pub(crate) project_root: Option<PathBuf>,
@@ -127,7 +138,7 @@ impl ProblemsDrawer {
             filtered_severity: None,
             filtered_source: None,
             search_query: String::new(),
-            preview_inputs: HashMap::new(),
+            previews: HashMap::new(),
             diff_editors: HashMap::new(),
             search_input,
             project_root: None,
@@ -154,7 +165,7 @@ impl ProblemsDrawer {
         self.sources.clear();
         self.filtered_source = None;
         self.rebuild();
-        self.preview_inputs.clear();
+        self.previews.clear();
         self.diff_editors.clear();
         cx.notify();
     }
@@ -251,7 +262,7 @@ impl ProblemsDrawer {
             );
         }
         self.rebuild();
-        self.preview_inputs.clear();
+        self.previews.clear();
         self.diff_editors.clear();
         cx.notify();
         true
@@ -341,7 +352,11 @@ impl ProblemsDrawer {
         self.dismissed_load = project_root.clone().map(|project| {
             cx.in_task(
                 TaskDescription::new("Read dismissed findings", "problems", TaskDuration::Short),
-                move |_| crate::utils::dismissed::load(&project),
+                move |_| {
+                    // What is still being written is what the file holds.
+                    editor_task_queue::writes::wait_for_saves();
+                    crate::utils::dismissed::load(&project)
+                },
                 |drawer, loaded, cx| {
                     drawer.dismissed_load = None;
                     drawer.dismissed.extend(loaded);
@@ -427,9 +442,17 @@ impl ProblemsDrawer {
             .filter(|id| live.contains(id.as_str()))
             .cloned()
             .collect();
-        if let Err(error) = crate::utils::dismissed::save(project, &kept) {
-            tracing::warn!("could not save the dismissed findings: {error}");
-        }
+        let project = project.to_path_buf();
+        // Written in the order asked, so an older set never lands on a newer
+        // one; quitting waits for it.
+        drop(editor_task_queue::writes::write(
+            "Save dismissed findings",
+            move || {
+                if let Err(error) = crate::utils::dismissed::save(&project, &kept) {
+                    tracing::warn!("could not save the dismissed findings: {error}");
+                }
+            },
+        ));
     }
 
     /// Carry out a finding's action: a file opens through the navigation

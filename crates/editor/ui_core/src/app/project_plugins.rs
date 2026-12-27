@@ -6,6 +6,7 @@
 //! (`pulsar_project::local_plugins::editor`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 use editor_task_queue::{TaskContext, TaskDescription, TaskDuration};
 use engine_fs::edit_journal::Recovery;
@@ -32,6 +33,28 @@ pub(super) fn build_and_load(cx: &mut App) {
 /// Put back what a build killed last time left edited in the engine checkout.
 pub(super) fn recover_killed_build() {
     submit_recovery(SourceCheckout::of_this_build);
+}
+
+/// Once a run, after the plugins are in: remove the vendors' files that every
+/// plugin here has moved on from (`pulsar_project::external`).
+pub(super) fn prune_external_files() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        editor_task_queue::global().submit(
+            TaskDescription::new(
+                "Remove superseded vendor files",
+                "plugins",
+                TaskDuration::Short,
+            ),
+            |_| {
+                pulsar_project::external::prune_superseded(
+                    pulsar_plugins::installed(),
+                    &TrustStore::user(),
+                )
+                .map(drop)
+            },
+        );
+    });
 }
 
 fn submit_recovery(find: impl FnOnce() -> Result<SourceCheckout, String> + Send + 'static) {

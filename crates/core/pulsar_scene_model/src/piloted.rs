@@ -210,10 +210,20 @@ pub fn speed_toward(current: [f32; 2], target: [f32; 2], max_step: f32) -> [f32;
 }
 
 /// How a character's controller stands after a step.
+///
+/// It stands in the world, or in a frame that moves through it (the inside of
+/// a ship). The two machines show such a frame at different places, so what
+/// is in one is said in the frame's own axes: then both mean the same spot,
+/// and a step played again gives what it gave before.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stand {
+    /// The frame it stands in, by a number that is the same on every machine;
+    /// none: the world.
+    pub frame: Option<u64>,
+    /// Where it is, in the axes of `frame`.
     pub position: [f64; 3],
-    /// Its [`Stance`](crate::motion::Stance), x, y, z and w; none: level.
+    /// Its [`Stance`](crate::motion::Stance) in the axes of `frame`, x, y, z
+    /// and w; none: level there.
     pub stance: Option<[f32; 4]>,
     /// Its speed over the ground, x and z as if it stood level, metres per
     /// second.
@@ -230,7 +240,8 @@ impl Stand {
     fn is_as(&self, other: &Self) -> bool {
         let near = |a: f32, b: f32, by: f32| (a - b).abs() <= by;
         let apart = |axis: usize| (self.position[axis] - other.position[axis]) as f32;
-        (0..3).all(|axis| near(apart(axis), 0.0, SAME_PLACE))
+        self.frame == other.frame
+            && (0..3).all(|axis| near(apart(axis), 0.0, SAME_PLACE))
             && self.is_turned_as(other)
             && (0..2).all(|axis| near(self.velocity[axis], other.velocity[axis], SAME_SPEED))
             && near(self.vertical, other.vertical, SAME_SPEED)
@@ -594,6 +605,16 @@ mod tests {
             walk(&mut there, &mut servers, Ask::default());
         }
         assert!(ground.at.is_as(&servers.at));
+    }
+
+    #[test]
+    fn the_same_spot_of_another_frame_is_another_stand() {
+        let world = Stand::default();
+        let aboard = Stand {
+            frame: Some(7),
+            ..world
+        };
+        assert!(aboard.is_as(&aboard) && !aboard.is_as(&world) && !world.is_as(&aboard));
     }
 
     #[test]

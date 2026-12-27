@@ -14,11 +14,15 @@
 //! <app data>/external/<plugin>/<external>/<version>/<path>
 //! ```
 //!
+//! A version that the plugins here have moved on from is removed
+//! [`SUPERSEDED_AFTER`] after it was last asked for ([`prune_superseded`]).
+//!
 //! This crate does no networking: the caller gives a [`Fetch`].
 
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use pulsar_plugins::{External, ExternalFile, PluginDescriptor};
@@ -56,6 +60,33 @@ pub fn beside_game(project_root: &Path, trust: &TrustStore, os: &str) -> Vec<(Pa
             store.shipped(&plugin.descriptor, &folder, os)
         })
         .collect()
+}
+
+/// How long a superseded version stays after it was last asked for, or first
+/// found superseded. Engines and checkouts share the folder: one that still
+/// asks for the version says so each time it starts.
+pub const SUPERSEDED_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// In a version's folder: when it was last asked for, in seconds since 1970.
+/// No vendor's file can have this name (`~` is refused in their paths).
+const ASKED: &str = "~asked";
+
+/// Remove the vendors' files that the plugins here have moved on from: versions
+/// other than those `installed` and the allowed projects' plugins ask for, of
+/// an external one of them still lists. What no plugin here names at all stays.
+///
+/// Nothing is removed when `installed` is empty (nothing was read) or when an
+/// allowed project's plugins cannot be read.
+pub fn prune_superseded(
+    installed: &[PluginDescriptor],
+    trust: &TrustStore,
+) -> Result<Vec<PathBuf>, String> {
+    if installed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut asking = installed.to_vec();
+    asking.extend(trust.project_descriptors()?);
+    Ok(trust.external().prune(&asking, SUPERSEDED_AFTER))
 }
 
 /// Gets what is at an address.
@@ -206,6 +237,81 @@ impl ExternalStore {
         Ok(())
     }
 
+    /// Remove each version that `asking` does not name, of an external it
+    /// does, once `keep` has passed since the version was last named. Answers
+    /// the folders removed. The acceptance of their license is remembered, so
+    /// an older plugin that returns only downloads them again.
+    fn prune(&self, asking: &[PluginDescriptor], keep: Duration) -> Vec<PathBuf> {
+        // Without regard to case, as some file systems name folders.
+        let mut asked: BTreeMap<(&str, &str), BTreeSet<String>> = BTreeMap::new();
+        for plugin in asking {
+            for external in &plugin.external {
+                asked
+                    .entry((&plugin.id, &external.id))
+                    .or_default()
+                    .insert(external.version.to_ascii_lowercase());
+            }
+        }
+
+        let fs = LocalFsProvider::new();
+        // A link could lead anywhere: only real folders are entered or removed.
+        let real = |path: &Path| fs.is_symlink(path).is_ok_and(|link| !link);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let mut removed = Vec::new();
+        for ((plugin, external), versions) in asked {
+            if !is_folder_name(plugin) || !is_folder_name(external) {
+                continue;
+            }
+            let plugin = self.root.join(plugin);
+            let folder = plugin.join(external);
+            if !real(&plugin) || !real(&folder) {
+                continue;
+            }
+            for entry in fs.list_dir(&folder).unwrap_or_default() {
+                let version = folder.join(&entry.name);
+                if !entry.is_dir || !real(&version) {
+                    continue;
+                }
+                let stamp = version.join(ASKED);
+                let last: Option<u64> = fs
+                    .read_file(&stamp)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok()?.parse().ok());
+                let wanted = versions.contains(&entry.name.to_ascii_lowercase());
+                match last.filter(|_| !wanted) {
+                    // Asked for, or first found superseded: the time starts now.
+                    None => {
+                        if let Err(error) =
+                            fs.write_file_atomically(&stamp, now.to_string().as_bytes())
+                        {
+                            tracing::warn!("{}: {error:#}", stamp.display());
+                        }
+                    }
+                    Some(last) if now.saturating_sub(last) >= keep.as_secs() => {
+                        match fs.delete_path(&version) {
+                            Ok(()) => {
+                                tracing::info!(
+                                    "removed {}: no plugin here has asked for this version \
+                                     lately",
+                                    version.display()
+                                );
+                                REVISION.fetch_add(1, Ordering::AcqRel);
+                                removed.push(version);
+                            }
+                            Err(error) => {
+                                tracing::warn!("{}: {error:#}", version.display());
+                            }
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        removed
+    }
+
     /// What a game with `plugin`, whose folder is `folder`, has beside its
     /// program on `os`, each file with its path there: the files the plugin
     /// ships and, with them, the terms they come under. Nothing without files.
@@ -263,6 +369,12 @@ impl ExternalStore {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
+}
+
+/// Whether `name` is one folder, so that joining it stays inside.
+fn is_folder_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
 }
 
 /// `file` as its owner sends it, if that is what the plugin pins.
@@ -460,6 +572,127 @@ mod tests {
             ]
         );
         assert!(store.shipped(&plugin, folder, "linux").is_empty());
+    }
+
+    fn plugin(id: &str, version: &str) -> PluginDescriptor {
+        let mut plugin =
+            PluginDescriptor::parse("id = \"x.sdk\"\nname = \"X\"\nroot = \"x\"").unwrap();
+        plugin.id = id.into();
+        plugin.external = vec![External {
+            version: version.into(),
+            ..external()
+        }];
+        plugin
+    }
+
+    fn put(path: &Path, text: &str) {
+        LocalFsProvider::new()
+            .write_file(path, text.as_bytes())
+            .unwrap();
+    }
+
+    fn is_there(path: &Path) -> bool {
+        engine_fs::virtual_fs::is_file(path)
+    }
+
+    /// A downloaded file of `version`, and its folder.
+    fn downloaded(store: &ExternalStore, version: &str) -> PathBuf {
+        let dir = store.dir(ID, &plugin(ID, version).external[0]);
+        put(&dir.join("bin/x.dll"), "library");
+        dir
+    }
+
+    #[test]
+    fn a_superseded_version_goes_only_after_it_was_long_unasked() {
+        let (_dir, store) = store();
+        let (old, new) = (downloaded(&store, "1"), downloaded(&store, "2"));
+        let asking = [plugin(ID, "2")];
+
+        // Found superseded now: it stays, however short the wait asked for.
+        assert!(store.prune(&asking, Duration::ZERO).is_empty());
+        assert!(store.prune(&asking, SUPERSEDED_AFTER).is_empty());
+        // Another engine asking for it starts the time again.
+        put(&old.join(ASKED), "0");
+        assert!(store
+            .prune(&[plugin(ID, "1"), plugin(ID, "2")], SUPERSEDED_AFTER)
+            .is_empty());
+        assert!(store.prune(&asking, SUPERSEDED_AFTER).is_empty());
+
+        put(&old.join(ASKED), "0");
+        assert_eq!(store.prune(&asking, SUPERSEDED_AFTER), [old.clone()]);
+        assert!(!is_there(&old.join("bin/x.dll")));
+        assert!(is_there(&new.join("bin/x.dll")));
+    }
+
+    #[test]
+    fn nothing_goes_for_a_plugin_that_the_list_does_not_name() {
+        let (_dir, store) = store();
+        let old = downloaded(&store, "1");
+        put(&old.join(ASKED), "0");
+        for asking in [vec![], vec![plugin("other", "2")]] {
+            assert!(store.prune(&asking, Duration::ZERO).is_empty());
+        }
+        assert!(is_there(&old.join("bin/x.dll")));
+    }
+
+    #[test]
+    fn a_plugin_list_that_cannot_be_read_removes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = TrustStore::at(dir.path().join("trust.json"));
+        let store = trust.external();
+        let old = downloaded(&store, "1");
+        downloaded(&store, "2");
+        put(&old.join(ASKED), "0");
+        let installed = [plugin(ID, "2")];
+
+        // Nothing read at all.
+        assert_eq!(prune_superseded(&[], &trust), Ok(vec![]));
+        // Which projects are allowed cannot be read.
+        put(&dir.path().join("trust.json"), "not json");
+        assert!(prune_superseded(&installed, &trust).is_err());
+        // Nor what an allowed project's plugin asks for.
+        let project = dir.path().join("game");
+        let descriptor = project.join("extensions/x/pulsar-plugin.toml");
+        put(&descriptor, "not toml [");
+        let remove = |path: &Path| LocalFsProvider::new().delete_path(path).unwrap();
+        remove(&dir.path().join("trust.json"));
+        trust.allow(&project).unwrap();
+        assert!(prune_superseded(&installed, &trust).is_err());
+        assert!(is_there(&old.join("bin/x.dll")));
+
+        // Read, and it asks for the old version: that one stays.
+        put(
+            &descriptor,
+            &format!(
+                "id = \"{ID}\"\nname = \"X\"\nroot = \"x\"\n[[external]]\nid = \"sdk\"\n\
+                 name = \"S\"\nvendor = \"V\"\nversion = \"1\"\nurl = \"{URL}\"\n\
+                 license = {{ path = \"L\", size = 1, sha256 = \"{sha}\" }}\n\
+                 files = [{{ path = \"f\", size = 1, sha256 = \"{sha}\" }}]\n",
+                sha = hash::sha256_hex(b"f")
+            ),
+        );
+        assert_eq!(prune_superseded(&installed, &trust), Ok(vec![]));
+        assert!(is_there(&old.join("bin/x.dll")));
+
+        // Read, and nothing asks for it any more.
+        remove(&descriptor);
+        put(&old.join(ASKED), "0");
+        assert_eq!(prune_superseded(&installed, &trust), Ok(vec![old]));
+    }
+
+    #[test]
+    fn a_name_that_leads_out_of_the_folder_removes_nothing() {
+        let (dir, store) = store();
+        downloaded(&store, "1");
+        // Where `<root>/../victim` leads.
+        let outside = dir.path().join("victim/sdk/1");
+        put(&outside.join("keep"), "keep");
+        put(&outside.join(ASKED), "0");
+        let absolute = dir.path().join("victim").to_string_lossy().into_owned();
+        for id in ["../victim", &absolute, "..", "."] {
+            assert!(store.prune(&[plugin(id, "2")], Duration::ZERO).is_empty());
+        }
+        assert!(is_there(&outside.join("keep")));
     }
 
     #[test]

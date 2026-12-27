@@ -20,7 +20,9 @@ fn class_source_file(
     languages: &pulsar_language::LanguageRegistry,
     claimed: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    if !engine_fs::virtual_fs::is_dir(path) || claimed(path) {
+    // Asked in this order: a registered extension answers `claimed` from the
+    // name alone, so opening such a file asks nothing of the disk here.
+    if claimed(path) || !engine_fs::virtual_fs::is_dir(path) {
         return None;
     }
     languages

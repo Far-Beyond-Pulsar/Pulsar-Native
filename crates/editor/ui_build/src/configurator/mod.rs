@@ -116,22 +116,14 @@ impl Focusable for BuildConfiguratorWindow {
     }
 }
 
-/// Save the build configurations in a task. Each save writes what there is
-/// when it runs, one at a time, so the last one leaves the newest.
+/// Save the build configurations off the UI thread. Each save writes what
+/// there is when it runs, after the ones asked for before it.
 pub(crate) fn persist_in_background() {
-    static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-    editor_task_queue::global().submit(
-        editor_task_queue::TaskDescription::new(
-            "Save build configurations",
-            "Build",
-            editor_task_queue::TaskDuration::Short,
-        ),
-        |_| {
-            let _writing = WRITING.lock();
-            persist();
-            Ok::<(), String>(())
-        },
-    );
+    // The receiver is not needed: the write happens all the same.
+    drop(editor_task_queue::writes::write(
+        "Save build configurations",
+        persist,
+    ));
 }
 
 impl Drop for BuildConfiguratorWindow {
@@ -139,6 +131,8 @@ impl Drop for BuildConfiguratorWindow {
         // Closing within the save delay must not lose the last edit, and the
         // editor may be quitting: written here.
         if self.persist_task.is_some() {
+            // After a save on its way, so the two do not write at once.
+            editor_task_queue::writes::wait_for_saves();
             editor_task_queue::allow_blocking("last build configuration edit", persist);
         }
     }

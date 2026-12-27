@@ -112,6 +112,8 @@ impl Project {
         act: impl FnOnce(&mut FileManagerDrawer, &mut Window, &mut Context<FileManagerDrawer>) -> R,
     ) -> R {
         let done = self.drawer.update_in(cx, act);
+        // Copies run on the writer thread.
+        editor_task_queue::writes::wait();
         cx.run_until_parked();
         // Messages hide themselves: a timer holds them until then.
         cx.executor()
@@ -214,6 +216,26 @@ fn a_drop_from_outside_replaces_nothing(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(20));
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn copies_still_running_keep_their_names(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt", "Maps/b.txt"], cx);
+    let maps = project.path("Maps");
+    // Both pastes are asked for before either file is there.
+    let pasted = project.act(cx, |drawer, _, cx| {
+        drawer.set_clipboard(vec![project.path("a.txt")], false);
+        let mut pasted = drawer.paste_into(&maps, cx);
+        pasted.extend(drawer.paste_into(&maps, cx));
+        pasted
+    });
+    assert_eq!(
+        pasted,
+        [project.path("Maps/a.txt"), project.path("Maps/a copy.txt")]
+    );
+    for path in &pasted {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "a.txt");
+    }
 }
 
 #[gpui::test]

@@ -24,6 +24,7 @@ use sprite_format::{
     view::{View, ViewOptions},
 };
 use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use ui::{
@@ -34,6 +35,7 @@ use ui::{
     input::{InputEvent, InputState},
     v_flex, ActiveTheme as _, IconName,
 };
+use ui_common::document_io;
 
 actions!(
     sprite_editor,
@@ -146,6 +148,13 @@ pub struct SpriteEditor {
     /// False when the file could not be read: the blank sprite standing in
     /// for it must not reach others.
     pub(crate) shareable: bool,
+    /// The file being read. The sprite is not shown until it is, so nothing
+    /// can be drawn that reading it would replace, or saved over it.
+    loading: Option<Task<()>>,
+    /// Why the file could not be opened; it is never written over.
+    open_error: Option<String>,
+    /// The images beside the sprite being read for an import.
+    importing: Option<Task<()>>,
     share: Option<ModelShare>,
     shared_cache: RefCell<SharedCache>,
     _subs: Vec<Subscription>,
@@ -292,12 +301,62 @@ impl SpriteEditor {
             pal: Default::default(),
             layout_task: None,
             shareable: true,
+            loading: None,
+            open_error: None,
+            importing: None,
             share: Some(share_model(SHARED_FIELDS, window, cx)),
             shared_cache: Default::default(),
             _subs: subs,
         };
         me.sync_inputs(window, cx);
         me
+    }
+
+    /// An editor on the file at `path`, which is read off the UI thread.
+    pub fn open(path: PathBuf, undo: UndoService, window: &mut Window, cx: &mut Cx) -> Self {
+        // Stands in until the file is read; it is not shown.
+        let blank = Document::from_file(Some(&path), None)
+            .expect("a blank 32x32 sprite can always be made");
+        let mut editor = Self::new(blank, undo, window, cx);
+        editor.shareable = false;
+        editor.loading = Some(document_io::read_in(
+            window,
+            cx,
+            &path,
+            read_sprite,
+            Self::loaded,
+        ));
+        editor
+    }
+
+    /// Show what the file holds.
+    fn loaded(&mut self, read: Result<(Document, bool), String>, window: &mut Window, cx: &mut Cx) {
+        self.loading = None;
+        match read {
+            Ok((doc, readable)) => {
+                self.doc = doc;
+                // A file that is not there yet must not reach others.
+                self.shareable = readable;
+                self.fitted = false;
+                self.sync_inputs(window, cx);
+            }
+            Err(message) => {
+                self.open_error = Some(
+                    t!(
+                        "Sprite.Error.Open",
+                        path = format!("{:?}", self.doc.path.as_deref().unwrap_or(Path::new(""))),
+                        error = message
+                    )
+                    .to_string(),
+                );
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the sprite shown is the file's.
+    fn ready(&self) -> bool {
+        self.loading.is_none() && self.open_error.is_none()
     }
 
     // ── document access ─────────────────────────────────────────────────────
@@ -345,103 +404,141 @@ impl SpriteEditor {
         self.act_w(window, cx, |d| d.redo());
     }
 
+    /// Write the sheet and the sprite, off the UI thread. It stays unsaved
+    /// until the files have it.
     pub fn save(&mut self, cx: &mut Cx) {
-        match self.doc.save_files() {
-            Ok(files) => {
-                for (path, data) in files {
-                    if let Err(e) = engine_fs::virtual_fs::write_file_atomically(&path, &data) {
-                        self.doc.status = t!(
-                            "Sprite.Status.CouldNotWrite",
-                            path = path.display(),
-                            error = e
-                        )
-                        .to_string();
-                        self.after(cx);
-                        return;
-                    }
-                }
-                self.doc.mark_saved();
-            }
-            Err(e) => self.doc.status = e,
+        if !self.ready() {
+            return;
         }
-        self.after(cx);
-    }
-
-    pub fn export_all(&mut self, cx: &mut Cx) {
-        let tag = self.sel_tag;
-        match self.doc.export_files(tag) {
-            Ok(files) => {
-                let mut n = 0;
-                for (path, data) in files {
-                    match engine_fs::virtual_fs::write_file_atomically(&path, &data) {
-                        Ok(()) => n += 1,
-                        Err(e) => {
-                            self.doc.status = t!(
-                                "Sprite.Status.CouldNotWrite",
-                                path = path.display(),
-                                error = e
-                            )
-                            .to_string()
-                        }
-                    }
-                }
-                if n == 3 {
-                    self.doc.status = t!("Sprite.Status.Exported").to_string();
-                }
+        let files = match self.doc.save_files() {
+            Ok(files) => files,
+            Err(e) => {
+                self.doc.status = e;
+                self.after(cx);
+                return;
             }
-            Err(e) => self.doc.status = e,
-        }
-        self.after(cx);
-    }
-
-    /// Replaces the sprite with `<name>.import.png` / `.gif` (a sheet is split by the grid size).
-    pub fn import_beside(&mut self, window: &mut Window, cx: &mut Cx) {
+        };
         let Some(path) = self.doc.path.clone() else {
             return;
         };
-        let try_read = |ext: &str| {
-            engine_fs::virtual_fs::read_file(&path.with_extension(format!("import.{ext}"))).ok()
-        };
-        let grid = self.doc.sprite.grid;
-        let imported = if let Some(b) = try_read("gif") {
-            sprite_format::io::import_gif(&b)
-        } else if let Some(b) = try_read("png") {
-            if grid.w > 0
-                && grid.h > 0
-                && (grid.w, grid.h) != (self.doc.sprite.width, self.doc.sprite.height)
-            {
-                sprite_format::io::import_sheet(&b, grid.w, grid.h)
-            } else {
-                sprite_format::io::import_image(&b)
+        let written = self.doc.sprite.clone();
+        document_io::write(
+            cx,
+            path,
+            move |_| write_files(files),
+            move |this, result, cx| {
+                match result {
+                    // What was drawn meanwhile is not in the file.
+                    Ok(()) if this.doc.sprite == written => this.doc.mark_saved(),
+                    Ok(()) => this.doc.mark_unsaved(),
+                    Err(e) => this.doc.status = e,
+                }
+                this.after(cx);
+            },
+        );
+    }
+
+    pub fn export_all(&mut self, cx: &mut Cx) {
+        if !self.ready() {
+            return;
+        }
+        let tag = self.sel_tag;
+        let files = match self.doc.export_files(tag) {
+            Ok(files) => files,
+            Err(e) => {
+                self.doc.status = e;
+                self.after(cx);
+                return;
             }
-        } else {
-            self.doc.status = t!(
-                "Sprite.Status.PutImage",
-                name = path
-                    .with_extension("import.png")
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            )
-            .to_string();
-            self.after(cx);
+        };
+        let Some(path) = self.doc.path.clone() else {
             return;
         };
-        match imported {
-            Ok(s) => {
-                self.act_w(window, cx, |d| {
-                    d.structural("Import", |sp| {
-                        *sp = s;
-                        Ok(())
-                    });
-                });
-                self.fitted = false;
-            }
-            Err(e) => {
-                self.doc.status = e.to_string();
-                self.after(cx);
-            }
+        document_io::write(
+            cx,
+            path.with_extension("png"),
+            move |_| write_files(files),
+            |this, result, cx| {
+                this.doc.status = match result {
+                    Ok(()) => t!("Sprite.Status.Exported").to_string(),
+                    Err(e) => e,
+                };
+                this.after(cx);
+            },
+        );
+    }
+
+    /// Replaces the sprite with `<name>.import.png` / `.gif` (a sheet is split by the grid size).
+    /// It is one undo step, so what was drawn while the image was read is
+    /// still there to undo to.
+    pub fn import_beside(&mut self, window: &mut Window, cx: &mut Cx) {
+        if !self.ready() {
+            return;
         }
+        let Some(path) = self.doc.path.clone() else {
+            return;
+        };
+        let grid = self.doc.sprite.grid;
+        let size = (self.doc.sprite.width, self.doc.sprite.height);
+        self.importing = Some(document_io::read_in(
+            window,
+            cx,
+            &path,
+            move |path| {
+                let try_read = |ext: &str| {
+                    engine_fs::virtual_fs::read_file(&path.with_extension(format!("import.{ext}")))
+                        .ok()
+                };
+                if let Some(b) = try_read("gif") {
+                    Some(sprite_format::io::import_gif(&b).map_err(|e| e.to_string()))
+                } else if let Some(b) = try_read("png") {
+                    let sheet = grid.w > 0 && grid.h > 0 && (grid.w, grid.h) != size;
+                    Some(
+                        if sheet {
+                            sprite_format::io::import_sheet(&b, grid.w, grid.h)
+                        } else {
+                            sprite_format::io::import_image(&b)
+                        }
+                        .map_err(|e| e.to_string()),
+                    )
+                } else {
+                    None
+                }
+            },
+            move |this, imported, window, cx| {
+                match imported {
+                    Some(Ok(s)) => {
+                        // A stroke still held ends before the sprite is replaced.
+                        if this.doc.is_stroking() {
+                            this.doc.end();
+                        }
+                        this.act_w(window, cx, |d| {
+                            d.structural("Import", |sp| {
+                                *sp = s;
+                                Ok(())
+                            });
+                        });
+                        this.fitted = false;
+                        return;
+                    }
+                    Some(Err(e)) => this.doc.status = e,
+                    None => {
+                        let name = this
+                            .doc
+                            .path
+                            .as_ref()
+                            .and_then(|p| {
+                                p.with_extension("import.png")
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                            })
+                            .unwrap_or_default();
+                        this.doc.status = t!("Sprite.Status.PutImage", name = name).to_string();
+                    }
+                }
+                this.after(cx);
+            },
+        ));
     }
 
     // ── the text fields ─────────────────────────────────────────────────────
@@ -796,6 +893,35 @@ impl SpriteEditor {
     }
 }
 
+/// The sprite in the file at `path`, and whether there was a file. Blocks: not
+/// for the UI thread.
+fn read_sprite(path: &Path) -> Result<(Document, bool), String> {
+    let bytes = match engine_fs::virtual_fs::read_file(path) {
+        Ok(bytes) => Some(bytes),
+        // Only a file that is not there is a new sprite. One that could not be
+        // read must not be replaced by a blank one.
+        Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => None,
+        Err(error) => return Err(format!("{error:#}")),
+    };
+    Document::from_file(Some(path), bytes.as_deref()).map(|doc| (doc, bytes.is_some()))
+}
+
+/// Write every file, stopping at the first that fails. Blocks: not for the UI
+/// thread.
+fn write_files(files: Vec<(PathBuf, Vec<u8>)>) -> Result<(), String> {
+    for (path, data) in files {
+        engine_fs::virtual_fs::write_file_atomically(&path, &data).map_err(|e| {
+            t!(
+                "Sprite.Status.CouldNotWrite",
+                path = path.display(),
+                error = e
+            )
+            .to_string()
+        })?;
+    }
+    Ok(())
+}
+
 /// What of a sprite replicates: what the file holds.
 const SHARED_FIELDS: &[&str] = &[
     "width",
@@ -914,6 +1040,19 @@ impl Focusable for SpriteEditor {
 
 impl Render for SpriteEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        if self.loading.is_some() {
+            return document_io::loading_view(cx);
+        }
+        if let Some(error) = &self.open_error {
+            return div()
+                .size_full()
+                .p_4()
+                .track_focus(&self.focus)
+                .bg(cx.theme().background)
+                .text_color(cx.theme().danger)
+                .child(error.clone())
+                .into_any_element();
+        }
         // Playback advances the shown frame; the next frame is requested while it runs.
         if self.playback.playing {
             if self.playback.advance(&mut self.doc, self.sel_tag) {
@@ -1227,6 +1366,7 @@ impl Render for SpriteEditor {
                     .text_color(theme.foreground.opacity(0.7))
                     .child(status),
             )
+            .into_any_element()
     }
 }
 
@@ -1565,3 +1705,38 @@ impl SpriteEditor {
 
 #[allow(dead_code)]
 fn _unused(_: &RefCell<()>, _: widgets::Cx) {}
+
+#[cfg(test)]
+mod load_tests {
+    use gpui::TestAppContext;
+
+    use core::prelude::v1::test;
+
+    use super::*;
+
+    #[gpui::test]
+    fn a_sprite_not_read_yet_cannot_be_saved_over(cx: &mut TestAppContext) {
+        cx.update(ui::init);
+        let dir = std::env::temp_dir().join(format!("sprite_editor_load_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("held.sprite");
+        std::fs::write(&path, "{ definitely not json").unwrap();
+
+        let opened = path.clone();
+        let (editor, cx) = cx.add_window_view(move |window, cx| {
+            SpriteEditor::open(opened, UndoService::new(), window, cx)
+        });
+        // Saving before the read is done must do nothing.
+        editor.update(cx, |editor, cx| editor.save(cx));
+        cx.run_until_parked();
+        ui_common::document_io::wait_for_writes();
+
+        assert!(editor.read_with(cx, |editor, _| editor.loading.is_none()
+            && editor.open_error.is_some()));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{ definitely not json"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
