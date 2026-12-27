@@ -1,7 +1,7 @@
 //! Cells in and out of the world while the level plays.
 
 use crate::clock::Instant;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
@@ -34,10 +34,24 @@ use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibi
 pub(super) enum Presence {
     Out,
     In,
+    /// Its cell is out, and it leaves too once no script holds something of it
+    /// ([`LevelStreaming::look_again`]).
+    Waits,
     /// Play changed it, and it cannot leave as it is ([`super::changed`]), so it
     /// is the world's until the level ends.
     Stays,
 }
+
+impl Presence {
+    /// Whether it is in the world although its cell may be out.
+    fn outlasts_its_cell(self) -> bool {
+        matches!(self, Self::Waits | Self::Stays)
+    }
+}
+
+/// The seconds of game time between two looks at the units that wait. All of
+/// them are due at once, so what scripts hold is asked for once.
+const LOOK_AGAIN_EVERY: u64 = 5;
 
 /// What is left to do of a cell that is on its way in or out.
 enum Work {
@@ -65,10 +79,18 @@ pub struct LevelStreaming {
     pub(super) units: Vec<Presence>,
     /// The units play changed that left, as they were then.
     pub(super) changed: HashMap<usize, Changed>,
-    /// `None`: what play changed does not leave.
+    /// Whether what play changed may leave.
+    pub(super) changed_leaves: bool,
+    /// `None`: nothing is held.
     pub(super) held: Option<Held>,
     /// What `held` said in this step.
     held_now: Option<HashSet<Entity>>,
+    /// The units that wait ([`Presence::Waits`]) with their objects, by when to
+    /// look at them again: `(time, cell, unit)`. A unit that waits no more is
+    /// passed over then.
+    waiting: BTreeMap<(Duration, usize, usize), Vec<Entity>>,
+    /// The game time that went by ([`Self::follow_frames`]).
+    played: Duration,
     /// Whether each layer is on.
     layers: Vec<bool>,
     /// Units of layers that were turned off, and those that came in for a save,
@@ -100,8 +122,11 @@ impl LevelStreaming {
             grid,
             units: vec![Presence::Out; plan.units.len()],
             changed: HashMap::new(),
+            changed_leaves: false,
             held: None,
             held_now: None,
+            waiting: BTreeMap::new(),
+            played: Duration::ZERO,
             layers: vec![true; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
@@ -214,7 +239,7 @@ impl LevelStreaming {
     }
 
     /// Whether [`Self::step`] has nothing to do for `sources`: everything near
-    /// them is in and the rest is out.
+    /// them is in and the rest is out, but for what scripts hold.
     pub fn is_settled(&mut self, sources: &[impl Copy + Into<StreamingSource>]) -> bool {
         self.grid.set_sources(sources);
         self.is_done()
@@ -224,7 +249,15 @@ impl LevelStreaming {
         self.work.is_empty()
             && self.reading.is_empty()
             && self.leftover.is_empty()
+            && !self.is_look_due()
             && !self.grid.grid.has_work()
+    }
+
+    /// Whether it is time to look at the units that wait. Until then they are
+    /// no work.
+    fn is_look_due(&self) -> bool {
+        let first = self.waiting.first_key_value();
+        first.is_some_and(|((at, ..), _)| *at <= self.played)
     }
 
     /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
@@ -254,7 +287,7 @@ impl LevelStreaming {
         for (number, cell) in self.plan.cells.iter().enumerate() {
             if cell.layer == layer {
                 let units = cell.units.clone();
-                let stays = units.filter(|unit| self.units[*unit] == Presence::Stays);
+                let stays = units.filter(|unit| self.units[*unit].outlasts_its_cell());
                 self.leftover.extend(stays.map(|unit| (number, unit)));
             }
         }
@@ -289,20 +322,63 @@ impl LevelStreaming {
     /// Take out what is left of layers that are off.
     fn take_leftover(&mut self, world: &mut World) {
         for (cell, unit) in std::mem::take(&mut self.leftover) {
-            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+            // A cell that is still coming in takes it out itself, when it goes.
+            if !self.is_off(cell)
+                || !self.units[unit].outlasts_its_cell()
+                || matches!(self.work.get(&cell), Some(Work::Load(_)))
+            {
                 continue;
             }
-            let was_in_memory = self.plan.cells[cell].file.is_some();
-            let Some(file) = self.objects_of(cell) else {
-                continue;
+            self.take_out_late(world, cell, unit);
+        }
+    }
+
+    /// Take out one unit that is in the world although its cell may be out. It
+    /// waits for the disk.
+    fn take_out_late(&mut self, world: &mut World, cell: usize, unit: usize) {
+        // What the grid asked for stays in memory.
+        let is_wanted = self.plan.cells[cell].file.is_some() || self.reading.contains_key(&cell);
+        let Some(file) = self.objects_of(cell) else {
+            return;
+        };
+        let authored = persisted_components(&file.components);
+        self.plan.cells[cell].file = Some(file);
+        self.units[unit] = self.take_out(world, cell, unit, &authored);
+        if !is_wanted {
+            self.plan.cells[cell].file = None;
+        }
+    }
+
+    /// Take out what waited and is not held any more, until `budget` is spent.
+    /// Only that reads the disk: what is still held waits on.
+    fn look_again(&mut self, world: &mut World, started: Instant, budget: Duration) {
+        while self.is_look_due() {
+            let Some(((_, cell, unit), objects)) = self.waiting.pop_first() else {
+                return;
             };
-            let authored = persisted_components(&file.components);
-            self.plan.cells[cell].file = Some(file);
-            self.units[unit] = self.take_out(world, cell, unit, &authored);
-            if !was_in_memory {
-                self.plan.cells[cell].file = None;
+            if self.units[unit] != Presence::Waits {
+                continue;
+            }
+            // A cell that is on its way in counts on it being there.
+            if self.work.contains_key(&cell)
+                || is_held(&mut self.held, &mut self.held_now, world, &objects)
+            {
+                self.wait(cell, unit, objects);
+                continue;
+            }
+            self.take_out_late(world, cell, unit);
+            if started.elapsed() >= budget {
+                return;
             }
         }
+    }
+
+    /// Look at `unit` again at the next turn. `objects`: all of it that is in
+    /// the world.
+    fn wait(&mut self, cell: usize, unit: usize, objects: Vec<Entity>) {
+        let turn = self.played.as_secs() / LOOK_AGAIN_EVERY + 1;
+        let at = Duration::from_secs(turn * LOOK_AGAIN_EVERY);
+        self.waiting.insert((at, cell, unit), objects);
     }
 
     /// Read which component values play wrote. For a tick that does not
@@ -337,6 +413,7 @@ impl LevelStreaming {
             return false;
         }
         profiling::profile_scope!("level_streaming::keep");
+        self.held_now = None;
         self.written.follow(world);
         self.next_moment();
         // A cell that is on its way in or out arrives first.
@@ -397,9 +474,10 @@ impl LevelStreaming {
 
     /// Look at where the rigid frames of the level are: their cells go with
     /// them, and none comes or goes because its frame moved the viewer along.
-    /// `step` is the game time since the last call. Call it before
-    /// [`Self::follow_bodies`].
+    /// `step` is the game time since the last call; it also says when to look
+    /// again at what a script held. Call it before [`Self::follow_bodies`].
     pub fn follow_frames(&mut self, world: &World, step: Duration) {
+        self.played += step;
         self.grid.follow_frames(world, step);
     }
 
@@ -424,6 +502,7 @@ impl LevelStreaming {
             return;
         }
         profiling::profile_scope!("level_streaming::secure");
+        self.held_now = None;
         // What play wrote so far is play's; what comes in here is not.
         self.written.follow(world);
         self.next_moment();
@@ -450,7 +529,8 @@ impl LevelStreaming {
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
-    /// the budget is [`Duration::MAX`].
+    /// the budget is [`Duration::MAX`], or for a unit that outlasted its cell
+    /// and leaves now.
     pub fn step(
         &mut self,
         world: &mut World,
@@ -463,6 +543,7 @@ impl LevelStreaming {
         self.written.follow(world);
         self.follow_layers(world);
         self.take_leftover(world);
+        self.look_again(world, started, budget);
         self.grid.set_sources(sources);
         self.next_moment();
         let settled = self.work_until(world, started, budget);
@@ -614,13 +695,13 @@ impl LevelStreaming {
     }
 
     /// The objects of `unit` that do not come in: what play destroyed, with
-    /// all below it, and everything of a unit that is in the world for good.
+    /// all below it, and everything of a unit that is in the world already.
     fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
         let mut skipped: HashSet<&str> = HashSet::new();
         for object in members {
             let parent = object.parent.as_deref();
             if parent.is_some_and(|parent| skipped.contains(parent))
-                || self.units[unit] == Presence::Stays
+                || self.units[unit].outlasts_its_cell()
                 || self.destroyed.contains(&object.id)
             {
                 skipped.insert(&object.id);
@@ -703,10 +784,11 @@ impl LevelStreaming {
             Ok(HydrationProgress::More) => Did::More(Work::Load(hydration)),
             Ok(HydrationProgress::Done(_)) => {
                 for unit in self.plan.cells[cell].units.clone() {
-                    if self.units[unit] == Presence::Out {
+                    if self.units[unit] != Presence::Stays {
                         self.units[unit] = Presence::In;
                     }
                 }
+                self.waiting.retain(|(_, of, _), _| *of != cell);
                 Did::Done
             }
             Err(error) => {
@@ -727,7 +809,7 @@ impl LevelStreaming {
         );
     }
 
-    /// Take one unit out, if it is as the level has it.
+    /// Take one unit out, if it may leave.
     fn unload(&mut self, world: &mut World, cell: usize) -> Did {
         let of = &self.plan.cells[cell];
         let (unit, authored) = match self.work.remove(&cell) {
@@ -741,8 +823,8 @@ impl LevelStreaming {
         let end = of.units.end;
         let leaves = match self.units.get(unit) {
             Some(Presence::In) => true,
-            Some(Presence::Stays) => self.is_off(cell),
-            _ => false,
+            Some(Presence::Waits | Presence::Stays) => self.is_off(cell),
+            Some(Presence::Out) | None => false,
         };
         if unit < end && leaves {
             self.units[unit] = self.take_out(world, cell, unit, &authored);
@@ -808,12 +890,19 @@ impl LevelStreaming {
                 });
             all.push(here);
         }
-        if !as_authored {
-            // A layer that is turned off goes, whoever holds what is in it.
-            let is_off = self.is_off(cell);
-            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
-                return Presence::Stays;
+        // A layer that is turned off goes, whoever holds what is in it.
+        let is_off = self.is_off(cell);
+        if !is_whole || !as_authored && !is_off && !self.changed_leaves {
+            return Presence::Stays;
+        }
+        if !is_off {
+            let objects: Vec<Entity> = all.iter().flatten().map(|(_, entity)| *entity).collect();
+            if is_held(&mut self.held, &mut self.held_now, world, &objects) {
+                self.wait(cell, unit, objects);
+                return Presence::Waits;
             }
+        }
+        if !as_authored {
             let range = self.plan.units[unit].objects();
             let members = level.objects[range].to_vec();
             let as_level_has_it = part_of(&level, members, level.components.clone());
@@ -836,22 +925,22 @@ impl LevelStreaming {
     }
 }
 
-/// Whether a script holds something of `objects`, or nobody says what they hold.
+/// Whether a script holds something of `objects`.
 fn is_held(
     held: &mut Option<Held>,
     now: &mut Option<HashSet<Entity>>,
     world: &World,
-    objects: &[Vec<(&SceneObject, Entity)>],
+    objects: &[Entity],
 ) -> bool {
     let Some(held) = held else {
-        return true;
+        return false;
     };
     let held = now.get_or_insert_with(|| held(world));
-    let mut entities = objects.iter().flatten().map(|(_, entity)| *entity);
-    entities.any(|entity| {
-        let mut instances = attachments::instances(world, entity).into_iter();
-        held.contains(&entity) || instances.any(|instance| held.contains(&instance))
-    })
+    !held.is_empty()
+        && objects.iter().any(|entity| {
+            let mut instances = attachments::instances(world, *entity).into_iter();
+            held.contains(entity) || instances.any(|instance| held.contains(&instance))
+        })
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene

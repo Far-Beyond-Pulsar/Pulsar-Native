@@ -179,11 +179,11 @@ impl TickLoop {
         let mut streaming = LevelStreaming::new(cells);
         // Who shares a world, or keeps it on disk as it is played, knows its
         // changed objects by the ones that are in it.
-        if self.net.is_some() || self.saves.keeps_world() {
-            return streaming;
+        if self.net.is_none() && !self.saves.keeps_world() {
+            streaming.let_changed_leave();
         }
         let scripts = self.scripts.clone();
-        streaming.let_changed_leave(move |world| {
+        streaming.ask_what_is_held(move |world| {
             let driver = scripts.as_ref().map(|driver| driver.lock());
             driver.map_or_else(HashSet::new, |driver| {
                 let driver = driver.unwrap_or_else(|poisoned| poisoned.into_inner());
