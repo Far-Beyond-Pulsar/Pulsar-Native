@@ -553,6 +553,24 @@ fn stand(game: &TickLoop, who: Entity, x: f64) {
     transform.expect("alive").get_mut().position = [x, 0.0, 0.0];
 }
 
+/// The content of this process, for as long as this lives: a test that fails
+/// leaves nothing of it to the next one.
+struct Installed(Option<pulsar_content::ContentRoot>);
+
+impl Installed {
+    fn new(content: pulsar_content::ContentRoot) -> Self {
+        let before = pulsar_content::current();
+        pulsar_content::set_current(Some(content));
+        Self(before)
+    }
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        pulsar_content::set_current(self.0.take());
+    }
+}
+
 /// A server has what is around each of its players, and a player only what is
 /// around themselves.
 #[test]
@@ -562,9 +580,8 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let project = project();
     street(project.path());
-    let before = pulsar_content::current();
     let content = pulsar_content::ContentRoot::project(project.path());
-    pulsar_content::set_current(Some(content));
+    let _installed = Installed::new(content);
     let game = || {
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
         let mut game = TickLoop::new(crate::TickMode::default(), 0);
@@ -610,31 +627,35 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
     });
 
     // What the server says of one that waits elsewhere is about the level's
-    // own, not a new one.
+    // own, not a new one. The first player is near enough to be told of it.
+    stand(&games[0], character(&games[0], 2).expect("there"), 620.0);
+    view(&games[2], 620.0);
+    run_until(&mut games, "the second player comes nearer", |g| {
+        has(&g[0], 57) && has(&g[2], 57) && !has(&g[1], 57)
+    });
     let lamp = |game: &TickLoop, n: usize| {
         let store = game.scene_store.read_traced();
         store.world.entity_for(&format!("lamp{n}"))
     };
-    let far = lamp(&games[0], 90).expect("there");
+    let far = lamp(&games[0], 57).expect("there");
     games[0].replicate(far);
     run_until(&mut games, "the first player hears of it", |g| {
-        has(&g[1], 90)
+        has(&g[1], 57)
     });
     {
-        let entity = lamp(&games[1], 90).expect("there");
+        let entity = lamp(&games[1], 57).expect("there");
         let store = games[1].scene_store.read_traced();
         let instances = pulsar_scene_model::attachments::instances(&store.world, entity);
         assert_eq!(instances.into_iter().count(), 1, "with its component");
     }
     games[0].scene_store.write_traced().world.despawn_tree(far);
     run_until(&mut games, "it goes for everyone", |g| {
-        g.iter().all(|game| !has(game, 90))
+        g.iter().all(|game| !has(game, 57))
     });
-    view(&games[1], 900.0);
+    view(&games[1], 570.0);
     run_until(&mut games, "the first player walks there", |g| {
-        has(&g[1], 85)
+        has(&g[1], 60)
     });
     wait(&mut games);
-    assert!(games.iter().all(|game| !has(game, 90)), "it is not back");
-    pulsar_content::set_current(before);
+    assert!(games.iter().all(|game| !has(game, 57)), "it is not back");
 }
