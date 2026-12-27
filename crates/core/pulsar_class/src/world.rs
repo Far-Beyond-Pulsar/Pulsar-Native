@@ -401,7 +401,18 @@ pub fn expand_from_template(
     if migrate_slot_keys(def, &mut instance) {
         store_class_instance(world, root, &instance);
     }
-    let plan = plan_instance(def, &instance);
+    let mut plan = plan_instance(def, &instance);
+    // A constructed instance is built at the class defaults, constructed, and
+    // only then given its own overrides (`construction::settle`).
+    let hook = crate::construction::hook_for(def);
+    if hook.is_some() {
+        for component in &mut plan.root {
+            component.overrides = None;
+        }
+        for child in &mut plan.children {
+            child.component.overrides = None;
+        }
+    }
 
     for component in &plan.root {
         attach_planned(world, root, template, component, None);
@@ -450,6 +461,15 @@ pub fn expand_from_template(
         spawned.push((slot_id, entity));
     }
     world.insert(root, BuiltFrom(Arc::clone(template)));
+    match hook {
+        Some(hook) => {
+            (hook.run)(world, root, def, &instance);
+            crate::construction::settle(world, root, &instance);
+        }
+        None => {
+            world.remove::<crate::construction::Baseline>(root);
+        }
+    }
     placement(world, root)
 }
 
@@ -617,7 +637,11 @@ pub fn collect_overrides(world: &World, root: Entity, def: &ClassDefinition) -> 
             .map(|record| record.data)
             .unwrap_or(Value::Null);
         let (_, live_body) = split_meta(&live);
-        let default = slot_default(def, slot).unwrap_or(Value::Null);
+        // What the construction set is not an edit of this instance.
+        let default = crate::construction::baseline(world, root, slot)
+            .cloned()
+            .or_else(|| slot_default(def, slot))
+            .unwrap_or(Value::Null);
         match diff(&default, &live_body) {
             Some(d) => {
                 instance.component_overrides.insert(slot.clone(), d);

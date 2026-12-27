@@ -198,7 +198,7 @@ fn tool_camera_frame(engine: Option<&GpuRenderer>) -> Option<crate::tool_modes::
     engine
         .and_then(|engine| Some((engine.editor_camera_state()?, engine.editor_fov_y()?)))
         .map(|(c, fov_y)| crate::tool_modes::CameraFrame {
-            position: c.position.map(|coordinate| coordinate as f32),
+            position: c.position,
             yaw: c.yaw,
             pitch: c.pitch,
             fov: fov_y.to_degrees(),
