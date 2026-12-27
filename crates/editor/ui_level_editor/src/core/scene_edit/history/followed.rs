@@ -187,8 +187,8 @@ struct Values {
 #[derive(Default)]
 pub(crate) struct Outside {
     changes: HashMap<ObjectId, Change>,
-    /// What an object is under that came, or was put there. Taking one of these
-    /// out would take that object along.
+    /// Objects with other values, and what an object is under that changed, came
+    /// or was put there. Taking one of these out would take the change along.
     needed: HashSet<ObjectId>,
 }
 
@@ -221,6 +221,10 @@ impl Outside {
                 _ => None,
             };
             if let Some(change) = change {
+                if matches!(change, Change::Values(_)) {
+                    outside.needed.insert(id.clone());
+                    outside.need_what_is_above(world, &id);
+                }
                 outside.changes.insert(id, change);
             }
         }

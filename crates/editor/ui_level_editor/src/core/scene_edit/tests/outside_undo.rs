@@ -238,6 +238,43 @@ fn undo_neither_removes_nor_moves_what_came_from_outside() {
     assert_eq!(object.transform.position, place);
 }
 
+/// The step that added it would take the other program's change out with it.
+#[test]
+fn undo_of_adding_and_redo_of_deleting_leave_a_changed_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    editor.run(SceneCommand::AddObject {
+        data: object("Yard", 10.0),
+        parent_id: None,
+    });
+    let yard = editor.id("Yard").unwrap();
+    editor.run(SceneCommand::AddObject {
+        data: object("Shed", 10.0),
+        parent_id: Some(yard.clone()),
+    });
+    let shed = editor.id("Shed").unwrap();
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &shed, "Barn".into()));
+    });
+    assert!(notice(&editor).is_some());
+    assert!(!undo(&editor));
+    assert_eq!(get(&editor, &shed).name, "Barn");
+    assert_eq!(get(&editor, &shed).parent, Some(yard));
+
+    let id = editor.id("start-0").unwrap();
+    editor.run(SceneCommand::RemoveObject { id: id.clone() });
+    assert!(undo(&editor));
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &id, "Mill".into()));
+    });
+    assert!(notice(&editor).is_some());
+    assert!(!redo(&editor));
+    assert_eq!(get(&editor, &id).name, "Mill");
+    save_and_compare(&editor);
+}
+
 #[test]
 fn redo_after_a_change_from_outside() {
     let folder = tempfile::tempdir().unwrap();
