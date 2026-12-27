@@ -152,32 +152,43 @@ impl Plan {
         self.changes
             .iter()
             .filter(|change| change.to.is_some())
-            .filter_map(|change| {
-                let locked = self.lock.get(&change.id)?;
-                let snapshot = self.snapshots.get(&change.id)?;
-                let files = match &snapshot.origin {
-                    Origin::Git { blobs, .. } => {
-                        blobs.iter().map(|b| (b.path.clone(), b.size)).collect()
-                    }
-                    Origin::Store => Vec::new(),
-                };
-                let source = match &locked.folder {
-                    Some(folder) => format!("{}/{folder}", locked.github),
-                    None => locked.github.clone(),
-                };
-                Some(Incoming {
-                    id: locked.id.clone(),
-                    name: snapshot.manifest.name.clone(),
-                    version: locked.version.clone(),
-                    source,
-                    license: snapshot.manifest.license.clone(),
-                    description: snapshot.manifest.description.clone(),
-                    bytes: locked.bytes,
-                    requires: locked.requires.clone(),
-                    files,
-                })
-            })
+            .filter_map(|change| self.brought(&change.id))
             .collect()
+    }
+
+    /// The packages whose files are not in the project's store and will be
+    /// written there, changed or not: a restore downloads what the lock
+    /// already names, so [`Plan::changes`] says nothing about it.
+    pub fn downloads(&self) -> Vec<Incoming> {
+        self.snapshots
+            .iter()
+            .filter(|(_, snapshot)| matches!(snapshot.origin, Origin::Git { .. }))
+            .filter_map(|(id, _)| self.brought(id))
+            .collect()
+    }
+
+    fn brought(&self, id: &str) -> Option<Incoming> {
+        let locked = self.lock.get(id)?;
+        let snapshot = self.snapshots.get(id)?;
+        let files = match &snapshot.origin {
+            Origin::Git { blobs, .. } => blobs.iter().map(|b| (b.path.clone(), b.size)).collect(),
+            Origin::Store => Vec::new(),
+        };
+        let source = match &locked.folder {
+            Some(folder) => format!("{}/{folder}", locked.github),
+            None => locked.github.clone(),
+        };
+        Some(Incoming {
+            id: locked.id.clone(),
+            name: snapshot.manifest.name.clone(),
+            version: locked.version.clone(),
+            source,
+            license: snapshot.manifest.license.clone(),
+            description: snapshot.manifest.description.clone(),
+            bytes: locked.bytes,
+            requires: locked.requires.clone(),
+            files,
+        })
     }
 }
 

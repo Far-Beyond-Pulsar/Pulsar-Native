@@ -148,6 +148,21 @@ fn downloads_on_open(problem: &Problem, chosen: bool) -> bool {
     chosen && problem.key == "packages:missing"
 }
 
+/// Plan, then write only if nothing forbids it by then: planning downloads,
+/// and a game or a build can start meanwhile.
+fn write_unless_blocked<P>(
+    plan: impl FnOnce() -> Result<P, String>,
+    blocked: impl FnOnce() -> Option<String>,
+    write: impl FnOnce(&P) -> Result<(), String>,
+) -> Result<P, String> {
+    let plan = plan()?;
+    if let Some(why) = blocked() {
+        return Err(why);
+    }
+    write(&plan)?;
+    Ok(plan)
+}
+
 /// Fetch what the lock of `project` names, and show it. Neither `Pulsar.toml`
 /// nor `Pulsar.lock` changes.
 fn download_locked(task: &TaskContext, project: &Path) -> Result<(), String> {
@@ -165,23 +180,29 @@ fn download_locked(task: &TaskContext, project: &Path) -> Result<(), String> {
         cancel: &cancel,
         progress: &progress,
     };
-    let restored = package_manager::restore(&context, project, true)
-        .map_err(|error| error.to_string())
-        .and_then(|plan| {
-            for note in &plan.notes {
-                tracing::warn!("{note}");
-            }
-            // Not once another project opened meanwhile.
-            if engine_state::get_project_path()
-                .map(PathBuf::from)
-                .as_deref()
-                != Some(project)
-            {
-                return Ok(());
-            }
-            package_manager::mount_project_packages(&package_manager::user_cache_dir(), project)
+    let restored = write_unless_blocked(
+        || {
+            package_manager::plan_restore(&context, project, true)
                 .map_err(|error| error.to_string())
-        });
+        },
+        || view::blocked().map(view::headline),
+        |plan| package_manager::apply(&context, plan).map_err(|error| error.to_string()),
+    )
+    .and_then(|plan| {
+        for note in &plan.notes {
+            tracing::warn!("{note}");
+        }
+        // Not once another project opened meanwhile.
+        if engine_state::get_project_path()
+            .map(PathBuf::from)
+            .as_deref()
+            != Some(project)
+        {
+            return Ok(());
+        }
+        package_manager::mount_project_packages(&package_manager::user_cache_dir(), project)
+            .map_err(|error| error.to_string())
+    });
     changed();
     restored
 }
@@ -271,5 +292,28 @@ mod tests {
         assert!(!downloads_on_open(&missing, false));
         let changed = problem(Status::Changed("why".into()));
         assert!(!downloads_on_open(&changed, true));
+    }
+
+    #[test]
+    fn a_game_or_build_started_during_the_download_stops_the_write() {
+        // Whether the game starts while the files download.
+        let run = |starts: bool| {
+            let started = std::cell::Cell::new(false);
+            let written = std::cell::Cell::new(false);
+            let result = write_unless_blocked(
+                || {
+                    started.set(starts);
+                    Ok(())
+                },
+                || started.get().then(|| "a game runs".to_owned()),
+                |()| {
+                    written.set(true);
+                    Ok(())
+                },
+            );
+            (result, written.get())
+        };
+        assert_eq!(run(true), (Err("a game runs".to_owned()), false));
+        assert_eq!(run(false), (Ok(()), true));
     }
 }

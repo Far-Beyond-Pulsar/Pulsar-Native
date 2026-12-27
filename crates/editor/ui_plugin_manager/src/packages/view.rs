@@ -107,7 +107,7 @@ impl Packages {
 }
 
 /// Why packages cannot be changed right now.
-fn blocked() -> Option<FailureKind> {
+pub(super) fn blocked() -> Option<FailureKind> {
     let playback = engine_state::playback::playback().get();
     if playback.build_running {
         Some(FailureKind::Building)
@@ -135,7 +135,7 @@ fn title_of(job: &Job) -> String {
     .into_owned()
 }
 
-fn headline(kind: FailureKind) -> String {
+pub(super) fn headline(kind: FailureKind) -> String {
     match kind {
         FailureKind::Refused => t!("Packages.Error.Refused"),
         FailureKind::Fetch => t!("Packages.Error.Fetch"),

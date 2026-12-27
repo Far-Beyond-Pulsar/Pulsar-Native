@@ -99,6 +99,18 @@ fn effects(plan: &Plan) -> Vec<String> {
             .iter()
             .map(|package| format!("{} comes from {}", package.id, package.source)),
     );
+    // A restore changes no lock entry and still downloads.
+    out.extend(
+        plan.downloads()
+            .iter()
+            .filter(|package| !plan.changes.iter().any(|change| change.id == package.id))
+            .map(|package| {
+                format!(
+                    "{} {} is downloaded from {}: {} bytes",
+                    package.id, package.version, package.source, package.bytes
+                )
+            }),
+    );
     out.extend(plan.turn_on.iter().map(|plugin| {
         format!("needs the engine plugin {plugin}, turned on only with turn_on_plugins")
     }));
@@ -327,8 +339,9 @@ mod tests {
     struct Project(PathBuf);
 
     impl Project {
-        fn new() -> Self {
-            let root = std::env::temp_dir().join(format!("package-tools-{}", std::process::id()));
+        fn new(name: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("package-tools-{name}-{}", std::process::id()));
             let _ = virtual_fs::delete_path(&root);
             virtual_fs::create_dir_all(&root.join("project")).unwrap();
             virtual_fs::write_file(
@@ -348,7 +361,7 @@ mod tests {
 
     #[test]
     fn apply_makes_only_the_changes_that_were_shown() {
-        let scratch = Project::new();
+        let scratch = Project::new("shown");
         let project = scratch.0.join("project");
         let cancel = AtomicBool::new(false);
         let context = Context {
@@ -381,6 +394,76 @@ mod tests {
 
         apply_json(&context, &project, remove(), changes, false).unwrap();
         assert_eq!(has(), 0);
+    }
+
+    /// A repository `acme/pack` below `github` with one release, 1.0.0.
+    fn release(github: &Path) {
+        let repository = git2::Repository::init_bare(github.join("acme/pack")).unwrap();
+        let mut content = repository.treebuilder(None).unwrap();
+        let data = repository.blob(b"one").unwrap();
+        content.insert("data.txt", data, 0o100644).unwrap();
+        let content = content.write().unwrap();
+        let mut root = repository.treebuilder(None).unwrap();
+        let manifest = repository
+            .blob(b"id = \"acme.pack\"\nversion = \"1.0.0\"\ncontent = \"content\"\n")
+            .unwrap();
+        root.insert("pulsar-package.toml", manifest, 0o100644)
+            .unwrap();
+        root.insert("content", content, 0o040000).unwrap();
+        let tree = repository.find_tree(root.write().unwrap()).unwrap();
+        let signature = git2::Signature::now("t", "t@example.invalid").unwrap();
+        let commit = repository
+            .commit(
+                Some("refs/heads/main"),
+                &signature,
+                &signature,
+                "v1.0.0",
+                &tree,
+                &[],
+            )
+            .unwrap();
+        repository.set_head("refs/heads/main").unwrap();
+        repository
+            .reference("refs/tags/v1.0.0", commit, true, "tag")
+            .unwrap();
+    }
+
+    #[test]
+    fn a_restore_names_what_it_downloads_although_the_lock_stays() {
+        let scratch = Project::new("restore");
+        let project = scratch.0.join("project");
+        release(&scratch.0.join("github"));
+        let cancel = AtomicBool::new(false);
+        let context = Context {
+            remotes: Remotes::folder(scratch.0.join("cache"), scratch.0.join("github")),
+            engine: package_manager::engine_version(),
+            limits: Limits::default(),
+            cancel: &cancel,
+            progress: &|_| {},
+        };
+        let request = AddRequest {
+            github: "acme/pack".into(),
+            ..AddRequest::default()
+        };
+        package_manager::add(&context, &project, &request).unwrap();
+        let restore = || Ask {
+            action: "restore".into(),
+            ..Ask::default()
+        };
+        // Everything is here: nothing to tell.
+        let here = effects(&plan(&context, &project, restore()).unwrap());
+        assert!(here.is_empty(), "{here:?}");
+
+        // As after a clone: the lock is there, the files are not.
+        virtual_fs::delete_path(&project.join(".pulsar/packages")).unwrap();
+        let planned = plan(&context, &project, restore()).unwrap();
+        assert!(planned.changes.is_empty());
+        let shown = effects(&planned);
+        assert_eq!(
+            shown,
+            ["acme.pack 1.0.0 is downloaded from acme/pack: ".to_owned()
+                + &format!("{} bytes", planned.download_bytes)]
+        );
     }
 
     #[test]
