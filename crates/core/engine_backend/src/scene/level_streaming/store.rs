@@ -7,6 +7,7 @@
 //! soon as it is open, and its bytes with the last handle, however the program
 //! ends.
 
+use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -76,10 +77,47 @@ pub(super) fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, Strin
 /// A cell's number and its objects, or why they could not be read.
 pub(super) type ReadCell = (usize, Result<Arc<SceneFile>, String>);
 
+/// What is asked of the thread that reads.
+enum Asked {
+    Read(usize, Extent),
+    /// This cell, which was asked for before, goes before the others.
+    First(usize),
+}
+
+/// The cells to read, the next one first.
+#[derive(Default)]
+struct Queue(VecDeque<(usize, Extent)>);
+
+impl Queue {
+    fn put(&mut self, asked: Asked) {
+        match asked {
+            Asked::Read(cell, extent) => self.0.push_back((cell, extent)),
+            Asked::First(cell) => {
+                let at = self.0.iter().position(|(of, _)| *of == cell);
+                if let Some(first) = at.and_then(|at| self.0.remove(at)) {
+                    self.0.push_front(first);
+                }
+            }
+        }
+    }
+
+    /// The next one after all that was asked by now. It waits for one when
+    /// there is none; `None` when nobody will ask any more.
+    fn next(&mut self, asked: &Receiver<Asked>) -> Option<(usize, Extent)> {
+        while self.0.is_empty() {
+            self.put(asked.recv().ok()?);
+        }
+        while let Ok(more) = asked.try_recv() {
+            self.put(more);
+        }
+        self.0.pop_front()
+    }
+}
+
 /// The file of a level's cells and the thread that reads it. The thread ends
 /// when this is dropped.
 pub(super) struct CellStore {
-    wanted: Sender<(usize, Extent)>,
+    wanted: Sender<Asked>,
     read: Receiver<ReadCell>,
 }
 
@@ -87,7 +125,12 @@ impl CellStore {
     /// Read `cell` when its turn comes.
     pub(super) fn ask(&self, cell: usize, extent: Extent) {
         // A thread that is gone is found out by who takes the answer.
-        let _ = self.wanted.send((cell, extent));
+        let _ = self.wanted.send(Asked::Read(cell, extent));
+    }
+
+    /// Read `cell`, which was asked for, before the others.
+    pub(super) fn hurry(&self, cell: usize) {
+        let _ = self.wanted.send(Asked::First(cell));
     }
 
     /// The next cell that was read; `Err(Empty)` when none is there yet and
@@ -198,11 +241,12 @@ impl StreamedCells {
 }
 
 pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<CellStore> {
-    let (wanted, asked) = std::sync::mpsc::channel::<(usize, Extent)>();
+    let (wanted, asked) = std::sync::mpsc::channel::<Asked>();
     let (answer, read) = std::sync::mpsc::channel();
     let spec = editor_task_queue::ThreadSpec::new("level-cells", editor_task_queue::ThreadRole::Io);
     editor_task_queue::spawn_thread(spec.owner("engine_backend"), move || {
-        for (cell, extent) in asked {
+        let mut queue = Queue::default();
+        while let Some((cell, extent)) = queue.next(&asked) {
             profiling::profile_scope!("level_streaming::read_cell");
             let objects = source
                 .read(extent)
@@ -219,6 +263,25 @@ pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<Cel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_in_a_hurry_is_read_first() {
+        let (ask, asked) = std::sync::mpsc::channel();
+        let extent = Extent { at: 0, len: 0 };
+        let mut queue = Queue::default();
+        for cell in 0..4 {
+            ask.send(Asked::Read(cell, extent)).unwrap();
+        }
+        // The last one is read already.
+        for cell in [2, 9] {
+            ask.send(Asked::First(cell)).unwrap();
+        }
+        let mut next = || queue.next(&asked).map(|(cell, _)| cell);
+        assert_eq!([next(), next()], [Some(2), Some(0)]);
+        ask.send(Asked::First(3)).unwrap();
+        drop(ask);
+        assert_eq!([next(), next(), next()], [Some(3), Some(1), None]);
+    }
 
     /// A save compares the world with the level's own file: a value that comes
     /// back a little different would be taken for a change of the player's.

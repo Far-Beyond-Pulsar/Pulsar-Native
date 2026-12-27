@@ -85,6 +85,11 @@ impl Continuation {
             .collect()
     }
 
+    /// The registers of all suspended functions.
+    pub fn registers(&self) -> &[Value] {
+        &self.regs
+    }
+
     /// Snapshot the suspended registers without resuming execution.
     pub fn register_values(&self) -> Vec<Vec<Value>> {
         self.frames

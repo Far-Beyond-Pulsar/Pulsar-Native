@@ -51,7 +51,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    self as level_streaming, events, layers, sources, LevelStreaming, StreamedCells,
+    self as level_streaming, bodies, events, layers, sources, LevelStreaming, StreamedCells,
     StreamingSettings,
 };
 use engine_backend::scene::{
@@ -646,6 +646,7 @@ impl TickLoop {
         sources::clear(world);
         layers::clear(world);
         absent::set(world, &[]);
+        bodies::clear(world);
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {
             let mut driver = driver

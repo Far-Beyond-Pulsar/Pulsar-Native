@@ -6,10 +6,12 @@
 //! the level as it does the objects in the world ([`ChangedPart`]).
 //!
 //! Only a unit of which that is all there is to know may leave: everything in
-//! it is of classes that stream, it is about where the level has it, nothing
-//! else was put into it, and no script holds one of its objects
-//! ([`LevelStreaming::let_changed_leave`]). Any other stays until the level
-//! ends.
+//! it is of classes that stream, it is about where the level has it, and nothing
+//! else was put into it ([`LevelStreaming::let_changed_leave`]). Any other stays
+//! until the level ends.
+//!
+//! A unit that a script holds something of stays too, changed or not, until no
+//! script does ([`LevelStreaming::ask_what_is_held`]).
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -56,9 +58,15 @@ impl ChangedPart {
 
 impl LevelStreaming {
     /// Let units that play changed leave the world and come back as they were.
-    /// `held` says what scripts refer to; it is asked at most once in a step,
-    /// and only when such a unit is to leave. Without this they stay.
-    pub fn let_changed_leave(
+    /// Without this they stay.
+    pub fn let_changed_leave(&mut self) {
+        self.changed_leaves = true;
+    }
+
+    /// `held` says what scripts refer to, which stays in the world while they
+    /// do. It is asked at most once in a step, and only when something is to
+    /// leave. Without this nothing is held.
+    pub fn ask_what_is_held(
         &mut self,
         held: impl FnMut(&World) -> HashSet<Entity> + Send + 'static,
     ) {
