@@ -8,10 +8,11 @@ use std::sync::{Mutex, PoisonError};
 
 use engine_fs::virtual_fs::{self, PackageMount};
 
+use crate::local;
 use crate::lock::{Lock, LOCK_FILE};
 use crate::manifest::{Manifest, Sample, MANIFEST_FILE};
 use crate::plan::agreement;
-use crate::project::{Asked, Files};
+use crate::project::{local_entries, published, Asked, Files};
 use crate::snapshot::join;
 use crate::store::{self, Lease};
 use crate::trust;
@@ -27,6 +28,8 @@ pub struct Installed {
     pub folder: PathBuf,
     /// What is shown at `plugins/<id>/`.
     pub content: PathBuf,
+    /// A `path` package: its content can be changed at `plugins/<id>/`.
+    pub writable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,22 +50,23 @@ pub fn status(cache: &Path, project: &Path) -> Result<Status> {
     }
     let files = Files::read(project)?;
     let entries = files.entries()?;
-    if entries.is_empty() && files.lock.is_none() {
+    let locals = local_entries(&files.descriptor)?;
+    if entries.is_empty() && locals.is_empty() && files.lock.is_none() {
         return Ok(Status::NoPackages);
     }
     let lock = match files.lock.as_deref().map(Lock::parse).transpose() {
         Ok(lock) => lock.unwrap_or_else(|| Lock::new(Vec::new())),
         Err(error) => return Ok(Status::Changed(error.to_string())),
     };
-    if let Err(why) = agreement(&entries, &lock) {
+    if let Err(why) = agreement(&entries, &locals, &lock) {
         return Ok(Status::Changed(why));
     }
     let missing: Vec<String> = lock
         .packages
         .iter()
-        .filter(|p| {
-            let folder = store::root(project).join(p.folder_name());
-            !trust::is_trusted(cache, &folder, &p.sha256)
+        .filter(|p| match &p.path {
+            Some(path) => local::read(project, &p.id, path).is_err(),
+            None => !trust::is_trusted(cache, &p.dir(project), &p.sha256),
         })
         .map(|p| p.id.clone())
         .collect();
@@ -77,12 +81,29 @@ pub fn status(cache: &Path, project: &Path) -> Result<Status> {
 /// One that is not is left out: it never stops a project from opening.
 pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
     store::check_no_links(project)?;
-    let lock = Files::read(project)?.lock_or_empty();
+    let files = Files::read(project)?;
+    let lock = files.lock_or_empty();
+    let listed = local_entries(&files.descriptor)?;
     Ok(lock
         .packages
         .iter()
         .filter_map(|package| {
-            let folder = store::root(project).join(package.folder_name());
+            let folder = package.dir(project);
+            if let Some(path) = &package.path {
+                // Only what `Pulsar.toml` itself lists is writable.
+                if listed.get(&package.id) != Some(path) {
+                    return None;
+                }
+                let (manifest, content) = local::read(project, &package.id, path).ok()?;
+                return virtual_fs::is_dir(&content).then(|| Installed {
+                    id: manifest.id,
+                    name: manifest.name,
+                    version: manifest.version.to_string(),
+                    folder,
+                    content,
+                    writable: true,
+                });
+            }
             if !trust::is_trusted(cache, &folder, &package.sha256) {
                 return None;
             }
@@ -95,6 +116,7 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
                 version: package.version.clone(),
                 folder,
                 content,
+                writable: false,
             })
         })
         .collect())
@@ -106,6 +128,7 @@ pub fn mount_installed(cache: &Path, project: &Path) -> Result<Lease> {
     let installed = installed(cache, project)?;
     let folders: Vec<String> = installed
         .iter()
+        .filter(|p| !p.writable)
         .filter_map(|p| p.folder.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .collect();
@@ -115,6 +138,7 @@ pub fn mount_installed(cache: &Path, project: &Path) -> Result<Lease> {
         .map(|p| PackageMount {
             id: p.id,
             dir: p.content,
+            writable: p.writable,
         })
         .collect();
     virtual_fs::set_package_mounts(project, &mounts).map_err(|e| Error::Refused(e.to_string()))?;
@@ -171,8 +195,12 @@ pub struct PackageInfo {
     pub name: String,
     /// The locked version; `None` when it is listed and not locked.
     pub version: Option<String>,
-    /// `owner/repository`.
+    /// `owner/repository`; empty for a `path` package.
     pub repository: String,
+    /// The folder of the project a `path` package is.
+    pub local: Option<String>,
+    /// A `path` package copied from a published one, which it can return to.
+    pub published: bool,
     pub folder: Option<String>,
     /// 0 when it is not locked.
     pub bytes: u64,
@@ -208,14 +236,16 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
     store::check_no_links(project)?;
     let files = Files::read(project)?;
     let entries = files.entries()?;
+    let locals = local_entries(&files.descriptor)?;
     let (lock, unreadable) = match files.lock.as_deref().map(Lock::parse).transpose() {
         Ok(lock) => (lock.unwrap_or_else(|| Lock::new(Vec::new())), None),
         Err(error) => (Lock::new(Vec::new()), Some(error.to_string())),
     };
-    let disagreement = unreadable.or_else(|| agreement(&entries, &lock).err());
+    let disagreement = unreadable.or_else(|| agreement(&entries, &locals, &lock).err());
     let ids: BTreeSet<&str> = entries
         .keys()
         .map(String::as_str)
+        .chain(locals.keys().map(String::as_str))
         .chain(lock.packages.iter().map(|p| p.id.as_str()))
         .collect();
     let packages = ids
@@ -223,14 +253,27 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
         .map(|id| {
             let locked = lock.get(id);
             let entry = entries.get(id);
-            let folder = locked.map(|p| store::root(project).join(p.folder_name()));
-            let downloaded = locked
-                .zip(folder.as_deref())
-                .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, &p.sha256));
-            let manifest = folder.filter(|_| downloaded).and_then(|folder| {
-                let text = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
-                Manifest::parse(&text).ok()
-            });
+            let local = locals
+                .get(id)
+                .cloned()
+                .or_else(|| locked.and_then(|p| p.path.clone()));
+            let folder = locked.map(|p| p.dir(project));
+            let (downloaded, manifest) = match &local {
+                Some(path) => {
+                    let read = local::read(project, id, path).ok().map(|(m, _)| m);
+                    (read.is_some(), read)
+                }
+                None => {
+                    let downloaded = locked
+                        .zip(folder.as_deref())
+                        .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, &p.sha256));
+                    let manifest = folder.filter(|_| downloaded).and_then(|folder| {
+                        let text = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
+                        Manifest::parse(&text).ok()
+                    });
+                    (downloaded, manifest)
+                }
+            };
             let (repository, source_folder) = match (locked, entry) {
                 (Some(p), _) => (p.github.clone(), p.folder.clone()),
                 (None, Some(e)) => (e.source.repo.to_string(), e.source.folder.clone()),
@@ -243,6 +286,9 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                     .map_or_else(|| id.to_owned(), |m| m.name.clone()),
                 version: locked.map(|p| p.version.clone()),
                 repository,
+                local: local.clone(),
+                published: locals.contains_key(id)
+                    && published(&files.descriptor, id).ok().flatten().is_some(),
                 folder: source_folder,
                 bytes: locked.map_or(0, |p| p.bytes),
                 license: manifest
@@ -259,7 +305,7 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                     .filter(|p| p.requires.iter().any(|r| r == id))
                     .map(|p| p.id.clone())
                     .collect(),
-                listed: entry.is_some(),
+                listed: entry.is_some() || locals.contains_key(id),
                 pinned: entry.is_some_and(|e| matches!(e.asked, Asked::Rev(_))),
                 downloaded,
             }

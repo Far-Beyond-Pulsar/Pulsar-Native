@@ -89,6 +89,11 @@ impl PulsarApp {
 
             let delegate = crate::project_switcher::ProjectSwitcherDelegate::new();
             let view = cx.new(|cx| GenericPalette::new(delegate, window, cx));
+            crate::project_switcher::load_recent_projects(
+                &view,
+                crate::project_switcher::RecentProjectsList::get_recent_projects_path(),
+                cx,
+            );
 
             let view_for_dismiss = view.clone();
             let window_handle = window.window_handle();

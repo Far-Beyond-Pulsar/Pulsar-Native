@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Overview, Plan};
+use package_manager::{AddRequest, Incoming, Overview, Peek, Plan};
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -23,6 +23,8 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 
 /// The most files of one package the review lists.
 const FILES_SHOWN: usize = 200;
+/// The most lines of a README a look shows.
+const README_LINES: usize = 200;
 
 /// What the window holds for packages.
 pub(crate) struct Packages {
@@ -49,6 +51,12 @@ pub(crate) struct Packages {
     turn_on: bool,
     /// The sample to copy, as (package, path), until confirmed.
     sample: Option<(String, String)>,
+    /// The new-package form is open.
+    making: bool,
+    /// The id typed there.
+    local_id: Entity<InputState>,
+    /// The package to copy into the project, until confirmed.
+    edit: Option<String>,
     /// What `plugins/` shows is not what the two files name.
     stale: bool,
     /// Looks at the two files for changes made outside the window.
@@ -89,6 +97,9 @@ impl Packages {
             new_version: input("2.0.0"),
             turn_on: false,
             sample: None,
+            making: false,
+            local_id: input("studio.name"),
+            edit: None,
             stale: false,
             watch: None,
         }
@@ -96,7 +107,7 @@ impl Packages {
 }
 
 /// Why packages cannot be changed right now.
-fn blocked() -> Option<FailureKind> {
+pub(super) fn blocked() -> Option<FailureKind> {
     let playback = engine_state::playback::playback().get();
     if playback.build_running {
         Some(FailureKind::Building)
@@ -116,11 +127,15 @@ fn title_of(job: &Job) -> String {
         Job::CheckUpdates => t!("Packages.Progress.Check"),
         Job::ChangeVersion(id) => t!("Packages.Progress.ChangeVersion", id = id),
         Job::CopySample(id) => t!("Packages.Progress.CopySample", id = id),
+        Job::New(id) => t!("Packages.Progress.New", id = id),
+        Job::EditInProject(id) => t!("Packages.Progress.Edit", id = id),
+        Job::ReturnToPublished(id) => t!("Packages.Progress.Return", id = id),
+        Job::Look => t!("Packages.Progress.Look"),
     }
     .into_owned()
 }
 
-fn headline(kind: FailureKind) -> String {
+pub(super) fn headline(kind: FailureKind) -> String {
     match kind {
         FailureKind::Refused => t!("Packages.Error.Refused"),
         FailureKind::Fetch => t!("Packages.Error.Fetch"),
@@ -144,12 +159,14 @@ impl PluginManagerWindow {
                 running.cancel();
             }
             self.packages.project = project;
-            self.packages.session = Session::default();
+            self.packages.session.reset();
             self.packages.overview = Overview::default();
             self.packages.unreadable = None;
             self.packages.adding = false;
             self.packages.loaded = None;
             self.packages.sample = None;
+            self.packages.making = false;
+            self.packages.edit = None;
             self.packages.stale = false;
             self.packages.watch = self.packages.project.clone().map(|p| Self::watch(p, cx));
         }
@@ -215,7 +232,7 @@ impl PluginManagerWindow {
                         this.packages.unreadable = Some(why);
                     }
                 }
-                this.reload();
+                this.reload(cx);
                 cx.notify();
             },
         ));
@@ -226,18 +243,20 @@ impl PluginManagerWindow {
         let Some(project) = self.packages.project.clone() else {
             return;
         };
-        if job != Job::CheckUpdates {
+        // Neither changes the project.
+        if !matches!(job, Job::CheckUpdates | Job::Look) {
             if let Some(kind) = blocked() {
                 self.refuse(kind, cx);
                 return;
             }
         }
         let request = match &job {
-            Job::Add => self.add_request(cx),
+            Job::Add | Job::Look => self.add_request(cx),
             Job::ChangeVersion(id) => self.version_request(id, cx),
             _ => AddRequest::default(),
         };
-        if matches!(job, Job::Add | Job::ChangeVersion(_)) && request.github.is_empty() {
+        if matches!(job, Job::Add | Job::Look | Job::ChangeVersion(_)) && request.github.is_empty()
+        {
             return;
         }
         if matches!(job, Job::CopySample(_)) && self.packages.sample.is_none() {
@@ -250,10 +269,13 @@ impl PluginManagerWindow {
         let title = title_of(&job);
         self.packages.running = Some(match job {
             Job::CheckUpdates => ops::check_updates(title, project, news),
+            Job::Look => ops::look(title, request, news),
             Job::CopySample(id) => {
                 let path = self.packages.sample.take().map(|(_, path)| path);
                 ops::copy_sample(title, id, path.unwrap_or_default(), project, news)
             }
+            Job::New(id) => ops::in_project(title, id, false, project, news),
+            Job::EditInProject(id) => ops::in_project(title, id, true, project, news),
             job => ops::plan(title, job, request, project, news),
         });
         Self::listen(token, heard, cx);
@@ -298,13 +320,17 @@ impl PluginManagerWindow {
             }
             News::Applied(result) => {
                 self.packages.session.applied(token, result);
-                self.reload();
+                self.reload(cx);
             }
             News::Checked(result) => {
                 self.packages.session.checked(token, result);
-                self.reload();
+                self.reload(cx);
             }
             News::Copied(result) => self.packages.session.copied(token, result),
+            News::Looked(result) => self
+                .packages
+                .session
+                .looked(token, result.map(|peek| *peek)),
         }
         cx.notify();
     }
@@ -393,8 +419,65 @@ impl PluginManagerWindow {
         ] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
+        self.packages.session.peek = None;
+        self.packages.making = false;
         self.packages.adding = true;
         cx.notify();
+    }
+
+    fn open_new_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.packages
+            .local_id
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.packages.adding = false;
+        self.packages.making = true;
+        cx.notify();
+    }
+
+    fn create_package(&mut self, cx: &mut Context<Self>) {
+        let id = self.packages.local_id.read(cx).text().to_string();
+        let id = id.trim();
+        if id.is_empty() {
+            return;
+        }
+        // The form stays open while packages cannot be changed.
+        self.packages.making = blocked().is_some();
+        self.start_package_job(Job::New(id.to_owned()), cx);
+    }
+
+    fn render_new_form(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let idle = self.packages.session.is_idle();
+        vec![
+            heading(t!("Packages.New.Title").into_owned(), cx),
+            text_line(t!("Packages.New.Explain").into_owned(), cx),
+            v_flex()
+                .gap_1()
+                .max_w(px(520.))
+                .child(text_line(t!("Packages.New.Id").into_owned(), cx))
+                .child(TextInput::new(&self.packages.local_id).small())
+                .into_any_element(),
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("create-package")
+                        .small()
+                        .primary()
+                        .label(t!("Packages.Button.Create").into_owned())
+                        .disabled(!idle)
+                        .on_click(cx.listener(|this, _, _, cx| this.create_package(cx))),
+                )
+                .child(
+                    Button::new("close-new-package")
+                        .small()
+                        .ghost()
+                        .label(t!("Packages.Button.Close").into_owned())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.packages.making = false;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        ]
     }
 
     /// The title bar's buttons.
@@ -417,6 +500,15 @@ impl PluginManagerWindow {
                     .into_any_element(),
             );
         }
+        buttons.push(
+            Button::new("new-package")
+                .ghost()
+                .xsmall()
+                .label(t!("Packages.Button.NewPackage").into_owned())
+                .disabled(!idle)
+                .on_click(cx.listener(|this, _, window, cx| this.open_new_form(window, cx)))
+                .into_any_element(),
+        );
         buttons.push(
             Button::new("add-package")
                 .primary()
@@ -539,6 +631,7 @@ impl PluginManagerWindow {
         let body = match &self.packages.session.activity {
             Activity::Review { job, preview, .. } => self.render_review(job, preview, cx),
             _ if self.packages.adding => self.render_add_form(cx),
+            _ if self.packages.making => self.render_new_form(cx),
             _ => return None,
         };
         Some(
@@ -591,6 +684,15 @@ impl PluginManagerWindow {
                         ),
                 )
                 .child(
+                    Button::new("look-at-package")
+                        .small()
+                        .label(t!("Packages.Button.Look").into_owned())
+                        .disabled(!idle)
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.start_package_job(Job::Look, cx)),
+                        ),
+                )
+                .child(
                     Button::new("close-add-package")
                         .small()
                         .ghost()
@@ -603,6 +705,9 @@ impl PluginManagerWindow {
                 )
                 .into_any_element(),
         );
+        if let Some(peek) = &self.packages.session.peek {
+            body.push(render_peek(peek, cx));
+        }
         body
     }
 
@@ -629,7 +734,16 @@ impl PluginManagerWindow {
                 t!("Packages.Review.Title.ChangeVersion"),
                 t!("Packages.Button.Confirm.ChangeVersion"),
             ),
-            Job::Restore | Job::CheckUpdates | Job::CopySample(_) => (
+            Job::ReturnToPublished(_) => (
+                t!("Packages.Review.Title.Return"),
+                t!("Packages.Button.Confirm.Return"),
+            ),
+            Job::Restore
+            | Job::Look
+            | Job::CheckUpdates
+            | Job::CopySample(_)
+            | Job::New(_)
+            | Job::EditInProject(_) => (
                 t!("Packages.Review.Title.Restore"),
                 t!("Packages.Button.Confirm.Restore"),
             ),
@@ -668,6 +782,30 @@ impl PluginManagerWindow {
                 t!("Packages.Review.Download", size = total).into_owned(),
                 cx,
             ));
+        }
+        if matches!(job, Job::ReturnToPublished(_)) {
+            if preview.lost.is_empty() {
+                body.push(text_line(
+                    t!("Packages.Review.NothingLost").into_owned(),
+                    cx,
+                ));
+            } else {
+                body.push(heading(t!("Packages.Review.Lost").into_owned(), cx));
+                body.extend(
+                    preview
+                        .lost
+                        .iter()
+                        .take(FILES_SHOWN)
+                        .map(|file| text_line(file.clone(), cx)),
+                );
+                if preview.lost.len() > FILES_SHOWN {
+                    let more = preview.lost.len() - FILES_SHOWN;
+                    body.push(text_line(
+                        t!("Packages.Review.MoreFiles", count = more).into_owned(),
+                        cx,
+                    ));
+                }
+            }
         }
         if matches!(job, Job::Remove(_)) {
             body.push(text_line(
@@ -770,7 +908,10 @@ impl PluginManagerWindow {
                 Some(version) => t!("Packages.Details.Version", version = version).into_owned(),
                 None => t!("Packages.Details.NotLocked").into_owned(),
             },
-            t!("Packages.Details.Source", source = source).into_owned(),
+            match &info.local {
+                Some(folder) => t!("Packages.Details.Local", folder = folder).into_owned(),
+                None => t!("Packages.Details.Source", source = source).into_owned(),
+            },
         ];
         if info.downloaded {
             let license = if info.license.is_empty() {
@@ -780,7 +921,7 @@ impl PluginManagerWindow {
             };
             lines.push(t!("Packages.Details.License", license = license).into_owned());
         }
-        if info.version.is_some() {
+        if info.version.is_some() && info.local.is_none() {
             let bytes = size(info.bytes);
             lines.push(t!("Packages.Details.Size", size = bytes).into_owned());
         }
@@ -829,18 +970,67 @@ impl PluginManagerWindow {
                     .into_any_element(),
             );
         }
-        let address = format!("https://github.com/{}", info.repository);
-        actions.push(
-            Button::new("open-package-repository")
+        if info.local.is_none() {
+            let address = format!("https://github.com/{}", info.repository);
+            actions.push(
+                Button::new("open-package-repository")
+                    .small()
+                    .ghost()
+                    .label(t!("Packages.Button.GitHub").into_owned())
+                    .on_click(move |_, _, cx| cx.open_url(&address))
+                    .into_any_element(),
+            );
+        }
+        // A second press, after saying where the copy goes.
+        let mut edit = Vec::new();
+        if info.local.is_none() && info.downloaded && info.version.is_some() {
+            let id = info.id.clone();
+            let chosen = self.packages.edit.as_ref() == Some(&info.id);
+            if chosen {
+                let folder = package_manager::local_folder(&info.id);
+                edit.push(text_line(
+                    t!("Packages.Details.EditExplain", folder = folder).into_owned(),
+                    cx,
+                ));
+            }
+            let button = Button::new("edit-package-in-project")
                 .small()
-                .ghost()
-                .label(t!("Packages.Button.GitHub").into_owned())
-                .on_click(move |_, _, cx| cx.open_url(&address))
-                .into_any_element(),
-        );
+                .label(t!("Packages.Button.Edit").into_owned())
+                .disabled(!idle)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.packages.edit.as_ref() == Some(&id) {
+                        this.packages.edit = None;
+                        this.start_package_job(Job::EditInProject(id.clone()), cx);
+                    } else {
+                        this.packages.edit = Some(id.clone());
+                        cx.notify();
+                    }
+                }));
+            let button = if chosen {
+                button.primary()
+            } else {
+                button.ghost()
+            };
+            edit.push(h_flex().child(button).into_any_element());
+        }
+
+        if info.published {
+            let id = info.id.clone();
+            actions.push(
+                Button::new("return-package")
+                    .small()
+                    .ghost()
+                    .label(t!("Packages.Button.Return").into_owned())
+                    .disabled(!idle)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_package_job(Job::ReturnToPublished(id.clone()), cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
 
         let mut change_version = None;
-        if info.listed && info.version.is_some() {
+        if info.listed && info.version.is_some() && info.local.is_none() {
             let id = info.id.clone();
             change_version = Some(
                 h_flex()
@@ -879,6 +1069,7 @@ impl PluginManagerWindow {
             )
             .child(h_flex().pt_2().gap_2().flex_wrap().children(actions))
             .children(change_version)
+            .children(edit)
             .children(samples)
             .into_any_element()
     }
@@ -996,6 +1187,69 @@ fn banner(
                 .children(detail.map(|detail| text_line(detail, cx))),
         )
         .when_some(button, |this, button| this.child(button))
+        .into_any_element()
+}
+
+/// What a release says about itself. Everything in it is the package
+/// author's text, shown as plain text.
+fn render_peek(peek: &Peek, cx: &App) -> AnyElement {
+    let license = if peek.license.is_empty() {
+        t!("Packages.Details.NoLicense").into_owned()
+    } else {
+        peek.license.clone()
+    };
+    let mut lines = vec![
+        format!("{} · {}", peek.id, peek.source),
+        peek.description.clone(),
+        t!("Packages.Details.License", license = license).into_owned(),
+    ];
+    if let Some(engine) = &peek.newer_engine {
+        lines.push(t!("Packages.Peek.Engine", engine = engine).into_owned());
+    }
+    if peek.has_code {
+        lines.push(t!("Packages.Peek.Code").into_owned());
+    }
+    if !peek.dependencies.is_empty() {
+        let ids = peek.dependencies.join(", ");
+        lines.push(t!("Packages.Details.Needs", ids = ids).into_owned());
+    }
+    if !peek.requires.is_empty() {
+        let plugins = peek.requires.join(", ");
+        lines.push(t!("Packages.Peek.Plugins", plugins = plugins).into_owned());
+    }
+    lines.extend(peek.notes.iter().cloned());
+    lines.push(t!("Packages.Peek.Unchecked").into_owned());
+    let readme = match &peek.readme {
+        Some(readme) => readme
+            .lines()
+            .take(README_LINES)
+            .map(|line| text_line(line.to_owned(), cx))
+            .collect(),
+        None => vec![text_line(t!("Packages.Peek.NoReadme").into_owned(), cx)],
+    };
+    v_flex()
+        .w_full()
+        .p_3()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .child(heading(format!("{} {}", peek.name, peek.version), cx))
+        .children(
+            lines
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .map(|line| text_line(line, cx)),
+        )
+        .child(
+            v_flex()
+                .id("package-readme")
+                .w_full()
+                .pt_2()
+                .max_h(px(320.))
+                .overflow_y_scroll()
+                .children(readme),
+        )
         .into_any_element()
 }
 

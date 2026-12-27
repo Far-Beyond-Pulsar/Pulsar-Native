@@ -3,11 +3,14 @@
 //! package: a cloned project brings its own.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{check_folder, check_package_id, is_commit, GitHubRepo};
+use crate::id::{check_folder, check_local_path, check_package_id, is_commit, GitHubRepo};
 use crate::manifest::version;
+use crate::snapshot::join;
+use crate::store;
 use crate::{refused, Result};
 
 pub const LOCK_FILE: &str = "Pulsar.lock";
@@ -19,19 +22,51 @@ const HEADER: &str = "# What the packages of Pulsar.toml bring in. Written by Pu
 pub struct LockedPackage {
     pub id: String,
     pub version: String,
+    /// Empty, like `commit` and `sha256`, for a `path` package.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub github: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// A package whose files are this folder of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub commit: String,
     /// Of its files.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sha256: String,
+    #[serde(default)]
     pub bytes: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
 }
 
 impl LockedPackage {
-    /// The folder of its files below the store. Every part was checked.
+    /// The entry of a `path` package.
+    pub(crate) fn local(id: String, version: String, path: String, requires: Vec<String>) -> Self {
+        Self {
+            id,
+            version,
+            github: String::new(),
+            folder: None,
+            path: Some(path),
+            commit: String::new(),
+            sha256: String::new(),
+            bytes: 0,
+            requires,
+        }
+    }
+
+    /// Where its files are in `project`.
+    pub(crate) fn dir(&self, project: &Path) -> PathBuf {
+        match &self.path {
+            Some(path) => join(project, path),
+            None => store::root(project).join(self.folder_name()),
+        }
+    }
+
+    /// The folder of the files of a package from GitHub below the store. Every
+    /// part was checked.
     pub(crate) fn folder_name(&self) -> String {
         format!("{}-{}", self.id, &self.commit[..12])
     }
@@ -69,14 +104,25 @@ impl Lock {
         let mut ids = BTreeSet::new();
         for package in &lock.packages {
             check_package_id(&package.id)?;
-            GitHubRepo::parse(&package.github)?;
             version(&package.version, LOCK_FILE)?;
             if let Some(folder) = &package.folder {
                 check_folder(folder)?;
             }
-            let hash =
-                package.sha256.len() == 64 && package.sha256.bytes().all(|b| b.is_ascii_hexdigit());
-            if !is_commit(&package.commit) || !hash || !ids.insert(package.id.as_str()) {
+            let well_formed = match &package.path {
+                Some(path) => {
+                    check_local_path(path)?;
+                    package.github.is_empty()
+                        && package.commit.is_empty()
+                        && package.folder.is_none()
+                }
+                None => {
+                    GitHubRepo::parse(&package.github)?;
+                    is_commit(&package.commit)
+                        && package.sha256.len() == 64
+                        && package.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                }
+            };
+            if !well_formed || !ids.insert(package.id.as_str()) {
                 return refused(format!(
                     "{LOCK_FILE}: the entry `{}` is not well formed",
                     package.id
