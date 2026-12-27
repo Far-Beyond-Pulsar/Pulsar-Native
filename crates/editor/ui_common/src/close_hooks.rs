@@ -111,6 +111,28 @@ pub fn close_window(window: &mut Window, cx: &mut App) {
     close_window_now(window, cx);
 }
 
+#[derive(Default)]
+struct QuitWaits;
+
+impl Global for QuitWaits {}
+
+/// Have quitting wait for the saves still being written
+/// (`editor_task_queue::writes`). The editor calls it at start. A plugin that
+/// saves calls it too: built as a library of its own it has its own writer,
+/// which the editor's wait does not know.
+pub fn wait_for_writes_on_quit(cx: &mut App) {
+    if cx.has_global::<QuitWaits>() {
+        return;
+    }
+    cx.set_global(QuitWaits);
+    cx.on_app_quit(|_| {
+        // Waited here, not in the future: quitting gives that 100 ms.
+        editor_task_queue::writes::wait();
+        async {}
+    })
+    .detach();
+}
+
 /// Run `window`'s hooks and remove it, asking no guard.
 pub fn close_window_now(window: &mut Window, cx: &mut App) {
     let id = window.window_handle().window_id();
@@ -140,6 +162,22 @@ mod tests {
     use gpui::{Empty, TestAppContext};
 
     use super::*;
+
+    #[gpui::test]
+    fn quitting_waits_for_the_saves_being_written(cx: &mut TestAppContext) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let written = Arc::new(AtomicBool::new(false));
+        let done = written.clone();
+        cx.update(wait_for_writes_on_quit);
+        drop(editor_task_queue::writes::write("A slow save", move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            done.store(true, Ordering::SeqCst);
+        }));
+        cx.update(|cx| cx.shutdown());
+        assert!(written.load(Ordering::SeqCst));
+    }
 
     #[gpui::test]
     fn quitting_hears_of_every_window_with_something_to_lose(cx: &mut TestAppContext) {

@@ -23029,7 +23029,6 @@ dependencies = [
  "pulsar_traits",
  "rust-i18n",
  "serde_json",
- "smol",
  "tempfile",
  "tracing",
  "ui",

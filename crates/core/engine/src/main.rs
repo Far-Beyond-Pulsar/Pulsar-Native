@@ -255,6 +255,8 @@ fn main() {
         editor_task_queue::set_ui_activity_source(gpui::ui_work::current);
 
         startup::init_ui_stack(cx);
+        // A save still being written when the editor quits is finished first.
+        ui_common::close_hooks::wait_for_writes_on_quit(cx);
 
         let uri_path = engine_context
             .store
@@ -279,6 +281,8 @@ fn main() {
         })
         .detach();
     });
+    // For a platform that ends the loop without the quit callbacks.
+    editor_task_queue::writes::wait();
 }
 
 /// Process-wide setup that must happen before anything else in `main`: TLS
