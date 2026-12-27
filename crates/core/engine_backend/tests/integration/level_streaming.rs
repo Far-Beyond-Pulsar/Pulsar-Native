@@ -1748,8 +1748,11 @@ fn what_play_changed_has_no_stand_in() {
         go(&mut streaming, &mut world, 0.0);
         assert!(drawn(&world).is_empty());
         let moved = world.entity_for("moved").unwrap();
-        let mut transform = world.get_mut::<Transform>(moved).unwrap();
-        transform.get_mut().position[1] = 7.0;
+        world
+            .get_mut::<Transform>(moved)
+            .unwrap()
+            .get_mut()
+            .position[1] = 7.0;
         for _ in 0..2 {
             go(&mut streaming, &mut world, 5000.0);
             assert_eq!(world.entity_for("moved").is_none(), leaves);
