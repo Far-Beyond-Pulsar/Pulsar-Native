@@ -336,7 +336,9 @@ impl SplitLevel {
                 all.sort_by_key(place);
             }
             let siblings: Vec<_> = all.iter().map(|(_, sibling)| *sibling).collect();
-            for ((place, _), key) in all.iter().zip(order::assign(&siblings)) {
+            // The missing ones have no number, and their files are not written.
+            let keys = order::assign(&siblings, |place| all[place].0.is_none());
+            for ((place, _), key) in all.iter().zip(keys) {
                 if let Some(place) = place {
                     orders[places[*place]] = key;
                 }

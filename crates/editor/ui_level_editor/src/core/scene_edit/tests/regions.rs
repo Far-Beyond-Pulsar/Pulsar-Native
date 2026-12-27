@@ -436,6 +436,28 @@ fn a_copy_has_what_is_closed() {
     assert_eq!(editor.files(), before);
 }
 
+#[test]
+fn open_siblings_swap_around_a_closed_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    editor.run(SceneCommand::SwapSiblings {
+        id: editor.id("start-1").unwrap(),
+        other: editor.id("start-6").unwrap(),
+    });
+    editor.save();
+    let level = level_files::read(&editor.level).unwrap().level;
+    let roots = level["objects"].as_array().unwrap().iter();
+    let roots = roots.filter(|it| it["parent"].is_null());
+    let roots: Vec<_> = roots.map(|it| it["name"].as_str().unwrap()).collect();
+    let expected = [
+        "start-0", "start-6", "start-3", "start-4", "start-1", "start-7",
+    ];
+    assert_eq!(roots, expected);
+}
+
 /// Save as Default while the default level is the one that is open.
 #[test]
 fn a_copy_over_the_level_itself_leaves_it_split() {
