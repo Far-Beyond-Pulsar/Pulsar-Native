@@ -20,6 +20,8 @@ use crate::scripting::driver::ScriptingConfig;
 pub struct PlayContent {
     pub(crate) scripts: Option<PlayScripts>,
     /// `None`: the level was not read.
+    // Taken by the in-editor game, which a server build has not.
+    #[cfg_attr(not(feature = "client"), allow(dead_code))]
     pub(crate) level: Option<PlayLevel>,
 }
 
@@ -34,6 +36,7 @@ pub(crate) struct PlayScripts {
 }
 
 #[derive(Clone)]
+#[cfg_attr(not(feature = "client"), allow(dead_code))]
 pub(crate) struct PlayLevel {
     pub(crate) roles: WorldRoles,
     pub(crate) pipeline: Option<String>,
