@@ -1310,7 +1310,9 @@ fn every_pass_of_the_editor_graph_runs() {
         "VgStream",
         "VgShade",
         "TransparentPass",
-        "FXAA",
+        // The editor's frame is upscaled temporally: FXAA is only the
+        // upscaler's fallback for a project with that off.
+        "TSR",
         "Lens",
         "LensFlare",
         "PostProcess",
