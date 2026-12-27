@@ -253,10 +253,10 @@ fn what_lies_ahead_of_a_fast_viewer_comes_in_early() {
     let mut go = |x: f64| {
         engine_backend::scene::set_asset_focus(&game.scene_store, [x, 0.0, 0.0]);
         game.tick_once();
-        (in_world(&game, "a55"), in_world(&game, "a80"))
+        (in_world(&game, "a48"), in_world(&game, "a55"))
     };
-    // To 300 m at 100 m/s: 550 m is within two seconds and the load range of
-    // it, 800 m is not.
+    // To 300 m at 100 m/s. The way ahead is as long as the load range at most:
+    // 480 m is within the range of its end, 550 m is not.
     let moving = (0..=150).map(|tick| go(f64::from(tick) * 2.0)).last();
     let standing = (0..50).map(|_| go(300.0)).last();
     pulsar_content::set_current(before);
