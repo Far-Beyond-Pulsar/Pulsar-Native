@@ -16,6 +16,8 @@ inventory             = { workspace = true }
 pulsar_plugins        = { workspace = true }
 # Which language a class is: the registry of enabled languages.
 pulsar_language       = { workspace = true }
+# Module changes are announced on the host bus, which plugin libraries share.
+pulsar_events         = { workspace = true }
 serde                 = { workspace = true, features = ["derive"] }
 serde_json            = { workspace = true }
 # The module store's source hashes.

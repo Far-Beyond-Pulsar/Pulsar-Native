@@ -15554,6 +15554,7 @@ dependencies = [
  "glam 0.33.5",
  "inventory",
  "pulsar_component_lifecycle",
+ "pulsar_events",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_reflection",

@@ -58,6 +58,10 @@ impl PlayContent {
         // before they are scanned for.
         crate::tick::export_code_classes(&content);
         let registry = ClassRegistry::scan(content.root());
+        // The level's instances are constructed on the UI thread.
+        for entry in registry.entries() {
+            pulsar_class::construction::read_ahead(entry);
+        }
         // What plugins read as a session begins; each keeps it for that.
         for hook in engine_backend::scene::game_hooks::game_session_prepares() {
             (hook.prepare)(content.root());
