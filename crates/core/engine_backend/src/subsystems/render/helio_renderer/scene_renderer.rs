@@ -643,10 +643,9 @@ impl SceneRenderer {
     /// shared lock, so call one of them after this.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
         profiling::profile_scope!("helio_scene_store_step");
-        pulsar_world_registry::install_scene_subsystems(scene);
-        // Not `step`: that also flushes the GPU mirror, with the caller's
-        // exclusive lock held. `upload` flushes it under a shared one.
-        scene.simulate();
+        // Not `SceneDb::step`: that also flushes the GPU mirror, with the
+        // caller's exclusive lock held. `upload` flushes it under a shared one.
+        crate::scene::step_subsystems(scene);
     }
 
     /// What the frame reads from the scene, read once per world revision.

@@ -2,8 +2,8 @@
 //!
 //! When the user presses *Play* in the level editor, a game runs on the
 //! editor's world and its `wgpu::Device` / `Queue`, driven one frame at a
-//! time and drawn by an *offscreen* Helio renderer into a texture the editor
-//! samples into its viewport. It runs one of two ways:
+//! time and drawn by an *offscreen* Helio renderer (`game_view`). It runs
+//! one of two ways:
 //!
 //! - **In the editor's process** ([`InEditorGame`]), for a project whose
 //!   gameplay is scripts only: no build of native code, and the engine the
@@ -12,6 +12,12 @@
 //! - **As a library** for a project with native gameplay code: the editor
 //!   compiles the project as a `cdylib` and loads it. The generated `lib.rs`
 //!   is only a thin `extern "C"` shim around the `pie_*` functions here.
+//!
+//! ## Who draws
+//!
+//! An in-editor game draws on the engine's render thread into the editor's
+//! viewport surface, so a frame's rendering never holds up the editor's UI.
+//! A game library draws inline, in its tick, into a texture the editor copies.
 //!
 //! ## Threading contract
 //!
@@ -26,6 +32,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use engine_backend::services::render_runtimes::{FrameTarget, UpdateMode};
 use engine_backend::subsystems::render::{
     DeviceOwner, PipelineBuildMode, SceneRenderer, SceneRendererOptions,
 };
@@ -37,6 +44,7 @@ use pulsar_pie_abi::{
 
 use crate::camera_selection::{select_world_camera, view_target_drives_camera};
 use crate::freecam::FreeCam;
+use crate::game_view::{FrameOrders, GameView};
 use crate::tick::TickLoop;
 use pulsar_core::TickMode;
 use pulsar_world_registry::SessionKind;
@@ -259,21 +267,14 @@ const MAX_PENDING_PROBLEMS: usize = 256;
 /// renderer sharing the editor's GPU device.
 pub struct EmbeddedGame {
     session: PieSession,
-    /// The scene's renderer, as the editor viewport builds it.
-    renderer: SceneRenderer,
-    /// The renderer as an engine runtime the session's tick drives: listed in
-    /// the editor's Renderers view with its frame time, and a paused one
-    /// draws nothing while the game keeps simulating.
-    runtime: engine_backend::services::render_runtimes::DrivenRuntime,
-    device: Arc<wgpu::Device>,
-    #[allow(dead_code)]
-    queue: Arc<wgpu::Queue>,
-    color_format: wgpu::TextureFormat,
+    /// The renderer and its picture.
+    view: Arc<std::sync::Mutex<GameView>>,
+    /// What the next frame is to show.
+    orders: Arc<parking_lot::Mutex<FrameOrders>>,
+    /// Who draws it.
+    frames: Frames,
     width: u32,
     height: u32,
-    /// The offscreen render target the editor samples. Recreated on resize.
-    out_texture: wgpu::Texture,
-    out_view: wgpu::TextureView,
     /// The tick loop's shared world: the same store
     /// gameplay mutates, rendered through the per-frame rebuild bridge.
     /// ABI v2 requires the host's shared-world token; this store is adopted
@@ -282,9 +283,7 @@ pub struct EmbeddedGame {
     scene_store: engine_backend::scene::SharedScene,
     /// Fallback free-look camera (used until an ECS camera drives the view,
     /// and while the player is ejected from their character).
-    freecam: FreeCam,
-    /// When the free camera last moved.
-    flown: crate::clock::Instant,
+    freecam: Arc<parking_lot::Mutex<FreeCam>>,
     /// Mouse buttons held in the panel: a drag looks around.
     held_buttons: u32,
     /// Where the pointer last was (normalized), for motion deltas.
@@ -295,6 +294,25 @@ pub struct EmbeddedGame {
     // ── Host log callback ───────────────────────────────────────────────────
     userdata: *mut std::ffi::c_void,
     log: LogFn,
+}
+
+/// Who draws a game's frames. Either way it is an engine runtime, listed in
+/// the editor's Renderers view, and a paused one draws nothing while the game
+/// keeps simulating.
+enum Frames {
+    /// The game's own tick.
+    Inline(engine_backend::services::render_runtimes::DrivenRuntime),
+    /// The engine's render thread.
+    Scheduled {
+        runtime: engine_backend::services::render_runtimes::RuntimeHandle,
+        drawing: bool,
+    },
+}
+
+/// The view's lock. A panic while drawing is caught by whoever drew; the view
+/// stays usable for the game's shutdown.
+fn lock_view(view: &std::sync::Mutex<GameView>) -> std::sync::MutexGuard<'_, GameView> {
+    view.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl EmbeddedGame {
@@ -345,36 +363,6 @@ impl Drop for HostCountGuard {
     }
 }
 
-/// Create the offscreen color target the game renders into and the editor
-/// samples. `TEXTURE_BINDING` lets the editor bind it in a blit; `COPY_SRC`
-/// allows thumbnail/readback paths.
-fn make_target(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    width: u32,
-    height: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("pie_offscreen_color"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (texture, view)
-}
-
 /// What an embedded game is built on, however the host runs it.
 struct GameParts {
     device: Arc<wgpu::Device>,
@@ -392,6 +380,8 @@ struct GameParts {
     pipeline_build: PipelineBuildMode,
     userdata: *mut std::ffi::c_void,
     log: LogFn,
+    /// The editor viewport's surface, for a game the render thread draws.
+    output: Option<Arc<dyn FrameTarget>>,
 }
 
 impl EmbeddedGame {
@@ -412,6 +402,7 @@ impl EmbeddedGame {
             pipeline_build,
             userdata,
             log,
+            output,
         } = parts;
         // Resolve which Blueprints the level assigned to the engine roles
         // (game mode, controller, character, game state). Nothing is spawned
@@ -431,7 +422,6 @@ impl EmbeddedGame {
         }
 
         // ── Offscreen Helio renderer (external device) ───────────────────────
-        let (out_texture, out_view) = make_target(&device, color_format, width, height);
 
         // ── Renderer seam onto the shared world ──────────────────
         // The world already holds the level (the host hydrated it before
@@ -467,36 +457,62 @@ impl EmbeddedGame {
             }
             None => FreeCam::default(),
         };
+        let freecam = Arc::new(parking_lot::Mutex::new(freecam));
         // The world comes pre-hydrated; this names the level it holds
         // (`LevelLoaded`, `on_level_loaded`).
         let level = level_name.or_else(|| scene_path.map(|p| p.display().to_string()));
         let session = PieSession::new(tick_loop, level);
 
-        let runtime = engine_backend::services::render_runtimes::DrivenRuntime::register(
-            engine_backend::services::render_runtimes::RuntimeDescription {
-                label: "Play in Editor".into(),
-                origin: pulsar_plugins::engine_origin!(),
-                scene_label: "game".into(),
-                priority: 20,
-                mode: engine_backend::services::render_runtimes::UpdateMode::Always,
-            },
-        );
-        runtime.set_size(width, height);
-
-        Self {
-            session,
+        let orders = Arc::new(parking_lot::Mutex::new(FrameOrders::default()));
+        let view = Arc::new(std::sync::Mutex::new(GameView::new(
             renderer,
-            runtime,
-            device,
-            queue,
+            scene_store.clone(),
+            Arc::clone(&orders),
+            Arc::clone(&freecam),
+            (*device).clone(),
             color_format,
             width,
             height,
-            out_texture,
-            out_view,
+        )));
+        let scheduled = output.is_some();
+        let description = engine_backend::services::render_runtimes::RuntimeDescription {
+            label: "Play in Editor".into(),
+            origin: pulsar_plugins::engine_origin!(),
+            scene_label: "game".into(),
+            priority: 20,
+            mode: if scheduled {
+                UpdateMode::OnDemand(0)
+            } else {
+                UpdateMode::Always
+            },
+        };
+        let frames = match output {
+            Some(output) => {
+                let runtime = engine_backend::services::render_runtimes::global()
+                    .create(description, view.clone());
+                runtime.set_output(output);
+                Frames::Scheduled {
+                    runtime,
+                    drawing: true,
+                }
+            }
+            None => {
+                let runtime =
+                    engine_backend::services::render_runtimes::DrivenRuntime::register(description);
+                runtime.set_size(width, height);
+                Frames::Inline(runtime)
+            }
+        };
+
+        Self {
+            session,
+            view,
+            orders,
+            frames,
+            width,
+            height,
             scene_store,
             freecam,
-            flown: crate::clock::Instant::now(),
             held_buttons: 0,
             last_pointer: None,
             claimed_buttons: Default::default(),
@@ -648,6 +664,7 @@ impl EmbeddedGame {
                 pipeline_build: PipelineBuildMode::Blocking,
                 userdata: ctx.userdata,
                 log: ctx.log,
+                output: None,
             },
         );
         // Nothing below can fail: the adopted count is the game's now and
@@ -664,7 +681,7 @@ impl EmbeddedGame {
         let control = self.session.tick_loop.control();
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
             || (!control.is_ejected() && self.pawn_shows_the_game());
-        self.freecam.set_suspended(suspended);
+        self.freecam.lock().set_suspended(suspended);
     }
 
     /// Whether the player's character has a camera and that is the view.
@@ -683,7 +700,7 @@ impl EmbeddedGame {
     fn toggle_eject(&mut self) -> bool {
         let control = self.session.tick_loop.control().clone();
         if control.is_ejected() {
-            control.land(self.freecam.position());
+            control.land(self.freecam.lock().position());
             return true;
         }
         if !self.pawn_shows_the_game() {
@@ -694,7 +711,7 @@ impl EmbeddedGame {
         let Some(view) = view else {
             return false;
         };
-        self.freecam = FreeCam::from_view(&view);
+        *self.freecam.lock() = FreeCam::from_view(&view);
         control.set_ejected(true);
         self.log(
             LOG_INFO,
@@ -710,7 +727,7 @@ impl EmbeddedGame {
         for event in self.session.tick_loop.control().take_level_events() {
             match event {
                 LevelEvent::Begun { .. } | LevelEvent::Failed { .. } => {
-                    self.renderer.follow_level_pipeline();
+                    self.orders.lock().follow_pipeline = true;
                 }
                 LevelEvent::Loaded {
                     level,
@@ -718,7 +735,7 @@ impl EmbeddedGame {
                 } => {
                     self.session.tick_loop.control().set_ejected(false);
                     if let Some(camera) = FreeCam::for_level(&level, editor_camera) {
-                        self.freecam = camera;
+                        *self.freecam.lock() = camera;
                     }
                 }
             }
@@ -730,21 +747,34 @@ impl EmbeddedGame {
         if command != pulsar_pie_abi::control::SET_DRAWING {
             return self.session.control(command, arg);
         }
-        match (arg != 0, self.runtime.is_paused()) {
-            (true, true) => self.runtime.resume(),
-            (false, false) => self.runtime.pause(),
-            _ => {}
+        let draw = arg != 0;
+        match &mut self.frames {
+            Frames::Inline(runtime) => match (draw, runtime.is_paused()) {
+                (true, true) => runtime.resume(),
+                (false, false) => runtime.pause(),
+                _ => {}
+            },
+            Frames::Scheduled { runtime, drawing } => {
+                if draw != *drawing {
+                    *drawing = draw;
+                    if draw {
+                        runtime.resume();
+                    } else {
+                        runtime.pause();
+                    }
+                }
+            }
         }
         1
     }
 
-    /// Advance simulation to now and render one frame into the offscreen
-    /// target (none while the runtime is paused).
+    /// Advance simulation to now and have a frame drawn (none while the
+    /// runtime is paused).
     fn tick(&mut self) {
         // 1. Game logic — the ECS/blueprint ticks that are due.
         //
         // Locking note (ABI v2): under PIE this whole call IS the
-        // guest's tick slice -- it runs on the editor's render thread inside
+        // guest's tick slice -- it runs on the editor's UI thread inside
         // SYM_TICK, and `TickLoop::tick_once` acquires the shared world's
         // write lock once per phase, dropping it between phases. The
         // reference guest locks through the same parking_lot instance via
@@ -753,62 +783,54 @@ impl EmbeddedGame {
         // guests that don't share that universe.
         let passed = self.session.tick_due(crate::clock::Instant::now());
         self.follow_levels();
-        // The game's animation (foliage wind, particles, shader-graph
-        // `time`) runs on the game clock: it stops while the game is paused
-        // and advances by exactly a stepped frame.
-        self.renderer
-            .renderer
-            .set_frame_clock_delta(Some(passed.as_secs_f32()));
-
-        // 2. Advance the shared world's authoritative SceneDB state and flush
-        //    its GPU mirror. Helio's scene join reads the mirrored rows
-        //    directly -- there is no renderer-owned frame projection or CPU
-        //    object cache to rebuild here (same seam the editor viewport
-        //    renderer uses). A runtime-spawned entity or a moved object
-        //    therefore shows up on the very next frame. Meshes that finished
-        //    loading are bound first, so they upload with it (SceneDB#84).
+        // Meshes that finished loading are bound before the frame's flush, so
+        // they upload with it (SceneDB#84).
         engine_backend::scene::pump_assets(&self.scene_store);
-        self.renderer
-            .step_scene(&mut self.scene_store.write_traced());
-        // Nobody sees the frame: preparing one would only queue uploads.
-        if self.runtime.is_paused() {
-            return;
+        // The scene's subsystems step with the game, not with the frames: a
+        // frame may be late, skipped or paused. A runtime-spawned entity or a
+        // moved object reaches the GPU in the next frame's upload.
+        engine_backend::scene::step_subsystems(&mut self.scene_store.write_in_turn());
+
+        // 2. What the frame is to show.
+        self.sync_freecam();
+        {
+            let view_target = self.session.tick_loop.view_targets().local();
+            let ejected = self.session.tick_loop.control().is_ejected();
+            let drawing = match &self.frames {
+                Frames::Inline(runtime) => !runtime.is_paused(),
+                Frames::Scheduled { drawing, .. } => *drawing,
+            };
+            let mut orders = self.orders.lock();
+            // Time nobody drew is not made up in one jump when drawing
+            // resumes.
+            if drawing {
+                orders.passed += passed.as_secs_f32();
+            } else {
+                orders.passed = passed.as_secs_f32();
+            }
+            orders.view_target = view_target;
+            orders.ejected = ejected;
         }
 
-        // 3. Camera. The shared world's camera drives the view when present
-        //    (the view target's, the best CameraComponent, a Camera-typed
-        //    entity, no more unconditional freecam); the freecam
-        //    seeded from the editor view remains the fallback, on the
-        //    ground's local vertical.
-        // The world's read lock is released before the ground is read.
-        self.sync_freecam();
-        let now = crate::clock::Instant::now();
-        let flown = now.duration_since(std::mem::replace(&mut self.flown, now));
-        self.freecam
-            .fly(flown.as_secs_f32().min(0.1), &self.renderer);
-        let view_target = self.session.tick_loop.view_targets().local();
-        let world_camera = (!self.session.tick_loop.control().is_ejected())
-            .then(|| select_world_camera(&self.scene_store.read_traced(), view_target))
-            .flatten();
-        let cam = world_camera.unwrap_or_else(|| {
-            let ground = self.renderer.camera_ground(self.freecam.position());
-            self.freecam.follow_ground(ground);
-            self.freecam.to_render_camera()
-        });
-        let aspect = self.width as f32 / self.height.max(1) as f32;
-        let frame = self
-            .renderer
-            .prepare_frame(&cam.frame_view(aspect), [self.width, self.height]);
-
-        // 4. Render into the offscreen target the editor samples. ABI v2
-        //    requires the host's authoritative SceneDB-backed store above, so
-        //    simulation and rendering observe the same hydrated world.
-        let Some(_frame) = self.runtime.begin_frame() else {
-            return;
-        };
-        let _span = self.runtime.task().span().entered();
-        if let Err(e) = self.renderer.render(frame, &self.out_view) {
-            tracing::error!("PiE render error: {:?}", e);
+        // 3. Draw it, here or on the render thread.
+        match &self.frames {
+            Frames::Inline(runtime) => {
+                // Nobody sees a paused runtime's frame: preparing one would
+                // only queue uploads.
+                let Some(_frame) = runtime.begin_frame() else {
+                    return;
+                };
+                let _span = runtime.task().span().entered();
+                lock_view(&self.view).draw();
+            }
+            Frames::Scheduled {
+                runtime,
+                drawing: true,
+            } => {
+                self.orders.lock().due = true;
+                runtime.want_frame();
+            }
+            Frames::Scheduled { drawing: false, .. } => {}
         }
     }
 
@@ -820,11 +842,11 @@ impl EmbeddedGame {
         }
         self.width = width;
         self.height = height;
-        let (tex, view) = make_target(&self.device, self.color_format, width, height);
-        self.out_texture = tex;
-        self.out_view = view;
-        self.renderer.renderer.set_render_size(width, height);
-        self.runtime.set_size(width, height);
+        // The render thread sizes its picture to the surface it draws on.
+        if let Frames::Inline(runtime) = &self.frames {
+            lock_view(&self.view).resize(width, height);
+            runtime.set_size(width, height);
+        }
     }
 
     fn input(&mut self, ev: &InputEvent) {
@@ -843,7 +865,7 @@ impl EmbeddedGame {
                 let first = self.last_pointer.is_none();
                 self.last_pointer = Some((ev.x, ev.y));
                 if self.held_buttons != 0 {
-                    self.freecam.on_mouse_delta(dx, dy);
+                    self.freecam.lock().on_mouse_delta(dx, dy);
                 }
                 if first || dx != 0.0 || dy != 0.0 {
                     self.session
@@ -853,7 +875,7 @@ impl EmbeddedGame {
             }
             input_kind::MOUSE_WHEEL => {
                 self.sync_freecam();
-                self.freecam.on_mouse_delta(0.0, ev.delta as f64);
+                self.freecam.lock().on_mouse_delta(0.0, ev.delta as f64);
                 self.session
                     .tick_loop
                     .publish_input(pulsar_events::builtin::MouseWheel {
@@ -873,7 +895,7 @@ impl EmbeddedGame {
                 {
                     return;
                 }
-                self.freecam.on_key(key, ev.pressed != 0);
+                self.freecam.lock().on_key(key, ev.pressed != 0);
                 if ev.pressed != 0 {
                     self.session
                         .tick_loop
@@ -934,7 +956,9 @@ impl EmbeddedGame {
     }
 
     fn out_texture_ptr(&self) -> *const std::ffi::c_void {
-        &self.out_texture as *const wgpu::Texture as *const std::ffi::c_void
+        // The view lives in its `Arc` as long as the game, and a resize
+        // replaces the texture in place.
+        lock_view(&self.view).out_texture() as *const wgpu::Texture as *const std::ffi::c_void
     }
 }
 
@@ -962,6 +986,8 @@ pub struct InEditorStart {
     /// ([`PlayContent::read`](crate::play_content::PlayContent::read)); the
     /// default reads it here.
     pub content: crate::play_content::PlayContent,
+    /// The viewport surface the engine's render thread draws the game into.
+    pub output: Arc<dyn FrameTarget>,
 }
 
 /// Play-in-Editor in the editor's own process, for a project whose gameplay
@@ -1021,6 +1047,7 @@ impl InEditorGame {
                 pipeline_build: PipelineBuildMode::Background,
                 userdata: std::ptr::null_mut(),
                 log: no_host_log,
+                output: Some(start.output),
             },
         ));
         Ok(this)
@@ -1048,9 +1075,28 @@ impl InEditorGame {
         self.game_mut().input(event);
     }
 
-    /// The texture the game draws into.
-    pub fn out_texture(&self) -> &wgpu::Texture {
-        &self.game().out_texture
+    /// Draw one frame into the game's own picture at this size, on the
+    /// calling thread, for a viewport nobody composites. The caller has turned
+    /// drawing off, so the render thread is not drawing the same view.
+    pub fn draw_offscreen(&mut self, width: u32, height: u32) {
+        let mut view = lock_view(&self.game().view);
+        // No renderer of this scene draws on another thread meanwhile (the
+        // view's lock first, as the render thread takes them).
+        let _drawing = engine_backend::services::render_runtimes::global().drawing();
+        view.resize(width, height);
+        view.draw();
+    }
+
+    /// Whether [`Self::out_texture`] holds a frame yet: the render thread
+    /// draws the first one some time after the first tick. Waits for a frame
+    /// being drawn.
+    pub fn has_picture(&self) -> bool {
+        lock_view(&self.game().view).has_picture()
+    }
+
+    /// The texture the game draws into. Waits for a frame being drawn.
+    pub fn out_texture(&self) -> wgpu::Texture {
+        lock_view(&self.game().view).out_texture().clone()
     }
 
     /// A [`pulsar_pie_abi::control`] command.
@@ -1085,6 +1131,10 @@ impl InEditorGame {
 impl Drop for InEditorGame {
     fn drop(&mut self) {
         if let Some(mut game) = self.game.take() {
+            // No frame reads the world once it is being put back: wait out one
+            // in flight and draw no more.
+            game.orders.lock().stopped = true;
+            drop(lock_view(&game.view));
             // Scripts get end_play while the world still holds their objects.
             game.session.shutdown();
         }
