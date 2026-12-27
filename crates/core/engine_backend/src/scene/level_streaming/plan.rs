@@ -8,7 +8,7 @@ use glam::{DMat4, DVec3};
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
-use super::layers::LAYER_PROP;
+use super::layers::named_in;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
@@ -218,8 +218,7 @@ impl PreparedLevelFile {
 
 /// The layer `object` itself is put in.
 fn layer_of(object: &SceneObject) -> Option<&str> {
-    let layer = object.props.get(LAYER_PROP)?.as_str()?.trim();
-    (!layer.is_empty()).then_some(layer)
+    named_in(&object.props)
 }
 
 /// What a class declared of how far it matters.

@@ -30,7 +30,8 @@
 //! A level that streams (`engine_backend::scene::level_streaming`) hydrates what
 //! always stays and then the cells around where it starts; from then on each
 //! tick brings cells in and out ([`TickLoop::stream_level`]). The level the
-//! editor has open does too when it is played: it is taken out of the editor's
+//! editor has open does too when it is played, and so does one that has only
+//! layers: it is taken out of the editor's
 //! world and loaded from the snapshot of it
 //! ([`TickLoop::take_out_streaming_level`]).
 //!
@@ -509,13 +510,15 @@ impl TickLoop {
     }
 
     /// Take the level the host put into the world out of it again when it
-    /// streams, so that it can be loaded a cell at a time like any other
+    /// streams or has layers, so that it can be loaded a cell at a time like any other
     /// (Play-in-Editor: from the snapshot, [`Self::set_level_source`]; Stop
     /// restores the editor's world). Its settings are the session's already
     /// ([`Self::load_world_roles`]). Call it before anything of the level
-    /// played. `false`, and the world untouched, when it does not stream.
+    /// played. `false`, and the world untouched, when nothing in it comes and
+    /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some();
+        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+            || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;
         }

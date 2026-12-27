@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{layers, StreamedCells};
+use engine_backend::scene::level_streaming::{layers, StreamedCells, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use pulsar_solids::absent;
@@ -270,7 +270,8 @@ impl TickLoop {
             );
         }
         self.pace_sublevels(true);
-        if cells.is_some() {
+        // A level that only has layers is all there, but for those that are off.
+        if cells.is_some() && StreamingSettings::of(&world_settings).is_some() {
             // What is far has gone by the time it could be asked for.
             let world = &self.scene_store.read_traced().world;
             absent::set(world, &[absent::Area::EVERYWHERE]);

@@ -84,8 +84,8 @@ impl PieSession {
     /// anything of that level ticks; a level it asks for in `on_init`
     /// replaces the open one, as it would the startup level.
     ///
-    /// The session plays the level that is in the world, unless it streams:
-    /// then it leaves the world and is loaded as a packaged game loads it.
+    /// The session plays the level that is in the world, unless it streams or
+    /// has layers: then it leaves the world and is loaded as a packaged game loads it.
     pub fn new(mut tick_loop: TickLoop, level: Option<String>) -> Self {
         // Scripts follow the shared world: the driver `setup()`
         // enabled finds the level the host already hydrated at its first
