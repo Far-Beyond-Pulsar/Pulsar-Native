@@ -2,7 +2,7 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, open_cooked, sources, AreaState, KeptGroup, KeptReason,
+    cook, cooked_path, layers, open_cooked, placeless, sources, AreaState, KeptGroup, KeptReason,
     LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
     StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
     StreamingSource,
@@ -1587,4 +1587,29 @@ fn every_cell_is_told_once_each_way() {
     assert!(streaming.changes().is_empty(), "nothing happened since");
     assert_eq!(streaming.end().unloaded.len(), here.len());
     assert!(streaming.end().is_empty());
+}
+
+/// The sun has no place, wherever it stands; what says how far it matters has
+/// one, and so has what is under it or over it.
+#[test]
+fn what_says_no_reach_has_no_place() {
+    let level = json!({
+        "objects": [
+            {"id": "sun"}, {"id": "script"}, {"id": "house"}, {"id": "player"}, {"id": "mark"},
+            {"id": "folder"}, {"id": "lamp", "parent": "folder"}, {"id": "note", "parent": "folder"},
+            {"id": "sky"}, {"id": "cloud", "parent": "sky"},
+        ],
+        "components": {
+            "sun": block(-1.0), "script": undeclared(""), "house": block(2.0),
+            // In whichever order they are.
+            "player": [undeclared("")[0], floor(1.0)[0]],
+            "note": undeclared(""), "lamp": block(3.0),
+            "cloud": undeclared(""),
+        },
+    });
+    let found: std::collections::BTreeSet<String> = placeless(&level).into_iter().collect();
+    assert_eq!(
+        found.into_iter().collect::<Vec<_>>(),
+        ["script", "sky", "sun"]
+    );
 }

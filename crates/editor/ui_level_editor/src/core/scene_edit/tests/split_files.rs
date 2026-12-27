@@ -1,5 +1,6 @@
 //! A level with one file per object, opened, edited and saved in the editor.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use engine_backend::scene::new_scene;
@@ -56,7 +57,7 @@ fn town(folder: &Path) -> PathBuf {
     add_folder(world, "Lamp", None);
     let path = folder.join("town.level");
     save_to_file(world, &path).unwrap();
-    level_files::split_into_regions(&path, "town.level", &|_, _| {}).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| HashSet::new()).unwrap();
     path
 }
 

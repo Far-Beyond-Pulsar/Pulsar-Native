@@ -35,6 +35,10 @@ pub struct Descriptor {
     /// What its data names by a unique id: other objects, and assets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
+    /// It is a topmost object that is in no region, with all under it: the sun,
+    /// a sky, music. Whoever writes the file says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placeless: bool,
     /// What the engine and plugins add (bounds, role, layer), by key.
     #[serde(flatten)]
     pub more: Map<String, Value>,
@@ -107,6 +111,7 @@ impl Object {
                 transform,
                 object_type,
                 names: names.into_iter().collect(),
+                placeless: false,
                 more: Map::new(),
             },
             object,
