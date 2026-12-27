@@ -12,6 +12,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use engine_backend::services::gpu_renderer::GpuRenderer;
+pub use engine_backend::subsystems::render::{
+    OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle, ToolOverlay,
+};
 
 pub use dispatcher::*;
 pub use level_edit::*;
@@ -101,6 +104,22 @@ impl PartialEq for ToolPointerResult {
             _ => false,
         }
     }
+}
+
+// ── Editor Commands ──────────────────────────────────────────────────────
+
+/// An editor command the active mode is offered before the editor runs it.
+/// A mode that edits something inside an object (faces, points) consumes the
+/// ones meant for that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorCommand {
+    /// Delete, from its menu entries or a bound key.
+    Delete,
+    /// Duplicate, from its menu entries or a bound key.
+    Duplicate,
+    /// Escape: stop the running operation. Unconsumed, the editor clears the
+    /// selection.
+    Cancel,
 }
 
 // ── Declarative Toolbar Widgets ────────────────────────────────────────────
@@ -230,6 +249,14 @@ pub trait ToolMode: Send + Sync {
         None
     }
 
+    /// Lines, points, triangles and labels to draw over the viewport, from
+    /// the mode's and the editor's state: a selected edge, a manipulator, a
+    /// dimension. Asked on every UI frame while the mode is active, so return
+    /// what is kept rather than deriving it here.
+    fn overlay(&self, _state: &LevelEditorState) -> ToolOverlay {
+        ToolOverlay::default()
+    }
+
     /// Declarative widgets to display in the editor toolbar when active.
     fn toolbar_controls(&self, _ctx: &ToolModeContext) -> Vec<ToolWidget> {
         Vec::new()
@@ -260,6 +287,21 @@ pub trait ToolMode: Send + Sync {
         event: &ToolPointerEvent,
         ctx: &mut ToolModeContext,
     ) -> ToolPointerResult;
+
+    /// A key pressed in the level editor, offered before the editor's own
+    /// shortcuts (modified keys included, repeats not). Return `true` to
+    /// consume it. Not called while a text field has the keys or the camera is
+    /// being flown. Escape arrives as [`EditorCommand::Cancel`] instead, and a
+    /// key bound to an action runs that action.
+    fn on_key(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
+
+    /// An editor command, offered before the editor runs it. Return `true` to
+    /// consume it.
+    fn on_command(&mut self, _command: EditorCommand, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
 
     /// Helper for boxing clones in the trait registry.
     fn clone_box(&self) -> Box<dyn ToolMode>;

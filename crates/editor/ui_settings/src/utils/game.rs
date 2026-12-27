@@ -42,7 +42,7 @@ pub enum DefaultLevel {
 }
 
 /// The two keys, as saved and as edited.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct GameSettings {
     root: PathBuf,
     saved: Map<String, Value>,
@@ -172,6 +172,12 @@ impl GameSettings {
     }
 
     /// Whether there is anything to save.
+    /// Take what `written`, a copy of this that was saved, now holds as
+    /// saved. Keys edited since stay edited.
+    pub fn accept_saved(&mut self, written: &Self) {
+        self.saved = written.saved.clone();
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.edited != self.saved
     }

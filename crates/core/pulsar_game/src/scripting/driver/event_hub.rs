@@ -2,6 +2,9 @@
 //! events and (re)subscribing script instances to them. Entry point:
 //! [`ScriptDriver::attach_events`].
 
+use std::path::Path;
+
+use pulsar_class::ClassRegistry;
 use pulsar_scenedb::{Entity, World};
 
 use super::config::{module_file, read_module_bytes};
@@ -56,24 +59,17 @@ impl ScriptDriver {
     /// Declare the events of every compiled class in the project on the
     /// hub, so a class can subscribe to another class's events whichever
     /// loads first.
-    pub(super) fn predeclare_project_events(&self) {
+    pub(super) fn predeclare_project_events(&mut self) {
         if self.events.is_none() {
             return;
         }
-        for entry in self.registry.entries() {
-            let path = module_file(&self.project_root, entry);
-            let Some(Ok(bytes)) = read_module_bytes(&path) else {
-                continue;
-            };
-            match pulsar_script_vm::Module::decode(&bytes) {
-                Ok(module) => {
-                    if let Err(error) = self.runtime.declare_events(&module) {
-                        tracing::warn!("{error}");
-                    }
-                }
-                Err(error) => {
-                    tracing::debug!(path = %path.display(), "unreadable script module: {error}")
-                }
+        let modules = self
+            .read_modules
+            .take()
+            .unwrap_or_else(|| read_class_modules(&self.project_root, &self.registry));
+        for module in &modules {
+            if let Err(error) = self.runtime.declare_events(module) {
+                tracing::warn!("{error}");
             }
         }
     }
@@ -158,4 +154,26 @@ impl ScriptDriver {
             events.hub().publish(channel, event);
         }
     }
+}
+
+/// The compiled modules of the classes of `registry`, the unreadable ones left
+/// out. Reads the disk.
+pub(crate) fn read_class_modules(
+    project_root: &Path,
+    registry: &ClassRegistry,
+) -> Vec<pulsar_script_vm::Module> {
+    let mut modules = Vec::new();
+    for entry in registry.entries() {
+        let path = module_file(project_root, entry);
+        let Some(Ok(bytes)) = read_module_bytes(&path) else {
+            continue;
+        };
+        match pulsar_script_vm::Module::decode(&bytes) {
+            Ok(module) => modules.push(module),
+            Err(error) => {
+                tracing::debug!(path = %path.display(), "unreadable script module: {error}")
+            }
+        }
+    }
+    modules
 }

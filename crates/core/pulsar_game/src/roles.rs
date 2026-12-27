@@ -77,6 +77,11 @@ impl TickLoop {
                 WorldRoles::default()
             }
         };
+        self.apply_world_roles(roles);
+    }
+
+    /// [`load_world_roles`](Self::load_world_roles) with the roles already read.
+    pub(crate) fn apply_world_roles(&mut self, roles: WorldRoles) {
         for message in roles.diagnostics() {
             tracing::warn!("{message}");
         }

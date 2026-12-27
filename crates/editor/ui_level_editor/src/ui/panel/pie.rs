@@ -291,15 +291,23 @@ fn build_pie_dylib(
     // runs: compile its scripts and start, with no game library to build.
     if !pulsar_project::has_code(root) {
         compile_for_play(root, task)?;
+        // An in-editor game already running only needs its classes again.
+        let scripts_only = reload && loaded_artifact.is_none();
+        let content = if scripts_only {
+            Default::default()
+        } else {
+            task.report_progress(0.95, "Reading the project for Play");
+            pulsar_game::play_content::PlayContent::read(root, scene_path)
+        };
         return Ok(PieStartRequest {
+            content,
             library: None,
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
             level_name,
             view,
             reload,
-            // An in-editor game already running only needs its classes again.
-            scripts_only: reload && loaded_artifact.is_none(),
+            scripts_only,
         });
     }
     tracing::info!("PiE: the project has code of its own; building its game library");
@@ -344,6 +352,7 @@ fn build_pie_dylib(
         );
         task.report_progress(0.95, "Reusing existing build");
         return Ok(PieStartRequest {
+            content: Default::default(),
             library: Some(dylib_path),
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
@@ -392,6 +401,7 @@ fn build_pie_dylib(
     write_stamp(&dylib_path, &engine_stamp());
 
     Ok(PieStartRequest {
+        content: Default::default(),
         library: Some(dylib_path),
         project_root: root.to_path_buf(),
         scene_path: scene_path.to_path_buf(),
