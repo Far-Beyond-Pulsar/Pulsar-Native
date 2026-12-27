@@ -46,6 +46,11 @@ pub struct GameViewport {
     focus_handle: FocusHandle,
     surface: Option<WgpuSurfaceHandle>,
     game: Option<running::RunningGame>,
+    /// Held while a game runs: hidden editor viewports give their video
+    /// memory back.
+    play_hold: Option<engine_backend::services::render_runtimes::PlayHold>,
+    /// Since when a game about to load has waited for that memory.
+    waiting_for_memory: Option<Instant>,
     /// What loaded the running game, to load it again on a new GPU device.
     loaded: Option<crate::state::PieStartRequest>,
     /// Copies a game library's picture into the surface (an in-editor game
@@ -116,6 +121,8 @@ impl GameViewport {
             focus_handle: cx.focus_handle(),
             surface: None,
             game: None,
+            play_hold: None,
+            waiting_for_memory: None,
             loaded: None,
             pie_blit: None,
             frames_published: Default::default(),

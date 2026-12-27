@@ -2,15 +2,44 @@
 //! starting it (in the editor, or by loading the game library), ticking it
 //! and blitting its output.
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use engine_backend::services::{PieBlit, PieHost};
+use engine_backend::services::{PieBlit, PieHost, PieLibraryCopy};
 use gpui::WgpuSurfaceHandle;
 use pulsar_game::embed::{InEditorGame, InEditorStart};
 
 use super::running::{EditorHosted, RunningGame};
 use super::GameViewport;
 use crate::state::PieStartRequest;
+
+/// The longest a game waits for hidden viewports to be freed before it loads
+/// beside them (a viewport still building holds its renderer for seconds).
+const MEMORY_WAIT: Duration = Duration::from_secs(5);
+
+/// Why the Game tab ends Play after a game's frame.
+#[derive(Debug, PartialEq)]
+enum PlayEnd {
+    Quit,
+    DrawFailed(String),
+}
+
+/// Whether this frame ends Play. Not while a Stop is already under way, so
+/// Play ends once. A draw that failed with the GPU device is left to the
+/// restart on the new device.
+fn play_end(
+    stopping: bool,
+    device_lost: bool,
+    draw_failure: Option<String>,
+    quit_requested: bool,
+) -> Option<PlayEnd> {
+    if stopping {
+        return None;
+    }
+    match draw_failure.filter(|_| !device_lost) {
+        Some(reason) => Some(PlayEnd::DrawFailed(reason)),
+        None => quit_requested.then_some(PlayEnd::Quit),
+    }
+}
 
 impl GameViewport {
     /// Drive the game while the tab is not painted (another tab in front, the
@@ -73,7 +102,8 @@ impl GameViewport {
         // a screenshot's frames here instead.
         let offscreen =
             screenshot && !painted && self.game.as_ref().is_some_and(RunningGame::is_in_editor);
-        self.tick_game(size.0, size.1, painted || (screenshot && !offscreen));
+        let draw = painted || (screenshot && !offscreen);
+        self.tick_game(size.0, size.1, draw, surface.is_device_lost());
         if offscreen {
             if let Some(game) = &mut self.game {
                 game.draw_offscreen(size.0, size.1);
@@ -88,11 +118,57 @@ impl GameViewport {
     }
 
     /// Take the stop flag and the pending start from the shared play state.
-    fn take_play_requests(&self) -> (bool, Option<PieStartRequest>) {
+    /// A start stays there while it waits for video memory, which keeps the
+    /// Game tab open and the frames coming.
+    fn take_play_requests(&mut self) -> (bool, Option<PieStartRequest>) {
+        // One that arrives after this check is taken by the next frame, so
+        // none is loaded without having been checked.
+        let take_start = self.start_may_proceed();
         let mut st = self.shared_state.write();
         let stop = std::mem::take(&mut st.play.pie.stop_requested);
-        let pending = st.play.pie.pending_start.take();
+        let pending = if take_start || stop {
+            st.play.pie.pending_start.take()
+        } else {
+            None
+        };
         (stop, pending)
+    }
+
+    /// Whether there is a pending start to take now. A game about to load
+    /// waits while hidden viewports give their video memory back, so that it
+    /// does not take its own beside theirs.
+    fn start_may_proceed(&mut self) -> bool {
+        let (pending, play_mode) = {
+            let state = self.shared_state.read();
+            (
+                state.play.pie.pending_start.is_some(),
+                state.scene.is_play_mode(),
+            )
+        };
+        // A start in edit mode is dropped, not loaded, and a running game
+        // being replaced has had hidden viewports freed already.
+        if !pending || !play_mode || self.game.is_some() {
+            self.waiting_for_memory = None;
+            // No game and none starting: a start was cancelled while it
+            // waited (Stop, or Play again and a new build).
+            if self.game.is_none() {
+                self.play_hold = None;
+            }
+            return pending;
+        }
+        self.play_hold
+            .get_or_insert_with(engine_backend::services::render_runtimes::hold_for_play);
+        let since = *self.waiting_for_memory.get_or_insert_with(Instant::now);
+        if !engine_backend::services::render_runtimes::frees_pending() {
+            return true;
+        }
+        let waited_enough = since.elapsed() >= MEMORY_WAIT;
+        if waited_enough {
+            tracing::warn!(
+                "PiE: hidden viewports still hold their video memory after {MEMORY_WAIT:?}; loading the game beside them"
+            );
+        }
+        waited_enough
     }
 
     fn stop_game(&mut self) {
@@ -100,6 +176,8 @@ impl GameViewport {
             game.stop();
         }
         self.loaded = None;
+        self.play_hold = None;
+        self.waiting_for_memory = None;
         self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
@@ -135,7 +213,7 @@ impl GameViewport {
         };
         match pending {
             Some(req) if req.scripts_only && game.is_in_editor() == req.library.is_none() => {
-                let events = crate::ui::panel::pie::class_reload_events(&req.project_root);
+                let events = req.reload_events;
                 tracing::info!(
                     classes = events.len(),
                     "PiE: script-only change; reloading classes in the running game"
@@ -171,32 +249,47 @@ impl GameViewport {
             old.stop();
         }
 
+        self.waiting_for_memory = None;
+        self.play_hold
+            .get_or_insert_with(engine_backend::services::render_runtimes::hold_for_play);
+        // A game library has its own copy of every cache, so what the editor's
+        // copy keeps for its freed viewports would be held twice. A game in the
+        // editor's process takes it back instead.
+        if req.library.is_some() {
+            engine_backend::services::vram::release_idle_gpu_caches();
+        }
+        // wgpu returns what was dropped at its next maintain; do one now,
+        // before the game allocates.
+        let _ = surface.device().poll(wgpu::PollType::Poll);
         let started = match &req.library {
             Some(library) => self.load_library(surface, &req, library, w, h),
             None => self.start_in_editor(surface, &req, w, h),
         };
         match started {
             Ok(game) => {
+                if let Some(hold) = &mut self.play_hold {
+                    hold.game_loaded();
+                }
                 let mut st = self.shared_state.write();
                 st.play.pie.active = true;
                 st.play.pie.last_error = None;
                 st.play.pie.supports_control = game.has_simulation_control();
                 st.play.pie.paused = false;
-                st.play.pie.loaded_artifact = req.library.as_ref().and_then(|library| {
-                    crate::ui::panel::pie::artifact_mtime(library)
-                        .map(|mtime| (library.clone(), mtime))
-                });
+                st.play.pie.loaded_artifact = req.library.clone().zip(req.library_built);
                 drop(st);
                 self.game = Some(game);
                 // A later restart reads the project again: it may have changed.
                 self.loaded = Some(PieStartRequest {
                     content: Default::default(),
+                    // A later load makes its own copy.
+                    library_copy: None,
                     ..req.clone()
                 });
                 self.last_frame = Instant::now();
             }
             Err(e) => {
                 tracing::error!("PiE load failed: {e}");
+                self.play_hold = None;
                 // On a failed reload the previous game is already gone;
                 // surface why instead of leaving a dead viewport silent.
                 let mut st = self.shared_state.write();
@@ -260,6 +353,11 @@ impl GameViewport {
         // guest adopts it, so mid-session edits and gameplay mutations
         // meet in one world.
         let shared_world = self.shared_state.read().scene.shared_scene();
+        let copy = match &req.library_copy {
+            Some(copy) => copy.clone(),
+            // The same build again (a new GPU device): copied here.
+            None => Arc::new(PieLibraryCopy::new(library)?),
+        };
         // SAFETY: `PieHost::load` requires `device`/`queue` to be valid for
         // the call and the game library to share the editor's `wgpu`
         // version. Both handles are borrowed from `surface`, which outlives
@@ -270,7 +368,7 @@ impl GameViewport {
         // handed to the guest is ours to transfer.
         unsafe {
             PieHost::load(
-                library,
+                copy,
                 surface.device(),
                 surface.queue(),
                 surface.format(),
@@ -295,7 +393,7 @@ impl GameViewport {
 
     /// Feed the running game its queued asset updates and pause/step
     /// requests, then advance it to now, with a frame drawn if `draw`.
-    fn tick_game(&mut self, w: u32, h: u32, draw: bool) {
+    fn tick_game(&mut self, w: u32, h: u32, draw: bool, device_lost: bool) {
         let Some(host) = self.game.as_mut() else {
             return;
         };
@@ -334,13 +432,32 @@ impl GameViewport {
         self.last_frame = now;
         host.tick(dt);
         Self::report_problems(host, &self.shared_state);
-        // Quit Game ends Play, as Stop does; the next frame shuts the game
-        // down and restores the editor's world.
-        if host.quit_requested() {
-            tracing::info!("PiE: the game quit; stopping Play");
-            self.captured = false;
-            crate::ui::panel::pie::end_pie(self.shared_state.clone());
+        // Quit Game and a game that cannot be drawn end Play, as Stop does;
+        // the next frame shuts the game down and restores the editor's world.
+        let stopping = {
+            let st = self.shared_state.read();
+            st.play.pie.stop_requested || st.play.pie.restore_after_stop
+        };
+        let end = play_end(
+            stopping,
+            device_lost,
+            host.draw_failure(),
+            host.quit_requested(),
+        );
+        match end {
+            None => return,
+            Some(PlayEnd::Quit) => tracing::info!("PiE: the game quit; stopping Play"),
+            Some(PlayEnd::DrawFailed(reason)) => {
+                tracing::error!("PiE: the game cannot be drawn ({reason}); stopping Play");
+                let mut st = self.shared_state.write();
+                st.play.pie.draw_failed = true;
+                st.play.pie.last_error = Some(format!(
+                    "The game could not be drawn, so Play stopped: {reason}"
+                ));
+            }
         }
+        self.captured = false;
+        crate::ui::panel::pie::end_pie(self.shared_state.clone());
     }
 
     /// Copy a game library's offscreen texture into the surface's back buffer.
@@ -359,5 +476,38 @@ impl GameViewport {
                 blit.blit(surface.device(), surface.queue(), &tex, view);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{play_end, PlayEnd};
+
+    fn failed() -> Option<String> {
+        Some("drawing a frame panicked".into())
+    }
+
+    #[test]
+    fn a_failed_draw_ends_play_with_its_reason() {
+        let end = Some(PlayEnd::DrawFailed("drawing a frame panicked".into()));
+        assert_eq!(play_end(false, false, failed(), false), end);
+        // Also when the game asked to quit in the same frame.
+        assert_eq!(play_end(false, false, failed(), true), end);
+    }
+
+    #[test]
+    fn quit_still_ends_play() {
+        assert_eq!(play_end(false, false, None, true), Some(PlayEnd::Quit));
+        assert_eq!(play_end(false, false, None, false), None);
+    }
+
+    #[test]
+    fn a_lost_device_is_left_to_the_restart() {
+        assert_eq!(play_end(false, true, failed(), false), None);
+    }
+
+    #[test]
+    fn play_that_is_stopping_is_not_ended_again() {
+        assert_eq!(play_end(true, false, failed(), true), None);
     }
 }

@@ -85,6 +85,8 @@ pub use projects::{
 pub use tree::{plugin_snapshot, provided_files, serve_packaged_folders};
 
 use packaged::{dir_entry, dir_metadata, not_found_inner, PackagedFolder};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use projects::path_in_project;
 use projects::{locate, not_found, projects, refuse, Located};
 use tree::{tree, Folder, Tree, PACKAGED};
 

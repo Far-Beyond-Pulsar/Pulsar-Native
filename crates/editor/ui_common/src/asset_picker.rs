@@ -1,9 +1,9 @@
 use crate::in_task::InTask as _;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use ui::button::{Button, ButtonVariants as _};
 use ui::dropdown::{AssetSearchableList, AssetSearchableListEvent};
 use ui::{h_flex, popover::Popover, ActiveTheme as _, Icon, IconName, Sizable as _};
@@ -67,8 +67,9 @@ pub struct AssetPicker {
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Arc<gpui::RenderImage>>>>,
     /// Source-of-truth item list — thumbnails are written here as they load.
     items: Vec<AssetItem>,
-    /// Records whether each thumbnail request resolved to a file.
-    thumbnail_requested: std::collections::HashMap<String, bool>,
+    /// The file each thumbnail request resolved to; `None` while it is looked
+    /// for, and for a path that names no file.
+    thumbnail_requested: std::collections::HashMap<String, Option<PathBuf>>,
     /// Project root — used to resolve relative project asset paths.
     project_root: Option<PathBuf>,
     /// Engine assets root — used to resolve relative builtin paths (e.g. "meshes/primitives/SM_Cube.fbx").
@@ -117,7 +118,10 @@ impl RenderOnce for AssetPickerControl {
             picker.update(cx, |picker, cx| picker.ensure_thumbnail(path, cx));
         }
         let state = picker.read(cx);
-        let can_reveal = state.thumbnail_requested.get(&state.selected_path) == Some(&true);
+        let can_reveal = state
+            .thumbnail_requested
+            .get(&state.selected_path)
+            .is_some_and(Option::is_some);
         let mut columns = Vec::with_capacity(3);
         if selected {
             columns.push(GridTrackSize::Length(px(16.).into()));
@@ -189,7 +193,11 @@ impl RenderOnce for AssetPickerControl {
                                 use plugin_editor_api::RevealAsset;
 
                                 let picker = picker.read(cx);
-                                let Some(path) = picker.resolve_path(&picker.selected_path) else {
+                                let Some(Some(path)) = picker
+                                    .thumbnail_requested
+                                    .get(&picker.selected_path)
+                                    .cloned()
+                                else {
                                     return;
                                 };
                                 let request = RevealAsset {
@@ -468,11 +476,7 @@ impl AssetPicker {
         project_root: &Path,
         reference: &pulsar_reflection::AssetRef<K>,
     ) -> Option<PathBuf> {
-        let index = engine_fs::open_project_file_index(project_root).ok()??;
-        index
-            .path_for_asset_id_kind(K::KIND, reference.as_str())
-            .ok()
-            .flatten()
+        resolve_link(project_root, K::KIND, reference.as_str())
     }
 
     /// Point the picker at a path chosen elsewhere, without emitting
@@ -521,40 +525,33 @@ impl AssetPicker {
     // Thumbnail loading
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// Resolves a relative asset path to an absolute filesystem path.
-    /// Tries: as-is (if already absolute) → project_root/path → engine_assets_root/path.
-    fn resolve_path(&self, relative: &str) -> Option<PathBuf> {
-        let p = Path::new(relative);
-        if (p.is_absolute() || engine_fs::is_cloud_path(p))
-            && engine_fs::virtual_fs::exists(p).unwrap_or(false)
-        {
-            return Some(p.to_path_buf());
-        }
-        if let Some(root) = &self.project_root {
-            let candidate = root.join(relative);
-            if engine_fs::virtual_fs::exists(&candidate).unwrap_or(false) {
-                return Some(candidate);
-            }
-        }
-        let candidate = self.engine_assets_root.join(relative);
-        if engine_fs::virtual_fs::exists(&candidate).unwrap_or(false) {
-            return Some(candidate);
-        }
-        None
-    }
-
     /// Spawn a background thumbnail task for `path` if not already in flight.
     fn ensure_thumbnail(&mut self, path: String, cx: &mut Context<Self>) {
         if self.thumbnail_requested.contains_key(&path) {
             return;
         }
-        let resolved = self.resolve_path(&path);
-        self.thumbnail_requested
-            .insert(path.clone(), resolved.is_some());
-        let Some(abs_path) = resolved else {
-            return;
-        };
+        self.thumbnail_requested.insert(path.clone(), None);
+        let (project_root, engine_assets_root) =
+            (self.project_root.clone(), self.engine_assets_root.clone());
+        let asked = path.clone();
+        cx.in_task(
+            TaskDescription::new("Find an asset's file", "assets", TaskDuration::Short),
+            move |_| resolve_path(&asked, project_root.as_deref(), &engine_assets_root),
+            move |picker: &mut Self, found, cx| {
+                let Some(found) = found else {
+                    return;
+                };
+                picker
+                    .thumbnail_requested
+                    .insert(path.clone(), Some(found.clone()));
+                picker.load_thumbnail(path, found, cx);
+                cx.notify();
+            },
+        )
+        .detach();
+    }
 
+    fn load_thumbnail(&mut self, path: String, abs_path: PathBuf, cx: &mut Context<Self>) {
         let cache_root = self.thumbnail_cache_root.clone();
         let (tx, rx) = smol::channel::bounded::<Option<Arc<image::RgbaImage>>>(1);
 
@@ -588,6 +585,64 @@ impl AssetPicker {
         })
         .detach();
     }
+}
+
+/// The file a path the picker holds names. Tries: as-is (if already absolute),
+/// then under the project, then under the engine's assets. Asks the disk.
+fn resolve_path(
+    relative: &str,
+    project_root: Option<&Path>,
+    engine_assets_root: &Path,
+) -> Option<PathBuf> {
+    let exists = |path: &Path| engine_fs::virtual_fs::exists(path).unwrap_or(false);
+    let p = Path::new(relative);
+    if (p.is_absolute() || engine_fs::is_cloud_path(p)) && exists(p) {
+        return Some(p.to_path_buf());
+    }
+    if let Some(root) = project_root {
+        let candidate = root.join(relative);
+        if exists(&candidate) {
+            return Some(candidate);
+        }
+    }
+    let candidate = engine_assets_root.join(relative);
+    exists(&candidate).then_some(candidate)
+}
+
+/// The typed references resolved, as of one
+/// [`asset_link_generation`](engine_fs::asset_link_generation).
+#[derive(Default)]
+struct ResolvedLinks {
+    generation: u64,
+    paths: HashMap<(PathBuf, &'static str, String), Option<PathBuf>>,
+}
+
+static RESOLVED_LINKS: LazyLock<Mutex<ResolvedLinks>> = LazyLock::new(Default::default);
+
+/// The project file carrying `id` of `kind`. A property editor asks on every
+/// sync of its value, so the index answers once until it says links changed.
+fn resolve_link(project_root: &Path, kind: &'static str, id: &str) -> Option<PathBuf> {
+    // Read before the index is asked: a change during the lookup moves it on.
+    let generation = engine_fs::asset_link_generation();
+    let key = (project_root.to_path_buf(), kind, id.to_owned());
+    {
+        let mut links = RESOLVED_LINKS.lock().unwrap_or_else(|p| p.into_inner());
+        if links.generation != generation {
+            links.generation = generation;
+            links.paths.clear();
+        }
+        if let Some(path) = links.paths.get(&key) {
+            return path.clone();
+        }
+    }
+    // Not remembered while no index answers.
+    let index = engine_fs::open_project_file_index(project_root).ok()??;
+    let path = index.path_for_asset_id_kind(kind, id).ok()?;
+    let mut links = RESOLVED_LINKS.lock().unwrap_or_else(|p| p.into_inner());
+    if links.generation == generation {
+        links.paths.insert(key, path.clone());
+    }
+    path
 }
 
 impl Render for AssetPicker {
@@ -701,7 +756,60 @@ fn normalize_asset_path(path: impl AsRef<str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::is_offered;
+    use super::{is_offered, AssetPicker};
+    use editor_task_queue::{blocking_snapshots, register_current_thread, ThreadRole, ThreadSpec};
+    use gpui::{AppContext as _, TestAppContext};
+    use pulsar_reflection::{AssetKind as _, AssetRef, SkeletonAssetKind};
+
+    /// UI-thread file and index calls the picker has made.
+    fn blocked() -> u64 {
+        blocking_snapshots()
+            .iter()
+            .filter(|site| site.location.file().ends_with("asset_picker.rs"))
+            .map(|site| site.count)
+            .sum()
+    }
+
+    #[gpui::test]
+    fn the_picker_looks_for_no_file_and_asks_for_no_link_twice(cx: &mut TestAppContext) {
+        let _ui = register_current_thread(ThreadSpec::new("test-ui", ThreadRole::Main));
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+
+        let before = blocked();
+        // Under a `Root`, as in the editor: the picker's search field reads it.
+        let _window = cx.add_window_view(|window, cx| {
+            let picker = cx.new(|cx| {
+                AssetPicker::new("missing.png", Vec::new(), None, Vec::new(), window, cx)
+            });
+            ui::Root::new(picker.into(), window, cx)
+        });
+        assert_eq!(
+            blocked(),
+            before,
+            "the selected file is looked for in a task"
+        );
+
+        let dir = std::env::temp_dir().join(format!("picker_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("body.skeleton");
+        std::fs::write(&file, "{}").unwrap();
+        let id = "7c1d9e42-3a5b-4f60-9b8e-1d2c3e4f5a6b";
+        let reference = AssetRef::<SkeletonAssetKind>::parse(id).unwrap();
+        let resolve = || AssetPicker::resolve_asset_ref_path(&dir, &reference);
+        assert!(resolve().is_none(), "not indexed yet");
+
+        let index = engine_fs::open_project_file_index(&dir).unwrap().unwrap();
+        index
+            .record_typed_asset_id(SkeletonAssetKind::KIND, id, &file)
+            .unwrap();
+        assert!(resolve().is_some(), "resolved once the links changed");
+        let asked = blocked();
+        assert!(resolve().is_some());
+        assert_eq!(blocked(), asked, "answered from what was resolved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn trash_and_build_output_are_not_offered() {

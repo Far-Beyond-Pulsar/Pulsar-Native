@@ -25,7 +25,7 @@ impl SettingsScreen {
                 .label("Edit without the host")
                 .small()
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(settings) = this.multiuser.as_ref() {
+                    if let Some(settings) = this.multiuser.as_mut() {
                         if let Err(error) = settings.edit_without_host() {
                             tracing::error!("Leaving the multi-user project: {error}");
                         }

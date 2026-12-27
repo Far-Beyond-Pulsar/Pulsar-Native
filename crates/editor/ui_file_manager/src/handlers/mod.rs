@@ -266,30 +266,24 @@ pub fn handle_rename_item(
 }
 
 pub fn handle_duplicate_item(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
+    let mut copies = Vec::new();
     for item in d.selected_items.iter().cloned().collect::<Vec<PathBuf>>() {
         if let (Some(parent), Some(name)) = (item.parent(), item.file_name()) {
             let ns = name.to_string_lossy();
             let mut c = 1;
             let mut nn = format!("{}_copy", ns);
             let mut np = crate::utils::cloud_join(parent, &nn);
-            while open_tabs::is_taken(&np, cx) {
+            while d.name_taken(&np, cx) {
                 nn = format!("{}_copy_{}", ns, c);
                 np = crate::utils::cloud_join(parent, &nn);
                 c += 1;
             }
-            if let Err(e) = if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(&item)
-            {
-                engine_fs::virtual_fs::read_file(&item)
-                    .and_then(|d| engine_fs::virtual_fs::write_file(&np, &d))
-            } else {
-                crate::utils::operations::copy_local(&item, &np)
-            } {
-                tracing::error!("duplicate: {}", e);
-            }
+            d.copying.insert(np.clone());
+            copies.push((item.clone(), np));
         }
     }
-    d.refresh_folder_tree(cx);
-    d.mark_directory_cache_dirty();
+    let window = cx.active_window();
+    d.start_copies(copies, window, cx, |_, _, _| {});
     cx.notify();
 }
 

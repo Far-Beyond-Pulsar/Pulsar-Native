@@ -10,7 +10,7 @@ use super::logs::Piece;
 use super::states;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 11;
+pub(super) const PROTOCOL: u32 = 12;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -67,6 +67,8 @@ pub(super) struct Stood {
     /// [`ServerMessage::Controls::turn`].
     pub turn: u32,
     pub number: u32,
+    /// [`Stand::frame`].
+    frame: Option<u64>,
     position: [f64; 3],
     stance: Option<[f32; 4]>,
     velocity: [f32; 2],
@@ -78,6 +80,7 @@ pub(super) struct Stood {
 impl Stood {
     pub fn new(turn: u32, number: u32, stand: Stand) -> Self {
         let Stand {
+            frame,
             position,
             stance,
             velocity,
@@ -88,6 +91,7 @@ impl Stood {
         Self {
             turn,
             number,
+            frame,
             position,
             stance,
             velocity,
@@ -99,6 +103,7 @@ impl Stood {
 
     pub fn stand(&self) -> Stand {
         Stand {
+            frame: self.frame,
             position: self.position,
             stance: self.stance,
             velocity: self.velocity,

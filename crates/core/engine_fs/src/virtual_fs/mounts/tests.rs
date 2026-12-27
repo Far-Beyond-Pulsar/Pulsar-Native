@@ -436,3 +436,123 @@ fn only_a_valid_path_segment_is_a_folder_name() {
     }
     assert!(!valid_segment(&"x".repeat(81)));
 }
+
+// ── Windows 8.3 short paths ──────────────────────────────────────────────────
+
+/// A project folder with a long name, as `(long, short)` paths, made here so
+/// the test does not depend on how the machine spells `TEMP`. `None`, with a
+/// message, where the volume keeps no short names.
+#[cfg(windows)]
+fn short_and_long(parent: &Path) -> Option<(PathBuf, PathBuf)> {
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetShortPathNameW(long: *const u16, short: *mut u16, length: u32) -> u32;
+    }
+
+    let folder = parent.join("A project folder with a long name");
+    virtual_fs::write_file(&folder.join("own.txt"), b"mine").unwrap();
+    let canonical = std::fs::canonicalize(&folder).unwrap();
+    let long = PathBuf::from(canonical.to_str().unwrap().trim_start_matches(r"\\?\"));
+    let wide: Vec<u16> = long.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated and `buffer` holds the length passed.
+    let written =
+        unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) }
+            as usize;
+    assert!(written > 0 && written < buffer.len(), "GetShortPathNameW");
+    let short = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..written]));
+    if short.file_name() == long.file_name() {
+        eprintln!(
+            "skipped: the volume of {} has no 8.3 short names",
+            long.display()
+        );
+        return None;
+    }
+    Some((long, short))
+}
+
+#[cfg(windows)]
+fn template(root: &Path) -> PathBuf {
+    root.join("plugins")
+        .join("Test provider")
+        .join("templates")
+        .join("one.txt")
+}
+
+#[cfg(windows)]
+#[test]
+fn a_short_path_and_its_long_path_are_the_same_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((long, short)) = short_and_long(dir.path()) else {
+        return;
+    };
+    let mounted = |root: &Path| virtual_fs::exists(&template(root)).unwrap();
+
+    // Mounted by the short path, asked by the long one and the verbatim one.
+    mount_project(&short);
+    assert!(mounted(&short));
+    assert!(mounted(&long));
+    assert!(mounted(&std::fs::canonicalize(&short).unwrap()));
+    assert!(names(&long).contains(&"plugins".to_owned()));
+    // Closed by the other spelling, both are gone.
+    unmount_project(&long);
+    assert!(!mounted(&short));
+    assert!(!mounted(&long));
+
+    // Mounted again by the long path: the short one is learnt by mounting it,
+    // and closing by it closes the project.
+    mount_project(&long);
+    assert!(mounted(&long));
+    mount_project(&short);
+    assert!(mounted(&short));
+    unmount_project(&short);
+    assert!(!mounted(&short));
+    assert!(!mounted(&long));
+
+    // Closed by a spelling that was never mounted.
+    mount_project(&long);
+    unmount_project(&short);
+    assert!(!mounted(&long));
+
+    // And mounted once more after all that.
+    mount_project(&short);
+    assert!(mounted(&long));
+    unmount_project(&short);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_file_index_of_a_short_path_follows_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((long, short)) = short_and_long(dir.path()) else {
+        return;
+    };
+    let index = crate::open_project_file_index(&short)
+        .unwrap()
+        .expect("a local project has a file index");
+    let listed = |path: &str| {
+        index
+            .query(&crate::FileIndexQuery::default())
+            .unwrap()
+            .into_iter()
+            .any(|file| file.path == path)
+    };
+    assert!(listed("own.txt"));
+    assert!(listed("plugins/Test provider/templates/one.txt"));
+
+    // A plugin's write is announced under the path the project was mounted by,
+    // and a removed file has no canonical path left.
+    let memory = FOLDER.get().expect("opened when mounted");
+    memory.write("live/short_probe.txt", b"probe".to_vec());
+    assert!(listed("plugins/Test provider/live/short_probe.txt"));
+    memory.delete("live/short_probe.txt");
+    assert!(!listed("plugins/Test provider/live/short_probe.txt"));
+
+    virtual_fs::write_file(&short.join("added.txt"), b"x").unwrap();
+    assert!(listed("added.txt"));
+    virtual_fs::delete_path(&short.join("added.txt")).unwrap();
+    assert!(!listed("added.txt"));
+    unmount_project(&long);
+}

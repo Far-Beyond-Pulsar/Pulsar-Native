@@ -10,6 +10,7 @@
 //! | [`TaskQueue::submit_async`] | I/O and waiting work | a pool worker, as a future |
 //! | [`TaskQueue::submit`] | blocking work (builds, imports) | a pool worker |
 //! | [`tracked`] | a future an executor already owns (`cx.spawn`) | that executor |
+//! | [`writes::write`] | saves that must land, in order; quit and Build wait | one writer thread |
 //! | [`scope`] | work that must run inline (building a tab, first-frame GPU init) | the calling thread |
 //!
 //! Every one of them creates a task record, runs the work inside the task's
@@ -42,6 +43,7 @@ pub mod thread_stack;
 pub mod threads;
 mod track;
 mod ui_watch;
+pub mod writes;
 
 pub use blocking::{allow_blocking, blocking_call, blocking_snapshots, BlockingSnapshot};
 pub use log::{log_of_task, task_of_event, LogRead, TaskLog, TaskLogLayer, MAX_LOG_LINES};

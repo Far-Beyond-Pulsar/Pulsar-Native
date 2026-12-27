@@ -335,6 +335,7 @@ impl ProjectFileIndex {
         if !path.is_absolute() {
             return None;
         }
+        let given = path;
         let path = crate::virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if let Ok(relative) = path.strip_prefix(&self.project_root) {
             return Some(normalize_relative_path(&relative.to_string_lossy()));
@@ -360,7 +361,15 @@ impl ProjectFileIndex {
                 return Some(normalize_relative_path(&path[root.len() + 1..]));
             }
         }
-        None
+        // A path that has no canonical form (a file that is gone, a plugin's
+        // virtual one) may spell the project as it was mounted: a Windows 8.3
+        // short path, a link. One whose canonical form is elsewhere (a link
+        // out of the project) is not in it, however it is spelled.
+        if path != given {
+            return None;
+        }
+        crate::virtual_fs::mounts::path_in_project(&self.project_root, given)
+            .map(|relative| normalize_relative_path(&relative))
     }
 
     #[cfg(test)]
