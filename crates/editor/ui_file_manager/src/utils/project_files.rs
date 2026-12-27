@@ -47,6 +47,10 @@ fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
 #[cfg(unix)]
 pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
+    // A move that is a copy deletes the original: between local drives only.
+    if remote(from) || remote(folder) {
+        return false;
+    }
     match (std::fs::metadata(from), std::fs::metadata(folder)) {
         (Ok(from), Ok(folder)) => from.dev() != folder.dev(),
         _ => false,
@@ -57,11 +61,34 @@ pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
 /// drives, so a rename cannot do it.
 #[cfg(not(unix))]
 pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
+    // A move that is a copy deletes the original: between local drives only.
+    if remote(from) || remote(folder) {
+        return false;
+    }
     let drive = |path: &Path| match path.components().next() {
         Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_ascii_lowercase()),
         _ => None,
     };
     drive(from) != drive(folder)
+}
+
+/// Fails unless every file in `from` is in `to` at the same size. A file can
+/// arrive or grow while a folder is being copied (a download, an unpacking
+/// archive), and deleting the original would lose it.
+fn copied_whole(from: &Path, to: &Path) -> anyhow::Result<()> {
+    if engine_fs::virtual_fs::is_dir(from) {
+        for entry in engine_fs::virtual_fs::list_dir(from)? {
+            copied_whole(&from.join(&entry.name), &to.join(&entry.name))?;
+        }
+        return Ok(());
+    }
+    let size = |path: &Path| engine_fs::virtual_fs::metadata(path).map(|found| found.size);
+    anyhow::ensure!(
+        size(to).is_ok_and(|copied| size(from).is_ok_and(|whole| copied == whole)),
+        "{} changed while it was copied",
+        from.display()
+    );
+    Ok(())
 }
 
 /// Whether `a` and `b` are one local file: on a case-insensitive filesystem
@@ -271,9 +298,11 @@ impl FileManagerDrawer {
                 .map(|(from, to)| {
                     let mut result = copy_new(&from, &to);
                     if remove_originals && result.is_ok() {
-                        result = engine_fs::virtual_fs::delete_path(&from).map_err(|error| {
-                            anyhow::anyhow!("copied, but the original stays: {error:#}")
-                        });
+                        result = copied_whole(&from, &to)
+                            .and_then(|()| engine_fs::virtual_fs::delete_path(&from))
+                            .map_err(|error| {
+                                anyhow::anyhow!("copied, but the original stays: {error:#}")
+                            });
                     }
                     (from, to, result)
                 })
@@ -493,6 +522,21 @@ mod tests {
         let into = |from: &str| crosses_volumes(Path::new(from), Path::new("C:/project/Maps"));
         assert!(into("D:/textures/rock.png"));
         assert!(!into("c:/downloads/rock.png"));
+    }
+
+    #[test]
+    fn an_original_with_more_than_was_copied_is_not_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.txt"), "one").unwrap();
+        copy_new(&from, &to).unwrap();
+        assert!(copied_whole(&from, &to).is_ok());
+        std::fs::write(from.join("a.txt"), "one and more").unwrap();
+        assert!(copied_whole(&from, &to).is_err());
+        std::fs::write(from.join("a.txt"), "one").unwrap();
+        std::fs::write(from.join("late.txt"), "").unwrap();
+        assert!(copied_whole(&from, &to).is_err());
     }
 
     #[test]
