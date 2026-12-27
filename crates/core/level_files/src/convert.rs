@@ -5,12 +5,14 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
+use rayon::prelude::*;
 use serde_json::{Map, Value};
 
-use crate::object::is_unique_id;
+use crate::object::{file_of, is_unique_id};
 use crate::split::object_files;
 use crate::{
-    is_split, journal, lock, objects_beside, objects_folder, Descriptor, Problem, SplitLevel,
+    is_split, is_split_now, journal, lock, objects_beside, objects_folder, Descriptor, Problem,
+    SplitLevel,
 };
 
 /// What [`split_into_regions`] did.
@@ -47,6 +49,9 @@ fn unique_id(level: &str, id: &str) -> String {
 /// An id is a text like any other, so a text that is the same as an id by
 /// chance is replaced too. `placeless` says which topmost objects of the level,
 /// with their new ids, are in no region ([`Descriptor::placeless`]).
+///
+/// After an error the level is one file as before. What was written of its new
+/// files is deleted then, as far as that works.
 pub fn split_into_regions(
     path: &Path,
     name: &str,
@@ -63,8 +68,39 @@ pub fn split_into_regions(
     let converted = make_split(&mut level, name)?;
     let placeless = placeless(&level);
     let describe = |_: &Value, head: &mut Descriptor| head.placeless = placeless.contains(&head.id);
-    SplitLevel::default().save(path, &level, &HashSet::new(), &describe)?;
+    if let Err(error) = SplitLevel::default().save(path, &level, &HashSet::new(), &describe) {
+        if let Err(left) = take_back(path, &level) {
+            tracing::warn!(
+                "{} is not split, and some of its new files are left: {left:#}",
+                path.display()
+            );
+        }
+        return Err(error);
+    }
     Ok(converted)
+}
+
+/// Delete what an attempt to split the level `path` into the objects of `level`
+/// wrote before it failed. The header is written last, so nothing of it counts
+/// while the level is one file. Whatever else is in the folder stays.
+fn take_back(path: &Path, level: &Value) -> Result<()> {
+    let folder = objects_folder(path);
+    let _held = lock::hold(&folder)?;
+    // Another window may have finished it from its journal.
+    if is_split_now(path)? {
+        return Ok(());
+    }
+    // First: with the journal the next reader would write the rest.
+    journal::discard(&folder)?;
+    let objects = level["objects"].as_array().map_or(&[][..], Vec::as_slice);
+    let ids = objects.par_iter().filter_map(|it| it["id"].as_str());
+    ids.try_for_each(|id| {
+        let file = folder.join(file_of(id));
+        if virtual_fs::is_file(&file) {
+            virtual_fs::delete_path(&file)?;
+        }
+        Ok(())
+    })
 }
 
 /// Give `level`, which is in no file yet, the ids and the setting of a split

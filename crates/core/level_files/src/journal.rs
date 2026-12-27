@@ -50,6 +50,15 @@ pub(crate) fn is_there(folder: &Path) -> bool {
     virtual_fs::exists(&journal_of(folder)).unwrap_or(false)
 }
 
+/// Drop the journal of a save that is not to be finished. Only for who holds the
+/// lock.
+pub(crate) fn discard(folder: &Path) -> Result<()> {
+    if !is_there(folder) {
+        return Ok(());
+    }
+    virtual_fs::delete_path(&journal_of(folder))
+}
+
 /// The hash of a file's content, as a journal has it.
 fn hash_text(content: &[u8]) -> String {
     let hash = hash_of(content);

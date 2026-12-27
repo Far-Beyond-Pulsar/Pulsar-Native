@@ -180,6 +180,30 @@ fn a_level_that_becomes_one_file_while_it_is_read_is_whole() {
     assert!(in_part.is_none(), "it has to be read whole");
 }
 
+/// The disk is full, or another program is in the way.
+#[test]
+fn a_split_that_failed_can_be_done_again() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    let before = std::fs::read(&project.level).unwrap();
+    let folder = objects_folder(&project.level);
+    // Not where a file is written: it is nothing of the split.
+    let note = folder.join("note.txt");
+    let in_the_way = folder.join(file_of(&id_of(&level, "Lamp")));
+    std::fs::create_dir_all(in_the_way.join("folder")).unwrap();
+    std::fs::write(&note, "keep").unwrap();
+
+    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    assert!(split().is_err());
+    assert_eq!(std::fs::read(&project.level).unwrap(), before);
+    assert_eq!(files(&folder), [(note, "keep".to_owned())]);
+    std::fs::remove_dir_all(&in_the_way).unwrap();
+    split().unwrap();
+    assert!(unfinished_saves(&project.level).is_empty());
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
+}
+
 /// Another program has one of the objects' files open.
 #[cfg(windows)]
 #[test]
