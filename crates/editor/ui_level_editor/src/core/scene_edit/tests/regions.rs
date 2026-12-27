@@ -272,7 +272,8 @@ fn a_level_opens_with_its_closed_regions_unread() {
         let rows: Vec<_> = rows.into_iter().map(|row| (row.id, row.children)).collect();
         let rows: BTreeMap<String, Vec<String>> = rows.into_iter().collect();
         let regions = split_files::regions(&world);
-        (ids, roots, rows, regions, prepared.closed_objects.len())
+        let closed = split_files::closed_objects(&world).len();
+        (ids, roots, rows, regions, closed)
     };
     let mut whole = prepare_level_for_hydration(&editor.level).unwrap();
     whole.close(&middle);
