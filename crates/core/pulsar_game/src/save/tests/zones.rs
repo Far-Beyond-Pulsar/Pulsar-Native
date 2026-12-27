@@ -449,17 +449,15 @@ fn a_zone_knows_a_layer_that_has_nothing_there() {
     }
 }
 
-/// Who acts goes from zone to zone by themselves, in and out of a folder that
-/// every zone has. The scenery beside them is in every zone all the time, also
-/// when its layer was off as they went.
-#[test]
-fn who_goes_leaves_the_scenery_in_their_folder() {
+/// A level with the folder `camp`, which has `props`, in the north. In it are the
+/// scenery `tent`, `npc0` beside it, and `npc1`, who stands in the west.
+fn camp_project(props: serde_json::Value) -> Project {
     let dir = land_project(2);
     change_level(&dir, |level| {
         let mut camp = level["objects"][0].clone();
         camp["id"] = json!("camp");
-        camp["props"] = json!({ "layer": "quest" });
         let mut tent = camp.clone();
+        camp["props"] = props;
         tent["id"] = json!("tent");
         tent["props"] = json!({});
         level["components"]["tent"] = json!([vault(1, None)]);
@@ -479,8 +477,71 @@ fn who_goes_leaves_the_scenery_in_their_folder() {
             objects.push(object);
         }
     });
-    let mut land = Land::new(dir);
-    let have = |land: &mut Land, id: &str| [0, 1, 2].map(|zone| land.has(zone, id));
+    dir
+}
+
+/// The zones that have `id`.
+fn have(land: &mut Land, id: &str) -> [bool; 3] {
+    [0, 1, 2].map(|zone| land.has(zone, id))
+}
+
+/// Assert that `id` stands at `at` in the world of `zone`, in metres.
+#[track_caller]
+fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
+    let store = land.game(zone).scene_store.read();
+    let object = entity(&store.world, id);
+    let place = hierarchy_transform::world_transform_of(&store.world, object).unwrap();
+    let near = |axis: usize| (place.position[axis] - at[axis]).abs() < 0.001;
+    assert!((0..3).all(near), "{id} is at {:?}", place.position);
+}
+
+/// Who goes to a zone in which their folder stands elsewhere comes to where
+/// they stood in the world, and stays there.
+#[test]
+fn who_goes_out_of_a_folder_that_was_moved_keeps_their_place() {
+    let mut land = Land::new(camp_project(json!({})));
+    land.put(0, "camp", INSIDE[2].1);
+    land.until(|land| have(land, "npc0") == [false, false, true]);
+    // In the west's camp their place in the folder is in the north.
+    for _ in 0..3 {
+        land.rest();
+        assert_eq!(have(&mut land, "npc0"), [false, false, true]);
+    }
+    assert_stands(&mut land, 2, "npc0", INSIDE[2].1);
+    assert_stands(&mut land, 2, "camp", INSIDE[0].1);
+    let store = land.game(2).scene_store.read();
+    let npc = entity(&store.world, "npc0");
+    assert_eq!(store.world.parent_of(npc), store.world.entity_for("camp"));
+}
+
+/// Who goes to a zone in which their folder was destroyed is under nothing
+/// there, where they stood in the world.
+#[test]
+fn who_goes_where_their_folder_is_gone_keeps_their_place() {
+    let mut land = Land::new(camp_project(json!({})));
+    let mut store = land.game(2).scene_store.write();
+    let camp = entity(&store.world, "camp");
+    store.world.despawn_tree(camp);
+    drop(store);
+    land.rest();
+    assert_eq!(have(&mut land, "camp"), [true, true, false]);
+    assert_eq!(have(&mut land, "tent"), [true, true, false]);
+    land.put(0, "npc0", [-80.0, 0.0, 0.0]);
+    land.until(|land| have(land, "npc0") == [false, false, true]);
+    land.rest();
+    assert_eq!(have(&mut land, "npc0"), [false, false, true]);
+    assert_stands(&mut land, 2, "npc0", [-50.0, 0.0, -30.0]);
+    let store = land.game(2).scene_store.read();
+    let npc = entity(&store.world, "npc0");
+    assert_eq!(store.world.parent_of(npc), None);
+}
+
+/// Who acts goes from zone to zone by themselves, in and out of a folder that
+/// every zone has. The scenery beside them is in every zone all the time, also
+/// when its layer was off as they went.
+#[test]
+fn who_goes_leaves_the_scenery_in_their_folder() {
+    let mut land = Land::new(camp_project(json!({ "layer": "quest" })));
     assert_eq!(have(&mut land, "camp"), [true; 3]);
     assert_eq!(have(&mut land, "tent"), [true; 3]);
     assert_eq!(have(&mut land, "npc0"), [true, false, false]);
@@ -496,11 +557,10 @@ fn who_goes_leaves_the_scenery_in_their_folder() {
     assert_eq!(have(&mut land, "camp"), [true; 3], "for who may come");
     land.put(0, "npc0", [-80.0, 0.0, 0.0]);
     land.until(|land| have(land, "npc0") == [false, false, true]);
+    assert_stands(&mut land, 2, "npc0", [-50.0, 0.0, -30.0]);
     let store = land.game(2).scene_store.read();
     let npc = entity(&store.world, "npc0");
     assert_eq!(store.world.parent_of(npc), store.world.entity_for("camp"));
-    let place = hierarchy_transform::world_transform_of(&store.world, npc);
-    assert_eq!(place.unwrap().position, [-50.0, 0.0, -30.0]);
     drop(store);
     turn(&mut land, true);
 

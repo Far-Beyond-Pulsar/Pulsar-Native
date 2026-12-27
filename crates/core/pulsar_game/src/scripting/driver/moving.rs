@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::hierarchy_transform::{set_world_transform, world_transform_of};
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
@@ -23,7 +24,7 @@ use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver};
 use crate::save::capture::Savable;
 use crate::save::encode::encode_player;
-use crate::save::format::SaveData;
+use crate::save::format::{SaveData, TransformState};
 use crate::scripting::commands::WorldCommand;
 use crate::zones::{Zone, ZoneMap};
 
@@ -36,6 +37,10 @@ pub(crate) struct Bundle {
     pub players: BTreeMap<String, SaveData>,
     /// What is no player's.
     pub things: SaveData,
+    /// Where those of `things` that are in a folder stand in the world, by
+    /// their ids: the folder may stand elsewhere in the other zone, or be gone.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, TransformState>,
     /// The players who own some of those, by who they are.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub owners: BTreeMap<String, String>,
@@ -285,6 +290,12 @@ impl ScriptDriver {
             if let (Some(id), Some(owner)) = (world.stable_id_of(*root), owner) {
                 bundle.owners.insert(id.to_owned(), owner.to_owned());
             }
+            let folder = world.parent_of(*root);
+            let place = folder.and_then(|_| world_transform_of(world, *root));
+            let place = place.and_then(|place| TransformState::of(&place));
+            if let (Some(id), Some(place)) = (world.stable_id_of(*root), place) {
+                bundle.places.insert(id.to_owned(), place);
+            }
         }
         for root in roots {
             self.take_out(world, *root, report);
@@ -328,7 +339,16 @@ impl ScriptDriver {
                 .filter_map(|(id, who)| Some((id, replication::player_of(world, &who)?)))
                 .collect();
             let owner = |id: &str| owners.get(id).copied();
-            self.put_in(world, bundle.things, None, &owner, report);
+            if !self.put_in(world, bundle.things, None, &owner, report) {
+                return;
+            }
+            // Before their scripts begin, which is when their state is read
+            // from the world again.
+            for (id, place) in bundle.places {
+                if let Some(object) = world.entity_for(&id) {
+                    set_world_transform(world, object, place.value());
+                }
+            }
         }
     }
 }

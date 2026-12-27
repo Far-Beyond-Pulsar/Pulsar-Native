@@ -12,8 +12,9 @@ use pulsar_scenedb::{Entity, World};
 /// in them may come from another zone. A thing goes from zone to zone out of
 /// its folder and into the same one there, and the scenery beside it stays.
 ///
-/// **Limit.** Where such a thing is in its folder is all that is said of its
-/// place. A script that moves a folder has to do so in every zone.
+/// **Limit.** A folder that a script moves, hides or destroys is so in that
+/// script's zone only. What stands in it keeps its place in the world when it
+/// goes to another zone, and is under nothing there if the folder is gone.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Folders(HashSet<String>);
 

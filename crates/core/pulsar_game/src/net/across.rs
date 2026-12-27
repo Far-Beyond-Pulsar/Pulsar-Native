@@ -15,18 +15,20 @@ use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::Copied;
 use pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_scene_model::motion::Mirrored;
-use pulsar_scene_model::Transform;
-use pulsar_scenedb::{Entity, SharedCell, World};
+use pulsar_scenedb::{Entity, World};
 
 use super::fields;
 use super::orders::{Said, To};
-use super::{lanes_of, transform_of, Lanes};
+use super::Lanes;
 use crate::clock::Instant;
 use crate::save::format::SaveData;
 use crate::save::keep::{pack, unpack};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
+use places::{lanes_in, put_at};
+
+mod places;
 
 /// How much further than the border an object goes before it is not told of
 /// any more, in metres.
@@ -54,6 +56,7 @@ pub(super) enum Near {
 pub(super) struct NearNews {
     gone: Vec<u64>,
     made: Vec<NearTree>,
+    /// See [`places`].
     places: Vec<(u64, Lanes)>,
     /// The object, the field ([`Said::field`]) and what it is now.
     values: Vec<(u64, u16, Vec<u8>)>,
@@ -378,16 +381,15 @@ impl Neighbour {
         });
         // What is said of those that are new is in them already.
         let mut said: HashMap<u32, Entity> = HashMap::new();
-        for told in self.told.values_mut() {
+        for (root, told) in &mut self.told {
             for object in &told.objects {
                 let Some(number) = shown.objects.get(object) else {
                     continue;
                 };
                 said.insert(*number, *object);
-                let Some(lanes) = world.get::<Transform>(*object) else {
+                let Some(lanes) = lanes_in(world, *root, *object) else {
                     continue;
                 };
-                let lanes = lanes_of(&SharedCell::load(lanes));
                 if told.places.insert(*object, lanes) != Some(lanes) {
                     news.places.push((object.bits(), lanes));
                 }
@@ -414,7 +416,11 @@ impl Neighbour {
             }
             if let Some(tree) = whole(shown, &objects) {
                 news.made.push(tree);
-                let places = HashMap::new();
+                // What it is made of says where it is in its folder.
+                let place = lanes_in(world, *root, *root).map(|lanes| (*root, lanes));
+                let said = place.map(|(root, lanes)| (root.bits(), lanes));
+                news.places.extend(said);
+                let places = place.into_iter().collect();
                 self.told.insert(*root, Told { objects, places });
             }
         }
@@ -441,12 +447,13 @@ impl Neighbour {
         }
         let mut went: HashMap<Entity, [f32; 3]> = HashMap::new();
         for (number, lanes) in news.places {
+            let is_root = self.theirs.contains_key(&number);
             let Some(tree) = self.tree_of(number) else {
                 continue;
             };
             match tree.objects.get(&number) {
                 Some(object) => {
-                    went.insert(*object, put_at(world, *object, &lanes));
+                    went.insert(*object, put_at(world, *object, &lanes, is_root));
                 }
                 None => {
                     tree.places.insert(number, lanes);
@@ -507,7 +514,7 @@ impl Neighbour {
     /// Put in the trees whose place is free: an object that came from here, or
     /// goes there, is in both until this side let go of it.
     fn settle(&mut self, zone: &str, world: &mut World, driver: &mut ScriptDriver) {
-        for tree in self.theirs.values_mut() {
+        for (root, tree) in &mut self.theirs {
             let Some(made) = &tree.waits else {
                 continue;
             };
@@ -537,7 +544,7 @@ impl Neighbour {
                 .collect();
             for (number, lanes) in std::mem::take(&mut tree.places) {
                 if let Some(object) = tree.objects.get(&number) {
-                    put_at(world, *object, &lanes);
+                    put_at(world, *object, &lanes, number == *root);
                 }
             }
             for ((number, field), bytes) in std::mem::take(&mut tree.values) {
@@ -572,16 +579,6 @@ fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
         objects: numbered.collect(),
         save,
     })
-}
-
-/// Put `object` where `lanes` say. Returns how far it went.
-fn put_at(world: &mut World, object: Entity, lanes: &Lanes) -> [f32; 3] {
-    let Some(mut transform) = world.get_mut::<Transform>(object) else {
-        return [0.0; 3];
-    };
-    let before = transform.load().position;
-    *transform.get_mut() = transform_of(lanes);
-    std::array::from_fn(|axis| (lanes[axis] - before[axis]) as f32)
 }
 
 fn write(world: &mut World, driver: &mut ScriptDriver, object: Entity, field: u16, bytes: Vec<u8>) {

@@ -181,6 +181,24 @@ fn a_copy_stands_in_the_folder_of_the_level() {
     let door = entity(&store.world, "door");
     assert_eq!(store.world.parent_of(door), store.world.entity_for("yard"));
     drop(store);
+    // The yard goes in the north only, and the door in the south with it.
+    let stands_at = |world: &World, at: [f64; 3]| {
+        let store = world.zone(SOUTH).scene_store.read();
+        let door = store.world.entity_for("door");
+        let place = door.and_then(|it| hierarchy_transform::world_transform_of(&store.world, it));
+        place.is_some_and(|place| (0..3).all(|axis| (place.position[axis] - at[axis]).abs() < 0.01))
+    };
+    world.put(NORTH, "yard", [50.0, 0.0, -5.0]);
+    world.until("the copy follows", |w| stands_at(w, [80.0, 0.0, -10.0]));
+    assert_eq!(x(world.zone(SOUTH), "yard"), Some(60.0));
+    // A copy that is made after that stands there from the start.
+    world.put(NORTH, "door", [30.0, 0.0, -75.0]);
+    world.until("it is gone", |world| {
+        which(world.zone(SOUTH), "door").is_none()
+    });
+    world.put(NORTH, "door", [30.0, 0.0, -5.0]);
+    world.until("it is back", |w| is_copy(w, SOUTH, "door"));
+    assert!(stands_at(&world, [80.0, 0.0, -10.0]));
     world.put(NORTH, "door", [30.0, 0.0, -75.0]);
     world.until("it is gone", |world| {
         which(world.zone(SOUTH), "door").is_none()
