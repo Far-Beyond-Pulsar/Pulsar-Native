@@ -681,8 +681,13 @@ pub struct PulsarApp {
 
     /// Which window currently owns the cursor (receives mouse-look).
     focused_window: Option<WindowHandle>,
-    /// Whether the cursor is currently captured for mouse-look.
+    /// Whether the cursor is currently captured for mouse-look, or held for a
+    /// drag: raw motion counts.
     cursor_captured: bool,
+    /// [`GameControl::cursor_free`] as the cursor was last set up for.
+    cursor_free: bool,
+    /// Set while the cursor is held for the game ([`GameControl::cursor_held`]).
+    held: Option<HeldCursor>,
     /// Where the cursor last was, in window pixels, for motion deltas.
     last_cursor: Option<(f64, f64)>,
     /// The finger that is the pointer on a touch screen.
@@ -744,6 +749,8 @@ impl PulsarApp {
             pacer,
             focused_window: None,
             cursor_captured: false,
+            cursor_free: false,
+            held: None,
             last_cursor: None,
             touch: PrimaryTouch::default(),
             claimed_buttons: Default::default(),
@@ -782,12 +789,10 @@ impl PulsarApp {
             match mode {
                 InputMode::Ui => self.release_cursor(),
                 InputMode::Game => {
-                    let focused = self
-                        .focused_window
-                        .or(self.primary_window)
-                        .filter(|handle| self.windows.get(handle).is_some_and(|w| w.focused));
-                    if let Some(handle) = focused {
-                        self.capture_cursor(handle);
+                    if !self.control.cursor_free() {
+                        if let Some(handle) = self.input_window() {
+                            self.capture_cursor(handle);
+                        }
                     }
                 }
             }
@@ -795,6 +800,8 @@ impl PulsarApp {
         for event in self.control.take_level_events() {
             match event {
                 LevelEvent::Begun { .. } | LevelEvent::Failed { .. } => {
+                    // Whatever would have let a held cursor go ends with the level.
+                    self.control.set_cursor_held(false);
                     for window in self.windows.values_mut() {
                         window.renderer.follow_level_pipeline();
                     }
@@ -817,6 +824,7 @@ impl PulsarApp {
                 }
             }
         }
+        self.follow_cursor_requests();
         if self.control.quit_requested() {
             self.release_cursor();
             tracing::info!("The game quit: closing");
@@ -825,6 +833,78 @@ impl PulsarApp {
     }
 
     // ── Cursor capture ────────────────────────────────────────────────────────
+
+    /// The focused window the cursor belongs to, if a window has focus.
+    fn input_window(&self) -> Option<WindowHandle> {
+        self.focused_window
+            .or(self.primary_window)
+            .filter(|handle| self.windows.get(handle).is_some_and(|w| w.focused))
+    }
+
+    /// Follow [`GameControl::cursor_free`] and [`GameControl::cursor_held`].
+    fn follow_cursor_requests(&mut self) {
+        let free = self.control.cursor_free();
+        if free != self.cursor_free {
+            self.cursor_free = free;
+            if free && self.cursor_captured && self.held.is_none() {
+                self.ungrab_cursor();
+            }
+        }
+        match held_step(
+            self.control.cursor_held(),
+            self.held.is_some(),
+            self.cursor_captured,
+        ) {
+            HeldStep::Hold => self.hold_cursor(),
+            HeldStep::LetGo => self.let_go_cursor(),
+            HeldStep::Keep => {}
+        }
+    }
+
+    /// Hide the cursor and hold it where it is, for a drag.
+    fn hold_cursor(&mut self) {
+        let Some((handle, gw)) = self
+            .input_window()
+            .and_then(|handle| self.windows.get(&handle).map(|gw| (handle, gw)))
+        else {
+            // No window to hold it in; the button may come up elsewhere.
+            self.control.set_cursor_held(false);
+            return;
+        };
+        // `Locked` holds it in place; where the platform has none, it is at
+        // least kept in the window, and put back when let go.
+        let ok = gw
+            .window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| gw.window.set_cursor_grab(CursorGrabMode::Confined))
+            .is_ok();
+        if ok {
+            gw.window.set_cursor_visible(false);
+            self.held = Some(HeldCursor {
+                at: self.last_cursor,
+            });
+            self.cursor_captured = true;
+            self.focused_window = Some(handle);
+            self.pointer.set_captured(true);
+        }
+    }
+
+    /// The game let a held cursor go: free again, where it was.
+    fn let_go_cursor(&mut self) {
+        let at = self.held.and_then(|held| held.at);
+        self.ungrab_cursor();
+        let gw = self
+            .focused_window
+            .and_then(|handle| self.windows.get(&handle));
+        if let (Some(gw), Some((x, y))) = (gw, at) {
+            // Not every platform can move the cursor.
+            let _ = gw
+                .window
+                .set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            self.last_cursor = at;
+            self.pointer.set_cursor(x, y);
+        }
+    }
 
     fn capture_cursor(&mut self, handle: WindowHandle) {
         profiling::profile_scope!("Game::capture_cursor");
@@ -854,7 +934,14 @@ impl PulsarApp {
         }
     }
 
+    /// Let the cursor go, and drop the game's request to hold it: Escape, a
+    /// menu, the focus leaving.
     fn release_cursor(&mut self) {
+        self.control.set_cursor_held(false);
+        self.ungrab_cursor();
+    }
+
+    fn ungrab_cursor(&mut self) {
         if let Some(handle) = self.focused_window {
             if let Some(gw) = self.windows.get(&handle) {
                 let _ = gw.window.set_cursor_grab(CursorGrabMode::None);
@@ -862,6 +949,7 @@ impl PulsarApp {
             }
         }
         self.cursor_captured = false;
+        self.held = None;
         self.pointer.set_captured(false);
     }
 
@@ -1077,6 +1165,8 @@ impl PulsarApp {
             if self.focused_window == Some(handle) {
                 self.focused_window = None;
                 self.cursor_captured = false;
+                self.held = None;
+                self.control.set_cursor_held(false);
             }
             tracing::info!(id = handle.id(), "Window closed");
         }
@@ -1098,6 +1188,35 @@ impl PulsarApp {
             join_tick_thread(handle, running);
         }
     }
+}
+
+/// A cursor held for the game.
+#[derive(Clone, Copy)]
+struct HeldCursor {
+    /// Where it was taken hold of, in window pixels.
+    at: Option<(f64, f64)>,
+}
+
+/// What to do about [`GameControl::cursor_held`].
+#[derive(Debug, PartialEq, Eq)]
+enum HeldStep {
+    Hold,
+    LetGo,
+    Keep,
+}
+
+/// A captured cursor (mouse-look) is already hidden and stays captured.
+fn held_step(wanted: bool, holding: bool, captured: bool) -> HeldStep {
+    match (wanted, holding) {
+        (true, false) if !captured => HeldStep::Hold,
+        (false, true) => HeldStep::LetGo,
+        _ => HeldStep::Keep,
+    }
+}
+
+/// Whether a left click that nothing on screen took captures the cursor.
+fn click_captures(control: &GameControl) -> bool {
+    control.input_mode() == InputMode::Game && !control.cursor_free()
 }
 
 /// Run `tick_loop` on a thread of its own.
@@ -1401,9 +1520,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                             pulsar_events::builtin::MouseButtonDown { button: index },
                         );
                         // A menu (`InputMode::Ui`) keeps the cursor free.
+                        // So does a game whose player points with it.
                         if button == winit::event::MouseButton::Left
                             && !self.cursor_captured
-                            && self.control.input_mode() == InputMode::Game
+                            && click_captures(&self.control)
                         {
                             self.capture_cursor(handle);
                         }
@@ -1623,4 +1743,31 @@ fn tick_rate_hz(event_loop: &ActiveEventLoop) -> f64 {
         .and_then(|monitor| monitor.refresh_rate_millihertz())
         .map_or(60.0, |millihertz| (f64::from(millihertz) / 1000.0).round())
         .clamp(60.0, 240.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_captures_only_in_the_game_mode_with_a_cursor_that_is_not_free() {
+        let control = GameControl::default();
+        assert!(click_captures(&control));
+        control.set_cursor_free(true);
+        assert!(!click_captures(&control));
+        control.set_cursor_free(false);
+        control.set_input_mode(InputMode::Ui);
+        assert!(!click_captures(&control));
+    }
+
+    #[test]
+    fn a_hold_takes_a_free_cursor_and_is_let_go_once() {
+        assert_eq!(held_step(true, false, false), HeldStep::Hold);
+        assert_eq!(held_step(true, true, true), HeldStep::Keep);
+        assert_eq!(held_step(false, true, true), HeldStep::LetGo);
+        assert_eq!(held_step(false, false, false), HeldStep::Keep);
+        // Mouse-look stays captured through a hold and after it.
+        assert_eq!(held_step(true, false, true), HeldStep::Keep);
+        assert_eq!(held_step(false, false, true), HeldStep::Keep);
+    }
 }

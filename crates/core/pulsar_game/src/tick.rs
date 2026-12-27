@@ -638,6 +638,8 @@ impl TickLoop {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
                 }
+                HostRequest::SetCursorFree(free) => self.control.set_cursor_free(free),
+                HostRequest::SetCursorHeld(held) => self.control.set_cursor_held(held),
                 HostRequest::SetFrameRateCap(fps) => {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
