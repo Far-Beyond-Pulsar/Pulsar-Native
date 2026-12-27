@@ -197,10 +197,8 @@ impl TickLoop {
         };
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
-        let zone = self.zone_of_level();
         let shape = Shape {
-            streams: zone.is_none(),
-            zone,
+            zone: self.zone_of_level(),
         };
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
