@@ -424,7 +424,8 @@ impl LevelStreaming {
         let from = self.changed.get(&unit).map(|it| Arc::clone(&it.file));
         let from = from.as_ref().unwrap_or(&all);
         let members = self.members(unit, &all);
-        let skipped = self.skipped(unit, members);
+        let mut skipped = self.skipped(unit, members);
+        skipped.extend(self.there(world, unit, members));
         let here = members.iter();
         let here = here.filter(|object| !skipped.contains(object.id.as_str()));
         let here: Vec<SceneObject> = here.cloned().collect();
@@ -696,22 +697,16 @@ impl LevelStreaming {
         }
     }
 
-    /// Of a unit that is out: an object of it that is in the world all the same,
-    /// such as a server's copy, made while its layer was off here. A second one
-    /// would keep the whole cell out, so the unit counts as in the world, and
-    /// what else is in it does not come.
-    fn leave_what_is_there(&mut self, world: &World, unit: usize, cell: &SceneFile) {
+    /// Of a unit that is out: those of `members` that are in the world all the
+    /// same, such as a server's copy, made while their layer was off here. The
+    /// level's own do not come in: a second one would keep the whole cell out.
+    /// What hangs under them does.
+    fn there<'a>(&self, world: &World, unit: usize, members: &'a [SceneObject]) -> Vec<&'a str> {
         if self.units[unit] != Presence::Out {
-            return;
+            return Vec::new();
         }
-        let mut members = self.members(unit, cell).iter();
-        if let Some(there) = members.find(|object| world.entity_for(&object.id).is_some()) {
-            tracing::warn!(
-                object = %there.id,
-                "It is in the world already, so the level's own does not come in"
-            );
-            self.units[unit] = Presence::Stays;
-        }
+        let ids = members.iter().map(|object| object.id.as_str());
+        ids.filter(|id| world.entity_for(id).is_some()).collect()
     }
 
     /// The objects of `unit` that do not come in: what play destroyed, with
@@ -747,10 +742,10 @@ impl LevelStreaming {
         let mut objects: Option<Vec<SceneObject>> = None;
         for unit in units {
             self.forget_orphans(world, unit, &all);
-            self.leave_what_is_there(world, unit, &all);
             let range = self.plan.units[unit].objects();
             let members = self.members(unit, &all);
-            let skipped = self.skipped(unit, members);
+            let mut skipped = self.skipped(unit, members);
+            skipped.extend(self.there(world, unit, members));
             let is_other = !skipped.is_empty() || self.changed.contains_key(&unit);
             if is_other && objects.is_none() {
                 objects = Some(all.objects[start..range.start].to_vec());

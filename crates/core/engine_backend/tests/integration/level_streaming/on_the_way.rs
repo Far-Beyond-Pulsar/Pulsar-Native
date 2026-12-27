@@ -139,7 +139,7 @@ fn a_copy_of_an_object_does_not_keep_its_cell_out() {
     layers::begin(&world, cells.layers(), &settings, Default::default());
     let mut streaming = LevelStreaming::new(cells);
     go(&mut streaming, &mut world, 0.0);
-    let copy = world.spawn_object(SpawnObject::new("copy").with_id("copied".to_owned()));
+    let copy = world.spawn_object(SpawnObject::new("copy").with_id("copied"));
     let copy = copy.unwrap();
 
     layers::set_on(&world, "quest", true);
@@ -218,4 +218,57 @@ fn an_object_that_cannot_be_kept_leaves_nothing_behind() {
     let mut streaming = LevelStreaming::new(cells);
     assert!(!streaming.keep(&mut world, "broken"));
     assert!(ids(&world).is_empty());
+}
+
+/// Someone else made one object of a tree while its layer was off here. The
+/// rest of the tree comes in, and what is under that object hangs there.
+#[test]
+fn a_copy_does_not_keep_the_rest_of_its_tree_out() {
+    let part = |id: &str, parent| in_layer(object(id, 1.0, parent, passive()), "quest");
+    for load in WAYS {
+        for copied in ["cart", "wheel"] {
+            let (mut world, cells) = load(vec![
+                part("cart", None),
+                part("wheel", Some("cart")),
+                part("load", Some("cart")),
+            ]);
+            let cells = cells.unwrap();
+            let settings = json!({"layers_off_at_start": "quest"});
+            layers::begin(&world, cells.layers(), &settings, Default::default());
+            let mut streaming = LevelStreaming::new(cells);
+            go(&mut streaming, &mut world, 0.0);
+            let copy = world.spawn_object(SpawnObject::new("copy").with_id(copied));
+            let copy = copy.unwrap();
+
+            layers::set_on(&world, "quest", true);
+            assert!(streaming.keep(&mut world, "load"), "beside {copied}");
+            go(&mut streaming, &mut world, 0.0);
+            assert_eq!(ids(&world), ["cart", "load", "wheel"], "beside {copied}");
+            assert_eq!(world.entity_for(copied), Some(copy));
+            let load = world.entity_for("load").unwrap();
+            assert_eq!(world.parent_of(load), world.entity_for("cart"));
+            assert!(streaming.changes().failed.is_empty());
+        }
+    }
+}
+
+/// A server destroys an object that is out here, and makes one of the same id.
+#[test]
+fn what_was_made_anew_does_not_keep_the_rest_of_its_tree_out() {
+    for load in WAYS {
+        let (mut world, cells) = load(vec![
+            object("cart", 0.0, None, block(1.0)),
+            object("wheel", 1.0, Some("cart"), block(1.0)),
+            object("load", 1.0, Some("cart"), block(1.0)),
+        ]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        go(&mut streaming, &mut world, 5000.0);
+        streaming.destroy("wheel");
+        assert!(!streaming.keep(&mut world, "wheel"));
+        let anew = world.spawn_object(SpawnObject::new("anew").with_id("wheel"));
+        let anew = anew.unwrap();
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["cart", "load", "wheel"]);
+        assert_eq!(world.entity_for("wheel"), Some(anew));
+    }
 }
