@@ -12215,6 +12215,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
  "rust-i18n",
