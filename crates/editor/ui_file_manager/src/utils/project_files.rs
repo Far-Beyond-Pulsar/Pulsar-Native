@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
+use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::tree::FolderNode;
@@ -181,7 +182,7 @@ impl FileManagerDrawer {
         let Some((items, is_cut)) = self.clipboard.clone() else {
             return Vec::new();
         };
-        let mut pasted = Vec::new();
+        let (mut pasted, mut refused) = (Vec::new(), Vec::new());
         for item in &items {
             let Some(name) = item.file_name().map(|n| n.to_string_lossy().to_string()) else {
                 continue;
@@ -192,6 +193,14 @@ impl FileManagerDrawer {
             }
             if folder.starts_with(item) {
                 tracing::error!(?item, ?folder, "paste: cannot paste a folder into itself");
+                continue;
+            }
+            if let Some(reason) = is_cut
+                .then(|| file_tabs::rename_refused(item, cx))
+                .flatten()
+            {
+                file_tabs::say_refused(reason, cx);
+                refused.push(item.clone());
                 continue;
             }
             let target = free_name_where(folder, &name, |path| open_tabs::is_taken(path, cx));
@@ -216,7 +225,8 @@ impl FileManagerDrawer {
             }
         }
         if is_cut {
-            self.clipboard = None;
+            // What is refused now can be pasted once its tab is closed.
+            self.clipboard = (!refused.is_empty()).then_some((refused, true));
         }
         self.files_changed(cx);
         pasted
@@ -245,8 +255,9 @@ impl FileManagerDrawer {
             if exists(&new) && !same_file(old, &new) {
                 return Err(format!("{new_name} already exists"));
             }
-            if open_tabs::hold_name(&new, cx) {
-                return Err(format!("{new_name} is still open in an editor"));
+            if let Some(reason) = open_tabs::rename_refused(old, &new, cx) {
+                file_tabs::say_refused(reason.clone(), cx);
+                return Err(reason);
             }
         }
         let new = self

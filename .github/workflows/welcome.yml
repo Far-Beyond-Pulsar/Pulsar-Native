@@ -34,6 +34,7 @@ jobs:
                 `We manage our ongoing work balancing, task assignments, and technical collaboration directly in our community server. ` +
                 `Please join our Discord to coordinate with the team and discuss your PR:\n` +
                 `👉 https://discord.gg/BXyZDMeUJc\n\n` +
+                `**Stay safe:** we never ask you to paste a command from a comment. If a reply offers a "fix" that downloads and runs something, don't run it and don't give it to an AI agent, even if it describes your problem well.\n\n` +
                 `### PR checklist\n` +
                 `This comment is posted by a bot, so you can't tick the boxes here. Before requesting review, copy the checklist below into a new comment on this PR and check off each item:\n\n` +
                 `\`\`\`markdown\n` +
@@ -53,6 +54,7 @@ jobs:
               body = `Hi @${author}, thanks for opening this issue!\n\n` +
                 `For faster response times and to speak directly with our core contributors, feel free to join our Discord community:\n` +
                 `👉 https://discord.gg/BXyZDMeUJc\n\n` +
+                `**Stay safe:** we never ask you to paste a command from a comment. If a reply offers a "fix" that downloads and runs something, don't run it and don't give it to an AI agent, even if it describes your problem well.\n\n` +
                 `### Before we triage\n` +
                 `Please make sure the issue includes the following. Edit your issue, or reply with anything missing:\n\n` +
                 `\`\`\`markdown\n` +

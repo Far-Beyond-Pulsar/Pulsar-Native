@@ -661,12 +661,9 @@ fn build_game(
         dir: built,
         target_dir: _,
     } = build_program(project, target, true, server)?;
-    let dest = out.join(&exe_name);
-    let source = built.join(&exe_name);
-    copy_executable(&source, &dest)
-        .map_err(|e| PackageError::Build(format!("copy {}: {e}", source.display())))?;
-    // What the program loads travels with it. Only this machine's naming is
-    // known here: other targets are packaged by their platform in the editor.
+    // What the program loads travels with it, and what the project's plugins
+    // ship. Only this machine's naming is known here: other targets are packaged
+    // by their platform in the editor.
     if platform == TargetPlatform::host().unwrap_or(platform) {
         let request = pulsar_platforms::PackageRequest {
             platform,
@@ -677,6 +674,15 @@ fn build_game(
             build_dir: built.clone(),
             game: pulsar_platforms::GamePackage {
                 binaries: vec![bin],
+                // A dedicated server has no plugin's client side.
+                beside: match server {
+                    true => Vec::new(),
+                    false => pulsar_project::external::beside_game(
+                        project,
+                        &pulsar_project::local_plugins::TrustStore::user(),
+                        platform.family().os(),
+                    ),
+                },
                 ..Default::default()
             },
             content_dir: None,
@@ -687,20 +693,18 @@ fn build_game(
             pulsar_platforms::folder::Naming::HOST,
         ))
         .map_err(PackageError::Build)?;
-        for library in &found.libraries {
-            let Some(file) = library.file_name() else {
-                continue;
-            };
-            copy_executable(library, &out.join(file))
-                .map_err(|e| PackageError::Build(format!("copy {}: {e}", library.display())))?;
-        }
+        pulsar_platforms::folder::assemble(&request, &found, &exe_name, out, out)
+            .map_err(PackageError::Build)
     } else {
         tracing::warn!(
             "The libraries of a {} build were not copied",
             platform.label()
         );
+        let (source, dest) = (built.join(&exe_name), out.join(&exe_name));
+        copy_executable(&source, &dest)
+            .map_err(|e| PackageError::Build(format!("copy {}: {e}", source.display())))?;
+        Ok(dest)
     }
-    Ok(dest)
 }
 
 // std::fs allowed: copies the built game executable from cargo's target dir into the output

@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Pulsar does not work as it should.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **We never ask you to paste a command from a comment.** Attackers answer new issues with fake fixes that
+        > download and run malware. Don't run them, and don't give them to an AI agent, even if they describe your
+        > problem well.
+
+        Please search the open and closed issues first, and report one problem per issue. Don't include passwords,
+        tokens or private project files.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Version and computer
+      description: Pulsar version or commit, operating system, graphics card and driver version.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or video
+      description: Only the part that matters. You can drop files here.
