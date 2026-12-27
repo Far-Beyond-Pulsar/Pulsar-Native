@@ -13,6 +13,10 @@
 
 use std::any::Any;
 
+/// The prop of an object that stays in the world whatever its classes say, with
+/// everything under it: something scripts look up from afar.
+pub const ALWAYS_LOADED_PROP: &str = "always_loaded";
+
 mod bodies;
 mod changed;
 mod cooked;

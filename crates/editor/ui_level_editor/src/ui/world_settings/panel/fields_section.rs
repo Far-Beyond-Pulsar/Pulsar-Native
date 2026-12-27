@@ -243,7 +243,9 @@ impl WorldSettingsPanelImpl {
             .into_iter()
             .map(|field| {
                 let widget = match field.kind {
-                    WorldSettingKind::Toggle { .. } => FieldWidget::Toggle,
+                    WorldSettingKind::Toggle { .. } | WorldSettingKind::Switch { .. } => {
+                        FieldWidget::Toggle
+                    }
                     WorldSettingKind::Text { placeholder } => {
                         let input = cx.new(|cx| {
                             let mut input = InputState::new(window, cx).placeholder(placeholder());
@@ -515,6 +517,24 @@ impl WorldSettingsPanelImpl {
                                 mark_world_settings_dirty(&mut state);
                                 cx.notify();
                             })),
+                    )
+                    .into_any_element()
+            }
+            (FieldWidget::Toggle, WorldSettingKind::Switch { turn }) => {
+                let value = toggle(settings, field, false);
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(label)
+                    .child(
+                        Button::new(format!("field-{}", field.id))
+                            .label(if value { "On" } else { "Off" })
+                            .small()
+                            .when(value, |button| button.primary())
+                            .on_click(move |_, window, cx| {
+                                window.dispatch_action(turn(!value), cx);
+                            }),
                     )
                     .into_any_element()
             }

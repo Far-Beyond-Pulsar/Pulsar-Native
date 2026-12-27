@@ -3,7 +3,7 @@
 //! This component provides editable fields for basic object properties that appear
 //! at the top of the properties panel.
 
-use engine_backend::scene::level_streaming::layers::LAYER_PROP;
+use engine_backend::scene::level_streaming::{layers::LAYER_PROP, ALWAYS_LOADED_PROP};
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use engine_backend::scene::{SceneWorldExt, SharedScene};
 pub struct ObjectHeaderSection {
     name_field: Entity<StringBoundField>,
     layer_field: Entity<StringBoundField>,
+    always_field: Entity<BoolBoundField>,
     visible_field: Entity<BoolBoundField>,
     locked_field: Entity<BoolBoundField>,
     /// What the sub-object count row reads: the object and its scene.
@@ -106,6 +107,40 @@ impl ObjectHeaderSection {
             )
         });
 
+        let always_field = cx.new(|cx| {
+            let state_arc = state_arc.clone();
+            BoolBoundField::new(
+                BoolFieldBinding::new_with_db(
+                    |id, db| {
+                        let world = db.read_traced();
+                        crate::scene_edit::objects::is_always_loaded(&world.world, id)
+                    },
+                    move |id, always, _db| {
+                        let mut state = state_arc.write();
+                        let found = {
+                            let world = state.scene.world();
+                            crate::scene_edit::objects::get_object(&world, id)
+                        };
+                        let Some(mut data) = found else {
+                            return false;
+                        };
+                        if always {
+                            let always = serde_json::Value::Bool(true);
+                            data.props.insert(ALWAYS_LOADED_PROP.to_owned(), always);
+                        } else {
+                            data.props.remove(ALWAYS_LOADED_PROP);
+                        }
+                        execute_command(&mut state, SceneCommand::UpdateObject { data }).changed
+                    },
+                ),
+                "Always Loaded",
+                object_id.clone(),
+                scene_db.clone(),
+                window,
+                cx,
+            )
+        });
+
         // Visible field
         let visible_field = cx.new(|cx| {
             let state_arc = state_arc.clone();
@@ -174,6 +209,7 @@ impl ObjectHeaderSection {
         Self {
             name_field,
             layer_field,
+            always_field,
             visible_field,
             locked_field,
             object_id: row_id,
@@ -192,6 +228,8 @@ impl ObjectHeaderSection {
         self.name_field
             .update(cx, |field, cx| field.refresh(window, cx));
         self.layer_field
+            .update(cx, |field, cx| field.refresh(window, cx));
+        self.always_field
             .update(cx, |field, cx| field.refresh(window, cx));
         self.visible_field
             .update(cx, |field, cx| field.refresh(window, cx));
@@ -225,6 +263,7 @@ impl Render for ObjectHeaderSection {
             // Name field
             .child(self.name_field.clone())
             .child(self.layer_field.clone())
+            .child(self.always_field.clone())
             // Visibility and Locked toggles in a row
             .child(
                 h_flex()
