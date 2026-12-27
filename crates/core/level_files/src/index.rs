@@ -36,7 +36,7 @@ struct Cache {
     files: HashMap<String, (Head, Descriptor)>,
 }
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 impl Index {
     /// The objects of the split level `level`. With a `cache`, only files that
