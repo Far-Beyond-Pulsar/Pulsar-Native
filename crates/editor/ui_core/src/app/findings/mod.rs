@@ -39,6 +39,7 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
                     pulsar_findings::publish(performance::SOURCE, findings);
                     if run_project {
                         pulsar_findings::publish(project::SOURCE, project::collect());
+                        pulsar_findings::publish(project::PACKAGES, project::packages());
                     }
                     let sources = pulsar_findings::collect_registered(&previous);
                     (performance, sources)

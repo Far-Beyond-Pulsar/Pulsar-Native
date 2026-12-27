@@ -227,16 +227,22 @@ fn write_package(
             return refused(format!("`{}` leaves the package", blob.path));
         }
         let path = join(into, &blob.path);
-        let content = repository
-            .find_blob(blob.id)
-            .map_err(|e| disk_error(&path, e))?;
-        if content.size() as u64 != blob.size {
+        let content = match &blob.lfs {
+            Some(pointer) => virtual_fs::read_file(&ctx.remotes.lfs_object(&pointer.oid))
+                .map_err(|e| disk_error(&path, e))?,
+            None => repository
+                .find_blob(blob.id)
+                .map_err(|e| disk_error(&path, e))?
+                .content()
+                .to_vec(),
+        };
+        if content.len() as u64 != blob.size {
             return refused(format!("`{}` changed size", blob.path));
         }
         if let Some(parent) = path.parent() {
             virtual_fs::create_dir_all(parent).map_err(|e| disk_error(parent, e))?;
         }
-        virtual_fs::create_file(&path, content.content()).map_err(|e| disk_error(&path, e))?;
+        virtual_fs::create_file(&path, &content).map_err(|e| disk_error(&path, e))?;
     }
     Ok(())
 }

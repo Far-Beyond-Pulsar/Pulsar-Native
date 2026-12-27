@@ -757,6 +757,12 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
         })
         .collect();
     set_shadow_budget(200.0);
+    // Frames are compared: automatic upscaling moves them by parts of a pixel.
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, "rendering")
+        .expect("the rendering settings")
+        .set("tsr_quality", "native")
+        .expect("set");
     let (mut state, sun) = state_and_sun();
     split_sets(&mut state, &folder.0, &mesh, &records, 1, true);
     let mut renderer = harness.renderer(&state);

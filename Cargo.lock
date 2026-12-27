@@ -13485,6 +13485,8 @@ dependencies = [
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
+ "reqwest 0.13.4",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
@@ -16208,6 +16210,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "tracing-appender",
 ]
 
 [[package]]
@@ -22855,6 +22858,7 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
+ "package_manager",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
@@ -22976,13 +22980,16 @@ name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
  "inventory",
+ "package_manager",
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest 0.13.4",
+ "rust-i18n",
  "smol",
  "tracing",
  "ui",

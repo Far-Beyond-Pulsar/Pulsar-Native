@@ -214,9 +214,7 @@ pub(crate) fn check_start(path: &str, bytes: &[u8]) -> Result<()> {
         return has_code(path, "is a program");
     }
     if bytes.len() < 1024 && bytes.starts_with(b"version https://git-lfs.github.com/spec/") {
-        return refused(format!(
-            "`{path}` is stored with Git LFS, which packages do not support yet"
-        ));
+        return refused(format!("`{path}` is a Git LFS pointer that cannot be read"));
     }
     Ok(())
 }
