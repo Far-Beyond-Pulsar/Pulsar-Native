@@ -13,6 +13,7 @@
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
 //! in after one, so no cut has a thing in part.
 
+mod layers;
 mod look;
 mod part;
 mod report;
@@ -24,6 +25,7 @@ use std::time::Duration;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
+use layers::Layers;
 use look::Look;
 pub(super) use part::take_part;
 
@@ -74,6 +76,7 @@ pub(super) struct Zoned {
     left_something: Option<bool>,
     /// Those of `ended` that another zone told of, for the players.
     told_of_ended: Vec<String>,
+    layers: Layers,
     /// Why this server must stop.
     error: Option<ZoneError>,
 }
@@ -172,6 +175,7 @@ impl TickLoop {
             found: None,
             left_something: None,
             told_of_ended: Vec::new(),
+            layers: Layers::default(),
             error: None,
         });
         Ok(())
@@ -437,7 +441,20 @@ impl TickLoop {
         }
         let mut parcels = Vec::new();
         let early = std::mem::take(&mut zoned.early);
-        for (zone, heard) in early.into_iter().chain(zoned.wire.listen()) {
+        let heard = zoned.wire.listen();
+        let store = self.scene_store.read_traced();
+        let Zoned { layers, wire, .. } = &mut *zoned;
+        let mut say = |zone, word| wire.say(zone, word);
+        layers.tell(zoned.me, &store.world, &mut say);
+        for (zone, heard) in early.into_iter().chain(heard) {
+            match &heard {
+                Heard::Met => {}
+                Heard::Lost => zoned.layers.lost(zone),
+                Heard::Word(word) => {
+                    let say = |zone, word| zoned.wire.say(zone, word);
+                    zoned.layers.hear(zone, word, &store.world, say);
+                }
+            }
             match heard {
                 Heard::Met => {
                     if let Some(hello) = zoned.moves.met(zone) {
@@ -451,6 +468,7 @@ impl TickLoop {
                 },
             }
         }
+        drop(store);
         let Zoned { moves, wire, .. } = zoned;
         moves.say(|zone, word| wire.say(zone, word));
         let Some(driver) = &self.scripts else {

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::layers;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -312,6 +313,9 @@ fn a_zone_has_the_scenery_around_its_players() {
         let mut object = level["objects"][0].clone();
         object["id"] = json!(id);
         object["transform"]["position"] = json!([f64::from(n) * 10.0 - 500.0, 0.0, -30.0]);
+        if n >= 95 {
+            object["props"]["layer"] = json!("east");
+        }
         level["components"][id] = json!([vault(1, None)]);
         scenery.push(object);
     }
@@ -329,6 +333,24 @@ fn a_zone_has_the_scenery_around_its_players() {
     std::fs::write(path, level.to_string()).unwrap();
 
     let mut land = Land::new(dir);
+    // A layer is on or off in every zone, also in one whose server was away.
+    let set = |land: &mut Land, zone: usize, on: bool| {
+        let store = land.game(zone).scene_store.read();
+        assert!(layers::set_on(&store.world, "east", on));
+    };
+    let is_on = |land: &mut Land, zone: usize| {
+        let store = land.game(zone).scene_store.read();
+        layers::is_on(&store.world, "east")
+    };
+    set(&mut land, 2, false);
+    land.until(|land| (0..3).all(|zone| !is_on(land, zone)));
+    land.crash(1);
+    set(&mut land, 0, true);
+    land.until(|land| is_on(land, 2));
+    land.start(1);
+    set(&mut land, 0, false);
+    land.until(|land| (0..3).all(|zone| !is_on(land, zone)));
+
     land.join(&[(1, "ann")]);
     let at = land.plays_in(1)[0];
     let [hero, _] = roles_of(land.game(at), 1);
@@ -338,6 +360,7 @@ fn a_zone_has_the_scenery_around_its_players() {
     };
     walk(&mut land, 400.0);
     land.until(|land| land.has(0, "n90"));
+    assert!(!land.has(0, "n95"), "its layer is off");
     assert!(!land.has(0, "n10") && !land.has(2, "n90") && !land.has(2, "n10"));
     // One that acts is there whoever is near, and once.
     land.put(0, "npc0", [250.0, 0.0, -30.0]);
