@@ -20,7 +20,7 @@ use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::layers;
-use super::plan::{part_of, StreamedCells};
+use super::plan::{components_of, part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
 use super::{AsLoaded, StreamingClassRegistration, StreamingSettings};
@@ -276,19 +276,31 @@ impl LevelStreaming {
     }
 
     /// Bring in, with their whole units, the objects of layers that a save
-    /// speaks of: it puts back what it knows of them in the world. The next
-    /// step takes out what is of a layer that is off. It waits for the disk.
-    pub fn bring_what_is_kept(&mut self, world: &mut World) {
-        for id in std::mem::take(&mut self.plan.kept) {
-            if self.keep_in_any_layer(world, &id) {
-                let unit = self.plan.unit_of[&id];
-                if let Some(cell) = self.cell_with(unit) {
-                    self.leftover.push((cell, unit));
-                }
+    /// speaks of: it puts back what it knows of them in the world. Call it until
+    /// it is `true`, before the first [`Self::step`], which takes out what is of
+    /// a layer that is off. It works until `budget` is spent, on one unit at
+    /// least, and waits for the disk once for each cell.
+    pub fn bring_what_is_kept(&mut self, world: &mut World, budget: Duration) -> bool {
+        profiling::profile_scope!("level_streaming::bring_what_is_kept");
+        let started = Instant::now();
+        self.written.follow(world);
+        while let Some(unit) = self.plan.kept.pop() {
+            let Some(cell) = self.cell_with(unit) else {
+                continue;
+            };
+            if self.stay(world, cell, unit) {
+                self.leftover.push((cell, unit));
+            }
+            let next = self.plan.kept.last();
+            if next.is_none_or(|next| !self.plan.cells[cell].units.contains(next)) {
+                self.let_go(cell);
+            }
+            if started.elapsed() >= budget {
+                break;
             }
         }
-        self.leftover.sort_unstable();
-        self.leftover.dedup();
+        self.written.skip(world);
+        self.plan.kept.is_empty()
     }
 
     fn cell_with(&self, unit: usize) -> Option<usize> {
@@ -307,26 +319,38 @@ impl LevelStreaming {
             || matches!(self.work.get(&cell), Some(Work::Load(_)))
     }
 
-    /// Take out what is left of layers that are off.
-    fn take_leftover(&mut self, world: &mut World) {
-        for (cell, unit) in std::mem::take(&mut self.leftover) {
+    /// Take out what is left of layers that are off, until `budget` is spent.
+    fn take_leftover(&mut self, world: &mut World, started: Instant, budget: Duration) {
+        // Cell by cell: each is read once, and let go of after its last unit.
+        self.leftover.sort_unstable();
+        self.leftover.dedup();
+        while let Some((cell, unit)) = self.leftover.pop() {
             // A cell that is in, or on its way in, takes it out when it goes. The
             // layer may be on again before that, and then nobody would bring it
             // back.
-            if !self.is_off(cell) || self.units[unit] != Presence::Stays || self.is_in(cell) {
-                continue;
+            let leaves =
+                self.is_off(cell) && self.units[unit] == Presence::Stays && !self.is_in(cell);
+            if leaves {
+                self.take_out_late(world, cell, unit);
             }
-            let was_in_memory = self.plan.cells[cell].file.is_some();
-            let Some(file) = self.objects_of(cell) else {
-                continue;
-            };
-            let authored = persisted_components(&file.components);
-            self.plan.cells[cell].file = Some(file);
-            self.units[unit] = self.take_out(world, cell, unit, &authored);
-            if !was_in_memory {
-                self.plan.cells[cell].file = None;
+            if self.leftover.last().is_none_or(|(next, _)| *next != cell) {
+                self.let_go(cell);
+            }
+            if leaves && started.elapsed() >= budget {
+                return;
             }
         }
+    }
+
+    /// Take out one unit that is in the world although its cell is out. It
+    /// waits for the disk; let go of the cell after its last unit.
+    fn take_out_late(&mut self, world: &mut World, cell: usize, unit: usize) {
+        let Some(file) = self.objects_of(cell) else {
+            return;
+        };
+        let members = &file.objects[self.plan.units[unit].objects()];
+        let authored = persisted_components(&components_of(&file.components, members));
+        self.units[unit] = self.take_out(world, cell, unit, &authored);
     }
 
     /// Read which component values play wrote. For a tick that does not
@@ -350,12 +374,6 @@ impl LevelStreaming {
     pub fn keep(&mut self, world: &mut World, stable_id: &str) -> bool {
         // Its layer may have been turned on since the last step.
         self.follow_layers(world);
-        self.keep_in_any_layer(world, stable_id)
-    }
-
-    /// [`Self::keep`], with the layers as the last step saw them: before the
-    /// first one all of them are on.
-    fn keep_in_any_layer(&mut self, world: &mut World, stable_id: &str) -> bool {
         let Some(unit) = self.plan.unit_of.get(stable_id).copied() else {
             return false;
         };
@@ -378,12 +396,20 @@ impl LevelStreaming {
             };
             self.carry_out(world, order, Duration::MAX);
         }
+        let here = self.stay(world, cell, unit);
+        self.let_go(cell);
+        self.written.skip(world);
+        here && world.entity_for(stable_id).is_some()
+    }
+
+    /// Leave `unit` in the world from here on, and bring it in if it is out. Let
+    /// go of the cell after its last unit.
+    fn stay(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
         let here = self.units[unit] != Presence::Out || self.bring(world, cell, unit);
         if here {
             self.units[unit] = Presence::Stays;
         }
-        self.written.skip(world);
-        here && world.entity_for(stable_id).is_some()
+        here
     }
 
     /// Put one unit of a cell that is out into the world.
@@ -398,7 +424,9 @@ impl LevelStreaming {
         let skipped = self.skipped(unit, members);
         let here = members.iter();
         let here = here.filter(|object| !skipped.contains(object.id.as_str()));
-        let part = part_of(from, here.cloned().collect(), from.components.clone());
+        let here: Vec<SceneObject> = here.cloned().collect();
+        let components = components_of(&from.components, &here);
+        let part = part_of(from, here, components);
         let brought = LevelHydration::of_part(Arc::new(part)).and_then(|mut hydration| {
             let brought = hydration.step(world, Duration::MAX);
             if brought.is_err() {
@@ -412,7 +440,8 @@ impl LevelStreaming {
         brought.is_ok()
     }
 
-    /// The objects of `cell`, read now if they are not in memory.
+    /// The objects of `cell`, read now if they are not in memory. They stay
+    /// there for the next that asks, until [`Self::let_go`].
     fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
         if let Some(file) = &self.plan.cells[cell].file {
             return Some(Arc::clone(file));
@@ -427,8 +456,21 @@ impl LevelStreaming {
             // Nothing for a cell the grid did not ask for.
             self.was_read(read, objects);
             if let Some(found) = found {
-                return found.map_err(|error| self.failed(cell, &error)).ok();
+                let found = found.map_err(|error| self.failed(cell, &error)).ok();
+                self.plan.cells[cell].file.clone_from(&found);
+                return found;
             }
+        }
+    }
+
+    /// Forget the objects of `cell` if they are on disk and the grid does not
+    /// count on them: it asked for those of every cell that is not out.
+    fn let_go(&mut self, cell: usize) {
+        let is_asked_for = self.reading.contains_key(&cell);
+        let is_out = self.grid.state(cell) == ChunkState::Out;
+        let of = &mut self.plan.cells[cell];
+        if of.stored.is_some() && is_out && !is_asked_for {
+            of.file = None;
         }
     }
 
@@ -481,13 +523,14 @@ impl LevelStreaming {
     /// still being read, as the last one did.
     pub fn is_reading(&mut self) -> bool {
         self.take_read(false);
-        !self.reading.is_empty() && !self.grid.grid.has_work()
+        !self.reading.is_empty() && self.leftover.is_empty() && !self.grid.grid.has_work()
     }
 
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
-    /// the budget is [`Duration::MAX`].
+    /// the budget is [`Duration::MAX`], or for what stayed in the world without
+    /// its cell and goes because its layer is off: once for each such cell.
     pub fn step(
         &mut self,
         world: &mut World,
@@ -499,7 +542,7 @@ impl LevelStreaming {
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
-        self.take_leftover(world);
+        self.take_leftover(world, started, budget);
         self.grid.set_sources(sources);
         self.next_moment();
         let settled = self.work_until(world, started, budget);
@@ -889,7 +932,8 @@ impl LevelStreaming {
             }
             let range = self.plan.units[unit].objects();
             let members = level.objects[range].to_vec();
-            let as_level_has_it = part_of(&level, members, level.components.clone());
+            let components = components_of(&level.components, &members);
+            let as_level_has_it = part_of(&level, members, components);
             let settings = self.plan.settings;
             match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
                 Some(changed) => self.changed.insert(unit, changed),

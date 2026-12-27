@@ -122,10 +122,18 @@ impl TickLoop {
                 incoming.editor_camera = extras.editor_camera;
                 if let Some(saved) = &incoming.saved {
                     let world = &mut self.scene_store.write_traced().world;
-                    sublevels::show(world, &saved.sublevels);
                     if let Some(streaming) = &mut self.levels.streaming {
-                        streaming.bring_what_is_kept(world);
+                        if !streaming.bring_what_is_kept(world, budget) {
+                            // The next step finds the hydration done and goes on
+                            // here.
+                            self.levels.stage = Stage::Hydrating {
+                                incoming,
+                                hydration,
+                            };
+                            return Turn::Hold;
+                        }
                     }
+                    sublevels::show(world, &saved.sublevels);
                     let restore = Restore::begin(world, Arc::clone(&saved.save), false);
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;

@@ -78,9 +78,10 @@ pub struct StreamedCells {
     pub(super) frames: Vec<Frame>,
     /// The names of the level's layers ([`super::layers`]), in order.
     pub(super) layers: Vec<String>,
-    /// Objects a save speaks of whose layer may be off: they come in for the
-    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
-    pub(super) kept: Vec<String>,
+    /// The units with objects a save speaks of whose layer may be off, in
+    /// order: they come in for the save to be put back
+    /// ([`super::LevelStreaming::bring_what_is_kept`]).
+    pub(super) kept: Vec<usize>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -208,9 +209,10 @@ impl PreparedLevelFile {
         let file = Arc::make_mut(&mut self.file);
         let mut cells = take_units(file, tree, units, settings);
         if !cells.layers.is_empty() {
-            let kept = kept.iter().filter(|id| cells.unit_of.contains_key(*id));
-            cells.kept = kept.cloned().collect();
+            let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
+            cells.kept = kept.collect();
             cells.kept.sort_unstable();
+            cells.kept.dedup();
         }
         Some(cells)
     }
@@ -761,6 +763,16 @@ fn take_units(
         unit_of,
         store: None,
     }
+}
+
+/// What `components` of a level's file says of `objects`. A small part of a
+/// large cell is made of this, and not of a copy of everything in the cell.
+pub(super) fn components_of(components: &Value, objects: &[SceneObject]) -> Value {
+    let records = objects.iter().filter_map(|object| {
+        let records = components.get(&object.id)?;
+        Some((object.id.clone(), records.clone()))
+    });
+    Value::Object(records.collect())
 }
 
 /// `objects` as a level file of their own, in `level`'s format.

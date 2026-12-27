@@ -218,7 +218,141 @@ pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<Cel
 
 #[cfg(test)]
 mod tests {
+    use super::super::plan::{Cell, StreamingSettings, Unit};
+    use super::super::{layers, Box3, LevelStreaming};
     use super::*;
+    use crate::scene::SceneWorldExt as _;
+    use pulsar_scenedb::stream::ChunkId;
+    use pulsar_scenedb::World;
+    use std::io::Cursor;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    /// Cells that count how often one is read, each time after the test let
+    /// it.
+    struct Disk {
+        bytes: Cursor<Vec<u8>>,
+        reads: Arc<AtomicUsize>,
+        may_read: Receiver<()>,
+    }
+
+    impl Read for Disk {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            self.bytes.read(out)
+        }
+    }
+
+    impl Seek for Disk {
+        /// Every read of a cell begins with one.
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            // A test that waits for what it did not let through goes on, and
+            // fails.
+            let _ = self.may_read.recv_timeout(Duration::from_secs(10));
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.bytes.seek(to)
+        }
+    }
+
+    /// `o0`, `o1` and so on in one cell of the layer `quest`, which has no
+    /// place; how often it was read, and what lets a read through.
+    fn on_disk(objects: usize) -> (StreamedCells, Arc<AtomicUsize>, Sender<()>) {
+        let level = SceneFile {
+            version: "2.3".into(),
+            ..Default::default()
+        };
+        let ids: Vec<String> = (0..objects).map(|n| format!("o{n}")).collect();
+        let of = |id: &String| SceneObject {
+            id: id.clone(),
+            ..Default::default()
+        };
+        let nothing = Value::Object(Default::default());
+        let cell = part_of(&level, ids.iter().map(of).collect(), nothing);
+        let bytes = encode(&cell).unwrap();
+        let len = bytes.len();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let (let_through, may_read) = std::sync::mpsc::channel();
+        let disk = Disk {
+            bytes: Cursor::new(bytes),
+            reads: Arc::clone(&reads),
+            may_read,
+        };
+        let cells = StreamedCells {
+            settings: StreamingSettings::DEFAULT,
+            frames: Vec::new(),
+            layers: vec!["quest".to_owned()],
+            kept: Vec::new(),
+            cells: vec![Cell {
+                frame: 0,
+                layer: 1,
+                place: (i32::from(ChunkId::FIXED), [0; 3]),
+                bounds: Box3::sphere([0.0; 3], 1.0),
+                solid: Box3::EMPTY,
+                file: None,
+                stored: Some(Extent { at: 0, len }),
+                objects,
+                units: 0..objects,
+            }],
+            units: (0..objects)
+                .map(|n| Unit {
+                    trees: std::iter::once(n..n + 1).collect(),
+                })
+                .collect(),
+            unit_of: ids.into_iter().zip(0..).collect(),
+            store: Some(serve(Source::shared(Box::new(disk)), level).unwrap()),
+        };
+        (cells, reads, let_through)
+    }
+
+    const HERE: [[f64; 3]; 1] = [[0.0; 3]];
+
+    /// A step with a budget goes on while the disk is busy.
+    #[test]
+    fn a_step_returns_while_its_cell_is_read() {
+        let (cells, reads, let_through) = on_disk(1);
+        let mut world = World::new();
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..3 {
+            assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        }
+        assert!(streaming.is_reading());
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        assert!(world.entity_for("o0").is_none());
+        let_through.send(()).unwrap();
+        assert!(streaming.step(&mut world, &HERE, Duration::MAX));
+        assert!(world.entity_for("o0").is_some());
+    }
+
+    /// What a save speaks of comes in a unit at a time, and goes so with its
+    /// layer. Its cell is read once for each, however many units it has.
+    #[test]
+    fn a_cell_is_read_once_for_all_that_stays_of_it() {
+        let (mut cells, reads, let_through) = on_disk(5);
+        cells.kept = (0..4).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..2 {
+            let_through.send(()).unwrap();
+        }
+        let here = |world: &World| world.descendants_of(None).len();
+        for units in 1..=4 {
+            let done = streaming.bring_what_is_kept(&mut world, Duration::ZERO);
+            assert_eq!((done, here(&world)), (units == 4, units));
+        }
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::ZERO));
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert_eq!(streaming.cells_in_memory(), 0);
+
+        for left in (0..4).rev() {
+            assert!(!streaming.is_settled(&HERE));
+            streaming.step(&mut world, &HERE, Duration::ZERO);
+            assert_eq!(here(&world), left);
+        }
+        assert!(streaming.step(&mut world, &HERE, Duration::MAX));
+        assert_eq!(reads.load(Ordering::Relaxed), 2);
+        assert_eq!(streaming.cells_in_memory(), 0);
+    }
 
     /// A save compares the world with the level's own file: a value that comes
     /// back a little different would be taken for a change of the player's.
