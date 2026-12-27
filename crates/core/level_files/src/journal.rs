@@ -242,6 +242,11 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
 pub(crate) fn begin(path: &Path, folder: &Path) -> Result<lock::Held> {
     let held = lock::hold(folder)?;
     finish(path, folder)?;
+    // A reader goes on without this, but a save would write its own over it.
+    anyhow::ensure!(
+        !virtual_fs::exists(&journal_of(folder))?,
+        "the journal of an interrupted save could not be put aside, and a save would write over it"
+    );
     Ok(held)
 }
 
