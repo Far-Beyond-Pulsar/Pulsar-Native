@@ -286,10 +286,19 @@ impl LevelStreaming {
         layer != 0 && !self.layers[layer - 1]
     }
 
+    /// Whether `cell` is in the world, or on its way in.
+    fn is_in(&self, cell: usize) -> bool {
+        self.grid.state(cell) == ChunkState::Active
+            || matches!(self.work.get(&cell), Some(Work::Load(_)))
+    }
+
     /// Take out what is left of layers that are off.
     fn take_leftover(&mut self, world: &mut World) {
         for (cell, unit) in std::mem::take(&mut self.leftover) {
-            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+            // A cell that is in, or on its way in, takes it out when it goes. The
+            // layer may be on again before that, and then nobody would bring it
+            // back.
+            if !self.is_off(cell) || self.units[unit] != Presence::Stays || self.is_in(cell) {
                 continue;
             }
             let was_in_memory = self.plan.cells[cell].file.is_some();

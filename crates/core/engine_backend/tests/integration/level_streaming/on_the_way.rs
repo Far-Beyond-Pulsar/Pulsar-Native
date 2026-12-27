@@ -65,3 +65,45 @@ fn a_viewer_on_a_small_moving_space_looks_ahead_in_the_level() {
     assert!(streaming.step(&mut world, &[rider], Duration::MAX));
     assert!(has(&world, "seat") && has(&world, "b18"));
 }
+
+/// The layer `quest` with `tent` in it, and `fire`, which has no place.
+fn quest(load: Load) -> (World, LevelStreaming) {
+    let (world, cells) = load(vec![
+        object("house", 0.0, None, block(1.0)),
+        in_layer(object("tent", 1.0, None, block(1.0)), "quest"),
+        in_layer(object("fire", 2.0, None, passive()), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    (world, LevelStreaming::new(cells))
+}
+
+/// It says nothing of how far it matters.
+fn passive() -> Value {
+    json!([{"class_name": "StreamingPassive", "data": {"target": ""}}])
+}
+
+/// What stays in the world goes with its layer, but not before its cell does:
+/// nobody would bring it back when the layer is on again in the next tick.
+#[test]
+fn a_layer_that_is_off_for_a_tick_loses_nothing() {
+    for load in WAYS {
+        let (mut world, mut streaming) = quest(load);
+        go(&mut streaming, &mut world, 0.0);
+        assert!(streaming.keep(&mut world, "tent"));
+        assert!(streaming.keep(&mut world, "fire"));
+
+        layers::set_on(&world, "quest", false);
+        assert!(!streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO));
+        layers::set_on(&world, "quest", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["fire", "house", "tent"]);
+
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["house"]);
+        layers::set_on(&world, "quest", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["fire", "house", "tent"]);
+    }
+}
