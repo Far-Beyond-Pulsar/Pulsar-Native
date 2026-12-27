@@ -113,7 +113,8 @@ with_role!(StreamingPassive, Passive);
 with_role!(StreamingActor, Behaviour);
 with_role!(StreamingKnown, Resident);
 
-/// Something to stand on, `metres` around its object.
+/// Something to stand on, `metres` around its object. Less than none is made
+/// of what is shown.
 #[engine_class(
     category = "Test",
     default,
@@ -135,7 +136,10 @@ pulsar_plugins::inventory::submit! {
     SolidClassRegistration {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
-        reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+        reach: |value| {
+            let metres = value.downcast_ref::<StreamingFloor>()?.metres;
+            Some(if metres < 0.0 { f32::INFINITY } else { metres })
+        },
     }
 }
 
@@ -1523,6 +1527,45 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     world.insert(edge, body(962.0, 0.0));
     tick(&mut streaming, &mut world, Duration::MAX);
     assert!(has(&world, "small"));
+}
+
+/// Made of what is shown, it is solid as far as that goes: under it, scaled.
+#[test]
+fn what_is_solid_as_shown_streams_with_what_it_shows() {
+    let mut street = object("street", 1000.0, None, floor(-1.0));
+    street["transform"]["scale"] = json!([2.0, 2.0, 2.0]);
+    street["transform"]["rotation"] = json!([0.0, 0.0, 0.0]);
+    let objects = vec![street, object("house", 15.0, Some("street"), block(5.0))];
+    let (mut world, cells) = load(objects);
+    let cells = cells.expect("it streams");
+    assert_eq!(cells.objects(), 2);
+    // The house is 30 m along, and goes 10 m around that.
+    let mut streaming = LevelStreaming::new(cells);
+    let edge = world.spawn();
+    world.insert(edge, body(1038.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "street") && has(&world, "house"));
+
+    // As whoever makes it of what is there finds out.
+    let street = world.entity_for("street").unwrap();
+    let reach = engine_backend::scene::content::content_reach(&world, street);
+    assert!(
+        reach.is_some_and(|reach| (reach - 40.0).abs() < 1e-3),
+        "{reach:?}"
+    );
+}
+
+/// Solid nobody knows how far stays.
+#[test]
+fn what_is_solid_as_shown_stays_where_that_is_not_known() {
+    let (world, cells) = load(vec![
+        object("alone", 0.0, None, block(1.0)),
+        object("bare", 20.0, None, floor(-1.0)),
+        object("top", 40.0, None, floor(-1.0)),
+        object("unbounded", 1.0, Some("top"), block(-1.0)),
+    ]);
+    assert_eq!(cells.expect("it streams").objects(), 1);
+    assert_eq!(ids(&world), ["bare", "top", "unbounded"]);
 }
 
 #[test]

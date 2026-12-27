@@ -44,8 +44,9 @@ pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistrat
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range) or in metres, as its class is
-/// registered. `None`: this one has no known
-/// reach, so its object stays in the world.
+/// registered. `None`, or no finite number: this one has no known
+/// reach, so its object stays in the world (but see
+/// [`SolidClassRegistration::reach`]).
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
 /// Does to the value a level gives (the second) what the class's own loading
@@ -119,7 +120,9 @@ pulsar_plugins::registration!(StreamingRoleRegistration);
 pub struct SolidClassRegistration {
     pub origin: &'static str,
     pub class_name: &'static str,
-    /// In metres: what is solid does not follow its object's scale.
+    /// In metres: what is solid does not follow its object's scale. Infinity
+    /// for one that is made of what its object and those under it show: it goes
+    /// as far as that does, and stays in the world where that is not known.
     pub reach: Reach,
 }
 

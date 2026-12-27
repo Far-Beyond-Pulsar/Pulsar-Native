@@ -91,7 +91,8 @@ pub struct ClassSpec {
     /// leave out.
     pub as_loaded: Option<AsLoaded>,
     /// As `streams`, for what is solid: how far its shape goes from its object
-    /// in metres, whatever the object's scale. Instead of both.
+    /// in metres, whatever the object's scale. Infinity: as far as what its
+    /// object and those under it show. Instead of both.
     pub solid: Option<Reach>,
     /// Without any of these: whether its objects may leave the world
     /// all the same. Every class should say it; one that does not keeps its

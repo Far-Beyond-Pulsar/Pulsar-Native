@@ -249,6 +249,80 @@ fn what_moves_goes_the_same_way_with_streaming_and_without() {
     );
 }
 
+/// Colliders made from meshes stream too. Their meshes are read when they
+/// arrive, which takes longer than a ball needs to fall on them: it waits there
+/// until they are solid.
+#[test]
+fn what_falls_on_a_mesh_that_loads_waits_for_it() {
+    let _project = PROJECT.lock().unwrap_or_else(|failed| failed.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    );
+    std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
+    // The mesh is 200 across: 20 m of floor, its top at 0.
+    let floor = |id: &str, x: f64, shape: &str| {
+        let shown = component("StaticMeshComponent", json!({ "mesh_asset": "cube.mesh" }));
+        let solid = component("ColliderComponent", json!({ "shape": shape }));
+        let mut object = at(id, [x, -1.0, 0.0], vec![shown, solid]);
+        object["transform"]["scale"] = json!([0.1, 0.01, 0.1]);
+        object
+    };
+    let falls = |id: &str, x: f64, speed: f64| {
+        let moves = json!({ "linear_velocity": [0.0, speed, 0.0], "continuous_collision": true });
+        at(id, [x, 60.0, 0.0], vec![ball(), body(moves)])
+    };
+    let balls = ["on_triangles", "on_a_hull", "faster"];
+    let level = json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "objects": [
+            floor("triangles", 2000.0, "TriangleMesh"),
+            floor("hull", 4000.0, "ConvexHull"),
+            floor("shared", 6000.0, "TriangleMesh"),
+            floor("nobody", 8000.0, "TriangleMesh"),
+            falls(balls[0], 2003.0, 0.0),
+            falls(balls[1], 4003.0, 0.0),
+            falls(balls[2], 6003.0, -10.0),
+        ],
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.set_blocking_level_loads(true);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    for id in ["triangles", "hull", "shared", "nobody"] {
+        assert!(!in_world(&game, id), "{id} streams");
+    }
+
+    // For as long as they lie there for a second.
+    let mut lying = 0;
+    for step in 0..3000 {
+        tick(&mut game);
+        // The disk has time of its own.
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let heights = balls.map(|id| position(&game, id)[1]);
+        assert!(
+            heights.iter().all(|height| *height > 0.0),
+            "one fell through in tick {step}: {heights:?}"
+        );
+        let lie = heights.iter().all(|height| *height < 0.7);
+        lying = if lie { lying + 1 } else { 0 };
+        if lying > 60 {
+            break;
+        }
+    }
+    assert!(lying > 60, "they lie on their floors");
+    assert!(in_world(&game, "triangles") && in_world(&game, "hull"));
+    assert!(!in_world(&game, "nobody"));
+}
+
 /// A level need not list the material slots of its meshes. Loading fills them
 /// in, which is nothing play changed: the object leaves when it is far away.
 #[test]

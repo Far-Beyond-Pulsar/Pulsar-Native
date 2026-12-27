@@ -324,6 +324,8 @@ struct Own {
     metres: f32,
     /// How far what is solid of it goes, in metres.
     solid: Option<f32>,
+    /// What it and all under it show is solid.
+    solid_as_shown: bool,
     /// Why it does not stream.
     reason: Option<KeptReason>,
 }
@@ -366,6 +368,7 @@ fn own(
         reach: 0.0,
         metres: 0.0,
         solid: None,
+        solid_as_shown: false,
         reason,
     };
     for record in records {
@@ -395,7 +398,9 @@ fn own(
                 data: record.data.clone(),
             };
             let value = pulsar_world_registry::instances::decode_record(&record).ok()??;
-            let reach = reach(value.as_ref()).filter(|reach| reach.is_finite());
+            let as_shown = matches!(declared, Declared::Solid(_));
+            let reach = reach(value.as_ref())
+                .filter(|reach| reach.is_finite() || as_shown && *reach == f32::INFINITY);
             if reach.is_some() && record.enabled {
                 stand_in(&record.class_name, value.as_ref());
             }
@@ -410,6 +415,8 @@ fn own(
                 own.has_extent = true;
                 own.metres = own.metres.max(reach);
             }
+            // It says nothing of how far that is.
+            (Some(f32::INFINITY), Some(Declared::Solid(_))) => own.solid_as_shown = true,
             (Some(reach), Some(Declared::Solid(_))) => {
                 own.has_extent = true;
                 own.solid = Some(own.solid.unwrap_or(0.0).max(reach));
@@ -471,6 +478,7 @@ impl Tree {
         // The number of the space an object is.
         let mut frame_at: Vec<Option<usize>> = Vec::with_capacity(objects.len());
         let mut subtree = Vec::with_capacity(objects.len());
+        let mut solid_as_shown = Vec::with_capacity(objects.len());
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
@@ -549,6 +557,7 @@ impl Tree {
             }
             let (bounds, solid) = own.boxes(&matrix);
             reasons.push(own.reason);
+            solid_as_shown.push(own.solid_as_shown);
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
@@ -580,6 +589,10 @@ impl Tree {
         let mut named: Vec<_> = named.found.into_iter().filter(is_there).collect();
         named.sort_unstable();
         for index in (0..objects.len()).rev() {
+            // All that is under it is in its bounds by now.
+            if solid_as_shown[index] {
+                subtree[index].solid = subtree[index].solid.with(subtree[index].bounds);
+            }
             if let Some(parent) = parent[index] {
                 let below = subtree[index];
                 let other = in_layer[index] != in_layer[parent];

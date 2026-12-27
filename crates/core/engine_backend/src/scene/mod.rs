@@ -42,6 +42,8 @@ pub mod component_events;
 // A plugin's component classes, registered from its root's build.
 pub mod class_spec;
 pub mod construct_pump;
+// What an object shows, before it is loaded.
+pub mod content;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
 pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
