@@ -4,13 +4,12 @@
 use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
-use engine_backend::scene::level_streaming::{
-    events, sources, AreaState, LevelStreaming, StreamingSource,
-};
+use engine_backend::scene::level_streaming::{events, sources, AreaState, LevelStreaming};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
+use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
 use crate::save::sublevels;
 use crate::tick::TickLoop;
@@ -19,14 +18,18 @@ use crate::view_target::ViewTargets;
 /// Where the level is seen from: the viewer, and the local player's view
 /// target.
 pub(in crate::tick) fn viewed_from(world: &World, targets: &ViewTargets) -> Vec<[f64; 3]> {
-    let mut sources = vec![world.asset_focus()];
-    sources.extend(
-        targets
-            .local()
-            .and_then(|target| world_transform_of(world, target))
-            .map(|transform| transform.position),
-    );
-    sources
+    let viewers = viewers(world, targets);
+    viewers.map(|(_, position)| position).collect()
+}
+
+fn viewers(world: &World, targets: &ViewTargets) -> impl Iterator<Item = (Who, [f64; 3])> {
+    let target = targets.local().and_then(|target| place_of(world, target));
+    std::iter::once((Who::Viewer, world.asset_focus())).chain(target)
+}
+
+fn place_of(world: &World, object: Entity) -> Option<(Who, [f64; 3])> {
+    let transform = world_transform_of(world, object)?;
+    Some((Who::Object(object), transform.position))
 }
 
 impl TickLoop {
@@ -67,12 +70,11 @@ impl TickLoop {
         let wanted = {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
-            let mut wanted = viewed_from(&store.world, &self.view_targets);
             // On a server, what is around each player on another machine.
-            let places = characters.into_iter().flatten();
-            let places = places.filter_map(|it| world_transform_of(&store.world, it));
-            wanted.extend(places.map(|transform| transform.position));
-            let wanted = wanted.into_iter().map(StreamingSource::at).collect();
+            let others = characters.into_iter().flatten();
+            let others = others.filter_map(|it| place_of(&store.world, it));
+            let places = viewers(&store.world, &self.view_targets).chain(others);
+            let wanted = self.levels.paces.follow(step, places);
             let wanted = sources::collect(&store.world, wanted);
             let Some(streaming) = &mut self.levels.streaming else {
                 // All of it is there.

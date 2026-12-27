@@ -67,6 +67,7 @@ use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
 
+mod pace;
 mod stages;
 mod streaming;
 
@@ -177,6 +178,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     streaming: Option<LevelStreaming>,
+    /// How fast the places it streams around move.
+    paces: pace::Paces,
 }
 
 impl LevelFlow {
