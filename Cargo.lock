@@ -20055,6 +20055,7 @@ dependencies = [
  "sprite_format",
  "tracing",
  "ui",
+ "ui_common",
  "wgpu",
 ]
 
@@ -21735,6 +21736,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
+ "ui_common",
  "ui_types_common",
  "uuid 1.25.0",
 ]

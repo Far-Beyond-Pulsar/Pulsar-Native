@@ -8,6 +8,7 @@ use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::open_tabs;
+use crate::utils::project_files::crosses_volumes;
 
 impl FileManagerDrawer {
     /// Move `paths` into `target`, and the open tabs of what was moved along:
@@ -184,12 +185,27 @@ impl FileManagerDrawer {
         tracing::debug!("{} files not moved: open in an editor", refused.len());
 
         let mut any_ok = false;
-        // Moves are renames and happen here; copies can be large and run in
-        // the background (`start_copies`).
+        // Moves within a drive are renames and happen here; copies, and moves
+        // from another drive, can be large and run in the background
+        // (`start_copies`, `start_moves`).
         let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
         let into = |path: &PathBuf| (path.clone(), t.join(path.file_name().unwrap_or_default()));
 
         // Bring non-model files in unchanged.
+        let (across, others): (Vec<PathBuf>, Vec<PathBuf>) = others
+            .into_iter()
+            .partition(|path| move_others && crosses_volumes(path, &t));
+        if !across.is_empty() {
+            any_ok = true;
+            let host = w.window_handle();
+            let moves = across.iter().map(into).collect();
+            self.start_moves(moves, Some(host), cx, move |_, moved, cx| {
+                for (from, to) in moved {
+                    open_tabs::renamed(&from, &to, cx);
+                    let _ = host.update(cx, |_, window, cx| say_imported(&from, window, cx));
+                }
+            });
+        }
         if !others.is_empty() {
             let moved = if move_others {
                 self.move_with_tabs(&others, &t, cx)

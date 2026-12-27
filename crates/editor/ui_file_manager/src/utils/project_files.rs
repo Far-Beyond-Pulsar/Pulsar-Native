@@ -42,6 +42,28 @@ fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
     }
 }
 
+/// Whether moving `from` into `folder` means copying: they are on different
+/// drives (or mounts), so a rename cannot do it.
+#[cfg(unix)]
+pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    match (std::fs::metadata(from), std::fs::metadata(folder)) {
+        (Ok(from), Ok(folder)) => from.dev() != folder.dev(),
+        _ => false,
+    }
+}
+
+/// Whether moving `from` into `folder` means copying: they are on different
+/// drives, so a rename cannot do it.
+#[cfg(not(unix))]
+pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
+    let drive = |path: &Path| match path.components().next() {
+        Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_ascii_lowercase()),
+        _ => None,
+    };
+    drive(from) != drive(folder)
+}
+
 /// Whether `a` and `b` are one local file: on a case-insensitive filesystem
 /// `Readme.md` renamed to `README.md` finds "itself" at the new name.
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -199,12 +221,37 @@ impl FileManagerDrawer {
     }
 
     /// Copy each `(from, to)` in the background: a paste, duplicate or import
-    /// can be gigabytes. Copies run one at a time, in the order asked, and
-    /// quitting waits for them. Failures are shown in `window`; `then` gets
-    /// the copies that worked.
+    /// can be gigabytes. Copies run one at a time, in the order asked, on
+    /// their own thread so saves do not wait for them, and quitting waits for
+    /// them. Failures are shown in `window`; `then` gets the copies that
+    /// worked.
     pub(crate) fn start_copies(
         &mut self,
         copies: Vec<(PathBuf, PathBuf)>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        self.start_transfers(copies, false, window, cx, then);
+    }
+
+    /// Move each `(from, to)` that no rename can, as [`Self::start_copies`]
+    /// copies: the original is removed once its copy is whole. `then` gets
+    /// those that worked.
+    pub(crate) fn start_moves(
+        &mut self,
+        moves: Vec<(PathBuf, PathBuf)>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        self.start_transfers(moves, true, window, cx, then);
+    }
+
+    fn start_transfers(
+        &mut self,
+        copies: Vec<(PathBuf, PathBuf)>,
+        remove_originals: bool,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
@@ -214,11 +261,20 @@ impl FileManagerDrawer {
         }
         let targets: Vec<PathBuf> = copies.iter().map(|(_, to)| to.clone()).collect();
         self.copying.extend(targets.iter().cloned());
-        let done = editor_task_queue::writes::write("Copy project files", move || {
+        let touched = copies
+            .iter()
+            .flat_map(|(from, to)| [from.clone(), to.clone()])
+            .collect();
+        let done = editor_task_queue::writes::copy(touched, "Copy project files", move || {
             copies
                 .into_iter()
                 .map(|(from, to)| {
-                    let result = copy_new(&from, &to);
+                    let mut result = copy_new(&from, &to);
+                    if remove_originals && result.is_ok() {
+                        result = engine_fs::virtual_fs::delete_path(&from).map_err(|error| {
+                            anyhow::anyhow!("copied, but the original stays: {error:#}")
+                        });
+                    }
                     (from, to, result)
                 })
                 .collect::<Vec<_>>()
@@ -430,6 +486,14 @@ impl FileManagerDrawer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn only_another_drive_makes_a_move_a_copy() {
+        let into = |from: &str| crosses_volumes(Path::new(from), Path::new("C:/project/Maps"));
+        assert!(into("D:/textures/rock.png"));
+        assert!(!into("c:/downloads/rock.png"));
+    }
 
     #[test]
     fn a_taken_name_gets_a_copy_suffix_before_its_extension() {
