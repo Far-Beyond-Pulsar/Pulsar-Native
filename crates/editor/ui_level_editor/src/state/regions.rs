@@ -68,29 +68,27 @@ impl SceneDomain {
     }
 
     /// Put what was read of closed regions into the level. `files` is what it was
-    /// read from: when another level is open by now, nothing happens.
+    /// read from: when another level is open by now, nothing happens. `false`, and
+    /// nothing happens: they have to be read again, because a change in the files
+    /// was followed since. That is for a worker, so it is not done here.
     pub(crate) fn open_regions(
         &mut self,
         files: &Handle,
         prepared: PreparedLevel,
-    ) -> Result<(), RegionsBusy> {
+    ) -> Result<bool, RegionsBusy> {
         if let Some(busy) = self.regions_busy() {
             return Err(busy);
         }
         let now = split_files::files_of(&self.world());
         if !now.is_some_and(|now| Arc::ptr_eq(&now, files)) {
-            return Ok(());
+            return Ok(true);
         }
-        match level_io::regions_up_to_date(files, prepared) {
-            Ok(prepared) => self.bring_regions(files, prepared),
-            Err(error) => {
-                tracing::error!("{error}");
-                self.pending_notice = Some(error);
-                return Ok(());
-            }
+        if !level_io::is_up_to_date(files, &prepared) {
+            return Ok(false);
         }
+        self.bring_regions(files, prepared);
         self.regions_changed();
-        Ok(())
+        Ok(true)
     }
 
     /// Put `prepared`, just read from `files`, into the level, and what another

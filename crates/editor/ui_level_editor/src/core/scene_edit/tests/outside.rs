@@ -253,12 +253,10 @@ fn a_region_read_before_a_change_comes_in_as_the_files_are() {
     });
     assert_eq!(report(&editor, &[]), Report::default());
     let expected = in_files(&editor.level);
-    editor
-        .state
-        .write()
-        .scene
-        .open_regions(&files, read)
-        .unwrap();
+    let opened = editor.state.write().scene.open_regions(&files, read);
+    assert_eq!(opened, Ok(false), "nothing waits for the disk here");
+    assert_eq!(editor.id("start-3"), None);
+    editor.open(&middle);
     assert_eq!(here(&editor), expected);
     assert_eq!(editor.id("Barn"), Some(renamed));
     assert_eq!(editor.id("start-4"), None);

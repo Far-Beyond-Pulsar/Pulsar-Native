@@ -19,24 +19,30 @@ pub(crate) fn open(state: StateArc, regions: BTreeSet<Region>, window: &mut Wind
     let Some(files) = files.filter(|_| !regions.is_empty()) else {
         return;
     };
-    let read_from = Arc::clone(&files);
-    let read = cx.background_executor().spawn(async move {
-        level_io::prepare_regions(&read_from, &regions, &classes::project_registry())
-    });
     window
-        .spawn(cx, async move |cx| {
+        .spawn(cx, async move |cx| loop {
+            let (read_from, wanted) = (Arc::clone(&files), regions.clone());
+            let read = cx.background_executor().spawn(async move {
+                level_io::prepare_regions(&read_from, &wanted, &classes::project_registry())
+            });
             let read = read.await;
-            let _ = cx.update(|window, cx| {
+            let is_done = cx.update(|window, cx| {
                 let opened = read.and_then(|prepared| {
                     let opened = state.write().scene.open_regions(&files, prepared);
                     opened.map_err(regions::RegionsBusy::text)
                 });
                 match opened {
-                    Ok(()) => remember(&state, cx),
+                    Ok(true) => remember(&state, cx),
+                    Ok(false) => return false,
                     Err(error) => window.push_notification(Notification::error(error), cx),
                 }
                 window.refresh();
+                true
             });
+            // An error: the window is gone.
+            if is_done.unwrap_or(true) {
+                break;
+            }
         })
         .detach();
 }

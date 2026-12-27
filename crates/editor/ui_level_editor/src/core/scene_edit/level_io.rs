@@ -916,17 +916,10 @@ pub(crate) fn prepare_regions(
     Ok(prepared)
 }
 
-/// `prepared` ([`prepare_regions`]), or the same regions read once more when a
-/// change in the files `open` was followed since: what was read may be older, and
-/// a save would take it for an edit.
-pub(crate) fn regions_up_to_date(
-    open: &super::split_files::Handle,
-    prepared: PreparedLevel,
-) -> Result<PreparedLevel, String> {
-    if prepared.from.followed == super::split_files::followed(open) {
-        return Ok(prepared);
-    }
-    prepare_regions(open, &prepared.closed, &prepared.registry)
+/// Whether no change in the files `open` was followed since [`prepare_regions`]
+/// read them. Else `prepared` may be older, and a save would take it for an edit.
+pub(crate) fn is_up_to_date(open: &super::split_files::Handle, prepared: &PreparedLevel) -> bool {
+    prepared.from.followed == super::split_files::followed(open)
 }
 
 /// The files `open` are known as `prepared` ([`prepare_regions`]) read them. For

@@ -94,7 +94,8 @@ impl Editor {
     pub fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
-        self.state.write().scene.open_regions(&files, read).unwrap();
+        let opened = self.state.write().scene.open_regions(&files, read);
+        assert_eq!(opened, Ok(true));
     }
 
     fn regions(&self) -> Vec<split_files::RegionInfo> {
