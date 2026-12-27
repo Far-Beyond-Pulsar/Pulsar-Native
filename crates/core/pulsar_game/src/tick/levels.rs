@@ -377,9 +377,9 @@ fn prepare(
     // stay too, in every zone, for it to come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
-    // Limit: what is in a layer leaves with it, also under a space that one
-    // zone has, a planet that acts. What is out when the planet goes to another
-    // zone does not go with it.
+    // Limit: what is in a layer leaves with it, also under an object that one
+    // zone has and that is no folder. What is out when that object goes to
+    // another zone does not go with it and is lost there.
     let mut kept = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
