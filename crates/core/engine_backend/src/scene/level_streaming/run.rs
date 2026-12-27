@@ -399,8 +399,13 @@ impl LevelStreaming {
         let here = members.iter();
         let here = here.filter(|object| !skipped.contains(object.id.as_str()));
         let part = part_of(from, here.cloned().collect(), from.components.clone());
-        let brought = LevelHydration::of_part(Arc::new(part))
-            .and_then(|mut hydration| hydration.step(world, Duration::MAX));
+        let brought = LevelHydration::of_part(Arc::new(part)).and_then(|mut hydration| {
+            let brought = hydration.step(world, Duration::MAX);
+            if brought.is_err() {
+                despawn(world, hydration.spawned());
+            }
+            brought
+        });
         if let Err(error) = &brought {
             self.failed(cell, &error.to_string());
         }

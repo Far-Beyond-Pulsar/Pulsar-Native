@@ -201,3 +201,21 @@ fn a_cell_comes_in_without_the_tree_that_was_destroyed_on_the_way() {
         go(&mut streaming, &mut world, 5000.0);
     }
 }
+
+/// Its components cannot be read, so nothing of it is in the world.
+#[test]
+fn an_object_that_cannot_be_kept_leaves_nothing_behind() {
+    let broken = json!([{"class_name": "StreamingPassive", "data": {"target": 5}}]);
+    // Not validated: that would refuse the level.
+    let mut prepared = prepare(vec![
+        in_layer(object("broken", 0.0, None, broken), "quest"),
+        object("house", 0.0, None, block(1.0)),
+    ]);
+    let cells = prepared.split_for_streaming(&Default::default()).unwrap();
+    assert_eq!(cells.objects(), 2);
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    let mut streaming = LevelStreaming::new(cells);
+    assert!(!streaming.keep(&mut world, "broken"));
+    assert!(ids(&world).is_empty());
+}
