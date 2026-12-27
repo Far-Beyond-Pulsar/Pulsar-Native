@@ -786,7 +786,7 @@ pub(super) struct ComponentRecord {
 }
 
 impl ComponentRecord {
-    fn into_instance(self) -> pulsar_scene_model::ComponentInstance {
+    pub(super) fn into_instance(self) -> pulsar_scene_model::ComponentInstance {
         pulsar_scene_model::ComponentInstance {
             class_name: self.class_name,
             enabled: self.enabled,
