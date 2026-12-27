@@ -5,6 +5,53 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 /// How soon a class that could not be read is read again while it is dragged.
 const CLASS_READ_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Whether the dragged file is there. A drag samples the pointer on every
+/// move and the UI thread never asks the disk, so a task asks once a drag.
+pub(super) struct DragFile {
+    path: PathBuf,
+    /// `None` until the task answers.
+    there: Option<bool>,
+}
+
+/// What a pointer sample does about the dragged file.
+#[derive(Debug, PartialEq, Eq)]
+enum DragSample {
+    /// The first sample of this file: ask, and place meanwhile.
+    Ask,
+    /// There, or not answered yet.
+    Place,
+    /// Not there.
+    Refuse,
+}
+
+fn sample_drag_file(held: &mut Option<DragFile>, path: &std::path::Path) -> DragSample {
+    match held {
+        Some(file) if file.path == path => match file.there {
+            Some(false) => DragSample::Refuse,
+            _ => DragSample::Place,
+        },
+        _ => {
+            *held = Some(DragFile {
+                path: path.to_path_buf(),
+                there: None,
+            });
+            DragSample::Ask
+        }
+    }
+}
+
+/// Keep the task's answer. `true` when the preview of this drag has to go.
+/// An answer for a drag that ended, or for another file, changes nothing.
+fn answer_drag_file(held: &mut Option<DragFile>, path: &std::path::Path, there: bool) -> bool {
+    match held {
+        Some(file) if file.path == path && file.there.is_none() => {
+            file.there = Some(there);
+            !there
+        }
+        _ => false,
+    }
+}
+
 /// Where reading the dragged class is.
 pub(super) enum ClassRead {
     Reading,
@@ -249,11 +296,6 @@ impl HelioViewport {
             return;
         }
         let path = PathBuf::from(&payload.engine_path);
-        if payload.kind != AssetKind::Blueprint
-            && !engine_fs::virtual_fs::exists(&path).unwrap_or(false)
-        {
-            return;
-        }
         // Remember every pointer sample before querying the renderer. The
         // render thread owns the same mutex and a missed try_lock must never
         // turn into a stale release position.
@@ -263,6 +305,13 @@ impl HelioViewport {
         // lands during a later drag places nothing.
         let start_monitor = !self.placement_monitor_running;
         self.placement_monitor_running = true;
+        if payload.kind != AssetKind::Blueprint && !self.drag_file_may_be_there(&path, cx) {
+            // The monitor forgets the answer when the drag ends.
+            if start_monitor {
+                self.start_placement_monitor(window, cx);
+            }
+            return;
+        }
         // Only the preview's creation needs the class; moving it does not.
         let class = if payload.kind == AssetKind::Blueprint && self.active_placement.is_none() {
             let Some(held) = self.placement_class(&path, window, cx) else {
@@ -397,6 +446,32 @@ impl HelioViewport {
         }
     }
 
+    /// `false` once a task has found the dragged file missing.
+    fn drag_file_may_be_there(&mut self, path: &std::path::Path, cx: &mut Context<Self>) -> bool {
+        use ui_common::in_task::InTask as _;
+
+        match sample_drag_file(&mut self.placement_file, path) {
+            DragSample::Refuse => false,
+            DragSample::Place => true,
+            DragSample::Ask => {
+                let asked = path.to_path_buf();
+                let answered = asked.clone();
+                cx.in_task(
+                    TaskDescription::new("Find a dragged asset", "assets", TaskDuration::Short),
+                    move |_| engine_fs::virtual_fs::exists(&asked).unwrap_or(false),
+                    move |viewport: &mut Self, there, cx| {
+                        if answer_drag_file(&mut viewport.placement_file, &answered, there) {
+                            viewport.remove_placement_preview();
+                            cx.notify();
+                        }
+                    },
+                )
+                .detach();
+                true
+            }
+        }
+    }
+
     fn start_placement_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -448,6 +523,7 @@ impl HelioViewport {
         self.pending_placement = None;
         self.placement_retry_needed = false;
         self.placement_class = None;
+        self.placement_file = None;
         let mut state = self.shared_state.write();
         let engine = self
             .gpu_engine
@@ -464,6 +540,11 @@ impl HelioViewport {
         self.pending_placement = None;
         self.placement_retry_needed = false;
         self.placement_class = None;
+        self.placement_file = None;
+        self.remove_placement_preview();
+    }
+
+    fn remove_placement_preview(&mut self) {
         let Some((id, _, _)) = self.active_placement.take() else {
             return;
         };
@@ -691,5 +772,31 @@ impl HelioViewport {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{answer_drag_file, sample_drag_file, DragSample};
+    use std::path::Path;
+
+    #[test]
+    fn a_drag_asks_about_its_file_once() {
+        let (mesh, other) = (Path::new("a.mesh"), Path::new("b.mesh"));
+        let mut held = None;
+        assert_eq!(sample_drag_file(&mut held, mesh), DragSample::Ask);
+        // Every later sample of the drag, before and after the answer.
+        assert_eq!(sample_drag_file(&mut held, mesh), DragSample::Place);
+        assert!(!answer_drag_file(&mut held, mesh, true));
+        assert_eq!(sample_drag_file(&mut held, mesh), DragSample::Place);
+        assert_eq!(sample_drag_file(&mut held, other), DragSample::Ask);
+        // A late answer for the first file is not the second one's.
+        assert!(!answer_drag_file(&mut held, mesh, false));
+        assert!(answer_drag_file(&mut held, other, false));
+        assert_eq!(sample_drag_file(&mut held, other), DragSample::Refuse);
+        // The drag ended: its answer is not kept, and a late one is dropped.
+        held = None;
+        assert!(!answer_drag_file(&mut held, other, false));
+        assert_eq!(sample_drag_file(&mut held, other), DragSample::Ask);
     }
 }

@@ -108,7 +108,10 @@ impl PieSession {
             tick_loop.adopt_open_level(&level);
         }
         if let Some(content) = pulsar_content::current() {
-            crate::standalone::start_game_instance(&mut tick_loop, &content);
+            // Read ahead by the host: this runs on the editor's UI thread.
+            if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
+                tick_loop.start_game_instance(&class);
+            }
         }
         if streams && !tick_loop.level_load_pending() {
             tick_loop.request_level(level);
