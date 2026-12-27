@@ -125,7 +125,7 @@ pub(crate) fn is_path(path: &str) -> bool {
 }
 
 /// Safe as one component of a path and of an address.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     !name.is_empty()
         && !name.ends_with('.')
         && name != ".."
@@ -173,6 +173,31 @@ mod tests {
             "https://x.test/1.2.3/bin/x.dll"
         );
         assert_eq!(external.host(), "x.test");
+    }
+
+    #[test]
+    fn a_plugin_whose_id_would_leave_the_folder_cannot_list_externals() {
+        let parse = |id: &str| {
+            PluginDescriptor::parse(&format!(
+                r#"
+                id = "{id}"
+                name = "X"
+                root = "x"
+                [[external]]
+                id = "sdk"
+                name = "S"
+                vendor = "V"
+                version = "1"
+                url = "https://x.test"
+                license = {{ path = "L", size = 1, sha256 = "{SHA}" }}
+                files = [{{ path = "f", size = 1, sha256 = "{SHA}" }}]
+                "#
+            ))
+        };
+        assert!(parse("x.sdk").is_ok());
+        for id in ["..", "../x", "x/y", "C:x"] {
+            assert!(parse(id).is_err(), "{id}");
+        }
     }
 
     #[test]

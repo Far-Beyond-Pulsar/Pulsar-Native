@@ -22,6 +22,31 @@ static FAILED_FILE_INDEX_OPENS: OnceLock<
 /// before the next caller tries again.
 const FAILED_OPEN_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The key each project root is held under, by the root as a caller spells it.
+static INDEX_KEYS: OnceLock<parking_lot::Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
+
+/// The key `project_root`'s index is held under. Working it out asks the disk,
+/// and whoever resolves an asset link every frame asks for the index, so it is
+/// worked out once a root.
+fn index_key(project_root: &Path) -> PathBuf {
+    let keys = INDEX_KEYS.get_or_init(Default::default);
+    if let Some(key) = keys.lock().get(project_root) {
+        return key.clone();
+    }
+    match crate::virtual_fs::canonicalize(project_root) {
+        Ok(canonical) => {
+            let key = normalize_absolute_path(canonical);
+            // A relative root means another folder once the process moves.
+            if project_root.is_absolute() {
+                keys.lock().insert(project_root.to_path_buf(), key.clone());
+            }
+            key
+        }
+        // Not there (yet): ask again next time.
+        Err(_) => normalize_absolute_path(project_root.to_path_buf()),
+    }
+}
+
 /// Get the process-shared index for a local project, creating and populating
 /// the cache the first time it is requested. Remote and P2P projects return
 /// `Ok(None)` so callers can use their provider's native listing path.
@@ -34,10 +59,7 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
     if crate::virtual_fs::is_remote() || crate::is_cloud_path(project_root) {
         return Ok(None);
     }
-    let key = normalize_absolute_path(
-        crate::virtual_fs::canonicalize(project_root)
-            .unwrap_or_else(|_| project_root.to_path_buf()),
-    );
+    let key = index_key(project_root);
     let indexes = SHARED_FILE_INDEXES.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
     let existing = { indexes.lock().get(&key).cloned() };
     if let Some(index) = existing {

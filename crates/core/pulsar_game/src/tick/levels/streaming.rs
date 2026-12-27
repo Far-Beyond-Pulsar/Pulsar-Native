@@ -62,6 +62,7 @@ impl TickLoop {
             let sources = viewed_from(&store.world, &self.view_targets);
             if streaming.is_settled(&sources) {
                 self.saves.follow(&store.world);
+                streaming.follow(&store.world);
                 return;
             }
             sources

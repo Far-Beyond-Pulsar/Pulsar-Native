@@ -6,6 +6,9 @@
 //! so a long capture does not hold up the window for longer than one frame.
 
 use super::*;
+use editor_task_queue::{TaskDescription, TaskDuration};
+use std::collections::BTreeMap;
+use std::path::Path;
 
 /// Render a high-resolution image as GPU-sized tiles, freezing scene time for
 /// the whole sequence and streaming rows to a PNG so output size is not bounded
@@ -217,8 +220,8 @@ fn capture_viewport_tile(
 }
 
 /// Renders the current Helio scene into an offscreen texture, reads it back
-/// from the GPU, and writes it to `out_path` as a PNG. Used to capture
-/// project thumbnails on scene save.
+/// from the GPU, and has it written to `out_path` as a PNG (in a task,
+/// [`save_thumbnail`]). Used to capture project thumbnails on scene save.
 pub(super) fn capture_viewport_thumbnail(
     engine: &mut GpuRenderer,
     surface: &WgpuSurfaceHandle,
@@ -315,6 +318,108 @@ pub(super) fn capture_viewport_thumbnail(
     drop(data);
     staging.unmap();
 
+    save_thumbnail(
+        out_path.to_path_buf(),
+        Thumbnail {
+            width,
+            height,
+            pixels,
+        },
+    );
+}
+
+/// A thumbnail read back from the GPU, not yet on disk.
+struct Thumbnail {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+/// Thumbnails waiting for the disk. One writer at a time takes them, so a later
+/// save of a file always lands after an earlier one, and one still waiting is
+/// replaced by the next.
+struct ThumbnailQueue {
+    state: parking_lot::Mutex<QueueState>,
+}
+
+struct QueueState {
+    waiting: BTreeMap<PathBuf, Thumbnail>,
+    writing: bool,
+}
+
+/// The right to write what waits in a queue. Dropped without finishing (its
+/// task cancelled, or a panic), it frees the queue for the next writer.
+struct WriterTurn<'a>(&'a ThumbnailQueue);
+
+impl ThumbnailQueue {
+    const fn new() -> Self {
+        Self {
+            state: parking_lot::Mutex::new(QueueState {
+                waiting: BTreeMap::new(),
+                writing: false,
+            }),
+        }
+    }
+
+    /// Queue a thumbnail. A turn is returned when no writer has it: the caller
+    /// must then run one.
+    fn push(&self, path: PathBuf, thumbnail: Thumbnail) -> Option<WriterTurn<'_>> {
+        let mut state = self.state.lock();
+        state.waiting.insert(path, thumbnail);
+        if std::mem::replace(&mut state.writing, true) {
+            return None;
+        }
+        Some(WriterTurn(self))
+    }
+}
+
+impl WriterTurn<'_> {
+    fn run(self, mut write: impl FnMut(&Path, Thumbnail)) {
+        let queue = self.0;
+        loop {
+            let mut state = queue.state.lock();
+            let Some((path, thumbnail)) = state.waiting.pop_first() else {
+                state.writing = false;
+                // Freed here, under the lock: dropping the turn later would
+                // free it again, under a writer that may have started since.
+                std::mem::forget(self);
+                return;
+            };
+            drop(state);
+            write(&path, thumbnail);
+        }
+    }
+}
+
+impl Drop for WriterTurn<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().writing = false;
+    }
+}
+
+static THUMBNAILS: ThumbnailQueue = ThumbnailQueue::new();
+
+/// Encode and write `thumbnail` in a task. Nothing waits for it when the editor
+/// closes: the file is replaced whole, so an abandoned write leaves the
+/// previous thumbnail.
+fn save_thumbnail(path: PathBuf, thumbnail: Thumbnail) {
+    if let Some(turn) = THUMBNAILS.push(path, thumbnail) {
+        editor_task_queue::global().submit(
+            TaskDescription::new("Save level thumbnail", "level", TaskDuration::Short),
+            move |_| {
+                turn.run(write_thumbnail);
+                Ok::<(), String>(())
+            },
+        );
+    }
+}
+
+fn write_thumbnail(path: &Path, thumbnail: Thumbnail) {
+    let Thumbnail {
+        width,
+        height,
+        pixels,
+    } = thumbnail;
     let Some(rgba) = image::RgbaImage::from_raw(width, height, pixels) else {
         tracing::warn!(
             "[THUMBNAIL] Pixel buffer size mismatch for {}x{}",
@@ -330,17 +435,84 @@ pub(super) fn capture_viewport_thumbnail(
         .write_to(&mut png, image::ImageFormat::Png)
         .map_err(|e| e.to_string())
         .and_then(|()| {
-            engine_fs::virtual_fs::write_file(out_path, png.get_ref()).map_err(|e| e.to_string())
+            // A remote project's provider has no atomic replace.
+            if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(path) {
+                engine_fs::virtual_fs::write_file(path, png.get_ref())
+            } else {
+                engine_fs::virtual_fs::write_file_atomically(path, png.get_ref())
+            }
+            .map_err(|e| e.to_string())
         });
     match saved {
-        Ok(()) => tracing::info!(
-            "[THUMBNAIL] Saved viewport thumbnail to {}",
-            out_path.display()
-        ),
-        Err(e) => tracing::warn!("[THUMBNAIL] Failed to save {}: {}", out_path.display(), e),
+        Ok(()) => tracing::info!("[THUMBNAIL] Saved viewport thumbnail to {}", path.display()),
+        Err(e) => tracing::warn!("[THUMBNAIL] Failed to save {}: {}", path.display(), e),
     }
 }
 
 fn align_up(n: u32, align: u32) -> u32 {
     (n + align - 1) & !(align - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{save_thumbnail, write_thumbnail, Thumbnail, ThumbnailQueue};
+    use editor_task_queue::{blocking_snapshots, register_current_thread, ThreadRole, ThreadSpec};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    fn thumbnail(shade: u8) -> Thumbnail {
+        Thumbnail {
+            width: 2,
+            height: 2,
+            pixels: vec![shade; 16],
+        }
+    }
+
+    #[test]
+    fn a_later_save_wins_and_one_writer_runs_at_a_time() {
+        let queue = ThumbnailQueue::new();
+        let path = PathBuf::from("thumbnail.png");
+        let turn = queue
+            .push(path.clone(), thumbnail(1))
+            .expect("first writer");
+        assert!(queue.push(path.clone(), thumbnail(2)).is_none());
+        let mut written = Vec::new();
+        turn.run(|_, image| {
+            // Saved again while this one is written: the same writer takes it.
+            if image.pixels[0] == 2 {
+                assert!(queue.push(path.clone(), thumbnail(3)).is_none());
+                assert!(queue.push(path.clone(), thumbnail(4)).is_none());
+            }
+            written.push(image.pixels[0]);
+        });
+        assert_eq!(written, [2, 4]);
+
+        // A writer that never ran does not block the next one.
+        drop(queue.push(path.clone(), thumbnail(5)));
+        assert!(queue.push(path, thumbnail(6)).is_some());
+    }
+
+    #[test]
+    fn a_thumbnail_is_written_off_the_ui_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".pulsar").join("thumbnail.png");
+        // An older thumbnail is replaced.
+        write_thumbnail(&path, thumbnail(9));
+        let ui_path = path.clone();
+        std::thread::spawn(move || {
+            let _ui = register_current_thread(ThreadSpec::new("test-ui", ThreadRole::Main));
+            save_thumbnail(ui_path, thumbnail(200));
+            assert!(!blocking_snapshots()
+                .iter()
+                .any(|site| site.location.file().ends_with("thumbnail.rs")));
+        })
+        .join()
+        .unwrap();
+
+        let started = Instant::now();
+        while image::open(&path).map_or(true, |image| image.to_rgba8().as_raw()[0] != 200) {
+            assert!(started.elapsed() < Duration::from_secs(10), "never written");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }

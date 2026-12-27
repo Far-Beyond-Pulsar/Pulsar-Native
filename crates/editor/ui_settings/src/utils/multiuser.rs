@@ -21,6 +21,8 @@ pub struct MultiUserSettings {
     root: PathBuf,
     saved: Option<SyncMode>,
     edited: Option<SyncMode>,
+    /// Read with the rest: the pages are rebuilt on the UI thread.
+    participant: bool,
 }
 
 impl MultiUserSettings {
@@ -30,6 +32,7 @@ impl MultiUserSettings {
             root: root.to_path_buf(),
             saved,
             edited: saved,
+            participant: sync::is_participant_copy(root),
         }
     }
 
@@ -58,12 +61,14 @@ impl MultiUserSettings {
 
     /// Whether this copy may be edited only while connected.
     pub fn is_participant(&self) -> bool {
-        sync::is_participant_copy(&self.root)
+        self.participant
     }
 
     /// Make this copy an ordinary project again, at once.
-    pub fn edit_without_host(&self) -> Result<(), String> {
-        sync::forget_participation(&self.root).map_err(|e| e.to_string())
+    pub fn edit_without_host(&mut self) -> Result<(), String> {
+        sync::forget_participation(&self.root).map_err(|e| e.to_string())?;
+        self.participant = false;
+        Ok(())
     }
 
     /// Take what `written`, a copy of this that was saved, now holds as

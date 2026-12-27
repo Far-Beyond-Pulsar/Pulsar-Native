@@ -250,7 +250,9 @@ impl Harness {
     }
 
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
-        let renderer = HelioRenderer::new(state.scene.shared_scene());
+        let mut renderer = HelioRenderer::new(state.scene.shared_scene());
+        // Pictures are compared, whichever of the temporal sequence they are.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(impostor_scene::shipped_pipeline()));

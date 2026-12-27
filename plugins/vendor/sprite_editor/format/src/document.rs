@@ -935,6 +935,13 @@ impl Document {
         self.touch();
     }
 
+    /// The file differs from the sprite although the history is at its saved
+    /// step: an edit was undone while a newer state was being written.
+    pub fn mark_unsaved(&mut self) {
+        self.saved_at = None;
+        self.touch();
+    }
+
     fn after_history(&mut self) {
         self.stroke = None;
         self.clamp_active();

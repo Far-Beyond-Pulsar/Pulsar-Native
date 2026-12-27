@@ -1,0 +1,34 @@
+[package]
+name = "package_manager"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Packages from GitHub in a project: `[packages]` in Pulsar.toml, pulsar-package.toml, Pulsar.lock, choosing versions, fetching exact commits, and add, remove, update and restore. Content packages only: nothing from a package is built or run."
+
+[dependencies]
+# Project files, the package store and the path rules.
+engine_fs = { workspace = true }
+# The engine plugins a project has turned off, for the preview.
+pulsar_plugins = { workspace = true }
+# Which files make a class run, as the linked language plugins say.
+pulsar_language = { workspace = true }
+# Where the per-user app data is (the download cache).
+pulsar_install_layout = { workspace = true }
+git2 = { workspace = true }
+semver = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+# Rewrites Pulsar.toml without losing what the person wrote in it.
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+# Names that are one file on macOS.
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

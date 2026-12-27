@@ -87,6 +87,45 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::set_cursor_free")
+                .doc(
+                    "For a game whose player points with the mouse: while on, a click in the \
+                     `Game` input mode neither hides nor captures the cursor, and `MouseMoved` \
+                     carries its position. It stays across level loads.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Cursor Free")
+                .params(["free"])
+                .build(|free: bool| {
+                    request("game::set_cursor_free", HostRequest::SetCursorFree(free));
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_cursor_held")
+                .doc(
+                    "For the length of a drag (orbiting a camera): while on, the cursor is \
+                     hidden and held where it is, and `MouseMoved` goes on with `dx` and `dy`. \
+                     It is let go when the window's focus changes, on Escape, on a \
+                     switch to the `UI` input mode and when a level loads.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Cursor Held")
+                .params(["held"])
+                .build(|held: bool| {
+                    request("game::set_cursor_held", HostRequest::SetCursorHeld(held));
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::set_frame_rate_cap")
                 .doc(
                     "Draw at most this many frames a second (an options menu, saving power, \

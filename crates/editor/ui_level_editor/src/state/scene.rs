@@ -105,6 +105,9 @@ pub struct SceneDomain {
     /// The host's undo histories, when the editor was given them: the
     /// level's history is registered there under its file.
     pub undo_service: Option<UndoService>,
+    /// `current_scene` as the undo service knows it. Working it out asks the
+    /// disk, so a level load does it on its own thread.
+    document: Option<DocumentId>,
     /// The editor's `construct` pump: an editing session over this scene,
     /// run once per viewport frame (`engine_backend::scene::construct_pump`).
     /// Suspended while a Play-in-Editor game owns the world (the world's one
@@ -247,6 +250,7 @@ impl Default for SceneDomain {
             pending_selection_sync: false,
             history: new_history(),
             undo_service: None,
+            document: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
             shared_level: Default::default(),
@@ -279,6 +283,7 @@ impl SceneDomain {
             pending_selection_sync: self.pending_selection_sync,
             history: new_history(),
             undo_service: self.undo_service.clone(),
+            document: self.document.clone(),
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
             shared_level: Default::default(),
@@ -397,6 +402,18 @@ impl SceneDomain {
     /// starts from that level's own history instead, so an undo never
     /// applies another level's edits.
     pub fn set_current_scene(&mut self, path: Option<PathBuf>, keep_history: bool) {
+        let document = path.as_deref().map(DocumentId::for_path);
+        self.set_current_scene_as(path, document, keep_history);
+    }
+
+    /// [`Self::set_current_scene`] with the file's id already worked out
+    /// (`DocumentId::for_path`, off the UI thread).
+    pub fn set_current_scene_as(
+        &mut self,
+        path: Option<PathBuf>,
+        document: Option<DocumentId>,
+        keep_history: bool,
+    ) {
         // Another level replaces the one the session shares: leave it rather
         // than send the new level over the old one's edits.
         if !keep_history && self.collab.is_some() {
@@ -409,8 +426,13 @@ impl SceneDomain {
         if !keep_history {
             self.history = new_history();
         }
-        if let (Some(service), Some(path)) = (&self.undo_service, &self.current_scene) {
-            service.adopt(&DocumentId::for_path(path), &self.history);
+        self.document = document;
+        self.adopt_history();
+    }
+
+    fn adopt_history(&self) {
+        if let (Some(service), Some(document)) = (&self.undo_service, &self.document) {
+            service.adopt(document, &self.history);
         }
     }
 
@@ -470,7 +492,7 @@ impl SceneDomain {
     /// so far.
     pub fn set_undo_service(&mut self, service: UndoService) {
         self.undo_service = Some(service);
-        self.set_current_scene(self.current_scene.clone(), true);
+        self.adopt_history();
     }
 
     /// The level's history, for menus and the host's undo service.
@@ -964,6 +986,17 @@ impl SceneDomain {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_loaded_level_is_known_to_undo_by_the_id_its_load_worked_out() {
+        let mut scene = super::SceneDomain::default();
+        let service = plugin_editor_api::undo::UndoService::new();
+        scene.set_undo_service(service.clone());
+        // Neither the file nor this id exists: nothing was asked of the disk.
+        let id = plugin_editor_api::undo::DocumentId::new("from the load");
+        scene.set_current_scene_as(Some("no/such.level".into()), Some(id.clone()), false);
+        assert!(service.view(&id).is_some());
+    }
+
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;

@@ -4,7 +4,6 @@ use crate::panel::SpriteEditor;
 use gpui::{App, AppContext as _, Window};
 use plugin_editor_api::*;
 use plugin_manager::{BuiltinEditorProvider, EditorContext};
-use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
 use ui::dock::PanelView;
@@ -71,24 +70,10 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Arc<dyn PanelView>, PluginError> {
-        let bytes = engine_fs::virtual_fs::read_file(&file_path).ok();
-        let document =
-            sprite_format::document::Document::from_file(Some(&file_path), bytes.as_deref())
-                .map_err(|message| PluginError::Other {
-                    message: t!(
-                        "Sprite.Error.Open",
-                        path = format!("{file_path:?}"),
-                        error = message
-                    )
-                    .to_string(),
-                })?;
         let undo = editor_context.services.undo.clone();
-        let readable = bytes.is_some();
-        let panel = cx.new(|cx| {
-            let mut editor = SpriteEditor::new(document, undo, window, cx);
-            editor.shareable = readable;
-            editor
-        });
+        // Read off the UI thread; a file that cannot be opened says so in the
+        // tab.
+        let panel = cx.new(|cx| SpriteEditor::open(file_path, undo, window, cx));
         Ok(Arc::new(panel))
     }
 }

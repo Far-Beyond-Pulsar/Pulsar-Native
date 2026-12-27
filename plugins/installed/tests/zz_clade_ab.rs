@@ -41,7 +41,9 @@
 //! is made, so each is a process of its own with one CLADE_AB_OUT: CLADE_AB_BAND=background, full (classic
 //! mesh, impostors off), impostor (everything narrower than 4096 px), clade (impostors off), then score.
 //! CLADE_AB_SWITCH_PIXELS must be the project's switch size in render pixels, or the distance is not the
-//! band's.
+//! band's. CLADE_AB_VIEW=<deferred debug view> draws the band's pictures in that view (8: the surfaces'
+//! material and crown occlusion), into a CLADE_AB_OUT of its own: the score then compares what each form
+//! holds there, and its pass or fail says nothing.
 
 use installed_plugins as _;
 use std::collections::BTreeMap;
@@ -1641,11 +1643,13 @@ fn clade_ab() {
                 "the impostor picture needs every atlas: {ready} of {want}"
             );
         }
+        let view = numf("CLADE_AB_VIEW", 0.0) as u32;
         for p in &plants {
             NEAR.with(|n| n.set(Some(near_cam(p))));
             let d = band_distance(p, size);
             let list = band_poses(p, d, azimuths);
             set_mode(&gpu, &state, &mut rd, mode, list[0].cam);
+            rd.editor_mailbox().set_viewport_debug_mode(view);
             settle(&gpu, &mut rd, list[0].cam, 120);
             for q in &list {
                 settle(&gpu, &mut rd, q.cam, settle_n.max(32));
@@ -1654,7 +1658,7 @@ fn clade_ab() {
                 image::save_buffer(&path, &gpu.read(), size, size, image::ColorType::Rgb8).unwrap();
             }
             println!(
-                "BAND {picture} {}: {} poses at {d:.1} m ({settings_line})",
+                "BAND {picture} {}: {} poses at {d:.1} m, view {view} ({settings_line})",
                 p.name,
                 list.len()
             );
