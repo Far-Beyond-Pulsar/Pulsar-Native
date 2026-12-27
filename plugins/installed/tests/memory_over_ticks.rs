@@ -144,6 +144,19 @@ fn measure_after(
     })
 }
 
+/// The live heap between two steps, without what another thread holds for a
+/// moment: the lowest of a few reads. What leaked is in every one of them.
+fn settled_heap() -> Heap {
+    let mut lowest = heap();
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = heap();
+        lowest.bytes = lowest.bytes.min(now.bytes);
+        lowest.blocks = lowest.blocks.min(now.blocks);
+    }
+    lowest
+}
+
 /// The live heap around every `window` of `step`s, past `warmup` of them.
 fn sample(
     name: &'static str,
@@ -155,12 +168,12 @@ fn sample(
         step();
     }
     let mut samples = Vec::with_capacity(SAMPLES);
-    samples.push(heap());
+    samples.push(settled_heap());
     for _ in 1..SAMPLES {
         for _ in 0..window.0 {
             step();
         }
-        samples.push(heap());
+        samples.push(settled_heap());
     }
     Outcome {
         name,
