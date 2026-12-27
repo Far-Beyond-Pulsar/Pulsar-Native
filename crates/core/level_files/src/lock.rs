@@ -3,7 +3,9 @@
 //!
 //! The lock files are in the folder for temporary files, not beside the level,
 //! where version control would see them. There is a fixed number of them, all
-//! empty: two levels that share one only wait for each other.
+//! empty: two levels that share one only wait for each other. Windows with another
+//! folder for temporary files (another user's, a sandbox's) and other machines are
+//! not waited for.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -17,9 +19,10 @@ use engine_fs::virtual_fs;
 /// How many lock files there are. A window rarely writes more than one level at a
 /// time, so few of them meet. A guess.
 const SLOTS: usize = 64;
-/// How long another window may write before this one gives up. A save of
-/// 200,000 files takes minutes; a window that hangs would never end. A guess.
-const PATIENCE: Duration = Duration::from_secs(120);
+/// How long another window may write before this one gives up: longer than a save
+/// of 200,000 files, which takes minutes. Without an end, a window that hangs
+/// would keep the level shut. A guess.
+const PATIENCE: Duration = Duration::from_secs(600);
 /// Between two looks at another window's lock: there is nothing to wait on.
 const PAUSE: Duration = Duration::from_millis(20);
 

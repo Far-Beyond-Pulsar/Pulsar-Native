@@ -41,6 +41,8 @@ const CACHE_VERSION: u32 = 2;
 impl Index {
     /// The objects of the split level `level`. With a `cache`, only files that
     /// changed since it was written are read; it may be deleted at any time.
+    /// Like [`crate::read`] it may finish a save or wait for one: not for the UI
+    /// thread.
     pub fn open(level: &Path, cache: Option<&Path>) -> Result<(Self, Vec<Problem>)> {
         journal::recover(level)?;
         let folder = objects_folder(level);

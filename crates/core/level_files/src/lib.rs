@@ -123,7 +123,8 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
 
 /// The level in `path`, whichever way it is stored. A save that was
 /// interrupted is finished first, which writes to the disk, and one that is
-/// still written is waited for: not for the UI thread.
+/// still written is waited for: not for the UI thread. One that begins while the
+/// files are read is not: some of them can then be from after it.
 pub fn read(path: &Path) -> Result<Read> {
     journal::recover(path)?;
     let level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;

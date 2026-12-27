@@ -415,6 +415,21 @@ fn a_reader_waits_for_a_save() {
     }
 }
 
+/// Two windows may write the way to one level differently.
+#[test]
+fn a_level_has_one_lock_however_its_path_is_written() {
+    let project = split_town();
+    let folder = objects_folder(&project.level);
+    let lock = lock::lock_file_of(&folder);
+    let around = folder.join("..").join("town.objects");
+    assert_eq!(lock::lock_file_of(&around), lock);
+    #[cfg(windows)]
+    {
+        let capitals = folder.to_string_lossy().to_uppercase();
+        assert_eq!(lock::lock_file_of(Path::new(&capitals)), lock);
+    }
+}
+
 /// Another window ended in its save, and this one saves without reading first.
 #[test]
 fn a_save_finishes_the_one_that_was_left() {
