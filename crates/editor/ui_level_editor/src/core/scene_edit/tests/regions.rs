@@ -42,10 +42,13 @@ fn object(name: &str, x: f64) -> SceneObjectData {
     }
 }
 
-/// Open what was read of `files`, with the state free after every step.
+/// Open what was read of `files`, with the state free after every step. No region
+/// was closed since it was read.
 fn open_read(state: &RwLock<LevelEditorState>, files: &split_files::Handle, read: PreparedLevel) {
     let slice = std::time::Duration::ZERO;
-    smol::block_on(open_prepared(state, files, read, slice)).unwrap();
+    let closings = split_files::closings(files);
+    let opened = smol::block_on(open_prepared(state, files, read, closings, slice));
+    assert!(opened.unwrap());
 }
 
 /// An editor with a split level open.
@@ -238,6 +241,38 @@ fn a_region_that_arrives_twice_does_not_bring_a_deleted_object_back() {
     open(every_one);
     assert_eq!(editor.id("start-3"), None);
     assert!(editor.id("start-0").is_some());
+}
+
+/// "Open all" reads for long. The person opens one region meanwhile, edits it,
+/// saves and closes it.
+#[test]
+fn what_was_read_before_an_edit_does_not_come_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let closings = split_files::closings(&files);
+    let old = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
+
+    editor.open(&middle);
+    editor.run(SceneCommand::SetName {
+        id: editor.id("start-3").unwrap(),
+        name: "Mill".into(),
+    });
+    editor.save();
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let saved = editor.files();
+
+    let slice = std::time::Duration::ZERO;
+    let opened = open_prepared(&editor.state, &files, old, closings, slice);
+    assert!(!smol::block_on(opened).unwrap(), "it has to be read again");
+    assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
+    smol::block_on(open_in_steps(&editor.state, &files, &all)).unwrap();
+    assert!(editor.id("Mill").is_some() && editor.id("start-3").is_none());
+    editor.save();
+    assert_eq!(editor.files(), saved);
 }
 
 #[test]

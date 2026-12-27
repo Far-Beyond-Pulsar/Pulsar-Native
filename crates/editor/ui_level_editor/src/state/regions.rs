@@ -190,23 +190,36 @@ pub(crate) async fn open_in_steps(
     files: &Handle,
     regions: &BTreeSet<Region>,
 ) -> Result<(), String> {
-    let prepared = level_io::prepare_regions(files, regions, &classes::project_registry())?;
-    open_prepared(state, files, prepared, SLICE).await
+    loop {
+        // Before the files are read: they change while a region is open.
+        let closings = split_files::closings(files);
+        let prepared = level_io::prepare_regions(files, regions, &classes::project_registry())?;
+        if open_prepared(state, files, prepared, closings, SLICE).await? {
+            return Ok(());
+        }
+    }
 }
 
-/// [`open_in_steps`] with what was read of `files`.
+/// [`open_in_steps`] with what was read of `files` when they had these
+/// [`split_files::closings`]. `false` when there were more since: nothing has
+/// opened, and the files have to be read again.
 pub(crate) async fn open_prepared(
     state: &RwLock<LevelEditorState>,
     files: &Handle,
     prepared: PreparedLevel,
+    closings: u64,
     slice: Duration,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let _one = ONE_AT_A_TIME.lock().await;
     let (_held, loading) = {
         // Nobody else finds the level free between the question and the hold.
         let state = state.write();
         if let Some(busy) = state.scene.regions_busy() {
             return Err(busy.text());
+        }
+        // No region closes from here on.
+        if split_files::closings(files) != closings {
+            return Ok(false);
         }
         (state.scene.hold(), begin_loading(&state))
     };
@@ -215,16 +228,16 @@ pub(crate) async fn open_prepared(
     };
     let arriving = bring_in(state, prepared, slice, &loading, &stays);
     let Some(arriving) = arriving else {
-        return Ok(());
+        return Ok(true);
     };
     let mut state = state.write();
     if !stays(&state.scene) {
         arriving.take_back(&mut state.scene.world_mut());
-        return Ok(());
+        return Ok(true);
     }
     arriving.have_opened(&state.scene.world());
     state.scene.regions_changed();
-    Ok(())
+    Ok(true)
 }
 
 fn begin_loading(state: &LevelEditorState) -> EditorLoadingTask {

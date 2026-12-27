@@ -92,6 +92,8 @@ pub struct Files {
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Another one after each change of regions.
     revision: u64,
+    /// See [`closings`].
+    closings: u64,
 }
 
 /// A number no other call gave.
@@ -225,6 +227,7 @@ pub(super) fn opened(
             closed,
             closed_objects,
             revision: next_revision(),
+            closings: 0,
         }))
     });
     let open = world.extension::<Open>();
@@ -333,6 +336,13 @@ pub(crate) fn closed_in(files: &Handle) -> BTreeSet<Region> {
     lock(files).closed.clone()
 }
 
+/// How often regions of this level were closed. What was read of its closed
+/// regions before the last time may be older than their files: a region can have
+/// been opened, edited, saved and closed since.
+pub(crate) fn closings(files: &Handle) -> u64 {
+    lock(files).closings
+}
+
 /// The objects of `regions` that are not in the world, read from their files,
 /// as a level in one file. It needs no lock on the world.
 pub(super) fn read_regions(
@@ -381,6 +391,7 @@ pub(super) fn regions_closed(
     }
     files.closed_objects.extend(gone);
     files.revision = next_revision();
+    files.closings += 1;
 }
 
 /// `level`, a copy of what is in the world, with the closed regions.
