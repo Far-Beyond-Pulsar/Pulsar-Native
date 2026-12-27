@@ -256,7 +256,7 @@ pub(super) async fn saves_done(state: &StateArc) {
 /// to read the world, which is the editor's until this changes it.
 pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
     saves_done(state).await;
-    crate::state::regions::bring_closed_regions(state)
+    crate::state::regions::bring_closed_regions(state).await
 }
 
 /// Save now on the calling thread, in order with every other save. For

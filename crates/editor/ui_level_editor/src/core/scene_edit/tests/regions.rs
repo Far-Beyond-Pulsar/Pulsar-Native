@@ -11,13 +11,14 @@ use std::sync::Arc;
 
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::extend::ExtensionUndo;
+use crate::scene_edit::arrival::Arriving;
 use crate::scene_edit::level_io::{
     hydrate, load_from_file, prepare_level_in_part, prepare_regions, save_to_file, write_level,
     PreparedLevel,
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
-use crate::state::regions::{bring_closed_regions, RegionsBusy};
+use crate::state::regions::{bring_closed_regions, open_in_steps, open_prepared, RegionsBusy};
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
 use crate::ui::save::{save_now, snapshot, SaveKind};
@@ -39,6 +40,12 @@ fn object(name: &str, x: f64) -> SceneObjectData {
         props: Default::default(),
         component_instances: None,
     }
+}
+
+/// Open what was read of `files`, with the state free after every step.
+fn open_read(state: &RwLock<LevelEditorState>, files: &split_files::Handle, read: PreparedLevel) {
+    let slice = std::time::Duration::ZERO;
+    smol::block_on(open_prepared(state, files, read, slice)).unwrap();
 }
 
 /// An editor with a split level open.
@@ -94,7 +101,7 @@ impl Editor {
     fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
-        self.state.write().scene.open_regions(&files, read).unwrap();
+        open_read(&self.state, &files, read);
     }
 
     fn regions(&self) -> Vec<split_files::RegionInfo> {
@@ -205,12 +212,7 @@ fn a_region_that_arrives_late_stays_out_of_another_level() {
     let other = sea(folder.path(), 600.0, true);
     load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
     editor.state.write().scene.close_regions(&middle).unwrap();
-    editor
-        .state
-        .write()
-        .scene
-        .open_regions(&files, read)
-        .unwrap();
+    open_read(&editor.state, &files, read);
     assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
     assert!(editor.regions().iter().all(|it| !it.is_open));
     editor.open(&middle);
@@ -229,11 +231,11 @@ fn a_region_that_arrives_twice_does_not_bring_a_deleted_object_back() {
     let read = |regions| prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
     let (every_one, one) = (read(&all), read(&middle));
 
-    let open = |read| editor.state.write().scene.open_regions(&files, read);
-    open(one).unwrap();
+    let open = |read| open_read(&editor.state, &files, read);
+    open(one);
     let id = editor.id("start-3").unwrap();
     editor.run(SceneCommand::RemoveObject { id });
-    open(every_one).unwrap();
+    open(every_one);
     assert_eq!(editor.id("start-3"), None);
     assert!(editor.id("start-0").is_some());
 }
@@ -302,6 +304,58 @@ fn a_region_closes_when_saved_and_an_undo_opens_it() {
     assert_eq!(editor.files(), before);
 }
 
+/// Another level opens, or the game stops, while a region is half in the world.
+#[test]
+fn a_region_that_is_interrupted_goes_out_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let before = editor.files();
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let read = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
+    let count = || get_all_objects(&editor.state.read().scene.world()).len();
+    {
+        let state = editor.state.read();
+        let mut world = state.scene.world_mut();
+        let mut arriving = Arriving::new(&world, read);
+        for number in 1..=4 {
+            assert!(arriving.step(&mut world));
+            assert_eq!(get_all_objects(&world).len(), number, "one at a time");
+        }
+        arriving.take_back(&mut world);
+    }
+    assert_eq!(count(), 0);
+    assert!(editor.regions().iter().all(|it| !it.is_open));
+    editor.save();
+    assert_eq!(editor.files(), before);
+    editor.open(&all);
+    assert_eq!(count(), 9);
+}
+
+/// Undo opens the region first, without stopping the editor, and then steps.
+#[test]
+fn what_an_undo_needs_opens_in_steps_before_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let name = "Mill".into();
+    editor.run(SceneCommand::SetName { id, name });
+    editor.save();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let needed = editor.state.read().scene.regions_of_next_step(false);
+    assert_eq!(needed, BTreeSet::from([Region { x: 0, z: 0 }]));
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    smol::block_on(open_in_steps(&editor.state, &files, &needed)).unwrap();
+    let mut state = editor.state.write();
+    assert!(!state.scene.is_held(), "the edit may go on");
+    assert!(state.scene.regions_of_next_step(false).is_empty());
+    assert!(state.scene.undo());
+    drop(state);
+    assert!(editor.id("start-0").is_some());
+}
+
 #[test]
 fn a_game_has_closed_regions_and_stop_closes_them() {
     let folder = tempfile::tempdir().unwrap();
@@ -313,13 +367,13 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     editor.state.write().scene.enter_play_mode();
     // A second time, as when Play is pressed again, nothing comes twice.
     for _ in 0..2 {
-        bring_closed_regions(&editor.state).unwrap();
+        smol::block_on(bring_closed_regions(&editor.state)).unwrap();
         assert_eq!(count(), 9);
     }
     editor.state.write().scene.exit_play_mode();
     assert_eq!(count(), 0);
     // Play was stopped before they were read.
-    bring_closed_regions(&editor.state).unwrap();
+    smol::block_on(bring_closed_regions(&editor.state)).unwrap();
     assert_eq!(count(), 0);
     let before = editor.files();
     editor.save();

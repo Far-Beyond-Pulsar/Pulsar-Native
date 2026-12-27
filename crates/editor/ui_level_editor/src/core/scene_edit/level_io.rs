@@ -7,6 +7,7 @@ use engine_fs::virtual_fs;
 use pulsar_class::ClassRegistry;
 use pulsar_scenedb::World;
 
+use super::arrival::Arriving;
 use super::classes::{self, project_registry};
 use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
@@ -563,14 +564,14 @@ pub(crate) struct PreparedLevel {
     pub(crate) components: HashMap<ObjectId, Vec<ComponentInstance>>,
     pub(crate) editor: LevelEditorFileState,
     pub(crate) world_settings: WorldSettingsData,
-    registry: ClassRegistry,
+    pub(super) registry: ClassRegistry,
     /// The files of a split level.
     split: Option<level_files::SplitLevel>,
     /// The objects that hydration has to bring in.
-    object_ids: Vec<ObjectId>,
+    pub(super) object_ids: Vec<ObjectId>,
     /// Where the objects of a split level are, and which regions stay closed.
     regions: HashMap<ObjectId, level_files::Region>,
-    closed: BTreeSet<level_files::Region>,
+    pub(super) closed: BTreeSet<level_files::Region>,
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Every object of a level with closed regions, in the level's order.
     order: Vec<ObjectId>,
@@ -852,42 +853,14 @@ pub(crate) fn prepare_regions(
     Ok(prepared)
 }
 
-/// Bring what [`prepare_regions`] read into the world, beside what is there.
-pub(crate) fn bring(world: &mut World, prepared: &mut PreparedLevel) {
-    profiling::profile_scope!("scene_edit::bring_regions");
-    // Another read may have opened a region of these meanwhile. What it brought
-    // may be edited or deleted since, so only what is still closed comes in.
-    let closed = super::split_files::closed_objects(world);
-    let is_new = |id: &ObjectId| closed.contains_key(id) && world.entity_for(id).is_none();
-    prepared.objects.retain(|object| is_new(&object.id));
-    prepared.components.retain(|id, _| is_new(id));
-    prepared.object_ids.retain(is_new);
-    for object in std::mem::take(&mut prepared.objects) {
-        let id = object.id.clone();
-        add_hydrated_object(world, object);
-        // Where it was among its siblings, not after them.
-        if let (Some(entity), Some(closed)) = (world.entity_for(&id), closed.get(&id)) {
-            world.insert(entity, SiblingIndex(closed.place));
-        }
-    }
-    for (id, components) in std::mem::take(&mut prepared.components) {
-        replace_components(world, &id, &components);
-    }
-    engine_backend::scene::frames::sync_spaces(world);
-    engine_backend::scene::sublevel_display::sync_level_instances_deferred(world);
-    for id in &prepared.object_ids {
-        if classes::class_instance(world, id).is_some()
-            && classes::rebuild_instance(world, id, &prepared.registry).is_none()
-        {
-            tracing::warn!(object = %id, "Its class is not in this project");
-        }
-    }
-}
-
-/// Open the regions of `prepared` in `world`.
-pub(crate) fn open_regions(world: &mut World, mut prepared: PreparedLevel) {
-    bring(world, &mut prepared);
-    super::split_files::regions_opened(world, &prepared.closed, &prepared.object_ids);
+/// Open the regions of `prepared`, which [`prepare_regions`] read, in `world`, in
+/// one go. The editor does it in steps (`state::regions::open_in_steps`), but for
+/// an undo that cannot wait.
+pub(crate) fn open_regions(world: &mut World, prepared: PreparedLevel) {
+    profiling::profile_scope!("scene_edit::open_regions");
+    let mut arriving = Arriving::new(world, prepared);
+    while arriving.step(world) {}
+    arriving.have_opened(world);
 }
 
 /// Take what is in `regions` out of `world`. Only right after a save: what is

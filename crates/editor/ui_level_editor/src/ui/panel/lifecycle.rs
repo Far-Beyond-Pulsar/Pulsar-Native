@@ -1,4 +1,3 @@
-use super::handlers::step_history;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
@@ -703,21 +702,23 @@ impl LevelEditorPanel {
                     .collect();
                 if !edits.is_empty() {
                     let mut stepped = false;
-                    {
-                        let mut s = poll_state.write();
-                        for edit in edits {
-                            match edit {
-                                ViewportEdit::Moved(drag) => {
-                                    crate::extend::tool_handles_moved(&mut s, &drag.moved);
-                                    s.scene.record_gizmo_drag(&drag.moved);
-                                }
-                                ViewportEdit::Undo => stepped |= step_history(&mut s, false),
-                                ViewportEdit::Redo => stepped |= step_history(&mut s, true),
+                    let step = |redo| {
+                        let executor = cx.background_executor();
+                        crate::ui::regions::step_history(&poll_state, redo, executor)
+                    };
+                    for edit in edits {
+                        match edit {
+                            ViewportEdit::Moved(drag) => {
+                                let mut s = poll_state.write();
+                                crate::extend::tool_handles_moved(&mut s, &drag.moved);
+                                s.scene.record_gizmo_drag(&drag.moved);
                             }
+                            ViewportEdit::Undo => stepped |= step(false),
+                            ViewportEdit::Redo => stepped |= step(true),
                         }
-                        // The step may have changed the selection.
-                        s.scene.pending_selection_sync |= stepped;
                     }
+                    // The step may have changed the selection.
+                    poll_state.write().scene.pending_selection_sync |= stepped;
                     if stepped {
                         cx.update(|cx| {
                             let _ = this.update(cx, |_, cx| cx.notify());
