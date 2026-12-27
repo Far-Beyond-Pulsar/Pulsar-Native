@@ -228,7 +228,7 @@ impl PluginManagerWindow {
                         this.packages.unreadable = Some(why);
                     }
                 }
-                this.reload();
+                this.reload(cx);
                 cx.notify();
             },
         ));
@@ -313,11 +313,11 @@ impl PluginManagerWindow {
             }
             News::Applied(result) => {
                 self.packages.session.applied(token, result);
-                self.reload();
+                self.reload(cx);
             }
             News::Checked(result) => {
                 self.packages.session.checked(token, result);
-                self.reload();
+                self.reload(cx);
             }
             News::Copied(result) => self.packages.session.copied(token, result),
         }
