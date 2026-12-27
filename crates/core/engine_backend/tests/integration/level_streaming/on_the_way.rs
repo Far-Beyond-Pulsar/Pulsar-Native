@@ -1,6 +1,7 @@
 //! What happens while something is on the move or on its way in or out.
 
 use super::*;
+use engine_backend::scene::SpawnObject;
 
 /// A viewer on a planet that flies along sees as far as one at rest, and what
 /// is ahead of them when they run over its ground.
@@ -106,4 +107,44 @@ fn a_layer_that_is_off_for_a_tick_loses_nothing() {
         go(&mut streaming, &mut world, 0.0);
         assert_eq!(ids(&world), ["fire", "house", "tent"]);
     }
+}
+
+/// A server turns a layer on and speaks of an object in it, both between two
+/// steps: that object is the level's own.
+#[test]
+fn an_object_of_a_layer_that_was_just_turned_on_can_be_kept() {
+    for load in WAYS {
+        let (mut world, mut streaming) = quest(load);
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, 0.0);
+        assert!(!streaming.keep(&mut world, "fire"), "its layer is off");
+
+        layers::set_on(&world, "quest", true);
+        assert!(streaming.keep(&mut world, "fire"));
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["fire", "house", "tent"]);
+        assert!(streaming.changes().failed.is_empty());
+    }
+}
+
+/// Someone else made an object of a layer while it was off here. The rest of
+/// its cell comes in all the same when the layer is turned on.
+#[test]
+fn a_copy_of_an_object_does_not_keep_its_cell_out() {
+    let mark = |id: &str| in_layer(object(id, 0.0, None, passive()), "quest");
+    let (mut world, cells) = load(vec![mark("copied"), mark("other")]);
+    let cells = cells.unwrap();
+    assert_eq!(cells.len(), 1);
+    let settings = json!({"layers_off_at_start": "quest"});
+    layers::begin(&world, cells.layers(), &settings, Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    let copy = world.spawn_object(SpawnObject::new("copy").with_id("copied".to_owned()));
+    let copy = copy.unwrap();
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["copied", "other"]);
+    assert_eq!(world.entity_for("copied"), Some(copy));
+    assert!(streaming.changes().failed.is_empty());
 }

@@ -265,7 +265,7 @@ impl LevelStreaming {
     /// step takes out what is of a layer that is off. It waits for the disk.
     pub fn bring_what_is_kept(&mut self, world: &mut World) {
         for id in std::mem::take(&mut self.plan.kept) {
-            if self.keep(world, &id) {
+            if self.keep_in_any_layer(world, &id) {
                 let unit = self.plan.unit_of[&id];
                 if let Some(cell) = self.cell_with(unit) {
                     self.leftover.push((cell, unit));
@@ -333,6 +333,14 @@ impl LevelStreaming {
     /// it in the world until the level ends. `false` for an object that does
     /// not stream, or that play destroyed. It waits for the disk.
     pub fn keep(&mut self, world: &mut World, stable_id: &str) -> bool {
+        // Its layer may have been turned on since the last step.
+        self.follow_layers(world);
+        self.keep_in_any_layer(world, stable_id)
+    }
+
+    /// [`Self::keep`], with the layers as the last step saw them: before the
+    /// first one all of them are on.
+    fn keep_in_any_layer(&mut self, world: &mut World, stable_id: &str) -> bool {
         let Some(unit) = self.plan.unit_of.get(stable_id).copied() else {
             return false;
         };
@@ -622,6 +630,24 @@ impl LevelStreaming {
         }
     }
 
+    /// Of a unit that is out: an object of it that is in the world all the same,
+    /// such as a server's copy, made while its layer was off here. A second one
+    /// would keep the whole cell out, so the unit counts as in the world, and
+    /// what else is in it does not come.
+    fn leave_what_is_there(&mut self, world: &World, unit: usize, cell: &SceneFile) {
+        if self.units[unit] != Presence::Out {
+            return;
+        }
+        let mut members = self.members(unit, cell).iter();
+        if let Some(there) = members.find(|object| world.entity_for(&object.id).is_some()) {
+            tracing::warn!(
+                object = %there.id,
+                "It is in the world already, so the level's own does not come in"
+            );
+            self.units[unit] = Presence::Stays;
+        }
+    }
+
     /// The objects of `unit` that do not come in: what play destroyed, with
     /// all below it, and everything of a unit that is in the world for good.
     fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
@@ -659,6 +685,7 @@ impl LevelStreaming {
         let mut objects: Option<Vec<SceneObject>> = None;
         for unit in units {
             self.forget_orphans(world, unit, &all);
+            self.leave_what_is_there(world, unit, &all);
             let range = self.plan.units[unit].objects();
             let members = self.members(unit, &all);
             let skipped = self.skipped(unit, members);
