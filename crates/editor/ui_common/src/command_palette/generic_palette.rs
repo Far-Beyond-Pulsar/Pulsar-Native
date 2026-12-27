@@ -110,6 +110,14 @@ impl<D: PaletteDelegate> GenericPalette<D> {
         &mut self.delegate
     }
 
+    /// Show what the delegate has now, under the search already typed: for one
+    /// whose items arrive after the palette opened.
+    pub fn delegate_changed(&mut self, cx: &mut Context<Self>) {
+        let query = self.search_input.read(cx).text().to_string();
+        self.update_filter(&query);
+        cx.notify();
+    }
+
     /// Reset filter state for a fresh palette open
     /// Called when the palette is reopened to clear search and reset selection
     pub fn reset_filter(&mut self) {

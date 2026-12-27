@@ -693,6 +693,10 @@ impl NativeRegistry {
     /// component method, component accessor and property, every
     /// [`NativeRegistration`], and every [`NativeProvider`]'s natives.
     pub fn with_engine_natives() -> Self {
+        // Here, for every caller: the editor's compilers, checks and language
+        // servers build their natives without ever starting a script runtime,
+        // and the plugins may differ from those the types were collected for.
+        TypeRegistry::refresh();
         let mut registry = Self::new();
         crate::stdlib::register(&mut registry);
         crate::adapters::register(&mut registry);

@@ -349,7 +349,7 @@ fn details_view_marks_overrides_and_reverts_them() {
         &registry
     ));
     assert_eq!(light(world, &a).intensity.intensity, 1.0);
-    assert!(classes::revert_variable(world, &a, "speed"));
+    assert!(classes::revert_variable(world, &a, "speed", &registry));
     let view = classes::class_instance_view(world, &a, &registry).unwrap();
     assert!(view.slots.iter().all(|s| s.overridden.is_empty()));
     assert!(view.variables.iter().all(|v| !v.overridden));
@@ -654,6 +654,100 @@ fn resetting_all_overrides_asks_first(cx: &mut gpui::TestAppContext) {
     }
     state.write().scene.undo();
     assert_eq!(intensity(), 9.0, "one undo brings the changes back");
+}
+
+// Revert, Reset all, duplicate and undo run on the UI thread. With the class's
+// files gone they still work from the definition the instances were built from.
+#[test]
+fn class_edits_and_undo_work_without_the_class_files() {
+    use crate::commands::{execute_command, SceneCommand};
+    use crate::state::LevelEditorState;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let mut state = LevelEditorState::new();
+    let a = place(&mut state.scene.world_mut(), &dir, 0.0);
+    let first_slot = slot(&dir, 0);
+    let edit = |state: &mut LevelEditorState| {
+        let mut world = state.scene.world_mut();
+        let entity = light_instance(&world, &a);
+        world
+            .get_mut::<LightComponent>(entity)
+            .unwrap()
+            .intensity
+            .intensity = 9.0;
+    };
+    let intensity = |state: &LevelEditorState| light(&state.scene.world(), &a).intensity.intensity;
+    let run = |state: &mut LevelEditorState, command: SceneCommand| {
+        let result = execute_command(state, command);
+        assert!(result.changed, "{}", result.no_op_reason);
+        result
+    };
+
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    edit(&mut state);
+    run(
+        &mut state,
+        SceneCommand::RevertClassSlot {
+            id: a.clone(),
+            slot_id: first_slot,
+            path: None,
+        },
+    );
+    assert_eq!(intensity(&state), 1.0, "the slot is reverted");
+
+    edit(&mut state);
+    run(
+        &mut state,
+        SceneCommand::ResetClassOverrides { id: a.clone() },
+    );
+    assert_eq!(intensity(&state), 1.0, "everything is reset");
+    assert!(state.scene.undo());
+    assert_eq!(intensity(&state), 9.0, "undo brings the override back");
+
+    let copy = run(
+        &mut state,
+        SceneCommand::DuplicateObject {
+            source_id: a.clone(),
+            count: 1,
+            position_offset: None,
+        },
+    )
+    .affected_ids[0]
+        .clone();
+    assert_eq!(children(&state.scene.world(), &copy).len(), 1);
+    assert_eq!(light(&state.scene.world(), &copy).intensity.intensity, 9.0);
+
+    // Deleting every instance leaves the history its own definition.
+    run(&mut state, SceneCommand::RemoveObject { id: copy });
+    run(&mut state, SceneCommand::RemoveObject { id: a.clone() });
+    assert!(state.scene.undo());
+    assert_eq!(children(&state.scene.world(), &a).len(), 1, "built again");
+    assert_eq!(intensity(&state), 9.0);
+}
+
+// What history holds of a class is not used once the class was updated, even
+// with none of it placed: undo reads the class as it is now.
+#[test]
+fn undoing_a_delete_after_a_class_update_builds_the_updated_class() {
+    use crate::commands::{execute_command, SceneCommand};
+    use crate::state::LevelEditorState;
+    use plugin_editor_api::{AssetKind, AssetUpdated};
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let mut state = LevelEditorState::new();
+    let a = place(&mut state.scene.world_mut(), &dir, 0.0);
+    let result = execute_command(&mut state, SceneCommand::RemoveObject { id: a.clone() });
+    assert!(result.changed, "{}", result.no_op_reason);
+
+    write_lamp_prefab(&dir, 3.0);
+    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    classes::apply_class_asset_update(&mut state.scene.world_mut(), &update);
+
+    assert!(state.scene.undo());
+    assert_eq!(light(&state.scene.world(), &a).intensity.intensity, 3.0);
 }
 
 #[test]

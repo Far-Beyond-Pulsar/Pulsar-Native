@@ -37,6 +37,19 @@ pub struct SceneHistorySnapshot {
     /// What those roots' components and their generated children's hold
     /// beyond their data (unsaved edits), for a root a restore brings back.
     class_held: HashMap<ObjectId, CarriedSlots>,
+    /// The definition each was built from, so a restore that brings a root
+    /// back need not read the class's files.
+    class_built: HashMap<ObjectId, super::classes::HeldClass>,
+}
+
+impl SceneHistorySnapshot {
+    /// What holding this capture costs, estimated: values are typed, so their
+    /// size is not known, and this is what an object and a component cost on
+    /// average.
+    pub fn estimated_bytes(&self) -> usize {
+        let components: usize = self.components.values().map(Vec::len).sum();
+        self.objects.len() * 2_048 + components * 8_192
+    }
 }
 
 /// The before/after state of only the objects touched by one command.
@@ -92,6 +105,7 @@ pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
         components,
         class_instances: HashMap::new(),
         class_held: HashMap::new(),
+        class_built: HashMap::new(),
     }
 }
 
@@ -131,7 +145,9 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
     }
     let mut class_instances = HashMap::new();
     let mut class_held = HashMap::new();
+    let mut class_built = HashMap::new();
     if !class_roots.is_empty() {
+        let as_of = super::classes::class_changes();
         // Every edit of a placed class is captured here, on the UI thread: the
         // project is only scanned for an instance that was never built.
         let mut registry = None;
@@ -145,6 +161,10 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
             });
             if let Some(instance) = folded {
                 class_instances.insert(id.to_string(), instance);
+            }
+            if let Some(template) = super::classes::built_template(world, root) {
+                let built = super::classes::HeldClass::new(template, as_of);
+                class_built.insert(id.to_string(), built);
             }
             let held = CarriedSlots::of(world, root);
             if !held.is_empty() {
@@ -166,6 +186,7 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         components,
         class_instances,
         class_held,
+        class_built,
     }
 }
 
@@ -232,20 +253,32 @@ pub fn restore_history_delta(
     }
 
     // Placed classes: their overrides as captured, built from the class as
-    // it is now.
-    if !snapshot.class_instances.is_empty() {
-        let registry = super::classes::project_registry();
-        for (id, instance) in &snapshot.class_instances {
-            let Some(root) = world.entity_for(id) else {
-                continue;
-            };
-            pulsar_class::world::store_class_instance(world, root, instance);
-            if super::classes::rebuild_instance(world, id, &registry).is_none() {
-                tracing::warn!(
-                    "Could not rebuild class instance '{id}' after undo: its class is not \
-                     in the project; its stored overrides are kept"
-                );
+    // it is now. Undo runs on the UI thread: the definition is taken from
+    // memory, and the project only scanned when nothing there is current (the
+    // class was updated while none of it was placed).
+    let mut registry = None;
+    for (id, instance) in &snapshot.class_instances {
+        let Some(root) = world.entity_for(id) else {
+            continue;
+        };
+        let held = snapshot.class_built.get(id);
+        let template = super::classes::current_template(world, root, instance, held);
+        pulsar_class::world::store_class_instance(world, root, instance);
+        let rebuilt = match template {
+            Some(template) => {
+                engine_backend::scene::classes::rebuild_class_instance_from(world, root, &template)
+                    .is_some()
             }
+            None => {
+                let registry = registry.get_or_insert_with(super::classes::project_registry);
+                super::classes::rebuild_instance(world, id, registry).is_some()
+            }
+        };
+        if !rebuilt {
+            tracing::warn!(
+                "Could not rebuild class instance '{id}' after undo: its class is not \
+                 in the project; its stored overrides are kept"
+            );
         }
     }
     for (id, held) in brought_back {

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use package_manager::{Change, Incoming};
+use package_manager::{Change, Incoming, Peek};
 
 /// One thing the person asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,14 @@ pub enum Job {
     ChangeVersion(String),
     /// Copy a sample of the package into the project.
     CopySample(String),
+    /// Make a `path` package with this id in the project.
+    New(String),
+    /// Copy a downloaded package into the project to change it.
+    EditInProject(String),
+    /// Use the published package again in place of such a copy.
+    ReturnToPublished(String),
+    /// Read what the release in the add form says, downloading nothing else.
+    Look,
 }
 
 /// Which message heads a failure.
@@ -78,6 +86,9 @@ pub struct Preview {
     /// For a removal: the files that use what goes.
     pub used_by: Vec<String>,
     pub used_by_incomplete: bool,
+    /// For a return to the published version: the files of the copy that it
+    /// does not have as they are.
+    pub lost: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -122,6 +133,8 @@ pub struct Session<P> {
     pub notice: Option<Notice>,
     /// The newer release of each package, as last checked.
     pub updates: BTreeMap<String, String>,
+    /// What the last look showed, until another job starts.
+    pub peek: Option<Peek>,
     next: u64,
 }
 
@@ -131,6 +144,7 @@ impl<P> Default for Session<P> {
             activity: Activity::Idle,
             notice: None,
             updates: BTreeMap::new(),
+            peek: None,
             next: 0,
         }
     }
@@ -140,6 +154,15 @@ impl<P> Default for Session<P> {
 pub type Apply<P> = Option<(u64, P)>;
 
 impl<P> Session<P> {
+    /// Drop everything said about the project that was open. The tokens go on,
+    /// so what a task of that project still answers matches no later job.
+    pub fn reset(&mut self) {
+        *self = Self {
+            next: self.next,
+            ..Self::default()
+        };
+    }
+
     pub fn is_idle(&self) -> bool {
         matches!(self.activity, Activity::Idle)
     }
@@ -152,6 +175,7 @@ impl<P> Session<P> {
         }
         self.next += 1;
         self.notice = None;
+        self.peek = None;
         self.activity = Activity::Working {
             job,
             token: self.next,
@@ -239,7 +263,10 @@ impl<P> Session<P> {
             Ok(planned) => planned,
         };
         match job {
-            Job::Restore if preview.changes.is_empty() => self.applying(job, Vec::new(), plan),
+            // A note (a tag that moved) is read before anything is written.
+            Job::Restore if preview.changes.is_empty() && preview.notes.is_empty() => {
+                self.applying(job, Vec::new(), plan)
+            }
             Job::Update(_) if preview.changes.is_empty() => {
                 self.notice = Some(Notice::NothingNewer(preview.notes));
                 None
@@ -295,6 +322,18 @@ impl<P> Session<P> {
                 });
                 self.updates = updates;
             }
+            Err(stop) => self.stopped(stop),
+        }
+    }
+
+    /// A release was read, or was not.
+    pub fn looked(&mut self, from: u64, result: Result<Peek, Stop>) {
+        let Some((_, cancelled, _)) = self.finished(from) else {
+            return;
+        };
+        match result {
+            _ if cancelled => self.stopped(Stop::Cancelled),
+            Ok(peek) => self.peek = Some(peek),
             Err(stop) => self.stopped(stop),
         }
     }
@@ -395,6 +434,15 @@ mod tests {
         let token = session.begin(Job::Restore).unwrap();
         assert_eq!(session.planned(token, Ok((preview(&["a"]), 1))), None);
         assert!(matches!(session.activity, Activity::Review { .. }));
+        session.cancel();
+
+        let token = session.begin(Job::Restore).unwrap();
+        let noted = Preview {
+            notes: vec!["a tag moved".into()],
+            ..preview(&[])
+        };
+        assert_eq!(session.planned(token, Ok((noted, 1))), None);
+        assert!(matches!(session.activity, Activity::Review { .. }));
     }
 
     #[test]
@@ -447,6 +495,20 @@ mod tests {
     }
 
     #[test]
+    fn a_task_of_the_project_before_answers_no_job_of_this_one() {
+        let mut session: Session<u8> = Session::default();
+        let old = session.begin(Job::Add).unwrap();
+        session.reset();
+        let new = session.begin(Job::Add).unwrap();
+        assert_eq!(session.planned(old, Ok((preview(&["a"]), 1))), None);
+        session.dropped(old);
+        assert!(matches!(
+            session.activity,
+            Activity::Working { token, .. } if token == new
+        ));
+    }
+
+    #[test]
     fn updates_are_kept_until_applied_and_an_empty_one_says_so() {
         let mut session: Session<u8> = Session::default();
         let token = session.begin(Job::CheckUpdates).unwrap();
@@ -466,6 +528,33 @@ mod tests {
     }
 
     #[test]
+    fn a_look_is_kept_until_another_job_starts() {
+        let mut session: Session<u8> = Session::default();
+        let token = session.begin(Job::Look).unwrap();
+        let peek = Peek {
+            id: "a".into(),
+            name: "A".into(),
+            version: "1.0.0".into(),
+            source: "o/r".into(),
+            commit: "c".into(),
+            description: String::new(),
+            license: String::new(),
+            newer_engine: None,
+            requires: Vec::new(),
+            dependencies: Vec::new(),
+            has_code: false,
+            readme: None,
+            readme_cut: false,
+            notes: Vec::new(),
+        };
+        session.looked(token, Ok(peek.clone()));
+        assert!(session.is_idle());
+        assert_eq!(session.peek, Some(peek));
+        session.begin(Job::Add).unwrap();
+        assert_eq!(session.peek, None);
+    }
+
+    #[test]
     fn a_copied_sample_names_its_folder() {
         let mut session: Session<u8> = Session::default();
         let token = session.begin(Job::CopySample("a".into())).unwrap();
@@ -474,6 +563,15 @@ mod tests {
             session.notice,
             Some(Notice::Copied("samples/a/hall".into()))
         );
+        assert!(session.is_idle());
+    }
+
+    #[test]
+    fn a_change_in_the_project_is_applied_without_a_review() {
+        let mut session: Session<u8> = Session::default();
+        let token = session.begin(Job::New("me.kit".into())).unwrap();
+        session.applied(token, Ok(()));
+        assert_eq!(session.notice, Some(Notice::Done));
         assert!(session.is_idle());
     }
 

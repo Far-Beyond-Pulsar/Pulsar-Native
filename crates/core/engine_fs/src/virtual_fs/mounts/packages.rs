@@ -1,5 +1,7 @@
 //! Package folders: `<project>/plugins/<id>/`, the files of a directory on
-//! disk, read-only, mounted and removed while the project is open.
+//! disk, mounted and removed while the project is open. A folder is read-only
+//! unless its mount says it is [`writable`](PackageMount::writable): a package
+//! being written in this project.
 //!
 //! Unlike a plugin's folder, which every mounted project gets from the
 //! enabled plugins, a package folder belongs to one project and is added by
@@ -10,6 +12,14 @@
 //! system reads as another one, and when its canonical form, every symbolic
 //! link and junction followed, is not inside the mounted directory. Listings
 //! leave links out altogether, so a walk cannot go round in one.
+//!
+//! **A writable folder is inside its project.** A write names a path under
+//! `plugins/<id>/`; every part of it that exists must be itself (no link or
+//! junction anywhere, a dangling one included), and the folder must still be
+//! where it was mounted. Files are replaced atomically, so a hard link is
+//! replaced and not written through. While it is mounted, project listings
+//! leave the real directory out, so that each file of it is in the project
+//! once, at `plugins/<id>/`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -23,7 +33,7 @@ use crate::{events, FsChangeKind};
 use super::projects::{comparable, projects};
 use super::*;
 
-/// One package folder shown, read-only, at `<project>/plugins/<id>/`.
+/// One package folder shown at `<project>/plugins/<id>/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageMount {
     /// The package id (`acme.dialogue`): the folder's name under `plugins/`.
@@ -31,6 +41,9 @@ pub struct PackageMount {
     /// The directory on disk whose files it shows (the package's content
     /// folder). It must not change while it is mounted.
     pub dir: PathBuf,
+    /// Whether writes to `plugins/<id>/` change `dir`. Only for a directory
+    /// inside the project (a `path` package); downloaded files never.
+    pub writable: bool,
 }
 
 /// Why [`set_package_mounts`] changed nothing.
@@ -45,6 +58,8 @@ pub enum PackageMountError {
     TakenByPlugin(String),
     /// `dir` is missing or is not a directory.
     NotAFolder { id: String, dir: PathBuf },
+    /// A writable `dir` that is not inside the project.
+    OutsideProject { id: String, dir: PathBuf },
 }
 
 impl std::fmt::Display for PackageMountError {
@@ -58,6 +73,11 @@ impl std::fmt::Display for PackageMountError {
             Self::NotAFolder { id, dir } => write!(
                 f,
                 "package `{id}`: {} is not a directory on disk",
+                dir.display()
+            ),
+            Self::OutsideProject { id, dir } => write!(
+                f,
+                "package `{id}`: {} is not inside the project, so it cannot be writable",
                 dir.display()
             ),
         }
@@ -86,7 +106,8 @@ pub(super) fn valid_package_id(id: &str) -> bool {
 /// Make `mounts` the whole set of package folders of the project at
 /// `project`: what is new appears, what is left out goes, and an id that now
 /// names another directory shows that one. `&[]` removes all. Mounts the
-/// project. All or nothing: on an error nothing changes.
+/// project. All or nothing: on an error nothing changes. A writable mount on a
+/// remote project is mounted read-only.
 ///
 /// Each folder that appears, goes or changes is reported as a file event on
 /// `plugins/<id>`. Canonicalizes the directories: blocking disk calls.
@@ -121,7 +142,20 @@ pub fn set_package_mounts(
                 id: id.clone(),
                 dir: mount.dir.clone(),
             })?;
-        fresh.insert(id.clone(), Arc::new(DirectoryFolder { root }));
+        let writable = if mount.writable {
+            let inside = disk
+                .canonicalize(project)
+                .ok()
+                .and_then(|project| below(&project, &root))
+                .ok_or_else(|| PackageMountError::OutsideProject {
+                    id: id.clone(),
+                    dir: mount.dir.clone(),
+                })?;
+            (!super::super::base_provider().is_remote()).then_some(inside)
+        } else {
+            None
+        };
+        fresh.insert(id.clone(), Arc::new(DirectoryFolder { root, writable }));
     }
 
     mount_project(project);
@@ -142,7 +176,7 @@ pub fn set_package_mounts(
     for (id, now) in fresh.iter() {
         match old.get(id) {
             None => events::emit(folder.join(id), FsChangeKind::Created),
-            Some(before) if before.root != now.root => {
+            Some(before) if before.root != now.root || before.writable != now.writable => {
                 events::emit(folder.join(id), FsChangeKind::Modified)
             }
             Some(_) => {}
@@ -150,6 +184,17 @@ pub fn set_package_mounts(
     }
     for id in old.keys().filter(|id| !fresh.contains_key(*id)) {
         events::emit(folder.join(id), FsChangeKind::Deleted);
+    }
+    // What a writable folder hides (or showed until now) leaves (or joins) the
+    // listing of the folder around it.
+    for (id, now) in old.iter().chain(fresh.iter()) {
+        let Some(inside) = &now.writable else {
+            continue;
+        };
+        let unchanged = old.get(id).map(|f| &f.writable) == fresh.get(id).map(|f| &f.writable);
+        if let Some((around, _)) = inside.rsplit_once('/').filter(|_| !unchanged) {
+            events::emit(root.join(around), FsChangeKind::Modified);
+        }
     }
     Ok(())
 }
@@ -162,6 +207,7 @@ pub fn package_mounts(project: &Path) -> Vec<PackageMount> {
         .map(|(id, folder)| PackageMount {
             id: id.clone(),
             dir: folder.root.clone(),
+            writable: folder.writable.is_some(),
         })
         .collect()
 }
@@ -204,10 +250,24 @@ pub fn package_files(project: &Path) -> Vec<String> {
     out
 }
 
+/// `dir` relative to `project`, both canonical, `/` separated; `None` unless
+/// it is strictly inside.
+fn below(project: &Path, dir: &Path) -> Option<String> {
+    let text = |path: &Path| {
+        let text = path.to_string_lossy().replace('\\', "/");
+        text.trim_end_matches('/').to_owned()
+    };
+    let (project, dir) = (text(project), text(dir));
+    let rest = dir.strip_prefix(&project)?.strip_prefix('/')?;
+    (!rest.is_empty()).then(|| rest.to_owned())
+}
+
 /// A directory on disk as a folder source.
 pub(super) struct DirectoryFolder {
     /// Canonical.
     pub(super) root: PathBuf,
+    /// For a writable folder: the directory, relative to its project.
+    pub(super) writable: Option<String>,
 }
 
 /// Whether `name` is one directory entry, read by the system as written.
@@ -249,6 +309,66 @@ impl DirectoryFolder {
             .ok()
             .filter(|canonical| canonical.starts_with(&self.root))
             .ok_or_else(|| not_found_inner(path))
+    }
+}
+
+impl DirectoryFolder {
+    /// Where a write to `inner` (not the folder itself) goes. `None` when the
+    /// folder is read-only; an error when the path could leave the folder.
+    pub(super) fn write_target(&self, project: &Path, inner: &str) -> Option<Result<PathBuf>> {
+        let relative = self.writable.as_deref()?;
+        Some(self.checked_target(project, relative, inner))
+    }
+
+    fn checked_target(&self, project: &Path, relative: &str, inner: &str) -> Result<PathBuf> {
+        let disk = LocalFsProvider::new();
+        let refused =
+            || anyhow::anyhow!("'{inner}' cannot be written: it would leave the package folder");
+        let same = |a: &Path, b: &Path| {
+            comparable(&a.to_string_lossy()) == comparable(&b.to_string_lossy())
+        };
+        let mut real = relative
+            .split('/')
+            .fold(project.to_path_buf(), |path, part| path.join(part));
+        // The folder may have been swapped for a junction since it was mounted.
+        if !disk
+            .canonicalize(&real)
+            .is_ok_and(|path| same(&path, &self.root))
+        {
+            return Err(refused());
+        }
+        let mut canonical = self.root.clone();
+        let mut exists = true;
+        let mut parts = 0;
+        for name in inner.split('/').filter(|name| !name.is_empty()) {
+            if !plain_name(name) {
+                return Err(refused());
+            }
+            parts += 1;
+            real.push(name);
+            canonical.push(name);
+            if !exists {
+                continue;
+            }
+            // `Ok` for anything that is there, a link that leads nowhere
+            // included; writing through one would create its target.
+            match disk.is_symlink(&real) {
+                Ok(link) => {
+                    if link
+                        && !disk
+                            .canonicalize(&real)
+                            .is_ok_and(|path| same(&path, &canonical))
+                    {
+                        return Err(refused());
+                    }
+                }
+                Err(_) => exists = false,
+            }
+        }
+        if parts == 0 {
+            return Err(refused());
+        }
+        Ok(real)
     }
 }
 

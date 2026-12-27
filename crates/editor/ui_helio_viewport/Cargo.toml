@@ -17,6 +17,13 @@ profiling = { workspace = true }
 editor_task_queue = { workspace = true }
 device_query = "4.0.1"
 raw-window-handle = "0.6"
+# The preview view: its camera, and the field of view the project sets.
+glam = { workspace = true }
+engine_state = { workspace = true }
+# Its selection and picked entities.
+pulsar_scene_model = { workspace = true }
+pulsar_scenedb = { workspace = true }
+parking_lot = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics2 = "0.6"

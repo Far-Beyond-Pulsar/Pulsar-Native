@@ -1,4 +1,5 @@
 use super::*;
+use engine_backend::subsystems::render::helio_renderer::SceneInteraction as GizmoPointer;
 use ui_helio_viewport::capture::{self, LockError};
 
 pub(super) fn handle_mouse_move(
@@ -476,7 +477,9 @@ pub(super) fn handle_left_mouse_down(
     // Shift + drag draws a selection box; the render thread picks what it
     // covers on release (`PendingPointerEvent::BoxSelect`). A Shift-click
     // without a drag adds or removes the object under the pointer.
-    if event.modifiers.shift {
+    // With Shift on a gizmo handle the press is the gizmo's (a tool may make
+    // that drag extrude).
+    if event.modifiers.shift && !GizmoPointer::handle_under_pointer() {
         *box_select.borrow_mut() = Some((event.position, event.position));
         return;
     }

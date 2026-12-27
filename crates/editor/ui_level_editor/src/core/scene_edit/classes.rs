@@ -7,11 +7,13 @@
 //! side of the details panel: which values an instance overrides, and
 //! reverting them to the class default.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, TransformValue};
 use pulsar_class::world as class_world;
-use pulsar_class::{ClassDefinition, ClassInstance, ClassRegistry};
+use pulsar_class::{ClassDefinition, ClassInstance, ClassRegistry, ClassTemplate};
 use pulsar_scenedb::{Entity, World};
 use serde_json::Value;
 
@@ -19,6 +21,7 @@ use super::{ObjectId, ObjectType, Transform};
 
 // The registries live in the engine, which rebuilds instances on class
 // updates in every world (SceneDB#84).
+use engine_backend::scene::classes::{class_roots, rebuild_class_instance_from};
 pub use engine_backend::scene::classes::{
     project_class_registry as project_registry, registry_for_class_dir, set_fallback_project_root,
 };
@@ -64,7 +67,27 @@ pub fn instantiate_class(
     transform: &Transform,
     parent: Option<&str>,
 ) -> Option<Vec<ObjectId>> {
+    instantiate_template(
+        world,
+        &pulsar_class::template(def),
+        instance,
+        name,
+        transform,
+        parent,
+    )
+}
+
+/// [`instantiate_class`] from an already built template, which reads no file.
+pub fn instantiate_template(
+    world: &mut World,
+    template: &Arc<ClassTemplate>,
+    instance: ClassInstance,
+    name: Option<String>,
+    transform: &Transform,
+    parent: Option<&str>,
+) -> Option<Vec<ObjectId>> {
     profiling::profile_scope!("scene_edit::instantiate_class");
+    let def = &template.def;
     let parent_entity = match parent {
         Some(parent_id) => Some(entity(world, parent_id)?),
         None => None,
@@ -84,7 +107,7 @@ pub fn instantiate_class(
         visibility: Default::default(),
         object_type: ObjectType::Blueprint,
     };
-    let root = match class_world::instantiate_class(world, def, instance, spawn) {
+    let root = match class_world::instantiate_template(world, template, instance, spawn) {
         Ok(placement) => placement.root(),
         Err(error) => {
             tracing::error!(class = %def.name, "Could not place class: {error}");
@@ -102,11 +125,7 @@ pub fn instantiate_class_dir(
     transform: &Transform,
     parent: Option<&str>,
 ) -> Result<Vec<ObjectId>, String> {
-    let registry = registry_for_class_dir(class_dir);
-    let entry = registry
-        .resolve_script_asset(&class_dir.display().to_string())
-        .ok_or_else(|| format!("Not a class directory: {}", class_dir.display()))?;
-    let def = entry.load_definition()?;
+    let def = class_dir_definition(class_dir)?;
     instantiate_class(
         world,
         &def,
@@ -118,13 +137,43 @@ pub fn instantiate_class_dir(
     .ok_or_else(|| "Could not place the class".to_string())
 }
 
+fn class_dir_definition(class_dir: &Path) -> Result<ClassDefinition, String> {
+    let registry = registry_for_class_dir(class_dir);
+    registry
+        .resolve_script_asset(&class_dir.display().to_string())
+        .ok_or_else(|| format!("Not a class directory: {}", class_dir.display()))?
+        .load_definition()
+}
+
+/// Read the class in `class_dir` to place it later
+/// ([`instantiate_template`]). Scans the project and reads the class's files:
+/// call it off the UI thread.
+pub fn read_class_dir(class_dir: &Path) -> Result<HeldClass, String> {
+    // Counted before reading: a change made meanwhile retires what was read.
+    let as_of = class_changes();
+    if !pulsar_class::registry::is_class_dir(class_dir) {
+        return Err(format!("Not a class directory: {}", class_dir.display()));
+    }
+    let def = class_dir_definition(class_dir)?;
+    Ok(HeldClass::new(pulsar_class::template(&def), as_of))
+}
+
 /// Duplicate the class instance at `id`: a fresh instance of the same class
 /// with the source's current overrides, at the source's transform and
 /// parent, plus copies of any components the user added to the root.
 /// Returns the new root id, or `None` when the class cannot be resolved (the
 /// caller then falls back to a plain copy, which still keeps the class link).
 pub fn duplicate_instance(world: &mut World, id: &str) -> Option<ObjectId> {
-    duplicate_instance_with(world, id, &project_registry())
+    // From the definition the source was built from; the project is only
+    // scanned for a source that was never built.
+    let built = entity(world, id).and_then(|root| built_template(world, root));
+    match built {
+        Some(template) => {
+            let instance = folded_built_instance(world, id)?;
+            duplicate_from(world, id, &template, instance)
+        }
+        None => duplicate_instance_with(world, id, &project_registry()),
+    }
 }
 
 /// [`duplicate_instance`] with an explicit class registry.
@@ -133,13 +182,22 @@ pub fn duplicate_instance_with(
     id: &str,
     registry: &ClassRegistry,
 ) -> Option<ObjectId> {
-    let source = super::objects::get_object(world, id)?;
     let instance = current_overrides(world, id, registry)?;
     let def = registry.definition_for(&instance)?;
+    duplicate_from(world, id, &pulsar_class::template(&def), instance)
+}
+
+fn duplicate_from(
+    world: &mut World,
+    id: &str,
+    template: &Arc<ClassTemplate>,
+    instance: ClassInstance,
+) -> Option<ObjectId> {
+    let source = super::objects::get_object(world, id)?;
     let source_root = entity(world, id)?;
-    let ids = instantiate_class(
+    let ids = instantiate_template(
         world,
-        &def,
+        template,
         instance,
         Some(format!("{} (Copy)", source.name)),
         &source.transform,
@@ -393,7 +451,10 @@ fn view_of(
         .map(|component| {
             let slot = &component.slot_id;
             let removed = class_world::slot_removed(&current, slot);
-            let default = pulsar_class::plan::slot_default(def, slot).unwrap_or(Value::Null);
+            let default = pulsar_class::construction::baseline(world, root, slot)
+                .cloned()
+                .or_else(|| pulsar_class::plan::slot_default(def, slot))
+                .unwrap_or(Value::Null);
             let overridden = match current.component_overrides.get(slot) {
                 Some(diff) if !removed => pulsar_class::overrides::leaf_paths(diff)
                     .into_iter()
@@ -439,17 +500,26 @@ pub fn set_variable(
     let Some(root) = entity(world, id) else {
         return false;
     };
-    let Some(mut instance) = class_world::class_instance_of(world, root) else {
+    let Some(stored) = class_world::class_instance_of(world, root) else {
         return false;
     };
+    let def = registry.definition_for(&stored);
+    let mut instance = match &def {
+        // Building it again starts from the overrides: keep unsaved edits.
+        Some(def) => class_world::collect_overrides(world, root, def),
+        None => stored,
+    };
     instance.variable_overrides.insert(name.to_string(), value);
-    if let Some(def) = registry.definition_for(&instance) {
+    if let Some(def) = &def {
         instance.variable_overrides = pulsar_class::overrides::prune_variable_overrides(
             &def.prefab.variable_defaults(),
             &instance.variable_overrides,
         );
     }
     class_world::store_class_instance(world, root, &instance);
+    if def.is_some_and(|def| pulsar_class::construction::is_constructed(&def)) {
+        rebuild_instance(world, id, registry);
+    }
     true
 }
 
@@ -469,17 +539,26 @@ pub fn set_variable_built(world: &mut World, id: &str, name: &str, value: Value)
 }
 
 /// Revert a script variable of the instance at `id` to the class default.
-pub fn revert_variable(world: &mut World, id: &str, name: &str) -> bool {
+pub fn revert_variable(world: &mut World, id: &str, name: &str, registry: &ClassRegistry) -> bool {
     let Some(root) = entity(world, id) else {
         return false;
     };
-    let Some(mut instance) = class_world::class_instance_of(world, root) else {
+    let Some(stored) = class_world::class_instance_of(world, root) else {
         return false;
     };
-    if instance.variable_overrides.remove(name).is_none() {
+    if !stored.variable_overrides.contains_key(name) {
         return false;
     }
+    let def = registry.definition_for(&stored);
+    let mut instance = match &def {
+        Some(def) => class_world::collect_overrides(world, root, def),
+        None => stored,
+    };
+    instance.variable_overrides.remove(name);
     class_world::store_class_instance(world, root, &instance);
+    if def.is_some_and(|def| pulsar_class::construction::is_constructed(&def)) {
+        rebuild_instance(world, id, registry);
+    }
     true
 }
 
@@ -493,17 +572,44 @@ pub fn revert_slot(
     path: Option<&str>,
     registry: &ClassRegistry,
 ) -> bool {
+    let template = entity(world, id)
+        .and_then(|root| class_world::class_instance_of(world, root))
+        .and_then(|stored| registry.definition_for(&stored))
+        .map(|def| pulsar_class::template(&def));
+    match template {
+        Some(template) => revert_slot_in(world, id, slot_id, path, &template),
+        None => false,
+    }
+}
+
+/// [`revert_slot`] against the definition the instance was built from. `None`,
+/// with nothing changed, when it has none: use [`revert_slot`] then.
+pub fn revert_slot_built(
+    world: &mut World,
+    id: &str,
+    slot_id: &str,
+    path: Option<&str>,
+) -> Option<bool> {
+    let template = built_template(world, entity(world, id)?)?;
+    Some(revert_slot_in(world, id, slot_id, path, &template))
+}
+
+fn revert_slot_in(
+    world: &mut World,
+    id: &str,
+    slot_id: &str,
+    path: Option<&str>,
+    template: &Arc<ClassTemplate>,
+) -> bool {
     let Some(root) = entity(world, id) else {
         return false;
     };
-    let Some(stored) = class_world::class_instance_of(world, root) else {
+    if class_world::class_instance_of(world, root).is_none() {
         return false;
-    };
-    let Some(def) = registry.definition_for(&stored) else {
-        return false;
-    };
+    }
+    let def = &template.def;
     // Start from the live overrides so unsaved edits are not lost.
-    let mut instance = class_world::collect_overrides(world, root, &def);
+    let mut instance = class_world::collect_overrides(world, root, def);
     let changed = match (path, instance.component_overrides.get_mut(slot_id)) {
         (_, None) => false,
         (None, Some(_)) => instance.component_overrides.remove(slot_id).is_some(),
@@ -519,7 +625,136 @@ pub fn revert_slot(
         return false;
     }
     class_world::store_class_instance(world, root, &instance);
-    rebuild_instance(world, id, registry).is_some()
+    rebuild_class_instance_from(world, root, template).is_some()
+}
+
+/// Revert every override of the instance at `id` (variables and prefab slots)
+/// against the definition it was built from. `None`, with nothing changed,
+/// when it has none; otherwise whether anything was overridden.
+pub fn reset_overrides_built(world: &mut World, id: &str) -> Option<bool> {
+    let root = entity(world, id)?;
+    class_world::class_instance_of(world, root)?;
+    let template = built_template(world, root)?;
+    let mut instance = class_world::collect_overrides(world, root, &template.def);
+    let variables = !instance.variable_overrides.is_empty();
+    instance.variable_overrides.clear();
+    let mut slots = false;
+    for component in &template.def.prefab.components {
+        slots |= instance
+            .component_overrides
+            .remove(&component.slot_id)
+            .is_some();
+    }
+    if !(variables || slots) {
+        return Some(false);
+    }
+    class_world::store_class_instance(world, root, &instance);
+    if slots {
+        rebuild_class_instance_from(world, root, &template);
+    }
+    Some(true)
+}
+
+// ── Definitions already in memory ───────────────────────────────────────────
+
+/// The template the instance at `root` was built from.
+pub fn built_template(world: &World, root: Entity) -> Option<Arc<ClassTemplate>> {
+    world
+        .get::<class_world::BuiltFrom>(root)
+        .map(|built| Arc::clone(&built.0))
+}
+
+/// The class's current definition for the instance `instance` at `root`,
+/// without reading a file: what `root` was built from, else what another
+/// instance of the class was, else `held` if the class has not changed since
+/// it was taken. `None` when only the disk knows.
+pub fn current_template(
+    world: &World,
+    root: Entity,
+    instance: &ClassInstance,
+    held: Option<&HeldClass>,
+) -> Option<Arc<ClassTemplate>> {
+    let of_class = |template: &Arc<ClassTemplate>| template.def.id == instance.class;
+    built_template(world, root)
+        .filter(of_class)
+        .or_else(|| {
+            class_roots(world)
+                .into_iter()
+                .filter_map(|other| built_template(world, other))
+                .find(of_class)
+        })
+        .or_else(|| {
+            held.and_then(HeldClass::current)
+                .filter(|template| of_class(template))
+                .cloned()
+        })
+}
+
+/// A class template kept apart from any instance (by undo history, or read
+/// ahead of a placement), with when it was current.
+#[derive(Clone)]
+pub struct HeldClass {
+    template: Arc<ClassTemplate>,
+    as_of: u64,
+}
+
+impl HeldClass {
+    /// `template`, current at `as_of` ([`class_changes`]).
+    pub fn new(template: Arc<ClassTemplate>, as_of: u64) -> Self {
+        Self { template, as_of }
+    }
+
+    /// The template, unless its class was updated since.
+    pub fn current(&self) -> Option<&Arc<ClassTemplate>> {
+        (!class_changed_since(&self.template.def, self.as_of)).then_some(&self.template)
+    }
+}
+
+impl std::fmt::Debug for HeldClass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldClass")
+            .field("class", &self.template.def.name)
+            .field("as_of", &self.as_of)
+            .finish()
+    }
+}
+
+/// The class updates announced so far: how many, and when each asset (its id
+/// and path, as the event names it) was last updated.
+#[derive(Default)]
+struct ClassChanges {
+    count: u64,
+    last: HashMap<(Option<String>, Option<PathBuf>), u64>,
+}
+
+static CLASS_CHANGES: LazyLock<Mutex<ClassChanges>> = LazyLock::new(Default::default);
+
+fn class_change_log() -> std::sync::MutexGuard<'static, ClassChanges> {
+    CLASS_CHANGES.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// How many class updates have been announced.
+pub fn class_changes() -> u64 {
+    class_change_log().count
+}
+
+fn note_class_change(event: &plugin_editor_api::AssetUpdated) {
+    if event.kind != plugin_editor_api::AssetKind::Blueprint {
+        return;
+    }
+    let mut log = class_change_log();
+    log.count += 1;
+    let at = log.count;
+    log.last.insert((event.id.clone(), event.path.clone()), at);
+}
+
+fn class_changed_since(def: &ClassDefinition, since: u64) -> bool {
+    class_change_log().last.iter().any(|((id, path), at)| {
+        *at > since
+            && ((id.is_none() && path.is_none())
+                || id.as_deref() == Some(def.id.as_str())
+                || path.as_deref() == Some(def.dir.as_path()))
+    })
 }
 
 // ── Per-property class defaults (details panel) ─────────────────────────────
@@ -701,6 +936,8 @@ pub fn apply_class_asset_update(
     world: &mut World,
     event: &plugin_editor_api::AssetUpdated,
 ) -> Vec<ObjectId> {
+    // Placed or not: what undo history holds of this class is now old.
+    note_class_change(event);
     let touched: Vec<ObjectId> =
         engine_backend::scene::classes::reload_class_instances(world, event)
             .into_iter()

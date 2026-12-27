@@ -332,6 +332,42 @@ fn a_new_asset_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_new_asset_is_made_on_the_writer_thread(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["a.txt"], cx);
+    // Held, so nothing asked for after it can have been written yet.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let holding = editor_task_queue::writes::write("Hold the writer", move || {
+        let _ = held.recv();
+    });
+    let note = plugin_editor_api::FileTypeDefinition {
+        id: plugin_editor_api::FileTypeId::new("Note"),
+        extension: "note".into(),
+        display_name: "Note".into(),
+        icon: ui::IconName::Cube,
+        color: gpui::Hsla::default(),
+        structure: plugin_editor_api::FileStructure::Standalone,
+        default_content: serde_json::Value::Null,
+        categories: Vec::new(),
+        creation_directory: None,
+        cook: plugin_editor_api::copy_file_for_cook,
+    };
+    project.drawer.update_in(cx, |drawer, _, cx| {
+        drawer.selected_folder = Some(project.root.clone());
+        drawer.registered_file_types = vec![note];
+        assert!(drawer.create_asset_of_type("Note", cx));
+    });
+    assert!(
+        !project.path("NewNote.note").exists(),
+        "not on the UI thread"
+    );
+
+    release.send(()).unwrap();
+    drop(holding);
+    project.act(cx, |_, _, _| ());
+    assert!(project.path("NewNote.note").exists());
+}
+
+#[gpui::test]
 fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
     let files = ["Maps/b.txt", "Levels/b.txt", "Old/Maps/b.txt"];
     let (project, cx) = Project::open(&files, cx);

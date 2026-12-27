@@ -99,6 +99,10 @@ pub struct HelioViewport {
     placement_bounds: Option<Bounds<Pixels>>,
     pending_placement: Option<(AssetPayload, (f32, f32))>,
     placement_retry_needed: bool,
+    /// The class of the dragged Blueprint, read off the UI thread.
+    placement_class: Option<(std::path::PathBuf, assets::ClassRead)>,
+    /// Whether the dragged asset's file is there, asked off the UI thread.
+    placement_file: Option<assets::DragFile>,
 }
 
 mod assets;
@@ -180,6 +184,8 @@ impl HelioViewport {
             placement_bounds: None,
             pending_placement: None,
             placement_retry_needed: false,
+            placement_class: None,
+            placement_file: None,
         }
     }
 

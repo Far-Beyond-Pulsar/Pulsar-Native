@@ -116,6 +116,7 @@ impl PulsarApp {
                 command_palette_id: None,
                 command_palette: None,
                 command_palette_view: None,
+                open_requests: 0,
                 project_switcher_open: false,
                 project_switcher_view: None,
                 focus_handle: cx.focus_handle(),

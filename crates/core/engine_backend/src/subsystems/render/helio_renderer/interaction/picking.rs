@@ -13,6 +13,7 @@ use crate::scene::pick::{
 use crate::scene::pick::{live_instance_selection, select_sub_objects};
 use crate::scene::{SceneWorldExt, StableId, TransformValue};
 use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
+use pulsar_scene_model::level_instances::selection_target;
 use pulsar_scene_model::{HandleSet, InstanceHandle};
 use pulsar_scenedb::{Entity, World};
 
@@ -70,7 +71,13 @@ impl SceneInteraction {
             .collect();
         // A stable order (by id), whatever order the world stores them in.
         picked.sort_by(|left, right| left.0.cmp(&right.0));
-        picked.into_iter().map(|(_, entity)| entity).collect()
+        // A generated part in the box selects its owner, once.
+        let mut seen = std::collections::HashSet::new();
+        picked
+            .into_iter()
+            .map(|(_, entity)| selection_target(world, entity))
+            .filter(|&entity| seen.insert(entity))
+            .collect()
     }
     /// The sub-objects of `object` inside the screen rectangle between `a` and `b` (normalized
     /// viewport coordinates, either corner first), at most `limit`; `None` when the object holds
@@ -160,8 +167,13 @@ impl SceneInteraction {
                     // hierarchy.
                     None => content_candidate(world, entity, transform, self.view, &ray)?,
                 };
-                candidate.id = id.0.clone();
-                candidate.yields = Some(entity) != selected;
+                // A generated part picks its owner.
+                let target = selection_target(world, entity);
+                candidate.id = match world.stable_id_of(target) {
+                    Some(owner) if target != entity => owner.to_string(),
+                    _ => id.0.clone(),
+                };
+                candidate.yields = Some(target) != selected;
                 Some(candidate)
             })
             .collect();
