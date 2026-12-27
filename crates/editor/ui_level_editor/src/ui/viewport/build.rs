@@ -413,6 +413,7 @@ impl ViewportPanel {
             .child(viewport_entity)
             .child(pointer_tracking_canvas(&mouse))
             // Overlays
+            .children(self.tool_overlay_labels(cx.theme().background))
             .child(box_overlay)
             // Centred on the element the renderer draws into, so it marks
             // the pixel the controller's buttons pick.

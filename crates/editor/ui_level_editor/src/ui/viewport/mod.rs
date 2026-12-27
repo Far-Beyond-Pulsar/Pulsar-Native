@@ -23,6 +23,7 @@ mod input_thread;
 mod overlays;
 pub mod performance;
 pub(crate) mod remote_selection;
+mod tool_overlay;
 pub(crate) mod view_settings;
 
 use std::cell::RefCell;
@@ -247,6 +248,9 @@ pub struct ViewportPanel {
     /// The camera tool modes get while the renderer is drawing a frame.
     camera_frame: Rc<CameraFrameCache>,
 
+    /// The tool overlay's labels where the renderer last placed them.
+    tool_labels: Vec<engine_backend::subsystems::render::PlacedLabel>,
+
     /// Element bounds for coordinate conversion
     element_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
 
@@ -352,6 +356,7 @@ impl ViewportPanel {
             own_picker: None,
             cached_frame_snapshot: EngineFrameSnapshot::default(),
             camera_frame: Rc::default(),
+            tool_labels: Vec::new(),
             element_bounds: Rc::new(RefCell::new(None)),
             stats: SharedStats::default(),
             perf_overlay: RefCell::new(None),

@@ -460,7 +460,8 @@ impl HelioRenderer {
         let has_pending_scene =
             needs_initial_scene_sync || scene_revision != inner.last_scene_revision;
         let has_pending_editor = self.pending_deselect.load(Ordering::Acquire)
-            || self.pending_gizmo_mode.lock().is_ok_and(|g| g.is_some());
+            || self.pending_gizmo_mode.lock().is_ok_and(|g| g.is_some())
+            || self.tool_overlay.changed();
         let camera_stopped = self.cam_local_velocity.length_squared() <= CAMERA_IDLE_EPSILON
             && !self.had_camera_input;
         // The settling budget itself is not activity: it must eventually drain.

@@ -12,6 +12,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use engine_backend::services::gpu_renderer::GpuRenderer;
+pub use engine_backend::subsystems::render::{
+    OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle, ToolOverlay,
+};
 
 pub use dispatcher::*;
 pub use level_edit::*;
@@ -244,6 +247,14 @@ pub trait ToolMode: Send + Sync {
     /// Optional 3D brush cursor ring/mesh to display in the viewport.
     fn brush_cursor(&self, _ctx: &ToolModeContext) -> Option<BrushCursor> {
         None
+    }
+
+    /// Lines, points, triangles and labels to draw over the viewport, from
+    /// the mode's and the editor's state: a selected edge, a manipulator, a
+    /// dimension. Asked on every UI frame while the mode is active, so return
+    /// what is kept rather than deriving it here.
+    fn overlay(&self, _state: &LevelEditorState) -> ToolOverlay {
+        ToolOverlay::default()
     }
 
     /// Declarative widgets to display in the editor toolbar when active.

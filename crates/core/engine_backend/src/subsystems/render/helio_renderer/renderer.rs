@@ -12,11 +12,14 @@ use crate::scene::{GizmoType, SceneWorldExt};
 use super::camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
 use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
-use super::interaction::SceneInteraction;
+use super::interaction::{SceneInteraction, View};
 use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::{
     drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
     FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+};
+use super::tool_overlay::{
+    OverlayView, PlacedLabel, ToolOverlay, ToolOverlaySlot, TOOL_OVERLAY_LAYER,
 };
 type GizmoMode = GizmoType;
 
@@ -525,6 +528,7 @@ pub struct HelioEditorMailbox {
     requested_pipeline: super::pipelines::RequestedPipeline,
     requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
     build_monitor: helio_core::shader::BuildMonitor,
+    tool_overlay: ToolOverlaySlot,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -789,6 +793,18 @@ impl HelioEditorMailbox {
         ViewKind::from_u8(self.view_kind.load(Ordering::Acquire))
     }
 
+    /// What this viewport's tool draws over the scene ([`ToolOverlay`]); an
+    /// empty one withdraws it. An overlay equal to the one set wakes no frame,
+    /// so it is cheap to call on every UI frame.
+    pub fn set_tool_overlay(&self, overlay: ToolOverlay) {
+        self.tool_overlay.set(overlay);
+    }
+
+    /// The overlay's text labels where the last drawn frame placed them.
+    pub fn tool_overlay_labels(&self) -> Vec<PlacedLabel> {
+        self.tool_overlay.labels()
+    }
+
     /// Snapshot the debug views advertised by the current editor render graph.
     pub fn viewport_debug_views(&self) -> Vec<ViewportDebugView> {
         self.viewport_debug_views
@@ -892,6 +908,8 @@ pub struct HelioRenderer {
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
     /// The editor markers last published (`HelioEditorMailbox::set_editor_markers`).
     published_markers: Arc<Mutex<helio_frame_api::editor_markers::EditorMarkers>>,
+    /// See [`HelioEditorMailbox::set_tool_overlay`].
+    tool_overlay: ToolOverlaySlot,
     /// A fixed frame delta for deterministic captures; see
     /// [`Self::set_frame_delta_override`].
     frame_delta_override: Option<f32>,
@@ -1188,6 +1206,7 @@ impl HelioRenderer {
             viewport_debug_views: Arc::new(Mutex::new(Vec::new())),
             pending_view_payloads: Arc::new(Mutex::new(Vec::new())),
             published_markers: Arc::new(Mutex::new(Default::default())),
+            tool_overlay: Default::default(),
             frame_delta_override: None,
             camera_jitter_override: None,
             animated_content: Default::default(),
@@ -1840,6 +1859,7 @@ impl HelioRenderer {
             requested_pipeline: self.requested_pipeline.clone(),
             requested_view_window: self.requested_view_window.clone(),
             build_monitor: self.build_monitor.clone(),
+            tool_overlay: self.tool_overlay.clone(),
         }
     }
 
@@ -2212,18 +2232,20 @@ impl HelioRenderer {
         }
         inner.interaction.box_select(world, from, to);
     }
-    fn configure_gizmo_view(&mut self) {
+    /// The projection and viewport the editor's gizmo and tool overlay are
+    /// laid out in: `(projection times view with the eye at the origin, size
+    /// in logical pixels, half the visible height of an orthographic view)`.
+    fn editor_projection(&self) -> (glam::Mat4, Vec2, Option<f32>) {
         let (forward, _, up) = self.camera_basis();
         let (w, h) = self.viewport_size;
         let size = self
             .camera_input
             .lock()
             .ok()
-            .map(|input| glam::Vec2::new(input.viewport_width, input.viewport_height))
+            .map(|input| Vec2::new(input.viewport_width, input.viewport_height))
             .filter(|size| size.x > 1.0 && size.y > 1.0)
-            .unwrap_or(glam::Vec2::new(w.max(1) as f32, h.max(1) as f32));
+            .unwrap_or(Vec2::new(w.max(1) as f32, h.max(1) as f32));
         let aspect = w.max(1) as f32 / h.max(1) as f32;
-        let half_height_for_range = self.ortho_half_height();
         let ortho = self
             .active_view
             .is_orthographic()
@@ -2246,12 +2268,38 @@ impl HelioRenderer {
         };
         // With the eye at the origin: the gizmo works in offsets from it.
         let view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, forward, up);
+        (projection * view, size, ortho)
+    }
+
+    /// The camera and viewport this frame's tool overlay is laid out with.
+    fn overlay_view(&self) -> OverlayView {
+        let (forward, right, up) = self.camera_basis();
+        let (matrix, size, ortho) = self.editor_projection();
+        OverlayView {
+            view: View {
+                origin: self.view_eye(),
+                forward,
+                matrix,
+                size,
+                ortho_half_height: ortho.unwrap_or(0.0),
+                tan_half_fov_y: (self.drawn_fov_y * 0.5).tan(),
+                ..View::default()
+            },
+            right,
+            up,
+        }
+    }
+
+    fn configure_gizmo_view(&mut self) {
+        let (forward, _, _) = self.camera_basis();
+        let half_height_for_range = self.ortho_half_height();
+        let (matrix, size, ortho) = self.editor_projection();
         let eye = self.view_eye();
         if let Some(inner) = &mut self.inner {
             inner.interaction.set_view(
                 eye,
                 forward,
-                projection * view,
+                matrix,
                 size,
                 10_000.0f32.max(4.0 * ortho_depth_range(half_height_for_range)),
             );

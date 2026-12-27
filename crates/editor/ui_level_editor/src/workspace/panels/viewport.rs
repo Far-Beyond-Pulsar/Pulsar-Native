@@ -89,6 +89,9 @@ impl Render for ViewportPanelWrapper {
                         .sync_view_settings(&this.state, window, cx);
                     // Kept for the pointer events that find the renderer busy.
                     this.viewport_panel.tool_camera();
+                    if this.viewport_panel.sync_tool_overlay(&this.state, window) {
+                        cx.notify();
+                    }
                     let next = this
                         .viewport_panel
                         .controls_signature(&this.state.read(), cx);

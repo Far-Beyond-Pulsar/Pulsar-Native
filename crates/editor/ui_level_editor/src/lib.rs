@@ -32,8 +32,9 @@ pub use state::LevelEditorState;
 pub use state::{CameraMode, EditorMode, TransformTool};
 pub use tool_modes::{
     register_tool_modes, BrushCursor, CameraFrame, EditorCommand, LevelEditMode, ModeLayout,
-    ModePanelContext, PointerKind, StatusReadout, ToolMode, ToolModeContext, ToolModeDispatcher,
-    ToolModeId, ToolModeRegistry, ToolPointerEvent, ToolPointerResult, ToolWidget, ToolWidgetEdit,
+    ModePanelContext, OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle,
+    PointerKind, StatusReadout, ToolMode, ToolModeContext, ToolModeDispatcher, ToolModeId,
+    ToolModeRegistry, ToolOverlay, ToolPointerEvent, ToolPointerResult, ToolWidget, ToolWidgetEdit,
     ViewportFrame,
 };
 pub use ui::{GlobalToolbarView, LevelEditorPanel, GLOBAL_TOOLBAR_HEIGHT};

@@ -36,6 +36,18 @@ The active mode is offered input before the editor acts on it, and returns
 Neither is called while a text field has the keys or the camera is being
 flown.
 
+## Drawing over the viewport
+
+`overlay` returns a `ToolOverlay` built from the mode's and the editor's
+state: lines with a width in pixels, points, triangles and text labels, in
+world space. Lines, points and triangles are `OverlayDepth::Tested` (the scene
+hides them) or `OverlayDepth::OnTop`; labels are always on top. Each viewport
+draws it with its own camera. Triangles and points that must blend take their
+colour's alpha; one-pixel lines do not blend.
+
+For lines that follow the scene rather than a tool's state (a light's range),
+a plugin registers an `EditorLinesRegistration` instead.
+
 ## State and UI updates
 
 Keep state used only by the mode on the mode struct. Put state used by other
@@ -55,5 +67,5 @@ crate may not name a kind (`just arch`). Construct its
 per-frame updates.
 
 `brush_cursor` is currently not wired to a renderer overlay. A mode that
-needs an on-screen cursor must connect that output to the viewport renderer.
+needs an on-screen cursor can draw it in `overlay`.
 
