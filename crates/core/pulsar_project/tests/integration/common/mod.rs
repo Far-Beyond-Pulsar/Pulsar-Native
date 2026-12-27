@@ -92,6 +92,7 @@ unsafe_code = "forbid"
 lights_component = {{ path = "plugins/lights/component" }}
 pulsar_game = {{ path = "crates/pulsar_game" }}
 render = {{ path = "renderer/crates/render" }}
+tracing-subscriber = {{ path = "crates/tracing-subscriber" }}
 lights_plugin = {{ path = "plugins/lights" }}
 tool_plugin = {{ path = "plugins/tool" }}
 weight_plugin = {{ path = "plugins/weight" }}
@@ -117,6 +118,12 @@ not_in_the_game = {{ opt-level = 3 }}
             "crates/engine_class_derive",
             "engine_class_derive",
             "[lib]\nproc-macro = true\n",
+        );
+        stub(
+            r,
+            "crates/tracing-subscriber",
+            "tracing-subscriber",
+            "[features]\nfmt = []\nenv-filter = []\n",
         );
         stub(
             r,

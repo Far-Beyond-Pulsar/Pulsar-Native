@@ -376,6 +376,9 @@ fn join(header: Value, objects: Vec<Object>) -> Value {
         if !descriptor.transform.is_null() {
             object.insert("transform".into(), descriptor.transform.clone());
         }
+        if !descriptor.object_type.is_null() {
+            object.insert("object_type".into(), descriptor.object_type.clone());
+        }
         object.insert("children".into(), json!(ids));
         object.insert("scene_path".into(), scene_path.clone().into());
         list.push(Value::Object(object));

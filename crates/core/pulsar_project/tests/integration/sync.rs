@@ -106,6 +106,9 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "a plugin the engine does not install is not linked"
     );
     assert!(game.contains("fall_scripts = { path = \"../../../scripts/fall\" }"));
+    assert!(game.contains(
+        "tracing-subscriber = { features = [\"env-filter\", \"fmt\"], workspace = true }"
+    ));
     assert!(
         !game.contains("engine_class_derive"),
         "no class is compiled to Rust"
