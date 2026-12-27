@@ -52,7 +52,7 @@ pub use gpu_rows::{
     ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,
 };
 pub use instance::{ComponentInstance, EditorObjectId};
-pub use level_instances::{LevelInstanceMember, LevelInstanceRoot};
+pub use level_instances::{InternalPart, LevelInstanceMember, LevelInstanceRoot};
 pub use partitions::ContentSpace;
 pub use payload_catalog::{
     ContentId, PayloadCatalog, PayloadCatalogError, PayloadMutation, PayloadRef,

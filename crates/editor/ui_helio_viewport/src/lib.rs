@@ -12,6 +12,7 @@ use gpui::{Context, Window};
 
 pub mod capture;
 pub mod cursor;
+pub mod preview;
 mod surface_target;
 pub use surface_target::{SurfaceTarget, FALLBACK_REFRESH_HZ, FRAME_CONSUMER_WAIT_TIMEOUT};
 

@@ -86,6 +86,8 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "Character2DComponent",
             ],
         ),
+        ("geometry.block", &["GeometryComponent"]),
+        ("geometry.stairs", &["GeometryComponent"]),
     ];
     let menu: Vec<&str> = expected.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
@@ -181,6 +183,8 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
         [
             "level_edit",
             "spline",
+            // Geometry uses splines when they are there, so it registers after.
+            "geometry.model",
             "voxel_sculpt",
             "terrain",
             "foliage",

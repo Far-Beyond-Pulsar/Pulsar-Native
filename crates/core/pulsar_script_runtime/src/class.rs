@@ -10,11 +10,16 @@ use pulsar_script_vm::{
 
 use crate::RuntimeError;
 
+/// The construction hook: shapes the object's components from the class's
+/// variables. Run when the instance is built (`pulsar_class::construction`),
+/// never by the runtime's own lifecycle.
+pub const CONSTRUCT: &str = "construct";
 pub const BEGIN_PLAY: &str = "begin_play";
 pub const TICK: &str = "tick";
 pub const END_PLAY: &str = "end_play";
 
 pub(crate) struct Entries {
+    pub(crate) construct: Option<FuncId>,
     pub(crate) begin_play: Option<FuncId>,
     pub(crate) tick: Option<FuncId>,
     pub(crate) end_play: Option<FuncId>,
@@ -60,6 +65,7 @@ impl Class {
             _ => Ok(None),
         };
         let entries = Entries {
+            construct: entry(CONSTRUCT, &[], "fn construct()")?,
             begin_play: entry(BEGIN_PLAY, &[], "fn begin_play()")?,
             tick: entry(TICK, &[Type::Float], "fn tick(delta_time: float)")?,
             end_play: entry(END_PLAY, &[], "fn end_play()")?,
