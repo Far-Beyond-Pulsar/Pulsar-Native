@@ -41,6 +41,9 @@ impl ClassEntry {
         let slot_aliases = crate::id::ClassMeta::read(&self.dir)
             .map(|meta| meta.slot_aliases)
             .unwrap_or_default();
+        // Definitions are read off the UI thread to build instances on it; a
+        // construction hook's module is read with them.
+        crate::construction::read_ahead(self);
         Ok(ClassDefinition {
             id: self.id.clone(),
             name: self.name.clone(),

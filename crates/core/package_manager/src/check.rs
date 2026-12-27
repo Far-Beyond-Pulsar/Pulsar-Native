@@ -156,7 +156,7 @@ pub fn check_package(ctx: &Context<'_>, folder: &Path) -> Result<CheckReport> {
     }
     // The ids of assets name files that are there.
     let table = content.join("asset_ids.json");
-    if virtual_fs::is_file(&table) {
+    if !manifest.content.is_empty() && virtual_fs::is_file(&table) {
         let data = virtual_fs::read_file(&table).map_err(|e| disk_error(&table, e))?;
         for (_, path) in asset_table(&data, "asset_ids.json")? {
             if !files.contains(&format!("{content_prefix}{path}")) {

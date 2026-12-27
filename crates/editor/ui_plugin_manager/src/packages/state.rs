@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use package_manager::{Change, Incoming, Peek};
+use pulsar_project::package_plugins::Review;
 
 /// One thing the person asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +28,10 @@ pub enum Job {
     ReturnToPublished(String),
     /// Read what the release in the add form says, downloading nothing else.
     Look,
+    /// Work out what building a package's plugins would compile.
+    ReviewCode(String),
+    /// Allow what that review listed.
+    AllowCode(String),
 }
 
 /// Which message heads a failure.
@@ -111,6 +116,10 @@ pub enum Activity<P> {
         preview: Preview,
         plan: P,
     },
+    /// The person decides whether a package's native code may be built.
+    Consent {
+        review: Box<Review>,
+    },
 }
 
 /// What the last job came to.
@@ -125,6 +134,8 @@ pub enum Notice {
     /// An update that found nothing to move, and why when it said.
     NothingNewer(Vec<String>),
     Failed(Failure),
+    /// This package's native code was allowed.
+    Allowed(String),
 }
 
 #[derive(Debug)]
@@ -205,7 +216,7 @@ impl<P> Session<P> {
     pub fn cancel(&mut self) {
         match &mut self.activity {
             Activity::Working { cancelling, .. } => *cancelling = true,
-            Activity::Review { .. } => self.activity = Activity::Idle,
+            Activity::Review { .. } | Activity::Consent { .. } => self.activity = Activity::Idle,
             Activity::Idle => {}
         }
     }
@@ -338,6 +349,54 @@ impl<P> Session<P> {
         }
     }
 
+    /// What a package would build was worked out, or could not be.
+    pub fn reviewed(&mut self, from: u64, result: Result<Box<Review>, Stop>) {
+        let Some((_, cancelled, _)) = self.finished(from) else {
+            return;
+        };
+        match result {
+            _ if cancelled => self.stopped(Stop::Cancelled),
+            Ok(review) => self.activity = Activity::Consent { review },
+            Err(stop) => self.stopped(stop),
+        }
+    }
+
+    /// The person allowed what is shown. Returns it with the token its task
+    /// answers with; `None` when no review is shown.
+    pub fn allow(&mut self) -> Option<(u64, Box<Review>)> {
+        match std::mem::replace(&mut self.activity, Activity::Idle) {
+            Activity::Consent { review } => {
+                self.next += 1;
+                self.activity = Activity::Working {
+                    job: Job::AllowCode(review.package.clone()),
+                    token: self.next,
+                    applying: true,
+                    step: None,
+                    cancelling: false,
+                    changed: Vec::new(),
+                };
+                Some((self.next, review))
+            }
+            other => {
+                self.activity = other;
+                None
+            }
+        }
+    }
+
+    /// The permission was stored, or the game still cannot include the
+    /// package.
+    pub fn allowed(&mut self, from: u64, result: Result<(), Stop>) {
+        let Some((job, _, _)) = self.finished(from) else {
+            return;
+        };
+        match (result, job) {
+            (Ok(()), Job::AllowCode(id)) => self.notice = Some(Notice::Allowed(id)),
+            (Ok(()), _) => {}
+            (Err(stop), _) => self.stopped(stop),
+        }
+    }
+
     /// A sample was copied, or was not. Like [`Self::applied`], a cancel that
     /// came too late leaves a success a success.
     pub fn copied(&mut self, from: u64, result: Result<String, Stop>) {
@@ -406,6 +465,42 @@ mod tests {
             kind,
             detail: "why".into(),
         })
+    }
+
+    #[test]
+    fn code_is_allowed_only_from_a_shown_review() {
+        let review = || {
+            Box::new(Review {
+                package: "a".into(),
+                version: "1.0.0".into(),
+                sha256: "s".into(),
+                plugins: Vec::new(),
+                crates: Default::default(),
+                pins: String::new(),
+                engine: None,
+                other_engine: false,
+            })
+        };
+        let mut session: Session<u8> = Session::default();
+        assert!(session.allow().is_none(), "nothing was shown");
+        let token = session.begin(Job::ReviewCode("a".into())).unwrap();
+        assert!(session.allow().is_none(), "still reading");
+        session.reviewed(token, Ok(review()));
+        assert_eq!(session.begin(Job::Restore), None, "one at a time");
+        session.cancel();
+        assert!(session.allow().is_none(), "not now");
+
+        let token = session.begin(Job::ReviewCode("a".into())).unwrap();
+        session.cancel();
+        session.reviewed(token, Ok(review()));
+        assert!(session.allow().is_none(), "cancelled while reading");
+
+        let token = session.begin(Job::ReviewCode("a".into())).unwrap();
+        session.reviewed(token, Ok(review()));
+        let (token, shown) = session.allow().unwrap();
+        assert_eq!(shown, review());
+        session.allowed(token, Ok(()));
+        assert_eq!(session.notice, Some(Notice::Allowed("a".into())));
     }
 
     #[test]

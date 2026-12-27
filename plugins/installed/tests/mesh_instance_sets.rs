@@ -716,6 +716,23 @@ fn set_share_shadows(on: bool) {
         .expect("set");
 }
 
+/// `mesh_instances.coarse_shadows`.
+fn set_coarse_shadows(on: bool) {
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, "mesh_instances")
+        .expect("the settings")
+        .set("coarse_shadows", on)
+        .expect("set");
+}
+
+/// The casters the shadow face that draws most as boxes draws so.
+fn drawn_as_boxes(renderer: &HelioRenderer) -> u64 {
+    renderer
+        .frame_stats()
+        .and_then(|stats| stats.get(helio_mesh_api::stats::SET_CASTERS_COARSE))
+        .unwrap_or(0)
+}
+
 /// The casters the shadow face that leaves most out leaves out, and under which width.
 fn left_out(renderer: &HelioRenderer) -> [u64; 2] {
     let stats = renderer.frame_stats().expect("drawn");
@@ -727,8 +744,9 @@ fn left_out(renderer: &HelioRenderer) -> [u64; 2] {
 }
 
 /// The slice's 178,469 pieces just over the ground, of a mesh light enough that every one's
-/// shadow can be drawn: that picture is what the default budget is held against. Then a walk of
-/// four metres and back, which must find the same casters left out.
+/// shadow can be drawn: that picture is what the default budget is held against, which draws the
+/// small pieces as boxes and leaves none out. Without boxes pieces share shadows or lose them. Then
+/// a walk of four metres and back.
 #[test]
 fn a_budget_leaves_out_shadows_that_hardly_show() {
     let (_turn, folder, Some(harness), _) = start() else {
@@ -775,10 +793,18 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     let triangles = shadow_triangles(&renderer);
     println!("{triangles} triangles in the fullest shadow map, {all_triangles} without a limit");
     assert!(triangles <= 24_000_000 && triangles < all_triangles);
+    assert_eq!(casters, 0, "with boxes every piece casts its own shadow");
+    assert!(drawn_as_boxes(&renderer) > 0, "the budget is passed");
+    // Without boxes the meshes do not fit: some share shadows, or are left out.
+    set_coarse_shadows(false);
+    harness.picture_of(&mut renderer, true, "budget_thinned");
+    let thinned = left_out(&renderer)[0];
+    assert!(thinned > 0, "the meshes alone pass the budget");
     set_share_shadows(false);
     let dropped = harness.picture_of(&mut renderer, true, "budget_dropped");
-    assert_ne!(left_out(&renderer)[0], casters, "other casters are drawn");
+    assert_ne!(left_out(&renderer)[0], thinned, "other casters are drawn");
     set_share_shadows(true);
+    set_coarse_shadows(true);
     for step in (1..=20).chain((0..20).rev()) {
         harness.aside.set(f64::from(step) * 0.2);
         harness.frames(&mut renderer, 8);
@@ -874,7 +900,6 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
         block * 100.0
     );
     assert!(shadows > 20_000, "the pieces cast shadows: {shadows}");
-    assert!(casters > 0, "the budget is passed");
     assert!(
         (0.95..1.05).contains(&kept) && off < 0.1,
         "{kept} kept, {off} off"

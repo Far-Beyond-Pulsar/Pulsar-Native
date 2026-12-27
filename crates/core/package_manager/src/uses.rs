@@ -40,7 +40,12 @@ pub(crate) struct Uses {
 fn ids_of(ctx: &Context<'_>, project: &Path, package: &LockedPackage) -> Option<Vec<String>> {
     let folder = package.dir(project);
     let manifest = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
-    let content = join(&folder, &Manifest::parse(&manifest).ok()?.content);
+    let manifest = Manifest::parse_downloaded(&manifest).ok()?;
+    // A package of plugins alone has no asset or class ids.
+    if manifest.content.is_empty() {
+        return Some(Vec::new());
+    }
+    let content = join(&folder, &manifest.content);
     let mut ids = Vec::new();
     for (name, _, _) in store::files(&content, ctx.limits.files).ok()? {
         let last = name.rsplit('/').next().unwrap_or(&name);
