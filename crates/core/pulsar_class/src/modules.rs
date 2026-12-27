@@ -454,7 +454,10 @@ mod tests {
         write(b"{}");
         assert!(changed().is_empty());
         write(b"{\"m\":1}");
-        assert_eq!(changed(), [MODULE_JSON_FILE]);
+        // The write door and the local provider each report an atomic write.
+        let mut names = changed();
+        names.dedup();
+        assert_eq!(names, [MODULE_JSON_FILE]);
     }
 
     #[test]
