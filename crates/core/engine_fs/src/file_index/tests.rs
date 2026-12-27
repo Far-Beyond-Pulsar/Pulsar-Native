@@ -575,6 +575,30 @@ fn a_packages_ids_follow_renames_and_removals() {
     crate::virtual_fs::unmount_project(&root);
 }
 
+/// The watcher tells of a move only after the file was moved back.
+#[test]
+fn a_late_report_of_a_move_takes_no_ids_away() {
+    let temp = tempfile::tempdir().unwrap();
+    let (root, real, index) = open_writable_package(temp.path());
+    let (inside, outside) = (root.join("plugins/me.kit/a.png"), root.join("a.png"));
+    let place = || index.paths_for_asset_id("id-of-a").unwrap();
+    crate::virtual_fs::rename(&inside, &outside).unwrap();
+    crate::virtual_fs::rename(&outside, &inside).unwrap();
+    let before = place();
+    assert_eq!(before.len(), 1);
+
+    index.follow_move(&inside, &outside).unwrap();
+    assert_eq!(place(), before);
+    let table = crate::virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap();
+    assert!(table.contains("id-of-a"), "{table}");
+
+    // One that did happen is followed.
+    std::fs::rename(real.join("a.png"), root.join("a.png")).unwrap();
+    index.follow_move(&inside, &outside).unwrap();
+    assert_eq!(place(), [outside]);
+    crate::virtual_fs::unmount_project(&root);
+}
+
 /// Listing a folder of the project as a package hides its files from the
 /// project's rows; that deletes none of the ids the project recorded.
 #[test]
