@@ -27,7 +27,7 @@ pub(crate) struct Changes {
     pub write: BTreeMap<String, String>,
     #[serde(default)]
     pub delete: Vec<String>,
-    /// [`Self::note`] fills it in. `None` in a journal that does not say it:
+    /// [`Self::look`] fills it in. `None` in a journal that does not say it:
     /// earlier versions of the engine wrote those.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     before: Option<Before>,
@@ -47,7 +47,10 @@ fn journal_of(folder: &Path) -> PathBuf {
 
 /// The hash of a file's content, as a journal has it.
 fn hash_text(content: &[u8]) -> String {
-    let hash = hash_of(content);
+    hash_as_text(&hash_of(content))
+}
+
+fn hash_as_text(hash: &[u8; 32]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -65,25 +68,23 @@ impl Changes {
         self.header.is_none() && self.write.is_empty() && self.delete.is_empty()
     }
 
-    /// Carry them out on the level `path`, whose objects are in `folder`. It
-    /// waits while others write the level.
+    /// Carry them out on the level `path`, whose objects are in `folder`. Only
+    /// for who [`begin`] let in.
     pub fn carry_out(&mut self, path: &Path, folder: &Path) -> Result<()> {
         if self.is_empty() {
             return Ok(());
         }
-        let _held = lock::hold(folder)?;
-        // Another window may have ended in its save. The journal of that one
-        // would be written over.
-        if let Err(error) = finish(path, folder) {
-            tracing::warn!(level = %path.display(), "{error:#}");
+        if self.before.is_none() {
+            self.look(path, folder)?;
         }
-        self.note(path, folder)?;
+        self.write_journal(folder)?;
         self.apply(path, folder)
     }
 
-    /// Write the journal: from here on the save counts.
-    pub fn note(&mut self, path: &Path, folder: &Path) -> Result<()> {
-        virtual_fs::create_dir_all(folder)?;
+    /// Read what the files hold that they are for. The journal says it, and a
+    /// save compares with it before ([`Self::finds`]): what another program
+    /// writes after this is written over.
+    pub fn look(&mut self, path: &Path, folder: &Path) -> Result<()> {
         let written = self.write.par_iter().map(|(file, _)| file);
         let files = written.chain(self.delete.par_iter());
         let files = files.map(|file| Ok((file.clone(), held_by(&folder.join(file))?)));
@@ -93,6 +94,34 @@ impl Changes {
             None => None,
         };
         self.before = Some(Before { header, files });
+        Ok(())
+    }
+
+    /// Whether [`Self::look`] found this hash in `file`; `None`: no file.
+    pub fn finds(&self, file: &str, hash: Option<[u8; 32]>) -> bool {
+        let found = self.before.as_ref().and_then(|it| it.files.get(file));
+        found.is_some_and(|found| *found == hash.map(|hash| hash_as_text(&hash)))
+    }
+
+    /// Leave `file` as it is.
+    pub fn leave_out(&mut self, file: &str) {
+        self.write.remove(file);
+        self.delete.retain(|it| it != file);
+        if let Some(before) = &mut self.before {
+            before.files.remove(file);
+        }
+    }
+
+    /// What an interrupted save leaves when it has written no other file yet.
+    #[cfg(test)]
+    pub fn note(&mut self, path: &Path, folder: &Path) -> Result<()> {
+        self.look(path, folder)?;
+        self.write_journal(folder)
+    }
+
+    /// From here on the save counts.
+    fn write_journal(&self, folder: &Path) -> Result<()> {
+        virtual_fs::create_dir_all(folder)?;
         let mut text = serde_json::to_vec(self)?;
         let hash = hash_text(&text);
         text.push(b'\n');
@@ -203,6 +232,18 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
     }
     let _held = lock::hold(&folder)?;
     finish(path, &folder)
+}
+
+/// Wait until nobody else writes the level `path`, and keep others from it while
+/// the result lives. A save that another window left when it ended is finished:
+/// its journal would be written over, and what it did is another program's change
+/// to this one. See [`lock::hold`] for the errors and who must not call it.
+pub(crate) fn begin(path: &Path, folder: &Path) -> Result<lock::Held> {
+    let held = lock::hold(folder)?;
+    if let Err(error) = finish(path, folder) {
+        tracing::warn!(level = %path.display(), "{error:#}");
+    }
+    Ok(held)
 }
 
 /// [`recover`] for who holds the lock. A save whose journal is not whole did not

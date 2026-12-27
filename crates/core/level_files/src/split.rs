@@ -9,8 +9,9 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use crate::index::Index;
-use crate::journal::Changes;
+use crate::journal::{self, Changes};
 use crate::object::{file_of, Descriptor, Object};
+use crate::outside::header_on_disk;
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
 /// Belongs to who has the level open, or to one save; in no file of a split
@@ -24,19 +25,36 @@ const NOT_SHARED: [(&str, &[&str]); 2] = [
 /// has to change.
 #[derive(Clone, Debug, Default)]
 pub struct SplitLevel {
-    header: [u8; 32],
-    objects: HashMap<String, Known>,
+    /// The hash of the header; [`UNKNOWN`] for a level that has no files yet.
+    pub(crate) header: [u8; 32],
+    /// The one it may have since a save that failed.
+    pub(crate) header_maybe: Option<[u8; 32]>,
+    pub(crate) objects: HashMap<String, Known>,
 }
 
+/// No text has this hash: the file was not read.
+const UNKNOWN: [u8; 32] = [0; 32];
+/// Nor this one: the object has no file.
+pub(crate) const NO_FILE: [u8; 32] = [0xff; 32];
+
 #[derive(Clone, Debug)]
-struct Known {
-    hash: [u8; 32],
-    order: String,
+pub(crate) struct Known {
+    /// Of what its file held when it was read or written last, or [`UNKNOWN`]
+    /// or [`NO_FILE`].
+    pub hash: [u8; 32],
+    /// What its file may hold since a save that failed: the hash of what that
+    /// was to write, or `Some(None)` when it was to delete the file.
+    pub maybe: Option<Option<[u8; 32]>>,
+    pub order: String,
     /// The object it is under in the level.
-    parent: Option<String>,
+    pub parent: Option<String>,
     /// It says so, but there is no such object to be under.
-    lost_parent: Option<String>,
+    pub lost_parent: Option<String>,
 }
+
+/// An object as a save writes it: its id, what is known of its file then, and
+/// the text.
+type Text = (String, Known, Vec<u8>);
 
 /// What a save did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,6 +64,12 @@ pub struct Saved {
     /// Neither in the level nor said to be deleted: their files are as they
     /// were.
     pub missing: Vec<String>,
+    /// Not written or deleted, because their files are not as this level knows
+    /// them: another program changed them too. The editor's stay unsaved until
+    /// the level is read again or [`SplitLevel::keep`] is called.
+    pub conflicts: Vec<String>,
+    /// The same for the header ([`SplitLevel::keep_header`]).
+    pub header_conflict: bool,
 }
 
 impl SplitLevel {
@@ -95,6 +119,7 @@ impl SplitLevel {
 
         let mut known = Self {
             header: hash_of(&header_text(&header)?),
+            header_maybe: None,
             objects: HashMap::with_capacity(objects.len()),
         };
         for (id, (object, hash)) in &objects {
@@ -102,6 +127,7 @@ impl SplitLevel {
                 id.clone(),
                 Known {
                     hash: *hash,
+                    maybe: None,
                     order: object.descriptor.order.clone(),
                     parent: object.descriptor.parent.clone(),
                     lost_parent: None,
@@ -146,8 +172,8 @@ impl SplitLevel {
         }
         let objects = index.iter().map(|it| {
             let known = Known {
-                // No text has this one.
-                hash: [0; 32],
+                hash: UNKNOWN,
+                maybe: None,
                 order: it.order.clone(),
                 parent: it.parent.clone(),
                 lost_parent: None,
@@ -156,6 +182,7 @@ impl SplitLevel {
         });
         Ok(Some(Self {
             header: hash_of(&header_text(header)?),
+            header_maybe: None,
             objects: objects.collect(),
         }))
     }
@@ -173,6 +200,7 @@ impl SplitLevel {
     pub(crate) fn was_read(&mut self, descriptor: &Descriptor, hash: [u8; 32]) {
         if let Some(known) = self.objects.get_mut(&descriptor.id) {
             known.hash = hash;
+            known.maybe = None;
             known.order.clone_from(&descriptor.order);
         }
     }
@@ -181,6 +209,13 @@ impl SplitLevel {
     /// only the files that differ from what they held. An object that is not in
     /// `level` is only deleted when `deleted` has it. `describe` adds to what
     /// an object's file says at its head ([`Descriptor::more`]).
+    ///
+    /// What another program changed since it was read is not written over
+    /// ([`Saved::conflicts`]), but for what it changes while this runs. It is an
+    /// error when `path` is not the header of a split level any more. A level
+    /// that has no files yet replaces whatever is there.
+    ///
+    /// It waits while others write the level: not for one of rayon's threads.
     ///
     /// Interrupted at any point, the next [`crate::read`] finds the level as it
     /// was or as it is now. After an error it is the same, and the next save
@@ -207,36 +242,34 @@ impl SplitLevel {
         places: &HashMap<String, u64>,
         describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
     ) -> Result<Saved> {
-        let (header, objects) = self.split(level, deleted, places)?;
         let folder = objects_folder(path);
-        let header = header_text(&header)?;
+        let (header, texts) = self.texts(level, deleted, places, describe)?;
         let header_hash = hash_of(&header);
-        let texts = objects.into_par_iter().map(|(mut object, value)| {
-            describe(value, &mut object.descriptor);
-            let text = object.text()?;
-            let known = Known {
-                hash: hash_of(&text),
-                order: std::mem::take(&mut object.descriptor.order),
-                parent: text_at(value, "parent").map(str::to_owned),
-                lost_parent: None,
-            };
-            Ok((object.descriptor.id, known, text))
-        });
-        let texts: Vec<(String, Known, Vec<u8>)> = texts.collect::<Result<_>>()?;
 
+        let _held = journal::begin(path, &folder)?;
+        let on_disk = self.has_files().then(|| header_on_disk(path));
+        let on_disk = on_disk.transpose()?;
         let mut changes = Changes::default();
-        if header_hash != self.header {
-            changes.header = Some(text_of(header)?);
-        }
         let mut saved = Saved::default();
         let mut next = Self {
             header: header_hash,
+            header_maybe: None,
             objects: HashMap::with_capacity(texts.len()),
         };
+        if header_hash != self.header || self.header_maybe.is_some() {
+            let fits = [Some(self.header), self.header_maybe, Some(header_hash)];
+            if on_disk.is_some() && !fits.contains(&on_disk) {
+                saved.header_conflict = true;
+                next.header = self.header;
+                next.header_maybe = self.header_maybe;
+            } else {
+                changes.header = Some(text_of(header)?);
+            }
+        }
         for (id, mut known, text) in texts {
             let before = self.objects.get(&id);
             known.lost_parent = before.and_then(|before| before.lost_parent.clone());
-            if before.is_none_or(|before| before.hash != known.hash) {
+            if before.is_none_or(|before| before.maybe.is_some() || before.hash != known.hash) {
                 changes.write.insert(file_of(&id), text_of(text)?);
             }
             if next.objects.insert(id.clone(), known).is_some() {
@@ -254,37 +287,55 @@ impl SplitLevel {
                 next.objects.insert(id.clone(), known.clone());
             }
         }
+        if self.has_files() {
+            changes.look(path, &folder)?;
+            saved.conflicts = self.conflicts(&changes, &next);
+            for id in &saved.conflicts {
+                changes.leave_out(&file_of(id));
+                match self.objects.get(id) {
+                    Some(known) => next.objects.insert(id.clone(), known.clone()),
+                    None => next.objects.remove(id),
+                };
+            }
+        }
         saved.missing.sort_unstable();
         saved.written = changes.write.len();
         saved.deleted = changes.delete.len();
         if let Err(error) = changes.carry_out(path, &folder) {
-            self.forget(&changes, next);
+            self.forget(&changes, on_disk, next);
             return Err(error);
         }
         *self = next;
         Ok(saved)
     }
 
-    /// The save that was to do `changes`, and to make this `next`, failed. Each of
-    /// their files may hold what it did before or what the save wrote, so the next
-    /// save writes or deletes all of them again.
-    fn forget(&mut self, changes: &Changes, next: Self) {
-        // No text has this hash.
-        const UNKNOWN: [u8; 32] = [0; 32];
-        if changes.header.is_some() {
-            self.header = UNKNOWN;
-        }
-        for (id, known) in &mut self.objects {
-            // What a save neither has nor deletes is in `next` too.
-            if !next.objects.contains_key(id) {
-                known.hash = UNKNOWN;
-            }
-        }
-        for (id, known) in next.objects {
-            if changes.write.contains_key(&file_of(&id)) {
-                self.objects.entry(id).or_insert(known).hash = UNKNOWN;
-            }
-        }
+    fn has_files(&self) -> bool {
+        self.header != UNKNOWN
+    }
+
+    /// The header and the objects of `level`, as [`Self::save_in_order`] writes
+    /// them.
+    fn texts(
+        &self,
+        level: &Value,
+        deleted: &HashSet<String>,
+        places: &HashMap<String, u64>,
+        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+    ) -> Result<(Vec<u8>, Vec<Text>)> {
+        let (header, objects) = self.split(level, deleted, places)?;
+        let texts = objects.into_par_iter().map(|(mut object, value)| {
+            describe(value, &mut object.descriptor);
+            let text = object.text()?;
+            let known = Known {
+                hash: hash_of(&text),
+                maybe: None,
+                order: std::mem::take(&mut object.descriptor.order),
+                parent: text_at(value, "parent").map(str::to_owned),
+                lost_parent: None,
+            };
+            Ok((object.descriptor.id, known, text))
+        });
+        Ok((header_text(&header)?, texts.collect::<Result<_>>()?))
     }
 
     /// `level` as a header and objects, each with the value it is made of. The

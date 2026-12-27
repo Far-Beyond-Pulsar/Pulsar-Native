@@ -461,7 +461,7 @@ pub(super) fn save(
     let mut files = lock(open);
     // Another save may have put the level somewhere else by now.
     if !Arc::ptr_eq(&files.on_disk.level, &on_disk.level) {
-        return Ok(());
+        return left_out(&saved, &level);
     }
     if let Some(split) = elsewhere {
         files.on_disk = OnDisk::new(path, split);
@@ -474,9 +474,52 @@ pub(super) fn save(
     here.retain(|id| !closed.contains(id));
     // What came in meanwhile is in the world too.
     here.extend(files.came_in.difference(&came_in).cloned());
+    // Their deletion is still to be saved.
+    let still_there = saved.conflicts.iter().filter(|id| deleted.contains(*id));
+    here.extend(still_there.cloned());
     files.came_in = here;
     files.revision = next_revision();
-    Ok(())
+    left_out(&saved, &level)
+}
+
+/// How many of the objects that a save left out are named: all of a large
+/// checkout do not fit in a notification.
+const NAMED: usize = 3;
+
+/// An error with what `saved` left out of `level`, because another program
+/// changed it too, and what somebody can do.
+fn left_out(saved: &level_files::Saved, level: &Value) -> Result<(), String> {
+    let count = saved.conflicts.len();
+    if count == 0 && !saved.header_conflict {
+        return Ok(());
+    }
+    let mut what = Vec::new();
+    if saved.header_conflict {
+        what.push("the level's own settings".to_owned());
+    }
+    let is_left = |object: &&Value| {
+        let id = object["id"].as_str();
+        id.is_some_and(|id| saved.conflicts.iter().any(|left| left == id))
+    };
+    let objects = level["objects"].as_array().into_iter().flatten();
+    let named = objects.filter(is_left).take(NAMED);
+    let named: Vec<String> = named
+        .filter_map(|object| Some(format!("\"{}\"", object["name"].as_str()?)))
+        .collect();
+    let others = count - named.len();
+    what.extend(named);
+    // Those that are deleted here have no name any more.
+    match others {
+        0 => {}
+        1 => what.push("one more object".to_owned()),
+        others => what.push(format!("{others} more objects")),
+    }
+    Err(format!(
+        "Another program changed the files of what you changed here too, so your changes to it \
+         are not saved: {}. Everything else is saved. To keep yours, use Save As. To have those \
+         of the files, open the level again: your changes to them are lost then.",
+        what.join(", ")
+    ))
 }
 
 /// Run `then` as if a save was writing the files of the level.
