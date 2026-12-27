@@ -7,6 +7,7 @@
 //! crate-name probing). Re-exported at the `panel` level so existing
 //! `crate::ui::panel::begin_pie` paths keep compiling.
 
+use engine_backend::scene::level_streaming::StreamingSettings;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{App, Window};
 use rust_i18n::t;
@@ -39,19 +40,7 @@ pub(crate) fn begin_pie(
         );
         return;
     }
-    {
-        let mut st = shared_state.write();
-        // Play pressed again before the viewport processed a Stop: the
-        // game keeps running and nothing is restored.
-        if st.play.pie.restore_after_stop {
-            st.play.pie.stop_requested = false;
-            st.play.pie.restore_after_stop = false;
-            st.play.pie.stop_requested_at = None;
-        }
-        // Snapshot the scene (also flips to play mode). A Play while a game
-        // runs keeps the pre-Play snapshot.
-        st.scene.enter_play_mode();
-    }
+    enter_play(&mut shared_state.write());
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(
@@ -84,17 +73,19 @@ pub(crate) fn begin_pie(
     // Native hot reload: pressing Play while a game runs rebuilds
     // and swaps the library WITHOUT dropping the world — the viewport stops
     // the old host only once the new build is in hand.
-    let (reload, loaded_artifact, generation) = {
+    let (reload, game_had_world, loaded_artifact, generation) = {
         let mut st = shared_state.write();
         st.play.pie.building = true;
         st.play.pie.stop_requested = false;
         st.play.pie.last_error = None;
+        st.play.pie.draw_failed = false;
         st.play.pie.pending_start = None;
         // This Play's session; a Stop or another Play before the build
         // finishes retires it (see the completion below).
         st.play.pie.build_generation = st.play.pie.build_generation.wrapping_add(1);
         (
             st.play.pie.active,
+            st.play.pie.game_had_world,
             st.play.pie.loaded_artifact.clone(),
             st.play.pie.build_generation,
         )
@@ -125,17 +116,22 @@ pub(crate) fn begin_pie(
         move |task| {
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
-            let registry = crate::scene_edit::classes::project_registry();
-            let snapshot = {
-                let scene = play_scene.read_traced();
-                crate::scene_edit::level_io::snapshot_level(
-                    &scene.world,
-                    &registry,
-                    view.clone(),
-                    play_settings,
-                )
+            let written = if keeps_snapshot(game_had_world, &scene_path) {
+                Ok(())
+            } else {
+                let registry = crate::scene_edit::classes::project_registry();
+                let snapshot = {
+                    let scene = play_scene.read_traced();
+                    crate::scene_edit::level_io::snapshot_level(
+                        &scene.world,
+                        &registry,
+                        view.clone(),
+                        play_settings,
+                    )
+                };
+                crate::scene_edit::level_io::write_level(snapshot, &scene_path)
             };
-            let result = crate::scene_edit::level_io::write_level(snapshot, &scene_path)
+            let result = written
                 .map_err(|e| {
                     t!("Notification.Message.FailedToWriteScene", error => e).to_string()
                 })
@@ -149,7 +145,8 @@ pub(crate) fn begin_pie(
                         loaded_artifact.as_ref(),
                         &task,
                     )
-                });
+                })
+                .and_then(read_for_start);
             let mut st = shared.write();
             // A Stop (or a later Play) while cargo ran retired this build:
             // the state now describes that newer session, not this one.
@@ -184,6 +181,45 @@ pub(crate) fn begin_pie(
             }
         },
     );
+}
+
+/// Put the editor in play mode for a Play.
+fn enter_play(state: &mut LevelEditorState) {
+    // Play pressed again before the viewport processed a Stop: the
+    // game keeps running and nothing is restored.
+    if state.play.pie.restore_after_stop {
+        state.play.pie.stop_requested = false;
+        state.play.pie.restore_after_stop = false;
+        state.play.pie.stop_requested_at = None;
+    }
+    // The first Play since the world was last the editor's own.
+    if !state.scene.has_play_snapshot() {
+        state.play.pie.game_had_world = false;
+    }
+    // Snapshot the scene (also flips to play mode). A Play while a game
+    // runs keeps the pre-Play snapshot.
+    state.scene.enter_play_mode();
+}
+
+/// Whether a Play uses the level written at `path` as it is, instead of
+/// writing the world there. A game of a level that streams leaves only part of
+/// it in the world, also when it failed to start or a reload stopped it: the
+/// level this Play session began with stays.
+fn keeps_snapshot(game_had_world: bool, path: &Path) -> bool {
+    game_had_world && snapshot_streams(path)
+}
+
+/// Whether the level written for Play at `path` streams.
+fn snapshot_streams(path: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(default)]
+        world_settings: serde_json::Value,
+    }
+    engine_fs::virtual_fs::read_to_string(path)
+        .ok()
+        .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
+        .is_some_and(|level| StreamingSettings::of(&level.world_settings).is_some())
 }
 
 /// Ask the viewport to tear down the embedded game, then exit play mode.
@@ -270,15 +306,26 @@ fn build_pie_dylib(
     // runs: compile its scripts and start, with no game library to build.
     if !pulsar_project::has_code(root) {
         compile_for_play(root, task)?;
+        // An in-editor game already running only needs its classes again.
+        let scripts_only = reload && loaded_artifact.is_none();
+        let content = if scripts_only {
+            Default::default()
+        } else {
+            task.report_progress(0.95, "Reading the project for Play");
+            pulsar_game::play_content::PlayContent::read(root, scene_path)
+        };
         return Ok(PieStartRequest {
+            content,
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
             library: None,
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
             level_name,
             view,
             reload,
-            // An in-editor game already running only needs its classes again.
-            scripts_only: reload && loaded_artifact.is_none(),
+            scripts_only,
         });
     }
     tracing::info!("PiE: the project has code of its own; building its game library");
@@ -323,6 +370,10 @@ fn build_pie_dylib(
         );
         task.report_progress(0.95, "Reusing existing build");
         return Ok(PieStartRequest {
+            content: Default::default(),
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
             library: Some(dylib_path),
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
@@ -371,6 +422,10 @@ fn build_pie_dylib(
     write_stamp(&dylib_path, &engine_stamp());
 
     Ok(PieStartRequest {
+        content: Default::default(),
+        library_copy: None,
+        library_built: None,
+        reload_events: Vec::new(),
         library: Some(dylib_path),
         project_root: root.to_path_buf(),
         scene_path: scene_path.to_path_buf(),
@@ -379,6 +434,23 @@ fn build_pie_dylib(
         reload,
         scripts_only: false,
     })
+}
+
+/// Do the disk work of starting `req` here, on the build's thread, so that
+/// the viewport, which starts the game on the UI thread, has none to do.
+fn read_for_start(mut req: PieStartRequest) -> Result<PieStartRequest, String> {
+    if let Some(library) = &req.library {
+        req.library_built = artifact_mtime(library);
+        if !req.scripts_only {
+            req.library_copy = Some(Arc::new(engine_backend::services::PieLibraryCopy::new(
+                library,
+            )?));
+        }
+    }
+    if req.scripts_only {
+        req.reload_events = class_reload_events(&req.project_root);
+    }
+    Ok(req)
 }
 
 /// Compile every script class of the project into its module store, as a
@@ -481,7 +553,7 @@ fn artifact_exists(path: &Path) -> bool {
 // Allowed std::fs: the library is cargo's output on this machine, not a
 // project file.
 #[allow(clippy::disallowed_methods)]
-pub(crate) fn artifact_mtime(path: &Path) -> Option<std::time::SystemTime> {
+fn artifact_mtime(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -617,6 +689,55 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_streams_when_its_level_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("play.level");
+        assert!(!snapshot_streams(&path), "nothing written yet");
+        for (settings, streams) in [
+            (r#"{"level_streaming": true}"#, true),
+            (r#"{"level_streaming": false}"#, false),
+            ("{}", false),
+        ] {
+            let level = format!(r#"{{"version": "2.3", "world_settings": {settings}}}"#);
+            std::fs::write(&path, level).unwrap();
+            assert_eq!(snapshot_streams(&path), streams, "{settings}");
+        }
+    }
+
+    /// Play, a game that fails to start or stops at a failed reload, and Play
+    /// again without a Stop.
+    #[test]
+    fn play_again_after_a_failed_start_keeps_the_whole_level() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("play.level");
+        let level = |streams: bool| {
+            let json = format!(r#"{{"world_settings": {{"level_streaming": {streams}}}}}"#);
+            std::fs::write(&path, json).unwrap();
+        };
+        level(true);
+        let mut state = LevelEditorState::default();
+        enter_play(&mut state);
+        assert!(
+            !keeps_snapshot(state.play.pie.game_had_world, &path),
+            "what an earlier session wrote is not this level"
+        );
+
+        // `GameViewport::load_game`, with a start that fails.
+        state.play.pie.game_had_world = true;
+        state.play.pie.active = false;
+        enter_play(&mut state);
+        assert!(keeps_snapshot(state.play.pie.game_had_world, &path));
+        level(false);
+        assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
+
+        // Stop restores the world, so the next Play writes it.
+        level(true);
+        state.scene.exit_play_mode();
+        enter_play(&mut state);
+        assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
+    }
+
+    #[test]
     fn open_level_names_are_project_relative() {
         let root = Path::new("/p");
         assert_eq!(
@@ -624,6 +745,32 @@ mod tests {
             Some("scene/a.level")
         );
         assert_eq!(project_relative(root, Path::new("/q/a.level")), None);
+    }
+
+    #[test]
+    fn what_a_start_needs_from_disk_is_read_with_the_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("game.dll");
+        std::fs::write(&library, b"not loaded by this test").unwrap();
+        let req = PieStartRequest {
+            content: Default::default(),
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
+            library: Some(library.clone()),
+            project_root: dir.path().to_path_buf(),
+            scene_path: dir.path().join("play.level"),
+            level_name: None,
+            view: None,
+            reload: false,
+            scripts_only: false,
+        };
+        let ready = read_for_start(req.clone()).unwrap();
+        assert!(ready.library_copy.is_some());
+        assert_eq!(ready.library_built, artifact_mtime(&library));
+
+        std::fs::remove_file(&library).unwrap();
+        assert!(read_for_start(req).is_err(), "no library, no start");
     }
 
     #[test]

@@ -10,11 +10,15 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
+use std::collections::BTreeMap;
+
+use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
 use pulsar_plugins::{External, PluginDescriptor, ProjectPlugins, Summary};
 use pulsar_project::external::{ExternalStore, State, HOST};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
+use rust_i18n::t;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,17 +33,21 @@ pub enum EntryKind {
     Project,
     /// The engine's own registrations.
     Engine,
+    /// A content package of the project, from GitHub.
+    Package,
 }
 
 impl EntryKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
             Self::Plugin => "Plugin",
             Self::EditorTool => "Editor tool",
             Self::Library => "Library",
             Self::Project => "Project",
             Self::Engine => "Engine",
+            Self::Package => return t!("Packages.Kind").into_owned(),
         }
+        .to_owned()
     }
 }
 
@@ -70,6 +78,24 @@ pub struct Entry {
     pub problems: Vec<String>,
     /// The files of a vendor's it needs, and how each stands here.
     pub external: Vec<(External, State)>,
+    /// For a package: what it is and how it stands.
+    pub package: Option<PackageRow>,
+}
+
+/// A package's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageRow {
+    pub info: PackageInfo,
+    pub state: PackageState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackageState {
+    Installed,
+    /// Its files are not on this computer.
+    Missing,
+    /// A newer release, as last checked.
+    Update(String),
 }
 
 /// A category of contributions.
@@ -131,6 +157,7 @@ impl Entry {
                         hit(&item.id) || hit(&item.label) || item.details.iter().any(|d| hit(d))
                     })
             })
+            || (self.package.is_some() && hit(&self.source))
             || self.provides.iter().any(|c| hit(c))
             || self.requirements.iter().any(|r| hit(&r.contract))
     }
@@ -144,23 +171,28 @@ pub enum Filter {
     Enabled,
     Disabled,
     NeedsAttention,
+    /// Packages with a newer release.
+    Updates,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 4] = [
+    pub const ALL: [Filter; 5] = [
         Filter::All,
         Filter::Enabled,
         Filter::Disabled,
         Filter::NeedsAttention,
+        Filter::Updates,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
             Self::All => "All",
             Self::Enabled => "Enabled",
             Self::Disabled => "Disabled",
             Self::NeedsAttention => "Needs attention",
+            Self::Updates => return t!("Packages.Filter.Updates").into_owned(),
         }
+        .to_owned()
     }
 
     fn admits(self, entry: &Entry) -> bool {
@@ -169,6 +201,10 @@ impl Filter {
             Self::Enabled => entry.enabled,
             Self::Disabled => !entry.enabled,
             Self::NeedsAttention => entry.needs_attention(),
+            Self::Updates => entry
+                .package
+                .as_ref()
+                .is_some_and(|row| matches!(row.state, PackageState::Update(_))),
         }
     }
 }
@@ -216,6 +252,7 @@ impl Extensions {
             required_by: Vec::new(),
             problems: Vec::new(),
             external: Vec::new(),
+            package: None,
         });
         let attributed: Vec<String> = entries
             .iter()
@@ -303,6 +340,7 @@ impl Extensions {
                         (external.clone(), state)
                     })
                     .collect(),
+                package: None,
             });
         }
         for broken in &local.broken {
@@ -319,6 +357,7 @@ impl Extensions {
                 required_by: Vec::new(),
                 problems: vec![broken.message.clone()],
                 external: Vec::new(),
+                package: None,
             });
         }
     }
@@ -377,6 +416,56 @@ impl Extensions {
         }
     }
 
+    /// List the project's packages. `updates`: the newer release of each, as
+    /// last checked. A plugin's id and a package's can be the same, so the
+    /// entry's id is `package:<id>`.
+    pub fn add_packages(&mut self, overview: &Overview, updates: &BTreeMap<String, String>) {
+        for info in &overview.packages {
+            let state = if !info.downloaded {
+                PackageState::Missing
+            } else {
+                match updates.get(&info.id) {
+                    Some(newer)
+                        if info.listed
+                            && !info.pinned
+                            && info.local.is_none()
+                            && info.version.as_ref() != Some(newer) =>
+                    {
+                        PackageState::Update(newer.clone())
+                    }
+                    _ => PackageState::Installed,
+                }
+            };
+            let problems = match state {
+                PackageState::Missing => vec![t!("Packages.Problem.Missing").into_owned()],
+                _ => Vec::new(),
+            };
+            let source = match (&info.local, &info.folder) {
+                (Some(local), _) => local.clone(),
+                (None, Some(folder)) => format!("{}/{folder}", info.repository),
+                (None, None) => info.repository.clone(),
+            };
+            self.entries.push(Entry {
+                id: format!("package:{}", info.id),
+                name: info.name.clone(),
+                description: info.description.clone(),
+                kind: EntryKind::Package,
+                enabled: info.downloaded,
+                source,
+                groups: Vec::new(),
+                provides: Vec::new(),
+                requirements: Vec::new(),
+                required_by: info.needed_by.clone(),
+                problems,
+                external: Vec::new(),
+                package: Some(PackageRow {
+                    info: info.clone(),
+                    state,
+                }),
+            });
+        }
+    }
+
     pub fn entry(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
@@ -402,12 +491,23 @@ impl Extensions {
             .map(|(index, _)| index)
             .collect();
         let name = |index: &usize| self.entries[*index].name.to_lowercase();
+        // Packages first, those the project asked for before those they
+        // brought in.
+        let rank = |index: &usize| match &self.entries[*index].package {
+            Some(row) if row.info.listed => 0,
+            Some(_) => 1,
+            None => 2,
+        };
         match sort {
-            Sort::Name => indices.sort_by_key(name),
+            Sort::Name => indices.sort_by_key(|index| (rank(index), name(index))),
             Sort::Contributions => indices.sort_by(|a, b| {
-                self.entries[*b]
-                    .contribution_count()
-                    .cmp(&self.entries[*a].contribution_count())
+                rank(a)
+                    .cmp(&rank(b))
+                    .then_with(|| {
+                        self.entries[*b]
+                            .contribution_count()
+                            .cmp(&self.entries[*a].contribution_count())
+                    })
                     .then_with(|| name(a).cmp(&name(b)))
             }),
         }
@@ -504,6 +604,7 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         required_by: plugin.required_by.iter().map(|id| id.to_string()).collect(),
         external: Vec::new(),
         problems,
+        package: None,
     }
 }
 
@@ -600,6 +701,7 @@ fn library_entry(library: &PluginDetails) -> Entry {
         required_by: Vec::new(),
         problems: Vec::new(),
         external: Vec::new(),
+        package: None,
     }
 }
 
@@ -909,6 +1011,7 @@ mod tests {
             required_by: Vec::new(),
             problems: Vec::new(),
             external: Vec::new(),
+            package: None,
         };
         merge_libraries(
             &mut entries,
@@ -932,6 +1035,66 @@ mod tests {
         assert!(fog.groups.iter().any(|g| g.category == "render.feature"));
         let bundle = entries.iter().find(|e| e.id == "bundle.x").unwrap();
         assert_eq!(bundle.kind, EntryKind::Library);
+    }
+
+    /// Packages come before plugins, the listed ones first, each with its
+    /// state; an update is offered only where Update would move it.
+    #[test]
+    fn packages_are_listed_first_with_how_they_stand() {
+        let package = |id: &str, listed: bool, downloaded: bool, pinned: bool| PackageInfo {
+            id: id.into(),
+            name: id.into(),
+            version: Some("1.0.0".into()),
+            repository: "acme/pack".into(),
+            listed,
+            downloaded,
+            pinned,
+            ..PackageInfo::default()
+        };
+        let overview = Overview {
+            packages: vec![
+                package("a.brought", false, true, false),
+                package("b.gone", true, false, false),
+                package("c.newer", true, true, false),
+                package("d.pinned", true, true, true),
+            ],
+            disagreement: None,
+        };
+        let updates = overview
+            .packages
+            .iter()
+            .map(|p| (p.id.clone(), "1.1.0".to_owned()))
+            .collect();
+        let catalog = CatalogSnapshot::from_parts(installed(), contributions(), None);
+        let mut model = Extensions::from_snapshot(&catalog);
+        model.add_packages(&overview, &updates);
+
+        let shown: Vec<&str> = model
+            .visible(Filter::All, "", Sort::Name)
+            .into_iter()
+            .map(|index| model.entries[index].id.as_str())
+            .take(4)
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "package:b.gone",
+                "package:c.newer",
+                "package:d.pinned",
+                "package:a.brought"
+            ]
+        );
+        let state = |id: &str| {
+            let entry = model.entry(&format!("package:{id}")).unwrap();
+            entry.package.as_ref().unwrap().state.clone()
+        };
+        assert_eq!(state("a.brought"), PackageState::Installed);
+        assert_eq!(state("b.gone"), PackageState::Missing);
+        assert_eq!(state("c.newer"), PackageState::Update("1.1.0".into()));
+        assert_eq!(state("d.pinned"), PackageState::Installed);
+        assert!(model.entry("package:b.gone").unwrap().needs_attention());
+        assert_eq!(model.count(Filter::Updates), 1);
+        assert_eq!(model.visible(Filter::All, "acme/pack", Sort::Name).len(), 4);
     }
 
     /// A disabled provider: its consumer is disabled too, and both entries

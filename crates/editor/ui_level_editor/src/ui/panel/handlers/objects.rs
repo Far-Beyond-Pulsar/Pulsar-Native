@@ -80,6 +80,9 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mode_takes_command(crate::tool_modes::EditorCommand::Delete, cx) {
+            return;
+        }
         let removed = crate::ui::hierarchy::delete_selection(&mut self.shared_state.write());
         if removed > 0 {
             self.sync_gizmo_to_helio();
@@ -93,6 +96,9 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mode_takes_command(crate::tool_modes::EditorCommand::Duplicate, cx) {
+            return;
+        }
         let copies = crate::ui::hierarchy::duplicate_selection(&mut self.shared_state.write());
         if !copies.is_empty() {
             self.sync_gizmo_to_helio();

@@ -19,23 +19,12 @@ use ui::{
 use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 
 use super::SettingsScreen;
-use crate::utils::game::{self, DefaultLevel};
+use crate::utils::game::{self, default_map, DefaultLevel};
 
 /// A picker and the subscription that takes its choice.
 pub struct GamePicker {
     picker: Entity<AssetPicker>,
     _subscription: Subscription,
-}
-
-/// The editor's `project.default_map` setting, which the game consults when
-/// the project names no default level.
-fn default_map() -> Option<String> {
-    engine_state::global_config()
-        .get(engine_state::NS_PROJECT, "project", "default_map")
-        .ok()?
-        .as_str()
-        .ok()
-        .map(str::to_owned)
 }
 
 /// The last component of a path, as a button label.
@@ -71,6 +60,7 @@ impl SettingsScreen {
         if let Some(existing) = self.game_pickers.get(key) {
             return Some(existing.picker.clone());
         }
+        let instance_classes = self.instance_classes.clone();
         let settings = self.game.as_ref()?;
         let root = settings.root().to_path_buf();
         let level = key == game::STARTUP_LEVEL || key == game::LEVELS;
@@ -95,7 +85,7 @@ impl SettingsScreen {
             );
             (Vec::new(), queries)
         } else {
-            (game::game_instance_classes(&root), Vec::new())
+            (instance_classes, Vec::new())
         };
         let picker =
             cx.new(|cx| AssetPicker::new(selected, builtins, Some(root), queries, window, cx));
@@ -129,7 +119,7 @@ impl SettingsScreen {
     /// Add Level picker.
     fn render_levels_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(picker) = self.game_picker(game::LEVELS, window, cx) else {
-            return gpui::div().child("No project is open").into_any_element();
+            return gpui::div().child(self.no_project()).into_any_element();
         };
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().into_any_element();
@@ -200,7 +190,7 @@ impl SettingsScreen {
             return self.render_levels_field(window, cx);
         }
         let Some(picker) = self.game_picker(key, window, cx) else {
-            return gpui::div().child("No project is open").into_any_element();
+            return gpui::div().child(self.no_project()).into_any_element();
         };
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().into_any_element();

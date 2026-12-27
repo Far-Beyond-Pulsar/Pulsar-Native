@@ -27,6 +27,7 @@ pub use pulsar_script_vm::{DebugCommand, DebugSnapshot};
 use pulsar_scenedb::Entity;
 
 pub mod commands;
+mod construction;
 pub mod driver;
 pub mod events;
 pub mod export;
@@ -40,6 +41,7 @@ mod traits;
 mod view_natives;
 
 pub use commands::WorldCommand;
+pub(crate) use driver::read_class_modules;
 pub use driver::GameInstanceEntity;
 pub use driver::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, DriverReport,
@@ -111,6 +113,27 @@ pub fn new_runtime() -> ScriptRuntime {
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 
+/// Runs the construction hook (`construct`) of `module`'s class on the placed
+/// object `root`, with no script session: what an editor's preview shows. Only
+/// the hook runs, and nothing of the instance is kept.
+pub fn run_construction_hook(
+    world: &mut pulsar_scenedb::World,
+    root: Entity,
+    module: pulsar_script_vm::Module,
+) -> Result<(), String> {
+    const INSTANCE: &str = "preview";
+    let mut runtime = new_runtime();
+    let class = module.name.clone();
+    runtime.load_class(module).map_err(|e| e.to_string())?;
+    runtime
+        .spawn(INSTANCE.to_string(), &class, Some(root), &[])
+        .map_err(|e| e.to_string())?;
+    bind_class_slots(&mut runtime, INSTANCE, world, root);
+    runtime
+        .construct(INSTANCE, world)
+        .map_err(|e| e.to_string())
+}
+
 /// A driver for the project at `project_root` on a fresh [`new_runtime`].
 pub fn new_driver(project_root: impl Into<PathBuf>) -> ScriptDriver {
     ScriptDriver::new(new_runtime(), project_root)
@@ -149,10 +172,29 @@ pub fn capability_policy(
 /// classes and global scripts, with the limits and capability allowlist of
 /// its `Pulsar/project.json` in that file's profile.
 pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver {
-    let settings = content.settings();
+    ScriptDriver::new(content_runtime(&content.settings()), content.root())
+}
+
+/// [`new_content_driver`] over what was read ahead for a Play session.
+pub(crate) fn new_read_content_driver(
+    content: &pulsar_content::ContentRoot,
+    read: crate::play_content::PlayScripts,
+) -> ScriptDriver {
+    let runtime = content_runtime(&read.settings);
+    ScriptDriver::with_read_parts(
+        runtime,
+        content.root(),
+        read.registry,
+        read.config,
+        read.traits,
+        read.modules,
+    )
+}
+
+fn content_runtime(settings: &pulsar_content::ProjectSettings) -> ScriptRuntime {
     let mut runtime = new_runtime();
-    runtime.set_limits(script_limits(&settings));
-    runtime.set_capabilities(capability_policy(&settings));
+    runtime.set_limits(script_limits(settings));
+    runtime.set_capabilities(capability_policy(settings));
     tracing::info!(
         profile = settings.profile.as_str(),
         budget = runtime.limits().instruction_budget,
@@ -161,7 +203,7 @@ pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver
         capabilities = ?settings.scripting.allowed_capabilities,
         "Script runtime limits"
     );
-    ScriptDriver::new(runtime, content.root())
+    runtime
 }
 
 // ---- class component slots ------------------------------------------

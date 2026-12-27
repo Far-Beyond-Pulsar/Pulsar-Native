@@ -19,6 +19,8 @@ git2 = { workspace = true }
 # The engine's MCP tool catalog, wrapped as chat tools (`mcp_bridge`).
 pulsar_mcp = { workspace = true }
 plugin_manager = { workspace = true }
+# The chat agent's package tools (`package_tools`).
+package_manager = { workspace = true }
 tracing.workspace = true
 tool_registry = { workspace = true }
 tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }

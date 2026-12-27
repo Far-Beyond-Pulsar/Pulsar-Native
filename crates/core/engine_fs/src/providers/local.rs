@@ -8,6 +8,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+use std::time::Duration;
 
 use super::provider_trait::{FsEntry, FsMetadata, FsProvider};
 use crate::{events, FsChangeKind};
@@ -28,6 +30,13 @@ pub fn try_lock_file(path: &Path) -> std::io::Result<Option<std::fs::File>> {
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(error)) => Err(error),
     }
+}
+
+/// The device (a drive or mount) that what is at `path` on this machine is on.
+#[cfg(unix)]
+pub fn device(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    Some(std::fs::metadata(path).ok()?.dev())
 }
 
 /// Standard local-disk implementation of [`FsProvider`].
@@ -546,6 +555,14 @@ fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
 #[cfg(windows)]
 const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+#[cfg(windows)]
+const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(windows)]
+const ERROR_SHARING_VIOLATION: i32 = 32;
+/// The pauses between tries to replace a held file double up to this, about a
+/// second in all.
+#[cfg(windows)]
+const LONGEST_PAUSE: Duration = Duration::from_millis(512);
 
 #[cfg(windows)]
 #[link(name = "kernel32")]
@@ -575,7 +592,7 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .canonicalize()?;
-    let destination = destination_parent.join(destination.file_name().ok_or_else(|| {
+    let destination_path = destination_parent.join(destination.file_name().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "Destination has no file name",
@@ -594,7 +611,7 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         Ok(encoded)
     };
     let staged_path = encode_path(&staged_path)?;
-    let destination = encode_path(&destination)?;
+    let destination = encode_path(&destination_path)?;
 
     let flags = MOVEFILE_WRITE_THROUGH
         | if replace {
@@ -602,12 +619,34 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         } else {
             0
         };
-    let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
-    if result == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
+    // Windows refuses to replace a file while anything has it open, a reader
+    // that shares deletion too. Viewers, indexers and virus scanners hold one
+    // for a moment, so a refused replacement is tried again before it is lost.
+    // A read-only destination is refused with the same code and stays so.
+    let mut pause = Duration::from_millis(1);
+    loop {
+        let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
+        if result != 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        let held = matches!(
+            error.raw_os_error(),
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+        );
+        if !(replace && held) || pause > LONGEST_PAUSE || is_read_only_file(&destination_path) {
+            return Err(error);
+        }
+        std::thread::sleep(pause);
+        pause *= 2;
     }
+}
+
+/// Whether the file at `path` has the read-only attribute. Asked only after a
+/// refusal, so a replacement that works costs no extra call.
+#[cfg(windows)]
+fn is_read_only_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.permissions().readonly())
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -978,6 +1017,53 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_waits_for_a_reader_of_the_old_file() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider =
+            LocalFsProvider::with_root(temp.path().to_path_buf()).expect("create local provider");
+        let path = temp.path().join("thumbnail.png");
+        std::fs::write(&path, b"old").expect("write existing file");
+
+        let reader = std::fs::File::open(&path).expect("open existing file");
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(reader);
+        });
+        provider
+            .write_file_atomically(&path, b"new")
+            .expect("replace file once the reader closed it");
+        closing.join().expect("reader thread");
+
+        assert_eq!(std::fs::read(&path).expect("read replaced file"), b"new");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_over_a_read_only_file_fails_at_once() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider =
+            LocalFsProvider::with_root(temp.path().to_path_buf()).expect("create local provider");
+        let path = temp.path().join("locked.toml");
+        std::fs::write(&path, b"old").expect("write existing file");
+        let writable = std::fs::metadata(&path).expect("metadata").permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).expect("make read-only");
+
+        let started = std::time::Instant::now();
+        let result = provider.write_file_atomically(&path, b"new");
+        let took = started.elapsed();
+        // Before the asserts, so the temporary folder can always be removed.
+        std::fs::set_permissions(&path, writable).expect("make writable");
+
+        result.expect_err("a read-only file is not replaced");
+        // The pauses for a held file add up to about a second.
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+        assert_eq!(std::fs::read(&path).expect("read kept file"), b"old");
     }
 
     #[test]

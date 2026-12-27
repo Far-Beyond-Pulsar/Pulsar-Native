@@ -46,6 +46,10 @@ pub struct AppState {
     pub command_palette: Option<Entity<Palette>>,
     pub command_palette_view: Option<Entity<GenericPalette<PaletteViewDelegate>>>,
 
+    /// Counts requests to open a path: one that has to ask the disk first is
+    /// dropped when a newer one came in meanwhile.
+    pub open_requests: u64,
+
     // Project Switcher
     pub project_switcher_open: bool,
     pub project_switcher_view: Option<Entity<crate::project_switcher::ProjectSwitcherView>>,
@@ -90,6 +94,11 @@ pub struct AppState {
     /// Saved pop-outs that opened nothing because all their tabs are dormant;
     /// written back (empty) while a dormant tab still refers to them.
     pub layout_ghosts: Vec<super::layout::SavedPopout>,
+
+    /// Diagnostics on their way to the Problems drawer, by source: files
+    /// their quick fixes edit are being read. A newer set of a source drops
+    /// the older one.
+    pub diagnostic_reads: std::collections::HashMap<String, gpui::Task<()>>,
 
     // Navigation history
     pub navigation: super::navigation::NavigationHistory,

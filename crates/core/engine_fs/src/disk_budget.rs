@@ -187,6 +187,18 @@ fn sweep(root: &Path, locations: &[Location]) {
                     );
                 }
             }
+            Policy::PrunedByOwner { by, warn_bytes } => {
+                let (bytes, _) = measure(&dir);
+                if bytes > warn_bytes {
+                    tracing::warn!(
+                        "{} holds {} MiB, over {} MiB. Only superseded entries are removed ({by}): \
+                         remove what you no longer need",
+                        dir.display(),
+                        bytes / MIB,
+                        warn_bytes / MIB
+                    );
+                }
+            }
             Policy::LimitedByOwner(_) | Policy::DoesNotAccumulate(_) => {}
         }
     }

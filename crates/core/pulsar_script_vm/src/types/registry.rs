@@ -3,7 +3,7 @@
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, PoisonError, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
 use pulsar_scenedb::{ComponentId, ComponentRef, Entity};
 
@@ -42,7 +42,7 @@ fn external_value(name: &str) -> Option<ExternalValue> {
     external.values.get(name).copied()
 }
 
-/// Every Rust type scripts can see. Built once from the builtins and the
+/// Every Rust type scripts can see, built from the builtins and the
 /// `inventory` registrations; see the module docs.
 pub struct TypeRegistry {
     by_rust: HashMap<TypeId, TypeBinding>,
@@ -54,11 +54,51 @@ pub struct TypeRegistry {
     event_codecs: HashMap<&'static str, &'static EventValueCodecRegistration>,
 }
 
-static GLOBAL: LazyLock<TypeRegistry> = LazyLock::new(TypeRegistry::collect);
+static GLOBAL: LazyLock<RwLock<&'static TypeRegistry>> =
+    LazyLock::new(|| RwLock::new(Box::leak(Box::new(TypeRegistry::collect()))));
+/// Every registry there has been, one for each set of component types: going
+/// back to a set of plugins finds its registry again instead of keeping
+/// another. Its lock also makes refreshes take turns, so one that collected
+/// before the plugins changed cannot replace a newer one.
+static MADE: Mutex<Vec<&'static TypeRegistry>> = Mutex::new(Vec::new());
 
 impl TypeRegistry {
     pub fn global() -> &'static TypeRegistry {
-        &GLOBAL
+        *GLOBAL.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Collect again, and replace [`global`](Self::global) if the component
+    /// types differ. The providers list only the classes of enabled plugins,
+    /// so another set of plugins has another set of types.
+    /// [`NativeRegistry::with_engine_natives`](crate::NativeRegistry::with_engine_natives)
+    /// calls it. A replaced registry is kept for the life of the process, so
+    /// whoever holds it can go on using it.
+    pub fn refresh() {
+        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = Self::global();
+        if made.is_empty() {
+            made.push(own);
+        }
+        let new = Self::collect();
+        let next = match made.iter().find(|before| before.same_components(&new)) {
+            Some(before) => *before,
+            None => {
+                let new: &'static Self = Box::leak(Box::new(new));
+                made.push(new);
+                new
+            }
+        };
+        if !std::ptr::eq(next, own) {
+            *GLOBAL.write().unwrap_or_else(PoisonError::into_inner) = next;
+        }
+    }
+
+    fn same_components(&self, other: &Self) -> bool {
+        self.components.len() == other.components.len()
+            && self
+                .components
+                .keys()
+                .all(|name| other.components.contains_key(name))
     }
 
     fn collect() -> Self {

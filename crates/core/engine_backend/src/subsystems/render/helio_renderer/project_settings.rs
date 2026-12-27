@@ -148,6 +148,10 @@ pub(super) struct ProjectGraphSettingsCache {
 
 impl ProjectGraphSettingsCache {
     pub fn new() -> Self {
+        // [`resolved`]'s cache must hear a change before this one does (listeners
+        // run in the order they registered): a rebuild started for the change
+        // this one saw reads its values from there.
+        cache();
         Self::with_config(
             engine_state::settings::global_config().clone(),
             pulsar_settings::project::rendering::renderer_owners(),
@@ -202,6 +206,46 @@ impl ProjectGraphSettingsCache {
             }));
         }
         Arc::clone(self.current.as_ref().expect("settings loaded"))
+    }
+}
+
+/// The project settings one renderer's graph was built from, beside those in
+/// effect now: each renderer keeps its own, whatever hosts it, and asks at the
+/// start of a frame whether it must rebuild.
+pub(super) struct GraphSettingsRecord {
+    cache: ProjectGraphSettingsCache,
+    built_from: Arc<ProjectGraphSettings>,
+}
+
+impl GraphSettingsRecord {
+    /// Make it before the renderer reads the settings it is built from, so that
+    /// a change made while it is built is not missed.
+    pub fn new() -> Self {
+        Self::over(ProjectGraphSettingsCache::new())
+    }
+
+    fn over(mut cache: ProjectGraphSettingsCache) -> Self {
+        let built_from = cache.load();
+        Self { cache, built_from }
+    }
+
+    /// The settings in effect now, for those a frame applies itself.
+    pub fn load(&mut self) -> Arc<ProjectGraphSettings> {
+        self.cache.load()
+    }
+
+    /// What changed since the graph was built that only a rebuild applies, as
+    /// `group.key` names, once: the caller rebuilds from the settings in effect
+    /// now.
+    pub fn take_rebuild(&mut self) -> Option<Vec<String>> {
+        let now = self.cache.load();
+        if Arc::ptr_eq(&self.built_from, &now) {
+            return None;
+        }
+        let reasons =
+            (!self.built_from.same_graph(&now)).then(|| self.built_from.rebuild_reasons(&now));
+        self.built_from = now;
+        reasons
     }
 }
 
@@ -271,6 +315,50 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &changed));
         assert_eq!(changed.renderer.number("render_scale"), 0.5);
         assert!(Arc::ptr_eq(&changed, &cache.load()));
+    }
+
+    /// Every host draws through a `SceneRenderer`, so the rebuild is asked for
+    /// there and not only by the editor's viewport (#2856).
+    #[test]
+    fn a_renderer_is_told_to_rebuild_once_and_only_for_its_graph() {
+        let config = ConfigManager::new();
+        let rendering = config
+            .register(
+                "project",
+                "rendering",
+                NamespaceSchema::new("Rendering", "test")
+                    .setting("render_scale", SchemaEntry::new("Scale", 1.0)),
+            )
+            .unwrap();
+        let sampler = config
+            .register(
+                "project",
+                "sampler",
+                NamespaceSchema::new("Sampler", "test")
+                    .setting("anisotropy", SchemaEntry::new("Anisotropy", 8_i64)),
+            )
+            .unwrap();
+        let record = || {
+            GraphSettingsRecord::over(ProjectGraphSettingsCache::with_config(
+                config.clone(),
+                vec!["sampler"],
+            ))
+        };
+        let (mut window, mut eye) = (record(), record());
+        assert_eq!(window.take_rebuild(), None);
+
+        rendering.set("render_scale", 0.5).unwrap();
+        assert_eq!(window.take_rebuild(), None, "applied each frame");
+
+        sampler.set("anisotropy", 16_i64).unwrap();
+        // A frame reading the live settings first does not take the rebuild.
+        window.load();
+        assert!(window.take_rebuild().is_some());
+        assert_eq!(window.take_rebuild(), None);
+        assert!(
+            eye.take_rebuild().is_some(),
+            "each renderer has its own record"
+        );
     }
 
     #[test]

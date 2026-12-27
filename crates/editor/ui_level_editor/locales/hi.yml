@@ -197,6 +197,7 @@ Language.Portuguese: "पुर्तगाली"
 Language.Russian: "रूसी"
 
 Notification.Title.PlayInEditorBuildFailed: "एडिटर में प्ले करने का बिल्ड विफल रहा"
+Notification.Title.PlayInEditorDrawFailed: "गेम ड्रॉ नहीं हो सका"
 Notification.Title.PlayInEditor: "एडिटर में प्ले करें"
 Notification.Title.SaveAsDefaultLevel: "डिफ़ॉल्ट लेवल के रूप में सहेजें"
 Notification.Title.AddingToScene: "सीन में जोड़ा जा रहा है"

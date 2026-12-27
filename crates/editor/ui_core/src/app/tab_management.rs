@@ -3,6 +3,7 @@
 //! This module uses the plugin system exclusively - NO match statements.
 //! All editors (built-in and plugin-based) are handled through the trait system.
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{App, Context, Window};
 use std::path::{Path, PathBuf};
 use ui::dock::DockItem;
@@ -20,7 +21,8 @@ fn class_source_file(
     languages: &pulsar_language::LanguageRegistry,
     claimed: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    if !engine_fs::virtual_fs::is_dir(path) || claimed(path) {
+    // Asked in this order: an editor that claims the folder itself keeps it.
+    if claimed(path) || !engine_fs::virtual_fs::is_dir(path) {
         return None;
     }
     languages
@@ -211,13 +213,57 @@ impl PulsarApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A script class folder opens as its source file.
-        let path = class_source_file(
-            &path,
-            &pulsar_language::LanguageRegistry::current(),
-            |candidate| plugin_manager::file_type_for_path(candidate).is_some(),
-        )
-        .unwrap_or(path);
+        self.state.open_requests = self.state.open_requests.wrapping_add(1);
+        let request = self.state.open_requests;
+
+        // An editor claims the extension: a file, opened as it is.
+        if plugin_manager::file_type_by_extension(&path).is_some() {
+            self.open_resolved_path(path, record_history, editor_project_root, window, cx);
+            return;
+        }
+
+        // Anything else may be a script class folder, which opens as its
+        // source file. That asks the disk, so a task finds out.
+        let languages = pulsar_language::LanguageRegistry::current();
+        let (tx, rx) = smol::channel::bounded(1);
+        editor_task_queue::global().submit(
+            TaskDescription::new("Find what to open", "editor", TaskDuration::Short),
+            move |_| {
+                let source = class_source_file(&path, &languages, |candidate| {
+                    plugin_manager::file_type_for_path(candidate).is_some()
+                });
+                let _ = tx.send_blocking(source.unwrap_or(path));
+                Ok::<(), String>(())
+            },
+        );
+        cx.spawn_in(window, async move |app, cx| {
+            // A closed channel means the task failed; its log says why.
+            let Ok(path) = rx.recv().await else {
+                return;
+            };
+            let _ = app.update_in(cx, |app, window, cx| {
+                // Opened late it would take the focus from what was asked for
+                // since.
+                if app.state.open_requests != request {
+                    tracing::debug!("Not opening {path:?}: something else was opened since");
+                    return;
+                }
+                app.open_resolved_path(path, record_history, editor_project_root, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// [`Self::open_path_with_history_and_root`] once it is known what to open.
+    fn open_resolved_path(
+        &mut self,
+        path: PathBuf,
+        record_history: bool,
+        editor_project_root: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         tracing::debug!("Opening path: {:?}", path);
 
         if record_history {

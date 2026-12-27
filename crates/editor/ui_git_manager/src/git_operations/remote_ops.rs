@@ -18,9 +18,16 @@ pub(super) fn fetch_remote(
     let credentials = explicit_creds
         .clone()
         .or_else(|| load_stored_credentials(&context.remote_url));
+    let mut offered = Offered::default();
     let mut opts = git2::FetchOptions::new();
-    opts.remote_callbacks(make_callbacks(credentials, context.remote_url.clone()));
-    remote.fetch(&[] as &[&str], Some(&mut opts), None)?;
+    opts.remote_callbacks(make_callbacks(
+        credentials,
+        context.remote_url.clone(),
+        &mut offered,
+    ));
+    let result = remote.fetch(&[] as &[&str], Some(&mut opts), None);
+    drop(opts);
+    result.map_err(|error| offered.password_instead_of_agent(error))?;
 
     if let Some((username, password)) = explicit_creds {
         store_git_credentials(&context.remote_url, &username, &password);
@@ -45,12 +52,19 @@ pub(super) fn push_remote(
     let credentials = explicit_creds
         .clone()
         .or_else(|| load_stored_credentials(&context.remote_url));
+    let mut offered = Offered::default();
     let mut opts = git2::PushOptions::new();
-    opts.remote_callbacks(make_callbacks(credentials, context.remote_url.clone()));
-    remote.push(
+    opts.remote_callbacks(make_callbacks(
+        credentials,
+        context.remote_url.clone(),
+        &mut offered,
+    ));
+    let result = remote.push(
         &[format!("{refname}:refs/heads/{branch_name}")],
         Some(&mut opts),
-    )?;
+    );
+    drop(opts);
+    result.map_err(|error| offered.password_instead_of_agent(error))?;
 
     if let Some((username, password)) = explicit_creds {
         store_git_credentials(&context.remote_url, &username, &password);
@@ -240,7 +254,7 @@ pub(super) fn execute_remote_operation_unlocked(
     };
 
     RemoteOperationAttempt {
-        result,
+        result: result.map_err(explain_remote_error),
         context: Some(context),
     }
 }
@@ -306,4 +320,59 @@ where
     let repo = open_repo(repo_path)?;
     let context = remote_operation_context(repo_path, &repo, RemoteOperationKind::Pull)?;
     pull_remote(repo_path, &repo, &context, explicit_creds, after_fetch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use package_manager::{
+        GIT_CONNECT_TIMEOUT_MS, GIT_SERVER_TIMEOUT_MS, set_git_network_timeouts,
+    };
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_silent_ssh_server_times_out() {
+        // SAFETY: no other test of this crate opens a network connection, so
+        // nothing reads these globals while they are changed.
+        unsafe {
+            set_git_network_timeouts().expect("set");
+            assert_eq!(
+                git2::opts::get_server_connect_timeout_in_milliseconds().expect("read"),
+                GIT_CONNECT_TIMEOUT_MS
+            );
+            assert_eq!(
+                git2::opts::get_server_timeout_in_milliseconds().expect("read"),
+                GIT_SERVER_TIMEOUT_MS
+            );
+            git2::opts::set_server_timeout_in_milliseconds(2_000).expect("shorten");
+        }
+
+        // The system completes the TCP connection; nothing ever answers on it.
+        let server = TcpListener::bind("127.0.0.1:0").expect("bind a local port");
+        let port = server.local_addr().expect("local address").port();
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let repo = Repository::init(temp.path()).expect("initialize repository");
+        repo.remote("origin", &format!("ssh://git@127.0.0.1:{port}/repo.git"))
+            .expect("create remote");
+        drop(repo);
+
+        let (sender, receiver) = mpsc::channel();
+        let path = temp.path().to_path_buf();
+        std::thread::spawn(move || {
+            let _ = sender.send(fetch_from_remote(&path, None));
+        });
+        let result = receiver.recv_timeout(Duration::from_secs(30));
+        // SAFETY: as above.
+        unsafe {
+            git2::opts::set_server_timeout_in_milliseconds(GIT_SERVER_TIMEOUT_MS).expect("restore");
+        }
+
+        let error = result
+            .expect("the fetch must give up")
+            .expect_err("nothing answered");
+        assert_eq!(error.class(), git2::ErrorClass::Ssh, "{error}");
+        assert!(!is_auth_error(&error), "{error}");
+    }
 }

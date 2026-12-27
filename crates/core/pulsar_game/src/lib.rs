@@ -65,6 +65,7 @@ pub mod camera_selection;
 #[cfg(feature = "client")]
 pub mod freecam;
 pub mod level_pipeline;
+pub mod play_content;
 pub mod render_camera;
 #[cfg(feature = "client")]
 pub mod window;
@@ -74,6 +75,8 @@ pub mod windowed_app;
 // Play In Editor — host-driven embedding
 #[cfg(feature = "client")]
 pub mod embed;
+#[cfg(feature = "client")]
+mod game_view;
 #[cfg(feature = "client")]
 mod host_pacing;
 
@@ -277,19 +280,21 @@ mod test_language {
 #[doc(hidden)]
 #[cfg(feature = "client")]
 pub mod __attach {
+    pub use engine_fs;
     pub use helio_core;
     pub use parking_lot_core;
 }
 
 /// Exports, from a game library, the entry points the editor calls before any
 /// other code of it when Play-in-Editor loads it: the library's parking lot
-/// and Helio runtime become the editor's. Without them a lock shared with the
-/// editor deadlocks. Call it once, in the library's root.
+/// and Helio runtime become the editor's, and its `engine_fs` sees the editor's
+/// mounts. Without the first two a lock shared with the editor deadlocks. Call it once, in the library's root.
 #[cfg(feature = "client")]
 #[macro_export]
 macro_rules! export_pie_runtime_attach {
     () => {
         $crate::__attach::parking_lot_core::export_attach!();
         $crate::__attach::helio_core::export_runtime_attach!();
+        $crate::__attach::engine_fs::export_mounts_attach!();
     };
 }
