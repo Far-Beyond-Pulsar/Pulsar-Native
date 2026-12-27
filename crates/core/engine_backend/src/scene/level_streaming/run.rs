@@ -566,7 +566,7 @@ impl LevelStreaming {
             None => all,
             Some(objects) => {
                 let mut components = all.components.clone();
-                if let Value::Object(all) = &mut components {
+                if let serde_json::Value::Object(all) = &mut components {
                     let units = self.plan.cells[cell].units.clone();
                     for changed in units.filter_map(|unit| self.changed.get(&unit)) {
                         let of = changed.file.components.as_object();
