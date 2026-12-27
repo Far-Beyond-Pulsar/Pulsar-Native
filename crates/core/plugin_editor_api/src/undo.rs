@@ -84,8 +84,12 @@ impl DocumentId {
     /// forward slashes and, on Windows, one case, so one file spelled two ways
     /// is one document. It asks the disk nothing, so the UI thread may call it,
     /// and a file has the same id before it is first saved and after. Two
-    /// paths that reach one file through a link are two documents.
+    /// paths that reach one file through a link are two documents. A cloud
+    /// path is kept as spelled: it is not a path of this machine.
     pub fn for_path(path: &std::path::Path) -> Self {
+        if engine_fs::is_cloud_path(path) {
+            return Self::new(path.to_string_lossy().replace('\\', "/"));
+        }
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let id = path.to_string_lossy().replace('\\', "/");
         if !cfg!(windows) {
@@ -486,15 +490,28 @@ mod tests {
             unsaved
         );
         if cfg!(windows) {
+            // Compared with the canonical path's own plain form: a temporary
+            // folder may be spelled with short names, which only the disk
+            // can expand.
             let canonical = std::fs::canonicalize(&file).unwrap();
-            let shouted = std::path::PathBuf::from(file.to_string_lossy().to_uppercase());
+            let plain = canonical.to_string_lossy().replace(r"\\?\", "");
             assert_eq!(
                 DocumentId::for_path(&canonical),
-                DocumentId::for_path(&file)
+                DocumentId::for_path(std::path::Path::new(&plain))
             );
+            let shouted = std::path::PathBuf::from(file.to_string_lossy().to_uppercase());
             assert_eq!(DocumentId::for_path(&shouted), unsaved);
         }
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_cloud_document_is_not_resolved_on_this_machine() {
+        let path = "cloud+pulsar://host/ws/env/Maps/Main.level";
+        assert_eq!(
+            DocumentId::for_path(std::path::Path::new(path)).as_str(),
+            path
+        );
     }
 
     use super::*;

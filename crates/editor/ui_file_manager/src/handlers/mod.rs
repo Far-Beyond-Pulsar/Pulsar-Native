@@ -172,7 +172,9 @@ pub fn handle_create_asset(
     };
     let action = action.clone();
     let into = folder.clone();
-    let created = editor_task_queue::writes::write("Create asset", move || {
+    // Behind any copy into the folder, which could be taking the same name.
+    let paths = vec![folder.clone()];
+    let created = editor_task_queue::writes::write_to(paths, "Create asset", move || {
         if let Some(def) = ft {
             // The same creation the agent's `create_file_of_type` tool runs.
             return def

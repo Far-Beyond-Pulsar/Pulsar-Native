@@ -213,6 +213,9 @@ impl PulsarApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.state.open_requests = self.state.open_requests.wrapping_add(1);
+        let request = self.state.open_requests;
+
         // An editor claims the extension: a file, opened as it is.
         if plugin_manager::file_type_by_extension(&path).is_some() {
             self.open_resolved_path(path, record_history, editor_project_root, window, cx);
@@ -239,6 +242,12 @@ impl PulsarApp {
                 return;
             };
             let _ = app.update_in(cx, |app, window, cx| {
+                // Opened late it would take the focus from what was asked for
+                // since.
+                if app.state.open_requests != request {
+                    tracing::debug!("Not opening {path:?}: something else was opened since");
+                    return;
+                }
                 app.open_resolved_path(path, record_history, editor_project_root, window, cx);
                 cx.notify();
             });

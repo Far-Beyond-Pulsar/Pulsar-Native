@@ -46,6 +46,10 @@ pub struct AppState {
     pub command_palette: Option<Entity<Palette>>,
     pub command_palette_view: Option<Entity<GenericPalette<PaletteViewDelegate>>>,
 
+    /// Counts requests to open a path: one that has to ask the disk first is
+    /// dropped when a newer one came in meanwhile.
+    pub open_requests: u64,
+
     // Project Switcher
     pub project_switcher_open: bool,
     pub project_switcher_view: Option<Entity<crate::project_switcher::ProjectSwitcherView>>,
