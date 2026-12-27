@@ -89,7 +89,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         }
         self.ctx.checkpoint()?;
         (self.ctx.progress)(&format!("reading the versions of {repo}"));
-        let tags = self.ctx.remotes.tags(repo)?;
+        let tags = self.ctx.remotes.tags(self.ctx.cancel, repo)?;
         self.tags.insert(key, tags.clone());
         Ok(tags)
     }

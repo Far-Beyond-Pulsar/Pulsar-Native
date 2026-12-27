@@ -109,7 +109,9 @@ pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
 
 fn client() -> Result<reqwest::blocking::Client> {
     client_builder()
-        .timeout(Duration::from_secs(30 * 60))
+        // In the blocking client this bounds each wait (the answer's headers,
+        // then every read), not the whole download: a stall limit.
+        .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| Error::Fetch(e.to_string()))
 }

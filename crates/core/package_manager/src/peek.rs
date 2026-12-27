@@ -64,7 +64,7 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         let declared = manifest_at(ctx, &source, &commit)?;
         (commit, declared)
     } else {
-        let releases: Vec<Release> = releases(ctx.remotes.tags(&source.repo)?);
+        let releases: Vec<Release> = releases(ctx.remotes.tags(ctx.cancel, &source.repo)?);
         // The newest this engine is new enough for, else the newest.
         let mut newest = None;
         let mut fitting = None;
@@ -160,7 +160,7 @@ fn commit_of(ctx: &Context<'_>, repo: &GitHubRepo, rev: &str) -> Result<String> 
     }
     let mut found: Vec<String> = ctx
         .remotes
-        .tags(repo)?
+        .tags(ctx.cancel, repo)?
         .into_iter()
         .map(|(_, commit)| commit.to_string())
         .filter(|commit| !rev.is_empty() && commit.starts_with(rev))

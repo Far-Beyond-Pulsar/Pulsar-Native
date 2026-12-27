@@ -5,8 +5,11 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
+use editor_task_queue::{ThreadRole, ThreadSpec};
 use engine_fs::virtual_fs;
 use git2::{
     AutotagOption, Direction, FetchOptions, Oid, ProxyOptions, Remote, RemoteCallbacks,
@@ -16,12 +19,109 @@ use git2::{
 use crate::id::GitHubRepo;
 use crate::lfs::{self, Pointer};
 use crate::project::disk_error;
-use crate::{refused, Context, Error, Result};
+use crate::{refused, Context, Error, Result, GIT_SERVER_TIMEOUT_MS};
 
 /// A cached repository past this is fetched anew.
 const MAX_CACHED_REPO: u64 = 6 * 1024 * 1024 * 1024;
 const MAX_OBJECTS: usize = 400_000;
 const MAX_DEPTH: usize = 32;
+
+/// A git operation that shows no sign of life for this long is given up: as
+/// long as a server may stay silent ([`GIT_SERVER_TIMEOUT_MS`]).
+const STALL: Duration = Duration::from_millis(GIT_SERVER_TIMEOUT_MS as u64);
+/// How often a waiting operation looks for a cancel or a stall.
+const POLL: Duration = Duration::from_millis(50);
+/// How long a cancelled operation may take to stop by itself.
+const UNWIND: Duration = Duration::from_secs(1);
+
+enum Signal<T> {
+    /// Something arrived; with it, how much of the objects is here.
+    Alive(Option<usize>),
+    Done(T),
+}
+
+/// How a git operation says that it still moves, and hears that nobody waits
+/// for it any more.
+struct Pulse<T> {
+    signals: mpsc::Sender<Signal<T>>,
+    given_up: Arc<AtomicBool>,
+}
+
+impl<T> Pulse<T> {
+    /// `false` once the operation is given up: its callback then ends it.
+    fn beat(&self, percent: Option<usize>) -> bool {
+        // Nobody listens after a stall.
+        let _ = self.signals.send(Signal::Alive(percent));
+        !self.given_up.load(Ordering::Relaxed)
+    }
+}
+
+/// Run `job` on a thread of its own and wait for it, unless it is cancelled or
+/// gives no sign of life for `stall`.
+///
+/// libgit2 reaches https through WinHTTP on Windows with no receive timeout,
+/// and asks its callbacks only when data arrives, so a call on a server that
+/// stopped answering never returns and nothing can make it. Such a thread is
+/// left behind, with its connection, until the server closes it or the program
+/// ends. That is harmless to the project: a job only writes into the download
+/// cache, and holds no lock of ours.
+fn watched<T: Send + 'static>(
+    what: &str,
+    stall: Duration,
+    cancel: &AtomicBool,
+    mut percent: impl FnMut(usize),
+    job: impl FnOnce(&Pulse<T>) -> T + Send + 'static,
+) -> Result<T> {
+    let (signals, heard) = mpsc::channel();
+    let given_up = Arc::new(AtomicBool::new(false));
+    let pulse = Pulse {
+        signals,
+        given_up: given_up.clone(),
+    };
+    let spec = ThreadSpec::new("package-fetch", ThreadRole::Io).owner("packages");
+    editor_task_queue::spawn_thread(spec, move || {
+        let done = job(&pulse);
+        let _ = pulse.signals.send(Signal::Done(done));
+    })
+    .map_err(|e| Error::Fetch(format!("{what}: {e}")))?;
+    let mut last = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            given_up.store(true, Ordering::Relaxed);
+            // One that still receives ends at its next callback, and removes
+            // what it half wrote.
+            let until = Instant::now() + UNWIND;
+            while let Ok(signal) =
+                heard.recv_timeout(until.saturating_duration_since(Instant::now()))
+            {
+                if matches!(signal, Signal::Done(_)) || Instant::now() >= until {
+                    break;
+                }
+            }
+            return Err(Error::Cancelled);
+        }
+        match heard.recv_timeout(POLL) {
+            Ok(Signal::Done(done)) => return Ok(done),
+            Ok(Signal::Alive(at)) => {
+                last = Instant::now();
+                if let Some(at) = at {
+                    percent(at);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if last.elapsed() >= stall => {
+                given_up.store(true, Ordering::Relaxed);
+                return Err(Error::Fetch(format!(
+                    "{what}: the server stopped answering (nothing for {} seconds)",
+                    stall.as_secs()
+                )));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(Error::Fetch(format!("{what}: the download failed")));
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 enum Origin {
@@ -185,11 +285,33 @@ impl Remotes {
     }
 
     /// The tags of a repository and the commit each names now.
-    pub(crate) fn tags(&self, repo: &GitHubRepo) -> Result<Vec<(String, Oid)>> {
+    pub(crate) fn tags(
+        &self,
+        cancel: &AtomicBool,
+        repo: &GitHubRepo,
+    ) -> Result<Vec<(String, Oid)>> {
         let url = self.url(repo)?;
-        let fetch = |e: git2::Error| Error::Fetch(format!("{repo}: {}", e.message()));
         let repository = self.open(repo)?;
-        let mut remote = self.remote(&repository, &url)?;
+        let remotes = self.clone();
+        let name = repo.to_string();
+        watched(
+            &repo.to_string(),
+            STALL,
+            cancel,
+            |_| {},
+            move |_| remotes.list_tags(&repository, &name, &url),
+        )?
+    }
+
+    /// On the thread of [`watched`]: connecting and listing call nothing back.
+    fn list_tags(
+        &self,
+        repository: &Repository,
+        repo: &str,
+        url: &str,
+    ) -> Result<Vec<(String, Oid)>> {
+        let fetch = |e: git2::Error| Error::Fetch(format!("{repo}: {}", e.message()));
+        let mut remote = self.remote(repository, url)?;
         let mut proxy = ProxyOptions::new();
         proxy.auto();
         let connection = remote
@@ -236,55 +358,79 @@ impl Remotes {
         }
         let url = self.url(repo)?;
         (ctx.progress)(&format!("downloading {repo}"));
-        let too_large = Cell::new(false);
+        let remotes = self.clone();
+        let limit = ctx.limits.fetch_bytes;
         let mut shown = 0usize;
-        let fetched = {
-            let mut remote = self.remote(&repository, &url)?;
-            let mut callbacks = RemoteCallbacks::new();
-            callbacks.transfer_progress(|progress| {
-                let over = progress.received_bytes() as u64 > ctx.limits.fetch_bytes
-                    || progress.total_objects() > MAX_OBJECTS;
-                if over {
-                    too_large.set(true);
+        let (repository, too_large, fetched) = watched(
+            &repo.to_string(),
+            STALL,
+            ctx.cancel,
+            |percent| {
+                if percent != shown {
+                    shown = percent;
+                    (ctx.progress)(&format!("downloading {repo}: {percent}%"));
                 }
-                let received = progress.received_objects().saturating_mul(100);
-                // No percentage before the number of objects is known.
-                if let Some(percent) = received.checked_div(progress.total_objects()) {
-                    if percent != shown {
-                        shown = percent;
-                        (ctx.progress)(&format!("downloading {repo}: {percent}%"));
-                    }
-                }
-                !over && ctx.checkpoint().is_ok()
-            });
-            let mut proxy = ProxyOptions::new();
-            proxy.auto();
-            let mut options = FetchOptions::new();
-            options
-                .remote_callbacks(callbacks)
-                .proxy_options(proxy)
-                .download_tags(AutotagOption::None)
-                // Never to another host. (The listing of tags reads the same
-                // from the repository's configuration.)
-                .follow_redirects(RemoteRedirect::None);
-            // One commit, not its history. A repository on this disk cannot
-            // be fetched that way.
-            if matches!(self.origin, Origin::GitHub) {
-                options.depth(1);
-            }
-            let refspec = format!("{commit}:refs/pulsar/{commit}");
-            let result = remote.fetch(&[refspec.as_str()], Some(&mut options), None);
-            result
-        };
+            },
+            move |pulse| {
+                let too_large = Cell::new(false);
+                let fetched = remotes.download(&repository, &url, commit, limit, &too_large, pulse);
+                (repository, too_large.get(), fetched)
+            },
+        )?;
         ctx.checkpoint()?;
-        if too_large.get() {
+        if too_large {
             return refused(format!("{repo} is larger than a package may be"));
         }
-        fetched.map_err(|e| Error::Fetch(format!("{repo} at {commit}: {}", e.message())))?;
+        fetched?.map_err(|e| Error::Fetch(format!("{repo} at {commit}: {}", e.message())))?;
         if repository.find_commit(commit).is_err() {
             return Err(Error::Fetch(format!("{repo} has no commit {commit}")));
         }
         Ok(repository)
+    }
+
+    /// On the thread of [`watched`]: fetch `commit` of `url` into `repository`.
+    fn download<T>(
+        &self,
+        repository: &Repository,
+        url: &str,
+        commit: Oid,
+        limit: u64,
+        too_large: &Cell<bool>,
+        pulse: &Pulse<T>,
+    ) -> Result<std::result::Result<(), git2::Error>> {
+        let mut remote = self.remote(repository, url)?;
+        let mut callbacks = RemoteCallbacks::new();
+        callbacks.transfer_progress(|progress| {
+            let over =
+                progress.received_bytes() as u64 > limit || progress.total_objects() > MAX_OBJECTS;
+            if over {
+                too_large.set(true);
+            }
+            let received = progress.received_objects().saturating_mul(100);
+            // No percentage before the number of objects is known.
+            let percent = received.checked_div(progress.total_objects());
+            pulse.beat(percent) && !over
+        });
+        // What the server says while it counts and packs.
+        callbacks.sideband_progress(|_| pulse.beat(None));
+        let mut proxy = ProxyOptions::new();
+        proxy.auto();
+        let mut options = FetchOptions::new();
+        options
+            .remote_callbacks(callbacks)
+            .proxy_options(proxy)
+            .download_tags(AutotagOption::None)
+            // Never to another host. (The listing of tags reads the same
+            // from the repository's configuration.)
+            .follow_redirects(RemoteRedirect::None);
+        // One commit, not its history. A repository on this disk cannot
+        // be fetched that way.
+        if matches!(self.origin, Origin::GitHub) {
+            options.depth(1);
+        }
+        let refspec = format!("{commit}:refs/pulsar/{commit}");
+        let result = remote.fetch(&[refspec.as_str()], Some(&mut options), None);
+        Ok(result)
     }
 
     /// Where the LFS object `oid` is kept. `oid` is 64 hex digits.
@@ -477,6 +623,9 @@ impl Walk<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
     use super::*;
 
     #[test]
@@ -497,5 +646,108 @@ mod tests {
             .unwrap();
         let repository = remotes.open(&repo).unwrap();
         assert!(remotes.remote(&repository, &repo.url()).is_err());
+    }
+
+    /// A git server that begins its answer and then says nothing more, with
+    /// the connection left open.
+    fn silent_server() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/acme/pack.git", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\n\
+                      Content-Type: application/x-git-upload-pack-advertisement\r\n\
+                      Content-Length: 1000\r\n\r\n\
+                      001e# service=git-upload-pack\n",
+                );
+                held.push(stream);
+            }
+        });
+        url
+    }
+
+    const SHORT: Duration = Duration::from_secs(2);
+
+    #[test]
+    fn a_server_that_stops_answering_is_given_up() {
+        let temp = tempfile::tempdir().unwrap();
+        // Not `github`: its https cannot be served here.
+        let remotes = Remotes::folder(temp.path().join("cache"), temp.path());
+        let repo = GitHubRepo::parse("acme/pack").unwrap();
+        let url = silent_server();
+        let commit = Oid::from_str(&"a".repeat(40)).unwrap();
+        let started = Instant::now();
+
+        let repository = remotes.open(&repo).unwrap();
+        let (worker, address) = (remotes.clone(), url.clone());
+        let listed = watched(
+            "acme/pack",
+            SHORT,
+            &AtomicBool::new(false),
+            |_| {},
+            move |_| worker.list_tags(&repository, "acme/pack", &address),
+        );
+        assert!(
+            matches!(&listed, Err(Error::Fetch(why)) if why.contains("stopped answering")),
+            "{listed:?}"
+        );
+
+        let repository = remotes.open(&repo).unwrap();
+        let worker = remotes.clone();
+        let fetched = watched(
+            "acme/pack",
+            SHORT,
+            &AtomicBool::new(false),
+            |_| {},
+            move |pulse| {
+                let too_large = Cell::new(false);
+                worker.download(&repository, &url, commit, u64::MAX, &too_large, pulse)
+            },
+        );
+        assert!(
+            matches!(&fetched, Err(Error::Fetch(why)) if why.contains("stopped answering")),
+            "{fetched:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn waiting_ends_on_a_cancel_and_not_while_data_arrives() {
+        let cancel = AtomicBool::new(false);
+        let mut seen = 0;
+        let done = watched(
+            "slow",
+            SHORT,
+            &cancel,
+            |percent| seen = percent,
+            |pulse: &Pulse<bool>| {
+                // Longer than the stall in all, never silent for that long.
+                (1..=6).all(|step| {
+                    std::thread::sleep(Duration::from_millis(500));
+                    pulse.beat(Some(step))
+                })
+            },
+        );
+        assert!(matches!(done, Ok(true)), "{done:?}");
+        assert_eq!(seen, 6);
+
+        cancel.store(true, Ordering::Relaxed);
+        let (release, held) = mpsc::channel::<()>();
+        let cancelled = watched(
+            "stuck",
+            SHORT,
+            &cancel,
+            |_| {},
+            move |_| {
+                let _ = held.recv();
+            },
+        );
+        assert!(matches!(cancelled, Err(Error::Cancelled)));
+        drop(release);
     }
 }
