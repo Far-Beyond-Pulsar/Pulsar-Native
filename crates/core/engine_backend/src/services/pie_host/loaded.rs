@@ -56,16 +56,65 @@ struct LoadedGame {
 
 static LOADED: Mutex<Vec<&'static LoadedGame>> = Mutex::new(Vec::new());
 
-/// The entry points of the game library at `dylib_path`, loading a copy of it
-/// unless this same build already runs on `device`.
+/// A game library made ready to load: the part of a load that is disk work
+/// and needs no particular thread. A build is tens of megabytes to copy, so
+/// the editor does it in the build's task, not where the game starts (#2789).
+pub struct PieLibraryCopy {
+    /// The build's own file.
+    dylib_path: PathBuf,
+    build: Build,
+    /// The file to load, until a load takes it. `None` when the build was
+    /// already loaded. Removed on drop if nothing loaded it.
+    copy: Mutex<Option<PathBuf>>,
+}
+
+impl PieLibraryCopy {
+    /// Copies the build at `dylib_path`, unless it is loaded already.
+    pub fn new(dylib_path: &Path) -> Result<Self, String> {
+        let build = Build::of(dylib_path)?;
+        let loaded = LOADED.lock().iter().any(|game| game.build == build);
+        let copy = if loaded {
+            None
+        } else {
+            Some(copy_to_load(dylib_path)?)
+        };
+        Ok(Self {
+            dylib_path: dylib_path.to_path_buf(),
+            build,
+            copy: Mutex::new(copy),
+        })
+    }
+
+    /// The file to load: the one made ahead, or a new one when there is none
+    /// (the same build on another GPU device) or it was swept meanwhile.
+    // std::fs allowed: this module's own copies of build artifacts
+    #[allow(clippy::disallowed_methods)]
+    fn take_file(&self) -> Result<PathBuf, String> {
+        match self.copy.lock().take().filter(|copy| copy.exists()) {
+            Some(copy) => Ok(copy),
+            None => copy_to_load(&self.dylib_path),
+        }
+    }
+}
+
+impl Drop for PieLibraryCopy {
+    fn drop(&mut self) {
+        if let Some(copy) = self.copy.get_mut().take() {
+            remove(&copy);
+        }
+    }
+}
+
+/// The entry points of the game library `ready`, loading a copy of it unless
+/// this same build already runs on `device`.
 ///
 /// # Safety
 /// As for [`super::PieHost::load`]: the library is loaded and its code runs.
 pub(super) unsafe fn entry_points(
-    dylib_path: &Path,
+    ready: &PieLibraryCopy,
     device: &wgpu::Device,
 ) -> Result<EntryPoints, String> {
-    let build = Build::of(dylib_path)?;
+    let build = ready.build.clone();
     let mut loaded = LOADED.lock();
     if let Some(game) = loaded
         .iter()
@@ -75,14 +124,14 @@ pub(super) unsafe fn entry_points(
         return game.entry.clone();
     }
 
-    let copy = copy_to_load(dylib_path)?;
+    let copy = ready.take_file()?;
     // SAFETY: loading runs the library's initializers; it is the project's own
     // game, built by the editor's Play build.
     let library = match unsafe { Library::new(&copy) } {
         Ok(library) => library,
         Err(error) => {
             remove(&copy);
-            return Err(loader::explain_load_error(dylib_path, &error));
+            return Err(loader::explain_load_error(&ready.dylib_path, &error));
         }
     };
     // SAFETY: the library is kept for the rest of the process (below), so what
@@ -220,6 +269,20 @@ mod tests {
         sweep_copies(dir.path(), "game", "dll", NOW);
         assert!(!old.exists());
         assert!(other.exists());
+    }
+
+    #[test]
+    fn a_copy_made_ahead_is_removed_if_nothing_loads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let dylib = dir.path().join("made_ahead.dll");
+        std::fs::write(&dylib, b"not loaded by this test").unwrap();
+        let ready = PieLibraryCopy::new(&dylib).unwrap();
+        let copy = ready.copy.lock().clone().expect("copied ahead");
+        assert_ne!(copy, dylib);
+        assert!(copy.exists());
+        drop(ready);
+        assert!(!copy.exists(), "nothing maps it");
+        assert!(dylib.exists(), "the build's own file stays");
     }
 
     #[test]

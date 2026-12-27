@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use engine_backend::services::{PieBlit, PieHost};
+use engine_backend::services::{PieBlit, PieHost, PieLibraryCopy};
 use gpui::WgpuSurfaceHandle;
 use pulsar_game::embed::{InEditorGame, InEditorStart};
 
@@ -162,7 +162,7 @@ impl GameViewport {
         };
         match pending {
             Some(req) if req.scripts_only && game.is_in_editor() == req.library.is_none() => {
-                let events = crate::ui::panel::pie::class_reload_events(&req.project_root);
+                let events = req.reload_events;
                 tracing::info!(
                     classes = events.len(),
                     "PiE: script-only change; reloading classes in the running game"
@@ -212,15 +212,14 @@ impl GameViewport {
                 st.play.pie.last_error = None;
                 st.play.pie.supports_control = game.has_simulation_control();
                 st.play.pie.paused = false;
-                st.play.pie.loaded_artifact = req.library.as_ref().and_then(|library| {
-                    crate::ui::panel::pie::artifact_mtime(library)
-                        .map(|mtime| (library.clone(), mtime))
-                });
+                st.play.pie.loaded_artifact = req.library.clone().zip(req.library_built);
                 drop(st);
                 self.game = Some(game);
                 // A later restart reads the project again: it may have changed.
                 self.loaded = Some(PieStartRequest {
                     content: Default::default(),
+                    // A later load makes its own copy.
+                    library_copy: None,
                     ..req.clone()
                 });
                 self.last_frame = Instant::now();
@@ -291,6 +290,11 @@ impl GameViewport {
         // guest adopts it, so mid-session edits and gameplay mutations
         // meet in one world.
         let shared_world = self.shared_state.read().scene.shared_scene();
+        let copy = match &req.library_copy {
+            Some(copy) => copy.clone(),
+            // The same build again (a new GPU device): copied here.
+            None => Arc::new(PieLibraryCopy::new(library)?),
+        };
         // SAFETY: `PieHost::load` requires `device`/`queue` to be valid for
         // the call and the game library to share the editor's `wgpu`
         // version. Both handles are borrowed from `surface`, which outlives
@@ -301,7 +305,7 @@ impl GameViewport {
         // handed to the guest is ours to transfer.
         unsafe {
             PieHost::load(
-                library,
+                copy,
                 surface.device(),
                 surface.queue(),
                 surface.format(),

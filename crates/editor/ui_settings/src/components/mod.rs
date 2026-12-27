@@ -15,10 +15,11 @@ mod temp_files;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{
     div, prelude::FluentBuilder as _, px, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _, Render,
-    SharedString, Styled, Subscription, UniformListScrollHandle, Window,
+    SharedString, Styled, Subscription, Task, UniformListScrollHandle, Window,
 };
 use ui::{
     confirm::{ConfirmHost, Confirmation},
@@ -27,6 +28,7 @@ use ui::{
     scroll::ScrollbarState,
     v_flex, ActiveTheme as _,
 };
+use ui_common::in_task::InTask as _;
 
 use crate::utils::model::{self, ContentRow, Page, SettingId, TreeRow, WindowKind, PLUGINS_FOLDER};
 use crate::utils::store;
@@ -91,6 +93,14 @@ pub struct SettingsScreen {
     pub(crate) multiuser: Option<crate::utils::multiuser::MultiUserSettings>,
     /// The Game page's asset pickers, by key.
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
+    /// The classes the game instance picker offers.
+    pub(crate) instance_classes: Vec<String>,
+    /// The `default_map` setting `game` was last probed for.
+    probed_map: Option<String>,
+    /// The first read of the project; `game` and `multiuser` come with it.
+    reading: Option<Task<()>>,
+    /// A later look at what the project holds; a newer one replaces it.
+    probing: Option<Task<()>>,
 
     pub(crate) has_pending_changes: bool,
     /// Counts written settings, so a save knows of those made while it ran.
@@ -162,23 +172,25 @@ impl SettingsScreen {
             })
         });
 
-        let game = project_path
-            .as_deref()
-            .filter(|_| kind == WindowKind::Project)
-            .map(crate::utils::game::GameSettings::load);
-        let multiuser = project_path
-            .as_deref()
-            .filter(|_| kind == WindowKind::Project)
-            .map(crate::utils::multiuser::MultiUserSettings::load);
+        // Files may have come and gone while another window had the focus.
+        let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            if window.is_window_active() {
+                this.refresh_project_reads(cx);
+            }
+        });
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
             confirm: ConfirmHost::new(cx),
             kind,
             project_path,
-            game,
-            multiuser,
+            game: None,
+            multiuser: None,
             game_pickers: HashMap::new(),
+            instance_classes: Vec::new(),
+            probed_map: crate::utils::game::default_map(),
+            reading: None,
+            probing: None,
             focus_handle: cx.focus_handle(),
             search,
             query: String::new(),
@@ -208,13 +220,93 @@ impl SettingsScreen {
             rebuilding: false,
             overrides_generation: pulsar_settings::overrides::generation(),
             _rebuild_watch: rebuild_watch,
-            _subscriptions: vec![search_subscription],
+            _subscriptions: vec![search_subscription, activation],
         };
         crate::handlers::rebuild(&mut this);
-        if let Some(page) = initial_page {
-            crate::handlers::select_page_titled(&mut this, &page);
+        if let Some(page) = initial_page.as_deref() {
+            crate::handlers::select_page_titled(&mut this, page);
         }
+        this.read_project(initial_page, cx);
         this
+    }
+
+    /// Read what the Game and Multi user pages show, in a task.
+    /// `wanted_page` may be one that only exists once that is in.
+    fn read_project(&mut self, wanted_page: Option<String>, cx: &mut Context<Self>) {
+        if self.kind != WindowKind::Project {
+            return;
+        }
+        let Some(root) = self.project_path.clone() else {
+            return;
+        };
+        let shown = self.selected_page.clone();
+        self.reading = Some(cx.in_task(
+            TaskDescription::new(
+                "Read the project's settings",
+                "Project settings",
+                TaskDuration::Short,
+            ),
+            move |task| {
+                use crate::utils::{game, multiuser};
+                task.set_phase("Reading the project file");
+                let settings = game::GameSettings::load(&root);
+                let copy = multiuser::MultiUserSettings::load(&root);
+                task.set_phase("Listing game instance classes");
+                (settings, copy, game::game_instance_classes(&root))
+            },
+            move |this, (settings, copy, classes), cx| {
+                this.reading = None;
+                this.game = Some(settings);
+                this.multiuser = Some(copy);
+                this.instance_classes = classes;
+                crate::handlers::rebuild(this);
+                // Unless another page was chosen meanwhile.
+                if let Some(page) = wanted_page.filter(|_| this.selected_page == shown) {
+                    crate::handlers::select_page_titled(this, &page);
+                }
+                cx.notify();
+            },
+        ));
+    }
+
+    /// Look again for what the project holds. Edits stay.
+    fn refresh_project_reads(&mut self, cx: &mut Context<Self>) {
+        let Some(settings) = self.game.as_ref() else {
+            return;
+        };
+        let root = settings.root().to_path_buf();
+        let map = self.probed_map.clone();
+        self.probing = Some(cx.in_task(
+            TaskDescription::new(
+                "Look for the project's levels",
+                "Project settings",
+                TaskDuration::Short,
+            ),
+            move |_| {
+                use crate::utils::game;
+                let found = game::GameSettings::probe(&root, map.as_deref());
+                (found, game::game_instance_classes(&root))
+            },
+            |this, (found, classes), cx| {
+                if let Some(settings) = this.game.as_mut() {
+                    settings.set_found(found);
+                }
+                if classes != this.instance_classes {
+                    this.instance_classes = classes;
+                    this.game_pickers.remove(crate::utils::game::GAME_INSTANCE);
+                }
+                cx.notify();
+            },
+        ));
+    }
+
+    /// What a Game page row says while it has nothing to show.
+    pub(crate) fn no_project(&self) -> &'static str {
+        if self.reading.is_some() {
+            "Reading the project\u{2026}"
+        } else {
+            "No project is open"
+        }
     }
 
     /// The project directory this window edits, if any.
@@ -314,6 +406,12 @@ impl Render for SettingsScreen {
         if std::mem::take(&mut self.clear_search_on_render) {
             self.search
                 .update(cx, |input, cx| input.set_value_silent("", window, cx));
+        }
+        // Chosen, put back or discarded since: is that level there?
+        let default_map = crate::utils::game::default_map();
+        if default_map != self.probed_map {
+            self.probed_map = default_map;
+            self.refresh_project_reads(cx);
         }
         // A plugin enabled or disabled since: its pages come and go.
         if pulsar_plugins::generation() != self.plugin_generation {
@@ -428,6 +526,45 @@ mod close_tests {
                 })
             })
             .expect("an editor switch")
+    }
+
+    #[gpui::test]
+    fn a_project_window_reads_the_project_in_a_task(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
+        // A worker thread reads it.
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().to_path_buf();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let page = Some("Multi user".to_owned());
+                SettingsScreen::new(WindowKind::Project, Some(root), page, window, cx)
+            });
+            assert!(view.read(cx).game.is_none(), "nothing was read here");
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while screen.read_with(cx, |screen, _| screen.reading.is_some()) {
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the project is not read"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(4));
+            cx.run_until_parked();
+        }
+        screen.read_with(cx, |screen, _| {
+            assert!(screen.game.is_some() && screen.multiuser.is_some());
+            let selected = screen.selected_page.as_deref();
+            assert_eq!(selected, Some("project:multiuser"), "the page asked for");
+        });
     }
 
     /// "Changed from default" finds the one setting that is not at its default,

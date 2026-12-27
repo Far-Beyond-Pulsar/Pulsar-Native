@@ -122,4 +122,12 @@ pub struct PieStartRequest {
     /// What an in-editor game would read while it is built, read ahead by the
     /// build task. Empty for a game library, which reads its own.
     pub content: pulsar_game::play_content::PlayContent,
+    /// `library` made ready to load by the build task. `None` when loading
+    /// the same build again, which copies it where it is.
+    pub library_copy: Option<std::sync::Arc<engine_backend::services::PieLibraryCopy>>,
+    /// When `library` was built, as the build task found it.
+    pub library_built: Option<std::time::SystemTime>,
+    /// With `scripts_only`: what tells the running game to reload its
+    /// classes, listed by the build task.
+    pub reload_events: Vec<plugin_editor_api::AssetUpdated>,
 }

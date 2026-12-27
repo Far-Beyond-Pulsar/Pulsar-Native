@@ -23,6 +23,8 @@
 mod loaded;
 mod loader;
 
+pub use loaded::PieLibraryCopy;
+
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -199,6 +201,7 @@ impl PieHost {
     }
 
     /// Load a freshly-built game `cdylib` and initialize the embedded game.
+    /// `library` is the build made ready by [`PieLibraryCopy::new`].
     ///
     /// `device`/`queue` are the editor's (GPUI's) handles; the game clones them
     /// so it shares the same GPU device. `shared_world` is the editor's
@@ -223,7 +226,7 @@ impl PieHost {
     /// ABI-version check guards the struct contract, not the wgpu ABI itself).
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn load(
-        dylib_path: &Path,
+        library: Arc<PieLibraryCopy>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
@@ -236,7 +239,7 @@ impl PieHost {
         view: Option<crate::subsystems::render::EditorCameraState>,
         level_name: Option<&str>,
     ) -> Result<Self, String> {
-        let entry = loaded::entry_points(dylib_path, device)?;
+        let entry = loaded::entry_points(&library, device)?;
 
         let color_format = format_to_u32(format)
             .ok_or_else(|| format!("Unsupported viewport format for PiE: {format:?}"))?;
