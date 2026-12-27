@@ -89,6 +89,61 @@ fn a_level_with_saved_component_ids_can_be_shown_twice() {
     assert_eq!(ids(&world), before);
 }
 
+/// A split level (one file for each object) is shown like one in a single file:
+/// whole, wherever its objects are, any number of times, and inside another
+/// split level.
+#[test]
+fn a_split_level_can_be_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let split = |level: &str| {
+        let ids = level_files::split_into_regions(Path::new(level), level, |_| HashSet::new());
+        assert!(level_files::objects_beside(Path::new(level)).is_some());
+        ids.unwrap().ids
+    };
+    let far = r#", {"id": "far", "name": "Far", "object_type": "Empty",
+        "transform": {"position": [9000.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "parent": null, "visible": true, "locked": false, "props": {}}"#;
+    let room = write_level_with(dir.path(), "room.level", far, SAVED_LIGHT);
+    let in_room = split(&room);
+    let shows_room = format!(
+        r#""lamp": [{{"class_name": "SubLevelDisplayComponent", "enabled": true,
+            "data": {{"enabled": true, "level": "{}"}}}}]"#,
+        room.replace('\\', "/")
+    );
+    let house = write_level_with(dir.path(), "house.level", "", &shows_room);
+    let in_house = split(&house);
+
+    let mut world = World::new();
+    let door = display_on(&mut world, "door", &room, [100.0, 0.0, 0.0]);
+    let street = display_on(&mut world, "street", &house, [200.0, 0.0, 0.0]);
+    sync_level_instances(&mut world);
+
+    let id = |entity| world.stable_id_of(entity).unwrap().to_owned();
+    let member = |owner, id_in_file: &String| {
+        world
+            .entity_for(&format!("{}{id_in_file}", member_prefix(&id(owner))))
+            .expect("the level is shown")
+    };
+    let nested = member(street, &in_house["lamp"]);
+    for display in [door, nested] {
+        assert!(world.get::<LevelInstanceState>(display).unwrap().loaded);
+        assert_eq!(members_of(&world, display).len(), 3);
+        let (hall, lamp) = (
+            member(display, &in_room["hall"]),
+            member(display, &in_room["lamp"]),
+        );
+        assert_eq!(world.parent_of(hall), Some(display));
+        assert_eq!(world.parent_of(lamp), Some(hall));
+        let far = member(display, &in_room["far"]);
+        assert_eq!(
+            world.get::<Transform>(far).unwrap().load().position,
+            [9000.0, 0.0, 0.0]
+        );
+        let lights = pulsar_scene_model::attachments::instances(&world, lamp);
+        assert_eq!(lights.len(), 1);
+    }
+}
+
 /// A level whose components do not load leaves none of its objects behind.
 #[test]
 fn a_level_that_fails_to_hydrate_leaves_nothing_in_the_world() {

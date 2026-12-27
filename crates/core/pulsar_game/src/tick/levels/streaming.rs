@@ -85,6 +85,10 @@ impl TickLoop {
                 sources::tell_areas(&store.world, |_| AreaState::Ready);
                 return;
             };
+            // As the world was when the scripts looked.
+            for warning in streaming.missed(&store.world) {
+                tracing::warn!("{warning}");
+            }
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);

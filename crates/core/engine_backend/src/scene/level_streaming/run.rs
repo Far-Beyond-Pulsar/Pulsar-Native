@@ -24,6 +24,7 @@ use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::layers;
+use super::missed::Told;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::stand_ins::ObjectsOut;
@@ -113,7 +114,9 @@ pub struct LevelStreaming {
     /// which their cells do not take out: `(cell, unit)`.
     leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
-    destroyed: HashSet<String>,
+    pub(super) destroyed: HashSet<String>,
+    /// What scripts were told of the objects they looked for ([`Self::missed`]).
+    pub(super) told_missed: Told,
     /// The component instances play wrote to.
     written: Written,
     /// The cells that are partly in the world.
@@ -182,6 +185,7 @@ impl LevelStreaming {
             layers: vec![true; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
+            told_missed: Told::default(),
             written: Written::default(),
             work: HashMap::new(),
             reading: HashMap::new(),
@@ -440,12 +444,14 @@ impl LevelStreaming {
         self.leftover.dedup();
     }
 
-    fn cell_with(&self, unit: usize) -> Option<usize> {
-        let mut cells = self.plan.cells.iter();
-        cells.position(|cell| cell.units.contains(&unit))
+    pub(super) fn cell_with(&self, unit: usize) -> Option<usize> {
+        // The units of a cell follow those of the one before.
+        let cells = &self.plan.cells;
+        let at = cells.partition_point(|cell| cell.units.end <= unit);
+        cells.get(at)?.units.contains(&unit).then_some(at)
     }
 
-    fn is_off(&self, cell: usize) -> bool {
+    pub(super) fn is_off(&self, cell: usize) -> bool {
         let layer = self.plan.cells[cell].layer;
         layer != 0 && !self.layers[layer - 1]
     }

@@ -6,8 +6,8 @@ use engine_backend::scene::level_streaming::stand_ins::{
     StandIns,
 };
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, open_cooked, placeless, sources, AreaState, KeptGroup, KeptReason,
-    LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
+    cook, cooked_path, layers, missed, open_cooked, placeless, sources, AreaState, KeptGroup,
+    KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
     StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
     StreamingSource,
 };
@@ -984,6 +984,79 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
         world.get::<Transform>(tent).unwrap().load().position[1],
         700.0
     );
+}
+
+/// What a tick says when a script found neither an object with the id `id` nor
+/// one called `name`.
+fn looked_for(streaming: &mut LevelStreaming, world: &World, id: &str, name: &str) -> Vec<String> {
+    missed::by_id(world, id);
+    missed::by_name(world, name);
+    streaming.missed(world)
+}
+
+/// A script that looks for what is only streamed out is told so, once for each
+/// object; of what is not there for another reason nothing is said.
+#[test]
+fn a_lookup_of_what_is_out_is_told_of_once() {
+    WAYS.into_iter()
+        .for_each(a_lookup_of_what_is_out_is_told_of_once_with);
+}
+
+fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
+    let called = |mut object: Value, name: &str| {
+        object["name"] = json!(name);
+        object
+    };
+    let (mut world, cells) = load(vec![
+        object("near", 0.0, None, block(1.0)),
+        called(object("tower", 5000.0, None, block(1.0)), "Far Tower"),
+        // Two of one name, of which play destroys one.
+        called(object("mill 1", 5000.0, None, block(1.0)), "Mill"),
+        called(object("mill 2", 5000.0, None, block(1.0)), "Mill"),
+        object("gone", 5000.0, None, block(1.0)),
+        in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 0.0);
+    streaming.destroy("gone");
+    streaming.destroy("mill 1");
+
+    // Before a level that streams began, nothing is noted.
+    assert!(looked_for(&mut streaming, &world, "tower", "Far Tower").is_empty());
+    missed::listen(&world, true);
+    for text in ["nowhere", "gone", "tent", "near", ""] {
+        let said = looked_for(&mut streaming, &world, text, text);
+        assert!(said.is_empty(), "{text}: {said:?}");
+    }
+    // By its id and by its name it is one object.
+    let said = looked_for(&mut streaming, &world, "tower", "Far Tower");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"tower\"") && said[0].contains("Always Loaded"));
+    assert!(looked_for(&mut streaming, &world, "tower", "Far Tower").is_empty());
+    let said = looked_for(&mut streaming, &world, "mill 1", "Mill");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"Mill\""));
+    assert!(looked_for(&mut streaming, &world, "mill 2", "Mill").is_empty());
+}
+
+/// A script that looks for everything does not fill the log.
+#[test]
+fn only_so_many_missed_objects_are_told_of() {
+    let far = |n: i32| object(&format!("far {n}"), 5000.0, None, block(1.0));
+    let (mut world, cells) = load((0..100).map(far).collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    missed::listen(&world, true);
+    (0..100).for_each(|n| missed::by_id(&world, &format!("far {n}")));
+    let said = streaming.missed(&world);
+    assert_eq!(said.len(), 64);
+    let last = said.iter().filter(|it| it.contains("tells of no others"));
+    assert_eq!(last.count(), 1);
+    (0..100).for_each(|n| missed::by_id(&world, &format!("far {n}")));
+    assert!(streaming.missed(&world).is_empty());
 }
 
 /// In a level that does not stream, layers come and go and nothing else does.

@@ -9,6 +9,7 @@ use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
 use super::layers::LAYER_PROP;
+use super::missed::{hash_of, Named};
 use super::stand_ins::{Makers, OfClass, StandInObject};
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
@@ -86,6 +87,8 @@ pub struct StreamedCells {
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
+    /// Every streaming object by its name, sorted ([`super::missed`]).
+    pub(super) names: Vec<Named>,
     /// Where the cells are that are not in memory
     /// ([`StreamedCells::keep_on_disk`]).
     pub(super) store: Option<CellStore>,
@@ -751,6 +754,7 @@ fn take_units(
     let mut cells = Vec::with_capacity(by_place.len());
     let mut units = Vec::new();
     let mut unit_of = HashMap::new();
+    let mut names = Vec::new();
     for ((frame, layer, place), mut groups) in by_place {
         groups.sort_unstable();
         let first = units.len();
@@ -771,6 +775,11 @@ fn take_units(
                 own_objects.extend(members.into_iter().filter_map(|at| objects[at].take()));
                 let ids = own_objects[start..].iter().map(|object| &object.id);
                 unit_of.extend(ids.map(|id| (id.clone(), units.len())));
+                names.extend(own_objects[start..].iter().map(|object| Named {
+                    name: hash_of(&object.name),
+                    id: hash_of(&object.id),
+                    unit: units.len(),
+                }));
                 trees.push(start..own_objects.len());
             }
             units.push(Unit { trees });
@@ -804,6 +813,7 @@ fn take_units(
     } else {
         what_is_above(&cells, &units)
     };
+    names.sort_unstable();
     StreamedCells {
         settings,
         frames: tree.frames,
@@ -812,6 +822,7 @@ fn take_units(
         cells,
         units,
         unit_of,
+        names,
         store: None,
         stand_ins,
         above,
