@@ -149,13 +149,12 @@ fn change(
     }
 }
 
-/// Put the objects under `top` that have files of their own under `to`, as they
-/// would be in the level without `top` or what its class generated.
+/// Put the objects that are under `top` in the files under `to`, as they would be
+/// in the level without `top` or what its class generated.
 fn keep_what_is_under(world: &mut World, top: Entity, to: Option<Entity>) {
     for entity in world.descendants_of(Some(top)) {
-        let above = world.parent_of(entity);
-        let goes = above.is_some_and(|it| it == top || is_made(world, it));
-        if goes && above != to && !is_made(world, entity) {
+        let goes = !is_made(world, entity) && saved_parent(world, entity) == Some(top);
+        if goes && world.parent_of(entity) != to {
             let place = world.get::<SiblingIndex>(entity).map(|place| place.0);
             if let Err(error) = world.reparent(entity, to) {
                 tracing::error!("An object could not be kept: {error}");

@@ -1120,3 +1120,53 @@ fn a_placed_class_follows_its_file() {
     editor.save();
     assert_eq!(texts(), before, "nothing is left to save");
 }
+
+/// What the class made belongs to the placed class, not to the folder that both are
+/// in, so neither does what is under it.
+#[test]
+fn what_is_under_a_made_object_stays_when_the_folder_around_the_class_goes() {
+    use super::outside::report;
+    use super::regions::Editor;
+    use crate::scene_edit::outside::Report;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let (around, lamp, made, under_made) = {
+        let state = editor.state.read();
+        let mut world = state.scene.world_mut();
+        let around = objects::add_folder(&mut world, "Around", None);
+        let lamp = place(&mut world, &dir, 0.0);
+        assert!(objects::reparent_object(
+            &mut world,
+            &lamp,
+            Some(around.clone())
+        ));
+        let made = children(&world, &lamp).remove(0);
+        let under_made = objects::add_folder(&mut world, "Under the made one", Some(made.clone()));
+        (around, lamp, made, under_made)
+    };
+    editor.save();
+    let file_of = |id: &str| {
+        let parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+        let mut files = parts.map(|part| part.unwrap().path().join(format!("{id}.object")));
+        files.find(|file| file.exists()).unwrap()
+    };
+    let saved = std::fs::read_to_string(file_of(&under_made)).unwrap();
+    std::fs::remove_file(file_of(&around)).unwrap();
+    assert_eq!(report(&editor, &[]), Report::default());
+
+    let parent_of = |id: &str| {
+        let state = editor.state.read();
+        let object = objects::get_object(&state.scene.world(), id);
+        object.expect("only the folder goes").parent
+    };
+    assert_eq!(parent_of(&lamp), None);
+    assert_eq!(parent_of(&under_made), Some(made));
+    editor.save();
+    assert_eq!(
+        std::fs::read_to_string(file_of(&under_made)).unwrap(),
+        saved
+    );
+}
