@@ -166,7 +166,7 @@ pub fn check_package(ctx: &Context<'_>, folder: &Path) -> Result<CheckReport> {
             }
         }
     }
-    check_published_ids(folder, manifest, &mut report)?;
+    check_published_ids(folder, manifest, &files, &mut report)?;
     report.problems.dedup();
     report.warnings.dedup();
     Ok(report)
@@ -212,7 +212,12 @@ fn add_ids(ids: &mut Ids, name: &str, data: &[u8]) -> Result<()> {
 
 /// No id published under the newest version tag has changed or gone: levels of
 /// other projects refer to them.
-fn check_published_ids(folder: &Path, manifest: &Manifest, report: &mut CheckReport) -> Result<()> {
+fn check_published_ids(
+    folder: &Path,
+    manifest: &Manifest,
+    files: &[String],
+    report: &mut CheckReport,
+) -> Result<()> {
     let git = |e: git2::Error| Error::Disk(e.message().to_owned());
     let unchecked = |report: &mut CheckReport, why: &str| {
         report
@@ -281,15 +286,19 @@ fn check_published_ids(folder: &Path, manifest: &Manifest, report: &mut CheckRep
     }
     let content = join(folder, &manifest.content);
     let mut current = Ids::new();
-    let mut names: Vec<String> = published
-        .keys()
-        .filter(|name| name.ends_with(CLASS_FILE))
-        .cloned()
-        .collect();
-    names.push("asset_ids.json".to_owned());
-    for name in names {
-        if let Ok(data) = virtual_fs::read_file(&join(&content, &name)) {
-            add_ids(&mut current, &name, &data)?;
+    // Every class there is now, not only where the published ones were: a
+    // class folder that was renamed keeps its id.
+    let prefix = format!("{}/", manifest.content);
+    let classes = files
+        .iter()
+        .filter_map(|file| file.strip_prefix(&prefix))
+        .filter(|name| {
+            let last = name.rsplit('/').next();
+            last.is_some_and(|last| last.eq_ignore_ascii_case(CLASS_FILE))
+        });
+    for name in classes.chain(["asset_ids.json"]) {
+        if let Ok(data) = virtual_fs::read_file(&join(&content, name)) {
+            add_ids(&mut current, name, &data)?;
         }
     }
     let here: BTreeSet<&String> = current.values().flatten().collect();

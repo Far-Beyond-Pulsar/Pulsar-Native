@@ -852,6 +852,11 @@ fn a_new_package_passes_its_check_and_a_published_id_may_not_go() {
         .reference("refs/tags/v0.1.0", commit, false, "tag")
         .unwrap();
     assert!(check().problems.is_empty());
+    // A class that moved kept its id.
+    let moved = folder.join("content/Stone.class");
+    std::fs::rename(&class, &moved).unwrap();
+    assert_eq!(check().problems, Vec::<String>::new());
+    std::fs::rename(&moved, &class).unwrap();
     std::fs::write(class.join("class.json"), "{\"class_id\":\"second\"}").unwrap();
     assert!(check().problems.iter().any(|p| p.contains("first")));
 }

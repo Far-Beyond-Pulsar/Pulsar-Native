@@ -155,7 +155,7 @@ impl PluginManagerWindow {
                 running.cancel();
             }
             self.packages.project = project;
-            self.packages.session = Session::default();
+            self.packages.session.reset();
             self.packages.overview = Overview::default();
             self.packages.unreadable = None;
             self.packages.adding = false;

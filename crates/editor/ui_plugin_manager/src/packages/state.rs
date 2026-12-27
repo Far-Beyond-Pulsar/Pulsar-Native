@@ -144,6 +144,15 @@ impl<P> Default for Session<P> {
 pub type Apply<P> = Option<(u64, P)>;
 
 impl<P> Session<P> {
+    /// Drop everything said about the project that was open. The tokens go on,
+    /// so what a task of that project still answers matches no later job.
+    pub fn reset(&mut self) {
+        *self = Self {
+            next: self.next,
+            ..Self::default()
+        };
+    }
+
     pub fn is_idle(&self) -> bool {
         matches!(self.activity, Activity::Idle)
     }
@@ -447,6 +456,20 @@ mod tests {
         assert!(matches!(
             session.activity,
             Activity::Working { token, step: None, .. } if token == new
+        ));
+    }
+
+    #[test]
+    fn a_task_of_the_project_before_answers_no_job_of_this_one() {
+        let mut session: Session<u8> = Session::default();
+        let old = session.begin(Job::Add).unwrap();
+        session.reset();
+        let new = session.begin(Job::Add).unwrap();
+        assert_eq!(session.planned(old, Ok((preview(&["a"]), 1))), None);
+        session.dropped(old);
+        assert!(matches!(
+            session.activity,
+            Activity::Working { token, .. } if token == new
         ));
     }
 
