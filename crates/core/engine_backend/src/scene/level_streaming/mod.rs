@@ -9,6 +9,7 @@
 //! A class streams only when its plugin says so ([`super::ClassSpec::streams`],
 //! or [`super::ClassSpec::solid`] for what bodies stand on: that is in the world
 //! wherever a body is or is going, [`StreamingBodiesRegistration`]).
+//! A class may be drawn by a stand-in while its objects are out ([`stand_ins`]).
 //! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
@@ -26,6 +27,7 @@ pub mod layers;
 mod plan;
 mod run;
 pub mod sources;
+pub mod stand_ins;
 mod store;
 mod written;
 

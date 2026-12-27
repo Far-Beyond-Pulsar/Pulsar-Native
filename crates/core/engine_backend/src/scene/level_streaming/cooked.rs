@@ -49,6 +49,9 @@ struct Plan {
     units: Vec<Vec<usize>>,
     /// The ids of each unit's objects.
     ids: Vec<Vec<String>>,
+    /// What is drawn of what is out, for each class that has it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stand_ins: Vec<(String, Value)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -147,6 +150,11 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         cells,
         units,
         ids,
+        stand_ins: plan
+            .stand_ins
+            .iter()
+            .map(|(class, of)| (class.clone(), of.write()))
+            .collect(),
     };
     let header = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(16 + header.len() + data.len());
@@ -268,6 +276,7 @@ fn of_plan(
         units,
         unit_of,
         store: Some(store),
+        stand_ins: super::stand_ins::read(&plan.stand_ins),
     };
     Ok((PreparedLevelFile::of_file(level, registry), streamed))
 }

@@ -637,7 +637,7 @@ impl TickLoop {
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
         if let Some(mut streaming) = streaming {
-            let gone = streaming.end();
+            let gone = streaming.end(world);
             events::tell(world, self.component_runtime.scope_mut(), &gone);
         }
         sources::clear(world);

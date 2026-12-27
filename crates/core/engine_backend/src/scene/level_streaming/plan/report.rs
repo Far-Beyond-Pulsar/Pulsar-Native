@@ -89,7 +89,7 @@ impl PreparedLevelFile {
         if file_has_world_space_transforms(&version_string(&self.file.version)) {
             return None;
         }
-        let mut tree = Tree::of(&self.file, &own_reaches(), &HashSet::new());
+        let mut tree = Tree::of(&self.file, &own_reaches(), &HashSet::new(), None);
         let Grouped { units, held } = tree.group(&self.file, settings);
         let with_components = |top: usize| {
             tree.objects_of(top)

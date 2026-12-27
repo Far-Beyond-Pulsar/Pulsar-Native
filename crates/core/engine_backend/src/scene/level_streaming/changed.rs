@@ -136,7 +136,7 @@ pub(super) fn record(
 
 /// Around all of `part`, and whether all of it streams.
 fn extent(part: &SceneFile) -> (Box3, bool) {
-    let tree = Tree::of(part, &super::plan::own_reaches(), &HashSet::new());
+    let tree = Tree::of(part, &super::plan::own_reaches(), &HashSet::new(), None);
     let mut around = Box3::EMPTY;
     let mut streams = true;
     for top in &tree.roots {
