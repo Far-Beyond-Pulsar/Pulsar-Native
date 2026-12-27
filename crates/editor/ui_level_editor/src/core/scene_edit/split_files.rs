@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
-use level_files::{Problem, Region, SplitLevel};
+use level_files::{Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use pulsar_solids::absent;
@@ -169,7 +169,7 @@ pub(super) fn open(path: &Path) -> Result<Option<(Value, SplitLevel)>, String> {
         return Ok(None);
     };
     for problem in &read.problems {
-        tracing::error!(level = %path.display(), "{}", describe(problem));
+        tracing::error!(level = %path.display(), "{problem}");
     }
     Ok(Some((read.level, split)))
 }
@@ -190,30 +190,6 @@ pub(super) fn open_in_part(
             // Reading it whole says what is wrong with it.
             tracing::debug!("The level cannot be read in part: {error:#}");
             None
-        }
-    }
-}
-
-/// What is wrong, for the log.
-fn describe(problem: &Problem) -> String {
-    match problem {
-        Problem::Unreadable { file, error } => {
-            format!(
-                "Not in the level: {} cannot be read: {error}",
-                file.display()
-            )
-        }
-        Problem::Duplicate { file, id } => {
-            format!(
-                "Not used: {} is a second file of the object {id}",
-                file.display()
-            )
-        }
-        Problem::NoParent { id, parent } => {
-            format!("The parent {parent} of the object {id} is not in the level")
-        }
-        Problem::UnderItself { id, parent } => {
-            format!("The object {id} is under itself, through {parent}")
         }
     }
 }

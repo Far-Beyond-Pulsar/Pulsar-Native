@@ -20,6 +20,7 @@ mod order;
 mod regions;
 mod split;
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -54,6 +55,30 @@ pub enum Problem {
     NoParent { id: String, parent: String },
     /// It is under itself. As [`Self::NoParent`].
     UnderItself { id: String, parent: String },
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable { file, error } => write!(
+                out,
+                "Not in the level: {} cannot be read: {error}",
+                file.display()
+            ),
+            Self::Duplicate { file, id } => write!(
+                out,
+                "Not used: {} is a second file of the object {id}",
+                file.display()
+            ),
+            Self::NoParent { id, parent } => write!(
+                out,
+                "The parent {parent} of the object {id} is not in the level"
+            ),
+            Self::UnderItself { id, parent } => {
+                write!(out, "The object {id} is under itself, through {parent}")
+            }
+        }
+    }
 }
 
 /// A level as [`read`] found it.
