@@ -358,7 +358,10 @@ pub fn class_instance_view(
         .map(|component| {
             let slot = &component.slot_id;
             let removed = class_world::slot_removed(&current, slot);
-            let default = pulsar_class::plan::slot_default(&def, slot).unwrap_or(Value::Null);
+            let default = pulsar_class::construction::baseline(world, root, slot)
+                .cloned()
+                .or_else(|| pulsar_class::plan::slot_default(&def, slot))
+                .unwrap_or(Value::Null);
             let overridden = match current.component_overrides.get(slot) {
                 Some(diff) if !removed => pulsar_class::overrides::leaf_paths(diff)
                     .into_iter()
@@ -404,32 +407,55 @@ pub fn set_variable(
     let Some(root) = entity(world, id) else {
         return false;
     };
-    let Some(mut instance) = class_world::class_instance_of(world, root) else {
+    let Some(stored) = class_world::class_instance_of(world, root) else {
         return false;
     };
+    let def = registry.definition_for(&stored);
+    let mut instance = match &def {
+        // Building it again starts from the overrides: keep unsaved edits.
+        Some(def) => class_world::collect_overrides(world, root, def),
+        None => stored,
+    };
     instance.variable_overrides.insert(name.to_string(), value);
-    if let Some(def) = registry.definition_for(&instance) {
+    if let Some(def) = &def {
         instance.variable_overrides = pulsar_class::overrides::prune_variable_overrides(
             &def.prefab.variable_defaults(),
             &instance.variable_overrides,
         );
     }
     class_world::store_class_instance(world, root, &instance);
+    if def.is_some_and(|def| pulsar_class::construction::is_constructed(&def)) {
+        rebuild_instance(world, id, registry);
+    }
     true
 }
 
 /// Revert a script variable of the instance at `id` to the class default.
-pub fn revert_variable(world: &mut World, id: &str, name: &str) -> bool {
+pub fn revert_variable(
+    world: &mut World,
+    id: &str,
+    name: &str,
+    registry: &ClassRegistry,
+) -> bool {
     let Some(root) = entity(world, id) else {
         return false;
     };
-    let Some(mut instance) = class_world::class_instance_of(world, root) else {
+    let Some(stored) = class_world::class_instance_of(world, root) else {
         return false;
     };
-    if instance.variable_overrides.remove(name).is_none() {
+    if !stored.variable_overrides.contains_key(name) {
         return false;
     }
+    let def = registry.definition_for(&stored);
+    let mut instance = match &def {
+        Some(def) => class_world::collect_overrides(world, root, def),
+        None => stored,
+    };
+    instance.variable_overrides.remove(name);
     class_world::store_class_instance(world, root, &instance);
+    if def.is_some_and(|def| pulsar_class::construction::is_constructed(&def)) {
+        rebuild_instance(world, id, registry);
+    }
     true
 }
 

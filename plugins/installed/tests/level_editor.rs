@@ -86,6 +86,8 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "Character2DComponent",
             ],
         ),
+        ("geometry.block", &["GeometryComponent"]),
+        ("geometry.stairs", &["GeometryComponent"]),
     ];
     let menu: Vec<&str> = expected.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
@@ -180,6 +182,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
         modes,
         [
             "level_edit",
+            "geometry.model",
             "spline",
             "voxel_sculpt",
             "terrain",

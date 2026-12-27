@@ -188,6 +188,31 @@ pub struct LevelCollab {
     moves_owed: bool,
     notice_sent: Option<Instant>,
     closed: bool,
+    /// Our recent edits, newest last: what each changed, to see before an undo
+    /// whether someone else has changed it since.
+    mine: VecDeque<(Capture, Capture)>,
+    /// The ones taken back, for redo.
+    taken_back: Vec<(Capture, Capture)>,
+    /// An undo was held back once to say what it would take with it.
+    undo_asked: bool,
+}
+
+/// How many of our edits are remembered for the warning before an undo.
+const REMEMBERED_EDITS: usize = 128;
+
+/// Whether a value our edit (`before` to `after`) changed is something else in
+/// `now`.
+fn changed_since(before: &Capture, after: &Capture, now: &Capture) -> bool {
+    after.0.iter().any(|(id, after)| {
+        let (Some(before), Some(now)) = (before.0.get(id), now.0.get(id)) else {
+            return false;
+        };
+        after.as_object().is_some_and(|fields| {
+            fields
+                .iter()
+                .any(|(k, v)| before.get(k) != Some(v) && now.get(k) != Some(v))
+        })
+    })
 }
 
 impl LevelCollab {
@@ -211,6 +236,9 @@ impl LevelCollab {
             moves_owed: false,
             notice_sent: None,
             closed: false,
+            mine: VecDeque::new(),
+            taken_back: Vec::new(),
+            undo_asked: false,
         }
     }
 
@@ -362,7 +390,46 @@ impl LevelCollab {
     /// refused edit comes back as [`Pump::rejected`] and is rolled back there.
     /// (In manual mode the edit is taken at once and its refusal returned.)
     pub fn record(&mut self, before: &Capture, after: &Capture) -> Result<(), LocalError> {
-        self.record_as(before, after, true)
+        let done = self.record_as(before, after, true);
+        if done.is_ok() && before.0 != after.0 {
+            if self.mine.len() == REMEMBERED_EDITS {
+                self.mine.pop_front();
+            }
+            self.mine.push_back((before.clone(), after.clone()));
+            self.taken_back.clear();
+            self.undo_asked = false;
+        }
+        done
+    }
+
+    /// Whether to hold an undo back and ask: it would also undo a change
+    /// someone else made to the same object since our edit. Says so once, so
+    /// that asking again goes ahead.
+    pub fn hold_undo(&mut self, world: &World) -> bool {
+        let Some((before, after)) = self.mine.back() else {
+            return false;
+        };
+        let ids: Vec<String> = after.0.keys().cloned().collect();
+        let overtaken = changed_since(before, after, &capture_ids(world, &ids));
+        let hold = overtaken && !self.undo_asked;
+        self.undo_asked = hold;
+        hold
+    }
+
+    /// The names and colours of the other people who have `id` selected.
+    pub fn others_on(&self, id: &str) -> Vec<(String, u32)> {
+        let people = &self.snap().people;
+        self.selected_by(id)
+            .into_iter()
+            .filter(|(who, _)| Some(*who) != self.participant())
+            .map(|(who, color)| {
+                let name = people
+                    .iter()
+                    .find(|(p, ..)| *p == who)
+                    .map_or_else(String::new, |(_, name, ..)| name.clone());
+                (name, color)
+            })
+            .collect()
     }
 
     fn record_as(
@@ -385,11 +452,19 @@ impl LevelCollab {
     /// Take back this participant's last edit. `Ok(true)` when something can be
     /// (threaded: when there was something to take back at the time of the call).
     pub fn undo(&mut self) -> Result<bool, LocalError> {
-        self.step_history(true)
+        let done = self.step_history(true);
+        if let Ok(true) = done {
+            self.taken_back.extend(self.mine.pop_back());
+        }
+        done
     }
 
     pub fn redo(&mut self) -> Result<bool, LocalError> {
-        self.step_history(false)
+        let done = self.step_history(false);
+        if let Ok(true) = done {
+            self.mine.extend(self.taken_back.pop());
+        }
+        done
     }
 
     fn step_history(&mut self, undo: bool) -> Result<bool, LocalError> {
