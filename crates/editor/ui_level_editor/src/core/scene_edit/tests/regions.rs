@@ -94,7 +94,7 @@ impl Editor {
     fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
-        self.state.write().scene.open_regions(read).unwrap();
+        self.state.write().scene.open_regions(&files, read).unwrap();
     }
 
     fn regions(&self) -> Vec<split_files::RegionInfo> {
@@ -190,6 +190,52 @@ fn a_save_writes_the_files_of_its_own_level() {
         assert_eq!(names_in(&editor.level), expected);
         assert_eq!(names_in(&other), ["Sea"]);
     }
+}
+
+/// Regions are read while another level opens, which has the same region closed.
+#[test]
+fn a_region_that_arrives_late_stays_out_of_another_level() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let read = prepare_regions(&files, &middle, &ClassRegistry::default()).unwrap();
+
+    let other = sea(folder.path(), 600.0, true);
+    load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    editor
+        .state
+        .write()
+        .scene
+        .open_regions(&files, read)
+        .unwrap();
+    assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
+    assert!(editor.regions().iter().all(|it| !it.is_open));
+    editor.open(&middle);
+    assert!(editor.id("Sea").is_some());
+}
+
+/// Two reads have the same region, and its object is deleted between them.
+#[test]
+fn a_region_that_arrives_twice_does_not_bring_a_deleted_object_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let read = |regions| prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
+    let (every_one, one) = (read(&all), read(&middle));
+
+    let open = |read| editor.state.write().scene.open_regions(&files, read);
+    open(one).unwrap();
+    let id = editor.id("start-3").unwrap();
+    editor.run(SceneCommand::RemoveObject { id });
+    open(every_one).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    assert!(editor.id("start-0").is_some());
 }
 
 #[test]

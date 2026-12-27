@@ -851,12 +851,13 @@ pub(crate) fn prepare_regions(
 /// Bring what [`prepare_regions`] read into the world, beside what is there.
 pub(crate) fn bring(world: &mut World, prepared: &mut PreparedLevel) {
     profiling::profile_scope!("scene_edit::bring_regions");
-    // What came in while the files were read is newer than they are.
-    let is_new = |id: &ObjectId| world.entity_for(id).is_none();
+    // Another read may have opened a region of these meanwhile. What it brought
+    // may be edited or deleted since, so only what is still closed comes in.
+    let closed = super::split_files::closed_objects(world);
+    let is_new = |id: &ObjectId| closed.contains_key(id) && world.entity_for(id).is_none();
     prepared.objects.retain(|object| is_new(&object.id));
     prepared.components.retain(|id, _| is_new(id));
     prepared.object_ids.retain(is_new);
-    let closed = super::split_files::closed_objects(world);
     for object in std::mem::take(&mut prepared.objects) {
         let id = object.id.clone();
         add_hydrated_object(world, object);
