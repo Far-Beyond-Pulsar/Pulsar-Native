@@ -51,6 +51,8 @@ pub mod latency;
 pub mod lifecycle;
 pub mod log;
 pub mod pointer;
+mod stage_times;
+mod tick_stats;
 // A touch screen as the pointer (Android, iOS).
 #[cfg(feature = "client")]
 mod touch;

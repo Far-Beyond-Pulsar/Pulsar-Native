@@ -246,7 +246,11 @@ fn save_blocking(
 ) -> Result<SaveOutcome, String> {
     profiling::profile_scope!("level_editor::save");
     let snapshot = snapshot(state, path, editor_camera, kind)?;
-    write_coalesced(path, snapshot, number)
+    let outcome = write_coalesced(path, snapshot, number)?;
+    if kind == SaveKind::Level {
+        crate::ui::streaming_findings::level_saved();
+    }
+    Ok(outcome)
 }
 
 /// What a save writes: the level as it is now.

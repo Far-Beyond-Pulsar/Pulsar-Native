@@ -309,14 +309,14 @@ fn attach_planned(
     };
     let spec = NewInstance {
         enabled: component.enabled,
-        class_slot: Some(pulsar_scene_model::ClassSlot {
+        class_slot: Some(Box::new(pulsar_scene_model::ClassSlot {
             slot_id: component.slot_id.clone(),
             local_transform: local.map(|local| TransformValue {
                 position: local.position,
                 rotation: local.rotation,
                 scale: local.scale,
             }),
-        }),
+        })),
         ..NewInstance::new(component.class_name.clone())
     };
     let attached = match value {

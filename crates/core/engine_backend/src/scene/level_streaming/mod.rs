@@ -3,19 +3,25 @@
 //! A level that opts in ([`StreamingSettings`]) is split by the worker that
 //! prepares it ([`plan`]): what must always be there stays in the level, the rest
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
-//! near the viewer and takes the others out, a few milliseconds a tick.
+//! near the viewer and takes the others out, a few milliseconds a tick. The
+//! cells that are out wait on disk when they were put there ([`store`]).
 //!
-//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
+//! A class streams only when its plugin says so ([`super::ClassSpec::streams`],
+//! or [`super::ClassSpec::solid`] for what bodies stand on: that is in the world
+//! wherever a body is or is going, [`StreamingBodiesRegistration`]).
 //! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
 
+mod bodies;
 mod plan;
 mod run;
+mod store;
 mod written;
 
+pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub(super) use plan::part_of;
-pub use plan::{StreamedCells, StreamingSettings};
+pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
 pub use run::LevelStreaming;
 
 /// How far a component matters around its object, in the object's own units (a
@@ -23,12 +29,19 @@ pub use run::LevelStreaming;
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
+/// Does to the value a level gives (the second) what the class's own loading
+/// did to the one in the world (the first), such as a mesh that lists the
+/// material slots of its file. What differs after that is play's doing.
+pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
+
 /// A class whose objects may leave the world while they are far away
 /// ([`super::ClassSpec::streams`]).
 pub struct StreamingClassRegistration {
     pub origin: &'static str,
     pub class_name: &'static str,
     pub reach: Reach,
+    /// `None` for a class whose loading changes nothing a level saves.
+    pub as_loaded: Option<AsLoaded>,
 }
 
 impl pulsar_plugins::Contribution for StreamingClassRegistration {
@@ -44,6 +57,30 @@ impl pulsar_plugins::Contribution for StreamingClassRegistration {
 }
 
 pulsar_plugins::registration!(StreamingClassRegistration);
+
+/// A class that is solid to bodies and whose objects may leave the world while
+/// they are far away from the viewer and from every body
+/// ([`super::ClassSpec::solid`]).
+pub struct SolidClassRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    /// In metres: what is solid does not follow its object's scale.
+    pub reach: Reach,
+}
+
+impl pulsar_plugins::Contribution for SolidClassRegistration {
+    const CATEGORY: &'static str = "level.solid_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SolidClassRegistration);
 
 /// A box in world space, its sides along the axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
