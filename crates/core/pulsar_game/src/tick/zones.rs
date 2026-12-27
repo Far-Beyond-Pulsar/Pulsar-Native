@@ -443,9 +443,10 @@ impl TickLoop {
         let early = std::mem::take(&mut zoned.early);
         let heard = zoned.wire.listen();
         let store = self.scene_store.read_traced();
+        let me = zoned.me;
         let Zoned { layers, wire, .. } = &mut *zoned;
         let mut say = |zone, word| wire.say(zone, word);
-        layers.tell(zoned.me, &store.world, &mut say);
+        layers.tell(me, &store.world, &mut say);
         for (zone, heard) in early.into_iter().chain(heard) {
             match &heard {
                 Heard::Met => {}
