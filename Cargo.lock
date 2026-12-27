@@ -10026,6 +10026,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "installed_plugins",
+ "level_files",
  "pulsar_class",
  "pulsar_language",
  "pulsar_reflection",
@@ -22615,6 +22616,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "inventory",
+ "level_files",
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "plugin_editor_api",
