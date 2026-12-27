@@ -34,6 +34,7 @@ pub mod game_natives;
 mod object_natives;
 mod player_natives;
 pub mod remote;
+mod streaming_natives;
 #[cfg(test)]
 mod tests;
 mod traits;
@@ -107,6 +108,7 @@ pub fn new_runtime() -> ScriptRuntime {
     game_natives::keep_linked();
     object_natives::keep_linked();
     player_natives::keep_linked();
+    streaming_natives::keep_linked();
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
     // The project's plugins may differ from those the types were collected for.

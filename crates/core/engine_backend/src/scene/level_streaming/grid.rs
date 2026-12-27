@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use glam::{DMat4, DVec3};
 use pulsar_scenedb::stream::{
-    self, Body, Channel, ChannelConfig, Chunk, ChunkId, FrameKey, Pose, Source, SourceKey,
+    self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, FrameKey, Pose, Source, SourceKey,
     StreamGrid, Tag,
 };
 use pulsar_scenedb::World;
 
 use super::plan::{rigid, Cell, StreamedCells};
+use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
 use crate::scene::hierarchy_transform::world_matrix_of;
 use crate::scene::SceneWorldExt;
@@ -48,8 +49,8 @@ pub(super) struct LevelGrid {
     cells: HashMap<ChunkId, usize>,
     /// Whether something in it is solid.
     pub(super) has_ground: bool,
-    /// Where the sources are, as they were given.
-    sources: usize,
+    /// The sources that were given last.
+    sources: Vec<SourceKey>,
 }
 
 impl LevelGrid {
@@ -95,7 +96,7 @@ impl LevelGrid {
             near: plan.settings.load_range,
             has_ground: chunks.iter().any(|chunk| chunk.solid.is_some()),
             cells: chunks.iter().map(|chunk| chunk.id).zip(0..).collect(),
-            sources: 0,
+            sources: Vec::new(),
         }
     }
 
@@ -166,26 +167,45 @@ impl LevelGrid {
     }
 
     /// Where the level is seen from. None at all changes nothing.
-    pub(super) fn set_sources(&mut self, sources: &[[f64; 3]]) {
+    pub(super) fn set_sources(&mut self, sources: &[impl Copy + Into<StreamingSource>]) {
         if sources.is_empty() {
             return;
         }
-        for (number, position) in sources.iter().enumerate() {
+        let mut keys = Vec::with_capacity(sources.len());
+        for (number, source) in sources.iter().enumerate() {
+            let source: StreamingSource = (*source).into();
+            let key = source.id.map_or(SourceKey(number as u64), added);
+            keys.push(key);
             let source = Source {
                 frame: LEVEL,
-                position: *position,
-                velocity: [0.0; 3],
-                range_scale: 1.0,
-                priority: 0,
+                position: source.position,
+                velocity: source.velocity,
+                range_scale: source.range_scale.clamp(0.1, 4.0),
+                priority: source.priority,
                 channels: 1 << OBJECTS.0,
             };
-            self.grid.set_source(SourceKey(number as u64), Some(source));
+            self.grid.set_source(key, Some(source));
         }
-        for gone in sources.len()..self.sources {
-            self.grid.set_source(SourceKey(gone as u64), None);
+        for gone in std::mem::replace(&mut self.sources, keys) {
+            if !self.sources.contains(&gone) {
+                self.grid.set_source(gone, None);
+            }
         }
-        self.sources = sources.len();
     }
+
+    pub(super) fn area(&self, id: SourceId) -> AreaState {
+        match self.grid.area(added(id)) {
+            Area::Unknown => AreaState::Loading { left: 0 },
+            Area::Loading { left } => AreaState::Loading { left },
+            Area::Ready => AreaState::Ready,
+            Area::Failed { chunks } => AreaState::Failed { cells: chunks },
+        }
+    }
+}
+
+/// Its key: apart from those that are only numbered.
+fn added(id: SourceId) -> SourceKey {
+    SourceKey(id.0 | 1 << 63)
 }
 
 fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
@@ -220,7 +240,10 @@ fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
         ..Pose::default()
     };
     if let Err(error) = grid.set_frame(frame.key, Some(parent), pose) {
-        tracing::warn!(object = frame.id, "What streams there stays where it was: {error}");
+        tracing::warn!(
+            object = frame.id,
+            "What streams there stays where it was: {error}"
+        );
     }
 }
 

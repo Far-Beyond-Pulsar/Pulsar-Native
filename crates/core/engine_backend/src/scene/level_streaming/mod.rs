@@ -14,9 +14,11 @@
 use std::any::Any;
 
 mod bodies;
+pub mod events;
 mod grid;
 mod plan;
 mod run;
+pub mod sources;
 mod store;
 mod written;
 
@@ -24,6 +26,7 @@ pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub(super) use plan::part_of;
 pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
 pub use run::LevelStreaming;
+pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range). `None`: this one has no known

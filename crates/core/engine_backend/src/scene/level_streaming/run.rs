@@ -8,15 +8,18 @@ use std::time::Duration;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
-use pulsar_scenedb::stream::{ChunkId, ChunkState, Order, Outcome};
+use pulsar_scenedb::stream::{ChunkEventKind, ChunkId, ChunkState, EventCursor, Order, Outcome};
+use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::bodies::bodies_of;
+use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::plan::{part_of, StreamedCells};
+use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
 use super::{AsLoaded, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
@@ -65,6 +68,10 @@ pub struct LevelStreaming {
     work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
     reading: HashMap<usize, ChunkId>,
+    /// Up to where [`Self::changes`] has read what the grid did, and the cells
+    /// that are in the world as far as it said.
+    read: EventCursor,
+    told: HashSet<ChunkId>,
     /// The grid's time: it goes on with every step.
     started: Instant,
     now: Duration,
@@ -72,8 +79,11 @@ pub struct LevelStreaming {
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
+        let grid = LevelGrid::new(&plan);
         Self {
-            grid: LevelGrid::new(&plan),
+            read: grid.grid.open_events(),
+            told: HashSet::new(),
+            grid,
             units: vec![Presence::Out; plan.units.len()],
             destroyed: HashSet::new(),
             written: Written::default(),
@@ -117,9 +127,70 @@ impl LevelStreaming {
             && !self.destroyed.contains(stable_id)
     }
 
+    /// Whether what the source `id` of the last step wants is in the world.
+    pub fn area(&self, id: SourceId) -> AreaState {
+        self.grid.area(id)
+    }
+
+    /// Which cells came and went since the last call.
+    pub fn changes(&mut self) -> CellChanges {
+        let mut events = Vec::new();
+        let grid = &self.grid.grid;
+        let read = grid.read_events(&mut self.read, &mut events);
+        let mut touched: Vec<ChunkId> = events.iter().map(|event| event.chunk).collect();
+        if read == ChangeRead::Overflowed {
+            touched.extend(&self.told);
+            grid.visit_loaded(&mut |chunk, _| touched.push(chunk));
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        let mut changes = CellChanges::default();
+        for chunk in touched {
+            let here = self.grid.grid.state(chunk) == Some(ChunkState::Active);
+            if here && self.told.insert(chunk) {
+                changes.loaded.push(self.info(chunk));
+            } else if !here && self.told.remove(&chunk) {
+                changes.unloaded.push(self.info(chunk));
+            }
+        }
+        for event in events {
+            if event.kind == ChunkEventKind::Failed {
+                changes.failed.push(self.info(event.chunk));
+            }
+        }
+        changes
+    }
+
+    /// Every cell [`Self::changes`] said is in the world, as gone: the level
+    /// ends.
+    pub fn end(&mut self) -> CellChanges {
+        let mut gone: Vec<ChunkId> = self.told.drain().collect();
+        gone.sort_unstable();
+        CellChanges {
+            unloaded: gone.into_iter().map(|chunk| self.info(chunk)).collect(),
+            ..CellChanges::default()
+        }
+    }
+
+    /// The cells in the world, for a listener that comes late.
+    pub fn loaded_cells(&self) -> Vec<CellInfo> {
+        self.told.iter().map(|chunk| self.info(*chunk)).collect()
+    }
+
+    fn info(&self, chunk: ChunkId) -> CellInfo {
+        let cell = &self.plan.cells[self.grid.cell(chunk)];
+        let frame = cell.frame.checked_sub(1);
+        CellInfo {
+            id: CellId(chunk),
+            frame: frame.map(|frame| self.plan.frames[frame].id.clone()),
+            min: cell.bounds.min,
+            max: cell.bounds.max,
+        }
+    }
+
     /// Whether [`Self::step`] has nothing to do for `sources`: everything near
     /// them is in and the rest is out.
-    pub fn is_settled(&mut self, sources: &[[f64; 3]]) -> bool {
+    pub fn is_settled(&mut self, sources: &[impl Copy + Into<StreamingSource>]) -> bool {
         self.grid.set_sources(sources);
         self.is_done()
     }
@@ -270,7 +341,12 @@ impl LevelStreaming {
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
     /// the budget is [`Duration::MAX`].
-    pub fn step(&mut self, world: &mut World, sources: &[[f64; 3]], budget: Duration) -> bool {
+    pub fn step(
+        &mut self,
+        world: &mut World,
+        sources: &[impl Copy + Into<StreamingSource>],
+        budget: Duration,
+    ) -> bool {
         profiling::profile_scope!("level_streaming::step");
         let started = Instant::now();
         self.written.follow(world);

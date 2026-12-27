@@ -2,9 +2,9 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
-    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration,
+    sources, AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -1220,4 +1220,82 @@ fn a_body_on_a_moving_planet_has_only_its_ground() {
             }
         }
     }
+}
+
+/// Two rooms 1 km apart, 10 m cells.
+fn two_places() -> (World, LevelStreaming) {
+    let (world, cells) = load(vec![
+        object("here", 0.0, None, block(1.0)),
+        object("there", 1000.0, None, block(1.0)),
+    ]);
+    (world, LevelStreaming::new(cells.unwrap()))
+}
+
+/// As a tick does, with what running code asked for.
+fn tick_with_sources(streaming: &mut LevelStreaming, world: &mut World) {
+    let wanted = sources::collect(world, vec![StreamingSource::at([0.0; 3])]);
+    streaming.step(world, &wanted, Duration::MAX);
+    sources::tell_areas(world, |id| streaming.area(id));
+}
+
+#[test]
+fn a_source_brings_a_place_in_and_says_when_it_is_there() {
+    let (mut world, mut streaming) = two_places();
+    tick_with_sources(&mut streaming, &mut world);
+    assert!(has(&world, "here") && !has(&world, "there"));
+
+    let id = sources::add(&world, StreamingSource::at([1000.0, 0.0, 0.0]));
+    let loading = AreaState::Loading { left: 0 };
+    assert_eq!(sources::area_state(&world, id), loading, "nobody looked");
+    tick_with_sources(&mut streaming, &mut world);
+    assert!(has(&world, "here") && has(&world, "there"));
+    assert_eq!(sources::area_state(&world, id), AreaState::Ready);
+    assert_eq!(sources::streaming_sources(&world).len(), 2);
+
+    // Where it is now nobody has looked yet.
+    assert!(sources::set(
+        &world,
+        id,
+        StreamingSource::at([500.0, 0.0, 0.0])
+    ));
+    assert_eq!(sources::area_state(&world, id), loading);
+    tick_with_sources(&mut streaming, &mut world);
+    assert!(!has(&world, "there"));
+    assert_eq!(sources::area_state(&world, id), AreaState::Ready, "nothing");
+
+    assert!(sources::remove(&world, id) && !sources::remove(&world, id));
+    assert_eq!(sources::area_state(&world, id), AreaState::Unknown);
+    sources::clear(&world);
+    let next = sources::add(&world, StreamingSource::at([0.0; 3]));
+    assert_ne!(next, id, "an old id is never another source");
+}
+
+#[test]
+fn every_cell_is_told_once_each_way() {
+    let (mut world, mut streaming) = long_floor();
+    let mut here = std::collections::HashSet::new();
+    let mut told = 0;
+    for x in (0..=1000).step_by(50).chain((0..=1000).rev().step_by(50)) {
+        go(&mut streaming, &mut world, f64::from(x));
+        let changes = streaming.changes();
+        assert!(changes.failed.is_empty());
+        for cell in &changes.loaded {
+            assert!(here.insert(cell.id), "in already");
+            assert!(cell.min[0] <= cell.max[0]);
+        }
+        for cell in &changes.unloaded {
+            assert!(here.remove(&cell.id), "was not in");
+        }
+        told += changes.loaded.len();
+        let now: std::collections::HashSet<_> = streaming
+            .loaded_cells()
+            .iter()
+            .map(|cell| cell.id)
+            .collect();
+        assert_eq!(here, now);
+    }
+    assert!(told > here.len() && !here.is_empty());
+    assert!(streaming.changes().is_empty(), "nothing happened since");
+    assert_eq!(streaming.end().unloaded.len(), here.len());
+    assert!(streaming.end().is_empty());
 }

@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
-use engine_backend::scene::level_streaming::LevelStreaming;
+use engine_backend::scene::level_streaming::{
+    events, sources, AreaState, LevelStreaming, StreamingSource,
+};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::World;
@@ -57,32 +59,43 @@ impl TickLoop {
     /// out: what one may reach before the next tick's cells are solid comes in
     /// here, over the budget if it has to.
     pub(in crate::tick) fn stream_level(&mut self, step: Duration) {
-        let Some(streaming) = &mut self.levels.streaming else {
-            return;
-        };
         profiling::profile_scope!("TickLoop::stream_level");
         let characters = self.scripts.as_ref().map(|driver| {
             let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.characters().map(|(_, it)| it).collect::<Vec<_>>()
         });
-        let sources = {
+        let wanted = {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
-            let mut sources = viewed_from(&store.world, &self.view_targets);
+            let mut wanted = viewed_from(&store.world, &self.view_targets);
             // On a server, what is around each player on another machine.
             let places = characters.into_iter().flatten();
             let places = places.filter_map(|it| world_transform_of(&store.world, it));
-            sources.extend(places.map(|transform| transform.position));
+            wanted.extend(places.map(|transform| transform.position));
+            let wanted = wanted.into_iter().map(StreamingSource::at).collect();
+            let wanted = sources::collect(&store.world, wanted);
+            let Some(streaming) = &mut self.levels.streaming else {
+                // All of it is there.
+                sources::tell_areas(&store.world, |_| AreaState::Ready);
+                return;
+            };
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
-            let settled = streaming.is_settled(&sources);
+            let settled = streaming.is_settled(&wanted);
             // Or there is nothing to do but wait for the disk.
             if settled || !self.levels.blocking && streaming.is_reading() {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
+                sources::tell_areas(&store.world, |id| streaming.area(id));
+                // What came in while the level started.
+                let changes = streaming.changes();
+                events::tell(&store.world, self.component_runtime.scope_mut(), &changes);
                 return;
             }
-            sources
+            wanted
+        };
+        let Some(streaming) = &mut self.levels.streaming else {
+            return;
         };
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
@@ -96,10 +109,13 @@ impl TickLoop {
             streaming,
             |world, streaming| {
                 streaming.secure_bodies(world);
-                streaming.step(world, &sources, budget);
+                streaming.step(world, &wanted, budget);
             },
             |_, streaming, id| streaming.is_streamed_out(id),
         );
+        sources::tell_areas(world, |id| streaming.area(id));
+        let changes = streaming.changes();
+        events::tell(world, self.component_runtime.scope_mut(), &changes);
     }
 
     /// The object `stable_id` of the level, which stays in the world from now

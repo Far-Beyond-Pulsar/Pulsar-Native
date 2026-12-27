@@ -206,3 +206,88 @@ fn a_requested_level_streams_around_the_viewer() {
     assert_eq!(next, (false, true, true, false), "the next level is whole");
     assert!(!ghost);
 }
+
+/// A plugin's listener: the cells it was told are in, by the level's first
+/// object of the test that plays it.
+mod heard {
+    use engine_backend::scene::level_streaming::events::{CellEventsRegistration, CellId};
+    use std::collections::HashSet;
+
+    #[derive(Default)]
+    pub struct Heard(pub HashSet<CellId>);
+
+    pulsar_plugins::inventory::submit! {
+        CellEventsRegistration {
+            origin: "engine:level_flow_test",
+            name: "test.heard",
+            changed: |world, _, changes| {
+                let heard = world.extension::<std::sync::Mutex<Heard>>();
+                let mut heard = heard.lock().unwrap();
+                for cell in &changes.loaded {
+                    assert!(heard.0.insert(cell.id));
+                }
+                for cell in &changes.unloaded {
+                    assert!(heard.0.remove(&cell.id));
+                }
+            },
+        }
+    }
+}
+
+/// A place far from the viewer is asked for, gets ready and is left again; a
+/// listener is told of every cell, and the level's end ends both.
+#[test]
+fn a_far_place_is_ready_before_anyone_goes_there() {
+    use engine_backend::scene::level_streaming::{sources, AreaState, StreamingSource};
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    for (name, streams) in [("a", true), ("b", false)] {
+        let file = project.path().join(format!("{name}.level"));
+        std::fs::write(file, row_of_blocks(name, streams)).unwrap();
+    }
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    game.set_blocking_level_loads(true);
+    let store = Arc::clone(&game.scene_store);
+    let add = || sources::add(&store.read().world, StreamingSource::at([900.0, 0.0, 0.0]));
+    let state = |id| sources::area_state(&store.read().world, id);
+    let heard = || {
+        let heard = store
+            .read()
+            .world
+            .extension::<std::sync::Mutex<heard::Heard>>();
+        let cells = heard.lock().unwrap().0.len();
+        cells
+    };
+
+    game.request_level("a.level");
+    game.tick_once();
+    game.tick_once();
+    let near = heard();
+    let id = add();
+    game.tick_once();
+    let asked = (in_world(&game, "a0"), in_world(&game, "a90"), state(id));
+    let both = heard();
+    sources::remove(&store.read().world, id);
+    game.tick_once();
+    let left = (in_world(&game, "a90"), heard());
+    let id = add();
+
+    game.request_level("b.level");
+    game.tick_once();
+    let ended = (state(id), heard());
+    let id = add();
+    game.tick_once();
+    let whole = state(id);
+    pulsar_content::set_current(before);
+
+    assert!(near > 0);
+    assert_eq!(asked, (true, true, AreaState::Ready));
+    assert!(both > near, "{both} {near}");
+    assert_eq!(left, (false, near));
+    assert_eq!(ended, (AreaState::Unknown, 0));
+    assert_eq!(whole, AreaState::Ready, "a level that does not stream");
+}
