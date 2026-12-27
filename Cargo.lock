@@ -19454,6 +19454,7 @@ name = "skeletal_animation_plugin"
 version = "0.1.1"
 dependencies = [
  "animation_component",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",

@@ -91,6 +91,11 @@ pub struct AppState {
     /// written back (empty) while a dormant tab still refers to them.
     pub layout_ghosts: Vec<super::layout::SavedPopout>,
 
+    /// Diagnostics on their way to the Problems drawer, by source: files
+    /// their quick fixes edit are being read. A newer set of a source drops
+    /// the older one.
+    pub diagnostic_reads: std::collections::HashMap<String, gpui::Task<()>>,
+
     // Navigation history
     pub navigation: super::navigation::NavigationHistory,
 
