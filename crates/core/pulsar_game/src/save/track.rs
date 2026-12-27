@@ -180,6 +180,7 @@ impl ChangeTracker {
             .map(|(entity, id)| (id.as_str(), *entity))
             .collect();
         let mut spawned = Vec::new();
+        let mut touched = Vec::new();
         for (id, state) in &save.objects {
             let Some(&entity) = by_id.get(id.as_str()) else {
                 continue;
@@ -187,11 +188,10 @@ impl ChangeTracker {
             if state.spawned.is_some() {
                 spawned.push(entity);
             }
-            self.moved.insert(entity);
-            self.shown.insert(entity);
-            self.reparented.insert(entity);
-            self.restructured.insert(entity);
-            self.written.extend(attachments::instances(world, entity));
+            touched.push(entity);
+        }
+        for entity in touched {
+            self.touch(world, entity);
         }
         for entity in spawned {
             self.level.remove(&entity);
@@ -282,14 +282,18 @@ impl ChangeTracker {
 
     /// Read what bringing cells of the level in and out did since the last
     /// [`follow`](Self::follow). None of it is a change: what arrived is the
-    /// level's, what left is not gone. `streamed_out` says it of an id.
+    /// level's, what left is not gone. `streamed_out` says it of an id, and
+    /// `changed` that play changed the object before it left: it is still
+    /// changed.
     pub(crate) fn follow_streaming(
         &mut self,
         world: &World,
         is_level: &dyn Fn(Entity) -> bool,
         streamed_out: &dyn Fn(&str) -> bool,
+        changed: &dyn Fn(&str) -> bool,
     ) {
         profiling::profile_scope!("save::follow_streaming");
+        let mut back = Vec::new();
         for (watched, cursor) in &mut self.cursors {
             self.scratch.clear();
             let read = world.read_changes(cursor, &mut self.scratch);
@@ -318,10 +322,25 @@ impl ChangeTracker {
                 if let Some(id) = world.get::<StableId>(entity) {
                     if is_level(entity) && !self.level.contains_key(&entity) {
                         self.level.insert(entity, id.0.clone());
+                        if changed(&id.0) {
+                            back.push(entity);
+                        }
                     }
                 }
             }
         }
+        for entity in back {
+            self.touch(world, entity);
+        }
+    }
+
+    /// Everything of `entity` may be other than the level has it.
+    fn touch(&mut self, world: &World, entity: Entity) {
+        self.moved.insert(entity);
+        self.shown.insert(entity);
+        self.reparented.insert(entity);
+        self.restructured.insert(entity);
+        self.written.extend(attachments::instances(world, entity));
     }
 
     /// Drop what is gone from the sets, so a long session that spawns and

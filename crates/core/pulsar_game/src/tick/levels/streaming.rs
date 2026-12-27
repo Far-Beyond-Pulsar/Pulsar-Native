@@ -1,10 +1,13 @@
 //! The cells of a streaming level, in and out of the world around the viewer.
 //! See the parent module and `engine_backend::scene::level_streaming`.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
-use engine_backend::scene::level_streaming::{events, sources, AreaState, LevelStreaming};
+use engine_backend::scene::level_streaming::{
+    events, sources, AreaState, LevelStreaming, StreamedCells,
+};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::{Entity, World};
@@ -81,6 +84,7 @@ impl TickLoop {
                 sources::tell_areas(&store.world, |_| AreaState::Ready);
                 return;
             };
+            streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
             let settled = streaming.is_settled(&wanted);
@@ -114,6 +118,7 @@ impl TickLoop {
                 streaming.step(world, &wanted, budget);
             },
             |_, streaming, id| streaming.is_streamed_out(id),
+            |streaming, id| streaming.has_come_back_changed(id),
         );
         sources::tell_areas(world, |id| streaming.area(id));
         let changes = streaming.changes();
@@ -159,6 +164,7 @@ impl TickLoop {
                 }
             },
             |world, (), id| sublevels::is_hidden(world, id),
+            |(), _| false,
         );
     }
 
@@ -166,6 +172,25 @@ impl TickLoop {
     /// that draws its world.
     pub(in crate::tick) fn pace_sublevels(&self, paced: bool) {
         sublevel_display::set_game_paced(&self.scene_store.read_traced().world, paced);
+    }
+
+    /// The streaming of a level that is about to begin.
+    pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
+        let mut streaming = LevelStreaming::new(cells);
+        // Who shares a world, or keeps it on disk as it is played, knows its
+        // changed objects by the ones that are in it.
+        if self.net.is_some() || self.saves.keeps_world() {
+            return streaming;
+        }
+        let scripts = self.scripts.clone();
+        streaming.let_changed_leave(move |world| {
+            let driver = scripts.as_ref().map(|driver| driver.lock());
+            driver.map_or_else(HashSet::new, |driver| {
+                let driver = driver.unwrap_or_else(|poisoned| poisoned.into_inner());
+                driver.held_entities(world)
+            })
+        });
+        streaming
     }
 
     /// The cells of the level in the world; `None` when it does not stream.

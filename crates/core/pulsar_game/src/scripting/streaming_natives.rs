@@ -1,6 +1,7 @@
 //! The `streaming::` natives: a script asks for a place to be loaded, and hears
 //! when it is (`engine_backend::scene::level_streaming::sources`).
 
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::level_streaming::sources::{self, AreaState, SourceId, StreamingSource};
 use glam::Vec3;
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration, Obj};
@@ -115,6 +116,56 @@ inventory::submit! {
                 .params(["source"])
                 .build(|host: &mut Host<'_>, source: i64| {
                     matches!(state(host, source), AreaState::Failed { .. })
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("streaming::set_layer")
+                .doc("Turn a layer of the level on or off: the objects that name it in the editor. What play changed in it is kept while it is off, and in saved games. False when the level has no such layer.")
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Set Layer")
+                .attr("outputs", "found")
+                .params(["layer", "on"])
+                .build(|host: &mut Host<'_>, layer: String, on: bool| {
+                    layers::set_on(host.world(), &layer, on)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("streaming::is_layer_on")
+                .doc("Whether a layer is on, or was just turned on.")
+                .side_effect_free()
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Is Layer On")
+                .attr("outputs", "on")
+                .params(["layer"])
+                .build(|host: &mut Host<'_>, layer: String| {
+                    layers::is_on(host.world(), &layer)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("streaming::is_layer_ready")
+                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, or it is off and gone.")
+                .side_effect_free()
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Is Layer Ready")
+                .attr("outputs", "ready")
+                .params(["layer"])
+                .build(|host: &mut Host<'_>, layer: String| {
+                    layers::is_ready(host.world(), &layer)
                 })
         },
     }

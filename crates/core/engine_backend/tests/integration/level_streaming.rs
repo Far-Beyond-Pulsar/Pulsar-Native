@@ -2,9 +2,10 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, open_cooked, sources, AreaState, KeptGroup, KeptReason, LevelStreaming,
-    SolidClassRegistration, StreamedCells, StreamingBodiesRegistration, StreamingBody,
-    StreamingClassRegistration, StreamingRole, StreamingRoleRegistration, StreamingSource,
+    cook, cooked_path, layers, open_cooked, sources, AreaState, KeptGroup, KeptReason,
+    LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
+    StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
+    StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -609,6 +610,200 @@ fn what_play_did_is_kept_with(load: Load) {
     go(&mut streaming, &mut world, 5000.0);
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(ids(&world), ["given", "hidden", "same", "tree"]);
+}
+
+/// Allowed to leave, what play changed comes back as it was left, any number of
+/// times, but not what a script holds or what is somewhere else now.
+#[test]
+fn what_play_changed_leaves_and_comes_back() {
+    WAYS.into_iter()
+        .for_each(what_play_changed_leaves_and_comes_back_with);
+}
+
+fn what_play_changed_leaves_and_comes_back_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("moved", 1.0, None, block(1.0)),
+        object("far", 2.0, None, block(1.0)),
+        object("held", 3.0, None, block(1.0)),
+        object("tree", 4.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+        object("fruit", 1.0, Some("tree"), block(1.0)),
+        object("filled", 5.0, None, block(1.0)),
+        object("same", 6.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave(|world| world.entity_for("held").into_iter().collect());
+    go(&mut streaming, &mut world, 0.0);
+    let at = |world: &World, id: &str| world.entity_for(id).unwrap();
+    let height = |world: &World, id: &str| {
+        let object = world.entity_for(id).unwrap();
+        world.get::<Transform>(object).unwrap().load().position[1]
+    };
+    let lift = |world: &mut World, id: &str, to: f64| {
+        let object = world.entity_for(id).unwrap();
+        let mut transform = world.get_mut::<Transform>(object).unwrap();
+        transform.get_mut().position[1] = to;
+    };
+    lift(&mut world, "moved", 0.5);
+    lift(&mut world, "far", 500.0);
+    lift(&mut world, "held", 0.5);
+    let leaf = attachments::instances(&world, at(&world, "leaf"))[0];
+    world.get_mut::<StreamingBlock>(leaf).unwrap().radius = 1.5;
+    let fruit = at(&world, "fruit");
+    world.despawn_tree(fruit);
+    let filled = at(&world, "filled");
+    let more = StreamingBlock {
+        radius: 0.5,
+        from_file: 2.0,
+    };
+    pulsar_world_registry::instances::attach_value(&mut world, filled, more).unwrap();
+
+    for turn in 0..3 {
+        go(&mut streaming, &mut world, 5000.0);
+        assert_eq!(ids(&world), ["far", "held"], "in turn {turn}");
+        assert!(streaming.is_streamed_out("moved"));
+        assert_eq!(streaming.changed_out().len(), 3, "moved, tree and filled");
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(
+            ids(&world),
+            ["far", "filled", "held", "leaf", "moved", "same", "tree"],
+            "in turn {turn}"
+        );
+        assert!(streaming.changed_out().is_empty());
+        assert_eq!(height(&world, "moved"), 0.5);
+        let leaf = attachments::instances(&world, at(&world, "leaf"))[0];
+        assert_eq!(world.get::<StreamingBlock>(leaf).unwrap().radius, 1.5);
+        let filled = attachments::instances(&world, at(&world, "filled"));
+        assert_eq!(filled.len(), 2);
+        assert_eq!(
+            world.get::<StreamingBlock>(filled[1]).unwrap().from_file,
+            2.0
+        );
+    }
+    // Changed again, on top of the first change.
+    lift(&mut world, "moved", 1.0);
+    go(&mut streaming, &mut world, 5000.0);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(height(&world, "moved"), 1.0);
+}
+
+/// What someone set to stay does, with everything under it.
+#[test]
+fn an_object_can_be_kept_in_the_world() {
+    let mut tower = object("tower", 5000.0, None, block(1.0));
+    tower["props"]["always_loaded"] = json!(true);
+    let mut not = object("not", 5000.0, None, block(1.0));
+    not["props"]["always_loaded"] = json!(false);
+    let bell = object("bell", 1.0, Some("tower"), block(1.0));
+    let (mut world, cells) = load(vec![
+        tower,
+        not,
+        bell,
+        object("near", 0.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["bell", "near", "tower"]);
+}
+
+fn in_layer(mut object: Value, layer: &str) -> Value {
+    object["props"]["layer"] = json!(layer);
+    object
+}
+
+/// A layer that is off is out wherever the viewer is, with what does not say
+/// how far it matters, and comes back with what play changed in it, whoever
+/// held it. Everything else streams on.
+#[test]
+fn a_layer_goes_and_comes_back_as_it_was() {
+    WAYS.into_iter()
+        .for_each(a_layer_goes_and_comes_back_as_it_was_with);
+}
+
+fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("house", 0.0, None, block(1.0)),
+        in_layer(object("tent", 1.0, None, block(1.0)), "quest"),
+        // Under a folder of the layer.
+        in_layer(object("folder", 2.0, None, json!([])), "quest"),
+        object("fire", 0.0, Some("folder"), block(1.0)),
+        in_layer(object("snow", 3.0, None, block(1.0)), "winter"),
+        in_layer(object("far", 5000.0, None, block(1.0)), "quest"),
+        // Whoever names what is in a layer does not keep it.
+        object("namer", 0.0, None, undeclared("tent")),
+    ]);
+    let cells = cells.unwrap();
+    assert_eq!(cells.layers(), ["quest", "winter"]);
+    layers::begin(
+        &world,
+        cells.layers(),
+        &json!({"layers_off_at_start": "none, winter"}),
+        Default::default(),
+    );
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["fire", "folder", "house", "namer", "tent"]);
+    assert!(layers::is_on(&world, "quest") && !layers::is_on(&world, "winter"));
+    assert!(layers::is_ready(&world, "quest") && layers::is_ready(&world, "winter"));
+
+    // Far from where it was, and nothing says that no script holds it.
+    let tent = world.entity_for("tent").unwrap();
+    let mut transform = world.get_mut::<Transform>(tent).unwrap();
+    transform.get_mut().position[1] = 700.0;
+    drop(transform);
+    assert!(layers::set_on(&world, "quest", false));
+    assert!(!layers::set_on(&world, "autumn", false), "there is none");
+    assert!(!layers::is_ready(&world, "quest"));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(layers::is_ready(&world, "quest"));
+    assert_eq!(ids(&world), ["house", "namer"]);
+    assert!(streaming.is_streamed_out("tent") && streaming.is_streamed_out("fire"));
+    assert_eq!(streaming.changed_out().len(), 1);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["namer"], "far is of the layer");
+
+    layers::set_on(&world, "quest", true);
+    layers::set_on(&world, "winter", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(
+        ids(&world),
+        ["fire", "folder", "house", "namer", "snow", "tent"]
+    );
+    let tent = world.entity_for("tent").unwrap();
+    assert_eq!(
+        world.get::<Transform>(tent).unwrap().load().position[1],
+        700.0
+    );
+}
+
+/// In a level that does not stream, layers come and go and nothing else does.
+#[test]
+fn a_level_that_does_not_stream_has_layers() {
+    let level = level_of(
+        100.0,
+        vec![
+            object("far", 5000.0, None, block(1.0)),
+            in_layer(object("tent", 5000.0, None, block(1.0)), "quest"),
+            in_layer(object("kept", 0.0, None, undeclared("")), "quest"),
+        ],
+    );
+    let level = level.replace("\"level_streaming\":true", "\"level_streaming\":false");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    std::fs::write(&path, level).unwrap();
+    let registry = pulsar_class::ClassRegistry::default();
+    let mut prepared = RuntimeLevel::prepare(&path, &registry).unwrap();
+    let cells = prepared.split_for_streaming(&Default::default()).unwrap();
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["far", "kept", "tent"]);
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 0.0);
+    // Nothing says that a class nobody declared may leave.
+    assert_eq!(ids(&world), ["far", "kept"]);
 }
 
 /// A value play wrote is there when its cell was left and entered again; one a

@@ -527,7 +527,8 @@ fn street(root: &Path) {
                     "position": [f64::from(n) * 10.0, 0.0, 0.0],
                     "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
                 },
-                "visible": true, "locked": false, "props": {},
+                "visible": true, "locked": false,
+                "props": if n >= 60 { serde_json::json!({ "layer": "east" }) } else { serde_json::json!({}) },
                 "component_instances":
                     [{"class_name": "LevelFlowStreamed", "data": {"radius": 1.0}}],
             })
@@ -571,6 +572,43 @@ impl Drop for Installed {
     }
 }
 
+fn street_game(root: &Path) -> TickLoop {
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    game.enable_scripting(root);
+    game.set_blocking_level_loads(true);
+    game
+}
+
+/// A server that plays the street, and where it listens.
+fn street_server(root: &Path) -> (TickLoop, String) {
+    let mut server = street_game(root);
+    server.request_level("street.level");
+    server.tick_once();
+    server.set_world_roles(fixtures::all_roles());
+    let address = server.host(([127, 0, 0, 1], 0).into(), None);
+    let address = address.expect("listens").to_string();
+    (server, address)
+}
+
+/// The next player of the server, which is the first of `games`.
+fn join_street(games: &mut Vec<TickLoop>, root: &Path, address: &str, player: PlayerId) {
+    let mut client = street_game(root);
+    client.connect(address, None).expect("connects");
+    games.push(client);
+    run_until(games, "a player joins", |g| {
+        g.last()
+            .is_some_and(|game| game.level_streaming().is_some())
+            && role(&g[0], PLAYER_CHARACTER_ROLE, player).is_some()
+    });
+}
+
+/// Look from `x`: what is around it comes in.
+fn view(game: &TickLoop, x: f64) {
+    let mut store = game.scene_store.write_traced();
+    store.world.set_asset_focus([x, 0.0, 0.0]);
+}
+
 /// A server has what is around each of its players, and a player only what is
 /// around themselves.
 #[test]
@@ -582,39 +620,14 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
     street(project.path());
     let content = pulsar_content::ContentRoot::project(project.path());
     let _installed = Installed::new(content);
-    let game = || {
-        pulsar_settings::register_all_settings(engine_state::settings::global_config());
-        let mut game = TickLoop::new(crate::TickMode::default(), 0);
-        game.enable_scripting(project.path());
-        game.set_blocking_level_loads(true);
-        game
-    };
-    let mut server = game();
-    server.request_level("street.level");
-    server.tick_once();
-    server.set_world_roles(fixtures::all_roles());
-    let address = server
-        .host(([127, 0, 0, 1], 0).into(), None)
-        .expect("listens")
-        .to_string();
+    let (server, address) = street_server(project.path());
     let mut games = vec![server];
     for player in 1..3 {
-        let mut client = game();
-        client.connect(&address, None).expect("connects");
-        games.push(client);
-        run_until(&mut games, "a player joins", |g| {
-            g.last()
-                .is_some_and(|game| game.level_streaming().is_some())
-                && role(&g[0], PLAYER_CHARACTER_ROLE, player).is_some()
-        });
+        join_street(&mut games, project.path(), &address, player);
     }
     let character = |game: &TickLoop, player| role(game, PLAYER_CHARACTER_ROLE, player);
     stand(&games[0], character(&games[0], 1).expect("there"), 450.0);
     stand(&games[0], character(&games[0], 2).expect("there"), 900.0);
-    let view = |game: &TickLoop, x| {
-        let mut store = game.scene_store.write_traced();
-        store.world.set_asset_focus([x, 0.0, 0.0]);
-    };
     view(&games[1], 450.0);
     view(&games[2], 900.0);
     run_until(&mut games, "everyone has their part", |g| {
@@ -658,4 +671,110 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
     });
     wait(&mut games);
     assert!(games.iter().all(|game| !has(game, 57)), "it is not back");
+}
+
+/// The server turns a layer off, for those who are there and who joins later.
+#[test]
+fn a_layer_is_off_for_everyone() {
+    use engine_backend::scene::level_streaming::layers;
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, address) = street_server(project.path());
+    let mut games = vec![server];
+    join_street(&mut games, project.path(), &address, 1);
+    let turn = |game: &TickLoop, on| {
+        assert!(layers::set_on(
+            &game.scene_store.read_traced().world,
+            "east",
+            on
+        ));
+    };
+    view(&games[1], 600.0);
+    run_until(&mut games, "the player is there", |g| {
+        has(&g[1], 59) && has(&g[1], 61)
+    });
+    turn(&games[0], false);
+    run_until(&mut games, "it goes", |g| has(&g[1], 59) && !has(&g[1], 61));
+
+    join_street(&mut games, project.path(), &address, 2);
+    view(&games[2], 600.0);
+    run_until(&mut games, "the second player is there", |g| {
+        has(&g[2], 59) && !has(&g[2], 61)
+    });
+    turn(&games[0], true);
+    run_until(&mut games, "it is back", |g| {
+        has(&g[1], 61) && has(&g[2], 61)
+    });
+}
+
+/// Play changed a part of the level and everyone left it: who joins later finds
+/// it as play made it.
+#[test]
+fn who_joins_late_finds_what_play_changed() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, address) = street_server(project.path());
+    let mut games = vec![server];
+    join_street(&mut games, project.path(), &address, 1);
+    let character = |games: &[TickLoop], player| {
+        role(&games[0], PLAYER_CHARACTER_ROLE, player).expect("spawned")
+    };
+    let lamp = |game: &TickLoop, n: usize| {
+        let store = game.scene_store.read_traced();
+        store.world.entity_for(&format!("lamp{n}"))
+    };
+    let height = |game: &TickLoop, n: usize| {
+        let lamp = lamp(game, n)?;
+        let store = game.scene_store.read_traced();
+        let transform = store.world.get::<pulsar_scene_model::Transform>(lamp)?;
+        Some(transform.load().position[1])
+    };
+
+    let first = character(&games, 1);
+    stand(&games[0], first, 600.0);
+    view(&games[1], 600.0);
+    run_until(&mut games, "the first player is there", |g| {
+        [60, 61].iter().all(|n| has(&g[0], *n) && has(&g[1], *n))
+    });
+    // One is moved, and one is destroyed.
+    let [moved, gone] = [60, 61].map(|n| lamp(&games[0], n).expect("there"));
+    games[0].replicate(moved);
+    games[0].replicate(gone);
+    wait(&mut games);
+    {
+        let mut store = games[0].scene_store.write_traced();
+        let transform = store.world.get_mut::<pulsar_scene_model::Transform>(moved);
+        transform.expect("alive").get_mut().position[1] = 7.0;
+        store.world.despawn_tree(gone);
+    }
+    run_until(&mut games, "the first player sees both", |g| {
+        height(&g[1], 60) == Some(7.0) && !has(&g[1], 61)
+    });
+    stand(&games[0], first, 0.0);
+    view(&games[1], 0.0);
+    run_until(&mut games, "nobody is there any more", |g| {
+        !has(&g[0], 63) && !has(&g[1], 63)
+    });
+
+    join_street(&mut games, project.path(), &address, 2);
+    let second = character(&games, 2);
+    stand(&games[0], second, 600.0);
+    view(&games[2], 600.0);
+    run_until(&mut games, "the second player is there", |g| {
+        has(&g[2], 63) && height(&g[2], 60) == Some(7.0)
+    });
+    wait(&mut games);
+    assert_eq!(height(&games[2], 60), Some(7.0));
+    assert!(games.iter().all(|game| !has(game, 61)), "it is not back");
 }

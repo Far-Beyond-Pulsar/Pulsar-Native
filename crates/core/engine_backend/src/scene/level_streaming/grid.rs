@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use glam::{DMat4, DVec3};
 use pulsar_scenedb::stream::{
-    self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, FrameKey, Pose, Source, SourceKey,
-    StreamGrid, Tag,
+    self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, ChunkState, FrameKey, Keep, Pose,
+    Source, SourceKey, StreamGrid, Tag,
 };
 use pulsar_scenedb::World;
 
@@ -166,6 +166,16 @@ impl LevelGrid {
         }
     }
 
+    /// A layer that is off is out, wherever its cells are.
+    pub(super) fn set_layer(&mut self, layer: usize, on: bool) {
+        let limit = if on {
+            ChunkState::Active
+        } else {
+            ChunkState::Out
+        };
+        self.grid.set_tag(tag_of(layer), limit, Keep::Changes);
+    }
+
     /// Where the level is seen from. None at all changes nothing.
     pub(super) fn set_sources(&mut self, sources: &[impl Copy + Into<StreamingSource>]) {
         if sources.is_empty() {
@@ -247,6 +257,10 @@ fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
     }
 }
 
+fn tag_of(layer: usize) -> Tag {
+    Tag(layer as u32)
+}
+
 fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
     let (level, place) = cell.place;
     let bounds = |of: Box3| stream::Box3 {
@@ -257,7 +271,7 @@ fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
         id: ChunkId {
             frame,
             channel: OBJECTS,
-            tag: Tag(0),
+            tag: tag_of(cell.layer),
             size: level as i8,
             place,
         },

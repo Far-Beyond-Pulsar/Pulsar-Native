@@ -115,6 +115,7 @@ impl Bot {
             ServerMessage::Refused { reason } => self.refused = Some(reason),
             ServerMessage::Welcome { .. }
             | ServerMessage::Destroyed { .. }
+            | ServerMessage::Layer { .. }
             | ServerMessage::Values { .. }
             | ServerMessage::Owns { .. }
             | ServerMessage::Controls { .. }

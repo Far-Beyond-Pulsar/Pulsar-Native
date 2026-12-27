@@ -39,7 +39,7 @@ impl LevelEditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.convert_level(true, window, cx);
+        self.ask_to_convert(true, window, cx);
     }
 
     pub(in crate::ui::panel) fn on_convert_to_one_file(
@@ -48,7 +48,44 @@ impl LevelEditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.convert_level(false, window, cx);
+        self.ask_to_convert(false, window, cx);
+    }
+
+    /// Convert the level once the person agrees: it writes many files, or
+    /// deletes them.
+    fn ask_to_convert(&mut self, split: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let refused = {
+            let state = self.shared_state.read();
+            let scene = &state.scene;
+            if scene.current_scene.is_none() {
+                Some(t!("LevelEditor.Regions.NoFile"))
+            } else if scene.collab.is_some() || scene.is_play_mode() {
+                Some(t!("LevelEditor.Regions.InUse"))
+            } else {
+                None
+            }
+        };
+        if let Some(refused) = refused {
+            notify(refused.into_owned(), false, window, cx);
+            return;
+        }
+        let (title, detail) = if split {
+            (
+                t!("LevelEditor.Menu.SplitIntoRegions"),
+                t!("LevelEditor.Regions.AskSplit"),
+            )
+        } else {
+            (
+                t!("LevelEditor.Menu.ConvertToOneFile"),
+                t!("LevelEditor.Regions.AskOneFile"),
+            )
+        };
+        let what = Confirmation::new(title.to_string()).message(detail.to_string());
+        self.confirm
+            .ask(what, window, cx, move |panel, window, cx| {
+                panel.convert_level(split, window, cx);
+            });
+        cx.notify();
     }
 
     /// Save the level, write it in the other form and open it again.

@@ -6,6 +6,7 @@
 //! game it belongs to, and after it, so it does not undo the save. What
 //! `begin_play` asked to spawn is dropped, because the save has it already.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,6 +66,22 @@ impl ScriptDriver {
         self.capture_variables(world, bound.chain(globals), &kept, capture);
         capture.spawn_serial = self.spawn_serial;
         capture.rules = self.rules_state(world);
+    }
+
+    /// Every entity a script's variables refer to.
+    pub(crate) fn held_entities(&self, world: &World) -> HashSet<Entity> {
+        profiling::profile_scope!("Script::held_entities");
+        let mut held = HashSet::new();
+        for id in self.runtime.instance_ids() {
+            if let Some(state) = self.runtime.capture_state(id) {
+                state.each_entity(&mut |entity| {
+                    if world.is_alive(entity) {
+                        held.insert(entity);
+                    }
+                });
+            }
+        }
+        held
     }
 
     /// The checkpoint and the match as they stand; `None` while nothing of
