@@ -13,6 +13,10 @@ pub mod git_tools;
 /// refreshed per request so plugins loaded after the panel was built are callable.
 pub mod mcp_bridge;
 
+/// The chat agent's package tools (`packages_list`, `packages_plan`,
+/// `packages_apply`) over `package_manager`.
+pub mod package_tools;
+
 /// Tool risk policy and per-tool approval rules (`.pulsar/agent_permissions.json`).
 pub mod policy;
 
@@ -27,6 +31,7 @@ mod workspace_paths;
 pub use chat_files::ChatFiles;
 pub use git_tools::commit_preview as git_commit_preview;
 pub use mcp_bridge::refresh_catalog_tools;
+pub use package_tools::apply_preview as packages_apply_preview;
 pub use plugin_tools::*;
 pub use policy::{
     add_allow_rule, always_asks, decide_for, effective_tool, is_read_only, risk_for,
@@ -43,6 +48,7 @@ pub fn build_default_registry() -> ToolRegistry {
     let mut registry = ToolRegistry::new();
     crate::fs_tools::register_tools(&mut registry);
     crate::git_tools::register_tools(&mut registry);
+    crate::package_tools::register_tools(&mut registry);
     chat_files::register(&mut registry);
     register_pulsar_tools(&mut registry);
     tool_registry_builtin::register_builtins(&mut registry);

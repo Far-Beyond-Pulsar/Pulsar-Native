@@ -601,6 +601,27 @@ fn finished_history_is_bounded_and_keeps_starred_tasks() {
     assert!(snapshots.iter().any(|s| s.id == keep_id));
 }
 
+#[test]
+fn clearing_the_history_keeps_starred_and_unfinished_tasks() {
+    let (queue, running, release) = queue_with_blocked_short_worker();
+    queue.scope(TaskDescription::foreground("keep", "test"), |_| ());
+    queue.scope(TaskDescription::foreground("forget", "test"), |_| ());
+    let id_of = |title: &str| {
+        let snapshots = queue.snapshots();
+        snapshots.iter().find(|s| s.title == title).map(|s| s.id)
+    };
+    let (keep_id, forgotten) = (id_of("keep").unwrap(), id_of("forget").unwrap());
+    queue.set_starred(keep_id, true);
+
+    queue.clear_history();
+
+    let ids: Vec<TaskId> = queue.snapshots().iter().map(|s| s.id).collect();
+    assert!(ids.contains(&keep_id) && ids.contains(&running));
+    assert!(!ids.contains(&forgotten));
+    assert!(queue.log(forgotten).is_none());
+    release.send(()).unwrap();
+}
+
 fn service(name: &str, heartbeat: Duration) -> ServiceDescription {
     ServiceDescription::new("Test service", "test", name, ThreadRole::Service)
         .owner("tests")

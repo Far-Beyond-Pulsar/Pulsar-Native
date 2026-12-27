@@ -9,6 +9,7 @@ use engine_fs::virtual_fs;
 use git2::Repository;
 
 use crate::git;
+use crate::local;
 use crate::lock::{Lock, LockedPackage};
 use crate::plan::{check_project, plan_add, plan_remove, plan_restore, plan_update};
 use crate::plan::{AddRequest, Plan};
@@ -26,7 +27,9 @@ pub fn apply(ctx: &Context<'_>, plan: &Plan) -> Result<()> {
     let project = plan.project.as_path();
     check_project(project)?;
     ctx.checkpoint()?;
-    if plan.lock.packages.is_empty() && !virtual_fs::is_dir(&store::root(project)) {
+    if plan.lock.packages.iter().all(|p| p.path.is_some())
+        && !virtual_fs::is_dir(&store::root(project))
+    {
         unchanged_since(plan)?;
         return write_files(plan);
     }
@@ -107,7 +110,7 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     let listed = text.lines().any(|line| {
         line.trim().trim_start_matches('/').trim_end_matches('/') == ".pulsar/packages"
     });
-    if !listed && !plan.lock.packages.is_empty() {
+    if !listed && plan.lock.packages.iter().any(|p| p.path.is_none()) {
         let gap = if text.is_empty() || text.ends_with('\n') {
             ""
         } else {
@@ -135,9 +138,13 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     };
     // (where it goes, what is there now)
     let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    // The person's folder, and where in the trash it went. Kept apart from
+    // `moved`: undoing that deletes what is in the way, and nothing of theirs
+    // may be deleted.
+    let mut retired: Option<(PathBuf, PathBuf)> = None;
     let result = (|| -> Result<()> {
         let mut new = Vec::new();
-        for package in &plan.lock.packages {
+        for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
             ctx.checkpoint()?;
             let name = package.folder_name();
             let place = root.join(&name);
@@ -169,6 +176,14 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         }
         // Everything is fetched, written and checked: switch over.
         ctx.checkpoint()?;
+        let trash = match plan.retire.as_deref() {
+            Some(path) if virtual_fs::is_dir(&join(project, path)) => {
+                // Again: a link may have been put in the way since the plan.
+                local::check_no_links(project, path)?;
+                Some((join(project, path), trash_slot(project, path)?))
+            }
+            _ => None,
+        };
         for (staged, place, there, name) in new {
             let aside = there.then(|| staging.join(format!("old-{name}")));
             if let Some(aside) = &aside {
@@ -177,10 +192,25 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
             moved.push((place.clone(), aside));
             virtual_fs::rename(&staged, &place).map_err(|e| disk_error(&place, e))?;
         }
+        // A `path` package this change returns to the published one: kept in
+        // the project's trash, never deleted.
+        if let Some((folder, slot)) = trash {
+            virtual_fs::rename(&folder, &slot).map_err(|e| disk_error(&folder, e))?;
+            retired = Some((folder, slot));
+        }
         write_files(plan)
     })();
 
     if result.is_err() {
+        if let Some((folder, slot)) = retired {
+            if let Err(error) = virtual_fs::rename(&slot, &folder) {
+                tracing::error!(
+                    "{} could not be put back, it is at {}: {error:#}",
+                    folder.display(),
+                    slot.display()
+                );
+            }
+        }
         for (place, aside) in moved.into_iter().rev() {
             if virtual_fs::is_dir(&place) {
                 let _ = virtual_fs::delete_path(&place);
@@ -198,18 +228,40 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         .lock
         .packages
         .iter()
+        .filter(|p| p.path.is_none())
         .map(LockedPackage::folder_name)
         .collect();
     store::collect(project, &keep);
     // Every folder now holds what git gave, here or before: remember that
     // outside the project.
-    for package in &plan.lock.packages {
+    for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = root.join(package.folder_name());
         if let Err(error) = trust::record(ctx.remotes.cache(), &folder, &package.sha256) {
             tracing::warn!("{} will not be shown until restored: {error}", package.id);
         }
     }
     Ok(())
+}
+
+/// An unused place in `.pulsar/trash/packages` for the folder at `path`.
+fn trash_slot(project: &Path, path: &str) -> Result<PathBuf> {
+    let mut dir = project.join(".pulsar");
+    for part in ["trash", "packages"] {
+        dir.push(part);
+        if virtual_fs::is_symlink(&dir).unwrap_or(false) {
+            return refused(format!("{} is a link, not a folder", dir.display()));
+        }
+    }
+    virtual_fs::create_dir_all(&dir).map_err(|e| disk_error(&dir, e))?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut number = 1u32;
+    loop {
+        let slot = dir.join(format!("{name}-{number}"));
+        if virtual_fs::is_symlink(&slot).is_err() {
+            return Ok(slot);
+        }
+        number += 1;
+    }
 }
 
 /// Write the blobs of a package: plain files, no checkout.

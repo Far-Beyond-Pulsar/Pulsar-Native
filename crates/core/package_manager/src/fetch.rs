@@ -8,10 +8,11 @@ use engine_fs::virtual_fs;
 use git2::Oid;
 use semver::Version;
 
+use crate::content::Limits;
 use crate::git;
 use crate::id::{check_package_id, is_commit, GitHubRepo};
 use crate::lock::{Lock, LockedPackage};
-use crate::manifest::MANIFEST_FILE;
+use crate::manifest::{Manifest, MANIFEST_FILE};
 use crate::resolve::{Catalog, Loaded, Source, Want};
 use crate::snapshot::{inspect, inspect_folder, Origin, Snapshot};
 use crate::store;
@@ -63,10 +64,26 @@ pub(crate) fn releases_of<'a>(releases: &'a [Release], id: Option<&str>) -> Vec<
     }
 }
 
+/// Add `bytes` read from a repository to what one plan has read, and stop past
+/// twice what a project may hold. The project's limit is checked only once every
+/// version is chosen, and until then each package a manifest or a lock names is
+/// downloaded in full. Twice, because older versions are read too.
+pub(crate) fn count_read(total: &mut u64, bytes: u64, limits: Limits) -> Result<()> {
+    *total = total.saturating_add(bytes);
+    if *total > limits.project_bytes.saturating_mul(2) {
+        return refused(
+            "these packages are too large: reading them would download more than twice what a project may hold",
+        );
+    }
+    Ok(())
+}
+
 pub(crate) struct Fetcher<'a, 'b> {
     pub(crate) ctx: &'a Context<'b>,
     pub(crate) project: &'a Path,
     pins: Lock,
+    /// Bytes of the packages read from git so far.
+    read_bytes: u64,
     tags: BTreeMap<String, Vec<(String, Oid)>>,
     snapshots: BTreeMap<(String, Option<String>, String), Arc<Snapshot>>,
 }
@@ -77,6 +94,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
             ctx,
             project,
             pins,
+            read_bytes: 0,
             tags: BTreeMap::new(),
             snapshots: BTreeMap::new(),
         }
@@ -89,7 +107,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         }
         self.ctx.checkpoint()?;
         (self.ctx.progress)(&format!("reading the versions of {repo}"));
-        let tags = self.ctx.remotes.tags(repo)?;
+        let tags = self.ctx.remotes.tags(self.ctx.cancel, repo)?;
         self.tags.insert(key, tags.clone());
         Ok(tags)
     }
@@ -128,7 +146,11 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         }
         let snapshot = match stored {
             Some(snapshot) => snapshot,
-            None => self.read_git(source, commit)?,
+            None => {
+                let snapshot = self.read_git(source, commit)?;
+                count_read(&mut self.read_bytes, snapshot.bytes, self.ctx.limits)?;
+                snapshot
+            }
         };
         if let Some(pin) = pinned {
             if snapshot.sha256 != pin.sha256 {
@@ -205,51 +227,65 @@ impl<'a, 'b> Fetcher<'a, 'b> {
     }
 }
 
+impl Fetcher<'_, '_> {
+    /// The commit of the package `id` that `want` means.
+    pub(crate) fn commit_for(&mut self, id: &str, source: &Source, want: &Want) -> Result<String> {
+        let version = match want {
+            Want::Commit(commit) => return Ok(commit.clone()),
+            Want::AtLeast(version) => version,
+        };
+        let locked = self
+            .pin(source)
+            .find(|p| p.id == id && p.version == version.to_string())
+            .map(|p| p.commit.clone());
+        if let Some(commit) = locked {
+            return Ok(commit);
+        }
+        let releases = releases(self.tags(&source.repo)?);
+        let Some(release) = releases_of(&releases, Some(id))
+            .into_iter()
+            .find(|r| r.version == *version)
+        else {
+            return refused(format!(
+                "{} has no release {version} of `{id}` (a tag v{version} or {id}-v{version})",
+                source.repo
+            ));
+        };
+        Ok(release.commit.to_string())
+    }
+}
+
+/// What a package says at `commit`, when it is the one asked for.
+pub(crate) fn loaded(
+    id: &str,
+    source: &Source,
+    want: &Want,
+    commit: String,
+    manifest: &Manifest,
+) -> Result<Loaded> {
+    if manifest.id != id {
+        return refused(format!(
+            "`{id}` was asked for from {}, which holds `{}`",
+            source.repo, manifest.id
+        ));
+    }
+    if matches!(want, Want::AtLeast(v) if *v != manifest.version) {
+        return refused(format!(
+            "the release of `{id}` says it is version {} in its {MANIFEST_FILE}",
+            manifest.version
+        ));
+    }
+    Ok(Loaded {
+        version: manifest.version.clone(),
+        commit,
+        dependencies: manifest.dependencies.clone(),
+    })
+}
+
 impl Catalog for Fetcher<'_, '_> {
     fn load(&mut self, id: &str, source: &Source, want: &Want) -> Result<Loaded> {
-        let commit = match want {
-            Want::Commit(commit) => commit.clone(),
-            Want::AtLeast(version) => {
-                let locked = self
-                    .pin(source)
-                    .find(|p| p.id == id && p.version == version.to_string())
-                    .map(|p| p.commit.clone());
-                match locked {
-                    Some(commit) => commit,
-                    None => {
-                        let releases = releases(self.tags(&source.repo)?);
-                        let Some(release) = releases_of(&releases, Some(id))
-                            .into_iter()
-                            .find(|r| r.version == *version)
-                        else {
-                            return refused(format!(
-                                "{} has no release {version} of `{id}` (a tag v{version} or {id}-v{version})",
-                                source.repo
-                            ));
-                        };
-                        release.commit.to_string()
-                    }
-                }
-            }
-        };
+        let commit = self.commit_for(id, source, want)?;
         let snapshot = self.read(source, &commit)?;
-        let manifest = &snapshot.manifest;
-        if manifest.id != id {
-            return refused(format!(
-                "`{id}` was asked for from {}, which holds `{}`",
-                source.repo, manifest.id
-            ));
-        }
-        if matches!(want, Want::AtLeast(v) if *v != manifest.version) {
-            return refused(format!(
-                "the release of `{id}` says it is version {} in its {MANIFEST_FILE}",
-                manifest.version
-            ));
-        }
-        Ok(Loaded {
-            version: manifest.version.clone(),
-            commit,
-            dependencies: manifest.dependencies.clone(),
-        })
+        loaded(id, source, want, commit, &snapshot.manifest)
     }
 }

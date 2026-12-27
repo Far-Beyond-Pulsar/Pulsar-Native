@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use editor_task_queue::{TaskDescription, TaskDuration};
+
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
 use pulsar_project::external::{self, State};
@@ -12,6 +14,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
 use crate::components::{
@@ -63,6 +66,12 @@ pub struct PluginManagerWindow {
     pub(crate) project: Option<ProjectExtensions>,
     /// The project's packages from GitHub.
     pub(crate) packages: Packages,
+    /// The read of the catalog in flight: one at a time.
+    catalog_task: Option<Task<()>>,
+    /// Something changed while it ran, so what it brings may be old.
+    reload_again: bool,
+    /// Why the last change of trust failed, until a read shows it.
+    trust_error: Option<String>,
     _search_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
@@ -207,10 +216,13 @@ impl PluginManagerWindow {
             loaded_from: (0, 0, 0, 0),
             project: None,
             packages: Packages::new(window, cx),
+            catalog_task: None,
+            reload_again: false,
+            trust_error: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
         };
-        this.reload();
+        this.reload(cx);
         this
     }
 
@@ -340,10 +352,8 @@ impl PluginManagerWindow {
         let result = change(&TrustStore::user(), &root);
         // Allowing builds them for the editor too (does nothing otherwise).
         crate::load_project_plugins(cx);
-        self.reload();
-        if let (Err(error), Some(project)) = (result, self.project.as_mut()) {
-            project.error = Some(error);
-        }
+        self.trust_error = result.err();
+        self.reload(cx);
         cx.notify();
     }
 
@@ -352,7 +362,7 @@ impl PluginManagerWindow {
         crate::load_project_plugins(cx);
         // Reads the packages again.
         crate::packages::changed();
-        self.reload();
+        self.reload(cx);
         cx.notify();
     }
 
@@ -360,18 +370,61 @@ impl PluginManagerWindow {
     /// library finished installing after the window opened, or another
     /// project (with other plugins enabled) was opened. Checked each time the
     /// window draws; both counters are atomic reads.
-    fn reload_if_changed(&mut self) {
+    fn reload_if_changed(&mut self, cx: &mut Context<Self>) {
         if current_revision() != self.loaded_from {
-            self.reload();
+            self.reload(cx);
         }
     }
 
-    pub(crate) fn reload(&mut self) {
+    /// Read what the window shows again, in a task: it walks the project's
+    /// plugin folders and asks what is on disk of each. What is shown stays
+    /// until the new data arrives.
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.loaded_from = current_revision();
-        (self.model, self.project) = load();
-        self.model
-            .add_packages(&self.packages.overview, &self.packages.session.updates);
-        self.rebuild_visible();
+        if self.catalog_task.is_some() {
+            self.reload_again = true;
+            return;
+        }
+        self.catalog_task = Some(cx.try_in_task(
+            TaskDescription::new("Read the extensions", "plugins", TaskDuration::Short),
+            |_| load(),
+            |this, read, cx| {
+                this.catalog_task = None;
+                let again = std::mem::take(&mut this.reload_again);
+                let (model, mut project) = match read {
+                    Ok(read) => read,
+                    // What is shown stays. Only a change asks again: a read
+                    // that keeps failing must not be retried forever.
+                    Err(failed) => {
+                        if let Some(project) = this.project.as_mut() {
+                            project.error = Some(failed.to_string());
+                        }
+                        if again {
+                            this.reload(cx);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                };
+                // A read that started before the change of trust does not
+                // consume its error: the one asked for after it shows it.
+                if let Some(project) = project.as_mut() {
+                    project.error = if again {
+                        this.trust_error.clone()
+                    } else {
+                        this.trust_error.take()
+                    };
+                }
+                (this.model, this.project) = (model, project);
+                this.model
+                    .add_packages(&this.packages.overview, &this.packages.session.updates);
+                this.rebuild_visible();
+                if again {
+                    this.reload(cx);
+                }
+                cx.notify();
+            },
+        ));
     }
 }
 
@@ -383,7 +436,7 @@ impl Focusable for PluginManagerWindow {
 
 impl Render for PluginManagerWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.reload_if_changed();
+        self.reload_if_changed(cx);
         self.sync_packages(cx);
         let total = self
             .model

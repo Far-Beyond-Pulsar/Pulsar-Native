@@ -138,6 +138,10 @@ fn main() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
+    // SAFETY: `main` has started no thread yet, so none is using libgit2.
+    if let Err(error) = unsafe { package_manager::set_git_network_timeouts() } {
+        tracing::warn!(%error, "could not set the Git network timeouts");
+    }
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Package {
@@ -399,7 +403,10 @@ fn restore_packages(
     if package_manager::status(&cache, project)? == Status::NoPackages {
         return Ok(None);
     }
-    with_packages(|ctx| package_manager::restore(ctx, project, true))?;
+    let restored = with_packages(|ctx| package_manager::restore(ctx, project, true))?;
+    for note in &restored.notes {
+        eprintln!("note: {note}");
+    }
     // A game must not be packaged with a package silently left out.
     if package_manager::status(&cache, project)? != Status::Ready {
         return Err(package_manager::Error::Disk(

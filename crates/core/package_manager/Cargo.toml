@@ -6,6 +6,8 @@ publish = false
 description = "Packages from GitHub in a project: `[packages]` in Pulsar.toml, pulsar-package.toml, Pulsar.lock, choosing versions, fetching exact commits, and add, remove, update and restore. Content packages only: nothing from a package is built or run."
 
 [dependencies]
+# The thread a git operation runs on, listed in the Tasks window.
+editor_task_queue = { workspace = true }
 # Project files, the package store and the path rules.
 engine_fs = { workspace = true }
 # The engine plugins a project has turned off, for the preview.

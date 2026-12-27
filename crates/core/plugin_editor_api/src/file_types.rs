@@ -253,6 +253,21 @@ impl FileTypeDefinition {
         Ok(join_path(root, directory))
     }
 
+    /// The `number`th path [`Self::create_asset`] tries in `folder`:
+    /// `New<DisplayName>.<ext>`, then numbered; `name` replaces
+    /// `New<DisplayName>`. Asks the disk nothing.
+    pub fn asset_path(&self, folder: &Path, name: Option<&str>, number: usize) -> PathBuf {
+        let stem = match name {
+            Some(name) => name.to_string(),
+            None => format!("New{}", self.display_name.replace(' ', "")),
+        };
+        let ext = &self.extension;
+        match number {
+            0 => join_path(folder, &format!("{stem}.{ext}")),
+            number => join_path(folder, &format!("{stem}_{number}.{ext}")),
+        }
+    }
+
     /// Create a new asset of this type in `folder`, exactly as the file
     /// manager's New menu does: `New<DisplayName>.<ext>`, numbered when the
     /// name is taken, with the type's default content and, for a folder-based
@@ -277,16 +292,11 @@ impl FileTypeDefinition {
         let mut default_content = self.default_content.clone();
         instantiate_creation_timestamp(&mut default_content, &created_at);
 
-        let stem = match name {
-            Some(name) => name.to_string(),
-            None => format!("New{}", self.display_name.replace(' ', "")),
-        };
-        let ext = &self.extension;
-        let mut path = join_path(folder, &format!("{stem}.{ext}"));
-        let mut counter = 1;
+        let mut counter = 0;
+        let mut path = self.asset_path(folder, name, counter);
         while engine_fs::virtual_fs::exists(&path).unwrap_or(false) || taken(&path) {
-            path = join_path(folder, &format!("{stem}_{counter}.{ext}"));
             counter += 1;
+            path = self.asset_path(folder, name, counter);
         }
 
         let content = |value: &serde_json::Value| -> Vec<u8> {
