@@ -856,7 +856,7 @@ impl PulsarApp {
             self.cursor_captured,
         ) {
             HeldStep::Hold => self.hold_cursor(),
-            HeldStep::LetGo => self.let_go_cursor(),
+            HeldStep::LetGo => self.ungrab_cursor(),
             HeldStep::Keep => {}
         }
     }
@@ -886,23 +886,6 @@ impl PulsarApp {
             self.cursor_captured = true;
             self.focused_window = Some(handle);
             self.pointer.set_captured(true);
-        }
-    }
-
-    /// The game let a held cursor go: free again, where it was.
-    fn let_go_cursor(&mut self) {
-        let at = self.held.and_then(|held| held.at);
-        self.ungrab_cursor();
-        let gw = self
-            .focused_window
-            .and_then(|handle| self.windows.get(&handle));
-        if let (Some(gw), Some((x, y))) = (gw, at) {
-            // Not every platform can move the cursor.
-            let _ = gw
-                .window
-                .set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-            self.last_cursor = at;
-            self.pointer.set_cursor(x, y);
         }
     }
 
@@ -941,15 +924,25 @@ impl PulsarApp {
         self.ungrab_cursor();
     }
 
+    /// Free the cursor. One held for a drag goes back where it was, however
+    /// the hold ended: the game letting go, Escape, a menu.
     fn ungrab_cursor(&mut self) {
+        let held = self.held.take();
         if let Some(handle) = self.focused_window {
             if let Some(gw) = self.windows.get(&handle) {
                 let _ = gw.window.set_cursor_grab(CursorGrabMode::None);
                 gw.window.set_cursor_visible(true);
+                if let Some((x, y)) = restore_position(held, gw.focused) {
+                    // Not every platform can move the cursor.
+                    let _ = gw
+                        .window
+                        .set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+                    self.last_cursor = Some((x, y));
+                    self.pointer.set_cursor(x, y);
+                }
             }
         }
         self.cursor_captured = false;
-        self.held = None;
         self.pointer.set_captured(false);
     }
 
@@ -1212,6 +1205,12 @@ fn held_step(wanted: bool, holding: bool, captured: bool) -> HeldStep {
         (false, true) => HeldStep::LetGo,
         _ => HeldStep::Keep,
     }
+}
+
+/// Where to put the cursor when it is freed: where a hold took it, unless the
+/// window lost the focus, as the cursor is then another application's.
+fn restore_position(held: Option<HeldCursor>, focused: bool) -> Option<(f64, f64)> {
+    held.filter(|_| focused).and_then(|held| held.at)
 }
 
 /// Whether a left click that nothing on screen took captures the cursor.
@@ -1769,5 +1768,16 @@ mod tests {
         // Mouse-look stays captured through a hold and after it.
         assert_eq!(held_step(true, false, true), HeldStep::Keep);
         assert_eq!(held_step(false, false, true), HeldStep::Keep);
+    }
+
+    #[test]
+    fn a_held_cursor_goes_back_only_under_a_focused_window() {
+        let held = Some(HeldCursor {
+            at: Some((12.0, 34.0)),
+        });
+        assert_eq!(restore_position(held, true), Some((12.0, 34.0)));
+        assert_eq!(restore_position(held, false), None);
+        assert_eq!(restore_position(None, true), None);
+        assert_eq!(restore_position(Some(HeldCursor { at: None }), true), None);
     }
 }
