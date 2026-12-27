@@ -1,4 +1,5 @@
-//! Packages with plugins: listed with what they need, and never added.
+//! Packages with plugins: listed with what they need, and added only by a
+//! caller that says it will review their code.
 //! Against repositories made here; no network.
 
 use std::collections::BTreeMap;
@@ -7,7 +8,8 @@ use std::sync::atomic::AtomicBool;
 
 use git2::{Oid, Repository, Signature};
 use package_manager::{
-    add, preview_add, AddRequest, Context, Limits, Lock, Preview, Remotes, Version,
+    add, add_with_code, code_packages, installed, preview_add, AddRequest, Context, Limits, Lock,
+    Preview, Remotes, Version,
 };
 
 const PROJECT: &str = "[project]\nname = \"Test\"\n\n[plugins]\n\"pulsar.ui\" = false\n";
@@ -257,4 +259,100 @@ fn a_plugin_the_project_already_has_is_refused() {
     .unwrap();
     let error = world.preview("talk").unwrap_err();
     assert!(error.to_string().contains("acme.talk"), "{error}");
+}
+
+#[test]
+fn adding_with_code_writes_the_source_and_shows_only_the_content() {
+    let world = World::new();
+    world.talk("talk", &[]);
+    let plan = world
+        .with(|ctx| add_with_code(ctx, &world.project(), &World::request("talk")))
+        .unwrap();
+    assert!(
+        plan.notes.iter().any(|n| n.contains("pulsar allow")),
+        "{:?}",
+        plan.notes
+    );
+
+    let code = code_packages(&world.cache(), &world.project()).unwrap();
+    assert_eq!(code.len(), 1);
+    assert_eq!(code[0].plugins, ["plugin"]);
+    assert_eq!(code[0].crates, ["plugin"]);
+    assert!(code[0].folder.join("plugin/src/lib.rs").is_file());
+    let shown = installed(&world.cache(), &world.project()).unwrap();
+    assert_eq!(shown[0].content, code[0].folder.join("content"));
+
+    // A file changed by hand is not the source that was fetched.
+    std::fs::write(code[0].folder.join("plugin/src/lib.rs"), "fn changed() {}").unwrap();
+    assert!(code_packages(&world.cache(), &world.project())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_package_of_plugins_alone_shows_no_folder() {
+    let world = World::new();
+    world.release(
+        "tool",
+        "v1.0.0",
+        &[
+            (
+                "pulsar-package.toml",
+                b"id = \"acme.tool\"\nversion = \"1.0.0\"\nplugins = [\"plugin\"]\n",
+                FILE,
+            ),
+            (
+                "plugin/pulsar-plugin.toml",
+                b"id = \"acme.tool\"\nname = \"Tool\"\nroot = \"tool\"\n",
+                FILE,
+            ),
+            (
+                "plugin/Cargo.toml",
+                b"[package]\nname = \"tool\"\nversion = \"1.0.0\"\n",
+                FILE,
+            ),
+            ("plugin/src/lib.rs", b"", FILE),
+        ],
+    );
+    world
+        .with(|ctx| add_with_code(ctx, &world.project(), &World::request("tool")))
+        .unwrap();
+    assert_eq!(
+        code_packages(&world.cache(), &world.project())
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(installed(&world.cache(), &world.project())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_plugin_that_downloads_from_a_vendor_is_not_added() {
+    let world = World::new();
+    let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let descriptor = format!(
+        r#"id = "acme.talk"
+name = "Talk"
+root = "talk"
+[[external]]
+id = "sdk"
+name = "Example SDK"
+vendor = "Example"
+version = "1.2.3"
+url = "https://x.test/1.2.3"
+license = {{ path = "LICENSE.txt", size = 3, sha256 = "{sha}" }}
+files = [{{ path = "x.dll", size = 4, sha256 = "{sha}" }}]
+"#
+    );
+    world.talk(
+        "talk",
+        &[("plugin/pulsar-plugin.toml", descriptor.as_bytes(), FILE)],
+    );
+    let before = world.snapshot();
+    assert!(world
+        .with(|ctx| add_with_code(ctx, &world.project(), &World::request("talk")))
+        .is_err());
+    assert_eq!(world.snapshot(), before);
 }

@@ -244,6 +244,18 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
              Extensions window, or pass --allow-project-plugins"
         )));
     }
+    // Nor without the plugins its packages bring.
+    let waiting = pulsar_project::package_plugins::awaiting(
+        &project,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    );
+    if !waiting.is_empty() && !options.skip_build {
+        return Err(PackageError::Project(format!(
+            "the packages {} have native code that has not been allowed on this machine. Allow \
+             it with `pulsar allow <id>`, or pass --allow-packages",
+            waiting.join(", ")
+        )));
+    }
     // `build_game` below builds in release, so a build made to list the
     // project's natives is reused.
     let content = cook_content(&project, options, &mut report, true, &|| false)?;
@@ -289,6 +301,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         let build_root = without_verbatim_prefix(&project);
         let synced =
             pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
+        if !synced.packages_not_allowed.is_empty() {
+            return Err(PackageError::Project(synced.problems.join("\n")));
+        }
         report.warnings.extend(synced.problems);
         report.executable = Some(build_game(
             &build_root,
@@ -570,6 +585,13 @@ fn build_program(
         project_root: project,
     };
     let preparation = prepare(&context).map_err(PackageError::Build)?;
+    // A platform's package is resolved on its own: check that too.
+    pulsar_project::package_plugins::check_build(
+        project,
+        &preparation.manifest,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    )
+    .map_err(PackageError::Build)?;
     // What the platform has every Cargo command of it told (Linux: where the
     // program looks for its libraries).
     let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;

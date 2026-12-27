@@ -16073,6 +16073,8 @@ name = "pulsar_project"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "git2",
+ "package_manager",
  "pulsar_class",
  "pulsar_install_layout",
  "pulsar_language",

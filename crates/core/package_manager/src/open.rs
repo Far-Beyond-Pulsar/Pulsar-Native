@@ -8,9 +8,10 @@ use std::sync::{Mutex, PoisonError};
 
 use engine_fs::virtual_fs::{self, PackageMount};
 
+use crate::code;
 use crate::local;
 use crate::lock::{Lock, LOCK_FILE};
-use crate::manifest::{Manifest, Sample, MANIFEST_FILE};
+use crate::manifest::{Declared, Manifest, Sample, MANIFEST_FILE};
 use crate::plan::agreement;
 use crate::project::{local_entries, published, Asked, Files};
 use crate::snapshot::join;
@@ -108,7 +109,12 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
                 return None;
             }
             let manifest = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
-            let manifest = Manifest::parse(&manifest).ok()?;
+            let manifest = Manifest::parse_downloaded(&manifest).ok()?;
+            // A package of plugins alone shows nothing: its whole folder, code
+            // included, is not content.
+            if manifest.content.is_empty() {
+                return None;
+            }
             let content = join(&folder, &manifest.content);
             (manifest.id == package.id && virtual_fs::is_dir(&content)).then(|| Installed {
                 id: manifest.id,
@@ -120,6 +126,63 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
             })
         })
         .collect())
+}
+
+/// A downloaded package with plugins, whose files are here and were verified
+/// on this machine. It says nothing about whether they are allowed to be built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodePackage {
+    pub id: String,
+    pub version: String,
+    /// Of all its files, as in `Pulsar.lock`: what a permission is for.
+    pub sha256: String,
+    /// Its folder in the store.
+    pub folder: PathBuf,
+    /// The same, relative to the project, `/` separated.
+    pub relative: String,
+    /// The folders, in the package, that each hold a `pulsar-plugin.toml`.
+    pub plugins: Vec<String>,
+    /// The folders of every crate of those plugins, their own included.
+    pub crates: Vec<String>,
+}
+
+/// The installed packages that have plugins. Nothing of them is run.
+pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
+    if !virtual_fs::is_file(&project.join(LOCK_FILE)) {
+        return Ok(Vec::new());
+    }
+    store::check_no_links(project)?;
+    let lock = Files::read(project)?.lock_or_empty();
+    let mut found = Vec::new();
+    for package in lock.packages.iter().filter(|p| p.path.is_none()) {
+        let folder = package.dir(project);
+        if !trust::is_trusted(cache, &folder, &package.sha256) {
+            continue;
+        }
+        let Some(declared) = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE))
+            .ok()
+            .and_then(|text| Declared::parse(&text).ok())
+            .filter(|d| d.manifest.id == package.id && !d.plugins.is_empty())
+        else {
+            continue;
+        };
+        let files = store::files(&folder, crate::content::Limits::default().files)?;
+        let names: BTreeSet<&str> = files.iter().map(|(name, _, _)| name.as_str()).collect();
+        let code = code::read(&declared, &names, &mut |name| {
+            let path = join(&folder, name);
+            virtual_fs::read_file(&path).map_err(|e| crate::project::disk_error(&path, e))
+        })?;
+        found.push(CodePackage {
+            id: package.id.clone(),
+            version: package.version.clone(),
+            sha256: package.sha256.clone(),
+            relative: format!("{}/{}", crate::STORE_DIR, package.folder_name()),
+            folder,
+            plugins: declared.plugins,
+            crates: code.roots.into_iter().collect(),
+        });
+    }
+    Ok(found)
 }
 
 /// Show the installed packages at `plugins/<id>/`. Keep the lease for as long
@@ -269,7 +332,7 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                         .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, &p.sha256));
                     let manifest = folder.filter(|_| downloaded).and_then(|folder| {
                         let text = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
-                        Manifest::parse(&text).ok()
+                        Manifest::parse_downloaded(&text).ok()
                     });
                     (downloaded, manifest)
                 }

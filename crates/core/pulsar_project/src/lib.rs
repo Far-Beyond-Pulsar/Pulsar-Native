@@ -33,6 +33,7 @@ mod legacy;
 pub mod local_plugins;
 pub mod model;
 pub mod native;
+pub mod package_plugins;
 pub mod paths;
 pub mod render;
 pub mod sdk;

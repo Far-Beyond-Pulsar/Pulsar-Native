@@ -212,6 +212,9 @@ pub const USER_LOCATIONS: &[Location] = &[
     // One small file per package folder of a project that this machine
     // verified; a lost one means restoring that project again.
     at("package_records", capped(16 * MIB, 4096, 0, DAY)),
+    // Copies of a game's crates that `cargo metadata` resolves to check what
+    // packages' plugins compile, one folder per process, removed when done.
+    at("package_review", capped(256 * MIB, 16, 0, DAY)),
     // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
     at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
@@ -219,6 +222,9 @@ pub const USER_LOCATIONS: &[Location] = &[
     settings("themes.lock.json"),
     // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).
     settings("project_plugin_trust.json"),
+    // What the user allowed of the packages' native code, at most 512 entries
+    // (`pulsar_project::package_plugins`).
+    settings("package_code_trust.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),
