@@ -46,13 +46,13 @@ fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
 /// drives (or mounts), so a rename cannot do it.
 #[cfg(unix)]
 pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
+    use engine_fs::providers::device;
     // A move that is a copy deletes the original: between local drives only.
     if remote(from) || remote(folder) {
         return false;
     }
-    match (std::fs::metadata(from), std::fs::metadata(folder)) {
-        (Ok(from), Ok(folder)) => from.dev() != folder.dev(),
+    match (device(from), device(folder)) {
+        (Some(from), Some(folder)) => from != folder,
         _ => false,
     }
 }
