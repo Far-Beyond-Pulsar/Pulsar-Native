@@ -78,8 +78,7 @@ pub fn run(setup: impl Fn(&mut TickLoop) -> Result<(), String>) -> i32 {
         }
         Ok(_) => 0,
         Err(message) => {
-            tracing::error!("{message}");
-            // The log may not be open yet.
+            // The log may not have been open yet.
             // style: allow println - the server's output is its interface
             eprintln!("{message}");
             1
@@ -103,25 +102,39 @@ pub fn serve(
     // First: the log's limit and the tick rate are the project's settings.
     standalone::prepare_engine(&content)?;
     let _log = log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
+    let served = serve_part(&options, &part, &content, &setup, &play);
+    if let Err(message) = &served {
+        // Here, because the log ends with this function.
+        tracing::error!("{message}");
+    }
+    served
+}
 
+fn serve_part(
+    options: &ServerOptions,
+    part: &Part,
+    content: &ContentRoot,
+    setup: &Setup<'_>,
+    play: &dyn Fn(&mut TickLoop),
+) -> Result<HeadlessReport, String> {
     let step = options.step();
-    match &part {
+    match part {
         Part::Gateway { ground, number } => {
-            part::run_gateway(&options, ground, *number)?;
+            part::run_gateway(options, ground, *number)?;
             return Ok(HeadlessReport::default());
         }
         Part::Director { file } => {
-            direct::run_director(&options, file)?;
+            direct::run_director(options, file)?;
             return Ok(HeadlessReport::default());
         }
         Part::Host { file, address } => {
-            host::run_host(&options, (file, address), &content, (&setup, &play))?;
+            host::run_host(options, (file, address), content, (setup, play))?;
             return Ok(HeadlessReport::default());
         }
         Part::Whole | Part::Zone { .. } => {}
     }
 
-    let mut game = begin_game(&options, step, &setup)?;
+    let mut game = begin_game(options, step, setup)?;
     // Before anyone can join: another server may have the world.
     let known = match options.world() {
         Some(world) => {
@@ -131,20 +144,20 @@ pub fn serve(
         }
         None => false,
     };
-    if let Part::Zone { map, me } = &part {
+    if let Part::Zone { map, me } = part {
         let (secret, listen) = (options.zone_secret()?, options.zone_listen.as_deref());
         game.serve_zone(Arc::clone(map), *me, &secret, listen)
             .map_err(|error| format!("--zone {}: {error}", map.name(*me)))?;
         tracing::info!(zone = map.name(*me), "Dedicated server");
     } else {
-        serve_players(&mut game, &options)?;
+        serve_players(&mut game, options)?;
     }
     let stop = stop_signal();
     let turn = Turn {
         goes_on: &mut |_, _| !stop.load(Ordering::Relaxed),
-        play: &play,
+        play,
     };
-    run_level(&mut game, &content, &options, (step, known), turn)
+    run_level(&mut game, content, options, (step, known), turn)
 }
 
 /// What a program adds to each game it makes.
