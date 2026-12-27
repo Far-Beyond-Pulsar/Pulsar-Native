@@ -160,6 +160,10 @@ impl ProjectFileIndex {
             anyhow::bail!("cannot move a directory into its own subtree");
         }
 
+        // Held from before the rows move until the tables have followed: the
+        // watcher reports the same rename, and whichever call finds the rows
+        // moved already returns only once the other has written.
+        let tables = asset_ids::lock_id_tables();
         let mut connection = self.connection.lock();
         let tx = connection.transaction()?;
         // Ids at the destination are discarded, ids at the source move.
@@ -321,10 +325,10 @@ impl ProjectFileIndex {
         let relinked = carries_ids || asset_ids::count(&tx)? != linked;
         tx.commit()?;
         // Lock order is manifest, then connection (`ensure_typed_asset_id`,
-        // `restore_durable_asset_ids`). Holding the connection while taking the
-        // manifest lock here is the reverse, and deadlocks against them.
+        // `restore_durable_asset_ids`).
         drop(connection);
-        self.move_durable_asset_ids(&from, &to)?;
+        self.move_durable_asset_ids(&from, &to, &tables)?;
+        drop(tables);
         if relinked {
             asset_links_changed();
         }
@@ -337,6 +341,14 @@ impl ProjectFileIndex {
         }
         let given = path;
         let path = crate::virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // A writable package's file is listed under `plugins/`, whichever of
+        // its two paths names it: a rename or a removal is reported with the
+        // one on disk, and its ids must move or go with it.
+        if let Some(alias) = crate::virtual_fs::package_alias(given)
+            .or_else(|| crate::virtual_fs::package_alias(&path))
+        {
+            return self.relative_path(&alias);
+        }
         if let Ok(relative) = path.strip_prefix(&self.project_root) {
             return Some(normalize_relative_path(&relative.to_string_lossy()));
         }

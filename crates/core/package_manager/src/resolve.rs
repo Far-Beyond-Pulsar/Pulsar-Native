@@ -69,15 +69,41 @@ pub(crate) fn compatible(a: &Version, b: &Version) -> bool {
     a.major == b.major && (a.major != 0 || a.minor == b.minor)
 }
 
+/// A package the project holds the files of: its version is what it is, and
+/// its dependencies count like a listed package's.
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub id: String,
+    pub version: Version,
+    pub dependencies: Vec<Requirement>,
+}
+
 /// The set the project's list `roots` brings in.
 pub fn resolve(
     roots: &[Requirement],
     catalog: &mut dyn Catalog,
 ) -> Result<BTreeMap<String, Chosen>> {
+    resolve_with(roots, &[], catalog)
+}
+
+/// [`resolve`] in a project that also has the packages `locals`, which are not
+/// part of the answer.
+pub(crate) fn resolve_with(
+    roots: &[Requirement],
+    locals: &[Local],
+    catalog: &mut dyn Catalog,
+) -> Result<BTreeMap<String, Chosen>> {
+    let local = |id: &str| locals.iter().find(|l| l.id == id);
     let listed: BTreeMap<&str, &Requirement> = roots.iter().map(|r| (r.id.as_str(), r)).collect();
     let mut queue: Vec<(Requirement, String)> = roots
         .iter()
         .map(|r| (r.clone(), "Pulsar.toml".to_owned()))
+        .chain(locals.iter().flat_map(|l| {
+            let asker = format!("`{}` {}", l.id, l.version);
+            l.dependencies
+                .iter()
+                .map(move |d| (d.clone(), asker.clone()))
+        }))
         .collect();
     let mut sources: BTreeMap<String, Source> = roots
         .iter()
@@ -88,6 +114,17 @@ pub fn resolve(
 
     while let Some((requirement, asker)) = queue.pop() {
         let id = requirement.id;
+        if let Some(local) = local(&id) {
+            if let Want::AtLeast(version) = &requirement.want {
+                if *version > local.version || !compatible(version, &local.version) {
+                    return refused(format!(
+                        "{asker} needs `{id}` {version}, and the project's own is {}",
+                        local.version
+                    ));
+                }
+            }
+            continue;
+        }
         let source = sources
             .entry(id.clone())
             .or_insert_with(|| requirement.source.clone())
@@ -145,8 +182,13 @@ pub fn resolve(
 
     let mut chosen = BTreeMap::new();
     let mut next: Vec<String> = listed.keys().map(|id| (*id).to_owned()).collect();
+    next.extend(
+        locals
+            .iter()
+            .flat_map(|l| l.dependencies.iter().map(|d| d.id.clone())),
+    );
     while let Some(id) = next.pop() {
-        if chosen.contains_key(&id) {
+        if chosen.contains_key(&id) || local(&id).is_some() {
             continue;
         }
         let package = choose(&id, &listed, &asked, &loaded)?;

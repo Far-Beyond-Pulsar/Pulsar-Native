@@ -13,8 +13,9 @@ pub const MANIFEST_FILE: &str = "pulsar-package.toml";
 
 /// Far more than a manifest needs; it bounds what one package can make the
 /// engine parse and fetch.
-const MAX_MANIFEST: usize = 256 * 1024;
+pub(crate) const MAX_MANIFEST: usize = 256 * 1024;
 const MAX_LISTED: usize = 64;
+const MAX_PLUGINS: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct Manifest {
@@ -40,6 +41,16 @@ pub struct Sample {
     pub name: String,
     /// A folder of the package.
     pub path: String,
+}
+
+/// Everything a manifest says, plugins included, for listing what a package
+/// would bring. Only [`Manifest`] is ever installed.
+#[derive(Clone, Debug)]
+pub(crate) struct Declared {
+    /// `content` is empty for a package of plugins alone.
+    pub(crate) manifest: Manifest,
+    /// Folders that each hold a `pulsar-plugin.toml`.
+    pub(crate) plugins: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +94,30 @@ pub(crate) fn version(text: &str, what: &str) -> Result<Version> {
 }
 
 impl Manifest {
+    /// The manifest of a package that can be installed: one of content alone.
     pub fn parse(text: &str) -> Result<Self> {
+        let Declared { manifest, plugins } = Declared::parse(text)?;
+        if !plugins.is_empty() {
+            return refused(format!(
+                "`{}` has plugins. This version of Pulsar adds content packages only: it does not build or run code from a package",
+                manifest.id
+            ));
+        }
+        Ok(manifest)
+    }
+}
+
+/// Whether one of two folders of a package is, or is inside, the other.
+pub(crate) fn overlap(a: &str, b: &str) -> bool {
+    let within = |a: &str, b: &str| {
+        a.strip_prefix(b)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    within(a, b) || within(b, a)
+}
+
+impl Declared {
+    pub(crate) fn parse(text: &str) -> Result<Self> {
         if text.len() > MAX_MANIFEST {
             return refused(format!("{MANIFEST_FILE} is too large"));
         }
@@ -96,17 +130,34 @@ impl Manifest {
                 "`{id}` lists more than {MAX_LISTED} dependencies or engine plugins"
             ));
         }
-        if !raw.plugins.is_empty() {
-            return refused(format!(
-                "`{id}` has plugins. This version of Pulsar adds content packages only: it does not build or run code from a package"
-            ));
-        }
-        let Some(content) = raw.content else {
-            return refused(format!(
-                "`{id}` names no `content` folder, so it brings nothing"
-            ));
+        let content = match raw.content {
+            Some(content) => {
+                check_folder(&content)?;
+                content
+            }
+            None if !raw.plugins.is_empty() => String::new(),
+            None => {
+                return refused(format!(
+                    "`{id}` names no `content` folder, so it brings nothing"
+                ));
+            }
         };
-        check_folder(&content)?;
+        if raw.plugins.len() > MAX_PLUGINS {
+            return refused(format!("`{id}` lists more than {MAX_PLUGINS} plugins"));
+        }
+        for (n, folder) in raw.plugins.iter().enumerate() {
+            check_folder(folder)?;
+            let taken = raw.plugins[..n]
+                .iter()
+                .chain((!content.is_empty()).then_some(&content))
+                .chain(raw.samples.iter().map(|sample| &sample.path))
+                .find(|other| overlap(folder, other));
+            if let Some(other) = taken {
+                return refused(format!(
+                    "`{id}`: the plugin folder `{folder}` and `{other}` overlap"
+                ));
+            }
+        }
         if raw.samples.len() > MAX_LISTED {
             return refused(format!("`{id}` lists more than {MAX_LISTED} samples"));
         }
@@ -141,7 +192,7 @@ impl Manifest {
                 id: dependency,
             });
         }
-        Ok(Self {
+        let manifest = Manifest {
             name: raw.name.unwrap_or_else(|| id.clone()),
             version: version(&raw.version, &format!("`{id}`"))?,
             description: raw.description,
@@ -152,6 +203,10 @@ impl Manifest {
             dependencies,
             samples,
             id,
+        };
+        Ok(Self {
+            manifest,
+            plugins: raw.plugins,
         })
     }
 }

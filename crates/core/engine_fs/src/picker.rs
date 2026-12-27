@@ -149,7 +149,7 @@ impl Browser {
                 // Physical paths are resolved, including links and junctions.
                 ensure!(
                     resolved.starts_with(canonical_root)
-                        || (resolved == path && virtual_fs::mount_of(path).is_some()),
+                        || (resolved == path && virtual_fs::is_mounted(path)),
                     "Path resolves outside the picker root"
                 );
             }

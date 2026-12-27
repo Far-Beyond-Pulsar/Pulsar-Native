@@ -158,51 +158,76 @@ pub fn handle_create_asset(
             None => return,
         },
     };
-    let result = if let Some(def) = ft {
-        // The same creation the agent's `create_file_of_type` tool runs.
-        def.create_asset(&folder, None, |path| {
-            open_tabs::hold_name(path, cx).is_some()
-        })
-        .map(|_| ())
-    } else {
-        let mut fp = crate::utils::cloud_join(
-            &folder,
-            &format!(
-                "New{}.{}",
-                action.display_name.replace(' ', ""),
-                action.extension
-            ),
-        );
-        let mut c = 1;
-        while open_tabs::is_taken(&fp, cx) {
-            fp = crate::utils::cloud_join(
-                &folder,
-                &format!(
-                    "New{}_{}.{}",
-                    action.display_name.replace(' ', ""),
-                    c,
-                    action.extension
-                ),
-            );
-            c += 1;
+    // The file is made on the writer thread, which cannot ask the open tabs:
+    // which of the names it may try they hold is asked here.
+    let held = match ft.as_ref() {
+        Some(def) => open_tabs::open_among(
+            (0..NAMES_ASKED_OF_TABS).map(|number| def.asset_path(&folder, None, number)),
+            cx,
+        ),
+        None => open_tabs::open_among(
+            (0..NAMES_ASKED_OF_TABS).map(|number| unregistered_path(&folder, action, number)),
+            cx,
+        ),
+    };
+    let action = action.clone();
+    let into = folder.clone();
+    // Behind any copy into the folder, which could be taking the same name.
+    let paths = vec![folder.clone()];
+    let created = editor_task_queue::writes::write_to(paths, "Create asset", move || {
+        if let Some(def) = ft {
+            // The same creation the agent's `create_file_of_type` tool runs.
+            return def
+                .create_asset(&into, None, |path| held.contains(path))
+                .map(|_| ());
+        }
+        let mut number = 0;
+        let mut path = unregistered_path(&into, &action, number);
+        while engine_fs::virtual_fs::exists(&path).unwrap_or(false) || held.contains(&path) {
+            number += 1;
+            path = unregistered_path(&into, &action, number);
         }
         let content = if action.default_content.is_null() {
             vec![]
         } else {
             action.default_content.to_string().into_bytes()
         };
-        engine_fs::virtual_fs::write_file(&fp, &content).map_err(|error| error.to_string())
-    };
-    if let Err(e) = result {
-        tracing::error!("create_asset: {}", e);
-    } else {
-        if has_creation_directory {
-            d.selected_folder = Some(folder.clone());
+        engine_fs::virtual_fs::write_file(&path, &content).map_err(|error| error.to_string())
+    });
+    cx.spawn(async move |drawer, cx| {
+        match created.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::error!("create_asset: {error}");
+                return;
+            }
+            // The write panicked; its task log says why.
+            Err(_) => return,
         }
-        d.refresh_folder_tree(cx);
-        d.mark_directory_cache_dirty();
-        cx.notify();
-    }
+        let _ = drawer.update(cx, |drawer, cx| {
+            if has_creation_directory {
+                drawer.selected_folder = Some(folder);
+            }
+            drawer.refresh_folder_tree(cx);
+            drawer.mark_directory_cache_dirty();
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// How many of a new asset's candidate names the open tabs are asked about.
+const NAMES_ASKED_OF_TABS: usize = 256;
+
+/// The `number`th path tried for a new file of a type no plugin registered.
+fn unregistered_path(folder: &Path, action: &CreateAsset, number: usize) -> PathBuf {
+    let stem = format!("New{}", action.display_name.replace(' ', ""));
+    let extension = &action.extension;
+    let name = match number {
+        0 => format!("{stem}.{extension}"),
+        number => format!("{stem}_{number}.{extension}"),
+    };
+    crate::utils::cloud_join(folder, &name)
 }
 
 pub fn handle_new_file(

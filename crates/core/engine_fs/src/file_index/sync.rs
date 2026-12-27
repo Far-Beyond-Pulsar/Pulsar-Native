@@ -179,6 +179,10 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn refresh_path(&self, path: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::refresh_path");
+        // A writable package's file is listed once, under `plugins/`.
+        if let Some(alias) = crate::virtual_fs::package_alias(path) {
+            return self.refresh_path(&alias);
+        }
         let Some(relative) = self.relative_path(path) else {
             return Ok(());
         };
@@ -195,8 +199,17 @@ impl ProjectFileIndex {
             size: metadata.size,
             modified: metadata.modified,
         };
+        // The package whose ids may have changed with this path: it appeared,
+        // or its table did.
+        let table_of = crate::virtual_fs::in_package(path)
+            .filter(|at| at.inner.is_empty() || at.inner == asset_ids::PACKAGE_ASSET_ID_TABLE)
+            .map(|at| at.id);
         if !metadata.is_dir {
-            return self.reconcile_one(&entry);
+            self.reconcile_one(&entry)?;
+            return match table_of {
+                Some(id) => self.restore_package_asset_ids(&id),
+                None => Ok(()),
+            };
         }
 
         // Before the folder is listed: a file made and indexed meanwhile is in
@@ -213,7 +226,11 @@ impl ProjectFileIndex {
                 children.push(child);
             }
         }
-        self.reconcile_subtree(&entry, &children, &known)
+        self.reconcile_subtree(&entry, &children, &known)?;
+        match table_of {
+            Some(id) => self.restore_package_asset_ids(&id),
+            None => Ok(()),
+        }
     }
 
     /// Bring a folder's rows in line with `children`, in one transaction.
@@ -257,6 +274,11 @@ impl ProjectFileIndex {
         // Lock order is manifest, then connection: see `move_path`.
         drop(connection);
         for path in stale {
+            // Gone from this listing because a package shows it now: the file
+            // is still there, and so is the id the project recorded for it.
+            if crate::virtual_fs::package_alias(&self.project_root.join(path)).is_some() {
+                continue;
+            }
             self.remove_durable_asset_ids(path)?;
         }
         if unlinked {

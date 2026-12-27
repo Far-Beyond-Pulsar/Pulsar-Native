@@ -38,8 +38,8 @@
 //!
 //! **A package's files are a folder here too**, `plugins/<package id>/`, over a
 //! directory on disk: one project's, added and removed while it is open
-//! ([`set_package_mounts`]), read-only, streamed, and never leading out of the
-//! directory. A packaged game serves the ones the packager listed in
+//! ([`set_package_mounts`]), streamed, never leading out of the directory, and
+//! read-only unless it is a package being written in that project. A packaged game serves the ones the packager listed in
 //! `plugins/packages.list` ([`PACKAGE_LIST_NAME`]).
 //!
 //! **Plugin libraries see the same mounts.** Each has its own copy of this
@@ -97,8 +97,9 @@ pub use packages::{
     PACKAGE_LIST_NAME,
 };
 pub use projects::{
-    canonical_mount_path, is_plugin_examples_path, is_read_only, mount_of, mount_owner_id,
-    mount_problems, mount_project, unmount_project, ReadOnlyMount,
+    canonical_mount_path, in_package, is_mounted, is_plugin_examples_path, is_read_only, mount_of,
+    mount_owner_id, mount_problems, mount_project, package_alias, unmount_project, InPackage,
+    ReadOnlyMount,
 };
 pub use shared::{attach_exported, export_host_mounts, AttachFn, ATTACH_SYMBOL};
 pub use tree::{plugin_snapshot, provided_files, serve_packaged_folders};
@@ -107,7 +108,7 @@ use packaged::{dir_entry, dir_metadata, not_found_inner, PackagedFolder};
 use packages::{valid_package_id, Packages};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use projects::path_in_project;
-use projects::{locate, not_found, projects, refuse, Located};
+use projects::{hidden_below, locate, not_found, projects, refuse, write_target, Located, Target};
 use shared::table;
 pub(super) use tree::forget_packaged_tree;
 use tree::{tree, Folder, Tree, PACKAGED};

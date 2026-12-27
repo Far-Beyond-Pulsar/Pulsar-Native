@@ -277,6 +277,12 @@ impl TaskQueue {
         self.inner.revision.load(Ordering::Acquire)
     }
 
+    /// Forget the history: every finished, unstarred task and its log. Queued
+    /// and running tasks stay, as do starred ones.
+    pub fn clear_history(&self) {
+        self.inner.clear_history();
+    }
+
     pub fn set_starred(&self, id: TaskId, starred: bool) -> bool {
         let changed = {
             let mut state = self.inner.state.lock();

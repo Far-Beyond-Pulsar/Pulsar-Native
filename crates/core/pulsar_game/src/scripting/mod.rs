@@ -110,8 +110,6 @@ pub fn new_runtime() -> ScriptRuntime {
     player_natives::keep_linked();
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
-    // The project's plugins may differ from those the types were collected for.
-    pulsar_script_vm::TypeRegistry::refresh();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 
