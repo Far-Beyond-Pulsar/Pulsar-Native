@@ -34,6 +34,10 @@ pub struct PieControl {
     pub pending_start: Option<PieStartRequest>,
     /// True once the viewport has a live embedded game.
     pub active: bool,
+    /// A game was given the editor's world since Play began, whether or not it
+    /// started or still runs. Until Stop the world is then what that game left
+    /// of the level, which for one that streams is not all of it.
+    pub game_had_world: bool,
     /// True while the background build runs (nothing to show yet).
     pub building: bool,
     /// Set on Stop; the viewport tears down the host and clears it.
