@@ -40,8 +40,8 @@ mod traits;
 mod view_natives;
 
 pub use commands::WorldCommand;
-pub use driver::GameInstanceEntity;
 pub(crate) use driver::read_class_modules;
+pub use driver::GameInstanceEntity;
 pub use driver::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, DriverReport,
     LockTimes, ReloadRequests, ScriptDriver, ScriptingConfig, MODULE_BINARY_FILE, MODULE_JSON_FILE,
