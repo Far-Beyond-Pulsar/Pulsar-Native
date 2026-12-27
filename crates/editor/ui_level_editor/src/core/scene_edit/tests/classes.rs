@@ -349,7 +349,7 @@ fn details_view_marks_overrides_and_reverts_them() {
         &registry
     ));
     assert_eq!(light(world, &a).intensity.intensity, 1.0);
-    assert!(classes::revert_variable(world, &a, "speed"));
+    assert!(classes::revert_variable(world, &a, "speed", &registry));
     let view = classes::class_instance_view(world, &a, &registry).unwrap();
     assert!(view.slots.iter().all(|s| s.overridden.is_empty()));
     assert!(view.variables.iter().all(|v| !v.overridden));

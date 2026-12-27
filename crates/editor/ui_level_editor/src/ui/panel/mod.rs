@@ -321,10 +321,17 @@ impl Render for LevelEditorPanel {
         // itself via its own frame pump. Render only builds this panel's own
         // element tree.
 
-        let content = v_flex()
+        // The selected mode's keys, bound in a context of its own.
+        let (mode, context) = {
+            let state = self.shared_state.read();
+            let mode = state.editor.tool_mode_registry.selected_id();
+            let extra = state.editor.tool_mode_registry.selected().key_context(&state);
+            (mode, format!("LevelEditor {extra}"))
+        };
+        let mut content = v_flex()
             .size_full()
             // NO BACKGROUND - allow transparency for viewport
-            .key_context("LevelEditor")
+            .key_context(context.trim())
             .track_focus(&self.focus_handle)
             // Scene operations
             .on_action(cx.listener(Self::on_new_scene))
@@ -338,6 +345,7 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_scale_tool))
             // Toolbar actions
             .on_action(cx.listener(Self::on_set_tool_mode))
+            .on_action(cx.listener(Self::on_run_tool_menu_item))
             .on_action(cx.listener(Self::on_set_viewport_debug_mode))
             .on_action(cx.listener(Self::on_set_transform_snap))
             .on_action(cx.listener(Self::on_split_viewports_half))
@@ -404,10 +412,15 @@ impl Render for LevelEditorPanel {
                 let consumed = if key.key == "escape" && !key.modifiers.modified() {
                     this.mode_takes_command(crate::tool_modes::EditorCommand::Cancel, cx)
                 } else {
-                    this.mode_takes_key(key, cx)
+                    this.mode_takes_key(key, cx) || this.key_enters_mode(key, cx)
                 };
                 if consumed {
                     cx.stop_propagation();
+                }
+            }))
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
+                if this.has_editor_keys(window, cx) {
+                    this.mode_key_released(&event.keystroke, cx);
                 }
             }))
             // Conventional tool shortcuts; camera navigation owns keys during capture.
@@ -552,6 +565,12 @@ impl Render for LevelEditorPanel {
                     div().child("Loading workspace...").into_any_element()
                 },
             );
+        for shortcut in crate::extend::mode_shortcuts(mode.0) {
+            let panel = cx.entity();
+            content = content.on_boxed_action(&*(shortcut.action)(), move |_, window, cx| {
+                panel.update(cx, |this, cx| this.run_mode_shortcut(shortcut, window, cx));
+            });
+        }
         self.confirm.wrap(content)
     }
 }

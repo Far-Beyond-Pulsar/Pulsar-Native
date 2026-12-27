@@ -62,6 +62,10 @@ const NOT_MEASURED: &[(&str, &str)] = &[
     ("pulsar.bake.api", ASSETS),
     ("pulsar.blueprints.api", EDITOR),
     ("pulsar.foliage.api", GPU),
+    (
+        "pulsar.geometry.api",
+        "the types of the component's saved text; nothing is called on the plugin",
+    ),
     ("pulsar.gi.api", GPU),
     ("pulsar.lens.api", GPU),
     ("pulsar.lights.api", GPU),

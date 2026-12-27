@@ -42,6 +42,16 @@ pub struct SceneHistorySnapshot {
     class_built: HashMap<ObjectId, super::classes::HeldClass>,
 }
 
+impl SceneHistorySnapshot {
+    /// What holding this capture costs, estimated: values are typed, so their
+    /// size is not known, and this is what an object and a component cost on
+    /// average.
+    pub fn estimated_bytes(&self) -> usize {
+        let components: usize = self.components.values().map(Vec::len).sum();
+        self.objects.len() * 2_048 + components * 8_192
+    }
+}
+
 /// The before/after state of only the objects touched by one command.
 #[derive(Clone, Debug)]
 pub struct SceneHistoryDelta {

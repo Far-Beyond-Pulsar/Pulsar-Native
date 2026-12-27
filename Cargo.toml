@@ -199,6 +199,11 @@ members = [
     "plugins/vendor/platform_web",
     "plugins/vendor/platform_windows",
     "plugins/vendor/publisher_steam",
+    "plugins/vendor/geometry",
+    "plugins/vendor/geometry/editor",
+    "plugins/vendor/geometry/kernel",
+    "plugins/vendor/geometry/api",
+    "plugins/vendor/geometry/component",
     "plugins/vendor/fluids",
     "plugins/vendor/fluids/component",
     "plugins/vendor/fluids/sim",
@@ -586,6 +591,11 @@ vehicles_editor                    = { path = "plugins/vendor/vehicles/editor" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
+geometry_editor                    = { path = "plugins/vendor/geometry/editor" }
+geometry_plugin                    = { path = "plugins/vendor/geometry" }
+geometry_api                       = { path = "plugins/vendor/geometry/api" }
+geometry_component                 = { path = "plugins/vendor/geometry/component" }
+geometry_kernel                    = { path = "plugins/vendor/geometry/kernel" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }

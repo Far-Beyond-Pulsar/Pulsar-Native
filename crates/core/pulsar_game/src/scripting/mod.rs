@@ -30,6 +30,7 @@ pub mod commands;
 pub mod driver;
 pub mod events;
 pub mod export;
+mod construction;
 pub mod game_natives;
 mod object_natives;
 mod player_natives;
@@ -110,6 +111,25 @@ pub fn new_runtime() -> ScriptRuntime {
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
+}
+
+/// Runs the construction hook (`construct`) of `module`'s class on the placed
+/// object `root`, with no script session: what an editor's preview shows. Only
+/// the hook runs, and nothing of the instance is kept.
+pub fn run_construction_hook(
+    world: &mut pulsar_scenedb::World,
+    root: Entity,
+    module: pulsar_script_vm::Module,
+) -> Result<(), String> {
+    const INSTANCE: &str = "preview";
+    let mut runtime = new_runtime();
+    let class = module.name.clone();
+    runtime.load_class(module).map_err(|e| e.to_string())?;
+    runtime
+        .spawn(INSTANCE.to_string(), &class, Some(root), &[])
+        .map_err(|e| e.to_string())?;
+    bind_class_slots(&mut runtime, INSTANCE, world, root);
+    runtime.construct(INSTANCE, world).map_err(|e| e.to_string())
 }
 
 /// A driver for the project at `project_root` on a fresh [`new_runtime`].

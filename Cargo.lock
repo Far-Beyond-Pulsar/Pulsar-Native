@@ -1756,6 +1756,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "futures",
+ "glam 0.33.5",
  "gpui-ce",
  "graphy",
  "graphy-blueprint",
@@ -1769,9 +1770,11 @@ dependencies = [
  "pulsar-config",
  "pulsar_class",
  "pulsar_findings",
+ "pulsar_game",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_script_codegen",
  "pulsar_script_vm",
  "pulsar_settings",
@@ -1789,6 +1792,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
+ "ui_helio_viewport",
  "ui_types_common",
  "uuid 1.25.0",
  "wgpu",
@@ -5731,6 +5735,101 @@ dependencies = [
 ]
 
 [[package]]
+name = "geometry_api"
+version = "0.1.0"
+dependencies = [
+ "geometry_kernel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "geometry_component"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "engine_class_derive",
+ "geometry_api",
+ "geometry_kernel",
+ "glam 0.33.5",
+ "helio-mesh-api",
+ "meshes_component",
+ "pulsar_component_lifecycle",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "geometry_editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "geometry_api",
+ "geometry_component",
+ "geometry_kernel",
+ "glam 0.33.5",
+ "gpui-ce",
+ "helio-mesh-api",
+ "image",
+ "meshes_component",
+ "parking_lot 0.12.5",
+ "physics_api",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_findings",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_level_editor",
+]
+
+[[package]]
+name = "geometry_kernel"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "glam 0.33.5",
+ "miniz_oxide",
+ "serde",
+ "serde_json",
+ "spade",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "geometry_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "geometry_component",
+ "geometry_editor",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "ui_level_editor",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9317,6 +9416,8 @@ dependencies = [
  "fog_plugin",
  "foliage_plugin",
  "gameplay_plugin",
+ "geometry_kernel",
+ "geometry_plugin",
  "gi_plugin",
  "glam 0.33.5",
  "gpui-ce",
@@ -22743,12 +22844,17 @@ dependencies = [
  "device_query 4.0.1",
  "editor_task_queue",
  "engine_backend",
+ "engine_state",
+ "glam 0.33.5",
  "gpui-ce",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "parking_lot 0.12.5",
  "profiling_api",
+ "pulsar_scene_model",
  "raw-window-handle",
+ "scenedb_api",
  "tracing",
  "wayland-backend",
  "wayland-client",
