@@ -614,16 +614,9 @@ impl PreparedLevel {
     }
 }
 
-/// Read and migrate level data without holding the shared SceneDB lock.
-pub(crate) fn prepare_level_for_hydration<P: AsRef<Path>>(
-    path: P,
-) -> Result<PreparedLevel, String> {
-    prepare_level_for_hydration_with_registry(path, &project_registry())
-}
-
-/// [`prepare_level_for_hydration`] without what is in the regions `closed`. Of
-/// a level that is in order, their files are not read, but for their heads:
-/// `cache` keeps those.
+/// Read and migrate level data without holding the shared SceneDB lock, but for
+/// what is in the regions `closed`. Of a level that is in order, their files are
+/// not read, except for their heads: `cache` keeps those.
 pub(crate) fn prepare_level_in_part(
     path: &Path,
     closed: &BTreeSet<level_files::Region>,

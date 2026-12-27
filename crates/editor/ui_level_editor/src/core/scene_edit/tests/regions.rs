@@ -12,8 +12,7 @@ use std::sync::Arc;
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::extend::ExtensionUndo;
 use crate::scene_edit::level_io::{
-    hydrate, load_from_file, prepare_level_for_hydration, prepare_level_in_part, prepare_regions,
-    PreparedLevel,
+    hydrate, load_from_file, prepare_level_in_part, prepare_regions, PreparedLevel,
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
@@ -275,7 +274,7 @@ fn a_level_opens_with_its_closed_regions_unread() {
         let closed = split_files::closed_objects(&world).len();
         (ids, roots, rows, regions, closed)
     };
-    let mut whole = prepare_level_for_hydration(&editor.level).unwrap();
+    let mut whole = prepare_level_in_part(&editor.level, &BTreeSet::new(), None).unwrap();
     whole.close(&middle);
     let part = || prepare_level_in_part(&editor.level, &middle, Some(&cache)).unwrap();
     let whole = listed(whole);
