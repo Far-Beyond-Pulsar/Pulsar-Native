@@ -29,11 +29,13 @@ const fn field(
     }
 }
 
+/// A length that the engine picks from the level's content while it is empty.
 const fn metres(default: f64) -> WorldSettingKind {
-    WorldSettingKind::Number {
+    WorldSettingKind::NumberOrAuto {
         default,
         unit: "m",
         min: Some(1.0),
+        auto: StreamingSettings::AUTO,
     }
 }
 

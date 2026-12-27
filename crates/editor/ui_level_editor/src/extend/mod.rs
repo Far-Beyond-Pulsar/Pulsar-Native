@@ -747,6 +747,16 @@ pub enum WorldSettingKind {
         unit: &'static str,
         min: Option<f64>,
     },
+    /// [`Self::Number`], or for the engine to pick: the field is empty then and
+    /// the level has the text `auto` under the key. A level without the key has
+    /// `default`. The field does not show the number that is picked: only the
+    /// log of what uses it can say it.
+    NumberOrAuto {
+        default: f64,
+        unit: &'static str,
+        min: Option<f64>,
+        auto: &'static str,
+    },
     /// Three numbers (a direction, a gravity), with their unit.
     Vector3 {
         default: [f64; 3],
