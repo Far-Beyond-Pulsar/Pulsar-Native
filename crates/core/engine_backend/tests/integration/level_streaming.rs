@@ -495,7 +495,8 @@ fn a_level_streams_only_when_it_asks_to() {
 
 #[test]
 fn a_walk_brings_objects_in_and_out_and_back_as_they_were() {
-    WAYS.map(a_walk_brings_objects_in_and_out_and_back_as_they_were_with);
+    WAYS.into_iter()
+        .for_each(a_walk_brings_objects_in_and_out_and_back_as_they_were_with);
 }
 
 fn a_walk_brings_objects_in_and_out_and_back_as_they_were_with(load: Load) {
@@ -551,7 +552,7 @@ fn a_bigger_object_comes_in_from_further() {
 
 #[test]
 fn what_play_did_is_kept() {
-    WAYS.map(what_play_did_is_kept_with);
+    WAYS.into_iter().for_each(what_play_did_is_kept_with);
 }
 
 fn what_play_did_is_kept_with(load: Load) {
@@ -887,7 +888,8 @@ fn what_bodies_cost() {
 
 #[test]
 fn content_of_a_destroyed_folder_does_not_come_back() {
-    WAYS.map(content_of_a_destroyed_folder_does_not_come_back_with);
+    WAYS.into_iter()
+        .for_each(content_of_a_destroyed_folder_does_not_come_back_with);
 }
 
 fn content_of_a_destroyed_folder_does_not_come_back_with(load: Load) {
