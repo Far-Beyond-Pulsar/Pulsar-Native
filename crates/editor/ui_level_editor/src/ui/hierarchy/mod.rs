@@ -654,7 +654,10 @@ impl HierarchyItem for SceneObjectItem {
                 let regions = {
                     let state = state.read();
                     let world = state.scene.world();
-                    crate::scene_edit::split_files::closed_regions_of(&world, &[id.clone()])
+                    crate::scene_edit::split_files::closed_regions_of(
+                        &world,
+                        std::slice::from_ref(&id),
+                    )
                 };
                 crate::ui::regions::open(state.clone(), regions, window, cx);
             });
