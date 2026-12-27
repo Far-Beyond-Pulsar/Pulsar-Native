@@ -257,6 +257,21 @@ impl ScriptDriver {
         driver
     }
 
+    /// [`new`](Self::new) over classes, config and traits already read.
+    pub(crate) fn with_read_parts(
+        runtime: ScriptRuntime,
+        project_root: impl Into<PathBuf>,
+        registry: ClassRegistry,
+        config: ScriptingConfig,
+        traits: Arc<pulsar_traits::TraitIndex>,
+    ) -> Self {
+        let mut driver = Self::with_parts(runtime, project_root, registry, config);
+        driver.rescan_registry = true;
+        driver.traits.seed(traits);
+        driver.load_project_native_libraries();
+        driver
+    }
+
     /// A driver over an explicit registry and config (tools, tests).
     pub fn with_parts(
         runtime: ScriptRuntime,

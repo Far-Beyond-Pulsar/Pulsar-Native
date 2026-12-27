@@ -93,6 +93,8 @@ pub struct TickLoop {
     /// (possession), read by the hosts' camera selection (see
     /// [`view_targets`](Self::view_targets)).
     view_targets: crate::view_target::ViewTargets,
+    /// Read ahead by the host of a Play session; see [`crate::play_content`].
+    pub(crate) play_content: crate::play_content::PlayContent,
     /// The player's head while a headset shows the game; set by its host (see
     /// [`head_view`](Self::head_view)).
     head_view: crate::head_view::HeadView,
@@ -278,6 +280,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            play_content: Default::default(),
             head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
@@ -346,6 +349,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            play_content: Default::default(),
             head_view: crate::head_view::HeadView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
@@ -811,16 +815,16 @@ impl TickLoop {
                 content
             }
         };
-        // A project run from its sources writes its Rust classes' folders
-        // before the driver scans for classes. Packaged content has them.
-        if engine_fs::virtual_fs::is_file(&content.root().join(pulsar_plugins::PROJECT_FILE)) {
-            if let Err(error) = crate::class::export(content.root()) {
-                tracing::error!("could not write the Rust classes' folders: {error}");
-            }
+        let prepared = self.play_content.scripts.take();
+        if prepared.is_none() {
+            export_code_classes(&content);
         }
         let events = self.events.clone();
         tracing::info!(content = %content.root().display(), "Script driver enabled");
-        let mut driver = crate::scripting::new_content_driver(&content);
+        let mut driver = match prepared {
+            Some(read) => crate::scripting::new_read_content_driver(&content, read),
+            None => crate::scripting::new_content_driver(&content),
+        };
         driver.attach_events(events);
         driver.set_world_roles(self.world_roles.clone());
         driver.set_possession_gate(self.possession.clone());
@@ -1035,5 +1039,15 @@ impl SharedTickLoop {
     /// loop: `spawn_thread`'s thread holds that lock until the loop ends.
     pub fn stop(&self) {
         self.1.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A project run from its sources writes its Rust classes' folders before the
+/// driver scans for classes. Packaged content has them.
+pub(crate) fn export_code_classes(content: &pulsar_content::ContentRoot) {
+    if engine_fs::virtual_fs::is_file(&content.root().join(pulsar_plugins::PROJECT_FILE)) {
+        if let Err(error) = crate::class::export(content.root()) {
+            tracing::error!("could not write the Rust classes' folders: {error}");
+        }
     }
 }

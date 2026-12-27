@@ -65,6 +65,7 @@ pub mod camera_selection;
 #[cfg(feature = "client")]
 pub mod freecam;
 pub mod level_pipeline;
+pub mod play_content;
 pub mod render_camera;
 #[cfg(feature = "client")]
 pub mod window;

@@ -175,7 +175,11 @@ impl GameViewport {
                 });
                 drop(st);
                 self.game = Some(game);
-                self.loaded = Some(req.clone());
+                // A later restart reads the project again: it may have changed.
+                self.loaded = Some(PieStartRequest {
+                    content: Default::default(),
+                    ..req.clone()
+                });
                 self.last_frame = Instant::now();
             }
             Err(e) => {
@@ -216,6 +220,7 @@ impl GameViewport {
                 .view
                 .as_ref()
                 .map(|view| (view.position, view.yaw, view.pitch)),
+            content: req.content.clone(),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| InEditorGame::start(start)))
             .map_err(|_| "The game panicked while starting".to_string())?

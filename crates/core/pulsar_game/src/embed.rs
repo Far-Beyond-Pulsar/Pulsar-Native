@@ -417,8 +417,12 @@ impl EmbeddedGame {
         // (game mode, controller, character, game state). Nothing is spawned
         // here: the script driver spawns them as session entities at its first
         // frame and despawns them at shutdown (`roles.rs`).
+        let level_read = tick_loop.play_content.level.take();
         if let Some(scene) = &scene_path {
-            tick_loop.load_world_roles(scene, &project_root);
+            match &level_read {
+                Some(read) => tick_loop.apply_world_roles(read.roles.clone()),
+                None => tick_loop.load_world_roles(scene, &project_root),
+            }
             // Load Level of the open level plays what the editor has now (the
             // snapshot, unsaved edits included), not the saved file.
             if let Some(name) = &level_name {
@@ -437,7 +441,12 @@ impl EmbeddedGame {
         let scene_store = Arc::clone(&tick_loop.scene_store);
         // The level's pipeline, as a game chooses it (only game renderers
         // read this slot; the editor viewport has the level's own setting).
-        crate::level_pipeline::select_level_pipeline(&project_root, scene_path.as_deref());
+        match level_read {
+            Some(read) => crate::level_pipeline::set_level_pipeline(read.pipeline),
+            None => {
+                crate::level_pipeline::select_level_pipeline(&project_root, scene_path.as_deref())
+            }
+        }
         let mut options = SceneRendererOptions::game(DeviceOwner::Host, false);
         options.pipeline_build = pipeline_build;
         let renderer = SceneRenderer::new(
@@ -949,6 +958,10 @@ pub struct InEditorStart {
     pub level_name: Option<String>,
     /// The editor camera: position, yaw, pitch.
     pub view: Option<([f64; 3], f32, f32)>,
+    /// What the host read ahead off the UI thread
+    /// ([`PlayContent::read`](crate::play_content::PlayContent::read)); the
+    /// default reads it here.
+    pub content: crate::play_content::PlayContent,
 }
 
 /// Play-in-Editor in the editor's own process, for a project whose gameplay
@@ -990,6 +1003,7 @@ impl InEditorGame {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let mut tick_loop = TickLoop::with_scene_store(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
+        tick_loop.play_content = start.content;
         tick_loop.enable_project_scripting()?;
         this.game = Some(EmbeddedGame::assemble(
             tick_loop,
