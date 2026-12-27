@@ -272,6 +272,11 @@ pub fn apply_text_edits(text: &str, edits: &[LspTextEdit]) -> Result<String, Str
 pub trait BufferEdits<C> {
     /// The text of `path` when an editor has it open.
     fn text(&self, path: &Path, cx: &mut C) -> Option<String>;
+    /// A file an editor has open that is `path` or, when that is a folder, in
+    /// it. A host that does not implement this answers for `path` itself only.
+    fn open_in(&self, path: &Path, cx: &mut C) -> Option<PathBuf> {
+        self.text(path, cx).map(|_| path.to_path_buf())
+    }
     /// Apply `edits` to the open buffer of `path` as one undo group.
     fn apply(&self, path: &Path, edits: &[LspTextEdit], cx: &mut C) -> Result<(), String>;
     /// `from` is now `to` on disk. For a folder these are the folder's paths,

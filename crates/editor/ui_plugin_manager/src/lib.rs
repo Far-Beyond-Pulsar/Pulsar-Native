@@ -2,6 +2,7 @@
 
 mod components;
 mod handlers;
+mod license_window;
 pub mod model;
 mod screen;
 

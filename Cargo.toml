@@ -828,6 +828,7 @@ helio-gi-api = { path = "plugins/vendor/gi/api" }
 helio-pass-gi = { path = "plugins/vendor/gi/feature" }
 helio-pass-sky = { path = "plugins/vendor/sky/feature" }
 helio-pass-tsr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-tsr" }
+helio-pass-external-upscaler = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-external-upscaler" }
 helio-pass-billboard = { path = "plugins/vendor/view_icons/feature" }
 view-icons-api = { path = "plugins/vendor/view_icons/api" }
 view_icons_plugin = { path = "plugins/vendor/view_icons" }

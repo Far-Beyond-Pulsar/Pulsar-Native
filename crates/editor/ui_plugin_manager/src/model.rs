@@ -11,7 +11,8 @@
 //! as the registrations summarize themselves.
 
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{ProjectPlugins, Summary};
+use pulsar_plugins::{External, PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_project::external::{ExternalStore, State, HOST};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
 
@@ -67,6 +68,8 @@ pub struct Entry {
     /// What does not hold together, naming it: activation problems
     /// (consumer, contract, provider) and catalog problems.
     pub problems: Vec<String>,
+    /// The files of a vendor's it needs, and how each stands here.
+    pub external: Vec<(External, State)>,
 }
 
 /// A category of contributions.
@@ -212,6 +215,7 @@ impl Extensions {
             requirements: Vec::new(),
             required_by: Vec::new(),
             problems: Vec::new(),
+            external: Vec::new(),
         });
         let attributed: Vec<String> = entries
             .iter()
@@ -245,6 +249,7 @@ impl Extensions {
         local: &LocalPlugins,
         allowed: bool,
         listed: &ProjectPlugins,
+        store: &ExternalStore,
     ) {
         for plugin in &local.plugins {
             let descriptor = &plugin.descriptor;
@@ -290,6 +295,14 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: Vec::new(),
                 problems,
+                external: descriptor
+                    .external
+                    .iter()
+                    .map(|external| {
+                        let state = store.state(&descriptor.id, external, HOST);
+                        (external.clone(), state)
+                    })
+                    .collect(),
             });
         }
         for broken in &local.broken {
@@ -305,6 +318,7 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: Vec::new(),
                 problems: vec![broken.message.clone()],
+                external: Vec::new(),
             });
         }
     }
@@ -337,6 +351,28 @@ impl Extensions {
                         .problems
                         .push(format!("Not loaded in the editor: {why}"));
                 }
+            }
+        }
+    }
+
+    /// The vendors' files of the plugins this program links, and how each
+    /// stands.
+    pub fn add_installed_externals(
+        &mut self,
+        installed: &[PluginDescriptor],
+        store: &ExternalStore,
+    ) {
+        for descriptor in installed {
+            let entry = self.entries.iter_mut().find(|e| e.id == descriptor.id);
+            if let Some(entry) = entry {
+                entry.external = descriptor
+                    .external
+                    .iter()
+                    .map(|external| {
+                        let state = store.state(&descriptor.id, external, HOST);
+                        (external.clone(), state)
+                    })
+                    .collect();
             }
         }
     }
@@ -466,6 +502,7 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
             .collect(),
         requirements,
         required_by: plugin.required_by.iter().map(|id| id.to_string()).collect(),
+        external: Vec::new(),
         problems,
     }
 }
@@ -562,6 +599,7 @@ fn library_entry(library: &PluginDetails) -> Entry {
         requirements: Vec::new(),
         required_by: Vec::new(),
         problems: Vec::new(),
+        external: Vec::new(),
     }
 }
 
@@ -671,10 +709,43 @@ mod project_plugin_tests {
         }
     }
 
+    /// One where nothing was accepted.
+    fn store() -> ExternalStore {
+        ExternalStore::at("no-such-folder".into())
+    }
+
+    #[test]
+    fn what_a_plugin_needs_of_its_vendor_is_listed_with_how_it_stands() {
+        let mut local = local();
+        let sha = "0".repeat(64);
+        local.plugins[0].descriptor = pulsar_plugins::PluginDescriptor::parse(&format!(
+            r#"
+            id = "game.spinner"
+            name = "Spinner"
+            root = "spinner_plugin"
+            [[external]]
+            id = "sdk"
+            name = "Example SDK"
+            vendor = "Example"
+            version = "1"
+            url = "https://x.test"
+            license = {{ path = "LICENSE.txt", size = 5, sha256 = "{sha}" }}
+            files = [{{ path = "x.h", size = 6, sha256 = "{sha}" }}]
+            "#
+        ))
+        .unwrap();
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local, true, &ProjectPlugins::default(), &store());
+        let external = &model.entry("game.spinner").unwrap().external;
+        assert_eq!(external.len(), 1);
+        assert_eq!(external[0].0.name, "Example SDK");
+        assert_eq!(external[0].1, State::NeedsLicense);
+    }
+
     #[test]
     fn a_project_plugin_is_listed_as_the_projects_and_waits_to_be_allowed() {
         let mut model = Extensions::default();
-        model.add_project_plugins(&local(), false, &ProjectPlugins::default());
+        model.add_project_plugins(&local(), false, &ProjectPlugins::default(), &store());
         let spinner = model.entry("game.spinner").unwrap();
         assert_eq!(spinner.kind, EntryKind::Project);
         assert!(!spinner.enabled && spinner.needs_attention());
@@ -682,7 +753,7 @@ mod project_plugin_tests {
         assert_eq!(broken.problems, ["no descriptor"]);
 
         let mut model = Extensions::default();
-        model.add_project_plugins(&local(), true, &ProjectPlugins::default());
+        model.add_project_plugins(&local(), true, &ProjectPlugins::default(), &store());
         let spinner = model.entry("game.spinner").unwrap();
         assert!(spinner.enabled && !spinner.needs_attention());
 
@@ -837,6 +908,7 @@ mod tests {
             requirements: Vec::new(),
             required_by: Vec::new(),
             problems: Vec::new(),
+            external: Vec::new(),
         };
         merge_libraries(
             &mut entries,
