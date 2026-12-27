@@ -160,6 +160,10 @@ fn describe(plan: &Plan) -> Value {
 
 /// Fails while a game runs or a build is going: both read the project's files.
 fn ensure_idle() -> Result<()> {
+    // Without an engine (a headless tool or a test) no game or build can be running.
+    if engine_state::EngineContext::global().is_none() {
+        return Ok(());
+    }
     let playback = engine_state::playback::playback().get();
     ensure!(
         !playback.build_running && !playback.game_running && playback.is_stopped(),
