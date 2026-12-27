@@ -12183,6 +12183,7 @@ dependencies = [
  "profiling_api",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_reflection",
