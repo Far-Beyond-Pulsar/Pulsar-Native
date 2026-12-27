@@ -10,7 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use engine_backend::scene::hierarchy_transform::{set_world_transform, world_transform_of};
+use engine_backend::scene::hierarchy_transform::{
+    local_for_entity, set_world_transform, world_transform_of,
+};
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
@@ -345,8 +347,20 @@ impl ScriptDriver {
             // Before their scripts begin, which is when their state is read
             // from the world again.
             for (id, place) in bundle.places {
-                if let Some(object) = world.entity_for(&id) {
-                    set_world_transform(world, object, place.value());
+                let Some(object) = world.entity_for(&id) else {
+                    continue;
+                };
+                let place = place.value();
+                // The folder stands the same here. Its place in it is exact, and
+                // one that is worked out again is not.
+                if world_transform_of(world, object) == Some(place) {
+                    continue;
+                }
+                // In a folder with a scale of 0 on an axis no place in it gives
+                // this one: it keeps the one it had in the folder.
+                let local = local_for_entity(world, object, place);
+                if TransformState::of(&local).is_some() {
+                    set_world_transform(world, object, place);
                 }
             }
         }

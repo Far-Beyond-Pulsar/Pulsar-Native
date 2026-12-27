@@ -536,6 +536,22 @@ fn who_goes_where_their_folder_is_gone_keeps_their_place() {
     assert_eq!(store.world.parent_of(npc), None);
 }
 
+/// Who goes to a zone in which their folder is flat has a place there, though
+/// none in it gives the size they had.
+#[test]
+fn who_goes_into_a_flat_folder_is_somewhere() {
+    let mut land = Land::new(camp_project(json!({})));
+    let store = land.game(2).scene_store.read();
+    let camp = entity(&store.world, "camp");
+    let mut flat = store.world.get::<Transform>(camp).unwrap().load();
+    flat.scale[1] = 0.0;
+    hierarchy_transform::write_transforms(&store.world, &[(camp, flat)]);
+    drop(store);
+    land.put(0, "npc0", [-80.0, 0.0, 0.0]);
+    land.until(|land| have(land, "npc0") == [false, false, true]);
+    assert_stands(&mut land, 2, "npc0", [-50.0, 0.0, -30.0]);
+}
+
 /// A space without a component is no folder: one zone has it with all that is
 /// in it, scenery too, and it goes to the next one whole.
 #[test]
