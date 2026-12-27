@@ -60,6 +60,20 @@ impl WorldSettingsData {
     }
 }
 
+/// What a new level has under [`WorldSettingsData::values`]: when it streams,
+/// the engine picks the sizes of its cells. One that is split into regions
+/// streams from the start, any other once its designer turns that on.
+pub fn values_of_new_level() -> Map<String, Value> {
+    use engine_backend::scene::level_streaming::StreamingSettings;
+    [
+        StreamingSettings::CELL_SIZE_KEY,
+        StreamingSettings::LOAD_RANGE_KEY,
+    ]
+    .map(|key| (key.to_owned(), Value::from(StreamingSettings::AUTO)))
+    .into_iter()
+    .collect()
+}
+
 impl Default for WorldSettingsData {
     fn default() -> Self {
         Self {
