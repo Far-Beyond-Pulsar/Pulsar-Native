@@ -1323,8 +1323,8 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     json.len()
 }
 
-/// Tear down the embedded game, dropping its world + renderer before the host
-/// unloads the library.
+/// Tear down the embedded game, dropping its world + renderer. The library
+/// stays loaded, and a later [`pie_init`] may run on this same copy.
 pub fn pie_shutdown() {
     profiling::profile_scope!("PIE::pie_shutdown");
     GAME.with(|g| {
