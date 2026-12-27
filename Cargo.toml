@@ -170,6 +170,7 @@ members = [
     "plugins/vendor/character/api",
     "plugins/vendor/gameplay",
     "plugins/vendor/npcs",
+    "plugins/vendor/npcs/api",
     "plugins/vendor/npcs/behavior",
     "plugins/vendor/npcs/nav",
     "plugins/vendor/npcs/component",
