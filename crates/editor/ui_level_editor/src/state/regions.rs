@@ -173,6 +173,14 @@ fn key(project: &Path, level: &Path) -> Option<String> {
     Some(level.to_string_lossy().replace('\\', "/"))
 }
 
+/// Where the heads of a level's files are kept, so that the next open need not
+/// read those of closed regions. `engine_fs::disk_budget` limits the folder.
+pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
+    let name = key(project, level)?.replace('/', "__");
+    let folder = project.join(".pulsar").join("cache").join("level_heads");
+    Some(folder.join(name).with_extension("json"))
+}
+
 /// The regions that were closed in this level when it was open last. It reads
 /// the disk.
 pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {

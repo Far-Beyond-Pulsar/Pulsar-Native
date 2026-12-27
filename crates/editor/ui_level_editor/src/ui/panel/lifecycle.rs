@@ -245,13 +245,16 @@ impl LevelEditorPanel {
                             level_io::prepare_level_contents_for_hydration(contents, &path)?
                         }
                         (Some(path), None) => {
-                            let mut prepared = level_io::prepare_level_for_hydration(&path)?;
-                            if let Some(project) = engine_state::get_project_path() {
-                                let closed =
-                                    crate::state::regions::remembered(project.as_ref(), &path);
-                                prepared.close(&closed);
-                            }
-                            prepared
+                            use crate::state::regions;
+                            let project = engine_state::get_project_path();
+                            let project = project.as_ref().map(std::path::Path::new);
+                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let heads = project.and_then(|it| regions::heads_cache(it, &path));
+                            level_io::prepare_level_in_part(
+                                &path,
+                                &closed.unwrap_or_default(),
+                                heads.as_deref(),
+                            )?
                         }
                         (None, unsaved) => {
                             // What another window hands over is not new.

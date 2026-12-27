@@ -1,6 +1,6 @@
 //! Regions of a split level that open and close in the editor.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use engine_backend::scene::SceneWorldExt as _;
@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::extend::ExtensionUndo;
-use crate::scene_edit::level_io::{load_from_file, prepare_regions};
+use crate::scene_edit::level_io::{
+    hydrate, load_from_file, prepare_level_for_hydration, prepare_level_in_part, prepare_regions,
+    PreparedLevel,
+};
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
 use crate::state::regions::RegionsBusy;
@@ -246,6 +249,48 @@ fn a_closed_object_is_listed_where_it_was() {
     editor.state.write().scene.close_regions(&middle).unwrap();
     assert_eq!(editor.id("start-3"), None);
     assert_eq!(rows(), all_open);
+}
+
+#[test]
+fn a_level_opens_with_its_closed_regions_unread() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    let cache = folder.path().join("heads.json");
+    let listed = |mut prepared: PreparedLevel| {
+        let mut state = LevelEditorState::new();
+        let mut world = state.scene.world_mut();
+        let ids: Vec<_> = prepared.objects.iter().map(|it| it.id.clone()).collect();
+        hydrate(
+            &mut world,
+            &mut prepared,
+            &ClassRegistry::default(),
+            &mut |_| {},
+        );
+        let (mut rows, mut roots) = get_hierarchy_projection(&world);
+        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
+        let rows: Vec<_> = rows.into_iter().map(|row| (row.id, row.children)).collect();
+        let rows: BTreeMap<String, Vec<String>> = rows.into_iter().collect();
+        let regions = split_files::regions(&world);
+        (ids, roots, rows, regions, prepared.closed_objects.len())
+    };
+    let mut whole = prepare_level_for_hydration(&editor.level).unwrap();
+    whole.close(&middle);
+    let part = || prepare_level_in_part(&editor.level, &middle, Some(&cache)).unwrap();
+    let whole = listed(whole);
+    assert_eq!(listed(part()), whole);
+    assert!(whole.4 > 0, "something is closed");
+
+    // The rest of a closed object's file is not looked at.
+    let name = format!("{}.object", editor.id("start-3").unwrap());
+    let mut parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+    let file =
+        parts.find_map(|part| Some(part.unwrap().path().join(&name)).filter(|it| it.exists()));
+    let file = file.unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+    assert_eq!(listed(part()), whole);
 }
 
 #[test]

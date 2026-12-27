@@ -25,6 +25,10 @@ pub struct Descriptor {
     pub order: String,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub transform: Value,
+    /// As the level has it: an editor shows it for an object that is not
+    /// loaded.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub object_type: Value,
     /// The classes of its components, in their order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<String>,
@@ -84,6 +88,7 @@ impl Object {
         };
         let (id, name, parent) = (text("id"), text("name"), text("parent"));
         let transform = object.remove("transform").unwrap_or_default();
+        let object_type = object.remove("object_type").unwrap_or_default();
         let mut names = BTreeSet::new();
         let data = object.values().chain(components);
         data.for_each(|value| add_names(value, &mut names));
@@ -100,6 +105,7 @@ impl Object {
                 parent,
                 order,
                 transform,
+                object_type,
                 names: names.into_iter().collect(),
                 more: Map::new(),
             },

@@ -81,6 +81,9 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              a load, deleted as soon as it is open",
         ),
     ),
+    // What the files of split levels start with, one file a level: made again
+    // when it is not there.
+    at("cache/level_heads", capped(256 * MIB, 64, 1, HOUR)),
     at(
         "sync",
         Policy::LimitedByOwner(

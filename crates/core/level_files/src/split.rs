@@ -8,6 +8,7 @@ use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
+use crate::index::Index;
 use crate::journal::Changes;
 use crate::object::{file_of, Descriptor, Object};
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
@@ -131,6 +132,32 @@ impl SplitLevel {
         });
         let level = join(header, objects.collect());
         Ok((level, known, problems))
+    }
+
+    /// The level whose header is `header`, with what `index` knows of its
+    /// objects. What their files hold is not known until they are read
+    /// ([`Self::was_read`]). `None` when an object has no parent where it says
+    /// it has.
+    pub(crate) fn of_index(header: &Value, index: &Index) -> Result<Option<Self>> {
+        let parents = index.iter();
+        let parents = parents.map(|it| (it.id.as_str(), it.parent.as_deref()));
+        if !lost_parents(&parents.collect()).is_empty() {
+            return Ok(None);
+        }
+        let objects = index.iter().map(|it| {
+            let known = Known {
+                // No text has this one.
+                hash: [0; 32],
+                order: it.order.clone(),
+                parent: it.parent.clone(),
+                lost_parent: None,
+            };
+            (it.id.clone(), known)
+        });
+        Ok(Some(Self {
+            header: hash_of(&header_text(header)?),
+            objects: objects.collect(),
+        }))
     }
 
     /// Every object the level had when it was read or saved last.
@@ -464,6 +491,9 @@ pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
         object.insert("parent".into(), json!(descriptor.parent));
         if !descriptor.transform.is_null() {
             object.insert("transform".into(), descriptor.transform.clone());
+        }
+        if !descriptor.object_type.is_null() {
+            object.insert("object_type".into(), descriptor.object_type.clone());
         }
         object.insert("children".into(), json!(ids));
         object.insert("scene_path".into(), scene_path.clone().into());

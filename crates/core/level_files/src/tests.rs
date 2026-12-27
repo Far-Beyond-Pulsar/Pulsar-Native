@@ -569,3 +569,64 @@ fn a_level_is_renamed_with_its_objects() {
     assert_eq!(objects_beside(&other), None);
     assert_eq!(objects_beside(&to), Some(taken));
 }
+
+#[test]
+fn a_closed_region_is_not_read_when_the_level_opens() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/heads.json");
+    // Lamp stands alone; the others are under Town.
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    change(&mut level, "Lamp")["transform"] = json!({"position": [5000.0, 0.0, 0.0]});
+    change(&mut level, "Town")["transform"] = json!({"position": [1.0, 0.0, 1.0]});
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let whole = read(&project.level).unwrap().level;
+    let lamp = id_of(&whole, "Lamp");
+    let far = Region::of([5000.0, 0.0, 0.0]);
+    let open = |closed: &BTreeSet<Region>| {
+        let read = read_in_part(&project.level, closed, Some(&cache));
+        read.unwrap().unwrap()
+    };
+
+    // With nothing closed it is the level.
+    let all = open(&BTreeSet::new());
+    assert_eq!(all.level, whole);
+    assert_eq!(all.regions, regions_of(&whole));
+    assert!(all.closed.is_empty());
+
+    let closed = BTreeSet::from([far]);
+    let part = open(&closed);
+    assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
+    assert_eq!(part.regions, regions_of(&whole));
+    let objects = whole["objects"].as_array().unwrap().iter();
+    let order: Vec<&str> = objects.map(|it| it["id"].as_str().unwrap()).collect();
+    assert_eq!(part.order, order);
+    assert_eq!(part.closed.len(), 1);
+    assert_eq!(
+        (&part.closed[0].id, &part.closed[0].name),
+        (&lamp, &"Lamp".to_owned())
+    );
+
+    // A save leaves what was not read alone, and writes what was only if it
+    // changed.
+    let mut split = part.split;
+    let before = files(project.folder.path());
+    let saved = save(&project, &mut split, &part.level, &[]);
+    assert_eq!((saved.written, saved.deleted), (0, 0));
+    assert_eq!(saved.missing, [lamp.clone()]);
+    assert_eq!(files(project.folder.path()), before);
+
+    // Only the head of its file is read: the rest can be anything.
+    let file = objects_folder(&project.level).join(file_of(&lamp));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+    assert_eq!(names(&open(&closed).level), ["Town", "Mill", "Inn"]);
+    // What is damaged and open is for `read`, which says so.
+    let none = read_in_part(&project.level, &BTreeSet::new(), Some(&cache));
+    assert!(none.unwrap().is_none());
+    std::fs::write(&file, text).unwrap();
+    let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
+    assert_eq!(names(&some.unwrap()), ["Lamp"]);
+}

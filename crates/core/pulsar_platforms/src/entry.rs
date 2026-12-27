@@ -76,8 +76,10 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 /// names it.
 const GAME_DIR: &str = ".pulsar/build/game";
 const GAME: &str = "game";
-/// The engine crates `pmain.rs` names, from the project's workspace.
-const ENTRY_DEPENDENCIES: [&str; 2] = ["pulsar_game", "tracing"];
+/// The engine crates `pmain.rs` names, from the project's workspace. The one
+/// made here no longer starts its log with `tracing-subscriber`, but a project
+/// that keeps its own from before does.
+const ENTRY_DEPENDENCIES: [&str; 3] = ["pulsar_game", "tracing", "tracing-subscriber"];
 
 const NAMESPACE: &str = "project";
 const OWNER: &str = "platforms";
@@ -696,6 +698,7 @@ members = [".pulsar/build/game"]
 [workspace.dependencies]
 pulsar_game = { path = ".pulsar/sdk/pulsar_game" }
 tracing = "0.1"
+tracing-subscriber = "0.3"
 
 [patch."https://example.invalid/x"]
 x = { path = ".pulsar/sdk/x" }
@@ -710,7 +713,7 @@ name = "star_fall"
 version = "1.2.0"
 
 [dependencies]
-tracing = { workspace = true, features = ["log"] }
+tracing-subscriber = { workspace = true, features = ["fmt"] }
 "#;
 
     fn project(root: &Path) {
@@ -748,7 +751,11 @@ tracing = { workspace = true, features = ["log"] }
             dependencies["pulsar_game"]["path"].as_str(),
             Some(under(".pulsar/sdk/pulsar_game").as_str())
         );
-        assert_eq!(dependencies["tracing"]["features"][0].as_str(), Some("log"));
+        // For a `pmain.rs` a project kept from before `pulsar_game::log`.
+        assert_eq!(
+            dependencies["tracing-subscriber"]["features"][0].as_str(),
+            Some("fmt")
+        );
         assert_eq!(
             made["patch"]["https://example.invalid/x"]["x"]["path"].as_str(),
             Some(under(".pulsar/sdk/x").as_str())
