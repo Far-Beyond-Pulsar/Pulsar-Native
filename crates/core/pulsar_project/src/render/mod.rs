@@ -21,12 +21,7 @@ pub(crate) const GAME_CRATE: &str = "pulsar_game";
 
 /// The engine crates the game crate's glue depends on (beyond plugin roots and
 /// scripts crates), with the features it needs.
-pub(crate) const GAME_DEPENDENCIES: &[(&str, &[&str])] = &[
-    (GAME_CRATE, &[]),
-    ("tracing", &[]),
-    // `main.rs`: `tracing_subscriber::fmt().with_env_filter(..)`.
-    ("tracing-subscriber", &["env-filter", "fmt"]),
-];
+pub(crate) const GAME_DEPENDENCIES: &[(&str, &[&str])] = &[(GAME_CRATE, &[]), ("tracing", &[])];
 
 /// The engine crates the Play-In-Editor library depends on.
 pub(crate) const PLAY_DEPENDENCIES: &[(&str, &[&str])] =

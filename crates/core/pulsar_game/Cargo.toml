@@ -22,7 +22,8 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
-# A dedicated server's log (`src/server`).
+# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
+tracing-appender = "0.2.4"
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose

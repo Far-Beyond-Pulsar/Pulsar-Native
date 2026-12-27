@@ -102,7 +102,7 @@ pub fn serve(
     })?;
     // First: the log's limit and the tick rate are the project's settings.
     standalone::prepare_engine(&content)?;
-    log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
+    let _log = log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
 
     let step = options.step();
     match &part {
