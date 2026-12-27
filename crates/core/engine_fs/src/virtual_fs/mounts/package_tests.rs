@@ -148,10 +148,12 @@ fn link_dir(target: &Path, at: &Path) {
     std::os::unix::fs::symlink(target, at).unwrap();
     #[cfg(windows)]
     {
+        // `cmd` reads a `/` in a path as the start of a switch.
+        let native = |path: &Path| path.to_string_lossy().replace('/', "\\");
         let status = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
-            .arg(at)
-            .arg(target)
+            .arg(native(at))
+            .arg(native(target))
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J failed");

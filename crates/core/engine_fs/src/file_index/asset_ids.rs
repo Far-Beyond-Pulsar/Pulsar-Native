@@ -24,6 +24,18 @@ pub(super) const PACKAGE_ASSET_ID_TABLE: &str = "asset_ids.json";
 pub const ASSET_ID_MANIFEST: &str = ".pulsar/asset_ids.json";
 static ASSET_ID_MANIFEST_LOCK: OnceLock<parking_lot::Mutex<()>> = OnceLock::new();
 
+thread_local! {
+    /// Set while this thread writes a package's table under the lock above.
+    static WRITING_PACKAGE_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The lock over every id table. Taken before an index's connection.
+pub(super) fn lock_id_tables() -> parking_lot::MutexGuard<'static, ()> {
+    ASSET_ID_MANIFEST_LOCK
+        .get_or_init(|| parking_lot::Mutex::new(()))
+        .lock()
+}
+
 /// How many id associations the index holds: a deletion of files cascades to
 /// them, which is how it knows whether links went with it.
 pub(super) fn count(connection: &rusqlite::Connection) -> rusqlite::Result<i64> {
@@ -243,9 +255,12 @@ impl ProjectFileIndex {
 
     /// Ids follow a moved file, between the project's table and a package's
     /// when it crosses over.
-    pub(super) fn move_durable_asset_ids(&self, from: &str, to: &str) -> Result<()> {
-        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
-        let _guard = lock.lock();
+    pub(super) fn move_durable_asset_ids(
+        &self,
+        from: &str,
+        to: &str,
+        _tables: &parking_lot::MutexGuard<'static, ()>,
+    ) -> Result<()> {
         let source = self.table_of(from);
         let target = self.table_of(to);
         if !source.writable || !target.writable {
@@ -271,6 +286,11 @@ impl ProjectFileIndex {
 
     /// Put the ids of the package table of `plugins/<id>` into the index.
     pub(super) fn restore_package_asset_ids(&self, id: &str) -> Result<()> {
+        // The event of this thread's own table write: the index holds those
+        // ids already, and this thread holds the lock.
+        if WRITING_PACKAGE_TABLE.get() {
+            return Ok(());
+        }
         let folder = self.project_root.join(virtual_fs::PLUGINS_FOLDER).join(id);
         let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
         let _guard = lock.lock();
@@ -545,12 +565,13 @@ impl IdTable {
         if !self.package {
             return write_durable_asset_id_manifest(&self.path, manifest);
         }
-        // Through the provider, which emits no file event: the caller holds
-        // the lock an event's handler would wait for.
+        // The provider reports the write on this thread, while the caller
+        // holds the lock that reading the table back would wait for.
         let bytes = serde_json::to_vec_pretty(manifest)?;
-        virtual_fs::provider()
-            .write_file_atomically(&self.path, &bytes)
-            .with_context(|| format!("write asset IDs to {}", self.path.display()))
+        WRITING_PACKAGE_TABLE.set(true);
+        let written = virtual_fs::provider().write_file_atomically(&self.path, &bytes);
+        WRITING_PACKAGE_TABLE.set(false);
+        written.with_context(|| format!("write asset IDs to {}", self.path.display()))
     }
 }
 

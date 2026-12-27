@@ -274,6 +274,11 @@ impl ProjectFileIndex {
         // Lock order is manifest, then connection: see `move_path`.
         drop(connection);
         for path in stale {
+            // Gone from this listing because a package shows it now: the file
+            // is still there, and so is the id the project recorded for it.
+            if crate::virtual_fs::package_alias(&self.project_root.join(path)).is_some() {
+                continue;
+            }
             self.remove_durable_asset_ids(path)?;
         }
         if unlinked {
