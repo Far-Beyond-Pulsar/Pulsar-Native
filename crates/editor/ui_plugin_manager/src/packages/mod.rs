@@ -151,6 +151,8 @@ pub(crate) struct CodeState {
     pub plugins: Vec<String>,
     /// Its files were allowed on this machine.
     pub allowed: bool,
+    /// This engine does not build it until the person tries anyway.
+    pub other_engine: bool,
     /// A plugin that is on is left out of the game until they are.
     pub waiting: bool,
 }
@@ -164,6 +166,7 @@ fn code_of(project: &Path) -> BTreeMap<String, CodeState> {
         let state = code.entry(found.package.clone()).or_default();
         state.plugins.push(found.plugin.descriptor.name.clone());
         state.allowed = trust.allows_package(&found.sha256);
+        state.other_engine = !trust.runs_on_this_engine(&found.sha256, found.engine.as_ref());
         state.waiting = waiting.contains(&found.package);
     }
     code

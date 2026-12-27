@@ -7,7 +7,7 @@
 //! pulsar build-scripts --project <dir> [--profile dev|shipping]
 //! pulsar add <owner/repository> [--version 1.4.0 | --rev <commit>] [--folder <dir>] [--id <id>]
 //!            [--allow-code]
-//! pulsar allow <id> [--yes]
+//! pulsar allow <id> [--yes [--try-anyway]]
 //! pulsar update [<id>]
 //! pulsar remove <id>
 //! pulsar restore [--locked]
@@ -121,6 +121,10 @@ enum Command {
         id: String,
         #[arg(long)]
         yes: bool,
+        /// Allow it although it was written for another engine version than
+        /// this one. It may not build.
+        #[arg(long)]
+        try_anyway: bool,
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
@@ -320,7 +324,12 @@ fn run_package_command(command: Command) -> i32 {
             }
             allow_added(&project, &added)
         }
-        Command::Allow { id, yes, project } => allow_package(&project, &id, yes),
+        Command::Allow {
+            id,
+            yes,
+            try_anyway,
+            project,
+        } => allow_package(&project, &id, yes, try_anyway),
         Command::Update { id, project } => change_packages(&project, |ctx, root| {
             package_manager::update(ctx, root, id.as_deref())
         }),
@@ -383,13 +392,13 @@ fn allow_added(project: &std::path::Path, added: &[String]) -> i32 {
             .collect();
     with_plugins
         .iter()
-        .map(|id| allow_package(project, id, true))
+        .map(|id| allow_package(project, id, true, false))
         .max()
         .unwrap_or(0)
 }
 
 /// Print what the plugins of package `id` compile, and allow it when `yes`.
-fn allow_package(project: &std::path::Path, id: &str, yes: bool) -> i32 {
+fn allow_package(project: &std::path::Path, id: &str, yes: bool, try_anyway: bool) -> i32 {
     // The languages say what the project's sources generate.
     if engine_state::EngineContext::global().is_none() {
         engine_state::EngineContext::new().set_global();
@@ -422,9 +431,22 @@ fn allow_package(project: &std::path::Path, id: &str, yes: bool) -> i32 {
     if review.crates.is_empty() {
         println!("  none");
     }
+    if review.other_engine {
+        match &review.engine {
+            Some(version) => println!(
+                "written for engine {version}; this is {}, so it may not build",
+                package_manager::engine_version()
+            ),
+            None => println!("it names no engine and was allowed on another one"),
+        }
+    }
     if !yes {
         println!("not allowed. Run `pulsar allow {id} --yes` to let it be built on this machine");
         return 0;
+    }
+    if review.other_engine && !try_anyway {
+        println!("not allowed. Run `pulsar allow {id} --yes --try-anyway` to try it anyway");
+        return 1;
     }
     match trust.allow_package(&review) {
         Ok(()) => {

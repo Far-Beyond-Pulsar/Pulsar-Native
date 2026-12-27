@@ -144,6 +144,11 @@ pub struct CodePackage {
     pub plugins: Vec<String>,
     /// The folders of every crate of those plugins, their own included.
     pub crates: Vec<String>,
+    /// The oldest engine the package says it works with.
+    pub engine: Option<semver::Version>,
+    /// The folders, in the package, that are content or samples: no crate is
+    /// in them.
+    pub data: Vec<String>,
 }
 
 /// The installed packages that have plugins. Nothing of them is run.
@@ -172,6 +177,12 @@ pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
             let path = join(&folder, name);
             virtual_fs::read_file(&path).map_err(|e| crate::project::disk_error(&path, e))
         })?;
+        let manifest = &declared.manifest;
+        let data = Some(manifest.content.clone())
+            .filter(|content| !content.is_empty())
+            .into_iter()
+            .chain(manifest.samples.iter().map(|sample| sample.path.clone()))
+            .collect();
         found.push(CodePackage {
             id: package.id.clone(),
             version: package.version.clone(),
@@ -180,6 +191,8 @@ pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
             folder,
             plugins: declared.plugins,
             crates: code.roots.into_iter().collect(),
+            engine: declared.manifest.engine,
+            data,
         });
     }
     Ok(found)

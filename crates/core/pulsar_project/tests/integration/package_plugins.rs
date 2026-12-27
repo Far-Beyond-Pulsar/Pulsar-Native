@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use crate::common::{project, read, Engine};
 use git2::{Repository, Signature};
 use package_manager::{add_with_code, update, AddRequest, Context, Limits, Remotes, Version};
+use pulsar_project::local_plugins::editor::{self, Plan};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::{package_plugins, sync_trusting, EngineSdk, SyncOptions, SyncReport};
 
@@ -49,11 +50,16 @@ impl Fixture {
 
     /// Release `version` of the package `acme.talk`, whose plugin says `code`.
     fn release(&self, version: &str, code: &str) {
+        self.release_for(version, code, "");
+    }
+
+    /// [`Self::release`] with `more` lines in the package's manifest.
+    fn release_for(&self, version: &str, code: &str, more: &str) {
         let path = self.dir.path().join("github/acme/talk");
         let repository =
             Repository::open_bare(&path).unwrap_or_else(|_| Repository::init_bare(&path).unwrap());
         let manifest =
-            format!("id = \"acme.talk\"\nversion = \"{version}\"\nplugins = [\"plugin\"]\n");
+            format!("id = \"acme.talk\"\nversion = \"{version}\"\nplugins = [\"plugin\"]\n{more}");
         let blob = |text: &str| repository.blob(text.as_bytes()).unwrap();
         let tree = |entries: &[(&str, git2::Oid, i32)]| {
             let mut builder = repository.treebuilder(None).unwrap();
@@ -172,4 +178,54 @@ fn a_package_s_plugin_is_built_only_while_its_files_are_allowed() {
         package_plugins::awaiting(&f.project, &f.trust),
         ["acme.talk"]
     );
+}
+
+#[test]
+fn the_editor_builds_a_package_s_plugin_only_once_it_is_allowed() {
+    let f = Fixture::new();
+    f.release("1.0.0", "");
+    f.sync();
+    f.add();
+    f.sync();
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default());
+    assert_eq!(plan(), None);
+
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    f.trust.allow_package(&review).unwrap();
+    // The project folder was never allowed: the package's permission is its
+    // own. This plugin is not set up as a library, so it is refused by name.
+    let Plan { build, refused } = plan().expect("the package is allowed");
+    assert!(build.is_empty(), "{build:?}");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].why.contains("cdylib"), "{}", refused[0].why);
+}
+
+#[test]
+fn native_code_written_for_an_older_engine_waits_to_be_tried() {
+    let f = Fixture::new();
+    f.release_for("1.0.0", "", "engine = \"0.0.1\"\n");
+    f.sync();
+    f.add();
+    f.sync();
+    // A build machine's yes is for the files, not for another engine.
+    package_plugins::allow_for_this_run(&f.project, &f.trust);
+    let report = f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert!(
+        report.problems.iter().any(|p| p.contains("try anyway")),
+        "{:?}",
+        report.problems
+    );
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+
+    // The person's yes, which the window labels "Try anyway".
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert!(review.other_engine);
+    f.trust.allow_package(&review).unwrap();
+    f.sync();
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
 }

@@ -13,6 +13,10 @@
 //! features across it. That workspace is a copy in the app data: resolving in
 //! the project would read its `.cargo/config.toml` and toolchain file, which
 //! can name a program for Cargo to run.
+//!
+//! Native code is also held to the engine it was written for. It is built on
+//! the engine minor version the package's `engine` names, or on one the person
+//! allowed it on knowing that it names another ("Try anyway").
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -21,6 +25,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
+use package_manager::Version;
 use pulsar_plugins::ProjectPlugins;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -62,8 +67,32 @@ pub struct PackagePlugin {
     pub sha256: String,
     /// The package's folder, project-relative.
     pub folder: String,
+    /// The oldest engine the package says it works with.
+    pub engine: Option<Version>,
+    /// The package's folders that hold no code.
+    pub data: Vec<String>,
     /// Its `dir` is project-relative.
     pub plugin: LocalPlugin,
+}
+
+/// The engine minor version of `version`, as `0.3`.
+fn minor(version: &Version) -> String {
+    format!("{}.{}", version.major, version.minor)
+}
+
+/// Why a package that names `declared` is not built by this engine until the
+/// person tries anyway.
+pub(crate) fn other_engine(package: &str, declared: Option<&Version>) -> String {
+    let here = package_manager::engine_version();
+    let wrote = match declared {
+        Some(version) => format!("was written for engine {}", minor(version)),
+        None => "names no engine and was allowed on another one".to_owned(),
+    };
+    format!(
+        "`{package}` is not built: it {wrote}, and this is {here}. Update it, or try anyway \
+         (Review native code in the Extensions window, or `pulsar allow {package} --yes \
+         --try-anyway`)"
+    )
 }
 
 /// What allowing a package would allow.
@@ -80,6 +109,10 @@ pub struct Review {
     /// Their `Cargo.lock` entries, so that a build takes the versions that
     /// were allowed and not whatever is newest by then.
     pub pins: String,
+    /// The oldest engine the package says it works with.
+    pub engine: Option<Version>,
+    /// This engine is not one it is built by, so allowing it is trying anyway.
+    pub other_engine: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -96,6 +129,9 @@ struct Permission {
     crates: BTreeSet<String>,
     #[serde(default)]
     pins: String,
+    /// The engine minor versions the person allowed these files on.
+    #[serde(default)]
+    engines: BTreeSet<String>,
 }
 
 /// Package files allowed until this process ends, whatever their crates.
@@ -157,16 +193,53 @@ impl TrustStore {
             .collect()
     }
 
-    /// Remember that the user allowed what `review` lists. Only call for a
+    /// The crates these files are allowed to bring in and their lockfile
+    /// entries, when they were allowed and remembered.
+    pub(crate) fn permitted(&self, sha256: &str) -> Option<(BTreeSet<String>, String)> {
+        self.permissions()
+            .allowed
+            .into_iter()
+            .find(|p| p.sha256 == sha256)
+            .map(|p| (p.crates, p.pins))
+    }
+
+    /// Whether this engine builds these files of a package that names
+    /// `declared`: the same minor version, or one they were allowed on. A
+    /// package that names none is held to the engines it was allowed on.
+    pub fn runs_on_this_engine(&self, sha256: &str, declared: Option<&Version>) -> bool {
+        let here = minor(&package_manager::engine_version());
+        if declared.is_some_and(|version| minor(version) == here) {
+            return true;
+        }
+        let allowed_on: BTreeSet<String> = self
+            .permissions()
+            .allowed
+            .into_iter()
+            .filter(|p| p.sha256 == sha256)
+            .flat_map(|p| p.engines)
+            .collect();
+        allowed_on.contains(&here) || (declared.is_none() && allowed_on.is_empty())
+    }
+
+    /// Remember that the user allowed what `review` lists, on this engine
+    /// (with [`Review::other_engine`], that they try anyway). Only call for a
     /// person's own answer: nothing in a project, and no tool an agent runs
     /// unasked, may grant it.
     pub fn allow_package(&self, review: &Review) -> Result<(), String> {
         let mut list = self.permissions();
+        let mut engines: BTreeSet<String> = list
+            .allowed
+            .iter()
+            .filter(|p| p.sha256 == review.sha256)
+            .flat_map(|p| p.engines.iter().cloned())
+            .collect();
+        engines.insert(minor(&package_manager::engine_version()));
         list.allowed.retain(|p| p.sha256 != review.sha256);
         list.allowed.push(Permission {
             sha256: review.sha256.clone(),
             crates: review.crates.clone(),
             pins: review.pins.clone(),
+            engines,
         });
         let excess = list.allowed.len().saturating_sub(PERMISSIONS_LIMIT);
         list.allowed.drain(..excess);
@@ -205,6 +278,8 @@ pub fn discover(
                     version: package.version.clone(),
                     sha256: package.sha256.clone(),
                     folder: package.relative.clone(),
+                    engine: package.engine.clone(),
+                    data: package.data.clone(),
                     plugin,
                 }),
                 Err(message) => broken.push(BrokenPlugin { dir, message }),
@@ -220,8 +295,8 @@ pub(crate) fn is_on(listed: &ProjectPlugins, plugin: &LocalPlugin) -> bool {
     on.copied().unwrap_or(plugin.descriptor.enabled_by_default)
 }
 
-/// The packages with a plugin that is on and whose files are not allowed here:
-/// a game built now would leave it out.
+/// The packages with a plugin that is on and whose files are not allowed here,
+/// or not on this engine: a game built now would leave it out.
 pub fn awaiting(project_root: &Path, trust: &TrustStore) -> Vec<String> {
     let listed = ProjectDescriptor::read(project_root)
         .map(|descriptor| descriptor.plugins)
@@ -229,7 +304,11 @@ pub fn awaiting(project_root: &Path, trust: &TrustStore) -> Vec<String> {
     let waiting: BTreeSet<String> = discover(project_root, trust)
         .0
         .into_iter()
-        .filter(|p| is_on(&listed, &p.plugin) && !trust.allows_package(&p.sha256))
+        .filter(|p| {
+            is_on(&listed, &p.plugin)
+                && !(trust.allows_package(&p.sha256)
+                    && trust.runs_on_this_engine(&p.sha256, p.engine.as_ref()))
+        })
         .map(|p| p.package)
         .collect();
     waiting.into_iter().collect()
@@ -275,6 +354,8 @@ pub fn review(
         ));
     };
     let sha256 = first.sha256.clone();
+    let engine = first.engine.clone();
+    let other_engine = !trust.runs_on_this_engine(&sha256, engine.as_ref());
     let mirror = paths::join(project_root, paths::SDK_DIR);
     let cached = MirrorRecord::read(&mirror);
     let (index, _) = sdk.index(cached.as_ref()).map_err(|e| e.to_string())?;
@@ -309,6 +390,8 @@ pub fn review(
             .collect(),
         crates,
         pins,
+        engine,
+        other_engine,
     })
 }
 
@@ -453,7 +536,7 @@ fn locked(lock: &str) -> Result<BTreeMap<(String, String, String), String>, Stri
 /// The crates that the crates below `folder` reach and the engine's own
 /// lockfile does not have, as [`Review::crates`]. `None` when the workspace
 /// holds no crate of `folder`.
-fn crates_of(
+pub(crate) fn crates_of(
     metadata: &Json,
     lock: &str,
     engine_lock: &str,
@@ -861,12 +944,52 @@ mod tests {
                 plugins: Vec::new(),
                 crates: crates(&["a", "b"]),
                 pins: String::new(),
+                engine: None,
+                other_engine: false,
             })
             .unwrap();
         assert!(trust.allows_package("files"));
         assert!(trust.allows_crates("files", &crates(&["a"])));
         assert!(!trust.allows_crates("files", &crates(&["a", "c"])));
         assert!(!trust.allows_crates("changed files", &crates(&[])));
+    }
+
+    #[test]
+    fn native_code_is_held_to_the_engine_minor_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = TrustStore::at(dir.path().join("trust.json"));
+        let here = package_manager::engine_version();
+        let same = Version::new(here.major, here.minor, here.patch + 7);
+        let other = if here.minor == 0 { 1 } else { here.minor - 1 };
+        let older = Version::new(here.major, other, 0);
+
+        assert!(trust.runs_on_this_engine("files", Some(&same)));
+        assert!(trust.runs_on_this_engine("files", None));
+        assert!(!trust.runs_on_this_engine("files", Some(&older)));
+        // Allowing on this engine is what "Try anyway" remembers.
+        trust
+            .allow_package(&Review {
+                package: "acme.talk".into(),
+                version: "1.0.0".into(),
+                sha256: "files".into(),
+                plugins: Vec::new(),
+                crates: BTreeSet::new(),
+                pins: String::new(),
+                engine: Some(older.clone()),
+                other_engine: true,
+            })
+            .unwrap();
+        assert!(trust.runs_on_this_engine("files", Some(&older)));
+        assert!(!trust.runs_on_this_engine("changed files", Some(&older)));
+
+        // As an engine update leaves it: allowed, but on another minor only.
+        let file = trust.permissions_file();
+        let text = virtual_fs::read_to_string(&file).unwrap();
+        let text = text.replace(&format!("\"{}\"", minor(&here)), "\"0.0\"");
+        virtual_fs::write_file_atomically(&file, text.as_bytes()).unwrap();
+        assert!(!trust.runs_on_this_engine("files", Some(&older)));
+        assert!(!trust.runs_on_this_engine("files", None));
+        assert!(trust.runs_on_this_engine("files", Some(&same)));
     }
 
     #[test]

@@ -341,6 +341,9 @@ impl PluginManagerWindow {
             }
             News::Applied(result) => {
                 self.packages.session.applied(token, result);
+                // Restored files of an allowed package may have a plugin
+                // whose library is built already.
+                crate::load_project_plugins(cx);
                 self.reload(cx);
                 // Native code that was just written is shown right away.
                 if let Some(id) = self.packages.review_next.take() {
@@ -355,6 +358,8 @@ impl PluginManagerWindow {
             }
             News::Allowed(result) => {
                 self.packages.session.allowed(token, result);
+                // Its plugins can now be built for the editor.
+                crate::load_project_plugins(cx);
                 self.reload(cx);
             }
             News::Checked(result) => {
@@ -1001,15 +1006,26 @@ impl PluginManagerWindow {
             id = &review.package,
             version = &review.version
         );
-        let mut body = vec![
-            heading(title.into_owned(), cx),
+        let warning = |text: String, cx: &mut Context<Self>| {
             div()
                 .text_xs()
                 .text_color(cx.theme().warning)
-                .child(t!("Packages.Code.Warning").into_owned())
-                .into_any_element(),
-            heading(t!("Packages.Code.Plugins").into_owned(), cx),
+                .child(text)
+                .into_any_element()
+        };
+        let mut body = vec![
+            heading(title.into_owned(), cx),
+            warning(t!("Packages.Code.Warning").into_owned(), cx),
         ];
+        if review.other_engine {
+            let here = package_manager::engine_version();
+            let text = match &review.engine {
+                Some(wrote) => t!("Packages.Code.OtherEngine", wrote = wrote, here = here),
+                None => t!("Packages.Code.UnknownEngine", here = here),
+            };
+            body.push(warning(text.into_owned(), cx));
+        }
+        body.push(heading(t!("Packages.Code.Plugins").into_owned(), cx));
         body.extend(
             review
                 .plugins
@@ -1034,7 +1050,14 @@ impl PluginManagerWindow {
                     Button::new("allow-package-code")
                         .small()
                         .primary()
-                        .label(t!("Packages.Button.AllowCode").into_owned())
+                        .label(
+                            if review.other_engine {
+                                t!("Packages.Button.TryAnyway")
+                            } else {
+                                t!("Packages.Button.AllowCode")
+                            }
+                            .into_owned(),
+                        )
                         .on_click(cx.listener(|this, _, _, cx| this.allow_code(cx))),
                 )
                 .child(
@@ -1104,7 +1127,9 @@ impl PluginManagerWindow {
         if let Some(code) = self.packages.code.get(&info.id) {
             let plugins = code.plugins.join(", ");
             lines.push(t!("Packages.Code.Has", plugins = plugins).into_owned());
-            lines.push(if code.allowed {
+            lines.push(if code.allowed && code.other_engine {
+                t!("Packages.Code.HeldBack").into_owned()
+            } else if code.allowed {
                 t!("Packages.Code.Allowed").into_owned()
             } else {
                 t!("Packages.Code.NotAllowed").into_owned()

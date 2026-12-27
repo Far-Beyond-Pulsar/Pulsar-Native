@@ -477,6 +477,8 @@ mod tests {
                 plugins: Vec::new(),
                 crates: Default::default(),
                 pins: String::new(),
+                engine: None,
+                other_engine: false,
             })
         };
         let mut session: Session<u8> = Session::default();

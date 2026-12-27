@@ -406,6 +406,12 @@ fn add_package_plugins(
                 "`{}` is native code that has not been allowed on this machine (`pulsar allow {}`)",
                 package.package, package.package
             ))
+        } else if !reviewed && !trust.runs_on_this_engine(&package.sha256, package.engine.as_ref())
+        {
+            Some(package_plugins::other_engine(
+                &package.package,
+                package.engine.as_ref(),
+            ))
         } else if !plugin.descriptor.external.is_empty() {
             Some("a package's plugin cannot download files from a vendor yet".to_owned())
         } else if clashes {

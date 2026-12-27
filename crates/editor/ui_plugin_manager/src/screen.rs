@@ -148,9 +148,6 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         return (model, None);
     };
     let local = local_plugins::discover(&root);
-    if local.is_empty() {
-        return (model, None);
-    }
     let allowed = TrustStore::user().allows(&root);
     let listed = engine_state::project_plugins(&root).unwrap_or_default();
     let statuses = editor::statuses(&root);
@@ -170,6 +167,10 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         &listed,
     )
     .unwrap_or_default();
+    // Nothing of its own, and no allowed package plugin still to load.
+    if local.is_empty() && plan == editor::Plan::default() {
+        return (model, None);
+    }
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
@@ -555,7 +556,13 @@ impl Render for PluginManagerWindow {
                     .children(
                         self.project
                             .as_ref()
-                            .filter(|project| project.buildable > 0)
+                            .filter(|project| {
+                                // Package plugins alone have something to
+                                // say only while one needs building or cannot.
+                                project.buildable > 0
+                                    || project.needs_build
+                                    || !project.blocked.is_empty()
+                            })
                             .map(|project| render_project_banner(project, cx)),
                     )
                     .children(package_banners)
@@ -713,6 +720,9 @@ fn render_project_banner(
              trust this project."
         )
     };
+    // With none of its own, the banner is about its packages' plugins alone:
+    // there is nothing to allow here.
+    let own = count > 0;
     let button = if project.allowed {
         Button::new("revoke-project-plugins")
             .small()
@@ -726,7 +736,7 @@ fn render_project_banner(
             .label("Allow this project's plugins")
             .on_click(cx.listener(handlers::on_allow_project_plugins))
     };
-    let build = (project.allowed && project.needs_build).then(|| {
+    let build = project.needs_build.then(|| {
         h_flex()
             .w_full()
             .gap_3()
@@ -757,12 +767,12 @@ fn render_project_banner(
         .px_4()
         .py_2()
         .gap_1()
-        .when(!project.allowed, |this| {
+        .when(own && !project.allowed, |this| {
             this.bg(cx.theme().warning.opacity(0.1))
         })
         .border_b_1()
         .border_color(cx.theme().border)
-        .child(
+        .children(own.then(|| {
             h_flex()
                 .w_full()
                 .gap_3()
@@ -775,8 +785,8 @@ fn render_project_banner(
                         .text_color(cx.theme().foreground)
                         .child(text),
                 )
-                .child(button),
-        )
+                .child(button)
+        }))
         .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
             h_flex()
                 .w_full()
