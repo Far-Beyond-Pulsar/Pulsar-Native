@@ -163,6 +163,21 @@ fn values(shelf: &Shelf) -> BTreeMap<String, serde_json::Value> {
         .collect()
 }
 
+/// Is `before` what `after` is? The game went on between the two, so the clock
+/// of the match, which is kept in steps, may be one step further.
+fn same(before: Option<&serde_json::Value>, after: Option<&serde_json::Value>) -> bool {
+    let clock = |value: Option<&serde_json::Value>| {
+        value.and_then(|value| value.pointer("/rules/match_seconds")?.as_f64())
+    };
+    let mut before = before.cloned();
+    if let (Some(then), Some(now)) = (clock(before.as_ref()), clock(after)) {
+        if now == then + crate::scripting::driver::KEPT_CLOCK_STEP {
+            before.as_mut().unwrap()["rules"]["match_seconds"] = now.into();
+        }
+    }
+    before.as_ref() == after
+}
+
 #[test]
 fn what_changed_adds_up_to_everything() {
     let rounds = std::env::var("PULSAR_NEWS_ROUNDS").ok();
@@ -199,7 +214,7 @@ fn what_changed_adds_up_to_everything() {
             let differ: Vec<_> = changed
                 .keys()
                 .chain(whole.keys())
-                .filter(|key| changed.get(*key) != whole.get(*key))
+                .filter(|key| !same(changed.get(*key), whole.get(*key)))
                 .map(|key| {
                     let said = |all: &BTreeMap<_, serde_json::Value>| {
                         all.get(key).map(ToString::to_string).unwrap_or_default()
