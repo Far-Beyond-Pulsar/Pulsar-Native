@@ -2,9 +2,9 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    sources, AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
-    StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
-    StreamingRole, StreamingRoleRegistration, StreamingSource,
+    cook, cooked_path, open_cooked, sources, AreaState, KeptGroup, KeptReason, LevelStreaming,
+    SolidClassRegistration, StreamedCells, StreamingBodiesRegistration, StreamingBody,
+    StreamingClassRegistration, StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -192,12 +192,31 @@ fn prepare(objects: Vec<Value>) -> PreparedLevelFile {
 fn prepare_within(load_range: f64, objects: Vec<Value>) -> PreparedLevelFile {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.level");
+    std::fs::write(&path, level_of(load_range, objects)).unwrap();
+    RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
+}
+
+fn level_of(load_range: f64, objects: Vec<Value>) -> String {
     let level = json!({
         "version": "2.3", "objects": objects, "components": {}, "metadata": {},
         "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": load_range},
     });
-    std::fs::write(&path, level.to_string()).unwrap();
-    RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
+    level.to_string()
+}
+
+/// [`load`], as a packaged game does it: from the split the packager made.
+fn load_cooked(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
+    let classes = pulsar_class::ClassRegistry::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    let level = level_of(100.0, objects);
+    let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
+    std::fs::write(&path, &level).unwrap();
+    std::fs::write(cooked_path(&path), cooked).unwrap();
+    let (prepared, cells) = open_cooked(&path, &classes).unwrap().unwrap();
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    (world, Some(cells))
 }
 
 /// [`load`], with the cells that are out on disk.
@@ -211,7 +230,7 @@ fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
 
 type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
 /// What a level does is the same wherever its cells wait.
-const WAYS: [Load; 2] = [load, load_on_disk];
+const WAYS: [Load; 3] = [load, load_on_disk, load_cooked];
 
 fn ids(world: &World) -> Vec<String> {
     let mut ids: Vec<String> = world
@@ -1064,6 +1083,31 @@ fn cells_on_disk_are_in_memory_only_while_they_are_needed() {
         assert_eq!(streaming.cells_in_memory(), loaded, "at {x}");
         assert!(loaded < 12 && all == 100, "{loaded} of {all} at {x}");
     }
+}
+
+#[test]
+fn a_split_that_is_not_of_this_level_is_not_used() {
+    let classes = pulsar_class::ClassRegistry::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    let level = level_of(100.0, vec![object("a", 0.0, None, block(1.0))]);
+    std::fs::write(&path, &level).unwrap();
+    assert!(
+        open_cooked(&path, &classes).unwrap().is_none(),
+        "none there"
+    );
+
+    let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
+    std::fs::write(cooked_path(&path), &cooked).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_some());
+    std::fs::write(cooked_path(&path), &cooked[..40]).unwrap();
+    assert!(open_cooked(&path, &classes).is_err(), "cut short");
+    std::fs::write(cooked_path(&path), &cooked).unwrap();
+    std::fs::write(&path, format!("{level} ")).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_none(), "changed");
+
+    let whole = level.replace("\"level_streaming\":true", "\"level_streaming\":false");
+    assert!(cook(whole.as_bytes(), &classes).unwrap().is_none());
 }
 
 /// With a frame's budget a step never waits for the disk: it says so, and the

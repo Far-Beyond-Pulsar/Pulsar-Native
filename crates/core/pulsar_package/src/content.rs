@@ -625,7 +625,18 @@ impl Cook<'_> {
             }
         }
         self.take_placed(level_report.placed, &rel);
-        self.files.insert(rel.clone(), json_bytes(&cooked));
+        let bytes = json_bytes(&cooked);
+        // Split here, so that the game need not read all of it to start.
+        match engine_backend::scene::level_streaming::cook(&bytes, registry) {
+            Ok(Some(cells)) => {
+                self.files.insert(format!("{rel}.cells"), cells);
+            }
+            Ok(None) => {}
+            Err(error) => self.report.warnings.push(format!(
+                "{rel}: not split for streaming, so the game does it as it loads: {error}"
+            )),
+        }
+        self.files.insert(rel.clone(), bytes);
         self.report.levels.push(rel);
         Ok(())
     }

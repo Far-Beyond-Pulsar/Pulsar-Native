@@ -51,7 +51,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    events, sources, LevelStreaming, StreamedCells, StreamingSettings,
+    self as level_streaming, events, sources, LevelStreaming, StreamedCells, StreamingSettings,
 };
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
@@ -248,16 +248,45 @@ pub(crate) fn read_level(
             content.path(name)
         }
     };
-    // The project's file index is what components resolve an asset id through
-    // while they hydrate on the tick thread. Its first open scans the project;
-    // opened here, the tick finds it ready.
+    open_file_index();
+    let registry = pulsar_class::ClassRegistry::scan(content.root());
+    let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
+    Ok((path, prepared))
+}
+
+/// The level as its package has it split, if it does: read without reading all
+/// of it.
+fn open_cooked(content: &ContentRoot, level: &str) -> Option<(PreparedLevelFile, StreamedCells)> {
+    let path = content.path(level);
+    if !engine_fs::virtual_fs::is_file(&level_streaming::cooked_path(&path)) {
+        return None;
+    }
+    open_file_index();
+    let registry = pulsar_class::ClassRegistry::scan(content.root());
+    match level_streaming::open_cooked(&path, &registry) {
+        Ok(Some((prepared, cells))) => {
+            tracing::info!(
+                cells = cells.len(),
+                "The level was split when it was packaged"
+            );
+            Some((prepared, cells))
+        }
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!("The cells of {level} cannot be used, so it is split again: {error}");
+            None
+        }
+    }
+}
+
+/// The project's file index is what components resolve an asset id through
+/// while they hydrate on the tick thread. Its first open scans the project;
+/// opened by a worker, the tick finds it ready.
+fn open_file_index() {
     if let Some(project) = engine_state::get_project_path() {
         profiling::profile_scope!("level-prepare: project file index");
         let _ = engine_fs::open_project_file_index(Path::new(&project));
     }
-    let registry = pulsar_class::ClassRegistry::scan(content.root());
-    let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
-    Ok((path, prepared))
 }
 
 /// How much of a level is taken.
@@ -307,6 +336,22 @@ fn prepare(
         .iter()
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
+    if let (None, None, None, true) = (&source, &saved, &shape.zone, shape.streams) {
+        if let Some((prepared, cells)) = open_cooked(content, &level) {
+            let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
+            let settings = settings.to_string();
+            return Ok(Prepared {
+                roles: pulsar_traits::WorldRoles::for_level(&settings, &root),
+                pipeline: crate::level_pipeline::level_pipeline_for(&root, Some(&settings)),
+                level,
+                saved: None,
+                left: others,
+                prepared,
+                shared_out: HashSet::new(),
+                cells: Some(cells),
+            });
+        }
+    }
     let (path, mut prepared) = read_level(content, &level, source)?;
     let part = shape.zone.as_ref();
     let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
