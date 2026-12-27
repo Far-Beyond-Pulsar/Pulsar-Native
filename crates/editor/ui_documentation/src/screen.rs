@@ -141,6 +141,8 @@ impl DocumentationWindow {
             _disk_events: disk_events,
         };
         this.sync_session(window, cx);
+        this.manual_docs.load_file_tree(cx);
+        this.project_docs.load(cx);
         let reported = cx.weak_entity();
         ui_common::close_hooks::report_unsaved(
             window,
