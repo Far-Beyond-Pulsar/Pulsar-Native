@@ -12,6 +12,7 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use engine_state::settings::ConfigValue;
 use helio_mesh_api::OwnedGeometryWants;
 use helio_vg_format::debug_view::VgDebugView;
+use installed_plugins::meshes_plugin::meshes_component::components::StaticMeshComponent;
 use installed_plugins::meshes_plugin::meshes_component::host_part::mesh_plants_named;
 use serde_json::json;
 use ui_level_editor::commands::{execute_command, SceneCommand};
@@ -40,6 +41,21 @@ const CAMERA: EditorCameraState = EditorCameraState {
     yaw: 0.0,
     pitch: 0.0,
 };
+
+/// The tests set the engine's settings and project, which the process shares.
+static ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The engine over `project`, held until the returned guard drops.
+fn engine(project: &std::path::Path) -> std::sync::MutexGuard<'static, ()> {
+    let held = ENGINE.lock().unwrap_or_else(|error| error.into_inner());
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| {
+        engine_state::EngineContext::new().set_global();
+        pulsar_settings::register_all_settings(engine_state::global_config());
+    });
+    engine_state::set_project_path(project.to_string_lossy().into_owned());
+    held
+}
 
 struct Shot {
     depth: Vec<f32>,
@@ -165,9 +181,7 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
         return;
     }
     let project = tempfile::tempdir().expect("a project folder");
-    engine_state::EngineContext::new().set_global();
-    pulsar_settings::register_all_settings(engine_state::global_config());
-    engine_state::set_project_path(project.path().to_string_lossy().into_owned());
+    let _engine = engine(project.path());
     clade_plant::write_plant(project.path()).expect("the plant");
     mesh_objects(false);
 
@@ -230,6 +244,10 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
         mesh_plants_named(renderer) == 1 && like_the_mesh(shot)
     };
     settle(&target, &mut first, "first of two", both);
+    // Each viewport holds the mesh it draws on an entity of its own.
+    let meshes =
+        |state: &LevelEditorState| state.scene.world().query::<&StaticMeshComponent>().count();
+    let alone = meshes(&state);
     let mut second = renderer(&state);
     settle(&target, &mut second, "second of two", both);
     settle(&target, &mut first, "first beside the second", both);
@@ -241,6 +259,7 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
         1,
         "the closed viewport's wants remain"
     );
+    assert_eq!(meshes(&state), alone, "its holders remain");
 
     let visible = |state: &mut LevelEditorState, visible: bool| {
         let command = SceneCommand::SetVisibility {
@@ -276,5 +295,117 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
     });
     assert!(state.scene.undo());
     settle(&target, &mut first, "removal undone", both);
+    mesh_objects(false);
+}
+
+/// An opening 9 m across at `x`, linked to the portals with the same `link`.
+fn add_portal(state: &mut LevelEditorState, name: &str, x: f64, link: i32) -> String {
+    let id = add_object(state, name);
+    let place = SceneCommand::SetTransform {
+        id: id.clone(),
+        position: Some([x, 3.0, 0.0]),
+        rotation: None,
+        scale: None,
+    };
+    assert!(execute_command(state, place).changed);
+    let component = SceneCommand::AddComponent {
+        id: id.clone(),
+        class_name: "PortalComponent".into(),
+        value: None,
+    };
+    assert!(execute_command(state, component).changed);
+    set_portal(state, &id, "link_id", Box::new(link));
+    set_portal(state, &id, "width", Box::new(9.0_f32));
+    set_portal(state, &id, "height", Box::new(9.0_f32));
+    id
+}
+
+fn set_portal(
+    state: &mut LevelEditorState,
+    id: &str,
+    property: &str,
+    value: Box<dyn std::any::Any + Send>,
+) {
+    let command = SceneCommand::SetComponentProperty {
+        id: id.to_string(),
+        class_name: "PortalComponent".into(),
+        component_index: 0,
+        prop_name: property.into(),
+        value,
+    };
+    assert!(execute_command(state, command).changed, "portal {property}");
+}
+
+/// The plants' run draws the camera's own view only, so a portal keeps showing the mesh of an
+/// object drawn as a Clade: neither nothing (its classic draws taken out everywhere) nor less.
+#[test]
+fn a_portal_keeps_showing_the_mesh_of_an_object_drawn_as_a_clade() {
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let limits = device.limits();
+    if limits.max_storage_buffers_per_shader_stage < 20
+        || limits.max_storage_textures_per_shader_stage < 8
+        || !device
+            .features()
+            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+    {
+        eprintln!("skipping: the adapter lacks the virtual-geometry device limits");
+        return;
+    }
+    let project = tempfile::tempdir().expect("a project folder");
+    let _engine = engine(project.path());
+    clade_plant::write_plant(project.path()).expect("the plant");
+    mesh_objects(false);
+
+    let target = Target::new(device, queue, SIZE);
+    let mut state = LevelEditorState::new();
+    // The near opening faces the camera; the trees stand 100 m to the side, at the far one.
+    let near = add_portal(&mut state, "near", 0.0, 1);
+    let turned = SceneCommand::SetTransform {
+        id: near,
+        position: None,
+        rotation: Some([0.0, 180.0, 0.0]),
+        scale: None,
+    };
+    assert!(execute_command(&mut state, turned).changed);
+    let far = add_portal(&mut state, "far", 100.0, 2);
+    for z in [-4.0, 4.0] {
+        let id = add_object(&mut state, "tree");
+        components::add_component(
+            &mut state.scene.world_mut(),
+            &id,
+            "StaticMeshComponent".to_string(),
+            json!({ "mesh_asset": clade_plant::MESH_FILE }),
+        );
+        let place = SceneCommand::SetTransform {
+            id,
+            position: Some([100.0, 0.0, z]),
+            rotation: None,
+            scale: None,
+        };
+        assert!(execute_command(&mut state, place).changed);
+    }
+    let mut renderer = renderer(&state);
+    let unlinked = settle(&target, &mut renderer, "portal unlinked", |_, _| true);
+    set_portal(&mut state, &far, "link_id", Box::new(1_i32));
+    let classic = settle(&target, &mut renderer, "portal classic", |_, shot| {
+        shot.differing(&unlinked) > 200
+    });
+    let through = classic.differing(&unlinked);
+
+    mesh_objects(true);
+    let shows_the_mesh = |shot: &Shot| shot.differing(&classic) <= through / 10;
+    settle(&target, &mut renderer, "portal clade", |renderer, shot| {
+        mesh_plants_named(renderer) == 2 && shows_the_mesh(shot)
+    });
+    target.frames(&mut renderer, CAMERA, 16);
+    let kept = shot(&target, &renderer);
+    assert!(
+        shows_the_mesh(&kept),
+        "{} of {through} texels seen through the portal changed",
+        kept.differing(&classic)
+    );
     mesh_objects(false);
 }
