@@ -92,6 +92,7 @@ mod roles;
 mod world_commands;
 
 pub(crate) use calls::{ArrivedCall, Caller};
+pub(crate) use event_hub::read_class_modules;
 pub use config::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, ScriptingConfig,
     MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE,
@@ -147,6 +148,8 @@ pub struct ScriptDriver {
     /// Rescan `project_root` when a class is not in the registry (a class
     /// created after startup). Off for a registry given by the caller.
     rescan_registry: bool,
+    /// Class modules read ahead, for the first declaration of their events.
+    read_modules: Option<Vec<pulsar_script_vm::Module>>,
     config: ScriptingConfig,
     /// What the component lifecycle told the driver about placed classes
     /// (`pulsar_class::lifecycle`). The session scope holds a clone as a
@@ -257,6 +260,23 @@ impl ScriptDriver {
         driver
     }
 
+    /// [`new`](Self::new) over classes, config and traits already read.
+    pub(crate) fn with_read_parts(
+        runtime: ScriptRuntime,
+        project_root: impl Into<PathBuf>,
+        registry: ClassRegistry,
+        config: ScriptingConfig,
+        traits: Arc<pulsar_traits::TraitIndex>,
+        modules: Vec<pulsar_script_vm::Module>,
+    ) -> Self {
+        let mut driver = Self::with_parts(runtime, project_root, registry, config);
+        driver.rescan_registry = true;
+        driver.traits.seed(traits);
+        driver.read_modules = Some(modules);
+        driver.load_project_native_libraries();
+        driver
+    }
+
     /// A driver over an explicit registry and config (tools, tests).
     pub fn with_parts(
         runtime: ScriptRuntime,
@@ -269,6 +289,7 @@ impl ScriptDriver {
             project_root: project_root.into(),
             registry,
             rescan_registry: false,
+            read_modules: None,
             config,
             inbox: ClassInbox::default(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),

@@ -68,6 +68,7 @@ pub mod camera_selection;
 #[cfg(feature = "client")]
 pub mod freecam;
 pub mod level_pipeline;
+pub mod play_content;
 pub mod render_camera;
 #[cfg(feature = "client")]
 pub mod window;
@@ -77,6 +78,8 @@ pub mod windowed_app;
 // Play In Editor — host-driven embedding
 #[cfg(feature = "client")]
 pub mod embed;
+#[cfg(feature = "client")]
+mod game_view;
 #[cfg(feature = "client")]
 mod host_pacing;
 

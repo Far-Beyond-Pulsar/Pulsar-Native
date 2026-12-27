@@ -158,7 +158,10 @@ pub fn handle_create_asset(
     };
     let result = if let Some(def) = ft {
         // The same creation the agent's `create_file_of_type` tool runs.
-        def.create_asset(&folder, None).map(|_| ())
+        def.create_asset(&folder, None, |path| {
+            open_tabs::hold_name(path, cx).is_some()
+        })
+        .map(|_| ())
     } else {
         let mut fp = crate::utils::cloud_join(
             &folder,
