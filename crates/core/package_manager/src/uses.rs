@@ -38,7 +38,7 @@ pub(crate) struct Uses {
 /// The ids of the assets and classes a locked package brings, as far as its
 /// folder in the store tells.
 fn ids_of(ctx: &Context<'_>, project: &Path, package: &LockedPackage) -> Option<Vec<String>> {
-    let folder = store::root(project).join(package.folder_name());
+    let folder = package.dir(project);
     let manifest = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
     let content = join(&folder, &Manifest::parse(&manifest).ok()?.content);
     let mut ids = Vec::new();
@@ -130,10 +130,17 @@ pub(crate) fn find(ctx: &Context<'_>, project: &Path, packages: &[&LockedPackage
         }
     }
     (ctx.progress)("looking for what uses the package");
+    // A `path` package's own files are not a use of it.
+    let own: Vec<_> = packages
+        .iter()
+        .filter(|p| p.path.is_some())
+        .map(|p| p.dir(project))
+        .collect();
     let mut read = 0u64;
     let mut folders = vec![(project.to_path_buf(), String::new(), 0usize)];
     while let Some((folder, prefix, depth)) = folders.pop() {
-        let Ok(entries) = virtual_fs::list_dir(&folder) else {
+        // The disk as it is: what a `path` package holds uses things too.
+        let Ok(entries) = virtual_fs::base_provider().list_dir(&folder) else {
             uses.incomplete = true;
             continue;
         };
@@ -147,7 +154,8 @@ pub(crate) fn find(ctx: &Context<'_>, project: &Path, packages: &[&LockedPackage
             if entry.is_dir {
                 let skip = UNINDEXED_DIRS.contains(&entry.name.as_str())
                     || entry.name == ".pulsar"
-                    || (depth == 0 && entry.name == "plugins");
+                    || (depth == 0 && entry.name == "plugins")
+                    || own.contains(&path);
                 if depth >= 32 {
                     uses.incomplete = true;
                 } else if !skip {

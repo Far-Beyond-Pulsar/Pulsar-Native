@@ -109,6 +109,21 @@ impl Remote {
         self.view
     }
 
+    /// Hear `message` as if the server had said it.
+    #[cfg(test)]
+    pub fn tell(&mut self, message: ServerMessage) {
+        self.hear(message, 0);
+    }
+
+    /// A state of object `net` arrives, as in a datagram: kept only while the
+    /// object is followed.
+    #[cfg(test)]
+    pub fn place(&mut self, net: u32, lanes: Lanes) {
+        if let Some(state) = self.states.get_mut(&net) {
+            *state = Some((1, lanes));
+        }
+    }
+
     /// The next message to apply, in the order they were sent.
     pub fn next_message(&mut self) -> Option<ServerMessage> {
         self.inbox.pop_front()

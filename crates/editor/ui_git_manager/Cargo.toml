@@ -17,7 +17,9 @@ engine_fs.workspace = true
 engine_state = { workspace = true }
 directories = { workspace = true }
 chrono = { workspace = true }
-git2 = { workspace = true }
+# The `ssh` transport is optional: without it no `git@host:` or `ssh://` remote
+# can be reached, so fetch and push in the Git panel fail.
+git2 = { workspace = true, features = ["ssh"] }
 keyring = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -37,6 +39,8 @@ mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c3
 
 [dev-dependencies]
 tempfile.workspace = true
+# The network timeouts the editor sets at startup, for the silent-server test.
+package_manager = { workspace = true }
 
 [lints]
 workspace = true

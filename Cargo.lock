@@ -185,6 +185,7 @@ dependencies = [
  "engine_state",
  "git2",
  "image",
+ "package_manager",
  "parking_lot 0.12.5",
  "plugin_manager",
  "pulsar_mcp",
@@ -10160,6 +10161,7 @@ checksum = "7f7c568b25d7489bc3fb2988ed69ab111d2944d2f5fec3d5c987fe545ea97b50"
 dependencies = [
  "cc",
  "libc",
+ "libssh2-sys",
  "libz-sys",
  "openssl-sys",
  "pkg-config",
@@ -10210,6 +10212,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e99fb7a497b1e3339bc746195567ed8d3e24945ecd636e3619d20b9de9e9149"
 dependencies = [
  "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
+name = "libssh2-sys"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f5eb74291e8691cab524a01274a1b1e7742b1a94f29d8b101d8aadc8372c1cd"
+dependencies = [
+ "cc",
+ "libc",
+ "libz-sys",
+ "openssl-sys",
  "pkg-config",
  "vcpkg",
 ]
@@ -13608,6 +13624,7 @@ dependencies = [
 name = "package_manager"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_fs",
  "git2",
  "pulsar_install_layout",
@@ -22823,6 +22840,7 @@ dependencies = [
  "mockaco-core",
  "mockaco-gpui",
  "mockaco-language",
+ "package_manager",
  "parking_lot 0.12.5",
  "pulsar_plugins",
  "reqwest 0.13.4",
