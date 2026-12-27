@@ -7,6 +7,10 @@
 //!
 //! A store keeps the settings without their numbers. After all servers began
 //! anew they agree in the same way.
+//!
+//! **Limit.** A server that has not heard the others since it began, or since
+//! it was cut off, may set a layer with a lower number than theirs. When they
+//! meet, the others' older setting holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +20,10 @@ use pulsar_scenedb::World;
 use crate::zones::moves::{LayerSet, Word};
 use crate::zones::Zone;
 
+/// The settings one server knows of, and whom it tells of its own.
 #[derive(Default)]
 pub(super) struct Layers {
+    /// What was set last of each layer, by its name.
     known: BTreeMap<String, LayerSet>,
     /// The zones whose servers are there and know who this one is.
     met: BTreeSet<Zone>,
@@ -26,7 +32,8 @@ pub(super) struct Layers {
 }
 
 impl Layers {
-    /// Another server said this; it is no parcel.
+    /// Another server said this. Words that are not about layers are skipped,
+    /// but its greeting is answered with every setting known here.
     pub fn hear(
         &mut self,
         from: Zone,
@@ -52,12 +59,14 @@ impl Layers {
         }
     }
 
+    /// The server of `zone` is gone. It is told everything when it greets again.
     pub fn lost(&mut self, zone: Zone) {
         self.met.remove(&zone);
     }
 
     /// Tell the others what was set here since the last call. Call it before
-    /// [`hear`](Self::hear).
+    /// [`hear`](Self::hear): what play set here gets its number before a
+    /// setting from elsewhere takes its place.
     pub fn tell(&mut self, me: Zone, world: &World, mut say: impl FnMut(Zone, Word)) {
         let newest = self.known.values().map(|set| set.count).max();
         // What a level begins with is older than what anyone set since.
