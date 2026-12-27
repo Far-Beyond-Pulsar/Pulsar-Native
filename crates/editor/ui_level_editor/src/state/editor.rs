@@ -75,12 +75,19 @@ pub struct EditorDomain {
 
     // ── Tool Modes ────────────────────────────────────────────────────────
     pub tool_mode_registry: crate::tool_modes::ToolModeRegistry,
+
+    /// A mode asked to switch (Escape out of its last level): applied after
+    /// the key, command or menu entry it is handling.
+    pub requested_tool_mode: Option<crate::tool_modes::ToolModeId>,
     /// The plugins' tool states (a sculpt brush, the spline tool's
     /// selection, the foliage palette): they persist across mode switches.
     pub plugins: crate::extend::PluginStates,
     /// Where an edit asked the viewport camera to go (a new voxel world's
     /// view of its ground); the viewport takes it on its next poll.
     pub camera_request: Option<crate::scene_edit::LevelEditorCameraState>,
+    /// Where the viewport camera is, for a tool view that depends on it.
+    /// Updated while a viewport draws.
+    pub view_eye: Option<[f64; 3]>,
 }
 
 impl Default for EditorDomain {
@@ -126,8 +133,10 @@ impl Default for EditorDomain {
             realtime_viewport: true,
             viewport_debug_mode: 0,
             tool_mode_registry,
+            requested_tool_mode: None,
             plugins: Default::default(),
             camera_request: None,
+            view_eye: None,
         }
     }
 }
@@ -154,8 +163,10 @@ impl EditorDomain {
             realtime_viewport: self.realtime_viewport,
             viewport_debug_mode: self.viewport_debug_mode,
             tool_mode_registry: self.tool_mode_registry.clone(),
+            requested_tool_mode: self.requested_tool_mode,
             plugins: self.plugins.clone_for_tool_query(),
             camera_request: None,
+            view_eye: self.view_eye,
         }
     }
 

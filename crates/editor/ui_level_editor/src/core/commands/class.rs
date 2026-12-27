@@ -109,7 +109,15 @@ fn set_class_variable(
                 }
             }
         }
-        None => crate::scene_edit::classes::revert_variable(&mut state.scene.world_mut(), id, name),
+        None => {
+            let registry = crate::scene_edit::classes::project_registry();
+            crate::scene_edit::classes::revert_variable(
+                &mut state.scene.world_mut(),
+                id,
+                name,
+                &registry,
+            )
+        }
     };
     if changed {
         state.scene.bump_revision(true);
@@ -150,7 +158,7 @@ fn reset_class_overrides(state: &mut LevelEditorState, id: &String) -> CommandRe
     {
         let mut world = state.scene.world_mut();
         for var in view.variables.iter().filter(|v| v.overridden) {
-            changed |= classes::revert_variable(&mut world, id, &var.name);
+            changed |= classes::revert_variable(&mut world, id, &var.name, &registry);
         }
         for slot in view
             .slots
