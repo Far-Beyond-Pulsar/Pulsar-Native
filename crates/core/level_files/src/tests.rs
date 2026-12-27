@@ -443,6 +443,26 @@ fn a_journal_leaves_files_that_are_others_by_now() {
     assert!(kept.contains("Tavern"));
 }
 
+/// Version control wrote the files with the line ends of the machine.
+#[test]
+fn other_line_ends_are_no_change() {
+    let (project, folder, mut changes) = town_and_rename();
+    changes.note(&project.level, &folder).unwrap();
+    let is_text = |file: &Path| file.extension().is_some_and(|it| it != "journal");
+    for (file, text) in files(project.folder.path()) {
+        if is_text(&file) {
+            std::fs::write(file, text.replace('\n', "\r\n")).unwrap();
+        }
+    }
+    // The save that was interrupted still fits.
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    assert_eq!(names(&level), ["Town", "Mill", "Tavern", "Lamp"]);
+    assert!(unfinished_saves(&project.level).is_empty());
+
+    let saved = save(&project, &mut split.unwrap(), &level, &[]);
+    assert_eq!(saved, Saved::default());
+}
+
 #[test]
 fn every_save_that_is_not_finished_is_kept() {
     let (project, folder, mut changes) = town_and_rename();

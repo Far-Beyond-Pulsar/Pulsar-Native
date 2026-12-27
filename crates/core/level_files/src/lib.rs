@@ -185,10 +185,16 @@ pub(crate) fn sorted(value: &Value) -> Value {
     }
 }
 
-/// What a file holds, to tell whether it changed.
+/// What a file of a level holds, to tell whether it changed. Its line ends do not
+/// count: version control may write others. Nothing else is lost, as a JSON text
+/// has no bare `\r` of its own.
 pub(crate) fn hash_of(bytes: &[u8]) -> [u8; 32] {
     use sha2::Digest as _;
-    sha2::Sha256::digest(bytes).into()
+    let mut hash = sha2::Sha256::new();
+    for part in bytes.split(|byte| *byte == b'\r') {
+        hash.update(part);
+    }
+    hash.finalize().into()
 }
 
 #[cfg(test)]
