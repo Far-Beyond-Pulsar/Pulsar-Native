@@ -56,6 +56,11 @@ struct LoadedGame {
 
 static LOADED: Mutex<Vec<&'static LoadedGame>> = Mutex::new(Vec::new());
 
+/// The copies this process made and has not removed: the ones mapped, and the
+/// ones made ahead of their load. A sweep leaves them alone, however old.
+/// Never held while another lock is taken.
+static IN_USE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// A game library made ready to load: the part of a load that is disk work
 /// and needs no particular thread. A build is tens of megabytes to copy, so
 /// the editor does it in the build's task, not where the game starts (#2789).
@@ -85,14 +90,19 @@ impl PieLibraryCopy {
         })
     }
 
-    /// The file to load: the one made ahead, or a new one when there is none
-    /// (the same build on another GPU device) or it was swept meanwhile.
+    /// The file to load and the build it holds: the copy made ahead, or a new
+    /// one when there is none (the same build on another GPU device) or
+    /// another editor's sweep removed it. A new copy is of the build's file as
+    /// it is now, which may have been rebuilt since.
     // std::fs allowed: this module's own copies of build artifacts
     #[allow(clippy::disallowed_methods)]
-    fn take_file(&self) -> Result<PathBuf, String> {
+    fn take_file(&self) -> Result<(PathBuf, Build), String> {
         match self.copy.lock().take().filter(|copy| copy.exists()) {
-            Some(copy) => Ok(copy),
-            None => copy_to_load(&self.dylib_path),
+            Some(copy) => Ok((copy, self.build.clone())),
+            None => {
+                let build = Build::of(&self.dylib_path)?;
+                Ok((copy_to_load(&self.dylib_path)?, build))
+            }
         }
     }
 }
@@ -114,17 +124,16 @@ pub(super) unsafe fn entry_points(
     ready: &PieLibraryCopy,
     device: &wgpu::Device,
 ) -> Result<EntryPoints, String> {
-    let build = ready.build.clone();
     let mut loaded = LOADED.lock();
     if let Some(game) = loaded
         .iter()
-        .find(|game| game.build == build && game.device == *device)
+        .find(|game| game.build == ready.build && game.device == *device)
     {
         tracing::info!("PiE: the game library is unchanged; using the loaded copy");
         return game.entry.clone();
     }
 
-    let copy = ready.take_file()?;
+    let (copy, build) = ready.take_file()?;
     // SAFETY: loading runs the library's initializers; it is the project's own
     // game, built by the editor's Play build.
     let library = match unsafe { Library::new(&copy) } {
@@ -186,14 +195,21 @@ fn copy_to_load(dylib_path: &Path) -> Result<PathBuf, String> {
         .unwrap_or_default();
     sweep_copies(&dir, &stem, &extension, now);
     let copy = dir.join(format!("{stem}_{}.{extension}", now.as_nanos()));
-    std::fs::copy(dylib_path, &copy)
-        .map_err(|e| format!("Failed to copy the game library to load it: {e}"))?;
+    IN_USE.lock().push(copy.clone());
+    if let Err(error) = std::fs::copy(dylib_path, &copy) {
+        // A full disk leaves part of a file.
+        remove(&copy);
+        return Err(format!(
+            "Failed to copy the game library to load it: {error}"
+        ));
+    }
     Ok(copy)
 }
 
 /// Removes the copies of `stem` in `dir` made more than a minute before `now`
-/// (a newer one may be another editor's, about to be loaded). Windows refuses
-/// to delete a mapped one, which stays for a later Play.
+/// (a newer one may be another editor's, about to be loaded), except this
+/// process's own that are mapped or waiting to be. Windows also refuses to
+/// delete one another process has mapped, which stays for a later Play.
 // std::fs allowed: this module's own copies of build artifacts
 #[allow(clippy::disallowed_methods)]
 fn sweep_copies(dir: &Path, stem: &str, extension: &str, now: Duration) {
@@ -202,11 +218,13 @@ fn sweep_copies(dir: &Path, stem: &str, extension: &str, now: Duration) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
+        let path = entry.path();
         if name
             .to_str()
             .is_some_and(|name| is_old_copy(name, stem, extension, now))
+            && !IN_USE.lock().contains(&path)
         {
-            remove(&entry.path());
+            remove(&path);
         }
     }
 }
@@ -233,6 +251,7 @@ fn is_old_copy(name: &str, stem: &str, extension: &str, now: Duration) -> bool {
 #[allow(clippy::disallowed_methods)]
 fn remove(copy: &Path) {
     let _ = std::fs::remove_file(copy);
+    IN_USE.lock().retain(|held| held != copy);
 }
 
 #[cfg(test)]
@@ -283,6 +302,38 @@ mod tests {
         drop(ready);
         assert!(!copy.exists(), "nothing maps it");
         assert!(dylib.exists(), "the build's own file stays");
+    }
+
+    #[test]
+    fn a_copy_waiting_to_be_loaded_is_not_swept_however_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let dylib = dir.path().join("waiting.dll");
+        std::fs::write(&dylib, b"not loaded by this test").unwrap();
+        let ready = PieLibraryCopy::new(&dylib).unwrap();
+        let copy = ready.copy.lock().clone().expect("copied ahead");
+        let later = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            + Duration::from_secs(120);
+        sweep_copies(copy.parent().unwrap(), "waiting", "dll", later);
+        assert!(copy.exists(), "another Play must not take it away");
+        drop(ready);
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn a_copy_made_again_is_known_by_the_build_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let dylib = dir.path().join("made_again.dll");
+        std::fs::write(&dylib, b"one").unwrap();
+        let ready = PieLibraryCopy::new(&dylib).unwrap();
+        // Another editor swept the copy, and cargo has built again since.
+        std::fs::remove_file(ready.copy.lock().as_ref().unwrap()).unwrap();
+        std::fs::write(&dylib, b"rebuilt").unwrap();
+        let (copy, build) = ready.take_file().unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"rebuilt");
+        assert_eq!(build, Build::of(&dylib).unwrap());
+        remove(&copy);
     }
 
     #[test]
