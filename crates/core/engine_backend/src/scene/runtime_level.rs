@@ -353,6 +353,8 @@ pub struct LevelHydration {
     /// Objects added to a level that is in the world already (a streaming
     /// cell): the rules a whole level is repaired by do not run.
     part: bool,
+    /// [`content::content_reach`] of its objects, by id, where it is known.
+    pub(super) reaches: HashMap<String, f64>,
 }
 
 impl LevelHydration {
@@ -404,6 +406,7 @@ impl LevelHydration {
             roots: Vec::new(),
             extras,
             part: false,
+            reaches: HashMap::new(),
         })
     }
 
@@ -469,7 +472,7 @@ impl LevelHydration {
                     profiling::profile_scope!("level_hydration::spawn_object");
                     let entity = spawn_file_object(world, obj)?;
                     self.spawned.push(entity);
-                    content::arrives(world, entity);
+                    content::arrives(world, entity, self.reaches.get(&obj.id).copied());
                     self.cursor += 1;
                 }
                 HydrationStage::Frames => {

@@ -137,6 +137,10 @@ pub(super) struct Cell {
     pub(super) objects: usize,
     /// Its units, in [`StreamedCells::units`].
     pub(super) units: Range<usize>,
+    /// How far what is shown goes, in metres, from each object that is solid as
+    /// far as that ([`crate::scene::content::content_reach`]), by its id. The
+    /// game would have to read the meshes' files for it.
+    pub(super) reaches: Vec<(String, f64)>,
 }
 
 /// What a cell takes out or leaves as a whole: a subtree of the level, or
@@ -285,6 +289,8 @@ pub(super) struct Tree {
     pub(super) roots: Vec<usize>,
     has_components: Vec<bool>,
     pub(super) subtree: Vec<Subtree>,
+    /// See [`Cell::reaches`].
+    shown_reach: HashMap<usize, f64>,
     /// Why each object may not leave by itself.
     reasons: Vec<Option<KeptReason>>,
     parent: Vec<Option<usize>>,
@@ -324,24 +330,30 @@ struct Own {
     metres: f32,
     /// How far what is solid of it goes, in metres.
     solid: Option<f32>,
-    /// What it and all under it show is solid.
+    /// What it and all under it show is solid. Lights count too, so that may be
+    /// much further than anything solid.
     solid_as_shown: bool,
     /// Why it does not stream.
     reason: Option<KeptReason>,
 }
 
 impl Own {
-    /// Around all of the object, and around what is solid of it.
-    fn boxes(&self, world: &DMat4) -> (Box3, Box3) {
-        let at = world.w_axis.truncate().to_array();
+    /// Where the object is, and how far around that it is seen.
+    fn seen(&self, world: &DMat4) -> (DVec3, f64) {
         let scale = [world.x_axis, world.y_axis, world.z_axis]
             .map(|axis| axis.truncate().length())
             .into_iter()
             .fold(0.0, f64::max);
+        (world.w_axis.truncate(), f64::from(self.reach) * scale)
+    }
+
+    /// Around all of the object, and around what is solid of it.
+    fn boxes(&self, world: &DMat4) -> (Box3, Box3) {
+        let (at, reach) = self.seen(world);
+        let at = at.to_array();
         let solid = self.solid.map_or(Box3::EMPTY, |reach| {
             Box3::sphere(at, f64::from(reach.max(0.0)))
         });
-        let reach = f64::from(self.reach) * scale;
         let bounds = Box3::sphere(at, reach).with(solid);
         (bounds, solid)
     }
@@ -435,6 +447,22 @@ fn own(
     own
 }
 
+/// How far what the object `top` and all under it show goes from it. `seen`:
+/// [`Own::seen`] of each object, in the world. `None` when they show nothing.
+fn shown_reach(top: usize, children: &[Vec<usize>], seen: &[(DVec3, f64)]) -> Option<f64> {
+    let mut furthest: Option<f64> = None;
+    let mut next = vec![top];
+    while let Some(object) = next.pop() {
+        let (at, around) = seen[object];
+        if around > 0.0 {
+            let to = at.distance(seen[top].0) + around;
+            furthest = Some(furthest.unwrap_or(0.0).max(to));
+        }
+        next.extend(&children[object]);
+    }
+    furthest
+}
+
 impl Tree {
     /// `makers`: shown what may have a stand-in.
     pub(super) fn of(
@@ -479,6 +507,7 @@ impl Tree {
         let mut frame_at: Vec<Option<usize>> = Vec::with_capacity(objects.len());
         let mut subtree = Vec::with_capacity(objects.len());
         let mut solid_as_shown = Vec::with_capacity(objects.len());
+        let mut seen = Vec::with_capacity(objects.len());
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
@@ -558,6 +587,7 @@ impl Tree {
             let (bounds, solid) = own.boxes(&matrix);
             reasons.push(own.reason);
             solid_as_shown.push(own.solid_as_shown);
+            seen.push(own.seen(&in_world));
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
@@ -606,6 +636,10 @@ impl Tree {
                 above.solid = above.solid.with(below.solid);
             }
         }
+        let as_shown = (0..objects.len()).filter(|index| solid_as_shown[*index]);
+        let shown_reach = as_shown
+            .filter_map(|index| Some((index, shown_reach(index, &children, &seen)?)))
+            .collect();
         Self {
             frames,
             frame_of,
@@ -617,6 +651,7 @@ impl Tree {
             roots,
             has_components,
             subtree,
+            shown_reach,
             reasons,
             parent,
             named,
@@ -774,6 +809,7 @@ fn take_units(
         let mut bounds = Box3::EMPTY;
         let mut solid = Box3::EMPTY;
         let mut own_objects: Vec<SceneObject> = Vec::new();
+        let mut reaches = Vec::new();
         for tops in groups {
             let mut trees = Vec::with_capacity(tops.len());
             for top in tops {
@@ -784,6 +820,9 @@ fn take_units(
                 for at in &members {
                     numbers[*at] = Some(next);
                     next += 1;
+                    if let (Some(reach), Some(object)) = (tree.shown_reach.get(at), &objects[*at]) {
+                        reaches.push((object.id.clone(), *reach));
+                    }
                 }
                 own_objects.extend(members.into_iter().filter_map(|at| objects[at].take()));
                 let ids = own_objects[start..].iter().map(|object| &object.id);
@@ -815,6 +854,7 @@ fn take_units(
             ))),
             stored: None,
             units: first..units.len(),
+            reaches,
         });
     }
     file.objects = objects.into_iter().flatten().collect();

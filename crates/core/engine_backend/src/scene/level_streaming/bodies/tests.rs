@@ -97,6 +97,7 @@ fn floors(is_broken: bool) -> (LevelStreaming, Sender<()>) {
             stored: is_stored.then_some(extent),
             objects: 1,
             units: n as usize..n as usize + 1,
+            reaches: Vec::new(),
         });
         plan.units.push(Unit {
             trees: vec![Range { start: 0, end: 1 }],

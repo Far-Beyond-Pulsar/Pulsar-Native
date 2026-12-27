@@ -61,11 +61,18 @@ pub struct StreamingUndeclared {
 #[register_world_component]
 impl StreamingUndeclared {}
 
+thread_local! {
+    /// How often this test asked a [`StreamingBlock`] how far it goes: a mesh
+    /// would read its file.
+    static BLOCKS_ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
         class_name: "StreamingBlock",
         reach: |value| {
+            BLOCKS_ASKED.with(|asked| asked.set(asked.get() + 1));
             let radius = value.downcast_ref::<StreamingBlock>()?.radius;
             (radius >= 0.0).then_some(radius)
         },
@@ -1599,6 +1606,45 @@ fn what_is_solid_as_shown_streams_with_what_it_shows() {
         reach.is_some_and(|reach| (reach - 40.0).abs() < 1e-3),
         "{reach:?}"
     );
+}
+
+/// How far what a cell brought goes, its split knows. A mesh would be asked for
+/// it on the game's thread, and read its file.
+#[test]
+fn a_cell_knows_how_far_what_it_shows_goes() {
+    for load in WAYS {
+        let reach = |world: &World| {
+            let house = world.entity_for("house").unwrap();
+            engine_backend::scene::content::content_reach(world, house)
+        };
+        let is_near = |reach: Option<f64>, to: f64| {
+            assert!(reach.is_some_and(|it| (it - to).abs() < 1e-3), "{reach:?}");
+        };
+        // It is not the top of what comes and goes with it.
+        let (mut world, cells) = load(vec![
+            object("street", 0.0, None, block(1.0)),
+            object("house", 5.0, Some("street"), floor(-1.0)),
+            object("roof", 10.0, Some("house"), block(2.0)),
+            object("other", 900.0, None, block(1.0)),
+        ]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        streaming.let_changed_leave();
+        go(&mut streaming, &mut world, 0.0);
+        let asked = BLOCKS_ASKED.get();
+        is_near(reach(&world), 12.0);
+        assert_eq!(BLOCKS_ASKED.get(), asked, "it is known");
+
+        // What play changed goes as far as it is now.
+        let roof = world.entity_for("roof").unwrap();
+        let moved = world
+            .shared_view()
+            .update::<Transform>(roof, |value| value.position[0] = 12.0);
+        moved.unwrap();
+        go(&mut streaming, &mut world, 900.0);
+        assert!(!has(&world, "house"));
+        go(&mut streaming, &mut world, 0.0);
+        is_near(reach(&world), 14.0);
+    }
 }
 
 /// Solid nobody knows how far stays.

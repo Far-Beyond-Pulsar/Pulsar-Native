@@ -74,6 +74,10 @@ struct CellPlan {
     units: usize,
     at: u64,
     len: usize,
+    /// As [`Cell::reaches`]. A package from before they were written has none,
+    /// and the game asks the classes for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reaches: Vec<(String, f64)>,
 }
 
 fn is_level(layer: &usize) -> bool {
@@ -132,6 +136,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
             units: cell.units.len(),
             at: data.len() as u64,
             len: bytes.len(),
+            reaches: cell.reaches.clone(),
         });
         data.extend_from_slice(&bytes);
         for unit in &plan.units[cell.units.clone()] {
@@ -274,6 +279,7 @@ fn of_plan(
             }),
             objects: cell.objects,
             units: first..units.len(),
+            reaches: cell.reaches,
         });
     }
     names.sort_unstable();

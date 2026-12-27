@@ -980,7 +980,17 @@ impl LevelStreaming {
             }
         };
         match LevelHydration::of_part(file) {
-            Ok(hydration) => Some(Box::new(hydration)),
+            Ok(mut hydration) => {
+                // What play changed may show something else.
+                let is_as_authored = |id: &String| {
+                    let unit = self.plan.unit_of.get(id);
+                    unit.is_some_and(|unit| !self.changed.contains_key(unit))
+                };
+                let reaches = self.plan.cells[cell].reaches.iter();
+                let reaches = reaches.filter(|(id, _)| is_as_authored(id));
+                hydration.reaches = reaches.cloned().collect();
+                Some(Box::new(hydration))
+            }
             Err(error) => {
                 self.failed(cell, &error.to_string());
                 None

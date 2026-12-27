@@ -30,8 +30,9 @@ pub struct ContentAssets {
     /// the other. It shows only a part of itself, and [`content_reach`] says
     /// how far that part goes.
     pub is_arriving: bool,
-    /// The objects with one that is loaded; none while it is arriving. Their
-    /// components take it in a little after that, so one may show nothing yet.
+    /// The objects with one that is loaded; none while [`Self::is_loading`].
+    /// Their components take it in a little after that, so one may show nothing
+    /// yet, and one that shows no triangles is here too.
     pub loaded: Vec<Entity>,
 }
 
@@ -39,9 +40,17 @@ pub struct ContentAssets {
 #[derive(Default)]
 struct Arriving(Mutex<HashSet<Entity>>);
 
-/// `object` was spawned and is given its components later.
-pub(super) fn arrives(world: &World, object: Entity) {
+/// On an object that a cell of a level brought: its [`content_reach`] as the
+/// split of the level found it.
+struct KnownReach(f64);
+
+/// `object` was spawned and is given its components later. `reach` is its
+/// [`content_reach`] where the level's split knows it.
+pub(super) fn arrives(world: &mut World, object: Entity, reach: Option<f64>) {
     world.extension::<Arriving>().0.lock().insert(object);
+    if let Some(reach) = reach {
+        world.insert(object, KnownReach(reach));
+    }
 }
 
 /// `objects` have their components, or never get any.
@@ -59,7 +68,8 @@ fn is_arriving(world: &World, top: Entity) -> bool {
     !arriving.is_empty() && objects(world, top).any(|object| arriving.contains(&object))
 }
 
-/// What `top` and the objects under it still wait for.
+/// What `top` and the objects under it still wait for. Walks everything under
+/// `top`: not for each object in each frame.
 pub fn content_assets(world: &World, top: Entity) -> ContentAssets {
     if is_arriving(world, top) {
         return ContentAssets {
@@ -86,7 +96,12 @@ pub fn content_assets(world: &World, top: Entity) -> ContentAssets {
         let mut is_loaded = false;
         for asset in named.filter(|asset| asset.source().is_some()) {
             match world.asset_state(asset) {
-                AssetState::Unresolved | AssetState::Loading => assets.is_loading = true,
+                AssetState::Unresolved | AssetState::Loading => {
+                    return ContentAssets {
+                        is_loading: true,
+                        ..ContentAssets::default()
+                    };
+                }
                 AssetState::Ready => is_loaded = true,
                 AssetState::Failed(_) => {}
             }
@@ -100,8 +115,18 @@ pub fn content_assets(world: &World, top: Entity) -> ContentAssets {
 
 /// How far what `top` and the objects under it show goes from `top`, in metres,
 /// as their classes say it, loaded or not. `None` when nothing in it says, or
-/// something in it does not know.
+/// something in it does not know. Lights count too, so it may be much further
+/// than anything solid.
+///
+/// Of an object that a cell of a level brought, whose collider is made of what
+/// it shows, the level's split knows it. What play did to the object since is
+/// not in that. For any other this walks everything under `top` and reads the
+/// files of meshes that nobody asked about yet: not for each object in each
+/// frame.
 pub fn content_reach(world: &World, top: Entity) -> Option<f64> {
+    if let Some(known) = world.get::<KnownReach>(top) {
+        return Some(known.0);
+    }
     let classes = pulsar_plugins::registered::<StreamingClassRegistration>();
     let reaches: HashMap<&str, Reach> = classes
         .filter(|class| !class.in_metres)
