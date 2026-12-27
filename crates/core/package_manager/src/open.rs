@@ -12,7 +12,7 @@ use crate::local;
 use crate::lock::{Lock, LOCK_FILE};
 use crate::manifest::{Manifest, Sample, MANIFEST_FILE};
 use crate::plan::agreement;
-use crate::project::{local_entries, Asked, Files};
+use crate::project::{local_entries, published, Asked, Files};
 use crate::snapshot::join;
 use crate::store::{self, Lease};
 use crate::trust;
@@ -199,6 +199,8 @@ pub struct PackageInfo {
     pub repository: String,
     /// The folder of the project a `path` package is.
     pub local: Option<String>,
+    /// A `path` package copied from a published one, which it can return to.
+    pub published: bool,
     pub folder: Option<String>,
     /// 0 when it is not locked.
     pub bytes: u64,
@@ -285,6 +287,8 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                 version: locked.map(|p| p.version.clone()),
                 repository,
                 local: local.clone(),
+                published: locals.contains_key(id)
+                    && published(&files.descriptor, id).ok().flatten().is_some(),
                 folder: source_folder,
                 bytes: locked.map_or(0, |p| p.bytes),
                 license: manifest

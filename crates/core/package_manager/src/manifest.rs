@@ -13,7 +13,7 @@ pub const MANIFEST_FILE: &str = "pulsar-package.toml";
 
 /// Far more than a manifest needs; it bounds what one package can make the
 /// engine parse and fetch.
-const MAX_MANIFEST: usize = 256 * 1024;
+pub(crate) const MAX_MANIFEST: usize = 256 * 1024;
 const MAX_LISTED: usize = 64;
 const MAX_PLUGINS: usize = 16;
 

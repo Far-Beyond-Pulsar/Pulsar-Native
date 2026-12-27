@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
-use package_manager::{AddRequest, Context, Limits, Plan, Remotes};
+use package_manager::{AddRequest, Context, Limits, Peek, Plan, Remotes};
 
 use super::state::{Job, Preview, Stop};
 
@@ -17,6 +17,7 @@ pub(crate) enum News {
     Planned(Result<(Preview, Box<Plan>), Stop>),
     Applied(Result<(), Stop>),
     Checked(Result<BTreeMap<String, String>, Stop>),
+    Looked(Result<Box<Peek>, Stop>),
     Copied(Result<String, Stop>),
 }
 
@@ -95,8 +96,13 @@ pub(crate) fn plan(
             Job::Remove(id) => package_manager::plan_remove(context, &project, id),
             Job::Update(id) => package_manager::plan_update(context, &project, id.as_deref()),
             Job::Restore => package_manager::plan_restore(context, &project, false),
+            Job::ReturnToPublished(id) => package_manager::plan_return(context, &project, id),
             // Have their own tasks.
-            Job::CheckUpdates | Job::CopySample(_) | Job::New(_) | Job::EditInProject(_) => {
+            Job::CheckUpdates
+            | Job::CopySample(_)
+            | Job::New(_)
+            | Job::EditInProject(_)
+            | Job::Look => {
                 unreachable!("these plan nothing")
             }
         };
@@ -109,6 +115,7 @@ pub(crate) fn plan(
                 notes: plan.notes.clone(),
                 used_by: plan.used_by.clone(),
                 used_by_incomplete: plan.used_by_incomplete,
+                lost: plan.lost.clone(),
             };
             (preview, Box::new(plan))
         });
@@ -184,6 +191,21 @@ pub(crate) fn copy_sample(
             .map_err(Stop::from);
         let error = failure_of(&copied);
         (News::Copied(copied), error)
+    })
+}
+
+/// Read what the release `request` means says about itself.
+pub(crate) fn look(
+    title: String,
+    request: AddRequest,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |context| {
+        let peek = package_manager::peek_add(context, &request)
+            .map(Box::new)
+            .map_err(Stop::from);
+        let error = failure_of(&peek);
+        (News::Looked(peek), error)
     })
 }
 

@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use engine_fs::virtual_fs;
 
 use crate::check::new_package;
+use crate::id::GitHubRepo;
 use crate::id::{check_local_path, check_package_id};
 use crate::lock::{Lock, LockedPackage};
-use crate::manifest::{Manifest, MANIFEST_FILE};
+use crate::manifest::{version, Manifest, MANIFEST_FILE};
 use crate::plan::{agreement, check_project, Plan};
-use crate::project::{self, disk_error, read_optional, Files};
+use crate::project::{self, disk_error, read_optional, Asked, Entry, Files, Published};
+use crate::resolve::Source;
 use crate::snapshot::{inspect_folder, join};
 use crate::store;
 use crate::trust;
@@ -113,7 +115,7 @@ pub fn new_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()>
     let result = (|| -> Result<()> {
         new_package(&folder, id)?;
         let (manifest, _) = read(project, id, &path)?;
-        let descriptor = project::set_local(&before.descriptor, id, &path)?;
+        let descriptor = project::set_local(&before.descriptor, id, &path, None)?;
         let mut packages = lock.packages.clone();
         packages.push(LockedPackage::local(
             id.to_owned(),
@@ -147,6 +149,27 @@ pub fn edit_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()
     if snapshot.sha256 != locked.sha256 {
         return refused(format!("the files of `{id}` changed: restore it first"));
     }
+    // Kept with the entry, to go back to.
+    let listed = before.entries()?.remove(id);
+    let asked = match listed.as_ref().map(|entry| &entry.asked) {
+        Some(Asked::Rev(_)) => Asked::Rev(locked.commit.clone()),
+        _ => Asked::Version(version(&locked.version, "Pulsar.lock")?),
+    };
+    let source_of_entry = match &listed {
+        Some(entry) => entry.source.clone(),
+        None => Source {
+            repo: GitHubRepo::parse(&locked.github)?,
+            folder: locked.folder.clone(),
+        },
+    };
+    let published = Published {
+        entry: Entry {
+            source: source_of_entry,
+            asked,
+        },
+        commit: locked.commit.clone(),
+        listed: listed.is_some(),
+    };
     let (path, folder) = free_folder(project, id)?;
     let staging = join(project, "packages").join(format!(".copy-{}", std::process::id()));
     if virtual_fs::is_symlink(&staging).is_ok() {
@@ -165,7 +188,7 @@ pub fn edit_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()
             virtual_fs::create_file(&to, &data).map_err(|e| disk_error(&to, e))?;
         }
         virtual_fs::rename(&staging, &folder).map_err(|e| disk_error(&folder, e))?;
-        let descriptor = project::set_local(&before.descriptor, id, &path)?;
+        let descriptor = project::set_local(&before.descriptor, id, &path, Some(&published))?;
         let mut packages: Vec<LockedPackage> = lock
             .packages
             .iter()

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use git2::{Oid, Repository, Signature};
 use package_manager::{
-    add, edit_in_project, mount_installed, new_in_project, plan_add, remove, restore, status,
-    update, AddRequest, Context, Error, Limits, Remotes, Status, Version,
+    add, apply, edit_in_project, mount_installed, new_in_project, peek_add, plan_add, plan_return,
+    remove, restore, status, update, AddRequest, Context, Error, Limits, Remotes, Status, Version,
 };
 
 const PROJECT: &str = "# mine\n[project]\nname = \"Test\"\n";
@@ -945,4 +945,187 @@ fn a_downloaded_package_is_read_only_until_it_is_copied_into_the_project() {
     // Editing its files does not make the two files disagree.
     world.with(|ctx| restore(ctx, &project, true)).unwrap();
     engine_fs::virtual_fs::unmount_project(&project);
+}
+
+#[test]
+fn restore_refuses_a_package_that_needs_a_newer_engine() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "engine = \"0.3.3\"\n");
+    world.add("pack", None).unwrap();
+    let before = world.snapshot();
+    let cancel = AtomicBool::new(false);
+    let older = Context {
+        remotes: world.remotes(),
+        engine: Version::new(0, 3, 2),
+        limits: Limits::default(),
+        cancel: &cancel,
+        progress: &|_| {},
+    };
+    let error = restore(&older, &world.project(), true)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("needs engine 0.3.3"), "{error}");
+    assert_eq!(world.snapshot(), before);
+}
+
+#[test]
+fn restore_says_when_a_tag_moved_or_went_and_installs_the_locked_commit() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    let store = world.project().join(".pulsar");
+    let notes = || {
+        std::fs::remove_dir_all(&store).unwrap();
+        world.with(|ctx| restore(ctx, &world.project(), true).unwrap().notes)
+    };
+    assert!(notes().is_empty());
+
+    world.package("pack", "1.0.0", "moved", "");
+    let moved = notes();
+    assert!(moved[0].contains("names another commit"), "{moved:?}");
+    assert_eq!(world.data("pack"), "one");
+
+    world
+        .repository("pack")
+        .find_reference("refs/tags/v1.0.0")
+        .unwrap()
+        .delete()
+        .unwrap();
+    let gone = notes();
+    assert!(gone[0].contains("no longer has a tag"), "{gone:?}");
+
+    // Nothing to download: nothing is asked of the repository.
+    let here = world.with(|ctx| restore(ctx, &world.project(), true).unwrap().notes);
+    assert!(here.is_empty(), "{here:?}");
+    // Without the network there is nothing to say, and it still restores.
+    std::fs::remove_dir_all(&store).unwrap();
+    restore_offline(&world, &world.project()).unwrap();
+    assert_eq!(world.data("pack"), "one");
+}
+
+#[test]
+fn a_copy_returns_to_the_published_package_and_its_folder_goes_to_the_trash() {
+    let world = World::new();
+    let manifest = "id = \"acme.pack\"\nversion = \"1.0.0\"\ncontent = \"content\"\n";
+    let commit = world.release(
+        "pack",
+        "v1.0.0",
+        &[
+            ("pulsar-package.toml", manifest.as_bytes(), FILE),
+            ("content/data.txt", b"one", FILE),
+            // The copy holds this class too: it must not refuse the return.
+            (
+                "content/Rock.class/class.json",
+                b"{\"class_id\":\"rock\"}",
+                FILE,
+            ),
+        ],
+    );
+    world.add("pack", None).unwrap();
+    let lock = world.text("Pulsar.lock");
+    let project = world.project();
+    world
+        .with(|ctx| edit_in_project(ctx, &project, "acme.pack"))
+        .unwrap();
+    assert!(world.text("Pulsar.toml").contains(&commit.to_string()));
+    let copy = project.join("packages/acme.pack");
+    std::fs::write(copy.join("content/data.txt"), "mine").unwrap();
+    std::fs::write(copy.join("content/new.txt"), "new").unwrap();
+
+    let plan = world
+        .with(|ctx| plan_return(ctx, &project, "acme.pack"))
+        .unwrap();
+    assert_eq!(
+        plan.lost,
+        [
+            "packages/acme.pack/content/data.txt",
+            "packages/acme.pack/content/new.txt"
+        ]
+    );
+    assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+    assert!(copy.is_dir(), "planning takes nothing away");
+    world.with(|ctx| apply(ctx, &plan)).unwrap();
+
+    assert!(!copy.exists());
+    let trashed = project.join(".pulsar/trash/packages/acme.pack-1/content/data.txt");
+    assert_eq!(std::fs::read_to_string(trashed).unwrap(), "mine");
+    assert!(!world.text("Pulsar.toml").contains("path ="));
+    assert_eq!(world.text("Pulsar.lock"), lock);
+    assert_eq!(world.data("pack"), "one");
+
+    // One made in the project has nothing to return to.
+    world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .unwrap();
+    assert!(world
+        .with(|ctx| plan_return(ctx, &project, "me.kit"))
+        .is_err());
+}
+
+#[test]
+fn what_a_release_says_is_read_without_downloading_it() {
+    let world = World::new();
+    let manifest = |version: &str, engine: &str| {
+        format!("id = \"acme.pack\"\nname = \"Pack\"\nversion = \"{version}\"\ncontent = \"content\"\nengine = \"{engine}\"\n")
+    };
+    let release = |version: &str, engine: &str| {
+        world.release(
+            "pack",
+            &format!("v{version}"),
+            &[
+                (
+                    "pulsar-package.toml",
+                    manifest(version, engine).as_bytes(),
+                    FILE,
+                ),
+                ("README.md", b"# Pack\nRocks.\n", FILE),
+                ("content/data.txt", version.as_bytes(), FILE),
+            ],
+        )
+    };
+    let fitting = release("1.0.0", "0.3.0");
+    release("1.1.0", "9.0.0");
+    let before = world.snapshot();
+    let request = AddRequest {
+        github: "acme/pack".into(),
+        ..AddRequest::default()
+    };
+    let peek = world.with(|ctx| peek_add(ctx, &request)).unwrap();
+    assert_eq!(
+        (peek.id.as_str(), peek.name.as_str(), peek.version.as_str()),
+        ("acme.pack", "Pack", "1.0.0")
+    );
+    assert_eq!(peek.commit, fitting.to_string());
+    assert_eq!(peek.readme.as_deref(), Some("# Pack\nRocks.\n"));
+    assert!(peek.newer_engine.is_none() && !peek.has_code && !peek.readme_cut);
+    assert!(peek.notes[0].contains("1.1.0"), "{:?}", peek.notes);
+    assert_eq!(world.snapshot(), before);
+    // Nothing of the package was fetched.
+    let cached = Repository::open_bare(world.cache().join("acme__pack.git")).unwrap();
+    assert!(cached.find_commit(fitting).is_err());
+
+    // Asked for by name, one the engine is too old for is shown as such.
+    let newer = AddRequest {
+        version: Some("1.1.0".into()),
+        ..request
+    };
+    let peek = world.with(|ctx| peek_add(ctx, &newer)).unwrap();
+    assert_eq!(peek.newer_engine.as_deref(), Some("9.0.0"));
+
+    // One with plugins is shown, and says so.
+    world.release(
+        "code",
+        "v1.0.0",
+        &[(
+            "pulsar-package.toml",
+            b"id = \"acme.code\"\nversion = \"1.0.0\"\nplugins = [\"plugin\"]\n",
+            FILE,
+        )],
+    );
+    let code = AddRequest {
+        github: "acme/code".into(),
+        ..AddRequest::default()
+    };
+    let peek = world.with(|ctx| peek_add(ctx, &code)).unwrap();
+    assert!(peek.has_code && peek.readme.is_none());
 }

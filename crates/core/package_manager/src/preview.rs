@@ -387,7 +387,7 @@ pub fn preview_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> R
     if total > ctx.limits.project_bytes {
         return refused("together the packages are larger than a project may hold");
     }
-    check_collisions(project, &snapshots)?;
+    check_collisions(project, &snapshots, None)?;
     check_plugin_names(project, &plugins)?;
 
     let off =

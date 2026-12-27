@@ -10,20 +10,25 @@ use engine_fs::UNINDEXED_DIRS;
 use crate::content::CLASS_FILE;
 use crate::local;
 use crate::project::{local_entries, read_optional, Files};
-use crate::snapshot::{asset_table, class_id, class_name, Snapshot};
+use crate::snapshot::{asset_table, class_id, class_name, join, Snapshot};
 use crate::{refused, Result};
 
 /// A class's name and id, and an asset's id, are one thing's in a project. A
 /// copy in a package is refused here, before the registry could meet both.
+///
+/// `going` is the folder of a `path` package this change takes out of the
+/// project: what it holds is not counted.
 pub(crate) fn check_collisions(
     project: &Path,
     snapshots: &BTreeMap<String, Arc<Snapshot>>,
+    going: Option<&str>,
 ) -> Result<()> {
+    let going = going.map(|path| join(project, path));
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
     let mut assets: BTreeMap<String, String> = BTreeMap::new();
     if snapshots.values().any(|s| !s.classes.is_empty()) {
-        for (name, id, file) in project_classes(project) {
+        for (name, id, file) in classes_outside(project, going.as_deref()) {
             names.insert(name, file.clone());
             ids.insert(id, file);
         }
@@ -36,6 +41,9 @@ pub(crate) fn check_collisions(
             }
         }
         for (package, content) in local_contents(project)? {
+            if going.as_ref().is_some_and(|g| content.starts_with(g)) {
+                continue;
+            }
             if let Some(text) = read_optional(&content.join("asset_ids.json"))? {
                 for (id, path) in asset_table(text.as_bytes(), "asset_ids.json")? {
                     assets.insert(id, format!("{package}: {path}"));
@@ -81,6 +89,11 @@ fn local_contents(project: &Path) -> Result<Vec<(String, PathBuf)>> {
 
 /// `(name, id, file)` of the project's own classes.
 pub(crate) fn project_classes(project: &Path) -> Vec<(String, String, String)> {
+    classes_outside(project, None)
+}
+
+/// [`project_classes`] without those below `skipped`.
+fn classes_outside(project: &Path, skipped: Option<&Path>) -> Vec<(String, String, String)> {
     let mut found = Vec::new();
     let mut folders = vec![(project.to_path_buf(), 0usize)];
     while let Some((folder, depth)) = folders.pop() {
@@ -94,6 +107,7 @@ pub(crate) fn project_classes(project: &Path) -> Vec<(String, String, String)> {
                 let skip = UNINDEXED_DIRS.contains(&entry.name.as_str())
                     || entry.name == ".pulsar"
                     || (depth == 0 && entry.name == "plugins")
+                    || skipped == Some(path.as_path())
                     || virtual_fs::is_symlink(&path).unwrap_or(true);
                 if !skip && depth < 32 {
                     folders.push((path, depth + 1));

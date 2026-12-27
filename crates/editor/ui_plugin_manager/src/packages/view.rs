@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Overview, Plan};
+use package_manager::{AddRequest, Incoming, Overview, Peek, Plan};
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -23,6 +23,8 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 
 /// The most files of one package the review lists.
 const FILES_SHOWN: usize = 200;
+/// The most lines of a README a look shows.
+const README_LINES: usize = 200;
 
 /// What the window holds for packages.
 pub(crate) struct Packages {
@@ -127,6 +129,8 @@ fn title_of(job: &Job) -> String {
         Job::CopySample(id) => t!("Packages.Progress.CopySample", id = id),
         Job::New(id) => t!("Packages.Progress.New", id = id),
         Job::EditInProject(id) => t!("Packages.Progress.Edit", id = id),
+        Job::ReturnToPublished(id) => t!("Packages.Progress.Return", id = id),
+        Job::Look => t!("Packages.Progress.Look"),
     }
     .into_owned()
 }
@@ -239,18 +243,20 @@ impl PluginManagerWindow {
         let Some(project) = self.packages.project.clone() else {
             return;
         };
-        if job != Job::CheckUpdates {
+        // Neither changes the project.
+        if !matches!(job, Job::CheckUpdates | Job::Look) {
             if let Some(kind) = blocked() {
                 self.refuse(kind, cx);
                 return;
             }
         }
         let request = match &job {
-            Job::Add => self.add_request(cx),
+            Job::Add | Job::Look => self.add_request(cx),
             Job::ChangeVersion(id) => self.version_request(id, cx),
             _ => AddRequest::default(),
         };
-        if matches!(job, Job::Add | Job::ChangeVersion(_)) && request.github.is_empty() {
+        if matches!(job, Job::Add | Job::Look | Job::ChangeVersion(_)) && request.github.is_empty()
+        {
             return;
         }
         if matches!(job, Job::CopySample(_)) && self.packages.sample.is_none() {
@@ -263,6 +269,7 @@ impl PluginManagerWindow {
         let title = title_of(&job);
         self.packages.running = Some(match job {
             Job::CheckUpdates => ops::check_updates(title, project, news),
+            Job::Look => ops::look(title, request, news),
             Job::CopySample(id) => {
                 let path = self.packages.sample.take().map(|(_, path)| path);
                 ops::copy_sample(title, id, path.unwrap_or_default(), project, news)
@@ -320,6 +327,10 @@ impl PluginManagerWindow {
                 self.reload(cx);
             }
             News::Copied(result) => self.packages.session.copied(token, result),
+            News::Looked(result) => self
+                .packages
+                .session
+                .looked(token, result.map(|peek| *peek)),
         }
         cx.notify();
     }
@@ -408,6 +419,7 @@ impl PluginManagerWindow {
         ] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
+        self.packages.session.peek = None;
         self.packages.making = false;
         self.packages.adding = true;
         cx.notify();
@@ -672,6 +684,15 @@ impl PluginManagerWindow {
                         ),
                 )
                 .child(
+                    Button::new("look-at-package")
+                        .small()
+                        .label(t!("Packages.Button.Look").into_owned())
+                        .disabled(!idle)
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.start_package_job(Job::Look, cx)),
+                        ),
+                )
+                .child(
                     Button::new("close-add-package")
                         .small()
                         .ghost()
@@ -684,6 +705,9 @@ impl PluginManagerWindow {
                 )
                 .into_any_element(),
         );
+        if let Some(peek) = &self.packages.session.peek {
+            body.push(render_peek(peek, cx));
+        }
         body
     }
 
@@ -710,7 +734,12 @@ impl PluginManagerWindow {
                 t!("Packages.Review.Title.ChangeVersion"),
                 t!("Packages.Button.Confirm.ChangeVersion"),
             ),
+            Job::ReturnToPublished(_) => (
+                t!("Packages.Review.Title.Return"),
+                t!("Packages.Button.Confirm.Return"),
+            ),
             Job::Restore
+            | Job::Look
             | Job::CheckUpdates
             | Job::CopySample(_)
             | Job::New(_)
@@ -753,6 +782,30 @@ impl PluginManagerWindow {
                 t!("Packages.Review.Download", size = total).into_owned(),
                 cx,
             ));
+        }
+        if matches!(job, Job::ReturnToPublished(_)) {
+            if preview.lost.is_empty() {
+                body.push(text_line(
+                    t!("Packages.Review.NothingLost").into_owned(),
+                    cx,
+                ));
+            } else {
+                body.push(heading(t!("Packages.Review.Lost").into_owned(), cx));
+                body.extend(
+                    preview
+                        .lost
+                        .iter()
+                        .take(FILES_SHOWN)
+                        .map(|file| text_line(file.clone(), cx)),
+                );
+                if preview.lost.len() > FILES_SHOWN {
+                    let more = preview.lost.len() - FILES_SHOWN;
+                    body.push(text_line(
+                        t!("Packages.Review.MoreFiles", count = more).into_owned(),
+                        cx,
+                    ));
+                }
+            }
         }
         if matches!(job, Job::Remove(_)) {
             body.push(text_line(
@@ -961,6 +1014,21 @@ impl PluginManagerWindow {
             edit.push(h_flex().child(button).into_any_element());
         }
 
+        if info.published {
+            let id = info.id.clone();
+            actions.push(
+                Button::new("return-package")
+                    .small()
+                    .ghost()
+                    .label(t!("Packages.Button.Return").into_owned())
+                    .disabled(!idle)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_package_job(Job::ReturnToPublished(id.clone()), cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
+
         let mut change_version = None;
         if info.listed && info.version.is_some() && info.local.is_none() {
             let id = info.id.clone();
@@ -1119,6 +1187,69 @@ fn banner(
                 .children(detail.map(|detail| text_line(detail, cx))),
         )
         .when_some(button, |this, button| this.child(button))
+        .into_any_element()
+}
+
+/// What a release says about itself. Everything in it is the package
+/// author's text, shown as plain text.
+fn render_peek(peek: &Peek, cx: &App) -> AnyElement {
+    let license = if peek.license.is_empty() {
+        t!("Packages.Details.NoLicense").into_owned()
+    } else {
+        peek.license.clone()
+    };
+    let mut lines = vec![
+        format!("{} · {}", peek.id, peek.source),
+        peek.description.clone(),
+        t!("Packages.Details.License", license = license).into_owned(),
+    ];
+    if let Some(engine) = &peek.newer_engine {
+        lines.push(t!("Packages.Peek.Engine", engine = engine).into_owned());
+    }
+    if peek.has_code {
+        lines.push(t!("Packages.Peek.Code").into_owned());
+    }
+    if !peek.dependencies.is_empty() {
+        let ids = peek.dependencies.join(", ");
+        lines.push(t!("Packages.Details.Needs", ids = ids).into_owned());
+    }
+    if !peek.requires.is_empty() {
+        let plugins = peek.requires.join(", ");
+        lines.push(t!("Packages.Peek.Plugins", plugins = plugins).into_owned());
+    }
+    lines.extend(peek.notes.iter().cloned());
+    lines.push(t!("Packages.Peek.Unchecked").into_owned());
+    let readme = match &peek.readme {
+        Some(readme) => readme
+            .lines()
+            .take(README_LINES)
+            .map(|line| text_line(line.to_owned(), cx))
+            .collect(),
+        None => vec![text_line(t!("Packages.Peek.NoReadme").into_owned(), cx)],
+    };
+    v_flex()
+        .w_full()
+        .p_3()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .child(heading(format!("{} {}", peek.name, peek.version), cx))
+        .children(
+            lines
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .map(|line| text_line(line, cx)),
+        )
+        .child(
+            v_flex()
+                .id("package-readme")
+                .w_full()
+                .pt_2()
+                .max_h(px(320.))
+                .overflow_y_scroll()
+                .children(readme),
+        )
         .into_any_element()
 }
 

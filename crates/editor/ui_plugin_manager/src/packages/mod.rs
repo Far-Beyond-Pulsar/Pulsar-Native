@@ -1,7 +1,8 @@
 //! The project's packages from GitHub (`package_manager`) in the Extensions
 //! window: what the editor shell calls, and the window's part.
 //!
-//! Nothing here uses the network unless the person pressed a button for it.
+//! Nothing here uses the network unless the person pressed a button for it, or
+//! turned on downloading a project's packages when it opens.
 
 mod ops;
 pub mod state;
@@ -11,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use editor_task_queue::{TaskDescription, TaskDuration};
-use gpui::{Context, UpdateGlobal as _, Window};
+use editor_task_queue::{TaskContext, TaskDescription, TaskDuration};
+use gpui::{AnyWindowHandle, Context, UpdateGlobal as _, Window};
 use package_manager::Status;
 use rust_i18n::t;
 use ui::{
@@ -140,44 +141,135 @@ pub fn project_problem(project: &Path) -> Option<Problem> {
     problem
 }
 
+/// Whether opening the project downloads what it waits for, instead of saying
+/// so: only when the person chose that, and only what the lock names. Files
+/// that disagree are never resolved unasked.
+fn downloads_on_open(problem: &Problem, chosen: bool) -> bool {
+    chosen && problem.key == "packages:missing"
+}
+
+/// Fetch what the lock of `project` names, and show it. Neither `Pulsar.toml`
+/// nor `Pulsar.lock` changes.
+fn download_locked(task: &TaskContext, project: &Path) -> Result<(), String> {
+    let cancel = AtomicBool::new(false);
+    let progress = |line: &str| {
+        task.set_phase(line);
+        if task.is_cancelled() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    let context = package_manager::Context {
+        remotes: package_manager::Remotes::github(package_manager::user_cache_dir()),
+        engine: package_manager::engine_version(),
+        limits: package_manager::Limits::default(),
+        cancel: &cancel,
+        progress: &progress,
+    };
+    let restored = package_manager::restore(&context, project, true)
+        .map_err(|error| error.to_string())
+        .and_then(|plan| {
+            for note in &plan.notes {
+                tracing::warn!("{note}");
+            }
+            // Not once another project opened meanwhile.
+            if engine_state::get_project_path()
+                .map(PathBuf::from)
+                .as_deref()
+                != Some(project)
+            {
+                return Ok(());
+            }
+            package_manager::mount_project_packages(&package_manager::user_cache_dir(), project)
+                .map_err(|error| error.to_string())
+        });
+    changed();
+    restored
+}
+
 /// Marks the notice, so that a second one replaces it.
 struct PackagesNotice;
 
 /// Tell the person a project that just opened waits for its packages. Offers
-/// Restore; downloads nothing until it is pressed.
+/// Restore; downloads nothing until it is pressed, unless the person turned on
+/// downloading on open.
 pub fn notify_missing<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     let Some(project) = engine_state::get_project_path().map(PathBuf::from) else {
         return;
     };
     let handle = window.window_handle();
+    let looked_at = project.clone();
     cx.in_task(
         TaskDescription::new(t!("Packages.Task.Status"), "packages", TaskDuration::Short),
-        move |_| project_problem(&project),
+        move |_| project_problem(&looked_at),
         move |_, problem, cx| {
             let Some(problem) = problem else { return };
-            let _ = handle.update(cx, |_, window, cx| {
-                let notice = Notification::warning(problem.detail.clone())
-                    .id::<PackagesNotice>()
-                    .title(problem.title.clone())
-                    .autohide(false)
-                    .action(|_, cx| {
-                        Button::new("restore-packages")
-                            .primary()
-                            .label(t!("Packages.Button.Restore").into_owned())
-                            .on_click(cx.listener(|notice, _, window, cx| {
-                                RESTORE_ASKED.store(true, Ordering::Relaxed);
-                                notice.dismiss(window, cx);
-                                cx.defer(|cx| {
-                                    WindowRegistry::update_global(cx, |registry, cx| {
-                                        registry.open("PluginManagerWindow", cx)
-                                    });
-                                    cx.refresh_windows();
-                                });
-                            }))
-                    });
-                window.push_notification(notice, cx);
-            });
+            if !downloads_on_open(
+                &problem,
+                engine_state::settings::download_packages_on_open(),
+            ) {
+                push_notice(handle, problem, cx);
+                return;
+            }
+            cx.in_task(
+                TaskDescription::new(
+                    t!("Packages.Progress.Restore"),
+                    "packages",
+                    TaskDuration::Long,
+                ),
+                move |task| download_locked(task, &project),
+                move |_, downloaded, cx| {
+                    if let Err(why) = downloaded {
+                        let problem = Problem {
+                            detail: why,
+                            ..problem
+                        };
+                        push_notice(handle, problem, cx);
+                    }
+                },
+            )
+            .detach();
         },
     )
     .detach();
+}
+
+/// A warning that stays, with Restore on it.
+fn push_notice<V: 'static>(handle: AnyWindowHandle, problem: Problem, cx: &mut Context<V>) {
+    let _ = handle.update(cx, |_, window, cx| {
+        let notice = Notification::warning(problem.detail.clone())
+            .id::<PackagesNotice>()
+            .title(problem.title.clone())
+            .autohide(false)
+            .action(|_, cx| {
+                Button::new("restore-packages")
+                    .primary()
+                    .label(t!("Packages.Button.Restore").into_owned())
+                    .on_click(cx.listener(|notice, _, window, cx| {
+                        RESTORE_ASKED.store(true, Ordering::Relaxed);
+                        notice.dismiss(window, cx);
+                        cx.defer(|cx| {
+                            WindowRegistry::update_global(cx, |registry, cx| {
+                                registry.open("PluginManagerWindow", cx)
+                            });
+                            cx.refresh_windows();
+                        });
+                    }))
+            });
+        window.push_notification(notice, cx);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_downloads_only_what_the_lock_names_and_only_when_chosen() {
+        let problem = |status| problem_of(&status).unwrap();
+        let missing = problem(Status::Missing(vec!["acme.pack".into()]));
+        assert!(downloads_on_open(&missing, true));
+        assert!(!downloads_on_open(&missing, false));
+        let changed = problem(Status::Changed("why".into()));
+        assert!(!downloads_on_open(&changed, true));
+    }
 }

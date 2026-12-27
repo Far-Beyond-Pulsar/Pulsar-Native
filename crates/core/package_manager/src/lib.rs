@@ -8,12 +8,13 @@
 //!
 //! A package the project is writing is listed by `path` instead: a folder of
 //! the project, shown at `plugins/<id>/` and writable there
-//! ([`new_in_project`], [`edit_in_project`]). Downloaded packages stay
-//! read-only.
+//! ([`new_in_project`], [`edit_in_project`]; [`plan_return`] goes back to
+//! the published one). Downloaded packages stay read-only.
 //!
 //! **Content only.** A package with plugins, native code, build scripts or
 //! scripts is refused, and nothing from a package is ever built or run.
-//! [`preview_add`] reads a package with plugins and lists what it would add and
+//! [`peek_add`] shows what a release says about itself before anything of it is
+//! downloaded. [`preview_add`] reads a package with plugins and lists what it would add and
 //! need, by reading its files: it writes nothing into the project and runs
 //! nothing.
 //!
@@ -22,7 +23,8 @@
 //! hooks, filters, links or submodules), and sizes are limited.
 //!
 //! Every change is planned first ([`plan_add`], [`plan_remove`],
-//! [`plan_update`], [`plan_restore`]) and then applied ([`apply`]), so a
+//! [`plan_update`], [`plan_restore`], [`plan_return`]) and then applied
+//! ([`apply`]), so a
 //! window can show the [`Plan`] before anything in the project changes. All of
 //! these block: call them off the UI thread. [`status`], [`installed`],
 //! [`overview`] and [`mount_installed`] never use the network.
@@ -41,6 +43,7 @@ mod lock;
 mod manifest;
 mod network;
 mod open;
+mod peek;
 mod plan;
 mod preview;
 mod project;
@@ -67,9 +70,10 @@ pub use open::{
     installed, mount_installed, mount_project_packages, overview, shown_is_stale, status,
     Installed, Overview, PackageInfo, Status,
 };
+pub use peek::{peek_add, Peek};
 pub use plan::{
-    available_updates, plan_add, plan_remove, plan_restore, plan_update, AddRequest, Change,
-    Incoming, Plan,
+    available_updates, plan_add, plan_remove, plan_restore, plan_return, plan_update, AddRequest,
+    Change, Incoming, Plan,
 };
 pub use preview::{preview_add, Preview};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};

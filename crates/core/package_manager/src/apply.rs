@@ -171,6 +171,13 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         }
         // Everything is fetched, written and checked: switch over.
         ctx.checkpoint()?;
+        let trash = plan
+            .retire
+            .as_deref()
+            .map(|path| (join(project, path), path))
+            .filter(|(folder, _)| virtual_fs::is_dir(folder))
+            .map(|(folder, path)| Ok::<_, Error>((folder, trash_slot(project, path)?)))
+            .transpose()?;
         for (staged, place, there, name) in new {
             let aside = there.then(|| staging.join(format!("old-{name}")));
             if let Some(aside) = &aside {
@@ -178,6 +185,12 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
             }
             moved.push((place.clone(), aside));
             virtual_fs::rename(&staged, &place).map_err(|e| disk_error(&place, e))?;
+        }
+        // A `path` package this change returns to the published one: kept in
+        // the project's trash, never deleted.
+        if let Some((folder, slot)) = trash {
+            virtual_fs::rename(&folder, &slot).map_err(|e| disk_error(&folder, e))?;
+            moved.push((folder, Some(slot)));
         }
         write_files(plan)
     })();
@@ -213,6 +226,27 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         }
     }
     Ok(())
+}
+
+/// An unused place in `.pulsar/trash/packages` for the folder at `path`.
+fn trash_slot(project: &Path, path: &str) -> Result<PathBuf> {
+    let mut dir = project.join(".pulsar");
+    for part in ["trash", "packages"] {
+        dir.push(part);
+        if virtual_fs::is_symlink(&dir).unwrap_or(false) {
+            return refused(format!("{} is a link, not a folder", dir.display()));
+        }
+    }
+    virtual_fs::create_dir_all(&dir).map_err(|e| disk_error(&dir, e))?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut number = 1u32;
+    loop {
+        let slot = dir.join(format!("{name}-{number}"));
+        if virtual_fs::is_symlink(&slot).is_err() {
+            return Ok(slot);
+        }
+        number += 1;
+    }
 }
 
 /// Write the blobs of a package: plain files, no checkout.

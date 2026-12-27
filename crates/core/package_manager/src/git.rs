@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use engine_fs::virtual_fs;
 use git2::{
@@ -121,6 +122,66 @@ impl Remotes {
             ));
         }
         Ok(remote)
+    }
+
+    /// The file `name` of `folder` at `commit`, without fetching the
+    /// repository; `None` when there is none. At most `most` bytes and one
+    /// more are read.
+    pub(crate) fn raw_file(
+        &self,
+        ctx: &Context<'_>,
+        repo: &GitHubRepo,
+        commit: &str,
+        folder: Option<&str>,
+        name: &str,
+        most: usize,
+    ) -> Result<Option<Vec<u8>>> {
+        let fail = |why: String| Error::Fetch(format!("{repo}, {name}: {why}"));
+        let path = match folder {
+            Some(folder) => format!("{folder}/{name}"),
+            None => name.to_owned(),
+        };
+        match &self.origin {
+            Origin::Offline => Err(Error::Offline(repo.to_string())),
+            Origin::Folder(folder) => {
+                let git = |e: git2::Error| fail(e.message().to_owned());
+                let repository = Repository::open_bare(folder.join(&repo.owner).join(&repo.name))
+                    .map_err(git)?;
+                let commit = Oid::from_str(commit).map_err(git)?;
+                let tree = repository
+                    .find_commit(commit)
+                    .and_then(|commit| commit.tree())
+                    .map_err(git)?;
+                let Ok(entry) = tree.get_path(Path::new(&path)) else {
+                    return Ok(None);
+                };
+                let blob = repository.find_blob(entry.id()).map_err(git)?;
+                let data = blob.content();
+                Ok(Some(data[..data.len().min(most + 1)].to_vec()))
+            }
+            Origin::GitHub => {
+                let mut url = reqwest::Url::parse("https://raw.githubusercontent.com")
+                    .map_err(|e| fail(e.to_string()))?;
+                url.path_segments_mut()
+                    .map_err(|()| fail("cannot be addressed".to_owned()))?
+                    .extend([repo.owner.as_str(), repo.name.as_str(), commit])
+                    .extend(path.split('/'));
+                let client = lfs::client_builder()
+                    .timeout(Duration::from_secs(30))
+                    // Never to another host.
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .map_err(|e| fail(e.to_string()))?;
+                let mut response = client.get(url).send().map_err(|e| fail(e.to_string()))?;
+                if response.status() == reqwest::StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                if !response.status().is_success() {
+                    return Err(fail(response.status().to_string()));
+                }
+                lfs::read_body(ctx, &mut response, most as u64).map(Some)
+            }
+        }
     }
 
     /// The tags of a repository and the commit each names now.
