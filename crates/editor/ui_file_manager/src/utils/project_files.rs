@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::Context;
+use gpui::{AnyWindowHandle, App, Context};
+use ui::notification::Notification;
+use ui::ContextModal as _;
 use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
@@ -23,6 +25,21 @@ fn remote(path: &Path) -> bool {
 
 fn exists(path: &Path) -> bool {
     engine_fs::virtual_fs::exists(path).unwrap_or(false)
+}
+
+/// Copy the file or folder `from` to `to`, which must not exist yet: it may
+/// have appeared since its name was picked. Blocks.
+fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(!exists(to), "{} already exists", to.display());
+    if let Some(folder) = to.parent() {
+        engine_fs::virtual_fs::create_dir_all(folder)?;
+    }
+    if remote(from) || remote(to) {
+        let data = engine_fs::virtual_fs::read_file(from)?;
+        engine_fs::virtual_fs::write_file(to, &data)
+    } else {
+        crate::utils::operations::copy_local(from, to)
+    }
 }
 
 /// Whether `a` and `b` are one local file: on a case-insensitive filesystem
@@ -175,14 +192,76 @@ impl FileManagerDrawer {
         self.clipboard = Some((paths, cut));
     }
 
+    /// Whether nothing may be called `path`: [`open_tabs::is_taken`], or a
+    /// copy that is still running will put its file there.
+    pub(crate) fn name_taken(&self, path: &Path, cx: &mut App) -> bool {
+        self.copying.contains(path) || open_tabs::is_taken(path, cx)
+    }
+
+    /// Copy each `(from, to)` in the background: a paste, duplicate or import
+    /// can be gigabytes. Copies run one at a time, in the order asked, and
+    /// quitting waits for them. Failures are shown in `window`; `then` gets
+    /// the copies that worked.
+    pub(crate) fn start_copies(
+        &mut self,
+        copies: Vec<(PathBuf, PathBuf)>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        if copies.is_empty() {
+            return;
+        }
+        let targets: Vec<PathBuf> = copies.iter().map(|(_, to)| to.clone()).collect();
+        self.copying.extend(targets.iter().cloned());
+        let done = editor_task_queue::writes::write("Copy project files", move || {
+            copies
+                .into_iter()
+                .map(|(from, to)| {
+                    let result = copy_new(&from, &to);
+                    (from, to, result)
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |drawer, cx| {
+            // Cancelled only when the copy panicked; its task says why.
+            let results = done.await.unwrap_or_default();
+            let _ = drawer.update(cx, |drawer, cx| {
+                for target in &targets {
+                    drawer.copying.remove(target);
+                }
+                let mut copied = Vec::new();
+                for (from, to, result) in results {
+                    match result {
+                        Ok(()) => copied.push((from, to)),
+                        Err(error) => {
+                            tracing::error!(?from, ?to, "copy: {error:#}");
+                            let message = format!("Could not copy to {}: {error:#}", to.display());
+                            if let Some(window) = window {
+                                let _ = window.update(cx, |_, window, cx| {
+                                    window.push_notification(Notification::error(message), cx);
+                                });
+                            }
+                        }
+                    }
+                }
+                drawer.files_changed(cx);
+                then(drawer, copied, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Paste the clipboard into `folder`. A name already taken there gets a
     /// "copy" suffix, so nothing is overwritten; a cut item already in
-    /// `folder` stays put. Returns where the items went.
+    /// `folder` stays put. Returns where the items went, or are going: copies
+    /// are made in the background.
     pub fn paste_into(&mut self, folder: &Path, cx: &mut Context<Self>) -> Vec<PathBuf> {
         let Some((items, is_cut)) = self.clipboard.clone() else {
             return Vec::new();
         };
         let (mut pasted, mut refused) = (Vec::new(), Vec::new());
+        let mut copies = Vec::new();
         for item in &items {
             let Some(name) = item.file_name().map(|n| n.to_string_lossy().to_string()) else {
                 continue;
@@ -203,27 +282,26 @@ impl FileManagerDrawer {
                 refused.push(item.clone());
                 continue;
             }
-            let target = free_name_where(folder, &name, |path| open_tabs::is_taken(path, cx));
+            let target = free_name_where(folder, &name, |path| self.name_taken(path, cx));
+            if !is_cut {
+                // Reserved now, so the next item does not pick it too.
+                self.copying.insert(target.clone());
+                copies.push((item.clone(), target.clone()));
+                pasted.push(target);
+                continue;
+            }
             // Through the virtual filesystem, or announced like its operations,
             // so the project's file index lists the result at once.
-            let result = if is_cut {
-                engine_fs::virtual_fs::rename(item, &target)
-            } else if remote(item) {
-                engine_fs::virtual_fs::read_file(item)
-                    .and_then(|data| engine_fs::virtual_fs::write_file(&target, &data))
-            } else {
-                crate::utils::operations::copy_local(item, &target)
-            };
-            match result {
+            match engine_fs::virtual_fs::rename(item, &target) {
                 Ok(()) => {
-                    if is_cut {
-                        open_tabs::renamed(item, &target, cx);
-                    }
+                    open_tabs::renamed(item, &target, cx);
                     pasted.push(target);
                 }
                 Err(error) => tracing::error!("paste: {}", error),
             }
         }
+        let window = cx.active_window();
+        self.start_copies(copies, window, cx, |_, _, _| {});
         if is_cut {
             // What is refused now can be pasted once its tab is closed.
             self.clipboard = (!refused.is_empty()).then_some((refused, true));
