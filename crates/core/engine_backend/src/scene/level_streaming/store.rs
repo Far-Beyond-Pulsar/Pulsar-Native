@@ -27,6 +27,12 @@ pub(super) struct Extent {
     len: usize,
 }
 
+impl Extent {
+    pub(super) fn bytes(&self) -> u64 {
+        self.len as u64
+    }
+}
+
 /// A cell as it is written. `SceneFile` and `SceneObject` leave out, when they
 /// are written, what only the editor's own writer writes: `components` and
 /// `locked`, which the world has too.

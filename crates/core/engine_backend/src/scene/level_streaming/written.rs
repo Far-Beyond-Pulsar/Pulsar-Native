@@ -5,13 +5,15 @@
 //! followed as they happen, in SceneDB's change journals, and only an instance
 //! that was written to is compared when its cell leaves.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use pulsar_scene_model::attachments::ComponentMeta;
 use pulsar_scene_model::journal_follower::{Behind, JournalFollower};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
 
-use super::StreamingClassRegistration;
+use super::{
+    SolidClassRegistration, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
+};
 
 /// The set is cleared of what is gone when it has grown to this, and then
 /// each time it has doubled.
@@ -53,8 +55,18 @@ impl Written {
     }
 }
 
+/// Whatever says how far it reaches, how solid it is, or that it does nothing.
 fn classes() -> impl Iterator<Item = &'static str> {
-    pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| class.class_name)
+    let reach = pulsar_plugins::registered::<StreamingClassRegistration>();
+    let solid = pulsar_plugins::registered::<SolidClassRegistration>();
+    let passive = pulsar_plugins::registered::<StreamingRoleRegistration>();
+    let passive = passive.filter(|class| class.role == StreamingRole::Passive);
+    let classes: BTreeSet<&str> = reach
+        .map(|class| class.class_name)
+        .chain(solid.map(|class| class.class_name))
+        .chain(passive.map(|class| class.class_name))
+        .collect();
+    classes.into_iter()
 }
 
 fn open(world: &World) -> Vec<ChangeCursor> {

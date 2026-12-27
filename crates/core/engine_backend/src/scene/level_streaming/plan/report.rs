@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use super::groups::Grouped;
 use super::{own_reaches, StreamingSettings, Tree};
 use crate::scene::hierarchy_transform::file_has_world_space_transforms;
 use crate::scene::runtime_level::{version_string, PreparedLevelFile};
@@ -18,8 +19,22 @@ pub enum KeptReason {
     /// A component's class declares a reach but this one has none (a mesh
     /// that is not a `.mesh` file, a directional light).
     UnknownReach(String),
+    /// A component's class acts by itself ([`StreamingRole::Behaviour`]).
+    ///
+    /// [`StreamingRole::Behaviour`]: crate::scene::level_streaming::StreamingRole::Behaviour
+    BehaviourClass(String),
+    /// A component's class is looked up from anywhere
+    /// ([`StreamingRole::Resident`]).
+    ///
+    /// [`StreamingRole::Resident`]: crate::scene::level_streaming::StreamingRole::Resident
+    ResidentClass(String),
+    /// Nothing in it says how far it matters.
+    NoExtent,
     /// The object with this id names it.
     ReferencedBy(String),
+    /// Objects that stream name it, and going together they would be too many
+    /// or too far apart.
+    GroupTooLarge,
     /// The level's World Settings name it.
     ReferencedByLevel,
     /// A saved game mentions it.
@@ -72,15 +87,15 @@ impl PreparedLevelFile {
         if file_has_world_space_transforms(&version_string(&self.file.version)) {
             return None;
         }
-        let tree = Tree::of(&self.file, &own_reaches(), &HashSet::new());
-        let (units, held) = tree.split(settings);
+        let mut tree = Tree::of(&self.file, &own_reaches(), &HashSet::new());
+        let Grouped { units, held } = tree.group(&self.file, settings);
         let with_components = |top: usize| {
             tree.objects_of(top)
                 .into_iter()
                 .filter(|object| tree.has_components[*object])
                 .count()
         };
-        let streaming = units.into_iter().map(with_components).sum();
+        let streaming = units.into_iter().flatten().map(with_components).sum();
 
         let mut kept: BTreeMap<&KeptReason, (Vec<String>, usize)> = BTreeMap::new();
         for top in held {
@@ -89,9 +104,7 @@ impl PreparedLevelFile {
                 .objects_of(top)
                 .into_iter()
                 .find_map(|at| Some((at, tree.reasons[at].as_ref()?)));
-            let Some((at, reason)) = cause else {
-                continue;
-            };
+            let (at, reason) = cause.unwrap_or((top, &KeptReason::NoExtent));
             let group = kept.entry(reason).or_default();
             group.0.push(self.file.objects[at].id.clone());
             group.1 += with_components(top);

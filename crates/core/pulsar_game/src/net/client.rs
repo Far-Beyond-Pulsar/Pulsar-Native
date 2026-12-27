@@ -141,6 +141,8 @@ impl Client {
             copy_of,
             ..
         } = object;
+        // The level's own, if it only waits for someone to come near it.
+        game.keep_from_streaming(world, &stable_id);
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Object {
                 entity,
@@ -243,8 +245,9 @@ impl Client {
                 }
                 ServerMessage::Destroyed { stable_id } => {
                     let mut store = store.write_traced();
-                    if let Some(entity) = store.world.entity_for(&stable_id) {
-                        Self::remove(game, &mut store.world, entity);
+                    match store.world.entity_for(&stable_id) {
+                        Some(entity) => Self::remove(game, &mut store.world, entity),
+                        None => game.destroyed_elsewhere(&stable_id),
                     }
                 }
                 ServerMessage::Refused { reason } => {

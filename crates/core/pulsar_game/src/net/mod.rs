@@ -69,6 +69,7 @@ pub use slots::InStep;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -524,10 +525,15 @@ impl TickLoop {
     /// Replicate `entity` (server): clients it is relevant to get it, its
     /// moves and its destruction.
     pub fn replicate(&mut self, entity: pulsar_scenedb::Entity) {
-        let mut store = self.scene_store.write_traced();
-        if store.world.is_alive(entity) {
-            store.world.insert(entity, Replicated);
+        let scene = self.scene_store.clone();
+        let mut store = scene.write_traced();
+        if !store.world.is_alive(entity) {
+            return;
         }
+        if let Some(id) = SceneWorldExt::stable_id_of(&store.world, entity).map(str::to_owned) {
+            self.keep_from_streaming(&mut store.world, &id);
+        }
+        store.world.insert(entity, Replicated);
     }
 
     /// The tick's network step. While a level is loading (`loading`) the
