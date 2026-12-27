@@ -24,6 +24,7 @@ fluids_plugin = { workspace = true }
 fog_plugin = { workspace = true }
 foliage_plugin = { workspace = true }
 gameplay_plugin = { workspace = true }
+geometry_plugin = { workspace = true }
 gi_plugin = { workspace = true }
 input_plugin = { workspace = true }
 lens_plugin = { workspace = true }
@@ -87,6 +88,7 @@ editor = [
     "fog_plugin/editor",
     "foliage_plugin/editor",
     "gameplay_plugin/editor",
+    "geometry_plugin/editor",
     "gi_plugin/editor",
     "input_plugin/editor",
     "lens_plugin/editor",
@@ -131,6 +133,8 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
+# Level geometry in the editor (tests/geometry.rs).
+geometry_kernel = { workspace = true }
 # Cars in a level against the bench they are tuned on (tests/vehicles.rs).
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }

@@ -6,6 +6,11 @@ use gpui::*;
 #[action(namespace = level_editor_toolbar, no_json)]
 pub struct SetToolMode(pub ToolModeId);
 
+/// An entry of the active tool mode's viewport context menu.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = level_editor_toolbar, no_json)]
+pub struct RunToolMenuItem(pub &'static str);
+
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = level_editor_toolbar, no_json)]
 pub struct SetViewportDebugMode(pub u32);

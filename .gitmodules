@@ -196,3 +196,6 @@
 	path = docs
 	url = https://github.com/Far-Beyond-Pulsar/docs.git
 	branch = main
+[submodule "plugins/vendor/geometry"]
+	path = plugins/vendor/geometry
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Geometry.git

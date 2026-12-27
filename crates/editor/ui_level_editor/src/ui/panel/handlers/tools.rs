@@ -111,15 +111,102 @@ impl LevelEditorPanel {
         self.after_mode_took(consumed, cx)
     }
 
+    /// A key of the selected mode, by its binding. A text field or camera
+    /// navigation keeps the key, and so does the editor when the mode says it
+    /// is not for it.
+    pub(in crate::ui::panel) fn run_mode_shortcut(
+        &mut self,
+        shortcut: &crate::extend::ModeShortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_editor_keys(window, cx) || !(shortcut.run)(&mut self.shared_state.write()) {
+            cx.propagate();
+            return;
+        }
+        self.after_mode_took(true, cx);
+    }
+
     /// A consumed key or command may have changed the selection and what the
     /// tool views show.
     fn after_mode_took(&mut self, consumed: bool, cx: &mut Context<Self>) -> bool {
+        let camera = self.tool_camera(cx);
+        crate::tool_modes::ToolModeDispatcher::apply_requested_mode(
+            &mut self.shared_state.write(),
+            &self.gpu_engine,
+            camera,
+        );
         if consumed {
             self.sync_gizmo_to_helio();
             self.notify_tool_views(cx);
             cx.notify();
         }
         consumed
+    }
+
+    /// Tell the active tool mode a key it may be holding was released.
+    pub(in crate::ui::panel) fn mode_key_released(
+        &mut self,
+        key: &gpui::Keystroke,
+        cx: &mut Context<Self>,
+    ) {
+        let camera = self.tool_camera(cx);
+        crate::tool_modes::ToolModeDispatcher::dispatch_key_up(
+            &mut self.shared_state.write(),
+            &self.gpu_engine,
+            key,
+            camera,
+        );
+        cx.notify();
+    }
+
+    /// In Level Edit, a key a plugin registered for the selected object
+    /// enters its mode and is offered to it.
+    pub(in crate::ui::panel) fn key_enters_mode(
+        &mut self,
+        key: &gpui::Keystroke,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use engine_backend::scene::SceneWorldExt as _;
+        if key.modifiers.modified() {
+            return false;
+        }
+        let mode = {
+            let state = self.shared_state.read();
+            if state.editor.tool_mode_registry.selected_id()
+                != crate::tool_modes::ToolModeId::LEVEL_EDIT
+            {
+                return false;
+            }
+            let world = state.scene.world();
+            world.selected_entity().and_then(|selected| {
+                crate::extend::selection_mode_for_key(&world, selected, key.key.as_str())
+                    .map(|entry| crate::tool_modes::ToolModeId(entry.mode))
+            })
+        };
+        let Some(mode) = mode else {
+            return false;
+        };
+        self.shared_state.write().editor.requested_tool_mode = Some(mode);
+        self.after_mode_took(true, cx);
+        self.mode_takes_key(key, cx);
+        true
+    }
+
+    pub(in crate::ui::panel) fn on_run_tool_menu_item(
+        &mut self,
+        action: &toolbar::RunToolMenuItem,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let camera = self.tool_camera(cx);
+        crate::tool_modes::ToolModeDispatcher::dispatch_menu(
+            &mut self.shared_state.write(),
+            &self.gpu_engine,
+            action.0,
+            camera,
+        );
+        self.after_mode_took(true, cx);
     }
 
     // Action handlers

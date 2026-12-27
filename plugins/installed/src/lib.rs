@@ -40,6 +40,7 @@ pub use fluids_plugin;
 pub use fog_plugin;
 pub use foliage_plugin;
 pub use gameplay_plugin;
+pub use geometry_plugin;
 pub use gi_plugin;
 pub use input_plugin;
 pub use lens_plugin;

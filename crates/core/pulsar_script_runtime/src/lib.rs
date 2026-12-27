@@ -75,7 +75,7 @@ mod state;
 mod watched;
 mod wire;
 
-pub use class::{BEGIN_PLAY, END_PLAY, TICK};
+pub use class::{BEGIN_PLAY, CONSTRUCT, END_PLAY, TICK};
 pub use error::{ErrorDetails, RuntimeError};
 pub use event_host::EventHost;
 pub use json::{value_from_json, value_from_json_with};
