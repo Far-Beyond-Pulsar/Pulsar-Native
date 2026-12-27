@@ -76,6 +76,10 @@ pub struct SceneDomain {
     pub class_updates: u64,
     /// Currently open scene file path.
     pub current_scene: Option<PathBuf>,
+    /// Bumped when another level is opened or created, not when this one is
+    /// saved under another name. Unlike [`Self::current_scene`] it tells two
+    /// never-saved levels apart.
+    pub level_epoch: u64,
     /// The level file being loaded, until it is the current one or its load
     /// failed (see [`Self::begin_opening`]).
     opening: Option<PathBuf>,
@@ -228,6 +232,7 @@ impl Default for SceneDomain {
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
+            level_epoch: 0,
             opening: None,
             choosing: false,
             loading: false,
@@ -261,6 +266,7 @@ impl SceneDomain {
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
+            level_epoch: self.level_epoch,
             opening: self.opening.clone(),
             choosing: self.choosing,
             loading: self.loading,
@@ -411,6 +417,7 @@ impl SceneDomain {
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
+            self.level_epoch = self.level_epoch.wrapping_add(1);
         }
         self.document = document;
         self.adopt_history();

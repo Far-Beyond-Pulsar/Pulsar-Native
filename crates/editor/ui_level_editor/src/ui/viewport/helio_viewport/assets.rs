@@ -1,6 +1,234 @@
 use super::*;
+use crate::scene_edit::classes::{self, HeldClass};
+use editor_task_queue::{TaskDescription, TaskDuration};
+
+/// How soon a class that could not be read is read again while it is dragged.
+const CLASS_READ_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Where reading the dragged class is.
+pub(super) enum ClassRead {
+    Reading,
+    Ready(HeldClass),
+    Failed(Instant),
+}
+
+/// Read the class in `dir` on an editor task and hand the result to `apply`
+/// on the UI thread. A drag previews and places from it, so the drop reads no
+/// file on the UI thread.
+fn read_class(
+    dir: PathBuf,
+    window: &mut Window,
+    cx: &mut Context<HelioViewport>,
+    apply: impl FnOnce(
+            &mut HelioViewport,
+            Result<HeldClass, String>,
+            &mut Window,
+            &mut Context<HelioViewport>,
+        ) + 'static,
+) {
+    let (send, receive) = smol::channel::bounded(1);
+    let description =
+        TaskDescription::new("Read a class to place it", "classes", TaskDuration::Short);
+    editor_task_queue::global().submit(description, move |_| {
+        let _ = send.send_blocking(classes::read_class_dir(&dir));
+        Ok::<(), String>(())
+    });
+    cx.spawn_in(window, async move |viewport, cx| {
+        let read = receive
+            .recv()
+            .await
+            .unwrap_or_else(|_| Err("The class could not be read".to_string()));
+        let _ = viewport.update_in(cx, |viewport, window, cx| apply(viewport, read, window, cx));
+    })
+    .detach();
+}
 
 impl HelioViewport {
+    /// The dragged class at `path`, if it has been read and not updated since;
+    /// otherwise a read of it is started and the preview waits.
+    fn placement_class(
+        &mut self,
+        path: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<HeldClass> {
+        match &self.placement_class {
+            Some((of, read)) if of.as_path() == path => match read {
+                ClassRead::Reading => return None,
+                ClassRead::Ready(held) if held.current().is_some() => return Some(held.clone()),
+                ClassRead::Failed(at) if at.elapsed() < CLASS_READ_RETRY => return None,
+                ClassRead::Ready(_) | ClassRead::Failed(_) => {}
+            },
+            _ => {}
+        }
+        let path = path.to_path_buf();
+        self.placement_class = Some((path.clone(), ClassRead::Reading));
+        read_class(
+            path.clone(),
+            window,
+            cx,
+            move |viewport, read, window, cx| {
+                // Another drag may have asked for another class since.
+                let wanted = matches!(
+                    &viewport.placement_class,
+                    Some((of, ClassRead::Reading)) if *of == path
+                );
+                if !wanted {
+                    return;
+                }
+                // The drag is over: a later one reads the class again.
+                if !cx.has_active_drag() {
+                    viewport.placement_class = None;
+                    return;
+                }
+                let read = match read {
+                    Ok(held) => ClassRead::Ready(held),
+                    Err(error) => {
+                        tracing::warn!("Could not read the dragged class: {error}");
+                        ClassRead::Failed(Instant::now())
+                    }
+                };
+                viewport.placement_class = Some((path.clone(), read));
+                if let Some((payload, (x, y))) = viewport.pending_placement.clone() {
+                    if PathBuf::from(&payload.engine_path) == path {
+                        viewport.update_active_placement(&payload, x, y, window, cx);
+                    }
+                }
+            },
+        );
+        None
+    }
+
+    /// A Blueprint was released before its class was read: place it where it
+    /// was released once it is, unless the level is no longer the one it was
+    /// dropped on.
+    fn place_class_when_read(
+        &mut self,
+        payload: &AssetPayload,
+        (norm_x, norm_y): (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let position = self
+            .gpu_engine
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .editor_placement_position(norm_x, norm_y, None);
+        let level = self.shared_state.read().scene.level_epoch;
+        let name = payload.name.clone();
+        self.placement_class = None;
+        self.pending_placement = None;
+        self.placement_retry_needed = false;
+        read_class(
+            PathBuf::from(&payload.engine_path),
+            window,
+            cx,
+            move |viewport, read, window, cx| {
+                let placed =
+                    read.and_then(|held| viewport.place_held_class(&held, position, level));
+                match placed {
+                    Ok(()) => window.push_notification(
+                        Notification::success(t!("Notification.Title.AddedToScene").to_string())
+                            .message(t!("Notification.Message.Placed", name => &name).to_string()),
+                        cx,
+                    ),
+                    Err(error) => {
+                        tracing::error!("Failed to place {name}: {error}");
+                        window.push_notification(
+                            Notification::error(
+                                t!("Notification.Title.PlacementFailed").to_string(),
+                            )
+                            .message(
+                                t!(
+                                    "Notification.Message.FailedToPlace",
+                                    name => &name,
+                                    error => error
+                                )
+                                .to_string(),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+            },
+        );
+    }
+
+    /// Place a class read after its drop, as one undo step.
+    fn place_held_class(
+        &mut self,
+        held: &HeldClass,
+        position: Option<[f64; 3]>,
+        level: u64,
+    ) -> Result<(), String> {
+        let template = held
+            .current()
+            .ok_or("The class changed while it was read; drop it again")?;
+        let position = position.ok_or("There is no position under the release point")?;
+        let mut state = self.shared_state.write();
+        if state.scene.level_epoch != level
+            || state.scene.is_play_mode()
+            || state.scene.is_loading()
+        {
+            return Err("The level it was dropped on is no longer open for editing".to_string());
+        }
+        let before = crate::scene_edit::history::capture_history_subset(&state.scene.world(), &[]);
+        let transform = Transform {
+            position,
+            ..Transform::default()
+        };
+        let id = classes::instantiate_template(
+            &mut state.scene.world_mut(),
+            template,
+            Default::default(),
+            None,
+            &transform,
+            None,
+        )
+        .and_then(|ids| ids.into_iter().next())
+        .ok_or("Could not place the class")?;
+        Self::commit_placement(&mut state, id, before, None);
+        Ok(())
+    }
+
+    /// Record a placed object as one undo step, move it to `release_position`
+    /// and select it.
+    fn commit_placement(
+        state: &mut LevelEditorState,
+        id: String,
+        before: crate::scene_edit::SceneHistorySnapshot,
+        release_position: Option<[f64; 3]>,
+    ) {
+        // The shared session saw the object where the placement started; the
+        // drop is one more edit of it.
+        let shared_before = state.scene.collab_capture(std::slice::from_ref(&id));
+        if let Some(position) = release_position {
+            crate::scene_edit::objects::set_transform(
+                &state.scene.world(),
+                &id,
+                Some(position),
+                None,
+                None,
+            );
+        }
+        let after = crate::scene_edit::history::capture_history_subset(
+            &state.scene.world(),
+            std::slice::from_ref(&id),
+        );
+        state.scene.commit_labeled_checkpoint(
+            before,
+            after,
+            Some(crate::scene_edit::history::UndoLabel::Key(
+                "LevelEditor.Undo.Add",
+            )),
+        );
+        state
+            .scene
+            .collab_record(shared_before, std::slice::from_ref(&id));
+        state.scene.bump_revision(true);
+        let _ = execute_command(state, SceneCommand::SelectObject { id: Some(id) });
+    }
+
     pub(super) fn supports_asset_placement(payload: &AssetPayload) -> bool {
         !payload.is_source_model()
             && (matches!(
@@ -21,9 +249,8 @@ impl HelioViewport {
             return;
         }
         let path = PathBuf::from(&payload.engine_path);
-        if !engine_fs::virtual_fs::exists(&path).unwrap_or(false)
-            || (payload.kind == AssetKind::Blueprint
-                && !pulsar_class::registry::is_class_dir(&path))
+        if payload.kind != AssetKind::Blueprint
+            && !engine_fs::virtual_fs::exists(&path).unwrap_or(false)
         {
             return;
         }
@@ -31,11 +258,26 @@ impl HelioViewport {
         // render thread owns the same mutex and a missed try_lock must never
         // turn into a stale release position.
         self.pending_placement = Some((payload.clone(), (norm_x, norm_y)));
+        // Watch the drag from its first sample, the class read included: when
+        // it ends elsewhere, what it asked for is forgotten, so a read that
+        // lands during a later drag places nothing.
+        let start_monitor = !self.placement_monitor_running;
+        self.placement_monitor_running = true;
+        // Only the preview's creation needs the class; moving it does not.
+        let class = if payload.kind == AssetKind::Blueprint && self.active_placement.is_none() {
+            let Some(held) = self.placement_class(&path, window, cx) else {
+                if start_monitor {
+                    self.start_placement_monitor(window, cx);
+                }
+                return;
+            };
+            Some(held)
+        } else {
+            None
+        };
         if let Some((_, _, cursor)) = &mut self.active_placement {
             *cursor = (norm_x, norm_y);
         }
-        let start_monitor = !self.placement_monitor_running;
-        self.placement_monitor_running = true;
         let ignore_id = self.active_placement.as_ref().map(|(id, _, _)| id.as_str());
         let position = match self.gpu_engine.try_lock() {
             Ok(engine) => engine.editor_placement_position(norm_x, norm_y, ignore_id),
@@ -69,16 +311,20 @@ impl HelioViewport {
                 crate::scene_edit::history::capture_history_subset(&state.scene.world(), &[]);
             let mut world = state.scene.world_mut();
             let id = if payload.kind == AssetKind::Blueprint {
-                crate::scene_edit::classes::instantiate_class_dir(
+                let Some(template) = class.as_ref().and_then(HeldClass::current) else {
+                    return;
+                };
+                classes::instantiate_template(
                     &mut world,
-                    &path,
+                    template,
+                    Default::default(),
+                    None,
                     &Transform {
                         position,
                         ..Transform::default()
                     },
                     None,
                 )
-                .ok()
                 .and_then(|ids| ids.into_iter().next())
                 .unwrap_or_default()
             } else {
@@ -195,6 +441,7 @@ impl HelioViewport {
         self.placement_monitor_running = false;
         self.pending_placement = None;
         self.placement_retry_needed = false;
+        self.placement_class = None;
         let mut state = self.shared_state.write();
         let engine = self
             .gpu_engine
@@ -202,34 +449,7 @@ impl HelioViewport {
             .unwrap_or_else(|poison| poison.into_inner());
         let release_position = engine.editor_placement_position(norm_x, norm_y, Some(&id));
         drop(engine);
-        // The shared session saw the object where the placement started; the
-        // drop is one more edit of it.
-        let shared_before = state.scene.collab_capture(std::slice::from_ref(&id));
-        if let Some(position) = release_position {
-            crate::scene_edit::objects::set_transform(
-                &state.scene.world(),
-                &id,
-                Some(position),
-                None,
-                None,
-            );
-        }
-        let after = crate::scene_edit::history::capture_history_subset(
-            &state.scene.world(),
-            std::slice::from_ref(&id),
-        );
-        state.scene.commit_labeled_checkpoint(
-            before,
-            after,
-            Some(crate::scene_edit::history::UndoLabel::Key(
-                "LevelEditor.Undo.Add",
-            )),
-        );
-        state
-            .scene
-            .collab_record(shared_before, std::slice::from_ref(&id));
-        state.scene.bump_revision(true);
-        let _ = execute_command(&mut state, SceneCommand::SelectObject { id: Some(id) });
+        Self::commit_placement(&mut state, id, before, release_position);
         true
     }
 
@@ -237,6 +457,7 @@ impl HelioViewport {
         self.placement_monitor_running = false;
         self.pending_placement = None;
         self.placement_retry_needed = false;
+        self.placement_class = None;
         let Some((id, _, _)) = self.active_placement.take() else {
             return;
         };
@@ -273,6 +494,7 @@ impl HelioViewport {
         // MouseUp can be newer than the final MouseMove. The drop callback
         // still has the precise release position even though GPUI has already
         // cleared its active drag payload.
+        let mut released = None;
         if Self::supports_asset_placement(payload) {
             if let Some(bounds) = self.placement_bounds {
                 let mouse = window.mouse_position();
@@ -282,6 +504,7 @@ impl HelioViewport {
                     let norm_x = f32::from(mouse.x - bounds.origin.x) / width;
                     let norm_y = f32::from(mouse.y - bounds.origin.y) / height;
                     if (0.0..=1.0).contains(&norm_x) && (0.0..=1.0).contains(&norm_y) {
+                        released = Some((norm_x, norm_y));
                         self.update_active_placement(payload, norm_x, norm_y, window, cx);
                     }
                 }
@@ -294,6 +517,15 @@ impl HelioViewport {
                 cx,
             );
             return;
+        }
+        if payload.kind == AssetKind::Blueprint {
+            // No preview yet because the class is still being read, or was
+            // not: the drop reads it and places it then.
+            let waiting = self.placement_class.is_some();
+            if let Some(released) = released.filter(|_| waiting) {
+                self.place_class_when_read(payload, released, window, cx);
+                return;
+            }
         }
         if Self::supports_asset_placement(payload) {
             window.push_notification(

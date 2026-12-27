@@ -413,6 +413,39 @@ impl Client {
 
     /// The server tells no more of object `net`.
     fn let_go(&mut self, game: &mut TickLoop, net: u32) {
+        let store = game.scene_store.clone();
+        self.let_go_in(game, &mut store.write_traced().world, net);
+    }
+
+    /// The server has one object of a stable id. What still has `stable_id`
+    /// under another number than `net` is gone there, though that was not heard
+    /// yet: word of one that only those near see waits for their next look. Let
+    /// it go now, or both numbers name one entity and that word removes it.
+    ///
+    /// Numbers only grow, so the higher one is the newer. `false` when what is
+    /// here is newer than `net`, which then must not be made: it was all here
+    /// only after the one that took its place.
+    fn replace(
+        &mut self,
+        game: &mut TickLoop,
+        world: &mut World,
+        net: u32,
+        stable_id: &str,
+    ) -> bool {
+        let Some(entity) = world.entity_for(stable_id) else {
+            return true;
+        };
+        let mut objects = self.objects.iter();
+        let held = objects.find(|(other, object)| **other != net && object.entity == entity);
+        match held.map(|(other, _)| *other) {
+            Some(newer) if newer > net => return false,
+            Some(older) => self.let_go_in(game, world, older),
+            None => {}
+        }
+        true
+    }
+
+    fn let_go_in(&mut self, game: &mut TickLoop, world: &mut World, net: u32) {
         self.expected.remove(&net);
         if let Some(shown) = &mut self.shown {
             shown.forget(net);
@@ -425,8 +458,7 @@ impl Client {
             driver.unmirror(net);
         }
         if object.created {
-            let store = game.scene_store.clone();
-            Self::remove(game, &mut store.write_traced().world, object.entity);
+            Self::remove(game, world, object.entity);
         }
     }
 
@@ -480,6 +512,9 @@ impl Client {
         let mut store = store.write_traced();
         let mut came = Vec::new();
         for (net, object) in arrived {
+            if !self.replace(game, &mut store.world, net, &object.stable_id) {
+                continue;
+            }
             let Some((_, lanes)) = self.remote.state(net) else {
                 continue;
             };
@@ -658,5 +693,93 @@ impl Client {
 
     pub fn close(&mut self, now: u64) {
         self.remote.close(now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a client hears, one thing at a time.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Heard {
+        /// The server introduces number 1 or 2 of the one stable id.
+        Spawn(u32),
+        /// The state of that number arrives.
+        State(u32),
+        /// The server says the older number went out of range.
+        LeftOld,
+    }
+
+    fn orders(rest: &[Heard], so_far: &mut Vec<Heard>, all: &mut Vec<Vec<Heard>>) {
+        if rest.is_empty() {
+            all.push(so_far.clone());
+        }
+        for (i, next) in rest.iter().enumerate() {
+            // Nothing is heard of a number before it is introduced.
+            let introduced = match *next {
+                Heard::Spawn(_) => true,
+                Heard::State(net) => so_far.contains(&Heard::Spawn(net)),
+                Heard::LeftOld => so_far.contains(&Heard::Spawn(1)),
+            };
+            if introduced {
+                let mut left = rest.to_vec();
+                left.remove(i);
+                so_far.push(*next);
+                orders(&left, so_far, all);
+                so_far.pop();
+            }
+        }
+    }
+
+    fn client() -> Client {
+        let nobody = "127.0.0.1:9".parse().expect("an address");
+        let socket = pulsar_net::game::bind("127.0.0.1:0".parse().expect("an address"));
+        let socket = Box::new(socket.expect("a socket"));
+        let connection = pulsar_net::game::Client::new(socket, nobody, None, 1_000_000);
+        let (key, _) = PlayerKey::new().expect("a key");
+        Client::new(connection.expect("a client"), Arc::new(key))
+    }
+
+    /// An object goes out of relevance and another number of its stable id
+    /// comes: whatever order that is heard in, the newer one stays.
+    #[test]
+    fn the_newer_number_of_a_stable_id_stays_in_every_order() {
+        use Heard::{LeftOld, Spawn, State};
+        let events = [Spawn(1), Spawn(2), State(1), State(2), LeftOld];
+        let mut all = Vec::new();
+        orders(&events, &mut Vec::new(), &mut all);
+        for order in all {
+            let mut game = crate::net::tests::game();
+            let mut client = client();
+            for heard in &order {
+                match *heard {
+                    Spawn(net) => client.remote.tell(ServerMessage::Spawn {
+                        net,
+                        stable_id: "thing".into(),
+                        name: "thing".into(),
+                        class: String::new(),
+                        copy_of: String::new(),
+                        role: String::new(),
+                        values: 0,
+                        schema: 0,
+                    }),
+                    State(net) => client
+                        .remote
+                        .place(net, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]),
+                    LeftOld => client.remote.tell(ServerMessage::Left {
+                        tick: 1,
+                        objects: vec![1],
+                        segments: Vec::new(),
+                    }),
+                }
+                client.apply(&mut game);
+                client.spawn_arrived(&mut game);
+            }
+            let here = game.scene_store.read_traced().world.entity_for("thing");
+            let object = client.objects.get(&2).map(|object| object.entity);
+            assert!(here.is_some() && here == object, "{order:?}");
+            assert_eq!(client.objects.len(), 1, "{order:?}");
+        }
     }
 }

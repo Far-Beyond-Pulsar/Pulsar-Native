@@ -125,14 +125,28 @@ fn revert_class_slot(
     slot_id: &String,
     path: Option<&str>,
 ) -> CommandResult {
-    let registry = crate::scene_edit::classes::project_registry();
-    if crate::scene_edit::classes::revert_slot(
+    // Its own statement, so the world is released before the fallback takes
+    // it again.
+    let built = crate::scene_edit::classes::revert_slot_built(
         &mut state.scene.world_mut(),
         id,
         slot_id,
         path,
-        &registry,
-    ) {
+    );
+    let changed = match built {
+        Some(changed) => changed,
+        None => {
+            let registry = crate::scene_edit::classes::project_registry();
+            crate::scene_edit::classes::revert_slot(
+                &mut state.scene.world_mut(),
+                id,
+                slot_id,
+                path,
+                &registry,
+            )
+        }
+    };
+    if changed {
         state.scene.bump_revision(true);
         CommandResult::ok(vec![id.clone()])
     } else {
@@ -142,6 +156,16 @@ fn revert_class_slot(
 
 fn reset_class_overrides(state: &mut LevelEditorState, id: &String) -> CommandResult {
     use crate::scene_edit::classes;
+    let built = classes::reset_overrides_built(&mut state.scene.world_mut(), id);
+    if let Some(changed) = built {
+        return if changed {
+            state.scene.bump_revision(true);
+            CommandResult::ok(vec![id.clone()])
+        } else {
+            CommandResult::noop("Nothing overridden")
+        };
+    }
+    // Never built: its class may be in the project all the same.
     let registry = classes::project_registry();
     let Some(view) = classes::class_instance_view(&state.scene.world(), id, &registry) else {
         return CommandResult::noop("Not a class instance");
