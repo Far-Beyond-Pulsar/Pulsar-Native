@@ -30,6 +30,7 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
     // included, whoever opens it first (the editor's loading screen opens it
     // before the project is published).
     crate::virtual_fs::mount_project(project_root);
+    deferred::catch_up();
     if crate::virtual_fs::is_remote() || crate::is_cloud_path(project_root) {
         return Ok(None);
     }
@@ -117,9 +118,14 @@ pub fn project_file_index_for_path(path: &Path) -> Option<Arc<ProjectFileIndex>>
 /// owns its path. Local notify watchers remain responsible for external disk
 /// changes; remote VFS operations must not update this local-only cache.
 pub fn update_open_project_file_indexes(path: &Path, kind: &FsChangeKind, source: &FsEventSource) {
-    if !matches!(source, FsEventSource::Local) {
+    if !matches!(source, FsEventSource::Local) || SHARED_FILE_INDEXES.get().is_none() {
         return;
     }
+    let (path, kind) = (path.to_path_buf(), kind.clone());
+    deferred::apply(move || update_indexes(&path, &kind));
+}
+
+fn update_indexes(path: &Path, kind: &FsChangeKind) {
     let indexes = SHARED_FILE_INDEXES
         .get()
         .map(|indexes| indexes.lock().values().cloned().collect::<Vec<_>>())
@@ -147,9 +153,14 @@ pub fn update_open_project_file_indexes(path: &Path, kind: &FsChangeKind, source
 /// If a move crosses a project boundary, remove it from the old index and
 /// refresh it in the new one.
 pub fn move_open_project_file_indexes(from: &Path, to: &Path, source: &FsEventSource) {
-    if !matches!(source, FsEventSource::Local) {
+    if !matches!(source, FsEventSource::Local) || SHARED_FILE_INDEXES.get().is_none() {
         return;
     }
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    deferred::apply(move || move_in_indexes(&from, &to));
+}
+
+fn move_in_indexes(from: &Path, to: &Path) {
     let indexes = SHARED_FILE_INDEXES
         .get()
         .map(|indexes| indexes.lock().values().cloned().collect::<Vec<_>>())

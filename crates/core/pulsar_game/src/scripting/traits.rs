@@ -336,6 +336,11 @@ impl RuntimeTraits {
         self.contracts.clear();
     }
 
+    /// Use `index`, already read from the project's files.
+    pub(super) fn seed(&mut self, index: Arc<TraitIndex>) {
+        self.index = Some(index);
+    }
+
     fn index(&mut self, project_root: &Path) -> &TraitIndex {
         self.index.get_or_insert_with(|| {
             Arc::new(

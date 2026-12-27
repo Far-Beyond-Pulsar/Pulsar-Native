@@ -18,7 +18,7 @@
 //!
 //! **Levels left earlier** are kept the same way, in memory: [`left`].
 //!
-//! See `.agents/SAVE_GAMES.md`.
+//! See `docs/public/docs/engine-dev/gameplay/save-games.md`.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;

@@ -67,7 +67,10 @@ pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use performance::RuntimePerformance;
 pub use runtime::RuntimeHandle;
 pub use service::{global, RenderRuntimes, SubmitGate};
-pub use types::{FrameTarget, RuntimeDescription, RuntimeState, SharedRenderer, UpdateMode};
+pub use types::{
+    AnyRenderer, FrameTarget, RuntimeDescription, RuntimeRenderer, RuntimeState, SharedRenderer,
+    UpdateMode,
+};
 
 /// Who a runtime's origin is, as the Renderers view names it.
 fn owner_label(origin: &'static str) -> String {

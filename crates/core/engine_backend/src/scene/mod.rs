@@ -146,6 +146,15 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
     }
 }
 
+/// Advance what plugins added to the scene (a voxel terrain's solids) one
+/// step: what a renderer does before it draws, and what a host that does not
+/// draw on the thread that ticks does itself. The GPU mirror is not flushed
+/// here (the renderer's upload does that, under a shared lock).
+pub fn step_subsystems(scene: &mut pulsar_scenedb::SceneDb) {
+    pulsar_world_registry::install_scene_subsystems(scene);
+    scene.simulate();
+}
+
 /// Advance asset loading in the shared scene within a frame's budget: start
 /// the nearest loads, apply and bind the finished ones, and leave the rest for
 /// the next frame (`pending` in the report says how much). Takes the scene's

@@ -10,14 +10,14 @@
 //! ```
 //!
 //! A flight is a JSON file of the arguments of the editor's `viewport_flight`
-//! tool without its `folder` (`.agents/MCP.md`). Those directly in `flights/`
+//! tool without its `folder` (`docs/public/docs/engine-dev/building/mcp.md`). Those directly in `flights/`
 //! are relative to the camera the level opens with, so they fly any level;
 //! those in a folder there go through places of the levels `STORED` names for
 //! them. Each writes `<out>/<level>/<flight>/` (`flight.json`, `moving_NN.png`,
 //! `settled_NN.png`), which `render_regress flight <folder>` measures; the
 //! numbers go to stdout, a line a value, for a regression case's `log` metrics.
 //!
-//! The editor runs in windows behind the others (`.agents/QUIET_LAUNCH.md`)
+//! The editor runs in windows behind the others (`docs/public/docs/engine-dev/building/quiet-launch.md`)
 //! and is closed at the end. It writes into the project it opens and into the
 //! user's editor settings, as any editor does: give it a copy of a project
 //! that matters.

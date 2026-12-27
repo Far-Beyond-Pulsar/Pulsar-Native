@@ -21,7 +21,8 @@ pub struct RuntimePerformance {
     /// CPU time of the last frame, in milliseconds.
     pub last_frame_cpu_ms: f64,
     /// Frames per second over the measuring window; `None` before the
-    /// runtime's first frame.
+    /// runtime's first frame, and for a renderer that keeps no statistics (a
+    /// game in the editor).
     pub fps: Option<f64>,
     /// Mean CPU time recording and submitting a frame over the window.
     pub mean_frame_cpu_ms: Option<f64>,

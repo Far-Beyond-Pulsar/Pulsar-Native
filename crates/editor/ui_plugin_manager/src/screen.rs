@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
+use pulsar_project::external::{self, State};
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
@@ -11,11 +12,13 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::PulsarWindowExt as _;
 
 use crate::components::{
     detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
 };
 use crate::handlers;
+use crate::license_window::{LicenseRequest, LicenseWindow};
 use crate::model::{Entry, Extensions, Filter, Sort};
 
 /// Below this width the viewer switches from side-by-side list and details to
@@ -54,7 +57,7 @@ pub struct PluginManagerWindow {
     /// What the shown data was loaded from: the plugin manager's revision
     /// and the project's enabled set (`pulsar_plugins::generation`). The
     /// window reloads when either changes ([`PluginManagerWindow::reload_if_changed`]).
-    loaded_from: (usize, u64, u64),
+    loaded_from: Revision,
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
     _search_subscription: Subscription,
@@ -62,10 +65,18 @@ pub struct PluginManagerWindow {
 }
 
 /// The revision of what the window shows: the plugin manager's plugin set,
-/// the project's enabled plugins and how its own plugins are loading.
-fn current_revision() -> (usize, u64, u64) {
+/// the project's enabled plugins, how its own plugins are loading and what
+/// they have of their vendors' files.
+type Revision = (usize, u64, u64, u64);
+
+fn current_revision() -> Revision {
     let installed = plugin_manager::global().map_or(0, |pm| pm.read().revision());
-    (installed, pulsar_plugins::generation(), editor::revision())
+    (
+        installed,
+        pulsar_plugins::generation(),
+        editor::revision(),
+        external::revision(),
+    )
 }
 
 /// The open project's own plugins, and whether the user allowed them.
@@ -74,10 +85,42 @@ pub(crate) struct ProjectExtensions {
     /// How many can be built.
     pub(crate) buildable: usize,
     pub(crate) allowed: bool,
-    /// Whether any waits for the Build button (not built, or failed).
+    /// Whether the Build button has anything to do
+    /// (`editor::Plan::offers_build`).
     pub(crate) needs_build: bool,
+    /// Those that cannot be built, and why.
+    pub(crate) blocked: Vec<Blocked>,
     /// Why the last attempt to change that failed.
     pub(crate) error: Option<String>,
+}
+
+/// A project plugin that cannot be built for the editor.
+pub(crate) struct Blocked {
+    /// Which, and why.
+    message: String,
+    /// What it takes, when that is a vendor's license or files.
+    license: Option<LicenseRequest>,
+}
+
+impl Blocked {
+    fn of(refused: editor::Refused, model: &Extensions) -> Self {
+        let entry = model.entry(&refused.id);
+        let name = entry.map_or(refused.id.as_str(), |entry| entry.name.as_str());
+        Self {
+            message: format!("{name} cannot be built for the editor: {}", refused.why),
+            license: entry.and_then(|entry| {
+                let (external, _) = entry
+                    .external
+                    .iter()
+                    .find(|(_, state)| *state != State::Ready)?;
+                Some(LicenseRequest {
+                    plugin: entry.id.clone(),
+                    plugin_name: entry.name.clone(),
+                    external: external.clone(),
+                })
+            }),
+        }
+    }
 }
 
 /// The catalog now, with the plugin libraries the manager loaded, and the
@@ -88,6 +131,7 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         None => plugin_manager::CatalogSnapshot::snapshot(),
     };
     let mut model = Extensions::from_snapshot(&catalog);
+    model.add_installed_externals(pulsar_plugins::installed(), &TrustStore::user().external());
     let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
         return (model, None);
     };
@@ -105,18 +149,25 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
             .iter()
             .any(|status| status.id == plugin.descriptor.id && status.state == LoadState::Loaded)
     });
-    model.add_project_plugins(&unloaded, allowed, &listed);
+    model.add_project_plugins(&unloaded, allowed, &listed, &TrustStore::user().external());
     model.apply_build_status(&statuses);
+    let plan = editor::plan(
+        &root,
+        &TrustStore::user(),
+        pulsar_plugins::installed(),
+        &listed,
+    )
+    .unwrap_or_default();
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
         allowed,
-        needs_build: !statuses
-            .iter()
-            .any(|status| status.state == LoadState::Building)
-            && statuses
-                .iter()
-                .any(|status| matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))),
+        needs_build: plan.offers_build(&statuses),
+        blocked: plan
+            .refused
+            .into_iter()
+            .map(|refused| Blocked::of(refused, &model))
+            .collect(),
         error: None,
     };
     (model, Some(project))
@@ -150,7 +201,7 @@ impl PluginManagerWindow {
             search_query: String::new(),
             filter: Filter::All,
             sort: Sort::Name,
-            loaded_from: (0, 0, 0),
+            loaded_from: (0, 0, 0, 0),
             project: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
@@ -618,6 +669,29 @@ fn render_project_banner(
                 )
                 .child(button),
         )
+        .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(cx.theme().warning)
+                        .child(blocked.message.clone()),
+                )
+                .children(blocked.license.clone().map(|request| {
+                    Button::new(("blocked-license", n))
+                        .small()
+                        .primary()
+                        .label(format!("Read the license of {}", request.external.name))
+                        .on_click(move |_, _, cx| {
+                            LicenseWindow::open(request.clone(), cx);
+                        })
+                }))
+        }))
         .children(build)
         .children(project.error.as_ref().map(|error| {
             div()

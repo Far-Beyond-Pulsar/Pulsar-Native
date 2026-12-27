@@ -28,7 +28,7 @@ system packages (written for Ubuntu 24.04).
 | `just build` | build `pulsar_engine` |
 | `just test` | `cargo test --workspace` |
 | `just clippy` | clippy over the workspace with `-D warnings` |
-| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`.agents/PLUGIN_SYSTEM.md`, "Using another plugin") |
+| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`) |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
@@ -59,13 +59,14 @@ commit that is not on that dependency's main:
 2. re-pin the submodule here to that main commit;
 3. merge the Pulsar-Native PR.
 
-Details: "Submodule pins" in `.agents/CRATES.md`.
+Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`.
 
 ## Where things live
 
 - `AGENTS.md`: project overview and index of the docs.
-- `.agents/`: design and as-built docs per subsystem (some files are plans).
-  `.agents/CRATES.md` is the crate layout, `.agents/CI.md` the CI rules.
+- `docs/`: the engine documentation, a submodule of the docs repository; start at
+  `docs/public/docs/engine-dev/index.md`.
+  `docs/public/docs/engine-dev/foundations/crates.md` is the crate layout, `docs/public/docs/engine-dev/building/ci.md` the CI rules.
 - `crates/README.md`: map of `crates/`. `architecture/`: layer gate data.
 - `docs/`: standalone notes. `diagrams/`: drawio sources.
 
@@ -80,7 +81,7 @@ Details: "Submodule pins" in `.agents/CRATES.md`.
   are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and
   format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
   <png>`). `plugin_builder`, `hot_reload`, `live_edit`, `net_bots` and
-  `render_regress` have their own documents in `.agents/`. There are also
+  `render_regress` are described in the engine documentation (`docs/public/docs/engine-dev/`). There are also
   PowerShell and shell helpers: `pre-release-check.*` (mirrors the release
   pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`, `setup/init_mac.sh`.
 
@@ -100,7 +101,7 @@ gain in. The rules, the limits and how to fix each are in
 - functions at most 100 lines, files at most 600 (tests 1500); `lib.rs` and
   `mod.rs` should hold only `mod` lines, docs and `pub use` (not gated yet);
 - no issue or phase references in comments (`Phase`, `P3`, `#1234`); that
-  context belongs in commits and `.agents/` plans. A TODO is
+  context belongs in commits and pull requests. A TODO is
   `TODO(#NNNN): what and why`;
 - no `println!` in libraries (use `tracing`); no `Result<_, String>` in
   public APIs (use `pulsar_error`);

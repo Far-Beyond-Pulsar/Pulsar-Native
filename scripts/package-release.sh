@@ -3,7 +3,7 @@
 #
 # The release format is one archive per platform: the editor (every installed plugin linked into the
 # executable), the shared framework libraries, the implementation libraries the editor loads at run
-# time, Rust's std library, and on Windows DirectML (.agents/PLUGIN_SYSTEM.md, "Linked mode" and
+# time, Rust's std library, and on Windows DirectML (docs/public/docs/engine-dev/foundations/plugin-system.md, "Linked mode" and
 # "Shared libraries"). Whatever publishes the editor builds it through this script, so there is one
 # list of what ships.
 #
@@ -16,7 +16,7 @@
 #   SDK_DIR   a fetched shared-library SDK; the build then runs under `cargo sdk exec`
 #
 # Writes one archive and its .sha256 to <out>, with a manifest.json listing every file and its hash.
-# The layouts are the ones Hubs released before the packages already install (.agents/CI.md):
+# The layouts are the ones Hubs released before the packages already install (docs/public/docs/engine-dev/building/ci.md):
 #   Windows  pulsar_engine-<platform>.zip      one folder
 #   Linux    pulsar_engine-<platform>.tar.gz   files at the top
 #   macOS    pulsar_engine-<platform>.app.zip  Pulsar.app at the top, manifest in Contents/Resources

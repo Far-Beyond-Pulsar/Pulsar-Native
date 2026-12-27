@@ -193,8 +193,8 @@ pub struct PreparedFrame {
     /// fixed). Already logged.
     pub new_errors: Option<Vec<String>>,
     /// The frame's turn with the scene, from its first look until it is
-    /// uploaded (`crate::scene::lock`, "Turns"): drop it then, or a game's
-    /// next tick waits for the drawing too.
+    /// uploaded (`crate::scene::lock`, "Turns"): [`SceneRenderer::upload`]
+    /// takes it, or a game's next tick waits for the drawing too.
     pub turn: SceneTurn,
 }
 
@@ -215,7 +215,8 @@ pub struct SceneRenderer {
     pub renderer: Renderer,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
-    project_settings: super::project_settings::ProjectGraphSettingsCache,
+    /// The project's settings, and those the graph was built from.
+    project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
     rebuilding: pulsar_settings::project::rendering::Rebuilding,
     scene: SharedScene,
@@ -335,6 +336,8 @@ impl SceneRenderer {
         // they run under their own names) is Helio's (`helio_core::vram`); the
         // host parts open their own owners below.
         let _vram_owner = helio_core::vram::helio();
+        // What the graph is built from, to notice a later change.
+        let project_settings = super::project_settings::GraphSettingsRecord::new();
         // Every renderer setting comes from the project, through Helio's
         // description of them.
         let settings = super::project_settings::renderer();
@@ -403,7 +406,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
-            project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
+            project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
             queue,
@@ -437,11 +440,24 @@ impl SceneRenderer {
         this
     }
 
+    /// Rebuilds the graph when a project setting it is built from changed.
+    /// [`Self::prepare_frame`] does it, so every host follows the settings; a
+    /// host that must build outside a lock of its own calls it before that.
+    pub(super) fn follow_graph_settings(&mut self) {
+        if let Some(reasons) = self.project_settings.take_rebuild() {
+            tracing::info!(
+                ?reasons,
+                "Rebuilding the render graph because graph-affecting project settings changed"
+            );
+            self.apply_graph_settings();
+        }
+    }
+
     /// Takes the project's settings as they are now, for those the graph is
-    /// built from: the graph rebuilds off the frame thread and the one that
-    /// renders draws on until it is done. The renderer, its host parts, its
-    /// scene derivations and the loaded content stay.
-    pub fn apply_graph_settings(&mut self) {
+    /// built from. The renderer, its host parts, its scene derivations and the
+    /// loaded content stay; where the graph builds, and whether the one that
+    /// renders draws on meanwhile, is the host's [`PipelineBuildMode`].
+    fn apply_graph_settings(&mut self) {
         let _vram_owner = helio_core::vram::helio();
         let settings = super::project_settings::renderer();
         let config = super::project_settings::configure(self.renderer.renderer_config(), &settings);
@@ -677,10 +693,9 @@ impl SceneRenderer {
     /// shared lock, so call one of them after this.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
         profiling::profile_scope!("helio_scene_store_step");
-        pulsar_world_registry::install_scene_subsystems(scene);
-        // Not `step`: that also flushes the GPU mirror, with the caller's
-        // exclusive lock held. `upload` flushes it under a shared one.
-        scene.simulate();
+        // Not `SceneDb::step`: that also flushes the GPU mirror, with the
+        // caller's exclusive lock held. `upload` flushes it under a shared one.
+        crate::scene::step_subsystems(scene);
     }
 
     /// What the frame reads from the scene, read once per world revision.
@@ -755,6 +770,7 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_follow_pipeline");
             self.follow_pipeline();
         }
+        self.follow_graph_settings();
         let turn = self.scene.turn();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
@@ -997,8 +1013,9 @@ impl SceneRenderer {
 
     /// Bring the GPU up to date with the scene: bind the assets that
     /// finished loading, flush the GPU mirror and close the frame's change
-    /// window. [`Self::render`] does it first.
-    pub fn upload(&mut self) {
+    /// window. [`Self::render`] does it first. `turn` ([`PreparedFrame::turn`])
+    /// ends after the last read of the scene, before the work that reads none.
+    pub fn upload(&mut self, turn: SceneTurn) {
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -1041,6 +1058,12 @@ impl SceneRenderer {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
+        drop(turn);
+        for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
+            let _part = profiling::ProfileScope::new_static(owner);
+            let _vram_owner = helio_core::vram::root_scope(*owner);
+            part.finish_publishing(&mut self.renderer);
+        }
     }
 
     /// Upload the scene and draw `frame` into `target`.
@@ -1049,8 +1072,7 @@ impl SceneRenderer {
         frame: PreparedFrame,
         target: &wgpu::TextureView,
     ) -> helio::Result<()> {
-        self.upload();
-        drop(frame.turn);
+        self.upload(frame.turn);
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();

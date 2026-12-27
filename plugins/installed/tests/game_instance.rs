@@ -1,5 +1,5 @@
 //! The game instance, the default level and level switching, end to end with
-//! every installed plugin (`.agents/GAMEPLAY.md`, "The game instance and
+//! every installed plugin (`docs/public/docs/engine-dev/gameplay/gameplay.md`, "The game instance and
 //! level switching").
 //!
 //! The project here has no startup level (`"startup_level": ""`) and a game

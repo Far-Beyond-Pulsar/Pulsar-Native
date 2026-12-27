@@ -29,7 +29,7 @@
 //! as the game pushes its own camera.
 
 use engine_backend::subsystems::render::{
-    altitude_speed_scale, flight_freedom, CameraGround, FlyCamera, SceneRenderer,
+    altitude_speed_scale, flight_freedom, CameraGround, FlyCamera, PlainLens, SceneRenderer,
 };
 use glam::{DVec3, Vec3};
 use winit::keyboard::KeyCode;
@@ -294,8 +294,13 @@ impl FreeCam {
     /// there, through the editor viewport's lens.
     pub fn view(&mut self, renderer: &mut SceneRenderer) -> RenderCamera {
         let ground = renderer.camera_ground(self.position());
+        self.stand(ground, renderer.plain_lens())
+    }
+
+    /// [`Self::view`] with the ground and the lens read before, for a free
+    /// camera behind a lock.
+    pub fn stand(&mut self, ground: CameraGround, lens: PlainLens) -> RenderCamera {
         self.follow_ground(ground);
-        let lens = renderer.plain_lens();
         (self.fov_y, self.near, self.far) = (lens.fov_y, lens.near, lens.far);
         self.to_render_camera()
     }

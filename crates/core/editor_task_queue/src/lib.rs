@@ -1,7 +1,7 @@
 //! The editor's task system: every piece of editor work that is not a single
 //! GPUI callback runs here, so it can be listed, logged, audited and stopped.
 //! Game/runtime work must never be submitted here; it has its own lifecycle
-//! and scheduling requirements. See `.agents/EDITOR_TASKS.md`.
+//! and scheduling requirements. See `docs/public/docs/engine-dev/foundations/editor-tasks.md`.
 //!
 //! # Ways to run work
 //!

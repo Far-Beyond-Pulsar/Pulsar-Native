@@ -519,7 +519,11 @@ impl RenderRuntimes {
             return false;
         };
         runtime.cadence().draw(now, interval);
-        runtime.stats.get_or_init(|| renderer.stats_feed());
+        if runtime.stats.get().is_none() {
+            if let Some(feed) = renderer.stats_feed() {
+                runtime.stats.get_or_init(|| feed);
+            }
+        }
         let started = Instant::now();
         tracing::trace!(target: "render_runtimes", runtime = runtime.id, "draw: renderer locked");
         renderer.set_stand_in(mirrored);

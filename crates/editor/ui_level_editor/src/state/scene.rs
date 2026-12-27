@@ -79,6 +79,12 @@ pub struct SceneDomain {
     /// The level file being loaded, until it is the current one or its load
     /// failed (see [`Self::begin_opening`]).
     opening: Option<PathBuf>,
+    /// `opening` is only a guess: the first level panel has yet to choose its
+    /// level (see [`Self::expect_opening`]).
+    choosing: bool,
+    /// A level is being loaded into the scene: its world is partly the old
+    /// level and partly the new one, so nothing saves it.
+    loading: bool,
     /// Whether the scene has unsaved changes.
     pub has_unsaved_changes: bool,
     /// Monotonic revision counter — bumped on every mutation so pollers
@@ -100,7 +106,7 @@ pub struct SceneDomain {
     /// The editor's `construct` pump: an editing session over this scene,
     /// run once per viewport frame (`engine_backend::scene::construct_pump`).
     /// Suspended while a Play-in-Editor game owns the world (the world's one
-    /// owner at a time, `.agents/COMPONENT_LIFECYCLE.md`, "The session") and resumed
+    /// owner at a time, `docs/public/docs/engine-dev/scene-data/component-lifecycle.md`, "The session") and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
     /// The shared editing session over this scene, while one is open
@@ -220,6 +226,8 @@ impl Default for SceneDomain {
             class_updates: 0,
             current_scene: None,
             opening: None,
+            choosing: false,
+            loading: false,
             has_unsaved_changes: false,
             revision: 0,
             pending_selection_sync: false,
@@ -250,6 +258,8 @@ impl SceneDomain {
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
             opening: self.opening.clone(),
+            choosing: self.choosing,
+            loading: self.loading,
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             pending_selection_sync: self.pending_selection_sync,
@@ -395,6 +405,29 @@ impl SceneDomain {
     /// later for a large level; until then [`Self::tab_file`] answers for it.
     pub fn begin_opening(&mut self, path: Option<PathBuf>) {
         self.opening = path;
+        self.choosing = false;
+        self.loading = true;
+    }
+
+    /// The level to open is still being chosen; the tab stands for `path`
+    /// until [`Self::begin_opening`] says which it is.
+    pub fn expect_opening(&mut self, path: Option<PathBuf>) {
+        self.opening = path;
+        self.choosing = true;
+        self.loading = false;
+    }
+
+    /// Whether the level to open is still being chosen.
+    pub fn is_choosing(&self) -> bool {
+        self.choosing
+    }
+
+    /// No level could be chosen. A level opened meanwhile stays.
+    pub fn stop_choosing(&mut self) {
+        if self.choosing {
+            self.opening = None;
+            self.choosing = false;
+        }
     }
 
     /// The load of `path` ended, loaded or not. A later request for another
@@ -402,7 +435,13 @@ impl SceneDomain {
     pub fn finish_opening(&mut self, path: Option<&Path>) {
         if self.opening.as_deref() == path {
             self.opening = None;
+            self.loading = false;
         }
+    }
+
+    /// Whether a level is being loaded into the scene.
+    pub fn is_loading(&self) -> bool {
+        self.loading
     }
 
     /// The file the editor's tab stands for: the level being loaded, else the
@@ -920,6 +959,27 @@ mod tests {
         scene.begin_opening(Some(second.to_path_buf()));
         scene.finish_opening(Some(first));
         assert_eq!(scene.tab_file(), Some(second));
+    }
+
+    #[test]
+    fn an_expected_level_gives_way_to_the_chosen_one() {
+        let (guess, chosen) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        scene.expect_opening(Some(guess.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(guess));
+        assert!(scene.is_choosing());
+        assert!(!scene.is_loading());
+        scene.begin_opening(Some(chosen.to_path_buf()));
+        assert!(!scene.is_choosing());
+        assert!(scene.is_loading());
+        // The choice failed late: the level opened meanwhile stays.
+        scene.stop_choosing();
+        assert_eq!(scene.tab_file(), Some(chosen));
+
+        scene.expect_opening(Some(guess.to_path_buf()));
+        scene.stop_choosing();
+        assert!(!scene.is_loading());
+        assert_eq!(scene.tab_file(), None);
     }
 
     /// A `world()` guard held while a writer waits must not stop a second

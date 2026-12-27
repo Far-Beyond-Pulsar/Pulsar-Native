@@ -1,4 +1,4 @@
-//! Mesh instance sets end to end, headless (`.agents/MESH_INSTANCE_SETS.md`):
+//! Mesh instance sets end to end, headless (`docs/public/docs/engine-dev/geometry/mesh-instance-sets.md`):
 //! an `InstancedMeshComponent` and its `.meshinstances` file draw, through the
 //! editor's real `HelioRenderer`, the picture as many objects with a static
 //! mesh each draw. Turned, stretched, sheared by their parent and mirrored

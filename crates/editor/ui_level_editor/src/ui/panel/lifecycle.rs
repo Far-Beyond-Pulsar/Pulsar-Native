@@ -25,13 +25,30 @@ impl LevelEditorPanel {
         // The tab is the launched or the default level's until the level is
         // chosen: opening that file before the first frame, while it is
         // prepared or while it is loaded must find this tab.
-        panel
-            .shared_state
-            .write()
-            .scene
-            .begin_opening(launched.clone().or_else(Self::default_level_path));
+        {
+            let mut state = panel.shared_state.write();
+            match launched.clone() {
+                // Chosen already: a restored layout does not change it.
+                Some(level) => state.scene.begin_opening(Some(level)),
+                None => state.scene.expect_opening(Self::default_level_path()),
+            }
+        }
         Self::spawn_level_load(launched, saved_level, window, cx);
         panel
+    }
+
+    /// The restored layout shows `level`, so this panel is about to choose it
+    /// ([`startup_level`]): be its tab from now on. Nothing if the panel has its
+    /// level already.
+    pub fn expect_level(&mut self, level: &std::path::Path, cx: &mut Context<Self>) {
+        if hand_over::has_new_level() {
+            return;
+        }
+        let mut state = self.shared_state.write();
+        if state.scene.is_choosing() {
+            state.scene.expect_opening(Some(level.to_path_buf()));
+            cx.notify();
+        }
     }
 
     /// The level the process was launched for (`--level`), for the first
@@ -106,8 +123,7 @@ impl LevelEditorPanel {
             .unwrap_or_default();
 
         cx.spawn(async move |this, cx| {
-            let fallback = default_path.clone();
-            let requested = default_path;
+            let fallback = default_path;
             let result = cx
                 .background_executor()
                 .spawn(async move {
@@ -157,11 +173,7 @@ impl LevelEditorPanel {
                     Ok(path) => panel.begin_scene_load(path, cx),
                     Err(error) => {
                         tracing::warn!("Could not prepare default level: {error}");
-                        panel
-                            .shared_state
-                            .write()
-                            .scene
-                            .finish_opening(Some(requested.as_path()));
+                        panel.shared_state.write().scene.stop_choosing();
                         cx.notify();
                     }
                 });
