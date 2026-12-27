@@ -393,8 +393,8 @@ pub fn is_changed(screen: &SettingsScreen, id: &SettingId) -> bool {
     store::is_changed(id)
 }
 
-/// Write the window's settings to disk, in a task: the editor's, or the
-/// project's and its plugins'.
+/// Write the window's settings to disk, off the UI thread: the editor's, or
+/// the project's and its plugins'. Quitting and building wait for it.
 pub fn save_pending_changes(
     screen: &mut SettingsScreen,
     window: &mut Window,
@@ -405,22 +405,13 @@ pub fn save_pending_changes(
     let mut multiuser = screen.multiuser.clone();
     let mut game = screen.game.clone();
     let edits = screen.edits;
-    let (sent, saved) = smol::channel::bounded(1);
-    editor_task_queue::global().submit(
-        editor_task_queue::TaskDescription::new(
-            "Save settings",
-            "settings",
-            editor_task_queue::TaskDuration::Short,
-        ),
-        move |_| {
-            let errors = write_settings(kind, project_path, &mut multiuser, &mut game);
-            let failed = (!errors.is_empty()).then(|| errors.join("\n"));
-            let _ = sent.send_blocking((errors, multiuser, game));
-            failed.map_or(Ok(()), Err)
-        },
-    );
+    let saved = editor_task_queue::writes::write("Save settings", move || {
+        let errors = write_settings(kind, project_path, &mut multiuser, &mut game);
+        (errors, multiuser, game)
+    });
     cx.spawn_in(window, async move |screen, cx| {
-        let Ok((errors, multiuser, game)) = saved.recv().await else {
+        // Cancelled: the save panicked, and the changes stay unsaved.
+        let Ok((errors, multiuser, game)) = saved.await else {
             return;
         };
         let _ = screen.update_in(cx, |screen, window, cx| {

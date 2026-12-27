@@ -217,12 +217,18 @@ impl LevelEditorPanel {
                     crate::scene_edit::LevelEditorFileState,
                     crate::world_settings_data::WorldSettingsData,
                     Option<hand_over::Level>,
+                    Option<plugin_editor_api::undo::DocumentId>,
                 ),
                 String,
             > = cx
                 .background_executor()
                 .spawn(async move {
                     use crate::scene_edit::level_io;
+
+                    // What undo knows the level by: it asks the disk.
+                    let document = load_path
+                        .as_deref()
+                        .map(plugin_editor_api::undo::DocumentId::for_path);
 
                     // Parse and migrate outside SceneDB's lock, then apply in
                     // short writes so readers can proceed between them.
@@ -328,7 +334,7 @@ impl LevelEditorPanel {
                         prepared.path.display(),
                         prepared.version
                     );
-                    Ok((prepared.editor, prepared.world_settings, continued))
+                    Ok((prepared.editor, prepared.world_settings, continued, document))
                 })
                 .await;
 
@@ -336,7 +342,7 @@ impl LevelEditorPanel {
                 let _ = this.update(cx, |panel, cx| {
                     let requested = path.clone();
                     match result {
-                        Ok((editor_state, world_settings, continued)) => {
+                        Ok((editor_state, world_settings, continued, document)) => {
                             let camera = continued.as_ref().and_then(|level| level.camera.as_ref());
                             panel.apply_saved_camera_state(
                                 camera.or(editor_state.camera.as_ref()),
@@ -351,7 +357,7 @@ impl LevelEditorPanel {
                             {
                                 state.editor.set_camera_mode((kind.camera_mode)());
                             }
-                            state.scene.set_current_scene(path, false);
+                            state.scene.set_current_scene_as(path, document, false);
                             state.scene.world_settings = world_settings;
                             crate::extend::load_editor_data(&mut state, Some(&editor_state));
                             state.scene.has_unsaved_changes =

@@ -208,6 +208,7 @@ Language.Portuguese: "Portuguese"
 Language.Russian: "Russian"
 
 Notification.Title.PlayInEditorBuildFailed: "Play In Editor build failed"
+Notification.Title.PlayInEditorDrawFailed: "The game could not be drawn"
 Notification.Title.PlayInEditor: "Play In Editor"
 Notification.Title.SaveAsDefaultLevel: "Save as Default Level"
 Notification.Title.SaveScene: "Save Scene"

@@ -7,12 +7,14 @@
 //! [`compute_before_after`], [`code_action_requests`]) take plain data so they
 //! can be unit tested without GPUI.
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use futures::FutureExt;
 use gpui::{AsyncApp, Context, Entity};
 use pulsar_lsp::{DiagnosticSource, DiagnosticsStore, LanguageServer, ServerId};
 use smol::Timer;
 use std::path::PathBuf;
 use std::time::Duration;
+use ui_common::in_task::InTask as _;
 
 use crate::app::PulsarApp;
 
@@ -48,8 +50,7 @@ pub(super) fn refresh_source(
         .collect();
     let diagnostics: Vec<ui_common::Diagnostic> = entries.iter().map(|(_, d)| d.clone()).collect();
 
-    let (errors_warnings, hints) = split_hints(&diagnostics);
-    // The server of each error or warning, in the order of `errors_warnings`.
+    // The server of each error or warning, in their order.
     let owners: Vec<Option<ServerId>> = entries
         .iter()
         .filter(|(_, d)| d.severity != ui_common::DiagnosticSeverity::Hint)
@@ -59,13 +60,46 @@ pub(super) fn refresh_source(
         })
         .collect();
     let fetchable = owners.iter().any(Option::is_some);
-    let mut problems = to_problems(&errors_warnings, fetchable);
-    attach_hints(&mut problems, hints);
+    let (errors_warnings, _) = split_hints(&diagnostics);
     let requests = code_action_requests(&errors_warnings, &owners);
+    // A quick fix carried in a diagnostic is shown with the text it changes,
+    // which is read from its file.
+    let reads_files = errors_warnings
+        .iter()
+        .any(|d| d.code_actions.iter().any(|a| !a.edits.is_empty()));
 
+    let source = label.to_string();
+    let build = move || {
+        let (errors_warnings, hints) = split_hints(&diagnostics);
+        let mut problems = to_problems(&errors_warnings, fetchable);
+        attach_hints(&mut problems, hints);
+        problems
+    };
+    app.state.diagnostic_reads.remove(&source);
+    if !reads_files {
+        publish(app, source, build(), requests, cx);
+        return;
+    }
+    let published = source.clone();
+    let task = cx.in_task(
+        TaskDescription::new("Read quick fixes", "problems", TaskDuration::Short),
+        move |_| build(),
+        move |app: &mut PulsarApp, problems, cx| publish(app, published, problems, requests, cx),
+    );
+    app.state.diagnostic_reads.insert(source, task);
+}
+
+/// Hand a source's problems to the drawer and ask for the quick fixes they do
+/// not carry.
+fn publish(
+    app: &mut PulsarApp,
+    source: String,
+    problems: Vec<ui_problems::Diagnostic>,
+    requests: Vec<CodeActionRequest>,
+    cx: &mut Context<PulsarApp>,
+) {
     let problems_drawer = app.state.problems_drawer.clone();
     let language_servers = app.state.language_servers.clone();
-    let source = label.to_string();
     // The app root only needs to redraw if the drawer's contents changed;
     // notifying it on every republish rebuilt the whole editor shell.
     let changed = problems_drawer.update(cx, |drawer, cx| {
@@ -294,7 +328,23 @@ async fn fetch_code_action_hints(
         return Vec::new();
     };
     let all_actions = resolve_actions(&response, server, cx).await;
-    all_actions.iter().filter_map(hint_from_action).collect()
+    hints_in_task(all_actions).await
+}
+
+/// [`hint_from_action`] for each action, in a task: each reads the file it
+/// edits.
+async fn hints_in_task(actions: Vec<ui_common::CodeAction>) -> Vec<ui_problems::Hint> {
+    let (tx, rx) = smol::channel::bounded(1);
+    editor_task_queue::global().submit(
+        TaskDescription::new("Read quick fixes", "problems", TaskDuration::Short),
+        move |_| {
+            let hints: Vec<_> = actions.iter().filter_map(hint_from_action).collect();
+            let _ = tx.send_blocking(hints);
+            Ok::<(), String>(())
+        },
+    );
+    // Closed without an answer: the task failed, and its log says why.
+    rx.recv().await.unwrap_or_default()
 }
 
 /// The response's already-resolved actions plus each unresolved one resolved
@@ -559,6 +609,37 @@ mod tests {
         assert!(problems[0].loading_actions);
         assert!(!problems[1].loading_actions);
         assert!(!to_problems(&errors_warnings, false)[0].loading_actions);
+    }
+
+    #[test]
+    fn a_quick_fix_reads_its_file_away_from_the_ui_thread() {
+        let file = std::env::temp_dir().join(format!("quick_fix_{}.rs", std::process::id()));
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        let action = ui_common::CodeAction {
+            title: "Fix".into(),
+            edits: vec![ui_common::TextEdit {
+                file_path: file.to_string_lossy().into_owned(),
+                start_line: 1,
+                start_column: 1,
+                end_line: 1,
+                end_column: 4,
+                new_text: "1".into(),
+            }],
+        };
+        std::thread::spawn(move || {
+            let _ui = editor_task_queue::register_current_thread(
+                editor_task_queue::ThreadSpec::new("test-ui", editor_task_queue::ThreadRole::Main),
+            );
+            let hints = smol::block_on(hints_in_task(vec![action]));
+            assert!(hints[0].before_content.is_some(), "the file was read");
+            let blocked = editor_task_queue::blocking_snapshots()
+                .into_iter()
+                .any(|site| site.location.file().ends_with("diagnostics_feed.rs"));
+            assert!(!blocked);
+        })
+        .join()
+        .unwrap();
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

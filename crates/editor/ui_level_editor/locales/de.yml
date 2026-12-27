@@ -197,6 +197,7 @@ Language.Portuguese: "Portugiesisch"
 Language.Russian: "Russisch"
 
 Notification.Title.PlayInEditorBuildFailed: "Play-In-Editor-Build fehlgeschlagen"
+Notification.Title.PlayInEditorDrawFailed: "Spiel konnte nicht gezeichnet werden"
 Notification.Title.PlayInEditor: "Play In Editor"
 Notification.Title.SaveAsDefaultLevel: "Als Standardebene speichern"
 Notification.Title.AddingToScene: "Zur Szene hinzufügen"

@@ -37,4 +37,4 @@ pub use gpu_renderer::GpuRenderer;
 #[cfg(feature = "pie")]
 pub use pie_blit::PieBlit;
 #[cfg(feature = "pie")]
-pub use pie_host::PieHost;
+pub use pie_host::{PieHost, PieLibraryCopy};

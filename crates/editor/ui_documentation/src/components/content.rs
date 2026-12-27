@@ -131,7 +131,7 @@ impl DocumentationWindow {
                     .small()
                     .tooltip("Reload")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        handlers::refresh_current_category(this);
+                        handlers::refresh_current_category(this, cx);
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -207,6 +207,9 @@ impl DocumentationWindow {
 
     fn render_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        if self.manual_docs.opening.is_some() {
+            return ui_common::document_io::loading_view(cx);
+        }
         if self.manual_docs.selected_file.is_none() {
             return v_flex()
                 .size_full()

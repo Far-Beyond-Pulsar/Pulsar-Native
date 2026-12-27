@@ -16,6 +16,9 @@ pub enum Policy {
     Capped(Budget),
     /// The code that writes it enforces the limit named here.
     LimitedByOwner(&'static str),
+    /// Its owner removes what is superseded, as `by` says. What is left is in
+    /// use or may be wanted back, so the sweep only warns above `warn_bytes`.
+    PrunedByOwner { by: &'static str, warn_bytes: u64 },
     /// Something the user made or may want back. Never deleted by the engine;
     /// it warns above `warn_bytes`.
     UserData { warn_bytes: u64 },
@@ -216,6 +219,15 @@ pub const USER_LOCATIONS: &[Location] = &[
     at(
         "tools",
         Policy::DoesNotAccumulate("downloaded language servers, one install of each"),
+    ),
+    // Vendors' files the person accepted a license for.
+    at(
+        "external",
+        Policy::PrunedByOwner {
+            by: "pulsar_project::external::prune_superseded: versions no plugin here asks for any \
+                 more, 30 days after they were last asked for",
+            warn_bytes: 4 * GIB,
+        },
     ),
     at(
         "bin",

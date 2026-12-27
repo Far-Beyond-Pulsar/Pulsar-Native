@@ -199,27 +199,8 @@ impl ToolbarPanel {
                     return;
                 };
 
-                if let Some(parent) = path.parent() {
-                    if let Err(e) = engine_fs::virtual_fs::create_dir_all(parent) {
-                        window.push_notification(
-                            ui::notification::Notification::error(
-                                t!("Notification.Title.SaveAsDefaultLevel").to_string(),
-                            )
-                            .message(
-                                t!(
-                                    "Notification.Message.CouldNotCreateAssetsDirectory",
-                                    error => e.to_string()
-                                )
-                                .to_string(),
-                            ),
-                            cx,
-                        );
-                        return;
-                    }
-                }
-
-                // A copy in the background: the level keeps its own
-                // path and unsaved state. Failures are notified by the saver.
+                // A copy in the background, which makes the folder too: the
+                // level keeps its own path and unsaved state. Failures are notified by the saver.
                 let saved_to = path.clone();
                 crate::ui::save::save_in_background(
                     state_clone.clone(),

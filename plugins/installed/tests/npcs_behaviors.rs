@@ -1,6 +1,7 @@
 //! NPCs that run a behavior: the file read from the project, decided in the
 //! script driver's frame, walked by the agent.
 
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -23,6 +24,9 @@ use pulsar_world_registry::{
 use serde_json::json;
 
 const STEP: f32 = 1.0 / 30.0;
+
+/// The open project is one for the whole process.
+static PROJECT: Mutex<()> = Mutex::new(());
 
 fn object(world: &mut World, name: &str, position: [f64; 3]) -> Entity {
     let owner = world
@@ -106,6 +110,7 @@ fn guard(within: f64) -> String {
 
 #[test]
 fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
+    let _one = PROJECT.lock().unwrap_or_else(|held| held.into_inner());
     let project = tempfile::tempdir().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().to_string_lossy().into_owned());
@@ -272,4 +277,109 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
         game.frame();
     }
     assert!(position(&game.world, guard_1).distance(here) < 0.4);
+}
+
+/// Fetch the nearest thing with a `PatrolRouteComponent`, and take it.
+fn fetch() -> String {
+    json!({
+        "version": 1, "root": "plan",
+        "memory": [
+            {"id": "w", "name": "Weapon", "type": "object",
+                "filled_by": {"sense": "nearest", "class": "PatrolRouteComponent"}},
+            {"id": "a", "name": "Armed", "type": "yes_no", "default": false},
+            {"id": "t", "name": "There", "type": "yes_no", "default": false}
+        ],
+        "nodes": {
+            "plan": {"kind": "plan", "children": ["go", "take"], "goals": [{"id": "g",
+                "wants": [{"value": "a", "is": "equal", "than": true}]}]},
+            "go": {"kind": "move_to", "settings": {"to": {"memory": "w"}, "within": 1.0},
+                "conditions": [{"value": "w", "is": "set"}],
+                "action": {"near": {"value": "w"},
+                    "effects": [{"value": "t", "do": "set", "to": true, "keep": "plan"}]}},
+            "take": {"kind": "send_event", "settings": {"name": "taken"},
+                "conditions": [{"value": "t", "is": "equal", "than": true}],
+                "action": {"effects": [{"value": "a", "do": "set", "to": true}]}}
+        }
+    })
+    .to_string()
+}
+
+#[test]
+fn a_plan_fetches_the_nearest_thing_and_is_made_anew_after_a_load() {
+    let _one = PROJECT.lock().unwrap_or_else(|held| held.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().to_string_lossy().into_owned());
+    std::fs::write(project.path().join("fetch.behavior"), fetch()).unwrap();
+
+    let mut world = World::new();
+    world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
+    let floor = object(&mut world, "floor", [0.0, -0.5, 0.0]);
+    let half = json!({ "half_extents": [20.0, 0.5, 20.0] });
+    place_component(
+        &mut world,
+        floor,
+        NewInstance::new("ColliderComponent"),
+        ComponentPayload::Json(half),
+    )
+    .unwrap();
+    let home = object(&mut world, "navmesh", [0.0; 3]);
+    let navmesh = NavmeshComponent {
+        size: [40.0, 10.0, 40.0],
+        ..NavmeshComponent::default()
+    };
+    attach_value(&mut world, home, navmesh).unwrap();
+    let mut builder = NavmeshBuilder::default();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !builder.is_idle() || navigation::of(&world).is_none_or(|n| n.read().is_settling()) {
+        assert!(Instant::now() < end, "the navmesh never settled");
+        builder.update(&mut world);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for (name, x) in [("close", 8.0), ("far", -14.0)] {
+        let thing = object(&mut world, name, [x, 0.0, 0.0]);
+        attach_value(&mut world, thing, PatrolRouteComponent::default()).unwrap();
+    }
+    let guard = object(&mut world, "guard", [0.0, 0.0, 0.0]);
+    attach_value(&mut world, guard, NavAgentComponent::default()).unwrap();
+    let controller = AiControllerComponent {
+        behavior_asset: "fetch.behavior".into(),
+        ..AiControllerComponent::default()
+    };
+    let mind = attach_value(&mut world, guard, controller).unwrap();
+    let driver = ScriptDriver::with_parts(
+        new_runtime(),
+        project.path(),
+        Default::default(),
+        Default::default(),
+    );
+    let mut game = Game {
+        world,
+        driver,
+        seconds: 0.0,
+    };
+    game.until_read(|brain| brain.runner.is_some());
+    game.until("on its way", 5.0, |world| position(world, guard).x > 2.0);
+
+    // As after a load: only what is remembered is left, and it plans again.
+    game.world.remove::<Brain>(mind);
+    game.until_read(|brain| brain.runner.is_some());
+    game.until("armed", 15.0, |world| {
+        let brain = world.get::<Brain>(mind);
+        let runner = brain.as_ref().and_then(|brain| brain.runner.as_ref());
+        runner.is_some_and(|runner| runner.memory()[1] == Value::YesNo(true))
+    });
+    let at = position(&game.world, guard);
+    assert!(
+        at.distance(DVec3::new(8.0, 0.0, 0.0)) < 1.6,
+        "the close one: {at}"
+    );
+    for _ in 0..3 {
+        game.frame();
+    }
+    let kept = serde_json::to_value(&*game.world.get::<AiControllerComponent>(mind).unwrap());
+    assert_eq!(
+        kept.unwrap()["remembers"],
+        json!({ "values": { "Armed": true } })
+    );
 }
