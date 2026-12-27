@@ -57,6 +57,20 @@ pub(crate) enum Word {
     Kept {
         number: u64,
     },
+    /// Not about what moves: a layer of the level was turned on or off
+    /// (`tick::zones::layers`).
+    Layer(LayerSet),
+}
+
+/// What play last set a layer of the level to.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub(crate) struct LayerSet {
+    pub layer: String,
+    pub on: bool,
+    /// The higher one is newer.
+    pub count: u64,
+    /// The zone it was set in.
+    pub by: u16,
 }
 
 /// What the store knows of the zone it keeps.
@@ -377,6 +391,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
+            Word::Layer(_) => Ok(None),
         }
     }
 
