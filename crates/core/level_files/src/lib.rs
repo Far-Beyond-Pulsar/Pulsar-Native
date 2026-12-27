@@ -16,6 +16,7 @@ mod index;
 mod journal;
 mod object;
 mod order;
+mod regions;
 mod split;
 
 use std::path::{Path, PathBuf};
@@ -24,9 +25,10 @@ use anyhow::Result;
 use engine_fs::virtual_fs;
 use serde_json::Value;
 
-pub use convert::{convert_to_one_file, new_id, split_into_regions, Converted};
+pub use convert::{convert_to_one_file, make_new_split, new_id, split_into_regions, Converted};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
+pub use regions::{read_in_part, regions_of, ReadInPart, Region};
 pub use split::{Saved, SplitLevel};
 
 /// The format of a split level's header. Engines that do not know it refuse

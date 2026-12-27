@@ -244,9 +244,22 @@ impl LevelEditorPanel {
                         (Some(path), Some(contents)) => {
                             level_io::prepare_level_contents_for_hydration(contents, &path)?
                         }
-                        (Some(path), None) => level_io::prepare_level_for_hydration(path)?,
+                        (Some(path), None) => {
+                            use crate::state::regions;
+                            let project = engine_state::get_project_path();
+                            let project = project.as_ref().map(std::path::Path::new);
+                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let heads = project.and_then(|it| regions::heads_cache(it, &path));
+                            level_io::prepare_level_in_part(
+                                &path,
+                                &closed.unwrap_or_default(),
+                                heads.as_deref(),
+                            )?
+                        }
                         (None, unsaved) => {
-                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved))?
+                            // What another window hands over is not new.
+                            let split = unsaved.is_none() && new_levels_are_split();
+                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved), split)?
                         }
                     };
                     let total = prepared.total_work() as f32;
@@ -837,4 +850,15 @@ impl LevelEditorPanel {
             warned_static_drags: Default::default(),
         }
     }
+}
+
+/// Whether the project's new levels are split into regions.
+fn new_levels_are_split() -> bool {
+    use pulsar_settings::project::streaming;
+    let split = engine_state::global_config().get(
+        streaming::NS,
+        streaming::OWNER,
+        streaming::SPLIT_NEW_LEVELS,
+    );
+    split.is_ok_and(|split| split.as_bool().unwrap_or(false))
 }

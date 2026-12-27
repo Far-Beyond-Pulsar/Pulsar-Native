@@ -26,8 +26,10 @@ use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
 mod groups;
+mod placeless;
 mod report;
 
+pub use placeless::placeless;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
 
 /// How a level streams: its `world_settings`.

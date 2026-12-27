@@ -217,7 +217,8 @@ impl HierarchyWatch {
 #[derive(Clone, Debug)]
 pub struct HierarchyObjectProjection {
     /// The object's entity, valid for the world revision this was built from.
-    pub entity: Entity,
+    /// `None` for one in a closed region.
+    pub entity: Option<Entity>,
     pub id: ObjectId,
     pub name: String,
     pub object_type: ObjectType,
@@ -249,7 +250,7 @@ fn hierarchy_row(
         .map(str::to_owned);
     let id_of = |e: &Entity| ids.get(e).map(|id| id.to_string());
     HierarchyObjectProjection {
-        entity,
+        entity: Some(entity),
         id: id_of(&entity).unwrap_or_default(),
         name: name_of(world, entity),
         object_type: world

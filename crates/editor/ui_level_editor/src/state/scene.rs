@@ -71,6 +71,9 @@ pub struct SceneDomain {
     /// rest, including entities spawned during Play without a StableId
     /// (which the snapshot restore can't see).
     play_entities: Option<HashSet<Entity>>,
+    /// Play started, and what is in closed regions is not in the world yet
+    /// ([`super::regions::bring_closed_regions`]).
+    pub(super) lacks_closed_regions: bool,
     /// Current editor mode.
     pub editor_mode: EditorMode,
     /// Bumped when a class update rebuilt placed instances, from
@@ -127,6 +130,8 @@ pub struct SceneDomain {
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
     pub pending_notice: Option<String>,
+    /// Shared with every snapshot that is still to be written.
+    pub(crate) saving: Arc<()>,
 }
 
 /// One undoable change to a level.
@@ -243,6 +248,7 @@ impl Default for SceneDomain {
             rebuild_epoch: 0,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
@@ -260,6 +266,7 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 }
@@ -277,6 +284,7 @@ impl SceneDomain {
             rebuild_epoch: self.rebuild_epoch,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
@@ -294,6 +302,7 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 
@@ -811,6 +820,9 @@ impl SceneDomain {
     /// leaves to the caller since it has no `cx` to notify with here). An
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
             // Someone else changed what our edit changed: ask once, and take
             // it back when undo is asked again.
@@ -828,9 +840,12 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.undo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
@@ -857,6 +872,9 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
@@ -865,9 +883,12 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.redo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
@@ -938,6 +959,8 @@ impl SceneDomain {
                 .map(|(entity, ())| entity)
                 .collect();
             self.play_entities = Some(live);
+            // They come after it, so that Stop takes them out again.
+            self.lacks_closed_regions = true;
         }
         // The game's session owns the shared world from here: the editor's
         // construct pump delivers nothing until Stop (the game's own session
@@ -962,6 +985,7 @@ impl SceneDomain {
     /// once the game stopped (see `end_pie`), so no game code runs against
     /// the restored world.
     pub fn exit_play_mode(&mut self) {
+        self.lacks_closed_regions = false;
         if let Some(before) = self.play_entities.take() {
             let mut world = self.world_mut();
             let spawned: Vec<Entity> = world
