@@ -61,8 +61,7 @@ impl LevelEditorPanel {
                     WorldSettingsPanel::new(shared_state.clone(), window, cx)
                 });
 
-                let regions_panel =
-                    cx.new(|cx| crate::workspace::RegionsPanel::new(shared_state.clone(), cx));
+                let regions_panel = cx.new(|cx| crate::RegionsPanel::new(shared_state.clone(), cx));
 
                 // NOTE: Panels are self-invalidating — each owns a frame pump
                 // that watches the state it renders (`frame_pump`, signatures in

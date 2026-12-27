@@ -244,7 +244,8 @@ pub(super) fn read_regions(
 /// The objects `ids` of `regions` came into `world`.
 pub(super) fn regions_opened(world: &World, regions: &BTreeSet<Region>, ids: &[ObjectId]) {
     let open = world.extension::<Open>();
-    if let Some(files) = lock(&open).as_mut() {
+    let mut files = lock(&open);
+    if let Some(files) = files.as_mut() {
         files.closed.retain(|region| !regions.contains(region));
         let is_closed = |object: &ClosedObject| !regions.contains(&object.region);
         files.closed_objects.retain(|_, object| is_closed(object));
@@ -262,7 +263,8 @@ pub(super) fn regions_closed(
     gone: BTreeMap<ObjectId, ClosedObject>,
 ) {
     let open = world.extension::<Open>();
-    if let Some(files) = lock(&open).as_mut() {
+    let mut files = lock(&open);
+    if let Some(files) = files.as_mut() {
         files.closed.extend(regions);
         for id in gone.keys() {
             files.came_in.remove(id);
