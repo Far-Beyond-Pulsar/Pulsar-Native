@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
-use level_files::{Problem, Region, SplitLevel};
+use level_files::{Problem, Region, SplitLevel, Stamps};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use pulsar_solids::absent;
@@ -29,9 +29,11 @@ pub type Handle = Arc<Mutex<Files>>;
 /// The files on the disk. They have a lock of their own: a save holds it for as
 /// long as it writes, and what the editor draws does not wait for that.
 #[derive(Clone)]
-struct OnDisk {
-    path: PathBuf,
-    level: Arc<Mutex<SplitLevel>>,
+pub(super) struct OnDisk {
+    pub path: PathBuf,
+    pub level: Arc<Mutex<SplitLevel>>,
+    /// Only for who looks at what other programs changed ([`super::outside`]).
+    pub stamps: Arc<Mutex<Stamps>>,
 }
 
 impl OnDisk {
@@ -39,10 +41,11 @@ impl OnDisk {
         Self {
             path: path.to_owned(),
             level: Arc::new(Mutex::new(level)),
+            stamps: Arc::default(),
         }
     }
 
-    fn level(&self) -> MutexGuard<'_, SplitLevel> {
+    pub fn level(&self) -> MutexGuard<'_, SplitLevel> {
         self.level.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -79,22 +82,27 @@ impl OnDisk {
 
 /// What the editor knows of the files of a level that is open ([`Handle`]).
 pub struct Files {
-    on_disk: OnDisk,
-    /// Objects the world was given when the level opened, and those that a save
-    /// wrote or tried to. One of these that is not there any more was deleted.
-    came_in: HashSet<ObjectId>,
+    pub(super) on_disk: OnDisk,
+    /// Objects of the files that are or were in the world: the level or a region
+    /// brought them, a save wrote or tried to write them, or a change in the
+    /// files was followed. One of these that is not there any more was deleted.
+    pub(super) came_in: HashSet<ObjectId>,
     /// The region of every object the files have, but for those that are in
     /// none.
-    regions: HashMap<ObjectId, Region>,
-    closed: BTreeSet<Region>,
+    pub(super) regions: HashMap<ObjectId, Region>,
+    pub(super) closed: BTreeSet<Region>,
     /// What the Hierarchy shows of objects that are not open.
-    closed_objects: BTreeMap<ObjectId, ClosedObject>,
-    /// Another one after each change of regions.
-    revision: u64,
+    pub(super) closed_objects: BTreeMap<ObjectId, ClosedObject>,
+    /// Another one after each save, each change of regions and each change in
+    /// the files that was followed.
+    pub(super) revision: u64,
+    /// How often a change in the files was followed: what was read of a closed
+    /// region before the last time may be older than what is known of its files.
+    pub(super) followed: u64,
 }
 
 /// A number no other call gave.
-fn next_revision() -> u64 {
+pub(super) fn next_revision() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
     LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
@@ -242,6 +250,7 @@ pub(super) fn opened(
             closed,
             closed_objects,
             revision: next_revision(),
+            followed: 0,
         }))
     });
     let open = world.extension::<Open>();
@@ -266,7 +275,7 @@ pub fn files_of(world: &World) -> Option<Handle> {
     files.clone()
 }
 
-fn lock(files: &Handle) -> MutexGuard<'_, Files> {
+pub(super) fn lock(files: &Handle) -> MutexGuard<'_, Files> {
     files.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -324,19 +333,38 @@ pub fn closed_regions(world: &World) -> BTreeSet<Region> {
     files_of(world).map_or_else(BTreeSet::new, |files| lock(&files).closed.clone())
 }
 
-/// The objects of `regions` that are not in the world, read from their files,
-/// as a level in one file. It needs no lock on the world.
+/// What [`read_regions`] read.
+pub(super) struct ReadRegions {
+    pub path: PathBuf,
+    /// The objects, as a level in one file.
+    pub level: Value,
+    /// [`Files::followed`] before they were read.
+    pub followed: u64,
+}
+
+/// The objects of `regions` that are not in the world, read from their files. It
+/// needs no lock on the world.
 pub(super) fn read_regions(
     open: &Handle,
     regions: &BTreeSet<Region>,
-) -> Result<(PathBuf, Value), String> {
-    let (on_disk, ids) = {
+) -> Result<ReadRegions, String> {
+    let (on_disk, ids, followed) = {
         let files = lock(open);
-        (files.on_disk.clone(), files.not_here(regions))
+        let ids = files.not_here(regions);
+        (files.on_disk.clone(), ids, files.followed)
     };
     let level = on_disk.level().read_some(&on_disk.path, &ids);
     let level = level.map_err(|error| format!("Failed to read the region: {error:#}"))?;
-    Ok((on_disk.path, level))
+    Ok(ReadRegions {
+        path: on_disk.path,
+        level,
+        followed,
+    })
+}
+
+/// How often a change in the files `open` was followed ([`Files::followed`]).
+pub(super) fn followed(open: &Handle) -> u64 {
+    lock(open).followed
 }
 
 /// The objects `ids` of `regions` came into `world`.

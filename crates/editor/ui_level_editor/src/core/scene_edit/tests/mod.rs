@@ -10,5 +10,7 @@ mod example_levels;
 mod level_rules;
 mod newer_format;
 mod objects;
+mod outside;
+mod outside_undo;
 mod regions;
 mod split_files;

@@ -30,7 +30,7 @@ use serde_json::Value;
 pub use convert::{convert_to_one_file, make_new_split, new_id, split_into_regions, Converted};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
-
+pub use outside::{Changed, Outside, Stamps, Unsaved};
 pub use regions::{read_in_part, regions_of, ReadInPart, Region};
 pub use split::{Saved, SplitLevel};
 

@@ -1,16 +1,17 @@
 //! A level with a file for each object.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
-use crate::index::Index;
+use crate::index::{stamp, Index};
 use crate::journal::{self, Changes};
-use crate::object::{file_of, Descriptor, Object};
+use crate::object::{file_of, object_files, Descriptor, Object};
 use crate::outside::header_on_disk;
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
@@ -30,10 +31,13 @@ pub struct SplitLevel {
     /// The one it may have since a save that failed.
     pub(crate) header_maybe: Option<[u8; 32]>,
     pub(crate) objects: HashMap<String, Known>,
+    /// The size and time the files had when the level was opened, by object: a
+    /// file that still has them holds what it held. Shared by the copies.
+    pub(crate) stamps: Arc<HashMap<String, (u64, u128)>>,
 }
 
 /// No text has this hash: the file was not read.
-const UNKNOWN: [u8; 32] = [0; 32];
+pub(crate) const UNKNOWN: [u8; 32] = [0; 32];
 /// Nor this one: the object has no file.
 pub(crate) const NO_FILE: [u8; 32] = [0xff; 32];
 
@@ -78,9 +82,11 @@ impl SplitLevel {
         let folder = objects_folder(path);
         let files = object_files(&folder)?;
         let read = files.into_par_iter().map(|file| {
+            // Before the content: a write in between is then a later one.
+            let stamp = stamp(&file);
             let object = virtual_fs::read_file(&file).and_then(|bytes| {
                 let object = Object::from_text(&bytes)?;
-                Ok((object, hash_of(&bytes)))
+                Ok((object, hash_of(&bytes), stamp))
             });
             (file, object)
         });
@@ -88,12 +94,14 @@ impl SplitLevel {
 
         let mut problems = Vec::new();
         let mut objects: BTreeMap<String, (Object, [u8; 32])> = BTreeMap::new();
+        let mut stamps = HashMap::with_capacity(read.len());
         for (file, object) in read {
             match object {
-                Ok((object, hash)) => {
+                Ok((object, hash, stamp)) => {
                     let id = object.descriptor.id.clone();
                     // The one a save writes is where it belongs.
                     if file == folder.join(file_of(&id)) {
+                        stamps.extend(stamp.map(|stamp| (id.clone(), stamp)));
                         objects.insert(id, (object, hash));
                     } else {
                         problems.push(Problem::Duplicate { file, id });
@@ -121,6 +129,7 @@ impl SplitLevel {
             header: hash_of(&header_text(&header)?),
             header_maybe: None,
             objects: HashMap::with_capacity(objects.len()),
+            stamps: Arc::new(stamps),
         };
         for (id, (object, hash)) in &objects {
             known.objects.insert(
@@ -184,6 +193,7 @@ impl SplitLevel {
             header: hash_of(&header_text(header)?),
             header_maybe: None,
             objects: objects.collect(),
+            stamps: Arc::new(index.stamps().collect()),
         }))
     }
 
@@ -196,9 +206,15 @@ impl SplitLevel {
         self.objects.contains_key(id)
     }
 
-    /// The file of an object holds this now.
+    /// The file of an object holds this now. One that names another parent than
+    /// is known is left for [`Self::outside`], which tells the caller.
     pub(crate) fn was_read(&mut self, descriptor: &Descriptor, hash: [u8; 32]) {
-        if let Some(known) = self.objects.get_mut(&descriptor.id) {
+        let known = self.objects.get_mut(&descriptor.id);
+        let is_under = |it: &Known| {
+            it.parent == descriptor.parent
+                || it.lost_parent.is_some() && it.lost_parent == descriptor.parent
+        };
+        if let Some(known) = known.filter(|it| is_under(it)) {
             known.hash = hash;
             known.maybe = None;
             known.order.clone_from(&descriptor.order);
@@ -255,6 +271,7 @@ impl SplitLevel {
             header: header_hash,
             header_maybe: None,
             objects: HashMap::with_capacity(texts.len()),
+            stamps: Arc::clone(&self.stamps),
         };
         if header_hash != self.header || self.header_maybe.is_some() {
             let fits = [Some(self.header), self.header_maybe, Some(header_hash)];
@@ -315,7 +332,7 @@ impl SplitLevel {
 
     /// The header and the objects of `level`, as [`Self::save_in_order`] writes
     /// them.
-    fn texts(
+    pub(crate) fn texts(
         &self,
         level: &Value,
         deleted: &HashSet<String>,
@@ -446,26 +463,8 @@ fn with_missing<'a>(
     all
 }
 
-/// Every object file under `folder`, sorted.
-pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
-    if !virtual_fs::exists(folder)? {
-        return Ok(Vec::new());
-    }
-    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
-    let parts = parts.filter(|part| part.is_dir).map(|part| {
-        let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?.into_iter();
-        let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
-        Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
-    });
-    let parts: Vec<Vec<PathBuf>> = parts.collect::<Result<_>>()?;
-    let mut files: Vec<PathBuf> = parts.into_iter().flatten().collect();
-    files.sort_unstable();
-    Ok(files)
-}
-
 /// The header without what is not shared.
-fn header_text(header: &Value) -> Result<Vec<u8>> {
+pub(crate) fn header_text(header: &Value) -> Result<Vec<u8>> {
     let mut header = header.clone();
     for (section, keys) in NOT_SHARED {
         if let Some(section) = header.get_mut(section).and_then(Value::as_object_mut) {
@@ -489,7 +488,9 @@ fn text_of(bytes: Vec<u8>) -> Result<String> {
 
 /// The objects whose parent is not there, or that are under themselves, and
 /// the parent they name. Of a ring only the one with the lowest id.
-fn lost_parents(parents: &BTreeMap<&str, Option<&str>>) -> Vec<(String, String, Problem)> {
+pub(crate) fn lost_parents(
+    parents: &BTreeMap<&str, Option<&str>>,
+) -> Vec<(String, String, Problem)> {
     let mut lost = Vec::new();
     let mut fine: HashSet<&str> = HashSet::with_capacity(parents.len());
     for start in parents.keys() {

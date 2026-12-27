@@ -44,7 +44,7 @@ impl SceneDomain {
     }
 
     /// Why no region opens or closes now, if so.
-    fn regions_busy(&self) -> Option<RegionsBusy> {
+    pub(super) fn regions_busy(&self) -> Option<RegionsBusy> {
         if self.collab.is_some() || self.is_play_mode() || self.is_loading() {
             Some(RegionsBusy::InUse)
         } else {
@@ -81,7 +81,15 @@ impl SceneDomain {
         if !now.is_some_and(|now| Arc::ptr_eq(&now, files)) {
             return Ok(());
         }
-        level_io::open_regions(&mut self.world_mut(), prepared);
+        match level_io::regions_up_to_date(files, prepared) {
+            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
+            Err(error) => {
+                tracing::error!("{error}");
+                self.pending_notice = Some(error);
+                return Ok(());
+            }
+        }
+        self.bring_history_up_to_date();
         self.regions_changed();
         Ok(())
     }
@@ -96,6 +104,13 @@ impl SceneDomain {
         }
         let selected = self.selected_objects();
         level_io::close_regions(&mut self.world_mut(), regions);
+        self.keep_selected(&selected);
+        self.regions_changed();
+        Ok(())
+    }
+
+    /// Select what is left of `selected`, after others went.
+    pub(super) fn keep_selected(&mut self, selected: &[ObjectId]) {
         let left: Vec<ObjectId> = {
             let world = self.world();
             let is_here = |id: &ObjectId| world.entity_for(id).is_some();
@@ -104,17 +119,17 @@ impl SceneDomain {
         if left.len() != selected.len() {
             self.select_objects(&left);
         }
-        self.regions_changed();
-        Ok(())
     }
 
-    fn regions_changed(&mut self) {
+    pub(super) fn regions_changed(&mut self) {
         self.construct_pump.request_rescan();
         self.bump_revision(false);
     }
 
     /// Open the closed regions that the objects `ids` are in, now: an edit is
-    /// about to change them. `false` when they cannot be read.
+    /// about to change them. `false` when they cannot be read. The undo history
+    /// must not be locked, here and in [`Self::open_all_regions`]: what opens may
+    /// change it.
     pub(super) fn open_regions_of(&mut self, ids: &[ObjectId]) -> bool {
         let regions = split_files::closed_regions_of(&self.world(), ids);
         self.read_and_open(&regions)
@@ -144,6 +159,7 @@ impl SceneDomain {
                 return false;
             }
         }
+        self.bring_history_up_to_date();
         self.construct_pump.request_rescan();
         true
     }

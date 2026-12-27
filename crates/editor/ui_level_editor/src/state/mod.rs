@@ -29,6 +29,7 @@
 pub mod build;
 pub mod editor;
 pub mod hierarchy;
+pub(crate) mod outside;
 pub mod overlays;
 pub mod play;
 pub mod regions;

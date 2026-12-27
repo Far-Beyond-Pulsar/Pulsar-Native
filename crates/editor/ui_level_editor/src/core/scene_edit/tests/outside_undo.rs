@@ -1,0 +1,288 @@
+//! Undo and redo after another program changed the files of the open level.
+
+use std::collections::BTreeSet;
+
+use engine_backend::scene::SceneWorldExt as _;
+use level_files::Region;
+use pulsar_scenedb::World;
+
+use super::outside::{elsewhere, here, in_files, rename, report};
+use super::regions::{object, Editor};
+use crate::core::commands::SceneCommand;
+use crate::scene_edit::components::{add_component_value, get_components, set_component_enabled};
+use crate::scene_edit::objects::{
+    add_folder, get_object, remove_object, reparent_object, set_name, update_object,
+};
+use crate::scene_edit::outside::Report;
+use crate::scene_edit::SceneObjectData;
+
+/// An editor with a split level, and another program that saves `edit`.
+fn follow(editor: &Editor, edit: impl FnOnce(&mut World)) {
+    elsewhere(&editor.level, edit);
+    assert_eq!(report(editor, &[]), Report::default());
+}
+
+fn step(editor: &Editor, step: fn(&mut crate::state::SceneDomain) -> bool) -> bool {
+    let mut state = editor.state.write();
+    let stepped = step(&mut state.scene);
+    state.scene.has_unsaved_changes |= stepped;
+    stepped
+}
+
+fn undo(editor: &Editor) -> bool {
+    step(editor, |scene| scene.undo())
+}
+
+fn redo(editor: &Editor) -> bool {
+    step(editor, |scene| scene.redo())
+}
+
+fn notice(editor: &Editor) -> Option<String> {
+    editor.state.write().scene.pending_notice.take()
+}
+
+fn get(editor: &Editor, id: &str) -> SceneObjectData {
+    let state = editor.state.read();
+    let object = get_object(&state.scene.world(), id);
+    object.expect("the object is in the level")
+}
+
+fn shift(editor: &Editor, id: &str, x: f64) {
+    editor.run(SceneCommand::SetTransform {
+        id: id.to_owned(),
+        position: Some([x, 0.0, 10.0]),
+        rotation: None,
+        scale: None,
+    });
+}
+
+fn shift_in(world: &mut World, id: &str, x: f64) {
+    let mut object = get_object(world, id).unwrap();
+    object.transform.position[0] = x;
+    assert!(update_object(world, object));
+}
+
+/// Saving what undo left is no conflict, and the files are what is open.
+fn save_and_compare(editor: &Editor) {
+    editor.save();
+    assert_eq!(in_files(&editor.level), here(editor));
+    assert_eq!(report(editor, &[]), Report::default());
+}
+
+#[test]
+fn undo_takes_back_the_edit_and_leaves_other_values_from_outside() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    shift(&editor, &id, 50.0);
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &id, "Lamp".into()));
+    });
+
+    for _ in 0..2 {
+        assert!(undo(&editor));
+        let object = get(&editor, &id);
+        assert_eq!(object.transform.position[0], 0.0);
+        assert_eq!(object.name, "Lamp");
+        assert!(redo(&editor));
+        let object = get(&editor, &id);
+        assert_eq!(object.transform.position[0], 50.0);
+        assert_eq!(object.name, "Lamp");
+    }
+    assert!(undo(&editor));
+    assert_eq!(notice(&editor), None);
+    save_and_compare(&editor);
+}
+
+#[test]
+fn undo_of_a_component_leaves_what_else_changed_in_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    {
+        let state = editor.state.read();
+        add_component_value(
+            &mut state.scene.world_mut(),
+            &id,
+            "RigidbodyComponent",
+            None,
+        );
+    }
+    editor.save();
+    let body = || {
+        let state = editor.state.read();
+        let body = get_components(&state.scene.world(), &id).remove(0);
+        (body.data["general"]["mass"].as_f64().unwrap(), body.enabled)
+    };
+    let (mass, _) = body();
+    editor.run(SceneCommand::SetComponentProperty {
+        id: id.clone(),
+        class_name: "RigidbodyComponent".into(),
+        component_index: 0,
+        prop_name: "mass".into(),
+        value: Box::new(12.5f32),
+    });
+    assert_eq!(body(), (12.5, true));
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_component_enabled(world, &id, 0, false));
+    });
+    assert_eq!(body(), (12.5, false));
+    assert!(undo(&editor));
+    assert_eq!(body(), (mass, false));
+    save_and_compare(&editor);
+}
+
+#[test]
+fn undo_leaves_out_the_same_value_and_says_so_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let mut data = get(&editor, &id);
+    data.name = "Mine".into();
+    data.visible = false;
+    editor.run(SceneCommand::UpdateObject { data });
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &id, "Theirs".into()));
+    });
+    assert_eq!(notice(&editor), None);
+
+    assert!(undo(&editor));
+    let object = get(&editor, &id);
+    assert_eq!((object.name.as_str(), object.visible), ("Theirs", true));
+    assert!(notice(&editor).is_some());
+    assert!(redo(&editor));
+    let object = get(&editor, &id);
+    assert_eq!((object.name.as_str(), object.visible), ("Theirs", false));
+    assert_eq!(notice(&editor), None);
+    save_and_compare(&editor);
+}
+
+#[test]
+fn a_step_with_nothing_left_is_dropped() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let (first, other) = (editor.id("start-0").unwrap(), editor.id("start-3").unwrap());
+    rename(&editor, &other, "Kept");
+    rename(&editor, &first, "Mine");
+    rename(&editor, &first, "Mine too");
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &first, "Theirs".into()));
+    });
+    assert!(notice(&editor).is_some());
+
+    // The first undo takes back the step before the two that are gone.
+    assert!(undo(&editor));
+    assert_eq!(get(&editor, &other).name, "start-3");
+    assert_eq!(get(&editor, &first).name, "Theirs");
+    assert!(!undo(&editor));
+}
+
+#[test]
+fn undo_brings_back_only_what_was_deleted_here() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let ids = ["start-0", "start-3", "start-1", "start-2"].map(|name| editor.id(name).unwrap());
+    let [mine, theirs, parent, child] = &ids;
+    editor.run(SceneCommand::RemoveObject { id: child.clone() });
+    editor.run(SceneCommand::RemoveObject { id: mine.clone() });
+    shift(&editor, theirs, 650.0);
+    editor.save();
+    follow(&editor, |world| {
+        assert!(remove_object(world, theirs));
+        assert!(remove_object(world, parent));
+    });
+    assert!(notice(&editor).is_some(), "the move is gone");
+
+    assert!(undo(&editor));
+    assert_eq!(editor.id("start-0").as_ref(), Some(mine));
+    assert_eq!(editor.id("start-3"), None);
+    // What it was under went, so it stands at the top.
+    assert!(undo(&editor));
+    assert_eq!(get(&editor, child).parent, None);
+    assert_eq!(editor.id("start-1"), None);
+    assert!(!undo(&editor));
+    save_and_compare(&editor);
+}
+
+#[test]
+fn undo_neither_removes_nor_moves_what_came_from_outside() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let moved = editor.id("start-0").unwrap();
+    editor.run(SceneCommand::AddObject {
+        data: object("Yard", 10.0),
+        parent_id: None,
+    });
+    let yard = editor.id("Yard").unwrap();
+    shift(&editor, &moved, 50.0);
+    editor.save();
+    follow(&editor, |world| {
+        add_folder(world, "New", Some(yard.clone()));
+        reparent_object(world, &moved, Some(yard.clone()));
+    });
+    let new = editor.id("New").unwrap();
+    let place = get(&editor, &moved).transform.position;
+
+    // The yard is needed by both, and the other step is about another place.
+    assert!(!undo(&editor));
+    assert_eq!(get(&editor, &new).parent.as_ref(), Some(&yard));
+    let object = get(&editor, &moved);
+    assert_eq!(object.parent.as_ref(), Some(&yard));
+    assert_eq!(object.transform.position, place);
+}
+
+#[test]
+fn redo_after_a_change_from_outside() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    shift(&editor, &id, 50.0);
+    assert!(undo(&editor));
+    editor.save();
+    follow(&editor, |world| {
+        assert!(set_name(world, &id, "Lamp".into()));
+    });
+    assert!(redo(&editor));
+    let object = get(&editor, &id);
+    assert_eq!(object.transform.position[0], 50.0);
+    assert_eq!(object.name, "Lamp");
+
+    // The same value: nothing is left to do again.
+    assert!(undo(&editor));
+    editor.save();
+    follow(&editor, |world| shift_in(world, &id, 77.0));
+    assert!(!redo(&editor));
+    assert!(!undo(&editor));
+    assert_eq!(get(&editor, &id).transform.position[0], 77.0);
+}
+
+/// The values of a closed object are read when undo opens its region.
+#[test]
+fn undo_in_a_closed_region_leaves_what_came_from_outside() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-3").unwrap();
+    shift(&editor, &id, 650.0);
+    editor.save();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    follow(&editor, |world| {
+        assert!(set_name(world, &id, "Inn".into()));
+    });
+    let is_here = || {
+        let state = editor.state.read();
+        let entity = state.scene.world().entity_for(&id);
+        entity.is_some()
+    };
+    assert!(!is_here());
+    assert!(undo(&editor));
+    assert!(is_here());
+    let object = get(&editor, &id);
+    assert_eq!(object.transform.position[0], 600.0);
+    assert_eq!(object.name, "Inn");
+    save_and_compare(&editor);
+}

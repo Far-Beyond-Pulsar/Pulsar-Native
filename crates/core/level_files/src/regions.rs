@@ -195,6 +195,14 @@ fn region_of(transform: &Value) -> Option<Region> {
     Some(Region::of([at(0)?, at(1)?, at(2)?]))
 }
 
+impl Descriptor {
+    /// The region it is in when it is a topmost object; `None` when it has no
+    /// place.
+    pub fn region(&self) -> Option<Region> {
+        region_of(&self.transform).filter(|_| !self.placeless)
+    }
+}
+
 impl SplitLevel {
     /// The objects `ids` of the level `path` alone, read now, as a level in one
     /// file. Ids the level does not have are left out.
@@ -210,7 +218,9 @@ impl SplitLevel {
         for (mut object, hash) in read {
             let of = &mut object.descriptor;
             self.was_read(of, hash);
-            if of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
+            // Of a ring of parents one is at the top.
+            let is_lost = self.parent_of(&of.id).is_none();
+            if is_lost || of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
                 of.parent = None;
             }
             objects.push(object);

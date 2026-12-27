@@ -22,7 +22,7 @@ use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
 use crate::ui::save::{save_now, snapshot, SaveKind};
 
-fn object(name: &str, x: f64) -> SceneObjectData {
+pub(super) fn object(name: &str, x: f64) -> SceneObjectData {
     SceneObjectData {
         id: String::new(),
         name: name.to_owned(),
@@ -42,15 +42,15 @@ fn object(name: &str, x: f64) -> SceneObjectData {
 }
 
 /// An editor with a split level open.
-struct Editor {
-    state: Arc<RwLock<LevelEditorState>>,
-    level: PathBuf,
+pub(super) struct Editor {
+    pub state: Arc<RwLock<LevelEditorState>>,
+    pub level: PathBuf,
     /// Its regions are opened and closed.
     in_parts: bool,
 }
 
 impl Editor {
-    fn new(folder: &Path, in_parts: bool) -> Self {
+    pub fn new(folder: &Path, in_parts: bool) -> Self {
         let level = folder.join("town.level");
         let mut state = LevelEditorState::new();
         {
@@ -81,11 +81,11 @@ impl Editor {
         editor
     }
 
-    fn save(&self) {
+    pub fn save(&self) {
         save_now(&self.state, &self.level, None).unwrap();
     }
 
-    fn id(&self, name: &str) -> Option<String> {
+    pub fn id(&self, name: &str) -> Option<String> {
         let state = self.state.read();
         let all = get_all_objects(&state.scene.world());
         all.into_iter().find(|it| it.name == name).map(|it| it.id)
@@ -115,7 +115,7 @@ impl Editor {
             .unwrap_or_else(|| panic!("{name} is in the level"))
     }
 
-    fn run(&self, command: SceneCommand) {
+    pub fn run(&self, command: SceneCommand) {
         execute_command(&mut self.state.write(), command);
         self.state.write().scene.has_unsaved_changes = true;
     }

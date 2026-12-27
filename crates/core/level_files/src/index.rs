@@ -8,8 +8,7 @@ use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::object::{file_of, read_head};
-use crate::split::object_files;
+use crate::object::{file_of, object_files, read_head};
 use crate::{journal, objects_folder, Descriptor, Problem};
 
 /// The [`Descriptor`] of every object of a split level, read from the heads of
@@ -154,6 +153,12 @@ impl Index {
         self.objects.get(id)
     }
 
+    /// The size and time of each object's file.
+    pub(crate) fn stamps(&self) -> impl Iterator<Item = (String, (u64, u128))> + '_ {
+        let files = self.files.values();
+        files.map(|head| (head.id.clone(), head.stamp))
+    }
+
     /// Every object, by id.
     pub fn iter(&self) -> impl Iterator<Item = &Descriptor> {
         self.objects.values()
@@ -189,7 +194,7 @@ fn key_of(folder: &Path, file: &Path) -> String {
 
 /// Its size and when it was written; `None` when the disk does not say it
 /// precisely enough to tell two writes apart.
-fn stamp(file: &Path) -> Option<(u64, u128)> {
+pub(crate) fn stamp(file: &Path) -> Option<(u64, u128)> {
     let metadata = virtual_fs::metadata(file).ok()?;
     Some((metadata.size, metadata.modified_ns?))
 }
