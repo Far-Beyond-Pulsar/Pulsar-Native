@@ -8,6 +8,7 @@ use glam::{DMat4, DVec3};
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
+use super::layers::LAYER_PROP;
 use super::store::{CellStore, Extent};
 use super::{
     Box3, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
@@ -21,6 +22,7 @@ use crate::scene::runtime_level::{
 use crate::scene::{ObjectType, TransformValue};
 use pulsar_scene_model::frames::FRAME_PROP;
 use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
+use pulsar_scenedb::stream::ChunkId;
 
 mod groups;
 mod report;
@@ -71,6 +73,11 @@ pub struct StreamedCells {
     pub(super) settings: StreamingSettings,
     /// The spaces of the level that move as a whole, parents first.
     pub(super) frames: Vec<Frame>,
+    /// The names of the level's layers ([`super::layers`]), in order.
+    pub(super) layers: Vec<String>,
+    /// Objects a save speaks of whose layer may be off: they come in for the
+    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
+    pub(super) kept: Vec<String>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -103,6 +110,8 @@ pub(super) fn rigid(world: DMat4) -> DMat4 {
 pub(super) struct Cell {
     /// The space it is in, and its boxes with it: see [`Frame::within`].
     pub(super) frame: usize,
+    /// Its layer, counted from 1; 0 is the level itself.
+    pub(super) layer: usize,
     pub(super) place: Place,
     pub(super) bounds: Box3,
     /// Around what of it is solid to bodies; [`Box3::EMPTY`] when nothing is.
@@ -139,6 +148,11 @@ impl StreamedCells {
         self.cells.len()
     }
 
+    /// The names of the level's layers, in order.
+    pub fn layers(&self) -> &[String] {
+        &self.layers
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
@@ -152,11 +166,18 @@ impl StreamedCells {
 impl PreparedLevelFile {
     /// Take what may stream out of this level and into cells, except the
     /// objects whose ids are in `kept`: they stay in the world. `None`, and the
-    /// level unchanged, when it does not opt in or nothing in it streams.
+    /// level unchanged, when it does not opt in or nothing in it streams. What
+    /// is in a layer may leave in any level, and is in cells even when it is
+    /// `kept`.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
-        let settings = StreamingSettings::of(&self.file.world_settings)?;
+        let by_distance = StreamingSettings::of(&self.file.world_settings);
+        let has_layers = || self.file.objects.iter().any(|it| layer_of(it).is_some());
+        if by_distance.is_none() && !has_layers() {
+            return None;
+        }
+        let settings = by_distance.unwrap_or(StreamingSettings::DEFAULT);
         // A level saved with world-space transforms is converted as a whole,
         // in the world.
         let version = version_string(&self.file.version);
@@ -169,6 +190,7 @@ impl PreparedLevelFile {
             return None;
         }
         let mut tree = Tree::of(&self.file, &own_reaches(), kept);
+        tree.by_distance = by_distance.is_some();
         let units = tree.group(&self.file, settings).units;
         // What an author asks first: why is this level still whole?
         tracing::info!(
@@ -181,8 +203,20 @@ impl PreparedLevelFile {
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
-        Some(take_units(file, tree, units, settings))
+        let mut cells = take_units(file, tree, units, settings);
+        if !cells.layers.is_empty() {
+            let kept = kept.iter().filter(|id| cells.unit_of.contains_key(*id));
+            cells.kept = kept.cloned().collect();
+            cells.kept.sort_unstable();
+        }
+        Some(cells)
     }
+}
+
+/// The layer `object` itself is put in.
+fn layer_of(object: &SceneObject) -> Option<&str> {
+    let layer = object.props.get(LAYER_PROP)?.as_str()?.trim();
+    (!layer.is_empty()).then_some(layer)
 }
 
 /// What a class declared of how far it matters.
@@ -218,6 +252,12 @@ pub(super) struct Tree {
     frame_of: Vec<usize>,
     /// Whether an object is one of the `frames`.
     is_frame: Vec<bool>,
+    /// The names of the layers, in order.
+    layers: Vec<String>,
+    /// The layer each object is in: see [`Cell::layer`].
+    layer_of: Vec<usize>,
+    /// Whether something besides layers comes and goes.
+    by_distance: bool,
     children: Vec<Vec<usize>>,
     pub(super) roots: Vec<usize>,
     has_components: Vec<bool>,
@@ -239,6 +279,8 @@ pub(super) struct Subtree {
     has_components: bool,
     /// Something in it says how far it matters.
     has_extent: bool,
+    /// Not all of it is in one layer.
+    mixed: bool,
     /// In the space it is in; without meaning when part of it is in another,
     /// and then it does not stream.
     pub(super) bounds: Box3,
@@ -362,6 +404,11 @@ impl Tree {
             }
         }
 
+        let layers: std::collections::BTreeSet<&str> =
+            objects.iter().filter_map(layer_of).collect();
+        let layers: Vec<String> = layers.into_iter().map(str::to_owned).collect();
+        let mut in_layer: Vec<usize> = Vec::with_capacity(objects.len());
+
         let persisted = persisted_components(&file.components);
         let mut named = References::new(&by_id);
         named.read(None, &file.world_settings);
@@ -396,6 +443,13 @@ impl Tree {
                 },
             };
             let matrix = above * own_matrix;
+            let own_layer = layer_of(object).and_then(|layer| {
+                let at = layers.binary_search_by(|it| it.as_str().cmp(layer));
+                Some(at.ok()? + 1)
+            });
+            let above_it = || parent[index].map_or(0, |parent| in_layer[parent]);
+            let layer = own_layer.unwrap_or_else(above_it);
+            in_layer.push(layer);
             world.push(in_world);
             placed.push(matrix);
             frame_of.push(frame);
@@ -427,6 +481,7 @@ impl Tree {
                 streams: own.streams,
                 has_components: own.has_components,
                 has_extent: own.has_extent,
+                mixed: false,
                 bounds,
                 solid,
             });
@@ -438,22 +493,28 @@ impl Tree {
             }
         }
         for (index, object) in objects.iter().enumerate() {
-            if kept.contains(&object.id) {
+            if in_layer[index] == 0 && kept.contains(&object.id) {
                 subtree[index].streams = false;
                 reasons[index].get_or_insert(KeptReason::KeptBySave);
             }
         }
         let has_components = subtree.iter().map(|own| own.has_components).collect();
 
-        let mut named: Vec<_> = named.found.into_iter().collect();
+        // A layer that is off is not there for who names what is in it.
+        let is_there = |(from, to): &(Option<usize>, usize)| {
+            in_layer[*to] == 0 || from.is_some_and(|from| in_layer[from] == in_layer[*to])
+        };
+        let mut named: Vec<_> = named.found.into_iter().filter(is_there).collect();
         named.sort_unstable();
         for index in (0..objects.len()).rev() {
             if let Some(parent) = parent[index] {
                 let below = subtree[index];
+                let other = in_layer[index] != in_layer[parent];
                 let above = &mut subtree[parent];
                 above.streams &= below.streams;
                 above.has_components |= below.has_components;
                 above.has_extent |= below.has_extent;
+                above.mixed |= below.mixed || other;
                 above.bounds = above.bounds.with(below.bounds);
                 above.solid = above.solid.with(below.solid);
             }
@@ -462,6 +523,9 @@ impl Tree {
             frames,
             frame_of,
             is_frame: frame_at.iter().map(Option::is_some).collect(),
+            layers,
+            layer_of: in_layer,
+            by_distance: true,
             children,
             roots,
             has_components,
@@ -484,6 +548,7 @@ impl Tree {
                 streams,
                 has_components,
                 has_extent,
+                mixed,
                 bounds,
                 ..
             } = self.subtree[object];
@@ -493,7 +558,8 @@ impl Tree {
             }
             let groups = !self.has_components[object];
             let wide = bounds.diagonal() > settings.cell_size * 0.5;
-            if streams && has_extent && !(groups && wide) {
+            let leaves = self.leaves_with_layer(object) || self.by_distance && has_extent;
+            if streams && leaves && !(groups && (wide || mixed)) {
                 units.push(object);
             } else if groups || self.is_frame[object] {
                 // What is in a space streams there, wherever it goes and
@@ -504,6 +570,12 @@ impl Tree {
             }
         }
         (units, held)
+    }
+
+    /// Whether `object` comes and goes with its layer and nothing else: nothing
+    /// says how far it matters, or the level does not stream.
+    fn leaves_with_layer(&self, object: usize) -> bool {
+        self.layer_of[object] != 0 && !(self.by_distance && self.subtree[object].has_extent)
     }
 
     /// The objects of a subtree, parents before children.
@@ -561,8 +633,18 @@ fn take_units(
     groups: Vec<Vec<usize>>,
     settings: StreamingSettings,
 ) -> StreamedCells {
-    let mut by_place: BTreeMap<(usize, Place), Vec<Vec<usize>>> = BTreeMap::new();
+    let mut by_place: BTreeMap<(usize, usize, Place), Vec<Vec<usize>>> = BTreeMap::new();
     for tops in groups {
+        let (frame, layer) = (tree.frame_of[tops[0]], tree.layer_of[tops[0]]);
+        if tops.iter().any(|top| tree.leaves_with_layer(*top)) {
+            // Wanted wherever the viewer is.
+            let place = (i32::from(ChunkId::FIXED), [0; 3]);
+            by_place
+                .entry((frame, layer, place))
+                .or_default()
+                .push(tops);
+            continue;
+        }
         let bounds = tree.bounds_of(&tops);
         let level = (bounds.diagonal() / settings.cell_size)
             .log2()
@@ -570,7 +652,7 @@ fn take_units(
             .clamp(0.0, LARGEST);
         let side = settings.cell_size * level.exp2();
         let place = bounds.centre().map(|c| (c / side).floor() as i64);
-        let key = (tree.frame_of[tops[0]], (level as i32, place));
+        let key = (frame, layer, (level as i32, place));
         by_place.entry(key).or_default().push(tops);
     }
 
@@ -585,7 +667,7 @@ fn take_units(
     let mut cells = Vec::with_capacity(by_place.len());
     let mut units = Vec::new();
     let mut unit_of = HashMap::new();
-    for ((frame, place), mut groups) in by_place {
+    for ((frame, layer, place), mut groups) in by_place {
         groups.sort_unstable();
         let first = units.len();
         let mut bounds = Box3::EMPTY;
@@ -611,6 +693,7 @@ fn take_units(
             .collect();
         cells.push(Cell {
             frame,
+            layer,
             place,
             bounds,
             solid,
@@ -629,6 +712,8 @@ fn take_units(
     StreamedCells {
         settings,
         frames: tree.frames,
+        layers: tree.layers,
+        kept: Vec::new(),
         cells,
         units,
         unit_of,

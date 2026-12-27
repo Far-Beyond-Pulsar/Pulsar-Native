@@ -1,6 +1,6 @@
 //! Saving and loading in a level whose objects come and go by distance.
 
-use engine_backend::scene::level_streaming::StreamingClassRegistration;
+use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
 
 use super::*;
 use crate::save::track::ChangeTracker;
@@ -157,6 +157,53 @@ fn a_play_through_saves_the_same_with_streaming_on_and_off() {
     assert_eq!(on.objects, off.objects);
     assert_eq!(on.destroyed, off.destroyed);
     assert!(!on.objects.is_empty());
+}
+
+/// Which layers are on is saved, and what play changed in one that is off.
+#[test]
+fn a_saved_game_knows_its_layers() {
+    for streams in [true, false] {
+        let project = streaming_project();
+        let file = project.path().join("test.level");
+        let mut level: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        level["world_settings"]["level_streaming"] = json!(streams);
+        for n in 1..=3 {
+            level["objects"][n]["props"] = json!({ "layer": "quest" });
+        }
+        std::fs::write(&file, level.to_string()).unwrap();
+        let mut game = play(project.path());
+        assert!(present(&game, "n1") && present(&game, "n3"));
+        {
+            let mut store = game.scene_store.write();
+            let vault = vaults(&store.world, "n1")[0].0;
+            let mut vault = store.world.get_mut::<VaultComponent>(vault).unwrap();
+            vault.coins = 50;
+        }
+        despawn(&game, "n2");
+        game.tick_once();
+        let turn = |game: &mut TickLoop, on: bool| {
+            assert!(layers::set_on(&game.scene_store.read().world, "quest", on));
+            go_to(game, 0.0);
+            go_to(game, 0.0);
+        };
+        turn(&mut game, false);
+        assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
+        let saved = save(&mut game, "off");
+        assert_eq!(ids(&saved.destroyed), ["n2"]);
+        assert_eq!(ids(saved.objects.keys()), ["n1"]);
+        drop(game);
+
+        let mut game = load(project.path(), "off");
+        assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
+        let again = save(&mut game, "again");
+        assert_eq!(again.objects, saved.objects);
+        assert_eq!(again.destroyed, saved.destroyed);
+        assert_eq!(again.layers, saved.layers);
+        turn(&mut game, true);
+        assert!(present(&game, "n1") && !present(&game, "n2") && present(&game, "n3"));
+        assert_eq!(coins(&game, "n1"), 50);
+    }
 }
 
 /// Written, left for elsewhere, saved there and loaded: it is there in the

@@ -80,6 +80,7 @@ impl TickLoop {
                 sources::tell_areas(&store.world, |_| AreaState::Ready);
                 return;
             };
+            streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
             let settled = streaming.is_settled(&wanted);

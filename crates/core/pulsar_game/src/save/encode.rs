@@ -387,6 +387,7 @@ fn encode(
     let mut save = SaveData {
         level: name.to_owned(),
         viewed_from: viewed_from.copied().collect(),
+        layers: capture.layers.clone(),
         destroyed,
         objects,
         scripts,

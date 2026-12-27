@@ -65,7 +65,10 @@ impl Tree {
         let mut next: Vec<(Option<usize>, usize)> = Vec::new();
         for (from, to) in self.named.iter().copied() {
             match (from, from.and_then(|from| under[from])) {
-                (Some(from), Some(unit)) => names.entry(unit).or_default().push((from, to)),
+                // What its layer needs of the level is there when it comes.
+                (Some(from), Some(unit)) if self.layer_of[from] == self.layer_of[to] => {
+                    names.entry(unit).or_default().push((from, to))
+                }
                 _ => next.push((from, to)),
             }
         }

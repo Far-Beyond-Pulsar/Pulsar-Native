@@ -51,7 +51,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    self as level_streaming, events, sources, LevelStreaming, StreamedCells, StreamingSettings,
+    self as level_streaming, events, layers, sources, LevelStreaming, StreamedCells,
+    StreamingSettings,
 };
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
@@ -639,6 +640,7 @@ impl TickLoop {
             events::tell(world, self.component_runtime.scope_mut(), &gone);
         }
         sources::clear(world);
+        layers::clear(world);
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {
             let mut driver = driver

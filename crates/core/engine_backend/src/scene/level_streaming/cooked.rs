@@ -42,6 +42,8 @@ struct Plan {
     cell_size: f64,
     load_range: f64,
     frames: Vec<(String, usize, [f64; 16])>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layers: Vec<String>,
     cells: Vec<CellPlan>,
     /// Of each unit, how many objects each of its subtrees has.
     units: Vec<Vec<usize>>,
@@ -52,6 +54,8 @@ struct Plan {
 #[derive(Serialize, Deserialize)]
 struct CellPlan {
     frame: usize,
+    #[serde(default, skip_serializing_if = "is_level")]
+    layer: usize,
     place: Place,
     bounds: Sides,
     solid: Sides,
@@ -60,6 +64,10 @@ struct CellPlan {
     units: usize,
     at: u64,
     len: usize,
+}
+
+fn is_level(layer: &usize) -> bool {
+    *layer == 0
 }
 
 /// `None` for an empty box: JSON has no infinity.
@@ -81,12 +89,10 @@ pub fn cooked_path(level: &Path) -> PathBuf {
 }
 
 /// The split of a level for its package, from the bytes of the level's file
-/// there. `None` for a level that does not stream, or that would not load.
+/// there. `None` for a level that does not stream and has no layers, or that
+/// would not load.
 pub fn cook(level: &[u8], registry: &ClassRegistry) -> Result<Option<Vec<u8>>, String> {
     let mut value: Value = serde_json::from_slice(level).map_err(|e| e.to_string())?;
-    if StreamingSettings::of(&value["world_settings"]).is_none() {
-        return Ok(None);
-    }
     pulsar_class::migrate::migrate_level_value(&mut value, registry);
     let file: SceneFile = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let mut prepared = PreparedLevelFile::of_file(file, registry);
@@ -107,6 +113,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         let bytes = encode(file).map_err(|e| e.to_string())?;
         cells.push(CellPlan {
             frame: cell.frame,
+            layer: cell.layer,
             place: cell.place,
             bounds: sides(cell.bounds),
             solid: sides(cell.solid),
@@ -136,6 +143,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
             .iter()
             .map(|frame| (frame.id.clone(), frame.within, frame.at.to_cols_array()))
             .collect(),
+        layers: plan.layers.clone(),
         cells,
         units,
         ids,
@@ -224,11 +232,12 @@ fn of_plan(
         if units.len() - first != cell.units || object != cell.objects {
             return Err("its cells do not fit together".into());
         }
-        if cell.frame > plan.frames.len() {
-            return Err("a cell is in a space that is not there".into());
+        if cell.frame > plan.frames.len() || cell.layer > plan.layers.len() {
+            return Err("a cell is in a space or a layer that is not there".into());
         }
         cells.push(Cell {
             frame: cell.frame,
+            layer: cell.layer,
             place: cell.place,
             bounds: from_sides(cell.bounds),
             solid: from_sides(cell.solid),
@@ -253,6 +262,8 @@ fn of_plan(
             load_range: plan.load_range,
         },
         frames: frames.collect(),
+        layers: plan.layers,
+        kept: Vec::new(),
         cells,
         units,
         unit_of,

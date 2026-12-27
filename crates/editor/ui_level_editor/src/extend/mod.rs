@@ -645,6 +645,8 @@ pub enum WorldSettingKind {
         default: [f64; 3],
         unit: &'static str,
     },
+    /// One line of text; empty clears it.
+    Text { placeholder: fn() -> String },
     /// A project file of one of these extensions (without the dot), stored as
     /// its project-relative path; `None` clears it.
     AssetPath {

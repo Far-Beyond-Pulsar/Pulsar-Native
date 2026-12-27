@@ -84,13 +84,14 @@ impl LevelStreaming {
 
 /// The objects `here` of each tree of a unit, as they are in `world`. `None`
 /// for one that has to stay; see the module doc. `authored` is the unit as the
-/// level has it.
+/// level has it; with `from_anywhere` it need not be near there.
 pub(super) fn record(
     world: &World,
     here: &[Vec<(&SceneObject, Entity)>],
     level: &SceneFile,
     authored: SceneFile,
     settings: StreamingSettings,
+    from_anywhere: bool,
 ) -> Option<Changed> {
     profiling::profile_scope!("level_streaming::record_changed");
     let mut objects = Vec::new();
@@ -127,7 +128,7 @@ pub(super) fn record(
     let (now, streams) = extent(&file);
     let (then, _) = extent(&authored);
     let near = then.grown(settings.cell_size * 0.25);
-    (streams && near.has(now)).then(|| Changed {
+    (streams && (from_anywhere || near.has(now))).then(|| Changed {
         file: Arc::new(file),
         trees,
     })

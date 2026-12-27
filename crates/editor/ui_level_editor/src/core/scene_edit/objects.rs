@@ -286,6 +286,18 @@ pub fn get_object_name(world: &World, id: &str) -> Option<String> {
     Some(world.get::<Name>(entity)?.0.clone())
 }
 
+/// Just the layer the object itself is put in
+/// (`engine_backend::scene::level_streaming::layers`); empty for none.
+pub fn get_object_layer(world: &World, id: &str) -> Option<String> {
+    let entity = world.entity_for(id)?;
+    let props = &world
+        .get::<engine_backend::scene::RenderProps>(entity)?
+        .props;
+    let layer = props.get(engine_backend::scene::level_streaming::layers::LAYER_PROP);
+    let layer = layer.and_then(|layer| layer.as_str());
+    Some(layer.unwrap_or_default().to_owned())
+}
+
 /// Just the object's `(visible, locked)` flags.
 pub fn get_object_visibility(world: &World, id: &str) -> Option<(bool, bool)> {
     let entity = world.entity_for(id)?;

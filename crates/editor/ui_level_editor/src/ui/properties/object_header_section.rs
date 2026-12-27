@@ -3,6 +3,7 @@
 //! This component provides editable fields for basic object properties that appear
 //! at the top of the properties panel.
 
+use engine_backend::scene::level_streaming::layers::LAYER_PROP;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use engine_backend::scene::{SceneWorldExt, SharedScene};
 /// Object header section showing name, visibility, and locked status
 pub struct ObjectHeaderSection {
     name_field: Entity<StringBoundField>,
+    layer_field: Entity<StringBoundField>,
     visible_field: Entity<BoolBoundField>,
     locked_field: Entity<BoolBoundField>,
     /// What the sub-object count row reads: the object and its scene.
@@ -62,6 +64,41 @@ impl ObjectHeaderSection {
                     },
                 ),
                 "Name",
+                object_id.clone(),
+                scene_db.clone(),
+                window,
+                cx,
+            )
+        });
+
+        let layer_field = cx.new(|cx| {
+            let state_arc = state_arc.clone();
+            StringBoundField::new(
+                StringFieldBinding::new_with_db(
+                    |id, db| {
+                        let world = db.read_traced();
+                        crate::scene_edit::objects::get_object_layer(&world.world, id)
+                    },
+                    move |id, layer, _db| {
+                        let mut state = state_arc.write();
+                        let found = {
+                            let world = state.scene.world();
+                            crate::scene_edit::objects::get_object(&world, id)
+                        };
+                        let Some(mut data) = found else {
+                            return false;
+                        };
+                        let layer = layer.trim();
+                        if layer.is_empty() {
+                            data.props.remove(LAYER_PROP);
+                        } else {
+                            let layer = serde_json::Value::String(layer.to_owned());
+                            data.props.insert(LAYER_PROP.to_owned(), layer);
+                        }
+                        execute_command(&mut state, SceneCommand::UpdateObject { data }).changed
+                    },
+                ),
+                "Layer",
                 object_id.clone(),
                 scene_db.clone(),
                 window,
@@ -136,6 +173,7 @@ impl ObjectHeaderSection {
             .update(cx, |state, _| state.set_collab_field("Name"));
         Self {
             name_field,
+            layer_field,
             visible_field,
             locked_field,
             object_id: row_id,
@@ -152,6 +190,8 @@ impl ObjectHeaderSection {
     /// Refresh all fields when scene data changes externally
     pub fn refresh(&self, window: &mut Window, cx: &mut App) {
         self.name_field
+            .update(cx, |field, cx| field.refresh(window, cx));
+        self.layer_field
             .update(cx, |field, cx| field.refresh(window, cx));
         self.visible_field
             .update(cx, |field, cx| field.refresh(window, cx));
@@ -184,6 +224,7 @@ impl Render for ObjectHeaderSection {
             .border_color(cx.theme().border)
             // Name field
             .child(self.name_field.clone())
+            .child(self.layer_field.clone())
             // Visibility and Locked toggles in a row
             .child(
                 h_flex()

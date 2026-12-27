@@ -1,7 +1,7 @@
 //! The World Settings of a level that streams
 //! (`engine_backend::scene::level_streaming`).
 
-use engine_backend::scene::level_streaming::StreamingSettings;
+use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
 
@@ -63,5 +63,17 @@ inventory::submit! {
         20,
         StreamingSettings::CELL_SIZE_KEY,
         metres(StreamingSettings::DEFAULT.cell_size),
+    )
+}
+
+inventory::submit! {
+    field(
+        "streaming.layers_off",
+        || rust_i18n::t!("LevelEditor.Streaming.LayersOff").into_owned(),
+        30,
+        layers::OFF_AT_START_KEY,
+        WorldSettingKind::Text {
+            placeholder: || rust_i18n::t!("LevelEditor.Streaming.LayersOffHint").into_owned(),
+        },
     )
 }

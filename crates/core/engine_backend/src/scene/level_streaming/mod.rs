@@ -18,6 +18,7 @@ mod changed;
 mod cooked;
 pub mod events;
 mod grid;
+pub mod layers;
 mod plan;
 mod run;
 pub mod sources;

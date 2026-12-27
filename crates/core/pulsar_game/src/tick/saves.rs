@@ -26,6 +26,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_events::builtin::{GameLoaded, GameSaved};
@@ -498,6 +499,7 @@ impl TickLoop {
         let mut capture = capture_objects(world, tracker, &savable);
         if let Some(streaming) = &self.levels.streaming {
             capture.changed_out = streaming.changed_out();
+            capture.layers = layers::set_by_play(world);
         }
         if !leaving {
             // A level entered again is entered where it starts.

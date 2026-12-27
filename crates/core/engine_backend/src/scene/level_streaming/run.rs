@@ -19,6 +19,7 @@ use super::bodies::bodies_of;
 use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
+use super::layers;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
@@ -68,6 +69,11 @@ pub struct LevelStreaming {
     pub(super) held: Option<Held>,
     /// What `held` said in this step.
     held_now: Option<HashSet<Entity>>,
+    /// Whether each layer is on.
+    layers: Vec<bool>,
+    /// Units of layers that were turned off, and those that came in for a save,
+    /// which their cells do not take out: `(cell, unit)`.
+    leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
     /// The component instances play wrote to.
@@ -96,6 +102,8 @@ impl LevelStreaming {
             changed: HashMap::new(),
             held: None,
             held_now: None,
+            layers: vec![true; plan.layers.len()],
+            leftover: Vec::new(),
             destroyed: HashSet::new(),
             written: Written::default(),
             work: HashMap::new(),
@@ -207,7 +215,88 @@ impl LevelStreaming {
     }
 
     fn is_done(&self) -> bool {
-        self.work.is_empty() && self.reading.is_empty() && !self.grid.grid.has_work()
+        self.work.is_empty()
+            && self.reading.is_empty()
+            && self.leftover.is_empty()
+            && !self.grid.grid.has_work()
+    }
+
+    /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
+    /// before [`Self::is_settled`] it says whether there is something to do.
+    pub fn follow_layers(&mut self, world: &World) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let on = layers::are_on(world, &self.plan.layers);
+        for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
+            if *is == was {
+                continue;
+            }
+            self.grid.set_layer(number + 1, *is);
+            if !is {
+                self.sweep(number + 1);
+            }
+        }
+        self.layers = on;
+        if self.is_done() {
+            layers::settled(world);
+        }
+    }
+
+    /// What is in the world of `layer` while its cell is not goes too.
+    fn sweep(&mut self, layer: usize) {
+        for (number, cell) in self.plan.cells.iter().enumerate() {
+            if cell.layer == layer {
+                let units = cell.units.clone();
+                let stays = units.filter(|unit| self.units[*unit] == Presence::Stays);
+                self.leftover.extend(stays.map(|unit| (number, unit)));
+            }
+        }
+    }
+
+    /// Bring in, with their whole units, the objects of layers that a save
+    /// speaks of: it puts back what it knows of them in the world. The next
+    /// step takes out what is of a layer that is off. It waits for the disk.
+    pub fn bring_what_is_kept(&mut self, world: &mut World) {
+        for id in std::mem::take(&mut self.plan.kept) {
+            if self.keep(world, &id) {
+                let unit = self.plan.unit_of[&id];
+                if let Some(cell) = self.cell_with(unit) {
+                    self.leftover.push((cell, unit));
+                }
+            }
+        }
+        self.leftover.sort_unstable();
+        self.leftover.dedup();
+    }
+
+    fn cell_with(&self, unit: usize) -> Option<usize> {
+        let mut cells = self.plan.cells.iter();
+        cells.position(|cell| cell.units.contains(&unit))
+    }
+
+    fn is_off(&self, cell: usize) -> bool {
+        let layer = self.plan.cells[cell].layer;
+        layer != 0 && !self.layers[layer - 1]
+    }
+
+    /// Take out what is left of layers that are off.
+    fn take_leftover(&mut self, world: &mut World) {
+        for (cell, unit) in std::mem::take(&mut self.leftover) {
+            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+                continue;
+            }
+            let was_in_memory = self.plan.cells[cell].file.is_some();
+            let Some(file) = self.objects_of(cell) else {
+                continue;
+            };
+            let authored = persisted_components(&file.components);
+            self.plan.cells[cell].file = Some(file);
+            self.units[unit] = self.take_out(world, cell, unit, &authored);
+            if !was_in_memory {
+                self.plan.cells[cell].file = None;
+            }
+        }
     }
 
     /// Read which component values play wrote. For a tick that does not
@@ -235,10 +324,12 @@ impl LevelStreaming {
         if self.destroyed.contains(stable_id) {
             return false;
         }
-        let holds = |cell: &super::plan::Cell| cell.units.contains(&unit);
-        let Some(cell) = self.plan.cells.iter().position(holds) else {
+        let Some(cell) = self.cell_with(unit) else {
             return false;
         };
+        if self.is_off(cell) {
+            return false;
+        }
         profiling::profile_scope!("level_streaming::keep");
         self.written.follow(world);
         self.next_moment();
@@ -364,10 +455,15 @@ impl LevelStreaming {
         self.held_now = None;
         let started = Instant::now();
         self.written.follow(world);
+        self.follow_layers(world);
+        self.take_leftover(world);
         self.grid.set_sources(sources);
         self.next_moment();
         let settled = self.work_until(world, started, budget);
         self.written.skip(world);
+        if settled && !self.layers.is_empty() {
+            layers::settled(world);
+        }
         settled
     }
 
@@ -637,7 +733,12 @@ impl LevelStreaming {
             }
         };
         let end = of.units.end;
-        if unit < end && self.units[unit] == Presence::In {
+        let leaves = match self.units.get(unit) {
+            Some(Presence::In) => true,
+            Some(Presence::Stays) => self.is_off(cell),
+            _ => false,
+        };
+        if unit < end && leaves {
             self.units[unit] = self.take_out(world, cell, unit, &authored);
         }
         if unit + 1 >= end {
@@ -702,14 +803,16 @@ impl LevelStreaming {
             all.push(here);
         }
         if !as_authored {
-            if !is_whole || is_held(&mut self.held, &mut self.held_now, world, &all) {
+            // A layer that is turned off goes, whoever holds what is in it.
+            let is_off = self.is_off(cell);
+            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
                 return Presence::Stays;
             }
             let range = self.plan.units[unit].objects();
             let members = level.objects[range].to_vec();
             let as_level_has_it = part_of(&level, members, level.components.clone());
             let settings = self.plan.settings;
-            match super::changed::record(world, &all, &level, as_level_has_it, settings) {
+            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
                 Some(changed) => self.changed.insert(unit, changed),
                 None => return Presence::Stays,
             };
