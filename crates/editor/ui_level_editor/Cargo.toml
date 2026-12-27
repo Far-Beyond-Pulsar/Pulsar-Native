@@ -36,6 +36,8 @@ pulsar_state_sync = { path = "../../core/pulsar_state_sync" }
 # Engine
 engine_state.workspace = true
 editor_task_queue.workspace = true
+# What a streaming level keeps loaded, listed in the Problems panel.
+pulsar_findings.workspace = true
 engine_backend.workspace = true
 # Play: generates the project's crates and says whether it has code to build.
 pulsar_project.workspace = true

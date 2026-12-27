@@ -16142,6 +16142,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "hashbrown 0.16.1",
  "inventory",
  "pulsar_reflection",
  "scenedb_api",
@@ -22920,6 +22921,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_content",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_game",
  "pulsar_language",
  "pulsar_mcp",

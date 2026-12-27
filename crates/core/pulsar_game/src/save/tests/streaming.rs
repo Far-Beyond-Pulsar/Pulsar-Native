@@ -10,6 +10,7 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:save_test",
         class_name: "VaultComponent",
         reach: |_| Some(1.0),
+        as_loaded: None,
     }
 }
 

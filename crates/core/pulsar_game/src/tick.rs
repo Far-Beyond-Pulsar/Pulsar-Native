@@ -6,6 +6,7 @@ mod windowed;
 mod zones;
 
 use crate::game_control::HostRequest;
+use crate::tick_stats;
 use crate::time::to_scenedb_time;
 use engine_backend::scene::lock::SceneLockExt as _;
 
@@ -133,6 +134,7 @@ pub struct TickLoop {
     /// When frames start, so the tick can end just before one does
     /// ([`crate::frame_pacer`]).
     pacer: Option<Arc<crate::frame_pacer::FramePacer>>,
+    stats: crate::tick_stats::TickStats,
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
@@ -302,6 +304,7 @@ impl TickLoop {
             render_loop_pumps_assets: false,
             pointer: None,
             pacer: None,
+            stats: Default::default(),
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
@@ -371,6 +374,7 @@ impl TickLoop {
             render_loop_pumps_assets: false,
             pointer: None,
             pacer: None,
+            stats: Default::default(),
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
@@ -551,6 +555,7 @@ impl TickLoop {
         self.last_time = time;
         let latency_stamp = crate::latency::tick_started();
         profiling::profile_scope!("TickLoop::tick");
+        self.stats.begin();
         self.ensure_static_move_watch();
 
         if let Some(pointer) = &self.pointer {
@@ -558,6 +563,7 @@ impl TickLoop {
         }
         self.sample_pointer();
         self.flush_after_input();
+        self.stats.mark(tick_stats::INPUT);
         // A level switch happens at this boundary. While a level is partly in
         // the world, nothing of gameplay runs.
         if self.advance_level_flow() {
@@ -568,8 +574,11 @@ impl TickLoop {
                 pointer.end_tick();
             }
             crate::latency::tick_done(latency_stamp);
+            self.stats.mark(tick_stats::LEVEL_FLOW);
+            self.stats.end();
             return time;
         }
+        self.stats.mark(tick_stats::LEVEL_FLOW);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
@@ -585,13 +594,16 @@ impl TickLoop {
         }
 
         self.flush_after_systems();
+        self.stats.mark(tick_stats::SYSTEMS);
         self.sync_save_session(time.delta);
         self.run_script_phase(time);
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
+        self.stats.mark(tick_stats::SCRIPTS);
         self.stream_level();
         self.sync_sublevels();
+        self.stats.mark(tick_stats::STREAMING);
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. End those lifecycles this tick
@@ -604,6 +616,7 @@ impl TickLoop {
         self.publish_animation_notifies();
         self.flush_after_scripts();
         self.pump_assets();
+        self.stats.mark(tick_stats::ASSETS);
         // Last, so the server sends this tick's result and a client's mirror
         // of it wins over what ran here.
         self.run_net(false);
@@ -616,6 +629,8 @@ impl TickLoop {
             pointer.end_tick();
         }
         crate::latency::tick_done(latency_stamp);
+        self.stats.mark(tick_stats::NET);
+        self.stats.end();
         time
     }
 

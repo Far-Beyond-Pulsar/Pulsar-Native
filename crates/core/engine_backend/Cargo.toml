@@ -107,8 +107,10 @@ parking_lot = { workspace = true }
 # Play-in-Editor shares the editor's parking lot with the game library.
 parking_lot_core = "0.9"
 anyhow = { workspace = true }
+# `float_roundtrip`: a level's cells are written and read again
+# (`scene::level_streaming`), and must come back exactly.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 # horizon = { git = "https://github.com/Far-Beyond-Dev/Horizon", rev = "b11774f548d50e183b9a452369cda6877fc0abe4" }
-serde_json = { workspace = true }
 
 # Networking dependencies
 
