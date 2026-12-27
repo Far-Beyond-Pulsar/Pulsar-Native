@@ -441,3 +441,16 @@ fn native_components_implement_traits_through_their_registered_methods() {
     assert!(problems.contains("add_charges"), "{problems}");
     assert_eq!(index.implementers_of("test.traits.TestGreeter").len(), 2);
 }
+
+#[test]
+fn a_rebuild_that_finds_nothing_new_leaves_the_stored_index_alone() {
+    let project = tempfile::tempdir().unwrap();
+    let stored = project.path().join(INDEX_RELATIVE_PATH);
+    TraitIndex::rebuild(project.path()).unwrap();
+    let mut changes = engine_fs::events::subscribe();
+    TraitIndex::rebuild(project.path()).unwrap();
+    // Other tests report their own files.
+    while let Ok(event) = changes.try_recv() {
+        assert_ne!(event.path, stored, "written again");
+    }
+}
