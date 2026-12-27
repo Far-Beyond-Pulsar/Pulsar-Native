@@ -1,6 +1,7 @@
 use super::*;
 use rust_i18n::t;
 use ui::confirm::Confirmation;
+use ui::ContextModal as _;
 
 impl LevelEditorPanel {
     /// Run `replace`, which loads another scene, first asking when this one
