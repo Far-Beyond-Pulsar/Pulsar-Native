@@ -186,9 +186,9 @@ impl Remotes {
                 if over {
                     too_large.set(true);
                 }
-                let total = progress.total_objects();
-                if total > 0 {
-                    let percent = progress.received_objects().saturating_mul(100) / total;
+                let received = progress.received_objects().saturating_mul(100);
+                // No percentage before the number of objects is known.
+                if let Some(percent) = received.checked_div(progress.total_objects()) {
                     if percent != shown {
                         shown = percent;
                         (ctx.progress)(&format!("downloading {repo}: {percent}%"));
