@@ -159,6 +159,16 @@ impl Tree {
             || objects.sum::<usize>() > MOST_OBJECTS
     }
 
+    /// Keep the objects a save speaks of, by their ids in `kept`. One in a
+    /// layer may leave all the same: the save is put back when it comes in.
+    pub(super) fn keep_for_save(&mut self, file: &SceneFile, kept: &HashSet<String>) {
+        for (index, object) in file.objects.iter().enumerate() {
+            if self.layer_of[index] == 0 && kept.contains(&object.id) {
+                self.keep(index, || KeptReason::KeptBySave);
+            }
+        }
+    }
+
     /// `object` and everything it is under stays in the world.
     fn keep(&mut self, object: usize, reason: impl FnOnce() -> KeptReason) {
         self.reasons[object].get_or_insert_with(reason);

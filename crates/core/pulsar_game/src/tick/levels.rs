@@ -358,6 +358,11 @@ fn prepare(
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
     let part = shape.zone.as_ref();
+    if saved.is_some() || part.is_some() {
+        // Both change the level's objects, and its cells are to stay the size
+        // they have in a new game.
+        prepared.settle_streaming_sizes();
+    }
     let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
@@ -515,7 +520,7 @@ impl TickLoop {
     /// ([`Self::load_world_roles`]). Call it before anything of the level
     /// played. `false`, and the world untouched, when it does not stream.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some();
+        let streams = StreamingSettings::is_on(self.world_roles.settings());
         if !streams {
             return false;
         }

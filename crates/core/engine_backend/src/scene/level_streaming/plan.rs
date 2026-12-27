@@ -28,48 +28,12 @@ use pulsar_scenedb::stream::ChunkId;
 mod groups;
 mod placeless;
 mod report;
+mod sizes;
 
 pub use placeless::placeless;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
-
-/// How a level streams: its `world_settings`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StreamingSettings {
-    /// Side of the smallest cell, in metres.
-    pub cell_size: f64,
-    /// How near a source brings a smallest cell in, in metres.
-    pub load_range: f64,
-}
-
-impl StreamingSettings {
-    pub const ENABLED_KEY: &'static str = "level_streaming";
-    /// The level is split into regions, and one file per object (`level_files`).
-    pub const SPLIT_KEY: &'static str = "split_into_regions";
-    pub const CELL_SIZE_KEY: &'static str = "streaming_cell_size";
-    pub const LOAD_RANGE_KEY: &'static str = "streaming_load_range";
-    pub const DEFAULT: Self = Self {
-        cell_size: 64.0,
-        load_range: 256.0,
-    };
-
-    /// `None` for a level that does not stream.
-    pub fn of(world_settings: &Value) -> Option<Self> {
-        let is = |key: &str| world_settings.get(key).and_then(Value::as_bool);
-        // A level that is split into regions always streams.
-        let on = is(Self::ENABLED_KEY) == Some(true) || is(Self::SPLIT_KEY) == Some(true);
-        let metres = |key: &str, default: f64| {
-            world_settings
-                .get(key)
-                .and_then(Value::as_f64)
-                .filter(|metres| metres.is_finite() && *metres >= 1.0)
-                .unwrap_or(default)
-        };
-        on.then(|| Self {
-            cell_size: metres(Self::CELL_SIZE_KEY, Self::DEFAULT.cell_size),
-            load_range: metres(Self::LOAD_RANGE_KEY, Self::DEFAULT.load_range),
-        })
-    }
-}
+use sizes::Sizes;
+pub use sizes::StreamingSettings;
 
 /// The cells of one level, as the worker made them.
 pub struct StreamedCells {
@@ -160,6 +124,11 @@ impl StreamedCells {
         self.cells.is_empty()
     }
 
+    /// The sizes of its cells, those the engine picked too.
+    pub fn settings(&self) -> StreamingSettings {
+        self.settings
+    }
+
     /// How many objects stream.
     pub fn objects(&self) -> usize {
         self.cells.iter().map(|cell| cell.objects).sum()
@@ -175,12 +144,11 @@ impl PreparedLevelFile {
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
-        let by_distance = StreamingSettings::of(&self.file.world_settings);
+        let sizes = Sizes::of(&self.file.world_settings);
         let has_layers = || self.file.objects.iter().any(|it| layer_of(it).is_some());
-        if by_distance.is_none() && !has_layers() {
+        if sizes.is_none() && !has_layers() {
             return None;
         }
-        let settings = by_distance.unwrap_or(StreamingSettings::DEFAULT);
         // A level saved with world-space transforms is converted as a whole,
         // in the world.
         let version = version_string(&self.file.version);
@@ -192,13 +160,18 @@ impl PreparedLevelFile {
             );
             return None;
         }
-        let mut tree = Tree::of(&self.file, &own_reaches(), kept);
-        tree.by_distance = by_distance.is_some();
+        let mut tree = Tree::of(&self.file, &own_reaches());
+        tree.by_distance = sizes.is_some();
+        // Before anything is kept: a saved game gets the sizes of a new one.
+        let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
+        tree.keep_for_save(&self.file, kept);
         let units = tree.group(&self.file, settings).units;
         // What an author asks first: why is this level still whole?
         tracing::info!(
             objects = self.file.objects.len(),
             streaming_units = units.len(),
+            cell_size = settings.cell_size,
+            load_range = settings.load_range,
             kept_by_class = ?tree.kept_by,
             "Level split for streaming"
         );
@@ -408,7 +381,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
 }
 
 impl Tree {
-    pub(super) fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
+    pub(super) fn of(file: &SceneFile, reaches: &Reaches) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -525,12 +498,6 @@ impl Tree {
                 reasons[*object].get_or_insert(KeptReason::BlueprintBinding);
             }
         }
-        for (index, object) in objects.iter().enumerate() {
-            if in_layer[index] == 0 && kept.contains(&object.id) {
-                subtree[index].streams = false;
-                reasons[index].get_or_insert(KeptReason::KeptBySave);
-            }
-        }
         let has_components = subtree.iter().map(|own| own.has_components).collect();
 
         // A layer that is off is not there for who names what is in it.
@@ -622,6 +589,13 @@ impl Tree {
         }
         objects
     }
+
+    /// How many objects of a subtree have components: the others cost next to
+    /// nothing.
+    fn with_components(&self, top: usize) -> usize {
+        let objects = self.objects_of(top).into_iter();
+        objects.filter(|at| self.has_components[*at]).count()
+    }
 }
 
 /// Every place the level's data names one of its objects by id.
@@ -661,6 +635,18 @@ const LARGEST: f64 = 100.0;
 /// How much further than it is heard a sound is brought in.
 const HEARD_EARLY: f64 = 1.25;
 
+/// The grid level of what is `diagonal` wide and heard from `heard`, in metres.
+/// What is large is seen from afar, so a cell of a level is wanted from twice
+/// as far as one of the level below. A sound is there a little before it is
+/// heard.
+fn grid_level(diagonal: f64, heard: f64, settings: StreamingSettings) -> f64 {
+    (diagonal / settings.cell_size)
+        .max(heard * HEARD_EARLY / settings.load_range)
+        .log2()
+        .ceil()
+        .clamp(0.0, LARGEST)
+}
+
 /// A cell's key: its grid level, then its place.
 pub(super) type Place = (i32, [i64; 3]);
 
@@ -683,16 +669,8 @@ fn take_units(
             continue;
         }
         let bounds = tree.bounds_of(&tops);
-        // What is large is seen from afar, so a cell of a level is wanted from
-        // twice as far as one of the level below. A sound is there a little
-        // before it is heard.
         let heard = tops.iter().map(|top| tree.subtree[*top].heard);
-        let heard = heard.fold(0.0, f64::max) * HEARD_EARLY;
-        let level = (bounds.diagonal() / settings.cell_size)
-            .max(heard / settings.load_range)
-            .log2()
-            .ceil()
-            .clamp(0.0, LARGEST);
+        let level = grid_level(bounds.diagonal(), heard.fold(0.0, f64::max), settings);
         let side = settings.cell_size * level.exp2();
         let place = bounds.centre().map(|c| (c / side).floor() as i64);
         let key = (frame, layer, (level as i32, place));
