@@ -33,6 +33,7 @@ impl ClassModules {
     pub(crate) fn read(project_root: &Path, registry: &ClassRegistry) -> Self {
         let held = registry
             .entries()
+            .iter()
             .filter_map(|entry| {
                 let module = read_stored(project_root, entry).ok()?;
                 Some((entry.id.clone(), (entry.clone(), module)))
