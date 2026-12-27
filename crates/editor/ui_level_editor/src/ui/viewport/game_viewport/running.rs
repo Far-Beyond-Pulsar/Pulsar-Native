@@ -107,6 +107,16 @@ impl RunningGame {
         }
     }
 
+    /// Draw an in-editor game's frame into its own picture, on this thread
+    /// (a library draws in its tick).
+    pub(super) fn draw_offscreen(&mut self, width: u32, height: u32) {
+        if let Self::Editor(host) = self {
+            host.with("a screenshot frame", |game| {
+                game.draw_offscreen(width, height)
+            });
+        }
+    }
+
     pub(super) fn input(&mut self, event: &InputEvent) {
         match self {
             Self::Library(host) => host.input(event),
@@ -209,13 +219,22 @@ impl RunningGame {
         }
     }
 
-    /// The texture the game draws into, for this frame's blit.
-    pub(super) fn out_texture(&self) -> Option<&wgpu::Texture> {
+    /// Whether the picture holds a frame yet (a library draws in its tick).
+    pub(super) fn has_picture(&self) -> bool {
+        match self {
+            Self::Library(_) => true,
+            Self::Editor(host) => host.game.as_ref().is_none_or(InEditorGame::has_picture),
+        }
+    }
+
+    /// The game's picture, for this frame's blit or a screenshot. An
+    /// in-editor game's waits for a frame being drawn.
+    pub(super) fn out_texture(&self) -> Option<wgpu::Texture> {
         match self {
             // SAFETY: the texture is memory of the loaded library, which
             // stays mapped while `self` is borrowed (`stop` and drop need
             // `&mut` or ownership).
-            Self::Library(host) => unsafe { host.out_texture() },
+            Self::Library(host) => unsafe { host.out_texture() }.cloned(),
             Self::Editor(host) => host.game.as_ref().map(InEditorGame::out_texture),
         }
     }

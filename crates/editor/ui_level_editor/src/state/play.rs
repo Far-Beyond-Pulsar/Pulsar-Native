@@ -119,4 +119,7 @@ pub struct PieStartRequest {
     /// loaded: the viewport keeps the running game and reloads every
     /// script class in it instead of swapping the library.
     pub scripts_only: bool,
+    /// What an in-editor game would read while it is built, read ahead by the
+    /// build task. Empty for a game library, which reads its own.
+    pub content: pulsar_game::play_content::PlayContent,
 }

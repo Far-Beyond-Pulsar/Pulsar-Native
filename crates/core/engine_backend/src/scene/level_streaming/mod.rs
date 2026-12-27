@@ -14,6 +14,7 @@ use std::any::Any;
 mod plan;
 mod run;
 mod store;
+mod written;
 
 pub(super) use plan::part_of;
 pub use plan::{StreamedCells, StreamingSettings};

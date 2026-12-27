@@ -377,6 +377,39 @@ impl pulsar_plugins::Contribution for GameSessionRegistration {
 
 pulsar_plugins::registration!(GameSessionRegistration);
 
+/// What a plugin's [`GameSessionRegistration::begin`] reads from the project,
+/// read ahead: a host that builds its session on a thread that must not block
+/// (Play in the editor) calls this in a task first, and `begin` takes what it
+/// kept.
+pub struct GameSessionPrepare {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog.
+    pub name: &'static str,
+    /// Read what a session of the project at `project_root` will need.
+    pub prepare: fn(project_root: &std::path::Path),
+}
+
+impl pulsar_plugins::Contribution for GameSessionPrepare {
+    const CATEGORY: &'static str = "game.session_prepare";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(GameSessionPrepare);
+
+/// Every enabled [`GameSessionPrepare`].
+pub fn game_session_prepares() -> Vec<&'static GameSessionPrepare> {
+    pulsar_plugins::registered::<GameSessionPrepare>().collect()
+}
+
 /// Every enabled game session hook, in name order.
 pub fn game_sessions() -> Vec<&'static GameSessionRegistration> {
     let mut hooks: Vec<_> = pulsar_plugins::registered::<GameSessionRegistration>().collect();

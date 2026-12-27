@@ -64,6 +64,7 @@ impl TickLoop {
             let waits = !self.levels.blocking && streaming.is_reading();
             if waits || streaming.is_settled(&sources) {
                 self.saves.follow(&store.world);
+                streaming.follow(&store.world);
                 return;
             }
             sources
