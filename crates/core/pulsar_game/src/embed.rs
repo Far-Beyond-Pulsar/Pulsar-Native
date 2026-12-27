@@ -777,14 +777,28 @@ impl EmbeddedGame {
         // Meshes that finished loading are bound before the frame's flush, so
         // they upload with it (SceneDB#84).
         engine_backend::scene::pump_assets(&self.scene_store);
+        // The scene's subsystems step with the game, not with the frames: a
+        // frame may be late, skipped or paused. A runtime-spawned entity or a
+        // moved object reaches the GPU in the next frame's upload.
+        engine_backend::scene::step_subsystems(&mut self.scene_store.write_in_turn());
 
         // 2. What the frame is to show.
         self.sync_freecam();
         {
             let view_target = self.session.tick_loop.view_targets().local();
             let ejected = self.session.tick_loop.control().is_ejected();
+            let drawing = match &self.frames {
+                Frames::Inline(runtime) => !runtime.is_paused(),
+                Frames::Scheduled { drawing, .. } => *drawing,
+            };
             let mut orders = self.orders.lock();
-            orders.passed += passed.as_secs_f32();
+            // Time nobody drew is not made up in one jump when drawing
+            // resumes.
+            if drawing {
+                orders.passed += passed.as_secs_f32();
+            } else {
+                orders.passed = passed.as_secs_f32();
+            }
             orders.view_target = view_target;
             orders.ejected = ejected;
         }
@@ -792,10 +806,9 @@ impl EmbeddedGame {
         // 3. Draw it, here or on the render thread.
         match &self.frames {
             Frames::Inline(runtime) => {
+                // Nobody sees a paused runtime's frame: preparing one would
+                // only queue uploads.
                 let Some(_frame) = runtime.begin_frame() else {
-                    // Nobody sees the frame: preparing one would only queue
-                    // uploads.
-                    lock_view(&self.view).step();
                     return;
                 };
                 let _span = runtime.task().span().entered();
@@ -808,12 +821,7 @@ impl EmbeddedGame {
                 self.orders.lock().due = true;
                 runtime.want_frame();
             }
-            Frames::Scheduled { drawing: false, .. } => {
-                // A frame still being drawn steps the scene itself.
-                if let Ok(mut view) = self.view.try_lock() {
-                    view.step();
-                }
-            }
+            Frames::Scheduled { drawing: false, .. } => {}
         }
     }
 
@@ -1058,8 +1066,18 @@ impl InEditorGame {
     /// drawing off, so the render thread is not drawing the same view.
     pub fn draw_offscreen(&mut self, width: u32, height: u32) {
         let mut view = lock_view(&self.game().view);
+        // No renderer of this scene draws on another thread meanwhile (the
+        // view's lock first, as the render thread takes them).
+        let _drawing = engine_backend::services::render_runtimes::global().drawing();
         view.resize(width, height);
         view.draw();
+    }
+
+    /// Whether [`Self::out_texture`] holds a frame yet: the render thread
+    /// draws the first one some time after the first tick. Waits for a frame
+    /// being drawn.
+    pub fn has_picture(&self) -> bool {
+        lock_view(&self.game().view).has_picture()
     }
 
     /// The texture the game draws into. Waits for a frame being drawn.

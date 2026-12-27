@@ -73,6 +73,10 @@ impl GameViewport {
     /// or with the reason there is none. While the window is reconfiguring its
     /// surface the request stays for the next tick.
     pub(super) fn serve_screenshot(&mut self, surface: &WgpuSurfaceHandle) {
+        // The render thread has not drawn the first frame yet: next tick.
+        if self.game.as_ref().is_some_and(|game| !game.has_picture()) {
+            return;
+        }
         let started = Instant::now();
         let copy = match self.game.as_ref().map(|game| game.out_texture()) {
             None => Err("the game stopped before the screenshot was taken".to_string()),

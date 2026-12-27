@@ -19,10 +19,13 @@ use super::GameViewport;
 const FULL_RENDER_INTERVAL: Duration = Duration::from_millis(2500);
 
 impl GameViewport {
-    /// Start pumping, if nothing is yet.
+    /// Start pumping in this window, if nothing is yet. A tab moved to
+    /// another window starts again there: the old window may be gone, and its
+    /// callback never run.
     pub(super) fn start_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.pumping {
-            self.pumping = true;
+        let id = window.window_handle().window_id();
+        if self.pumping != Some(id) {
+            self.pumping = Some(id);
             cx.on_next_frame(window, Self::pump);
         }
     }
@@ -34,10 +37,14 @@ impl GameViewport {
     }
 
     fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The pump moved to another window since this was scheduled.
+        if self.pumping != Some(window.window_handle().window_id()) {
+            return;
+        }
         // Not shown: the unpainted driver takes over, and `render` starts the
         // pump again.
         if !self.shown() {
-            self.pumping = false;
+            self.pumping = None;
             return;
         }
         // Someone clicked elsewhere: the keys go there now.
@@ -72,7 +79,7 @@ impl GameViewport {
         if running || self.has_play_request() {
             cx.on_next_frame(window, Self::pump);
         } else {
-            self.pumping = false;
+            self.pumping = None;
             cx.notify();
         }
     }

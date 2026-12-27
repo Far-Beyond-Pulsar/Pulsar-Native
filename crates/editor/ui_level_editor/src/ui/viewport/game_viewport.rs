@@ -81,8 +81,8 @@ pub struct GameViewport {
     /// Whether the dock shows this tab, and the level editor's tab it is in.
     dock_tab_active: bool,
     editor_tab_active: bool,
-    /// Whether the per-frame pump is scheduled (`pump`).
-    pumping: bool,
+    /// The window the per-frame pump is scheduled in (`pump`), if it is.
+    pumping: Option<WindowId>,
     /// Published frames the window was last asked to composite.
     seen_published: u64,
     /// When the view was last rendered, and the window's size then.
@@ -133,7 +133,7 @@ impl GameViewport {
             last_painted: Instant::now(),
             dock_tab_active: true,
             editor_tab_active: true,
-            pumping: false,
+            pumping: None,
             seen_published: 0,
             rendered_at: Instant::now(),
             rendered_window_size: None,

@@ -1,6 +1,6 @@
 //! The drawing half of a Play-in-Editor game: its renderer and the picture it
-//! draws. The game thread ticks and leaves [`FrameOrders`]; [`GameView`] draws
-//! them, on the engine's render thread (an in-editor game, as a
+//! draws. The game thread ticks, steps the scene and leaves [`FrameOrders`];
+//! [`GameView`] draws them, on the engine's render thread (an in-editor game, as a
 //! [`RuntimeRenderer`]) or inline (a game library, which has its own copy of
 //! the engine and no render thread of the editor's).
 
@@ -20,7 +20,8 @@ use crate::freecam::FreeCam;
 /// accumulate: a slow renderer draws the latest state once.
 #[derive(Default)]
 pub(crate) struct FrameOrders {
-    /// Game time that passed since the last drawn frame, in seconds.
+    /// Game time the next frame advances by, in seconds: what passed since
+    /// the last drawn frame, or in the latest tick while nothing draws.
     pub passed: f32,
     /// The game switched levels: follow its render pipeline.
     pub follow_pipeline: bool,
@@ -43,6 +44,8 @@ pub(crate) struct GameView {
     freecam: Arc<Mutex<FreeCam>>,
     /// When the free camera last moved.
     flown: crate::clock::Instant,
+    /// Whether the picture holds a frame yet.
+    drawn: bool,
     device: wgpu::Device,
     format: wgpu::TextureFormat,
     width: u32,
@@ -73,6 +76,7 @@ impl GameView {
             orders,
             freecam,
             flown: crate::clock::Instant::now(),
+            drawn: false,
             device,
             format,
             width,
@@ -87,6 +91,11 @@ impl GameView {
         &self.out_texture
     }
 
+    /// Whether a frame has been drawn into [`Self::out_texture`].
+    pub fn has_picture(&self) -> bool {
+        self.drawn
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         let (width, height) = (width.max(1), height.max(1));
         if (width, height) == (self.width, self.height) {
@@ -98,14 +107,17 @@ impl GameView {
         self.renderer.renderer.set_render_size(width, height);
     }
 
-    /// Bring the scene up to the orders without drawing: the game clock, a
-    /// level's pipeline and the world's authoritative state.
-    pub fn step(&mut self) {
-        let (passed, follow) = {
+    /// Draw the latest orders into the offscreen target. The game thread has
+    /// stepped the scene.
+    pub fn draw(&mut self) {
+        let (passed, follow, view_target, ejected) = {
             let mut orders = self.orders.lock();
+            orders.due = false;
             (
                 std::mem::take(&mut orders.passed),
                 std::mem::take(&mut orders.follow_pipeline),
+                orders.view_target,
+                orders.ejected,
             )
         };
         if follow {
@@ -115,21 +127,6 @@ impl GameView {
         // `time`) runs on the game clock: it stops while the game is paused
         // and advances by exactly a stepped frame.
         self.renderer.renderer.set_frame_clock_delta(Some(passed));
-        // Advance the shared world's authoritative SceneDB state and flush
-        // its GPU mirror. Helio's scene join reads the mirrored rows
-        // directly, so a runtime-spawned entity or a moved object shows on
-        // the very next frame.
-        self.renderer.step_scene(&mut self.scene.write_traced());
-    }
-
-    /// Step the scene and draw it into the offscreen target.
-    pub fn draw(&mut self) {
-        self.step();
-        let (view_target, ejected) = {
-            let mut orders = self.orders.lock();
-            orders.due = false;
-            (orders.view_target, orders.ejected)
-        };
         let now = crate::clock::Instant::now();
         let flown = now.duration_since(std::mem::replace(&mut self.flown, now));
         self.freecam
@@ -156,6 +153,7 @@ impl GameView {
         if let Err(e) = self.renderer.render(frame, &self.out_view) {
             tracing::error!("PiE render error: {:?}", e);
         }
+        self.drawn = true;
     }
 }
 

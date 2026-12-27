@@ -219,7 +219,16 @@ impl RunningGame {
         }
     }
 
-    /// The game's picture, for this frame's blit or a screenshot. An in-editor game's waits for a frame being drawn.
+    /// Whether the picture holds a frame yet (a library draws in its tick).
+    pub(super) fn has_picture(&self) -> bool {
+        match self {
+            Self::Library(_) => true,
+            Self::Editor(host) => host.game.as_ref().is_none_or(InEditorGame::has_picture),
+        }
+    }
+
+    /// The game's picture, for this frame's blit or a screenshot. An
+    /// in-editor game's waits for a frame being drawn.
     pub(super) fn out_texture(&self) -> Option<wgpu::Texture> {
         match self {
             // SAFETY: the texture is memory of the loaded library, which
