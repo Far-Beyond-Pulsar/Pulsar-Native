@@ -765,11 +765,21 @@ status = "out-of-scope"
 
 
 [[pass]]
+crate = "helio-pass-external-upscaler"
+in_default_graph = false
+reads = []
+owner = "helio-pass-external-upscaler"
+disposition = "not in the engine's default graph: runs only where a plugin registers a vendor's upscaler and the project asks for it by name; no scene input"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "none: needs a vendor library; its conformance feature is for that plugin's tests"
+status = "out-of-scope"
+
+[[pass]]
 crate = "helio-pass-tsr"
-in_default_graph = true
+in_default_graph = false
 reads = []
 owner = "helio-pass-tsr"
-disposition = "not in the engine's graph: replaces FXAA only when tsr_quality is set; the editor graph uses FXAA; no scene input"
+disposition = "keep: Helio's own upscaler, registered by helio-spine (helio-presets no longer links it); runs only in a graph whose config asks for it; no scene input"
 target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs (every_pass_of_the_editor_graph_runs) (absent from the editor graph)"
 status = "out-of-scope"
@@ -1225,9 +1235,9 @@ status = "unverified"
 [[buffer]]
 key = "owned_composed"
 producers = []
-consumers = ["helio-pass-foliage-place", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-vg", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
-disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component, the foliage place pass and the virtual-geometry run (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
 target_contract = "docs/public/docs/engine-dev/geometry/mesh-impostors.md"
 test = "none: no named test covers these rows yet"
 status = "unverified"
@@ -1235,9 +1245,9 @@ status = "unverified"
 [[buffer]]
 key = "owned_composed_parts"
 producers = []
-consumers = ["helio-pass-foliage-place", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-vg", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
-disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component, the foliage place pass and the virtual-geometry run (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
 target_contract = "docs/public/docs/engine-dev/geometry/mesh-impostors.md"
 test = "none: no named test covers these rows yet"
 status = "unverified"
@@ -1245,9 +1255,9 @@ status = "unverified"
 [[buffer]]
 key = "owned_geometry"
 producers = []
-consumers = ["helio-pass-foliage-place", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-vg", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
-disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component, the foliage place pass and the virtual-geometry run (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
 target_contract = "docs/public/docs/engine-dev/geometry/mesh-impostors.md"
 test = "none: no named test covers these rows yet"
 status = "unverified"
@@ -1255,9 +1265,9 @@ status = "unverified"
 [[buffer]]
 key = "owned_geometry_sections"
 producers = []
-consumers = ["helio-pass-foliage-place", "helio-pass-instance-sets", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-instance-sets", "helio-pass-vg", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
-disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component, the foliage place pass and the virtual-geometry run (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
 target_contract = "docs/public/docs/engine-dev/geometry/mesh-impostors.md"
 test = "none: no named test covers these rows yet"
 status = "unverified"
@@ -1265,9 +1275,9 @@ status = "unverified"
 [[buffer]]
 key = "owned_placements"
 producers = []
-consumers = ["helio-pass-foliage-place", "meshes_component"]
+consumers = ["helio-pass-foliage-place", "helio-pass-vg", "meshes_component"]
 owner = "plugins/vendor/meshes/component"
-disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component, the foliage place pass and the virtual-geometry run (docs/public/docs/engine-dev/geometry/mesh-impostors.md)"
 target_contract = "docs/public/docs/engine-dev/geometry/mesh-impostors.md"
 test = "none: no named test covers these rows yet"
 status = "unverified"

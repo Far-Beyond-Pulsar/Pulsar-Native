@@ -165,6 +165,8 @@ pub struct ObjectTypeFieldsSection {
     class_variables: Option<(ClassVariablesKey, Vec<pulsar_class::ClassVariable>)>,
     /// What the last read of them was asked for.
     class_variables_asked: Option<ClassVariablesKey>,
+    /// The project's classes, for an instance that was never built.
+    unbuilt_classes: ScannedOnce<pulsar_class::ClassRegistry>,
     /// The read in flight: one at a time, however often the world changes.
     class_variables_task: Option<Task<()>>,
     /// The world changed while it ran, so what it brings may be old.
@@ -283,6 +285,7 @@ impl ObjectTypeFieldsSection {
             class_variables: None,
             class_variables_asked: None,
             class_variables_task: None,
+            unbuilt_classes: ScannedOnce::default(),
             class_variables_behind: false,
             slot_defaults: HashMap::new(),
             card_defaults: HashMap::new(),
@@ -358,7 +361,9 @@ impl ObjectTypeFieldsSection {
         self.slot_defaults = built.unwrap_or_else(|| {
             // An instance that was never built: its class may be in the
             // project all the same.
-            let registry = crate::scene_edit::classes::project_registry();
+            let registry = self
+                .unbuilt_classes
+                .get(generation, crate::scene_edit::classes::project_registry);
             let world = self.scene_db.read_traced();
             crate::scene_edit::classes::slot_defaults(&world.world, &self.object_id, &registry)
         });
@@ -379,7 +384,11 @@ impl ObjectTypeFieldsSection {
         let Some(definition) = definition else {
             self.class_view = None;
             if unbuilt {
-                let registry = classes::project_registry();
+                // Such a card is refreshed on every change of the world, every
+                // frame while a game plays: the project is scanned once.
+                let registry = self
+                    .unbuilt_classes
+                    .get(generation, classes::project_registry);
                 let world = self.scene_db.read_traced();
                 self.class_view =
                     classes::class_instance_view(&world.world, &self.object_id, &registry);
@@ -437,8 +446,15 @@ impl ObjectTypeFieldsSection {
                     .as_ref()
                     .is_none_or(|(held, old)| !held.is_of(&key) || *old != variables);
                 this.class_variables = Some((key, variables));
-                if std::mem::take(&mut this.class_variables_behind) || changed {
+                let behind = std::mem::take(&mut this.class_variables_behind);
+                if changed {
                     this.class_cache_dirty = true;
+                    cx.notify();
+                } else if behind {
+                    // Read again, without recomputing the slot and card
+                    // defaults: a playing game changes the world during
+                    // every read.
+                    this.class_view_revision = this.class_view_revision.wrapping_sub(1);
                     cx.notify();
                 }
             },
@@ -486,6 +502,44 @@ impl ObjectTypeFieldsSection {
                     .child(message.to_string()),
             )
             .into_any_element()
+    }
+}
+
+/// What a scan of the project found, kept until the class definitions change
+/// (`classes::class_defs_generation()`).
+struct ScannedOnce<T>(Option<(u64, std::rc::Rc<T>)>);
+
+impl<T> Default for ScannedOnce<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> ScannedOnce<T> {
+    fn get(&mut self, generation: u64, scan: impl FnOnce() -> T) -> std::rc::Rc<T> {
+        match &self.0 {
+            Some((of, found)) if *of == generation => found.clone(),
+            _ => {
+                let found = std::rc::Rc::new(scan());
+                self.0 = Some((generation, found.clone()));
+                found
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod scanned_once_tests {
+    use super::ScannedOnce;
+
+    #[test]
+    fn a_project_is_scanned_again_only_when_its_classes_changed() {
+        let mut held = ScannedOnce::default();
+        let mut scans = 0;
+        for generation in [3, 3, 3, 4, 4] {
+            held.get(generation, || scans += 1);
+        }
+        assert_eq!(scans, 2);
     }
 }
 

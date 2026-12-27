@@ -2,8 +2,8 @@
 
 use super::session::{PendingConstruct, Session};
 use super::tick::lifecycles;
-use pulsar_component_lifecycle::{ActorCx, ActorRegistration, ConstructInfo, ConstructReason};
 use crate::pulsar_scene_model::level_instances::despawn_orphan_parts;
+use pulsar_component_lifecycle::{ActorCx, ActorRegistration, ConstructInfo, ConstructReason};
 use pulsar_events::EventHub;
 use pulsar_hot_code::current;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};

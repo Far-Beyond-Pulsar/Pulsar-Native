@@ -1,5 +1,5 @@
-use engine_backend::subsystems::render::helio_renderer::SceneInteraction as GizmoPointer;
 use super::*;
+use engine_backend::subsystems::render::helio_renderer::SceneInteraction as GizmoPointer;
 use ui_helio_viewport::capture::{self, LockError};
 
 pub(super) fn handle_mouse_move(

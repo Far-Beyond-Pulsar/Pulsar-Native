@@ -25,9 +25,12 @@ thread_local! {
     static DRAINING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Run `job` now, or queue it when this is the UI thread.
+/// Run `job` now, or queue it when this is the UI thread, or one that holds the
+/// id tables' lock. A queued job takes that lock while [`APPLYING`] is held, so
+/// a holder that ran the queue would lock the tables twice, and one that waited
+/// for `APPLYING` could wait for a job that waits for the tables.
 pub(super) fn apply(job: impl FnOnce() + Send + 'static) {
-    if !editor_task_queue::on_ui_thread() {
+    if !editor_task_queue::on_ui_thread() && !super::asset_ids::holds_id_tables() {
         catch_up();
         job();
         return;
@@ -36,9 +39,13 @@ pub(super) fn apply(job: impl FnOnce() + Send + 'static) {
     let _ = worker().send(());
 }
 
-/// Apply what is queued. Does nothing on the UI thread, which never waits.
+/// Apply what is queued. Does nothing on the UI thread, which never waits, or
+/// under the id tables' lock (see [`apply`]).
 pub(super) fn catch_up() {
-    if editor_task_queue::on_ui_thread() || DRAINING.with(Cell::get) {
+    if editor_task_queue::on_ui_thread()
+        || super::asset_ids::holds_id_tables()
+        || DRAINING.with(Cell::get)
+    {
         return;
     }
     // Taken even when the queue looks empty: its last job may still be running.
@@ -80,6 +87,30 @@ fn worker() -> &'static Sender<()> {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn an_update_reported_under_the_id_table_lock_waits_for_its_release() {
+        use super::super::asset_ids::lock_id_tables;
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let tables = lock_id_tables();
+            let ran = Arc::new(Mutex::new(false));
+            let job_ran = Arc::clone(&ran);
+            // As a removal does: it takes the same lock.
+            apply(move || {
+                let _tables = lock_id_tables();
+                *job_ran.lock() = true;
+            });
+            catch_up();
+            drop(tables);
+            catch_up();
+            assert!(*ran.lock());
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the update locked the id tables twice");
+    }
 
     #[test]
     fn updates_queued_on_the_ui_thread_are_applied_in_order_before_a_read() {

@@ -21,6 +21,7 @@ fn a_package_copy_of_a_project_class_leaves_the_projects_class_json_alone() {
         &[PackageMount {
             id: "acme.kit".into(),
             dir: package.path().to_path_buf(),
+            writable: false,
         }],
     )
     .unwrap();
@@ -55,6 +56,7 @@ fn two_packages_copies_of_one_class_keep_two_ids() {
     let mount = |id: &str| PackageMount {
         id: id.into(),
         dir: package.path().to_path_buf(),
+        writable: false,
     };
     set_package_mounts(
         project.path(),

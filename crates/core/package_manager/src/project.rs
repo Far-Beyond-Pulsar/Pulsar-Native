@@ -7,7 +7,7 @@ use engine_fs::virtual_fs;
 use semver::Version;
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
-use crate::id::{check_folder, check_package_id, GitHubRepo};
+use crate::id::{check_folder, check_local_path, check_package_id, is_commit, GitHubRepo};
 use crate::lock::{Lock, LOCK_FILE};
 use crate::manifest::version;
 use crate::resolve::Source;
@@ -31,6 +31,18 @@ pub(crate) struct Entry {
 }
 
 pub(crate) type Entries = BTreeMap<String, Entry>;
+
+/// Where a `path` package was copied from ([`crate::edit_in_project`]), kept
+/// beside its `path` so that [`crate::plan_return`] can go back.
+#[derive(Clone, Debug)]
+pub(crate) struct Published {
+    /// What `Pulsar.toml` asked for, with the version or commit then in use.
+    pub entry: Entry,
+    /// The commit that was copied.
+    pub commit: String,
+    /// `false` for a package only another one had brought in.
+    pub listed: bool,
+}
 
 pub(crate) fn disk_error(path: &Path, error: impl std::fmt::Display) -> Error {
     Error::Disk(format!("{}: {error:#}", path.display()))
@@ -110,8 +122,125 @@ pub(crate) fn entries(descriptor: &str) -> Result<Entries> {
     };
     table
         .iter()
+        .filter(|(_, value)| value.get("path").is_none())
         .map(|(id, value)| -> Result<(String, Entry)> { Ok((id.clone(), entry(id, value)?)) })
         .collect()
+}
+
+/// The `path` packages `Pulsar.toml` lists: id and folder.
+pub(crate) fn local_entries(descriptor: &str) -> Result<BTreeMap<String, String>> {
+    let document: toml::Table = toml::from_str(descriptor)
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let Some(table) = document.get(TABLE).and_then(toml::Value::as_table) else {
+        return Ok(BTreeMap::new());
+    };
+    table
+        .iter()
+        .filter_map(|(id, value)| Some((id, value.as_table()?, value.get("path")?)))
+        .map(|(id, table, path)| -> Result<(String, String)> {
+            check_package_id(id)?;
+            let known = table.len() == 1 || published_in(id, table)?.is_some();
+            let Some(path) = path.as_str().filter(|_| known) else {
+                return refused(format!(
+                    "`{id}` in {DESCRIPTOR}: write `{{ path = \"packages/{id}\" }}`"
+                ));
+            };
+            check_local_path(path)?;
+            Ok((id.clone(), path.to_owned()))
+        })
+        .collect()
+}
+
+/// Where the `path` package `id` of `descriptor` was copied from; `None` for
+/// one made in the project.
+pub(crate) fn published(descriptor: &str, id: &str) -> Result<Option<Published>> {
+    let document: toml::Table = toml::from_str(descriptor)
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let table = document
+        .get(TABLE)
+        .and_then(toml::Value::as_table)
+        .and_then(|packages| packages.get(id))
+        .and_then(toml::Value::as_table)
+        .filter(|table| table.contains_key("path"));
+    match table {
+        Some(table) => published_in(id, table),
+        None => Ok(None),
+    }
+}
+
+/// The keys of a `path` entry besides `path`: none, or those of a package's
+/// entry with the `commit` that was copied and, when it was not listed,
+/// `listed = false`.
+fn published_in(id: &str, table: &toml::Table) -> Result<Option<Published>> {
+    let mut asked = table.clone();
+    asked.remove("path");
+    let commit = asked.remove("commit");
+    let listed = asked.remove("listed");
+    if asked.is_empty() && commit.is_none() && listed.is_none() {
+        return Ok(None);
+    }
+    let Some(commit) = commit
+        .as_ref()
+        .and_then(toml::Value::as_str)
+        .filter(|commit| is_commit(commit))
+    else {
+        return refused(format!(
+            "`{id}` in {DESCRIPTOR}: `commit` is the 40 characters of the commit that was copied"
+        ));
+    };
+    let listed = match listed {
+        None => true,
+        Some(toml::Value::Boolean(listed)) => listed,
+        Some(_) => {
+            return refused(format!("`{id}` in {DESCRIPTOR}: `listed` is true or false"));
+        }
+    };
+    Ok(Some(Published {
+        entry: entry(id, &toml::Value::Table(asked))?,
+        commit: commit.to_owned(),
+        listed,
+    }))
+}
+
+fn edit(descriptor: &str, change: impl FnOnce(&mut toml_edit::Table)) -> Result<String> {
+    let mut document: DocumentMut = descriptor
+        .parse::<DocumentMut>()
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let item = document.entry(TABLE).or_insert_with(toml_edit::table);
+    let Some(table) = item.as_table_mut() else {
+        return refused(format!("write `[{TABLE}]` in {DESCRIPTOR} as a table"));
+    };
+    change(table);
+    Ok(document.to_string())
+}
+
+/// `descriptor` with `id` listed as the `path` package in `path`, and where it
+/// was copied from when it was.
+pub(crate) fn set_local(
+    descriptor: &str,
+    id: &str,
+    path: &str,
+    published: Option<&Published>,
+) -> Result<String> {
+    edit(descriptor, |table| {
+        let mut value = InlineTable::new();
+        value.insert("path", Value::from(path));
+        if let Some(published) = published {
+            insert_entry(&mut value, &published.entry);
+            value.insert("commit", Value::from(published.commit.as_str()));
+            if !published.listed {
+                value.insert("listed", Value::from(false));
+            }
+        }
+        table.insert(id, Item::Value(Value::InlineTable(value)));
+    })
+}
+
+/// `descriptor` without the entry of `id`.
+pub(crate) fn remove_entry(descriptor: &str, id: &str) -> Result<String> {
+    edit(descriptor, |table| {
+        table.remove(id);
+    })
 }
 
 fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
@@ -120,9 +249,6 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     let Some(table) = value.as_table() else {
         return bad("write `{ github = \"owner/repository\", version = \"1.0.0\" }`");
     };
-    if table.contains_key("path") {
-        return bad("a `path` package is not supported by this version of Pulsar");
-    }
     if let Some(key) = table
         .keys()
         .find(|k| !matches!(k.as_str(), "github" | "version" | "rev" | "folder"))
@@ -204,17 +330,22 @@ pub(crate) fn rewrite(descriptor: &str, entries: &Entries) -> Result<String> {
     }
     for (id, entry) in entries.iter().filter(|(id, e)| !unchanged(id, e)) {
         let mut value = InlineTable::new();
-        value.insert("github", Value::from(entry.source.repo.to_string()));
-        if let Some(folder) = &entry.source.folder {
-            value.insert("folder", Value::from(folder.as_str()));
-        }
-        match &entry.asked {
-            Asked::Version(version) => value.insert("version", Value::from(version.to_string())),
-            Asked::Rev(rev) => value.insert("rev", Value::from(rev.as_str())),
-        };
+        insert_entry(&mut value, entry);
         table.insert(id, Item::Value(Value::InlineTable(value)));
     }
     Ok(document.to_string())
+}
+
+/// The keys an entry is written with.
+fn insert_entry(value: &mut InlineTable, entry: &Entry) {
+    value.insert("github", Value::from(entry.source.repo.to_string()));
+    if let Some(folder) = &entry.source.folder {
+        value.insert("folder", Value::from(folder.as_str()));
+    }
+    match &entry.asked {
+        Asked::Version(version) => value.insert("version", Value::from(version.to_string())),
+        Asked::Rev(rev) => value.insert("rev", Value::from(rev.as_str())),
+    };
 }
 
 #[cfg(test)]
@@ -252,9 +383,70 @@ mod tests {
     }
 
     #[test]
-    fn a_path_package_and_an_unsafe_folder_are_refused() {
+    fn a_path_package_is_listed_apart_and_stays_as_written() {
+        let text = "[packages]\n\"me.kit\" = { path = \"packages/me.kit\" }\n";
+        assert!(entries(text).unwrap().is_empty());
+        assert_eq!(local_entries(text).unwrap()["me.kit"], "packages/me.kit");
+        assert_eq!(rewrite(text, &Entries::new()).unwrap(), text);
+        assert!(local_entries(&remove_entry(text, "me.kit").unwrap())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_copied_package_remembers_where_it_came_from() {
+        let commit = "0123456789012345678901234567890123456789";
+        let published = Published {
+            entry: Entry {
+                source: Source {
+                    repo: GitHubRepo::parse("acme/pack").unwrap(),
+                    folder: Some("packages/kit".into()),
+                },
+                asked: Asked::Version(Version::new(1, 2, 0)),
+            },
+            commit: commit.into(),
+            listed: false,
+        };
+        let text = set_local("", "acme.kit", "packages/acme.kit", Some(&published)).unwrap();
+        assert!(entries(&text).unwrap().is_empty());
+        assert_eq!(
+            local_entries(&text).unwrap()["acme.kit"],
+            "packages/acme.kit"
+        );
+        let back = super::published(&text, "acme.kit").unwrap().unwrap();
+        assert!(back.entry.source.same(&published.entry.source));
+        assert!(matches!(back.entry.asked, Asked::Version(v) if v == Version::new(1, 2, 0)));
+        assert_eq!((back.commit.as_str(), back.listed), (commit, false));
+
+        let made = set_local("", "me.kit", "packages/me.kit", None).unwrap();
+        assert!(super::published(&made, "me.kit").unwrap().is_none());
+        for extra in [
+            "github = \"a/b\"",
+            "commit = \"0123\"",
+            "other = 1",
+            "version = \"1.0.0\"",
+        ] {
+            let text = format!("[packages]\nx = {{ path = \"packages/x\", {extra} }}\n");
+            assert!(local_entries(&text).is_err(), "{extra}");
+        }
+    }
+
+    #[test]
+    fn an_unsafe_path_or_folder_is_refused() {
+        for path in [
+            "../x",
+            "/x",
+            "C:/x",
+            ".",
+            ".pulsar/x",
+            "src/x",
+            "Extensions/x",
+            "plugins/x",
+        ] {
+            let text = format!("[packages]\nx = {{ path = \"{path}\" }}\n");
+            assert!(local_entries(&text).is_err(), "{path}");
+        }
         for entry in [
-            "{ path = \"../x\" }",
             "{ github = \"a/b\", version = \"1.0.0\", folder = \"../x\" }",
             "{ github = \"a/b\", version = \"1.0.0\", folder = \"C:/x\" }",
             "{ github = \"https://example.com/a/b\", version = \"1.0.0\" }",
