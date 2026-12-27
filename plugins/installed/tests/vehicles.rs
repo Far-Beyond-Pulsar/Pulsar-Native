@@ -284,7 +284,12 @@ fn a_car_drives_and_stops() {
     else {
         panic!()
     };
-    level.set(&car, |car| (car.throttle, car.brake) = (0.0, 1.0));
+    // As the bench: it rolls for 0.3 s, and the way counts from the first step
+    // with the pedal down.
+    level.set(&car, |car| car.throttle = 0.0);
+    level.run(0.3);
+    level.set(&car, |car| car.brake = 1.0);
+    level.frame();
     let from = level.at(car.object);
     level.until(10.0, |level| level.vehicle(&car).speed < 0.05);
     near((level.at(car.object) - from).length() as f32, want, 0.07);
