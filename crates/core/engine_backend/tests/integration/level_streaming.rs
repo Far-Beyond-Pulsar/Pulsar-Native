@@ -230,9 +230,18 @@ fn prepare_within(load_range: f64, objects: Vec<Value>) -> PreparedLevelFile {
     RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap()
 }
 
-fn level_of(load_range: f64, objects: Vec<Value>) -> String {
+/// An object with `records` has them in the level's `components`, where one
+/// can be disabled.
+fn level_of(load_range: f64, mut objects: Vec<Value>) -> String {
+    let mut components = json!({});
+    for object in &mut objects {
+        let id = object["id"].as_str().unwrap().to_owned();
+        if let Some(records) = object.as_object_mut().unwrap().remove("records") {
+            components[id] = records;
+        }
+    }
     let level = json!({
-        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "version": "2.3", "objects": objects, "components": components, "metadata": {},
         "world_settings": {"level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": load_range},
     });
     level.to_string()
@@ -1694,7 +1703,8 @@ fn what_is_out_has_a_stand_in_and_what_is_in_has_none_with(load: Load) {
     let mut hidden = object("hidden", 300.0, None, block(1.0));
     hidden["visible"] = json!(false);
     let mut disabled = object("disabled", 300.0, None, block(1.0));
-    disabled["component_instances"][0]["enabled"] = json!(false);
+    disabled["records"] = disabled["component_instances"].take();
+    disabled["records"][0]["enabled"] = json!(false);
     let (mut world, cells) = load(vec![
         object("here", 0.0, None, block(1.0)),
         object("there", 300.0, None, block(1.0)),
@@ -1752,7 +1762,7 @@ fn what_play_changed_has_no_stand_in() {
             .get_mut::<Transform>(moved)
             .unwrap()
             .get_mut()
-            .position[1] = 7.0;
+            .position[1] = 0.5;
         for _ in 0..2 {
             go(&mut streaming, &mut world, 5000.0);
             assert_eq!(world.entity_for("moved").is_none(), leaves);

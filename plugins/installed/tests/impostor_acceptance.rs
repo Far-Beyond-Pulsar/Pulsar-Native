@@ -852,7 +852,19 @@ fn a_mesh_whose_cell_is_out_is_drawn_as_the_one_that_is_in() {
         .expect("the mesh streams");
     let mut state = LevelEditorState::new();
     RuntimeLevel::apply_prepared(prepared, &mut state.scene.world_mut()).expect("it applies");
-    add_sun(&mut state, Default::default());
+    let sun = add_sun(&mut state, Default::default());
+    // A stand-in casts no shadow, not on itself either: all else is compared.
+    let no_shadows = ui_level_editor::commands::execute_command(
+        &mut state,
+        ui_level_editor::commands::SceneCommand::SetComponentProperty {
+            id: sun,
+            class_name: "LightComponent".into(),
+            component_index: 0,
+            prop_name: "cast_shadows".into(),
+            value: Box::new(false),
+        },
+    );
+    assert!(no_shadows.changed);
     let mut streaming = LevelStreaming::new(cells);
     let mut go = |x: f64| {
         let shared = state.scene.shared_scene();
@@ -877,8 +889,14 @@ fn a_mesh_whose_cell_is_out_is_drawn_as_the_one_that_is_in() {
     assert!(whole > 5000, "nothing stands in for the mesh: {whole}");
 
     // Past the switch size too: there is no geometry to hand over to.
-    let near = harness.frames(&mut renderer, camera(1.2), 12);
-    assert!(covered(&near) > 4 * whole, "a wide one is not drawn");
+    // The last from inside the mesh's bounding sphere.
+    for radii in [2.0, 1.4] {
+        let near = harness.frames(&mut renderer, camera(radii), 12);
+        assert!(
+            covered(&near) > 4 * whole,
+            "a wide one is not drawn at {radii}"
+        );
+    }
     harness.frames(&mut renderer, far, SETTLE);
 
     assert!(go(0.0).is_some(), "the cell is in");
