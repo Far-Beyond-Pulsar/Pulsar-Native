@@ -225,6 +225,8 @@ fn layer_of(object: &SceneObject) -> Option<&str> {
 pub(super) enum Declared {
     /// In its object's own units.
     Scaled(Reach),
+    /// In metres.
+    Metres(Reach),
     /// In metres, and solid to bodies.
     Solid(Reach),
     /// Not at all, but this.
@@ -235,14 +237,20 @@ pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
-    let scaled = pulsar_plugins::registered::<StreamingClassRegistration>()
-        .map(|class| (class.class_name, Declared::Scaled(class.reach)));
+    let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
+        let declared = if class.in_metres {
+            Declared::Metres
+        } else {
+            Declared::Scaled
+        };
+        (class.class_name, declared(class.reach))
+    });
     let solid = pulsar_plugins::registered::<SolidClassRegistration>()
         .map(|class| (class.class_name, Declared::Solid(class.reach)));
     let roles = pulsar_plugins::registered::<StreamingRoleRegistration>()
         .map(|class| (class.class_name, Declared::Role(class.role)));
     // What a class says of its reach counts for more than its role.
-    roles.chain(scaled).chain(solid).collect()
+    roles.chain(reach).chain(solid).collect()
 }
 
 /// The level's objects with what the split asks about each subtree. Objects
@@ -295,6 +303,8 @@ struct Own {
     has_components: bool,
     has_extent: bool,
     reach: f32,
+    /// The same in metres.
+    metres: f32,
     /// How far what is solid of it goes, in metres.
     solid: Option<f32>,
     /// Why it does not stream.
@@ -312,7 +322,8 @@ impl Own {
         let solid = self.solid.map_or(Box3::EMPTY, |reach| {
             Box3::sphere(at, f64::from(reach.max(0.0)))
         });
-        let bounds = Box3::sphere(at, f64::from(self.reach) * scale).with(solid);
+        let reach = (f64::from(self.reach) * scale).max(f64::from(self.metres));
+        let bounds = Box3::sphere(at, reach).with(solid);
         (bounds, solid)
     }
 }
@@ -331,6 +342,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
         has_components: !records.is_empty(),
         has_extent: false,
         reach: 0.0,
+        metres: 0.0,
         solid: None,
         reason,
     };
@@ -350,7 +362,9 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             break;
         }
         let reach = declared.and_then(|declared| {
-            let (Declared::Scaled(reach) | Declared::Solid(reach)) = declared else {
+            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
+                declared
+            else {
                 return None;
             };
             let record = pulsar_scene_model::ComponentInstance {
@@ -365,6 +379,10 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             (Some(reach), Some(Declared::Scaled(_))) => {
                 own.has_extent = true;
                 own.reach = own.reach.max(reach);
+            }
+            (Some(reach), Some(Declared::Metres(_))) => {
+                own.has_extent = true;
+                own.metres = own.metres.max(reach);
             }
             (Some(reach), Some(Declared::Solid(_))) => {
                 own.has_extent = true;
