@@ -6,7 +6,7 @@ use super::credentials::*;
 use super::remote_context::*;
 use super::repository::open_repo;
 use crate::auto_fetch::RemoteOperationGuard;
-use git2::{build::CheckoutBuilder, BranchType, Oid, Repository};
+use git2::{BranchType, Oid, Repository, build::CheckoutBuilder};
 use std::path::Path;
 
 pub(super) fn fetch_remote(
