@@ -150,6 +150,7 @@ impl Index {
         self.objects.remove(id)
     }
 
+    /// The object `id`, open or not; `None` when the level has none.
     pub fn get(&self, id: &str) -> Option<&Descriptor> {
         self.objects.get(id)
     }
@@ -159,10 +160,12 @@ impl Index {
         self.objects.values()
     }
 
+    /// How many objects the level has, open or not.
     pub fn len(&self) -> usize {
         self.objects.len()
     }
 
+    /// Whether the level has no objects.
     pub fn is_empty(&self) -> bool {
         self.objects.is_empty()
     }

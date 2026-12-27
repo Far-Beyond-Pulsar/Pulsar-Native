@@ -2,8 +2,11 @@
 //! object that is put somewhere changes its own file and no sibling's.
 
 const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-/// Digits of a key that is put after all others, and how far apart those are.
+/// Digits of a key that is put after all others: enough for 1.6 million of them
+/// before keys grow.
 const WIDTH: usize = 5;
+/// How far apart those are. Leaves 35 keys between two neighbours before a key
+/// grows.
 const STEP: u64 = 36;
 
 fn digit(byte: u8) -> Option<usize> {

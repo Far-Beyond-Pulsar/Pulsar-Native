@@ -184,7 +184,7 @@ pub fn read(path: &Path) -> Result<Read> {
 }
 
 /// [`read`] for who needs the file's text: of a level in one file exactly what
-/// it holds.
+/// it holds. It writes and waits like that one: not for the UI thread.
 pub fn read_text(path: &Path) -> Result<String> {
     journal::recover(path)?;
     let text = virtual_fs::read_to_string(path)?;

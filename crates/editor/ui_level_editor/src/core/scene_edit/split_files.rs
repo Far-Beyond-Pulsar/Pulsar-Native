@@ -146,9 +146,13 @@ pub(super) fn places(world: &World) -> Places {
 /// An object that is only in its file.
 #[derive(Clone, Debug)]
 pub struct ClosedObject {
+    /// As in its file.
     pub name: String,
+    /// What the Hierarchy picks its icon by.
     pub object_type: ObjectType,
+    /// The object it is under, which is closed too; `None` at the top.
     pub parent: Option<ObjectId>,
+    /// The one that has to open for it.
     pub region: Region,
     /// Its [`SiblingIndex`], which it has again when it opens.
     pub place: u64,
@@ -157,9 +161,11 @@ pub struct ClosedObject {
 /// A region with something in it, as the Regions tab shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegionInfo {
+    /// Which one it is.
     pub region: Region,
     /// How many objects it has in the files.
     pub objects: usize,
+    /// Whether its objects are in the world.
     pub is_open: bool,
 }
 

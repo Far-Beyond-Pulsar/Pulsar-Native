@@ -29,6 +29,7 @@ pub enum RegionsBusy {
 }
 
 impl RegionsBusy {
+    /// For the person, in the editor's language.
     pub fn text(self) -> String {
         match self {
             Self::Unsaved => rust_i18n::t!("LevelEditor.RegionsPanel.SaveFirst"),
@@ -40,6 +41,8 @@ impl RegionsBusy {
 }
 
 impl SceneDomain {
+    /// The regions with something in them. Goes through every object: not for
+    /// each frame.
     pub fn regions(&self) -> Vec<split_files::RegionInfo> {
         split_files::regions(&self.world())
     }
@@ -211,7 +214,8 @@ pub(crate) fn bring_closed_regions(
     Ok(())
 }
 
-/// The most levels whose closed regions are remembered.
+/// The most levels whose closed regions are remembered, so that the file stays
+/// small. A guess.
 const MOST_LEVELS: usize = 64;
 
 /// By level, project-relative.
@@ -243,8 +247,8 @@ pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
     Some(folder.join(name).with_extension("json"))
 }
 
-/// The regions that were closed in this level when it was open last. It reads
-/// the disk.
+/// The regions that were closed in this level when it was open last. Empty when
+/// none was closed, or nothing is remembered. It reads the disk.
 pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
     let key = key(project, level);
     key.and_then(|key| read(project).remove(&key))

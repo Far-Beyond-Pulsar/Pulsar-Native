@@ -41,7 +41,9 @@ struct Known {
 /// What a save did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
+    /// How many object files were written; the header is not counted.
     pub written: usize,
+    /// How many object files were deleted.
     pub deleted: usize,
     /// Neither in the level nor said to be deleted: their files are as they
     /// were.
@@ -187,8 +189,9 @@ impl SplitLevel {
 
     /// Write `level` (as a level in one file, parsed from its text) to `path`:
     /// only the files that differ from what they held. An object that is not in
-    /// `level` is only deleted when `deleted` has it. `describe` adds to what
-    /// an object's file says at its head ([`Descriptor::more`]).
+    /// `level` is only deleted when `deleted` has it. `describe` sets what only
+    /// the caller knows of an object ([`Descriptor::placeless`],
+    /// [`Descriptor::more`]).
     ///
     /// Interrupted at any point, the next [`crate::read`] finds the level as it
     /// was or as it is now. After an error it is the same, and the next save

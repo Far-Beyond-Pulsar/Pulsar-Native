@@ -16,6 +16,7 @@ use crate::{
 /// What [`split_into_regions`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Converted {
+    /// How many objects the level has.
     pub objects: usize,
     /// The ids that changed, and what they are now: for saved games and
     /// whatever else names an object of the level.
