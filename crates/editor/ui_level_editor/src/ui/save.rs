@@ -45,7 +45,6 @@ use rust_i18n::t;
 use ui::ContextModal as _;
 
 use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
-use crate::state::regions::RegionsBusy;
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -240,13 +239,18 @@ fn after_save(
     }
 }
 
-/// Ends when no save has to read the world or write any more. A load that was
+/// Ends when no save has to read the world or write any more, and no conversion
+/// writes a level's files: a load would find files of both forms. A load that was
 /// begun (`SceneDomain::begin_opening`) waits for this before it clears the
 /// world: from there on [`snapshot`] refuses, so no other save starts.
 ///
 /// It looks again and again and keeps no thread waiting.
 pub(super) async fn saves_done(state: &StateArc) {
-    while state.read().scene.is_saving() {
+    let is_busy = || {
+        let state = state.read();
+        state.scene.is_saving() || state.scene.is_converting()
+    };
+    while is_busy() {
         smol::Timer::after(std::time::Duration::from_millis(16)).await;
     }
 }
@@ -324,8 +328,8 @@ pub(crate) fn snapshot(
         }
         // Its files are being written in another form, or parts of it have come
         // into the world without their components.
-        if state.scene.is_held() {
-            return Err(RegionsBusy::Held.text());
+        if let Some(why) = state.scene.why_held() {
+            return Err(why.text());
         }
         if kind == SaveKind::Level {
             state.scene.has_unsaved_changes = false;
@@ -630,6 +634,26 @@ mod tests {
                 assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
             }
         }
+    }
+
+    /// It would read the header of one form and the objects of the other.
+    #[test]
+    fn a_load_waits_until_the_files_of_a_level_are_converted() {
+        use futures::FutureExt as _;
+        let state = state_with_object("Crate");
+        let path = PathBuf::from("town.level");
+        {
+            let mut state = state.write();
+            state.scene.set_current_scene(Some(path.clone()), false);
+            state.scene.has_unsaved_changes = false;
+        }
+        let converting = state.read().scene.begin_converting(&path).unwrap();
+        state.write().scene.begin_opening(Some(path));
+        assert!(saves_done(&state).now_or_never().is_none());
+        let held = converting.held;
+        drop(converting.files);
+        smol::block_on(saves_done(&state));
+        drop(held);
     }
 
     /// The save would take what the game puts in the world for the level's.

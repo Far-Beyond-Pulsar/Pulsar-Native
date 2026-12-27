@@ -111,31 +111,40 @@ impl LevelEditorPanel {
                 if !matches!(saved, Ok(crate::ui::save::SaveOutcome::Saved)) {
                     return;
                 }
-                let held = {
+                let converting = {
                     let state = state.read();
                     // Another level may be open by now.
                     if state.scene.tab_file() != Some(&*converted) {
                         return;
                     }
-                    let held = state.scene.begin_converting(&converted);
-                    held.map(|held| (held, state.editor_loading.begin("Converting the level…")))
+                    let converting = state.scene.begin_converting(&converted);
+                    converting.map(|it| (it, state.editor_loading.begin("Converting the level…")))
                 };
-                let held = match held {
-                    Ok(held) => held,
+                let (converting, loading) = match converting {
+                    Ok(converting) => converting,
                     Err(busy) => {
                         let why = match busy {
                             RegionsBusy::Unsaved => t!("LevelEditor.Regions.NoFile").into_owned(),
                             RegionsBusy::InUse => t!("LevelEditor.Regions.InUse").into_owned(),
-                            RegionsBusy::Saving | RegionsBusy::Held => busy.text(),
+                            RegionsBusy::Saving | RegionsBusy::Held | RegionsBusy::Converted => {
+                                busy.text()
+                            }
                         };
                         notify(why, false, window, cx);
                         return;
                     }
                 };
-                let files = converted.clone();
-                let work = cx
-                    .background_executor()
-                    .spawn(async move { convert_files(&files, split) });
+                let (held, files) = (converting.held, converting.files);
+                let level = converted.clone();
+                let work = cx.background_executor().spawn(async move {
+                    let result = convert_files(&level, split);
+                    if result.is_ok() {
+                        state.write().scene.have_converted();
+                    }
+                    // Not earlier: a load that waits for this ends the hold.
+                    drop(files);
+                    result
+                });
                 window
                     .spawn(cx, async move |cx| {
                         let result = work.await;
@@ -153,15 +162,16 @@ impl LevelEditorPanel {
                         })
                         .ok();
                         // Not before the load has begun, which keeps edits out too.
-                        drop(held);
+                        drop((held, loading));
                     })
                     .detach();
             },
         );
     }
 
-    /// Open the level `path` again, whose files have another form since. Another
-    /// one that was opened meanwhile stays.
+    /// Open the level `path` again, whose files have another form since. When
+    /// another one is on its way that one stays, or if it cannot be opened,
+    /// `path` is opened then (`SceneDomain::to_open_again`).
     fn open_converted(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let (is_open, is_changed) = {
             let state = self.shared_state.read();

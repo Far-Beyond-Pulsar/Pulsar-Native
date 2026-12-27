@@ -598,6 +598,46 @@ fn a_level_that_is_converted_stays_as_it_is() {
     drop((state, held));
 }
 
+/// Its files have the other form. The person has opened another level meanwhile,
+/// which cannot be read, or the level itself cannot be read for a moment.
+#[test]
+fn a_converted_level_opens_again_before_it_is_changed_or_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let converting = editor.state.read().scene.begin_converting(&editor.level);
+    let converting = converting.unwrap();
+    assert_eq!(level_files::convert_to_one_file(&editor.level).unwrap(), []);
+    let before = std::fs::read(&editor.level).unwrap();
+    editor.state.write().scene.have_converted();
+    drop(converting);
+
+    let other = folder.path().join("damaged.level");
+    let mut state = editor.state.write();
+    state.scene.begin_opening(Some(other.clone()));
+    assert_eq!(state.scene.to_open_again(Some(&other)), None, "it loads");
+    state.scene.finish_opening(Some(&other));
+    let again = state.scene.to_open_again(Some(&other));
+    assert_eq!(again.as_ref(), Some(&editor.level));
+    state.scene.pending_notice = None;
+    // Not on and on.
+    assert_eq!(state.scene.to_open_again(Some(&editor.level)), None);
+    assert!(state.scene.pending_notice.is_some());
+
+    let name = "Mill".into();
+    let command = SceneCommand::SetName { id, name };
+    assert!(!execute_command(&mut state, command).changed);
+    drop(state);
+    assert!(save_now(&editor.state, &editor.level, None).is_err());
+    assert_eq!(std::fs::read(&editor.level).unwrap(), before);
+    assert!(!level_files::objects_folder(&editor.level).exists());
+
+    let mut state = editor.state.write();
+    let level = Some(editor.level.clone());
+    state.scene.set_current_scene(level, false);
+    assert!(!state.scene.is_held(), "it has opened");
+}
+
 /// Save as Default while the default level is the one that is open.
 #[test]
 fn a_copy_over_the_level_itself_leaves_it_split() {

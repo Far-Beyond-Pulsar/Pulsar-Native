@@ -135,6 +135,11 @@ pub struct SceneDomain {
     /// Shared with whoever needs the level to stay as it is
     /// ([`super::held::Held`]).
     pub(super) held: Arc<()>,
+    /// Shared with who writes the level's files in the other form. Another level
+    /// that opens keeps it: its load waits for them too.
+    pub(super) converting: Arc<()>,
+    /// See [`Self::have_converted`].
+    pub(super) is_converted: bool,
 }
 
 /// One undoable change to a level.
@@ -271,6 +276,8 @@ impl Default for SceneDomain {
             pending_notice: None,
             saving: Arc::default(),
             held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 }
@@ -308,6 +315,8 @@ impl SceneDomain {
             pending_notice: None,
             saving: Arc::default(),
             held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 
@@ -447,6 +456,7 @@ impl SceneDomain {
             self.history = new_history();
             self.level_epoch = self.level_epoch.wrapping_add(1);
             self.held = Arc::default();
+            self.is_converted = false;
         }
         self.document = document;
         self.adopt_history();

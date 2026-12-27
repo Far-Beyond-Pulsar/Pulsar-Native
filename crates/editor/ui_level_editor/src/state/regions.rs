@@ -33,6 +33,8 @@ pub enum RegionsBusy {
     Saving,
     /// The level has to stay as it is: it is being converted, or regions open.
     Held,
+    /// It was converted, and has to open again first.
+    Converted,
 }
 
 impl RegionsBusy {
@@ -43,6 +45,7 @@ impl RegionsBusy {
             Self::InUse => rust_i18n::t!("LevelEditor.RegionsPanel.InUse"),
             Self::Saving => rust_i18n::t!("LevelEditor.RegionsPanel.Saving"),
             Self::Held => rust_i18n::t!("LevelEditor.Regions.Held"),
+            Self::Converted => rust_i18n::t!("LevelEditor.Regions.Converted"),
         }
         .into_owned()
     }
@@ -59,10 +62,9 @@ impl SceneDomain {
     pub(crate) fn regions_busy(&self) -> Option<RegionsBusy> {
         if self.collab.is_some() || self.is_play_mode() || self.is_loading() {
             Some(RegionsBusy::InUse)
-        } else if self.is_held() {
-            Some(RegionsBusy::Held)
         } else {
-            self.is_saving().then_some(RegionsBusy::Saving)
+            let saving = self.is_saving().then_some(RegionsBusy::Saving);
+            self.why_held().or(saving)
         }
     }
 

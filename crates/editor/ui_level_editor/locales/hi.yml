@@ -279,6 +279,7 @@ LevelEditor.Regions.AskOneFile: "The level is saved and written as one file agai
 LevelEditor.Regions.NoFile: "Save the level first."
 LevelEditor.Regions.InUse: "Not while a game plays or others edit the level."
 LevelEditor.Regions.Held: "The level is being converted, or its regions open. Try again when that has ended."
+LevelEditor.Regions.Converted: "The level was converted and could not be opened after that. Open it again to go on."
 LevelEditor.Regions.Lost: "What you changed while the level was converted is not in it."
 LevelEditor.Regions.Problems: "%{count} of the level's files have a problem; the log says which. Nothing was changed."
 LevelEditor.Streaming.Title: "लेवल स्ट्रीमिंग"

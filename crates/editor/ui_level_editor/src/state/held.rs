@@ -1,7 +1,7 @@
 //! A level that has to stay as it is for a while: it is being converted, or parts
 //! of it are on their way into the world.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::regions::RegionsBusy;
@@ -13,30 +13,49 @@ use super::scene::SceneDomain;
 /// not stopped; what it does counts as unsaved.
 pub(crate) type Held = Arc<()>;
 
+/// A level that is being converted ([`SceneDomain::begin_converting`]).
+#[derive(Debug)]
+pub(crate) struct Converting {
+    /// Until the level opens again.
+    pub held: Held,
+    /// While its files are written: a load waits for that
+    /// (`ui::save::saves_done`).
+    pub files: Arc<()>,
+}
+
 impl SceneDomain {
     /// Hold the level that is open. Another one that opens meanwhile is not held.
     pub(super) fn hold(&self) -> Held {
         Arc::clone(&self.held)
     }
 
+    /// Whether the level has to stay as it is ([`Held`]).
     pub(crate) fn is_held(&self) -> bool {
-        Arc::strong_count(&self.held) > 1
+        self.why_held().is_some()
+    }
+
+    /// Why the level has to stay as it is; `None` when it is free.
+    pub(crate) fn why_held(&self) -> Option<RegionsBusy> {
+        if self.is_converted {
+            return Some(RegionsBusy::Converted);
+        }
+        (Arc::strong_count(&self.held) > 1).then_some(RegionsBusy::Held)
     }
 
     /// Whether an edit has to be refused because the level is held. The person is
     /// told.
     pub(crate) fn refuses_edits(&mut self) -> bool {
-        let is_held = self.is_held();
-        if is_held {
-            self.pending_notice = Some(RegionsBusy::Held.text());
+        let why = self.why_held();
+        if let Some(why) = why {
+            self.pending_notice = Some(why.text());
         }
-        is_held
+        why.is_some()
     }
 
     /// Hold the level `path` while its files are written in the other form and
     /// until it is opened again. An error when it is not the open level any more,
     /// or has changes that are not in its files.
-    pub(crate) fn begin_converting(&self, path: &Path) -> Result<Held, RegionsBusy> {
+    pub(crate) fn begin_converting(&self, path: &Path) -> Result<Converting, RegionsBusy> {
         if let Some(busy) = self.regions_busy() {
             return Err(busy);
         }
@@ -46,6 +65,35 @@ impl SceneDomain {
         if self.has_unsaved_changes {
             return Err(RegionsBusy::Unsaved);
         }
-        Ok(self.hold())
+        Ok(Converting {
+            held: self.hold(),
+            files: Arc::clone(&self.converting),
+        })
+    }
+
+    /// The files of a level are being written in the other form.
+    pub(crate) fn is_converting(&self) -> bool {
+        Arc::strong_count(&self.converting) > 1
+    }
+
+    /// The files of the open level have the other form. The world still knows the
+    /// old ones, and a save would write what nobody reads: the level is held until
+    /// it, or another one, has opened.
+    pub(crate) fn have_converted(&mut self) {
+        self.is_converted = true;
+    }
+
+    /// The load of `ended` is over. When it failed, and the level that stays open
+    /// was converted before, this is the level to load again. If `ended` is that
+    /// one it cannot be read now; the person is told instead.
+    pub(crate) fn to_open_again(&mut self, ended: Option<&Path>) -> Option<PathBuf> {
+        if !self.is_converted || self.is_loading() {
+            return None;
+        }
+        if self.current_scene.as_deref() == ended {
+            self.pending_notice = Some(RegionsBusy::Converted.text());
+            return None;
+        }
+        self.current_scene.clone()
     }
 }

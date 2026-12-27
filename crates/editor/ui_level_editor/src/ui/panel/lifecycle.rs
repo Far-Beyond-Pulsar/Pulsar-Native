@@ -389,10 +389,14 @@ impl LevelEditorPanel {
                         }
                         Err(error) => tracing::error!("Open scene failed: {}", error),
                     }
-                    state_arc
-                        .write()
-                        .scene
-                        .finish_opening(requested.as_deref());
+                    let again = {
+                        let mut state = state_arc.write();
+                        state.scene.finish_opening(requested.as_deref());
+                        state.scene.to_open_again(requested.as_deref())
+                    };
+                    if let Some(path) = again {
+                        panel.begin_scene_load(path, cx);
+                    }
                     cx.notify();
                 });
             });
