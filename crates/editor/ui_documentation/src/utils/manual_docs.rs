@@ -313,7 +313,7 @@ impl ManualDocsState {
             cx,
             path,
             move |path| {
-                if engine_fs::virtual_fs::exists(path).unwrap_or(false) {
+                if engine_fs::virtual_fs::exists(path).unwrap_or(true) {
                     return Err("File already exists".to_owned());
                 }
                 engine_fs::virtual_fs::write_file(path, text.as_bytes())
@@ -408,7 +408,9 @@ fn markdown_file_name(name: &str) -> String {
 /// Every guide and folder under `docs_folder`, which is made, with a first
 /// page, when it is not there yet. Blocks: not for the UI thread.
 fn read_tree(docs_folder: &Path, expanded: &HashSet<PathBuf>) -> Vec<FileEntry> {
-    if !engine_fs::virtual_fs::exists(docs_folder).unwrap_or(false) {
+    // A check that failed says nothing: the first page must not replace one
+    // that is there.
+    if !engine_fs::virtual_fs::exists(docs_folder).unwrap_or(true) {
         let _ = engine_fs::virtual_fs::create_dir_all(docs_folder);
 
         let readme_path = docs_folder.join("README.md");

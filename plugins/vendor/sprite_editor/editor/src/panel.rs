@@ -896,7 +896,13 @@ impl SpriteEditor {
 /// The sprite in the file at `path`, and whether there was a file. Blocks: not
 /// for the UI thread.
 fn read_sprite(path: &Path) -> Result<(Document, bool), String> {
-    let bytes = engine_fs::virtual_fs::read_file(path).ok();
+    let bytes = match engine_fs::virtual_fs::read_file(path) {
+        Ok(bytes) => Some(bytes),
+        // Only a file that is not there is a new sprite. One that could not be
+        // read must not be replaced by a blank one.
+        Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => None,
+        Err(error) => return Err(format!("{error:#}")),
+    };
     Document::from_file(Some(path), bytes.as_deref()).map(|doc| (doc, bytes.is_some()))
 }
 
