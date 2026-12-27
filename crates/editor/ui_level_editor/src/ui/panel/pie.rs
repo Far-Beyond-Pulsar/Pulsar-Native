@@ -119,7 +119,8 @@ pub(crate) fn begin_pie(
             let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
-                crate::state::regions::bring_closed_regions(&shared).and_then(|()| {
+                let world = crate::ui::save::world_for_play(&shared);
+                smol::block_on(world).and_then(|()| {
                     let registry = crate::scene_edit::classes::project_registry();
                     let snapshot = {
                         let scene = play_scene.read_traced();

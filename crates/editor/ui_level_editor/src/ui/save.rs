@@ -250,6 +250,14 @@ pub(super) async fn saves_done(state: &StateArc) {
     }
 }
 
+/// The whole level into the world, for the game of a Play that has started. It
+/// waits for [`saves_done`]: a save may have begun before that Play and still has
+/// to read the world, which is the editor's until this changes it.
+pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
+    saves_done(state).await;
+    crate::state::regions::bring_closed_regions(state)
+}
+
 /// Save now on the calling thread, in order with every other save. For
 /// callers already off the UI thread (the AI tools); the editor uses
 /// [`save_level`].
@@ -565,6 +573,8 @@ mod tests {
     /// goes on when it is told to, with a panic if that is `true`.
     type Stop = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<bool>);
     static STOP: parking_lot::Mutex<Option<Stop>> = parking_lot::Mutex::new(None);
+    /// Held by a test that uses [`STOP`].
+    static STOPPED: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
     inventory::submit! {
         crate::extend::SaveHook {
@@ -587,6 +597,7 @@ mod tests {
     #[test]
     fn a_load_waits_for_a_save_that_did_not_read_the_world_yet() {
         use futures::FutureExt as _;
+        let _one_at_a_time = STOPPED.lock();
         for fails in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("held.level");
@@ -613,6 +624,35 @@ mod tests {
                 assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
             }
         }
+    }
+
+    /// The save would take what the game puts in the world for the level's.
+    #[test]
+    fn a_play_waits_for_a_save_that_did_not_read_the_world_yet() {
+        use futures::FutureExt as _;
+        let _one_at_a_time = STOPPED.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held.level");
+        let state = state_with_object("Crate");
+        let (there, is_there) = std::sync::mpsc::channel();
+        let (go_on, told) = std::sync::mpsc::channel();
+        *STOP.lock() = Some((there, told));
+        let save = {
+            let (state, path) = (state.clone(), path.clone());
+            std::thread::spawn(move || save_now(&state, &path, None).is_ok())
+        };
+        is_there.recv().unwrap();
+
+        state.write().scene.enter_play_mode();
+        let mut world = Box::pin(world_for_play(&state));
+        assert!(world.as_mut().now_or_never().is_none(), "it does not wait");
+        go_on.send(false).unwrap();
+        smol::block_on(world).unwrap();
+        let scene = state.read().scene.shared_scene();
+        level_io::clear_for_hydration(&mut scene.write().world);
+
+        assert!(save.join().unwrap());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
     }
 
     #[test]
