@@ -4350,6 +4350,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "inventory",
+ "level_files",
  "libc",
  "libloading 0.9.0",
  "parking_lot 0.12.5",
@@ -10108,11 +10109,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "level_files"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "engine_fs",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "tracing",
+ "uuid 1.25.0",
+]
+
+[[package]]
 name = "level_migrate"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
  "installed_plugins",
+ "level_files",
  "pulsar_class",
  "pulsar_language",
  "pulsar_reflection",
@@ -15779,6 +15796,7 @@ dependencies = [
  "helio-xr",
  "helio_component",
  "inventory",
+ "level_files",
  "libloading 0.9.0",
  "ndk-context",
  "openxr",
@@ -16012,6 +16030,7 @@ dependencies = [
  "engine_state",
  "helio_component",
  "installed_plugins",
+ "level_files",
  "package_manager",
  "plugin_editor_api",
  "plugin_manager",
@@ -22528,6 +22547,7 @@ dependencies = [
  "gpui-ce",
  "helio_component",
  "image",
+ "level_files",
  "open",
  "parking_lot 0.12.5",
  "plugin_editor_api",
@@ -22548,6 +22568,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "smol",
+ "tempfile",
  "tracing",
  "ui",
  "ui_auth",
@@ -22719,6 +22740,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "inventory",
+ "level_files",
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "plugin_editor_api",
@@ -22913,6 +22935,7 @@ dependencies = [
  "image",
  "installed_plugins",
  "inventory",
+ "level_files",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

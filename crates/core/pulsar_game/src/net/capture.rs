@@ -54,8 +54,7 @@ impl Server {
         // What came and went between two sends was never told of.
         let came = driver.as_deref_mut().map(ScriptDriver::take_came);
         for stable_id in came.unwrap_or_default() {
-            let placed = self.placed.as_ref();
-            let is_level = placed.is_some_and(|placed| placed.contains(&stable_id));
+            let is_level = self.is_placed(game, &stable_id);
             let is_there = world.entity_for(&stable_id).is_some() || went.contains(&stable_id);
             if is_level && !is_there && !destroyed.contains(&stable_id) {
                 destroyed.push(stable_id);
@@ -433,11 +432,10 @@ impl Server {
             .extract_if(|entity, _| world.get::<Transform>(*entity).is_none())
             .collect();
         for (entity, object) in lost {
-            let placed = self.placed.as_ref();
             let went = went.contains(&object.stable_id) && !world.is_alive(entity);
             let destroyed = !world.is_alive(entity)
                 && !went
-                && placed.is_some_and(|placed| placed.contains(&object.stable_id))
+                && self.is_placed(game, &object.stable_id)
                 // Absent, but only because the server's own view is elsewhere.
                 && !game
                     .level_streaming()
@@ -448,6 +446,16 @@ impl Server {
             self.let_go(entity, object, went, news);
         }
         all_destroyed
+    }
+
+    /// Whether the level has the object, in the world when it began or in a
+    /// cell that came in since.
+    fn is_placed(&self, game: &TickLoop, stable_id: &str) -> bool {
+        let placed = self.placed.as_ref();
+        placed.is_some_and(|placed| placed.contains(stable_id))
+            || game
+                .level_streaming()
+                .is_some_and(|level| level.is_of_level(stable_id))
     }
 
     /// Where every object is.

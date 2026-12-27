@@ -78,7 +78,7 @@ impl PlayContent {
                     .unwrap_or_else(|_| TraitIndex::live(content.root())),
             ),
         };
-        let level = match engine_fs::virtual_fs::read_to_string(level) {
+        let level = match level_files::read_text(level) {
             Ok(json) => Some(PlayLevel {
                 roles: WorldRoles::for_level(&json, project_root),
                 pipeline: crate::level_pipeline::level_pipeline_for(project_root, Some(&json)),

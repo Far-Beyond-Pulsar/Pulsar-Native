@@ -11,6 +11,7 @@ use engine_backend::scene::level_streaming::{KeptGroup, KeptReason, StreamingRep
 use engine_backend::scene::{PreparedLevelFile, RuntimeLevel};
 use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
+use super::level_file_findings;
 use crate::LevelEditorState;
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -49,7 +50,7 @@ impl StreamingFindings {
             let asked = self.latest.fetch_add(1, Ordering::Relaxed) + 1;
             if let Some((old, _)) = &self.seen {
                 if now.as_ref().map(|(path, _)| path) != Some(old) {
-                    pulsar_findings::publish(&source(old), Vec::new());
+                    take_down(old);
                 }
             }
             if let Some((path, _)) = &now {
@@ -73,13 +74,19 @@ impl Drop for StreamingFindings {
     fn drop(&mut self) {
         self.latest.fetch_add(1, Ordering::Relaxed);
         if let Some((path, _)) = &self.seen {
-            pulsar_findings::publish(&source(path), Vec::new());
+            take_down(path);
         }
     }
 }
 
 fn source(level: &Path) -> String {
     format!("Level streaming#{}", level.display())
+}
+
+/// The level is closed: nothing is said of it any more.
+fn take_down(level: &Path) {
+    pulsar_findings::publish(&source(level), Vec::new());
+    pulsar_findings::publish(&level_file_findings::source(level), Vec::new());
 }
 
 fn report(path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
@@ -102,6 +109,10 @@ fn report(path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
             };
             if latest.load(Ordering::Relaxed) == asked {
                 pulsar_findings::publish(&source(&path), findings);
+            }
+            let of_files = level_file_findings::findings(&path);
+            if latest.load(Ordering::Relaxed) == asked {
+                pulsar_findings::publish(&level_file_findings::source(&path), of_files);
             }
             Ok(())
         },
@@ -208,6 +219,27 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
             format!("referenced by `{}`", name(id)),
             "An object named from outside its tree stays so the reference cannot break. Remove \
              the reference if it is not needed.",
+        ),
+        KeptReason::GroupTooLarge => (
+            "group".into(),
+            "too many or too far apart to stream with what names them".into(),
+            "Objects that name each other stream together when they are near each other. Place \
+             them closer, or remove a reference that is not needed.",
+        ),
+        KeptReason::BehaviourClass(class) => (
+            format!("behaviour|{class}"),
+            format!("`{class}` acts by itself"),
+            "An object that acts while nobody is near stays, with everything under it.",
+        ),
+        KeptReason::ResidentClass(class) => (
+            format!("resident|{class}"),
+            format!("`{class}` is looked up from anywhere"),
+            "Something far away may ask for it, so it stays.",
+        ),
+        KeptReason::NoExtent => (
+            "no-extent".into(),
+            "nothing says how far they matter".into(),
+            "An object streams when it, or something under it, has a size: a mesh or a light.",
         ),
         KeptReason::ReferencedByLevel => (
             "referenced-by-level".into(),

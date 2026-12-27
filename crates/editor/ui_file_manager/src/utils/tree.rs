@@ -10,6 +10,12 @@ fn is_folder_asset_marker(languages: &pulsar_language::LanguageRegistry, name: &
     KIND_MARKERS.contains(&name) || languages.language_of_marker(name).is_some()
 }
 
+/// Whether the tree leaves the folder `name` out: a hidden one, or the objects
+/// of a level that is shown as one file.
+fn is_left_out(name: &str) -> bool {
+    name.starts_with('.') || level_files::is_objects_folder(name)
+}
+
 #[derive(Clone, Debug)]
 pub struct FolderNode {
     pub path: PathBuf,
@@ -66,7 +72,7 @@ impl FolderNode {
             .ok()?
             .into_iter()
             .filter_map(|e| {
-                if e.is_dir && !e.name.starts_with('.') {
+                if e.is_dir && !is_left_out(&e.name) {
                     FolderNode::from_path(&path.join(&e.name))
                 } else {
                     None
@@ -104,7 +110,7 @@ impl FolderNode {
         }
         let children = entries
             .into_iter()
-            .filter(|entry| entry.is_dir && !entry.name.starts_with('.'))
+            .filter(|entry| entry.is_dir && !is_left_out(&entry.name))
             .filter_map(|entry| Self::from_indexed_path(&path.join(entry.name), index))
             .collect();
         Some(Self {
@@ -131,6 +137,9 @@ impl FolderNode {
             expanded: true,
         };
         for entry in entries.iter().filter(|e| e.is_dir) {
+            if entry.path.split('/').any(level_files::is_objects_folder) {
+                continue;
+            }
             let child = PathBuf::from(format!(
                 "{}/{}",
                 root_s.trim_end_matches('/'),
@@ -185,5 +194,21 @@ impl FolderNode {
         for c in &mut self.children {
             c.expand_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_objects_of_a_split_level_are_no_folder() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join("scene/city.objects/3f")).unwrap();
+        std::fs::create_dir_all(project.path().join("scene/props")).unwrap();
+
+        let scene = FolderNode::from_path(&project.path().join("scene")).unwrap();
+        let names: Vec<_> = scene.children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["props"]);
     }
 }

@@ -14,15 +14,21 @@
 use std::any::Any;
 
 mod bodies;
+mod cooked;
+pub mod events;
+mod grid;
 mod plan;
 mod run;
+pub mod sources;
 mod store;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
+pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
 pub use run::LevelStreaming;
+pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range). `None`: this one has no known
@@ -57,6 +63,40 @@ impl pulsar_plugins::Contribution for StreamingClassRegistration {
 }
 
 pulsar_plugins::registration!(StreamingClassRegistration);
+
+/// What a class that declares no reach says of its objects leaving the world
+/// ([`super::ClassSpec::role`]). One that says nothing keeps them in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StreamingRole {
+    /// Data that only its own object, or what is near, reads: it goes where
+    /// its object goes.
+    Passive,
+    /// It acts by itself, seen or not.
+    Behaviour,
+    /// Something looks it up from anywhere in the level.
+    Resident,
+}
+
+/// The [`StreamingRole`] of a class.
+pub struct StreamingRoleRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    pub role: StreamingRole,
+}
+
+impl pulsar_plugins::Contribution for StreamingRoleRegistration {
+    const CATEGORY: &'static str = "level.streaming_role";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(StreamingRoleRegistration);
 
 /// A class that is solid to bodies and whose objects may leave the world while
 /// they are far away from the viewer and from every body

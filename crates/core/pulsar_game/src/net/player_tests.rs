@@ -516,3 +516,146 @@ fn a_player_asks_only_of_their_own_character() {
     wait(&mut games);
     assert_eq!(east(asked_of(&games[0], 2)), 0);
 }
+
+/// A row of a hundred lamps, 10 m apart, that streams.
+fn street(root: &Path) {
+    let lamps: Vec<_> = (0..100)
+        .map(|n| {
+            serde_json::json!({
+                "id": format!("lamp{n}"), "name": "Lamp", "object_type": "Empty",
+                "transform": {
+                    "position": [f64::from(n) * 10.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
+                },
+                "visible": true, "locked": false, "props": {},
+                "component_instances":
+                    [{"class_name": "LevelFlowStreamed", "data": {"radius": 1.0}}],
+            })
+        })
+        .collect();
+    let level = serde_json::json!({
+        "version": "2.3", "objects": lamps, "components": {}, "metadata": {},
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(root.join("street.level"), level.to_string()).expect("a level file");
+}
+
+fn has(game: &TickLoop, lamp: usize) -> bool {
+    let store = game.scene_store.read_traced();
+    store.world.entity_for(&format!("lamp{lamp}")).is_some()
+}
+
+fn stand(game: &TickLoop, who: Entity, x: f64) {
+    let mut store = game.scene_store.write_traced();
+    let transform = store.world.get_mut::<pulsar_scene_model::Transform>(who);
+    transform.expect("alive").get_mut().position = [x, 0.0, 0.0];
+}
+
+/// The content of this process, for as long as this lives: a test that fails
+/// leaves nothing of it to the next one.
+struct Installed(Option<pulsar_content::ContentRoot>);
+
+impl Installed {
+    fn new(content: pulsar_content::ContentRoot) -> Self {
+        let before = pulsar_content::current();
+        pulsar_content::set_current(Some(content));
+        Self(before)
+    }
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        pulsar_content::set_current(self.0.take());
+    }
+}
+
+/// A server has what is around each of its players, and a player only what is
+/// around themselves.
+#[test]
+fn players_far_apart_each_have_their_part_of_a_streaming_level() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let game = || {
+        pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        game.enable_scripting(project.path());
+        game.set_blocking_level_loads(true);
+        game
+    };
+    let mut server = game();
+    server.request_level("street.level");
+    server.tick_once();
+    server.set_world_roles(fixtures::all_roles());
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut games = vec![server];
+    for player in 1..3 {
+        let mut client = game();
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(&mut games, "a player joins", |g| {
+            g.last()
+                .is_some_and(|game| game.level_streaming().is_some())
+                && role(&g[0], PLAYER_CHARACTER_ROLE, player).is_some()
+        });
+    }
+    let character = |game: &TickLoop, player| role(game, PLAYER_CHARACTER_ROLE, player);
+    stand(&games[0], character(&games[0], 1).expect("there"), 450.0);
+    stand(&games[0], character(&games[0], 2).expect("there"), 900.0);
+    let view = |game: &TickLoop, x| {
+        let mut store = game.scene_store.write_traced();
+        store.world.set_asset_focus([x, 0.0, 0.0]);
+    };
+    view(&games[1], 450.0);
+    view(&games[2], 900.0);
+    run_until(&mut games, "everyone has their part", |g| {
+        [0, 45, 90].iter().all(|lamp| has(&g[0], *lamp))
+            && [20, 25, 65, 70].iter().all(|lamp| !has(&g[0], *lamp))
+            && has(&g[1], 45)
+            && [0, 90].iter().all(|lamp| !has(&g[1], *lamp))
+            && has(&g[2], 90)
+            && [0, 45].iter().all(|lamp| !has(&g[2], *lamp))
+    });
+
+    // What the server says of one that waits elsewhere is about the level's
+    // own, not a new one. The first player is near enough to be told of it.
+    stand(&games[0], character(&games[0], 2).expect("there"), 620.0);
+    view(&games[2], 620.0);
+    run_until(&mut games, "the second player comes nearer", |g| {
+        has(&g[0], 57) && has(&g[2], 57) && !has(&g[1], 57)
+    });
+    let lamp = |game: &TickLoop, n: usize| {
+        let store = game.scene_store.read_traced();
+        store.world.entity_for(&format!("lamp{n}"))
+    };
+    let far = lamp(&games[0], 57).expect("there");
+    games[0].replicate(far);
+    run_until(&mut games, "the first player hears of it", |g| {
+        has(&g[1], 57)
+    });
+    {
+        let entity = lamp(&games[1], 57).expect("there");
+        let store = games[1].scene_store.read_traced();
+        let instances = pulsar_scene_model::attachments::instances(&store.world, entity);
+        assert_eq!(instances.into_iter().count(), 1, "with its component");
+    }
+    games[0].scene_store.write_traced().world.despawn_tree(far);
+    run_until(&mut games, "it goes for everyone", |g| {
+        g.iter().all(|game| !has(game, 57))
+    });
+    view(&games[1], 570.0);
+    run_until(&mut games, "the first player walks there", |g| {
+        has(&g[1], 60)
+    });
+    wait(&mut games);
+    assert!(games.iter().all(|game| !has(game, 57)), "it is not back");
+}

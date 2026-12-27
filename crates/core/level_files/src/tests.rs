@@ -1,0 +1,518 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::journal::Changes;
+use super::object::file_of;
+use super::*;
+
+fn object(id: &str, name: &str, parent: Option<&str>) -> Value {
+    json!({
+        "id": id, "name": name, "object_type": "Empty", "parent": parent,
+        "transform": {"position": [1.0, 0.1, -3.5], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "visible": true, "locked": false, "props": {}, "children": [], "scene_path": "",
+    })
+}
+
+/// A town with two houses, and a lamp that names one of them.
+fn town() -> Value {
+    json!({
+        "version": "2.3",
+        "objects": [
+            object("object_1", "Town", None),
+            object("object_3", "Mill", Some("object_1")),
+            object("object_2", "Inn", Some("object_1")),
+            object("object_4", "Lamp", None),
+        ],
+        "components": {
+            "object_2": [{"class_name": "House", "enabled": true, "data": {"rooms": 4, "wide": 0.1}}],
+            "object_4": [{"class_name": "Lamp", "enabled": true, "data": {"lights": ["object_2"], "label": "Inn"}}],
+        },
+        "metadata": {"created": "then", "modified": "now", "editor_version": "1"},
+        "world_settings": {"level_streaming": true, "player_start": "object_4"},
+        "editor": {"camera": {"yaw": 1.0}, "paint": {"brush": 2}},
+    })
+}
+
+struct Project {
+    folder: tempfile::TempDir,
+    level: PathBuf,
+}
+
+fn split_town() -> Project {
+    let folder = tempfile::tempdir().unwrap();
+    let level = folder.path().join("town.level");
+    std::fs::write(&level, town().to_string()).unwrap();
+    let converted = split_into_regions(&level, "town.level", &|_, _| {}).unwrap();
+    assert_eq!((converted.objects, converted.ids.len()), (4, 4));
+    Project { folder, level }
+}
+
+/// Every file under `folder` and what it holds.
+fn files(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            let text = std::fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+    found.sort();
+    found
+}
+
+fn names(level: &Value) -> Vec<&str> {
+    let objects = level["objects"].as_array().unwrap().iter();
+    objects.map(|it| it["name"].as_str().unwrap()).collect()
+}
+
+fn named<'a>(level: &'a Value, name: &str) -> &'a Value {
+    let mut objects = level["objects"].as_array().unwrap().iter();
+    objects.find(|it| it["name"] == name).unwrap()
+}
+
+fn id_of(level: &Value, name: &str) -> String {
+    named(level, name)["id"].as_str().unwrap().to_owned()
+}
+
+fn change<'a>(level: &'a mut Value, name: &str) -> &'a mut Value {
+    let mut objects = level["objects"].as_array_mut().unwrap().iter_mut();
+    objects.find(|it| it["name"] == name).unwrap()
+}
+
+fn save(project: &Project, split: &mut SplitLevel, level: &Value, deleted: &[&str]) -> Saved {
+    let deleted: HashSet<String> = deleted.iter().map(|id| (*id).to_owned()).collect();
+    split
+        .save(&project.level, level, &deleted, &|_, _| {})
+        .unwrap()
+}
+
+#[test]
+fn a_split_level_is_the_same_level() {
+    let project = split_town();
+    assert_eq!(
+        files(project.folder.path()).len(),
+        5,
+        "a header and 4 objects"
+    );
+    let read = read(&project.level).unwrap();
+    assert!(read.problems.is_empty());
+    let level = read.level;
+    assert_eq!(names(&level), ["Town", "Mill", "Inn", "Lamp"]);
+    let inn = id_of(&level, "Inn");
+    assert_eq!(named(&level, "Inn")["scene_path"], "Town/Inn");
+    assert_eq!(
+        named(&level, "Town")["children"],
+        json!([id_of(&level, "Mill"), inn])
+    );
+    assert_eq!(
+        named(&level, "Mill")["transform"],
+        town()["objects"][0]["transform"]
+    );
+    // What names an object names it still, and nothing else changed.
+    let lamp = &level["components"][id_of(&level, "Lamp")][0]["data"];
+    assert_eq!(*lamp, json!({"lights": [inn], "label": "Inn"}));
+    assert_eq!(level["components"][&inn], town()["components"]["object_2"]);
+    let settings = &level["world_settings"];
+    assert_eq!(settings["player_start"], id_of(&level, "Lamp").as_str());
+    assert_eq!(settings["split_into_regions"], true);
+    // The camera is each user's own, and when it was saved is no content.
+    assert_eq!(level["editor"], json!({"paint": {"brush": 2}}));
+    assert_eq!(level["metadata"], json!({"created": "then"}));
+    let text: Value = serde_json::from_str(&read_text(&project.level).unwrap()).unwrap();
+    assert_eq!(text, level);
+}
+
+#[test]
+fn there_and_back_changes_nothing() {
+    let project = split_town();
+    let before = read(&project.level).unwrap().level;
+    let split = files(project.folder.path());
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert_eq!(files(project.folder.path()).len(), 1);
+    let one = read(&project.level).unwrap();
+    assert!(one.split.is_none());
+    assert_eq!(one.level["objects"], before["objects"]);
+    assert_eq!(one.level["components"], before["components"]);
+    let again = split_into_regions(&project.level, "town.level", &|_, _| {}).unwrap();
+    assert!(again.ids.is_empty(), "the ids are unique now");
+    assert_eq!(files(project.folder.path()), split);
+}
+
+#[test]
+fn a_save_writes_only_what_changed() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let before = files(project.folder.path());
+    // The editor puts these in again.
+    level["metadata"]["modified"] = "later".into();
+    level["editor"]["camera"] = json!({"yaw": 2.0});
+    assert_eq!(save(&project, &mut split, &level, &[]), Saved::default());
+    assert_eq!(files(project.folder.path()), before);
+
+    change(&mut level, "Inn")["visible"] = false.into();
+    let saved = save(&project, &mut split, &level, &[]);
+    assert_eq!((saved.written, saved.deleted), (1, 0));
+    let after = files(project.folder.path());
+    let differ = before.iter().zip(&after).filter(|(old, new)| old != new);
+    let differ: Vec<_> = differ.map(|(_, (path, _))| path).collect();
+    let file = file_of(&id_of(&level, "Inn"));
+    assert_eq!(differ, [&objects_folder(&project.level).join(file)]);
+
+    // First instead of last among its siblings: no sibling is written.
+    let list = level["objects"].as_array_mut().unwrap();
+    list.swap(1, 2);
+    assert_eq!(save(&project, &mut split, &level, &[]).written, 1);
+    let read = read(&project.level).unwrap();
+    assert_eq!(names(&read.level), ["Town", "Inn", "Mill", "Lamp"]);
+    let mut fresh = read.split.unwrap();
+    assert_eq!(
+        save(&project, &mut fresh, &read.level, &[]),
+        Saved::default()
+    );
+}
+
+#[test]
+fn only_what_was_deleted_goes() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let (mill, lamp) = (id_of(&level, "Mill"), id_of(&level, "Lamp"));
+    let list = level["objects"].as_array_mut().unwrap();
+    list.retain(|it| it["name"] != "Mill" && it["name"] != "Lamp");
+    let saved = save(&project, &mut split, &level, &[&mill]);
+    assert_eq!(saved.missing, [lamp]);
+    assert_eq!((saved.written, saved.deleted), (0, 1));
+    let left = read(&project.level).unwrap().level;
+    assert_eq!(names(&left), ["Town", "Inn", "Lamp"]);
+}
+
+/// Two people change different objects of one level: neither changes a file
+/// the other did, and both changes are in the result.
+#[test]
+fn two_branches_change_different_files() {
+    let project = split_town();
+    let base = files(project.folder.path());
+    let branch = |edit: &dyn Fn(&mut Value)| {
+        for (path, text) in &base {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let now = files(project.folder.path());
+        for (path, _) in now.iter().filter(|file| !base.contains(file)) {
+            std::fs::remove_file(path).unwrap();
+        }
+        let Read {
+            mut level, split, ..
+        } = read(&project.level).unwrap();
+        edit(&mut level);
+        save(&project, &mut split.unwrap(), &level, &[]);
+        let after = files(project.folder.path()).into_iter();
+        after
+            .filter(|file| !base.contains(file))
+            .collect::<Vec<_>>()
+    };
+    let add = |level: &mut Value, id: &str, name: &str| {
+        let town = id_of(level, "Town");
+        let list = level["objects"].as_array_mut().unwrap();
+        list.push(object(id, name, Some(&town)));
+    };
+    let (well, barn) = (convert::new_id(), convert::new_id());
+    let one = branch(&|level| {
+        change(level, "Mill")["visible"] = false.into();
+        add(level, &well, "Well");
+    });
+    let two = branch(&|level| {
+        change(level, "Inn")["visible"] = false.into();
+        add(level, &barn, "Barn");
+    });
+    assert_eq!((one.len(), two.len()), (2, 2));
+    assert!(one
+        .iter()
+        .all(|(path, _)| two.iter().all(|(other, _)| other != path)));
+    // The merge has the files of both.
+    for (path, text) in &one {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let merged = read(&project.level).unwrap();
+    assert!(merged.problems.is_empty());
+    let mut all = names(&merged.level);
+    all.sort_unstable();
+    assert_eq!(all, ["Barn", "Inn", "Lamp", "Mill", "Town", "Well"]);
+    for name in ["Mill", "Inn"] {
+        assert_eq!(named(&merged.level, name)["visible"], false);
+    }
+}
+
+#[test]
+fn what_is_wrong_is_said_and_kept() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let folder = objects_folder(&project.level);
+    let file = |name: &str| folder.join(file_of(&id_of(&level, name)));
+    let town_text = std::fs::read_to_string(file("Town")).unwrap();
+    std::fs::remove_file(file("Town")).unwrap();
+    std::fs::write(file("Lamp"), "<<<<<<< ours").unwrap();
+    std::fs::copy(file("Inn"), file("Inn").with_file_name("copy.object")).unwrap();
+
+    let Read {
+        level: broken,
+        split,
+        problems,
+    } = read(&project.level).unwrap();
+    assert_eq!(names(&broken), ["Mill", "Inn"]);
+    let town = id_of(&level, "Town");
+    let lost = |name: &str| Problem::NoParent {
+        id: id_of(&level, name),
+        parent: town.clone(),
+    };
+    assert!(problems.contains(&lost("Mill")) && problems.contains(&lost("Inn")));
+    assert!(problems
+        .iter()
+        .any(|it| matches!(it, Problem::Unreadable { file: at, .. } if *at == file("Lamp"))));
+    assert!(problems
+        .iter()
+        .any(|it| matches!(it, Problem::Duplicate { id, .. } if *id == id_of(&level, "Inn"))));
+    assert_eq!(problems.len(), 4);
+    assert!(
+        !convert_to_one_file(&project.level).unwrap().is_empty(),
+        "refused"
+    );
+
+    // A save does not make it worse, and the parent is found again.
+    let mut split = split.unwrap();
+    let mut broken = broken;
+    change(&mut broken, "Inn")["locked"] = true.into();
+    assert_eq!(save(&project, &mut split, &broken, &[]).written, 1);
+    assert_eq!(
+        std::fs::read_to_string(file("Lamp")).unwrap(),
+        "<<<<<<< ours"
+    );
+    std::fs::write(file("Town"), town_text).unwrap();
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(names(&level), ["Town", "Mill", "Inn"]);
+    assert_eq!(named(&level, "Inn")["locked"], true);
+}
+
+/// Two branches put two objects under each other.
+#[test]
+fn a_ring_of_parents_is_opened() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let (mill, inn) = (id_of(&level, "Mill"), id_of(&level, "Inn"));
+    change(&mut level, "Mill")["parent"] = inn.clone().into();
+    change(&mut level, "Inn")["parent"] = mill.clone().into();
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let read = read(&project.level).unwrap();
+    assert_eq!(names(&read.level).len(), 4);
+    let first = mill.clone().min(inn.clone());
+    let other = mill.max(inn);
+    let ring = Problem::UnderItself {
+        id: first,
+        parent: other,
+    };
+    assert_eq!(read.problems, [ring]);
+}
+
+#[test]
+fn an_interrupted_save_is_finished_or_never_was() {
+    let project = split_town();
+    let before = files(project.folder.path());
+    let folder = objects_folder(&project.level);
+    let level = read(&project.level).unwrap().level;
+    let (inn, mill) = (
+        file_of(&id_of(&level, "Inn")),
+        file_of(&id_of(&level, "Mill")),
+    );
+    let text = std::fs::read_to_string(folder.join(&inn)).unwrap();
+    let mut changes = Changes::default();
+    changes
+        .write
+        .insert(inn.clone(), text.replace("\"Inn\"", "\"Tavern\""));
+    changes.delete.push(mill);
+
+    // Not whole: the save did not begin.
+    changes.note(&folder).unwrap();
+    let journal = folder.join("save.journal");
+    let whole = std::fs::read(&journal).unwrap();
+    std::fs::write(&journal, &whole[..whole.len() - 9]).unwrap();
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
+    assert_eq!(files(project.folder.path()), before);
+
+    // Whole, and nothing done yet.
+    std::fs::write(&journal, &whole).unwrap();
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(names(&level), ["Town", "Tavern", "Lamp"]);
+    let after = files(project.folder.path());
+    // Whole, and all done but its end.
+    std::fs::write(&journal, &whole).unwrap();
+    read(&project.level).unwrap();
+    assert_eq!(files(project.folder.path()), after);
+
+    // One that would write elsewhere is not the level's.
+    let mut changes = Changes::default();
+    changes.write.insert("../town.level".into(), "gone".into());
+    changes.note(&folder).unwrap();
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 3);
+}
+
+#[test]
+fn a_split_that_was_interrupted_leaves_the_level() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("town.level");
+    std::fs::write(&path, town().to_string()).unwrap();
+    let objects = objects_folder(&path);
+    std::fs::create_dir_all(&objects).unwrap();
+    std::fs::write(objects.join("save.journal"), "{\"wri").unwrap();
+    let read = read(&path).unwrap();
+    assert!(read.split.is_none());
+    assert_eq!(read.level, town());
+}
+
+#[test]
+fn the_index_knows_every_object_from_the_heads() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/index.json");
+    let level = read(&project.level).unwrap().level;
+    let (town, inn, lamp) = (
+        id_of(&level, "Town"),
+        id_of(&level, "Inn"),
+        id_of(&level, "Lamp"),
+    );
+    let (mut index, problems) = Index::open(&project.level, Some(&cache)).unwrap();
+    assert!(problems.is_empty());
+    assert_eq!(index.len(), 4);
+    let under: Vec<&str> = index
+        .children(Some(&town))
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert_eq!(under, ["Mill", "Inn"]);
+    let naming: Vec<&str> = index.who_names(&inn).map(|it| it.id.as_str()).collect();
+    assert_eq!(naming, [lamp.as_str()]);
+    assert_eq!(index.get(&inn).unwrap().classes, ["House"]);
+
+    // A sync changes one file, adds one and takes one away.
+    let folder = objects_folder(&project.level);
+    let file = |id: &str| folder.join(file_of(id));
+    let text = std::fs::read_to_string(file(&inn)).unwrap();
+    std::fs::write(file(&inn), text.replace("\"Inn\"", "\"Tavern\"")).unwrap();
+    let new = convert::new_id();
+    std::fs::create_dir_all(file(&new).parent().unwrap()).unwrap();
+    std::fs::write(file(&new), text.replace(&inn, &new)).unwrap();
+    std::fs::remove_file(file(&lamp)).unwrap();
+    for id in [&inn, &new, &lamp] {
+        assert!(index.refresh(&file(id)).unwrap());
+        assert!(!index.refresh(&file(id)).unwrap(), "nothing new");
+    }
+    assert!(!index.refresh(&project.level).unwrap());
+    let all = |index: &Index| index.iter().cloned().collect::<Vec<_>>();
+    assert_eq!(index.get(&inn).unwrap().name, "Tavern");
+    assert!(index.get(&new).is_some() && index.get(&lamp).is_none());
+    // As one that is opened now, with the old cache and without.
+    let (cached, _) = Index::open(&project.level, Some(&cache)).unwrap();
+    let (fresh, _) = Index::open(&project.level, None).unwrap();
+    assert_eq!(all(&index), all(&fresh));
+    assert_eq!(all(&cached), all(&fresh));
+}
+
+/// The head is read without the rest, however long either is.
+#[test]
+fn a_head_is_read_without_the_rest() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a.object");
+    for (name, tail) in [
+        ("short".to_owned(), 0),
+        ("long ".repeat(4000), 0),
+        ("x".to_owned(), 100_000),
+    ] {
+        let text = format!(
+            "{{\"descriptor\": {{\"id\": \"a\", \"name\": \"{name}\"}}, \"components\": [{}",
+            "1,".repeat(tail)
+        );
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(object::read_head(&file).unwrap().name, name);
+    }
+    std::fs::write(&file, "{\"object\": {}}").unwrap();
+    assert!(object::read_head(&file).is_err());
+}
+
+/// What opening costs: `cargo test --release -p level_files -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn what_a_large_level_costs() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("large.level");
+    let count = 100_000;
+    let objects: Vec<Value> = (0..count)
+        .map(|n| object(&format!("object_{n}"), "Block", None))
+        .collect();
+    let data = json!([{"class_name": "StaticMeshComponent", "enabled": true, "data": {"mesh": "a.mesh", "slots": [1, 2, 3]}}]);
+    let components: serde_json::Map<_, _> = (0..count)
+        .map(|n| (format!("object_{n}"), data.clone()))
+        .collect();
+    let level = json!({"version": "2.3", "objects": objects, "components": components});
+    std::fs::write(&path, level.to_string()).unwrap();
+    let time = |what: &str, run: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        run();
+        println!("{what}: {:.2} s", start.elapsed().as_secs_f64());
+    };
+    let cache = folder.path().join("index.json");
+    time("split", &mut || {
+        drop(split_into_regions(&path, "large.level", &|_, _| {}).unwrap())
+    });
+    time("index, no cache", &mut || {
+        drop(Index::open(&path, Some(&cache)).unwrap())
+    });
+    time("index, cached", &mut || {
+        assert_eq!(Index::open(&path, Some(&cache)).unwrap().0.len(), count);
+    });
+    let mut opened = None;
+    time("read", &mut || opened = Some(read(&path).unwrap()));
+    let Read {
+        mut level, split, ..
+    } = opened.unwrap();
+    let mut split = split.unwrap();
+    level["objects"][7]["visible"] = false.into();
+    time("save one change", &mut || {
+        let saved = split
+            .save(&path, &level, &HashSet::new(), &|_, _| {})
+            .unwrap();
+        assert_eq!(saved.written, 1);
+    });
+}
+
+#[test]
+fn a_level_is_renamed_with_its_objects() {
+    let project = split_town();
+    let to = project.folder.path().join("city.level");
+    let before = read(&project.level).unwrap().level;
+    let taken = objects_folder(&to);
+    std::fs::create_dir(&taken).unwrap();
+    assert!(rename(&project.level, &to).is_err());
+    assert_eq!(read(&project.level).unwrap().level, before, "nothing moved");
+    std::fs::remove_dir(&taken).unwrap();
+    rename(&project.level, &to).unwrap();
+    assert_eq!(read(&to).unwrap().level, before);
+    assert!(!project.level.exists() && !objects_folder(&project.level).exists());
+
+    // Another file beside a level's objects is none of theirs.
+    let other = project.folder.path().join("city.level2d");
+    std::fs::write(&other, "{}").unwrap();
+    assert_eq!(objects_beside(&other), None);
+    assert_eq!(objects_beside(&to), Some(taken));
+}

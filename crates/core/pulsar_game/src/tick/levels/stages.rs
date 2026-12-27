@@ -172,13 +172,6 @@ impl TickLoop {
         }
     }
 
-    /// Whether a level that asks for it streams in this session. A networked
-    /// one holds the whole level: a server's players are not all where its
-    /// view is, and a client does not decide what exists.
-    pub(super) fn may_stream(&self) -> bool {
-        self.net.is_none() && self.net_launch.is_none()
-    }
-
     fn start_preparing(&mut self, mut request: Request) {
         let Some(content) = self.content_for_levels() else {
             return self.request_failed(request, "no game content is installed".into());
@@ -203,7 +196,7 @@ impl TickLoop {
         let saves = self.save_store();
         let zone = self.zone_of_level();
         let shape = Shape {
-            streams: self.may_stream() && zone.is_none(),
+            streams: zone.is_none(),
             zone,
         };
         let (send, result) = std::sync::mpsc::channel();

@@ -601,7 +601,7 @@ impl TickLoop {
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
         self.stats.mark(tick_stats::SCRIPTS);
-        self.stream_level();
+        self.stream_level(time.delta);
         self.sync_sublevels();
         self.stats.mark(tick_stats::STREAMING);
 
