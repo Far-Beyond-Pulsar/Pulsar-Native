@@ -401,7 +401,7 @@ fn a_zone_has_the_scenery_around_its_players() {
 
 /// Change the level of `dir`, which is as old as the players' tests, to one
 /// that may stream.
-fn change_level(dir: &Project, change: impl FnOnce(&mut serde_json::Value)) {
+pub(super) fn change_level(dir: &Project, change: impl FnOnce(&mut serde_json::Value)) {
     let path = dir.path().join("test.level");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -447,6 +447,72 @@ fn a_zone_knows_a_layer_that_has_nothing_there() {
             }
         }
     }
+}
+
+/// Who acts goes from zone to zone by themselves, in and out of a folder that
+/// every zone has. The scenery beside them is in every zone all the time, also
+/// when its layer was off as they went.
+#[test]
+fn who_goes_leaves_the_scenery_in_their_folder() {
+    let dir = land_project(2);
+    change_level(&dir, |level| {
+        let mut camp = level["objects"][0].clone();
+        camp["id"] = json!("camp");
+        camp["props"] = json!({ "layer": "quest" });
+        let mut tent = camp.clone();
+        tent["id"] = json!("tent");
+        tent["props"] = json!({});
+        level["components"]["tent"] = json!([vault(1, None)]);
+        let objects = level["objects"].as_array_mut().unwrap();
+        let is_npc = |object: &serde_json::Value| {
+            let id = object["id"].as_str();
+            id.is_some_and(|id| id.starts_with("npc"))
+        };
+        let mut inside = vec![tent];
+        inside.extend(objects.iter().filter(|it| is_npc(it)).cloned());
+        objects.retain(|object| !is_npc(object));
+        objects.push(camp);
+        // 50 m west of the edge, for the last one.
+        for (mut object, x) in inside.into_iter().zip([2.0, 0.0, -80.0]) {
+            object["parent"] = json!("camp");
+            object["transform"]["position"] = json!([x, 0.0, 0.0]);
+            objects.push(object);
+        }
+    });
+    let mut land = Land::new(dir);
+    let have = |land: &mut Land, id: &str| [0, 1, 2].map(|zone| land.has(zone, id));
+    assert_eq!(have(&mut land, "camp"), [true; 3]);
+    assert_eq!(have(&mut land, "tent"), [true; 3]);
+    assert_eq!(have(&mut land, "npc0"), [true, false, false]);
+    assert_eq!(have(&mut land, "npc1"), [false, false, true]);
+
+    let turn = |land: &mut Land, on: bool| {
+        let store = land.game(1).scene_store.read();
+        assert!(layers::set_on(&store.world, "quest", on));
+        drop(store);
+        land.until(|land| have(land, "tent") == [on; 3]);
+    };
+    turn(&mut land, false);
+    assert_eq!(have(&mut land, "camp"), [true; 3], "for who may come");
+    land.put(0, "npc0", [-80.0, 0.0, 0.0]);
+    land.until(|land| have(land, "npc0") == [false, false, true]);
+    let store = land.game(2).scene_store.read();
+    let npc = entity(&store.world, "npc0");
+    assert_eq!(store.world.parent_of(npc), store.world.entity_for("camp"));
+    let place = hierarchy_transform::world_transform_of(&store.world, npc);
+    assert_eq!(place.unwrap().position, [-50.0, 0.0, -30.0]);
+    drop(store);
+    turn(&mut land, true);
+
+    keep(land.game(2));
+    keep(land.game(0));
+    for zone in [0, 2] {
+        land.crash(zone);
+        land.start(zone);
+    }
+    land.rest();
+    assert_eq!(have(&mut land, "tent"), [true; 3]);
+    assert_eq!(have(&mut land, "npc0"), [false, false, true]);
 }
 
 #[test]

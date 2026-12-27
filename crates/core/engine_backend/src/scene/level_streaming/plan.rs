@@ -181,7 +181,7 @@ impl PreparedLevelFile {
     /// objects whose ids are in `kept`: they stay in the world. `None`, and the
     /// level unchanged, when it does not opt in or nothing in it streams. What
     /// is in a layer may leave in any level, and is in cells even when it is
-    /// `kept`.
+    /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
@@ -539,8 +539,13 @@ impl Tree {
                 reasons[*object].get_or_insert(KeptReason::BlueprintBinding);
             }
         }
+        // An object without a component, under nothing but such objects.
+        let mut is_folder: Vec<bool> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
-            if in_layer[index] == 0 && kept.contains(&object.id) {
+            let in_folder = parent[index].is_none_or(|parent| is_folder[parent]);
+            is_folder.push(in_folder && !subtree[index].has_components);
+            let stays = in_layer[index] == 0 || is_folder[index];
+            if stays && kept.contains(&object.id) {
                 subtree[index].streams = false;
                 reasons[index].get_or_insert(KeptReason::KeptBySave);
             }

@@ -133,7 +133,9 @@ impl Bundle {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Going {
     pub players: Vec<PlayerId>,
-    /// Objects under nothing else, each with all that is under it.
+    /// Objects under nothing else but folders that stay
+    /// ([`Folders`](crate::zones::folders::Folders)), each with all that is
+    /// under it.
     pub things: Vec<Entity>,
 }
 

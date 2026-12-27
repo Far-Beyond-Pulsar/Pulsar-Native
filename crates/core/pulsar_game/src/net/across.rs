@@ -13,6 +13,7 @@ use std::time::Duration;
 use bincode::{Decode, Encode};
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::Copied;
+use pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, SharedCell, World};
@@ -24,6 +25,7 @@ use crate::clock::Instant;
 use crate::save::format::SaveData;
 use crate::save::keep::{pack, unpack};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
+use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
 
 /// How much further than the border an object goes before it is not told of
@@ -57,7 +59,7 @@ pub(super) struct NearNews {
     values: Vec<(u64, u16, Vec<u8>)>,
 }
 
-/// An object under nothing, with all that is under it.
+/// An object under nothing but [`Folders`], with all that is under it.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 struct NearTree {
     root: u64,
@@ -77,7 +79,7 @@ pub(super) struct CallAcross {
     hops: u8,
 }
 
-/// An object under nothing that a neighbour was told of.
+/// An object under nothing but [`Folders`] that a neighbour was told of.
 struct Told {
     objects: Vec<Entity>,
     places: HashMap<Entity, Lanes>,
@@ -102,7 +104,7 @@ struct Neighbour {
     told: HashMap<Entity, Told>,
     /// Whether it said so.
     begins: bool,
-    /// Its objects, by the number of the one that is under nothing.
+    /// Its objects, by the number of the one that all of a tree are under.
     theirs: HashMap<u64, Theirs>,
     /// The tree each of its numbers is in.
     root_of: HashMap<u64, u64>,
@@ -112,6 +114,8 @@ struct Neighbour {
 pub(super) struct Across {
     map: Arc<ZoneMap>,
     me: Zone,
+    /// What of the level stays in every zone, whatever goes out of it.
+    folders: Folders,
     /// The zones whose servers are there, wherever their ground is.
     present: BTreeSet<Zone>,
     /// The zones whose ground is within the border.
@@ -137,6 +141,7 @@ impl Across {
         Self {
             map,
             me,
+            folders: Folders::default(),
             present: BTreeSet::new(),
             neighbours,
             late: Vec::new(),
@@ -195,8 +200,9 @@ impl Across {
         }
     }
 
-    /// Another level begins.
-    pub fn start_over(&mut self) {
+    /// Another level begins, with these folders.
+    pub fn start_over(&mut self, folders: Folders) {
+        self.folders = folders;
         for neighbour in self.neighbours.values_mut() {
             neighbour.told.clear();
             neighbour.began = false;
@@ -216,7 +222,7 @@ impl Across {
             .objects
             .keys()
             .filter_map(|object| {
-                let root = root_of(shown.world, *object);
+                let root = self.folders.top_of(shown.world, *object);
                 Some((root, place_of(shown.world, root)?))
             })
             .collect();
@@ -342,13 +348,8 @@ fn near(map: &ZoneMap, me: Zone) -> impl Iterator<Item = Zone> + '_ {
         .filter(move |zone| *zone != me && gap(*zone) <= reach)
 }
 
-fn root_of(world: &World, object: Entity) -> Entity {
-    let parents = std::iter::successors(Some(object), |object| world.parent_of(*object));
-    parents.last().unwrap_or(object)
-}
-
 fn place_of(world: &World, object: Entity) -> Option<[f64; 3]> {
-    Some(world.get::<Transform>(object)?.load().position)
+    Some(world_transform_of(world, object)?.position)
 }
 
 impl Neighbour {
@@ -548,7 +549,7 @@ impl Neighbour {
     }
 }
 
-/// `objects`, the first of which is under nothing, as they are now.
+/// `objects`, the first of which the others are under, as they are now.
 fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
     let among: HashSet<Entity> = objects.iter().copied().collect();
     let save = shown.driver.capture_for_copies(shown.world, &among);

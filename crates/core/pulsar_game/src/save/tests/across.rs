@@ -4,7 +4,7 @@ use pulsar_class::replication::Copied;
 use pulsar_script_vm::{ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn};
 
 use super::gateway::{which, x, World, NORTH, SOUTH, WEST};
-use super::zones::land_project;
+use super::zones::{change_level, land_project};
 use super::*;
 
 const DOOR: &str = "Door-guid";
@@ -157,6 +157,35 @@ fn a_zone_knows_what_stands_across_its_edge() {
     world.until("it is gone", |world| {
         which(world.zone(NORTH), "door").is_none()
     });
+}
+
+/// The copy of a thing in a folder is in the folder that is there, and the
+/// folder stays when the copy goes.
+#[test]
+fn a_copy_stands_in_the_folder_of_the_level() {
+    let dir = door_project();
+    change_level(&dir, |level| {
+        let objects = level["objects"].as_array_mut().unwrap();
+        let mut door = objects.pop().unwrap();
+        let mut yard = door.clone();
+        yard["id"] = json!("yard");
+        yard["transform"]["position"] = json!([60.0, 0.0, -5.0]);
+        door["parent"] = json!("yard");
+        door["transform"]["position"] = json!([30.0, 0.0, -5.0]);
+        objects.extend([yard, door]);
+    });
+    let mut world = World::of(dir);
+    world.until("the south sees the door", |w| is_copy(w, SOUTH, "door"));
+    assert!(!is_copy(&world, SOUTH, "yard"));
+    let store = world.zone(SOUTH).scene_store.read();
+    let door = entity(&store.world, "door");
+    assert_eq!(store.world.parent_of(door), store.world.entity_for("yard"));
+    drop(store);
+    world.put(NORTH, "door", [30.0, 0.0, -75.0]);
+    world.until("it is gone", |world| {
+        which(world.zone(SOUTH), "door").is_none()
+    });
+    assert!(which(world.zone(SOUTH), "yard").is_some());
 }
 
 #[test]

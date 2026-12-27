@@ -1,70 +1,114 @@
 //! What of a level a zone begins with.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use engine_backend::scene::{is_one_servers, PreparedLevelFile};
+use engine_backend::scene::hierarchy_transform::to_matrix;
+use engine_backend::scene::{is_one_servers, PreparedLevelFile, TransformValue};
+use glam::DMat4;
 
+use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
 
 /// The class of the component that says of an object that players have it.
 const REPLICATION: &str = "ReplicationComponent";
 
-/// Leave out of `level` what another zone than `me` has. Returns the ids of all
-/// that one zone has and not every one.
-pub(in crate::tick) fn take_part(
-    level: &mut PreparedLevelFile,
-    map: &ZoneMap,
-    me: Zone,
-) -> HashSet<String> {
+/// How a level is divided. It is the same in every zone.
+#[derive(Default)]
+pub(in crate::tick) struct Part {
+    /// The ids of all objects that one zone has and not every one.
+    pub shared_out: HashSet<String>,
+    /// The folders those are in.
+    pub folders: Folders,
+}
+
+/// Where an object of the level is.
+struct Placed<'l> {
+    /// The topmost object it is under that is no folder, or itself.
+    top: &'l str,
+    /// The folder `top` is in.
+    folder: Option<&'l str>,
+    /// Of a folder: from its axes to the world's.
+    axes: Option<DMat4>,
+    /// The zone `top` begins in.
+    zone: Zone,
+}
+
+/// Leave out of `level` what another zone than `me` has.
+///
+/// An object goes with what it is under, but not with its folder: each thing in
+/// one begins in the zone it stands in, and the scenery in it is in all of them.
+pub(in crate::tick) fn take_part(level: &mut PreparedLevelFile, map: &ZoneMap, me: Zone) -> Part {
     let records = level.component_records(&|_| true);
+    let records_of = |id: &str| records.get(id).map_or(&[][..], Vec::as_slice);
     let decided = |id: &str| {
-        let records = records.get(id).into_iter().flatten();
-        let mut classes = records.map(|record| record.class_name.as_str());
+        let mut classes = records_of(id).iter().map(|it| it.class_name.as_str());
         classes.any(|class| {
             class == pulsar_class::CLASS_INSTANCE || class == REPLICATION || is_one_servers(class)
         })
     };
-    let parents: std::collections::HashMap<&str, Option<&str>> = level
-        .objects()
-        .iter()
-        .map(|object| (object.id.as_str(), object.parent.as_deref()))
-        .collect();
-    let above_all = |id: &str| -> String {
-        let mut top = id;
-        // No longer than there are objects, whatever the file says.
-        for _ in 0..parents.len() {
-            match parents.get(top).copied().flatten() {
-                Some(parent) if parents.contains_key(parent) => top = parent,
-                _ => break,
-            }
-        }
-        top.to_owned()
-    };
-    let elsewhere: HashSet<&str> = level
-        .objects()
-        .iter()
-        .filter(|object| map.begins_with(object.transform.position) != me)
-        .map(|object| object.id.as_str())
-        .collect();
-    let shared_out: HashSet<String> = level
-        .objects()
-        .iter()
-        .filter(|object| decided(&object.id))
-        .map(|object| above_all(&object.id))
-        .collect();
-    let (mut all, mut gone) = (HashSet::new(), HashSet::new());
+    // Parents come before their children.
+    let mut placed: HashMap<&str, Placed> = HashMap::new();
     for object in level.objects() {
-        let top = above_all(&object.id);
-        if !shared_out.contains(&top) {
+        let id = object.id.as_str();
+        // An id that is there twice is refused when the level is validated.
+        if placed.contains_key(id) {
             continue;
         }
-        all.insert(object.id.clone());
-        if elsewhere.contains(top.as_str()) {
-            gone.insert(object.id.clone());
+        let parent = object.parent.as_deref();
+        let above = parent.and_then(|parent| placed.get_key_value(parent));
+        let here = match above {
+            Some((_, above)) if above.axes.is_none() => Placed {
+                top: above.top,
+                folder: None,
+                axes: None,
+                zone: above.zone,
+            },
+            _ => {
+                let own = to_matrix(&TransformValue {
+                    position: object.world_position(),
+                    rotation: object.world_rotation(),
+                    scale: object.world_scale(),
+                });
+                let folder = above.and_then(|(_, folder)| folder.axes);
+                let at = match folder.filter(|_| level.has_local_transform(object)) {
+                    Some(folder) => folder * own,
+                    None => own,
+                };
+                Placed {
+                    top: id,
+                    folder: above.map(|(folder, _)| *folder),
+                    axes: records_of(id).is_empty().then_some(at),
+                    zone: map.begins_with(at.w_axis.truncate().to_array()),
+                }
+            }
+        };
+        placed.insert(id, here);
+    }
+
+    let ids = level.objects().iter().map(|object| object.id.as_str());
+    let tops: HashSet<&str> = ids
+        .filter(|id| decided(id))
+        .map(|id| placed[id].top)
+        .collect();
+    let mut part = Part::default();
+    for top in &tops {
+        let mut next = placed[top].folder;
+        while let Some(folder) = next.filter(|folder| part.folders.insert(folder)) {
+            next = placed[folder].folder;
+        }
+    }
+    let mut gone = HashSet::new();
+    for (id, here) in &placed {
+        if !tops.contains(here.top) {
+            continue;
+        }
+        part.shared_out.insert((*id).to_owned());
+        if here.zone != me {
+            gone.insert((*id).to_owned());
         }
     }
     level.patch_objects(&|object| gone.contains(&object.id), Vec::new());
-    all
+    part
 }
 
 /// A class that is renamed must be renamed here.
