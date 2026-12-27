@@ -8,8 +8,11 @@ use std::sync::Arc;
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
 use package_manager::{AddRequest, Context, Limits, Peek, Plan, Remotes};
+use pulsar_project::local_plugins::TrustStore;
+use pulsar_project::package_plugins::{self, Review};
+use pulsar_project::EngineSdk;
 
-use super::state::{Job, Preview, Stop};
+use super::state::{Failure, FailureKind, Job, Preview, Stop};
 
 /// What a task tells the window.
 pub(crate) enum News {
@@ -19,6 +22,8 @@ pub(crate) enum News {
     Checked(Result<BTreeMap<String, String>, Stop>),
     Looked(Result<Box<Peek>, Stop>),
     Copied(Result<String, Stop>),
+    Reviewed(Result<Box<Review>, Stop>),
+    Allowed(Result<(), Stop>),
 }
 
 /// A running task, and how to stop it.
@@ -90,8 +95,10 @@ pub(crate) fn plan(
 ) -> Running {
     run(title, news, move |context| {
         let planned = match &job {
+            // The review shows which packages have plugins, and applying
+            // their source allows nothing.
             Job::Add | Job::ChangeVersion(_) => {
-                package_manager::plan_add(context, &project, &request)
+                package_manager::plan_add_with_code(context, &project, &request)
             }
             Job::Remove(id) => package_manager::plan_remove(context, &project, id),
             Job::Update(id) => package_manager::plan_update(context, &project, id.as_deref()),
@@ -102,7 +109,9 @@ pub(crate) fn plan(
             | Job::CopySample(_)
             | Job::New(_)
             | Job::EditInProject(_)
-            | Job::Look => {
+            | Job::Look
+            | Job::ReviewCode(_)
+            | Job::AllowCode(_) => {
                 unreachable!("these plan nothing")
             }
         };
@@ -219,5 +228,58 @@ pub(crate) fn check_updates(
         let found = package_manager::available_updates(context, &project).map_err(Stop::from);
         let error = failure_of(&found);
         (News::Checked(found), error)
+    })
+}
+
+fn refused(detail: String) -> Stop {
+    Stop::Failed(Failure {
+        kind: FailureKind::Refused,
+        detail,
+    })
+}
+
+/// Work out what building the plugins of package `id` would compile. Nothing
+/// is built or run, and nothing is allowed.
+pub(crate) fn review_code(
+    title: String,
+    id: String,
+    project: PathBuf,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |_| {
+        let reviewed = EngineSdk::locate()
+            .map_err(|error| error.to_string())
+            .and_then(|sdk| package_plugins::review(&project, &sdk, &TrustStore::user(), &id))
+            .map(Box::new)
+            .map_err(refused);
+        let error = failure_of(&reviewed);
+        (News::Reviewed(reviewed), error)
+    })
+}
+
+/// Allow what the person was shown, and generate the game with it. Only for a
+/// press of the Allow button.
+pub(crate) fn allow_code(
+    title: String,
+    review: Box<Review>,
+    project: PathBuf,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |_| {
+        let allowed = TrustStore::user()
+            .allow_package(&review)
+            .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
+            .and_then(|report| {
+                if report.packages_not_allowed.contains(&review.package) {
+                    Err(report.problems.join("\n"))
+                } else {
+                    Ok(())
+                }
+            })
+            .map_err(refused);
+        // The list, the banner and the Problems panel read it again.
+        super::changed();
+        let error = failure_of(&allowed);
+        (News::Allowed(allowed), error)
     })
 }

@@ -71,6 +71,9 @@ pub struct Incoming {
     /// Every file and its size. Empty when the files are in the project's
     /// store already.
     pub files: Vec<(String, u64)>,
+    /// The names of its plugins: native code, built only once the person has
+    /// allowed it. Empty for a content package.
+    pub plugins: Vec<String>,
 }
 
 /// What an operation would do. Nothing in the project has changed yet.
@@ -190,6 +193,7 @@ impl Plan {
             bytes: locked.bytes,
             requires: locked.requires.clone(),
             files,
+            plugins: snapshot.plugins.iter().map(|p| p.name.clone()).collect(),
         })
     }
 }

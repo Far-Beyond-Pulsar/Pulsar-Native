@@ -8,6 +8,7 @@ mod ops;
 pub mod state;
 mod view;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -15,6 +16,8 @@ use std::sync::Mutex;
 use editor_task_queue::{TaskContext, TaskDescription, TaskDuration};
 use gpui::{AnyWindowHandle, Context, UpdateGlobal as _, Window};
 use package_manager::Status;
+use pulsar_project::local_plugins::TrustStore;
+use pulsar_project::package_plugins;
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -137,6 +140,74 @@ pub fn project_problem(project: &Path) -> Option<Problem> {
     let problem = package_manager::status(&cache, project)
         .ok()
         .and_then(|status| problem_of(&status).or_else(|| stale_problem(&cache, project)));
+    *last = Some((seen, problem.clone()));
+    problem
+}
+
+/// The plugins of one downloaded package, and where the person stands on them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CodeState {
+    /// Their names.
+    pub plugins: Vec<String>,
+    /// Its files were allowed on this machine.
+    pub allowed: bool,
+    /// A plugin that is on is left out of the game until they are.
+    pub waiting: bool,
+}
+
+/// The downloaded packages of `project` that have plugins. Blocks.
+fn code_of(project: &Path) -> BTreeMap<String, CodeState> {
+    let trust = TrustStore::user();
+    let waiting = package_plugins::awaiting(project, &trust);
+    let mut code: BTreeMap<String, CodeState> = BTreeMap::new();
+    for found in package_plugins::discover(project, &trust).0 {
+        let state = code.entry(found.package.clone()).or_default();
+        state.plugins.push(found.plugin.descriptor.name.clone());
+        state.allowed = trust.allows_package(&found.sha256);
+        state.waiting = waiting.contains(&found.package);
+    }
+    code
+}
+
+fn code_problem_of(waiting: &[String]) -> Option<Problem> {
+    if waiting.is_empty() {
+        return None;
+    }
+    Some(Problem {
+        key: "packages:code",
+        title: t!("Packages.Finding.Code.Title", ids = waiting.join(", ")).into_owned(),
+        detail: t!("Packages.Finding.Code.Detail").into_owned(),
+        button: t!("Packages.Finding.Button").into_owned(),
+    })
+}
+
+/// The packages of `project` whose native code waits to be allowed. Blocks, so
+/// call it off the UI thread; like [`project_problem`] it can be polled, and
+/// also looks again when the permissions change.
+pub fn code_problem(project: &Path) -> Option<Problem> {
+    type Key = (Seen, Option<u128>);
+    static LAST: Mutex<Option<(Key, Option<Problem>)>> = Mutex::new(None);
+    let written = |path: PathBuf| {
+        engine_fs::virtual_fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified_ns)
+    };
+    let seen = (
+        (
+            project.to_path_buf(),
+            written(project.join("Pulsar.toml")),
+            written(project.join(package_manager::LOCK_FILE)),
+            revision(),
+        ),
+        written(TrustStore::user().permissions_file()),
+    );
+    let mut last = LAST.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some((before, problem)) = last.as_ref() {
+        if *before == seen {
+            return problem.clone();
+        }
+    }
+    let problem = code_problem_of(&package_plugins::awaiting(project, &TrustStore::user()));
     *last = Some((seen, problem.clone()));
     problem
 }
@@ -292,6 +363,15 @@ mod tests {
         assert!(!downloads_on_open(&missing, false));
         let changed = problem(Status::Changed("why".into()));
         assert!(!downloads_on_open(&changed, true));
+    }
+
+    #[test]
+    fn code_that_waits_is_a_problem_that_names_its_packages() {
+        assert_eq!(code_problem_of(&[]), None);
+        let problem = code_problem_of(&["acme.pack".into()]).unwrap();
+        assert_eq!(problem.key, "packages:code");
+        assert!(problem.title.contains("acme.pack"));
+        assert!(!downloads_on_open(&problem, true));
     }
 
     #[test]

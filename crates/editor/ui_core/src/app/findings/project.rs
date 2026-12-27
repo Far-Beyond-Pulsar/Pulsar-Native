@@ -75,13 +75,14 @@ pub(super) fn collect() -> Vec<Finding> {
     out
 }
 
-/// Packages that wait to be restored, or whose two files disagree.
+/// Packages that wait to be restored or allowed, or whose two files disagree.
 pub(super) fn packages() -> Vec<Finding> {
     let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
         return Vec::new();
     };
     ui_plugin_manager::packages::project_problem(&root)
         .into_iter()
+        .chain(ui_plugin_manager::packages::code_problem(&root))
         .map(|problem| {
             Finding::new(
                 problem.key,

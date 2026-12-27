@@ -112,7 +112,8 @@ impl TrustStore {
         self.file.with_file_name("packages")
     }
 
-    fn permissions_file(&self) -> PathBuf {
+    /// Where the permissions are kept, for a caller that watches it.
+    pub fn permissions_file(&self) -> PathBuf {
         self.file.with_file_name(PERMISSIONS_FILE)
     }
 
