@@ -520,15 +520,16 @@ impl LevelStreaming {
         cell: usize,
         all: Arc<SceneFile>,
     ) -> Option<Box<LevelHydration>> {
-        let of = &self.plan.cells[cell];
+        let units = self.plan.cells[cell].units.clone();
+        let start = self.plan.units[units.start].objects().start;
         let mut objects: Option<Vec<SceneObject>> = None;
-        for unit in of.units.clone() {
+        for unit in units {
             self.forget_orphans(world, unit, &all);
             let range = self.plan.units[unit].objects();
             let members = &all.objects[range.clone()];
             let skipped = self.skipped(unit, &all);
             if !skipped.is_empty() && objects.is_none() {
-                objects = Some(all.objects[of_start(of, &self.plan)..range.start].to_vec());
+                objects = Some(all.objects[start..range.start].to_vec());
             }
             if let Some(objects) = &mut objects {
                 let kept = members
@@ -665,10 +666,6 @@ impl LevelStreaming {
         pulsar_scene_model::follow_indexes(world);
         Presence::Out
     }
-}
-
-fn of_start(cell: &super::plan::Cell, plan: &StreamedCells) -> usize {
-    plan.units[cell.units.start].objects().start
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene
