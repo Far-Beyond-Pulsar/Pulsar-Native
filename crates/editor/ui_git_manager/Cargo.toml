@@ -39,6 +39,8 @@ mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c3
 
 [dev-dependencies]
 tempfile.workspace = true
+# The network timeouts the editor sets at startup, for the silent-server test.
+package_manager = { workspace = true }
 
 [lints]
 workspace = true

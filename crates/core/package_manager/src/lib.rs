@@ -39,6 +39,7 @@ mod lfs;
 mod local;
 mod lock;
 mod manifest;
+mod network;
 mod open;
 mod plan;
 mod preview;
@@ -61,6 +62,7 @@ pub use id::{check_package_id, GitHubRepo};
 pub use local::{edit_in_project, local_folder, new_in_project};
 pub use lock::{Lock, LockedPackage, LOCK_FILE};
 pub use manifest::{Manifest, Sample, MANIFEST_FILE};
+pub use network::{set_git_network_timeouts, GIT_CONNECT_TIMEOUT_MS, GIT_SERVER_TIMEOUT_MS};
 pub use open::{
     installed, mount_installed, mount_project_packages, overview, shown_is_stale, status,
     Installed, Overview, PackageInfo, Status,

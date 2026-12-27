@@ -1,7 +1,7 @@
 //! Git credentials for remote operations: the credential store, auth-error
 //! detection and the libgit2 callbacks that supply them.
 
-use super::remote_context::same_credential_scope;
+use super::remote_context::{parse_remote_url, same_credential_scope};
 
 /// Returns true if the git2 error indicates an authentication failure.
 pub fn is_auth_error(e: &git2::Error) -> bool {
@@ -32,8 +32,9 @@ pub(super) fn store_git_credentials(remote_url: &str, username: &str, password: 
 }
 
 pub(super) fn load_stored_credentials(remote_url: &str) -> Option<(String, String)> {
-    let parsed = reqwest::Url::parse(remote_url).ok()?;
-    parsed.host_str()?;
+    // Only an address with a server behind it has a saved password. The entry
+    // is kept under the address exactly as configured.
+    parse_remote_url(remote_url)?;
     load_git_credentials(remote_url)
 }
 
@@ -43,9 +44,30 @@ pub(super) fn load_stored_credentials(remote_url: &str) -> Option<(String, Strin
 /// answering with the same one each time never returns. (Its HTTP transport
 /// gives up by itself after a few replays.)
 #[derive(Default)]
-struct Offered {
+pub(super) struct Offered {
     password: bool,
     ssh_agent: bool,
+    server_takes_password: bool,
+}
+
+impl Offered {
+    /// An agent that answers and then fails ends the connection inside libgit2,
+    /// which asks for no further credential. Where the server also takes a
+    /// password, word the error so that `is_auth_error` asks the user for one.
+    pub(super) fn password_instead_of_agent(&self, error: git2::Error) -> git2::Error {
+        let message = error.message();
+        // A server that stopped answering is not helped by a password.
+        let agent_failed = error.class() == git2::ErrorClass::Ssh
+            && message.starts_with("error authenticating")
+            && !message.to_lowercase().contains("time");
+        if !(self.server_takes_password && agent_failed) {
+            return error;
+        }
+
+        let message =
+            format!("{message}. The server also takes a password: enter your credentials");
+        git2::Error::new(error.code(), error.class(), message)
+    }
 }
 
 /// Answer one credential request from libgit2.
@@ -58,6 +80,8 @@ fn next_credential(
     allowed_types: git2::CredentialType,
 ) -> Result<git2::Cred, git2::Error> {
     let http = url.starts_with("https://") || url.starts_with("http://");
+    offered.server_takes_password |=
+        allowed_types.contains(git2::CredentialType::USER_PASS_PLAINTEXT);
 
     // An SSH address that names no user (`ssh://host/path`) asks for one before
     // anything else. `ssh` itself would take the local account name.
@@ -133,8 +157,8 @@ pub(super) fn explain_remote_error(error: git2::Error) -> git2::Error {
          `ssh -o HostKeyAlgorithms=rsa-sha2-512 -T git@<host>`, compare the \
          fingerprint with the one the host publishes, and accept it"
     } else if error.message().starts_with("error authenticating") {
-        // An agent that cannot be reached ends the connection here: libgit2
-        // does not ask for another credential.
+        // The agent failed after it was reached. (One that cannot be reached
+        // counts as a refused key, and libgit2 asks for the next credential.)
         "Start the SSH agent, load your key with `ssh-add` and try again"
     } else {
         return error;
@@ -148,12 +172,12 @@ pub(super) fn explain_remote_error(error: git2::Error) -> git2::Error {
 pub(super) fn make_callbacks(
     creds: Option<(String, String)>,
     credential_url: String,
-) -> git2::RemoteCallbacks<'static> {
+    offered: &mut Offered,
+) -> git2::RemoteCallbacks<'_> {
     let mut callbacks = git2::RemoteCallbacks::new();
-    let mut offered = Offered::default();
     callbacks.credentials(move |url, username, allowed_types| {
         next_credential(
-            &mut offered,
+            offered,
             creds.as_ref(),
             &credential_url,
             url,
@@ -232,15 +256,40 @@ mod tests {
         assert!(credential.has_username());
     }
 
-    #[test]
-    fn an_unreachable_ssh_agent_says_what_to_do() {
-        let error = explain_remote_error(git2::Error::new(
+    fn agent_error(detail: &str) -> git2::Error {
+        git2::Error::new(
             git2::ErrorCode::GenericError,
             git2::ErrorClass::Ssh,
-            "error authenticating: failed connecting with agent",
-        ));
+            format!("error authenticating: {detail}"),
+        )
+    }
+
+    #[test]
+    fn a_failing_ssh_agent_says_what_to_do() {
+        let error = explain_remote_error(agent_error("agent list id failed"));
         assert!(error.message().contains("ssh-add"));
         assert!(!is_auth_error(&error));
+    }
+
+    #[test]
+    fn a_server_that_takes_passwords_gets_the_prompt_when_the_agent_gives_nothing() {
+        let url = "git@example.com:owner/repo.git";
+        let allowed = git2::CredentialType::SSH_KEY | git2::CredentialType::USER_PASS_PLAINTEXT;
+
+        // No agent running: libgit2 takes that as a refused key and asks again.
+        let mut offered = Offered::default();
+        let mut ask = || next_credential(&mut offered, None, url, url, Some("git"), allowed);
+        assert!(ask().is_ok());
+        assert!(is_auth_error(&ask().err().expect("no second credential")));
+
+        // An agent that fails later ends the connection inside libgit2.
+        let error = offered.password_instead_of_agent(agent_error("agent list id failed"));
+        assert!(is_auth_error(&explain_remote_error(error)));
+
+        let stalled = offered.password_instead_of_agent(agent_error("API timeout expired"));
+        assert!(!is_auth_error(&stalled));
+        let keys_only = Offered::default().password_instead_of_agent(agent_error("failed"));
+        assert!(!is_auth_error(&keys_only));
     }
 
     #[test]

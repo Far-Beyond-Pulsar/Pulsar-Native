@@ -138,6 +138,10 @@ fn main() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
+    // SAFETY: `main` has started no thread yet, so none is using libgit2.
+    if let Err(error) = unsafe { package_manager::set_git_network_timeouts() } {
+        tracing::warn!(%error, "could not set the Git network timeouts");
+    }
     let cli = Cli::parse();
     let code = match cli.command {
         Command::Package {
