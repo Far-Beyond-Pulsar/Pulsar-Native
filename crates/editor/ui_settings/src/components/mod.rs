@@ -100,7 +100,7 @@ pub struct SettingsScreen {
     /// The first read of the project; `game` and `multiuser` come with it.
     reading: Option<Task<()>>,
     /// A later look at what the project holds; a newer one replaces it.
-    probing: Option<Task<()>>,
+    _probing: Option<Task<()>>,
 
     pub(crate) has_pending_changes: bool,
     /// Counts written settings, so a save knows of those made while it ran.
@@ -190,7 +190,7 @@ impl SettingsScreen {
             instance_classes: Vec::new(),
             probed_map: crate::utils::game::default_map(),
             reading: None,
-            probing: None,
+            _probing: None,
             focus_handle: cx.focus_handle(),
             search,
             query: String::new(),
@@ -276,7 +276,7 @@ impl SettingsScreen {
         };
         let root = settings.root().to_path_buf();
         let map = self.probed_map.clone();
-        self.probing = Some(cx.in_task(
+        self._probing = Some(cx.in_task(
             TaskDescription::new(
                 "Look for the project's levels",
                 "Project settings",
