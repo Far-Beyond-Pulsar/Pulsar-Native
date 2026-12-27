@@ -474,6 +474,8 @@ fn submit_build_task(
         move |task| {
             let _ = log.set(task.span());
             task.report_progress(0.0, t!("Build.Task.Starting"));
+            // A build reads what is saved, also what is still being written.
+            editor_task_queue::writes::wait();
             let result = execute(
                 &plan,
                 &root,

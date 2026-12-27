@@ -12,10 +12,10 @@
 //! (`ui_level_editor::scene_edit::classes`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use pulsar_class::world as class_world;
-use pulsar_class::{ClassInstance, ClassRegistry};
+use pulsar_class::{ClassInstance, ClassRegistry, ClassTemplate};
 use pulsar_scenedb::{Entity, World};
 
 use super::{attachments, SceneWorldExt, StableId};
@@ -113,6 +113,18 @@ pub fn rebuild_class_instance(
 ) -> Option<Vec<Entity>> {
     let instance = class_world::class_instance_of(world, root)?;
     let def = registry.definition_for(&instance)?;
+    rebuild_class_instance_from(world, root, &pulsar_class::template(&def))
+}
+
+/// [`rebuild_class_instance`] from a template already in memory, which reads
+/// no file. `None` when `root` is not a class instance.
+pub fn rebuild_class_instance_from(
+    world: &mut World,
+    root: Entity,
+    template: &Arc<ClassTemplate>,
+) -> Option<Vec<Entity>> {
+    let instance = class_world::class_instance_of(world, root)?;
+    let def = &template.def;
     // What the slot components hold beyond their data survives the rebuild.
     let held = CarriedSlots::of(world, root);
     for child in class_world::generated_children(world, root)
@@ -129,7 +141,7 @@ pub fn rebuild_class_instance(
         fixed.class_name = def.name.clone();
         class_world::store_class_instance(world, root, &fixed);
     }
-    class_world::expand_class_instance(world, root, &def);
+    class_world::expand_from_template(world, root, template);
     let rebuilt = instance_entities(world, root);
     held.carry_into(world, &rebuilt);
     Some(rebuilt)

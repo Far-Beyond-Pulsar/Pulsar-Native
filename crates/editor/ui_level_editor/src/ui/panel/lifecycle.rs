@@ -28,9 +28,23 @@ impl LevelEditorPanel {
             .shared_state
             .write()
             .scene
-            .begin_opening(Self::default_level_path());
+            .expect_opening(Self::default_level_path());
         Self::spawn_level_load(saved_level, window, cx);
         panel
+    }
+
+    /// The restored layout shows `level`, so this panel is about to choose it
+    /// ([`startup_level`]): be its tab from now on. Nothing if the panel has its
+    /// level already.
+    pub fn expect_level(&mut self, level: &std::path::Path, cx: &mut Context<Self>) {
+        if hand_over::has_new_level() {
+            return;
+        }
+        let mut state = self.shared_state.write();
+        if state.scene.is_choosing() {
+            state.scene.expect_opening(Some(level.to_path_buf()));
+            cx.notify();
+        }
     }
 
     /// `<project>/scene/default.level`; `None` when no project is open.
@@ -91,8 +105,7 @@ impl LevelEditorPanel {
             .unwrap_or_default();
 
         cx.spawn(async move |this, cx| {
-            let fallback = default_path.clone();
-            let requested = default_path;
+            let fallback = default_path;
             let result = cx
                 .background_executor()
                 .spawn(async move {
@@ -142,11 +155,7 @@ impl LevelEditorPanel {
                     Ok(path) => panel.begin_scene_load(path, cx),
                     Err(error) => {
                         tracing::warn!("Could not prepare default level: {error}");
-                        panel
-                            .shared_state
-                            .write()
-                            .scene
-                            .finish_opening(Some(requested.as_path()));
+                        panel.shared_state.write().scene.stop_choosing();
                         cx.notify();
                     }
                 });
@@ -208,12 +217,18 @@ impl LevelEditorPanel {
                     crate::scene_edit::LevelEditorFileState,
                     crate::world_settings_data::WorldSettingsData,
                     Option<hand_over::Level>,
+                    Option<plugin_editor_api::undo::DocumentId>,
                 ),
                 String,
             > = cx
                 .background_executor()
                 .spawn(async move {
                     use crate::scene_edit::level_io;
+
+                    // What undo knows the level by: it asks the disk.
+                    let document = load_path
+                        .as_deref()
+                        .map(plugin_editor_api::undo::DocumentId::for_path);
 
                     // Parse and migrate outside SceneDB's lock, then apply in
                     // short writes so readers can proceed between them.
@@ -319,7 +334,7 @@ impl LevelEditorPanel {
                         prepared.path.display(),
                         prepared.version
                     );
-                    Ok((prepared.editor, prepared.world_settings, continued))
+                    Ok((prepared.editor, prepared.world_settings, continued, document))
                 })
                 .await;
 
@@ -327,7 +342,7 @@ impl LevelEditorPanel {
                 let _ = this.update(cx, |panel, cx| {
                     let requested = path.clone();
                     match result {
-                        Ok((editor_state, world_settings, continued)) => {
+                        Ok((editor_state, world_settings, continued, document)) => {
                             let camera = continued.as_ref().and_then(|level| level.camera.as_ref());
                             panel.apply_saved_camera_state(
                                 camera.or(editor_state.camera.as_ref()),
@@ -342,7 +357,7 @@ impl LevelEditorPanel {
                             {
                                 state.editor.set_camera_mode((kind.camera_mode)());
                             }
-                            state.scene.set_current_scene(path, false);
+                            state.scene.set_current_scene_as(path, document, false);
                             state.scene.world_settings = world_settings;
                             crate::extend::load_editor_data(&mut state, Some(&editor_state));
                             state.scene.has_unsaved_changes =
@@ -659,6 +674,7 @@ impl LevelEditorPanel {
                         for edit in edits {
                             match edit {
                                 ViewportEdit::Moved(drag) => {
+                                    crate::extend::tool_handles_moved(&mut s, &drag.moved);
                                     s.scene.record_gizmo_drag(&drag.moved);
                                 }
                                 ViewportEdit::Undo => stepped |= step_history(&mut s, false),

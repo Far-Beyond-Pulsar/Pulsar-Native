@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 
+use editor_task_queue::{TaskDescription, TaskDuration};
+
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
+use pulsar_project::external::{self, State};
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
 use ui::Sizable;
@@ -11,12 +14,16 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::in_task::InTask as _;
+use ui_common::PulsarWindowExt as _;
 
 use crate::components::{
     detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
 };
 use crate::handlers;
-use crate::model::{Entry, Extensions, Filter, Sort};
+use crate::license_window::{LicenseRequest, LicenseWindow};
+use crate::model::{Entry, EntryKind, Extensions, Filter, PackageState, Sort};
+use crate::packages::Packages;
 
 /// Below this width the viewer switches from side-by-side list and details to
 /// one pane at a time (the list, then an entry's details on click): narrow
@@ -54,18 +61,34 @@ pub struct PluginManagerWindow {
     /// What the shown data was loaded from: the plugin manager's revision
     /// and the project's enabled set (`pulsar_plugins::generation`). The
     /// window reloads when either changes ([`PluginManagerWindow::reload_if_changed`]).
-    loaded_from: (usize, u64, u64),
+    loaded_from: Revision,
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
+    /// The project's packages from GitHub.
+    pub(crate) packages: Packages,
+    /// The read of the catalog in flight: one at a time.
+    catalog_task: Option<Task<()>>,
+    /// Something changed while it ran, so what it brings may be old.
+    reload_again: bool,
+    /// Why the last change of trust failed, until a read shows it.
+    trust_error: Option<String>,
     _search_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
 
 /// The revision of what the window shows: the plugin manager's plugin set,
-/// the project's enabled plugins and how its own plugins are loading.
-fn current_revision() -> (usize, u64, u64) {
+/// the project's enabled plugins, how its own plugins are loading and what
+/// they have of their vendors' files.
+type Revision = (usize, u64, u64, u64);
+
+fn current_revision() -> Revision {
     let installed = plugin_manager::global().map_or(0, |pm| pm.read().revision());
-    (installed, pulsar_plugins::generation(), editor::revision())
+    (
+        installed,
+        pulsar_plugins::generation(),
+        editor::revision(),
+        external::revision(),
+    )
 }
 
 /// The open project's own plugins, and whether the user allowed them.
@@ -74,10 +97,42 @@ pub(crate) struct ProjectExtensions {
     /// How many can be built.
     pub(crate) buildable: usize,
     pub(crate) allowed: bool,
-    /// Whether any waits for the Build button (not built, or failed).
+    /// Whether the Build button has anything to do
+    /// (`editor::Plan::offers_build`).
     pub(crate) needs_build: bool,
+    /// Those that cannot be built, and why.
+    pub(crate) blocked: Vec<Blocked>,
     /// Why the last attempt to change that failed.
     pub(crate) error: Option<String>,
+}
+
+/// A project plugin that cannot be built for the editor.
+pub(crate) struct Blocked {
+    /// Which, and why.
+    message: String,
+    /// What it takes, when that is a vendor's license or files.
+    license: Option<LicenseRequest>,
+}
+
+impl Blocked {
+    fn of(refused: editor::Refused, model: &Extensions) -> Self {
+        let entry = model.entry(&refused.id);
+        let name = entry.map_or(refused.id.as_str(), |entry| entry.name.as_str());
+        Self {
+            message: format!("{name} cannot be built for the editor: {}", refused.why),
+            license: entry.and_then(|entry| {
+                let (external, _) = entry
+                    .external
+                    .iter()
+                    .find(|(_, state)| *state != State::Ready)?;
+                Some(LicenseRequest {
+                    plugin: entry.id.clone(),
+                    plugin_name: entry.name.clone(),
+                    external: external.clone(),
+                })
+            }),
+        }
+    }
 }
 
 /// The catalog now, with the plugin libraries the manager loaded, and the
@@ -88,6 +143,7 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         None => plugin_manager::CatalogSnapshot::snapshot(),
     };
     let mut model = Extensions::from_snapshot(&catalog);
+    model.add_installed_externals(pulsar_plugins::installed(), &TrustStore::user().external());
     let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
         return (model, None);
     };
@@ -105,18 +161,25 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
             .iter()
             .any(|status| status.id == plugin.descriptor.id && status.state == LoadState::Loaded)
     });
-    model.add_project_plugins(&unloaded, allowed, &listed);
+    model.add_project_plugins(&unloaded, allowed, &listed, &TrustStore::user().external());
     model.apply_build_status(&statuses);
+    let plan = editor::plan(
+        &root,
+        &TrustStore::user(),
+        pulsar_plugins::installed(),
+        &listed,
+    )
+    .unwrap_or_default();
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
         allowed,
-        needs_build: !statuses
-            .iter()
-            .any(|status| status.state == LoadState::Building)
-            && statuses
-                .iter()
-                .any(|status| matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))),
+        needs_build: plan.offers_build(&statuses),
+        blocked: plan
+            .refused
+            .into_iter()
+            .map(|refused| Blocked::of(refused, &model))
+            .collect(),
         error: None,
     };
     (model, Some(project))
@@ -150,12 +213,16 @@ impl PluginManagerWindow {
             search_query: String::new(),
             filter: Filter::All,
             sort: Sort::Name,
-            loaded_from: (0, 0, 0),
+            loaded_from: (0, 0, 0, 0),
             project: None,
+            packages: Packages::new(window, cx),
+            catalog_task: None,
+            reload_again: false,
+            trust_error: None,
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
         };
-        this.reload();
+        this.reload(cx);
         this
     }
 
@@ -210,6 +277,17 @@ impl PluginManagerWindow {
     }
 
     fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let package = self
+            .selected
+            .as_deref()
+            .and_then(|id| self.model.entry(id))
+            .filter(|entry| entry.package.is_some())
+            .cloned();
+        if let Some(entry) = &package {
+            if let Some(row) = &entry.package {
+                return self.render_package_details(entry, row, cx);
+            }
+        }
         div()
             .relative()
             .size_full()
@@ -274,17 +352,17 @@ impl PluginManagerWindow {
         let result = change(&TrustStore::user(), &root);
         // Allowing builds them for the editor too (does nothing otherwise).
         crate::load_project_plugins(cx);
-        self.reload();
-        if let (Err(error), Some(project)) = (result, self.project.as_mut()) {
-            project.error = Some(error);
-        }
+        self.trust_error = result.err();
+        self.reload(cx);
         cx.notify();
     }
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         // Tries the ones that failed again.
         crate::load_project_plugins(cx);
-        self.reload();
+        // Reads the packages again.
+        crate::packages::changed();
+        self.reload(cx);
         cx.notify();
     }
 
@@ -292,16 +370,61 @@ impl PluginManagerWindow {
     /// library finished installing after the window opened, or another
     /// project (with other plugins enabled) was opened. Checked each time the
     /// window draws; both counters are atomic reads.
-    fn reload_if_changed(&mut self) {
+    fn reload_if_changed(&mut self, cx: &mut Context<Self>) {
         if current_revision() != self.loaded_from {
-            self.reload();
+            self.reload(cx);
         }
     }
 
-    fn reload(&mut self) {
+    /// Read what the window shows again, in a task: it walks the project's
+    /// plugin folders and asks what is on disk of each. What is shown stays
+    /// until the new data arrives.
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.loaded_from = current_revision();
-        (self.model, self.project) = load();
-        self.rebuild_visible();
+        if self.catalog_task.is_some() {
+            self.reload_again = true;
+            return;
+        }
+        self.catalog_task = Some(cx.try_in_task(
+            TaskDescription::new("Read the extensions", "plugins", TaskDuration::Short),
+            |_| load(),
+            |this, read, cx| {
+                this.catalog_task = None;
+                let again = std::mem::take(&mut this.reload_again);
+                let (model, mut project) = match read {
+                    Ok(read) => read,
+                    // What is shown stays. Only a change asks again: a read
+                    // that keeps failing must not be retried forever.
+                    Err(failed) => {
+                        if let Some(project) = this.project.as_mut() {
+                            project.error = Some(failed.to_string());
+                        }
+                        if again {
+                            this.reload(cx);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                };
+                // A read that started before the change of trust does not
+                // consume its error: the one asked for after it shows it.
+                if let Some(project) = project.as_mut() {
+                    project.error = if again {
+                        this.trust_error.clone()
+                    } else {
+                        this.trust_error.take()
+                    };
+                }
+                (this.model, this.project) = (model, project);
+                this.model
+                    .add_packages(&this.packages.overview, &this.packages.session.updates);
+                this.rebuild_visible();
+                if again {
+                    this.reload(cx);
+                }
+                cx.notify();
+            },
+        ));
     }
 }
 
@@ -313,8 +436,19 @@ impl Focusable for PluginManagerWindow {
 
 impl Render for PluginManagerWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.reload_if_changed();
-        let total = self.model.entries.len();
+        self.reload_if_changed(cx);
+        self.sync_packages(cx);
+        let total = self
+            .model
+            .entries
+            .iter()
+            .filter(|entry| {
+                !entry
+                    .package
+                    .as_ref()
+                    .is_some_and(|row| row.state == PackageState::Missing)
+            })
+            .count();
         let selected = self
             .selected
             .as_ref()
@@ -323,7 +457,20 @@ impl Render for PluginManagerWindow {
         let search_input = self.search_input.clone();
         let filter = self.filter;
         let sort = self.sort;
-        let counts = Filter::ALL.map(|filter| (filter, self.model.count(filter)));
+        // "Updates" means nothing in a project without packages.
+        let has_packages = self
+            .model
+            .entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::Package);
+        let counts: Vec<(Filter, usize)> = Filter::ALL
+            .into_iter()
+            .filter(|filter| *filter != Filter::Updates || has_packages)
+            .map(|filter| (filter, self.model.count(filter)))
+            .collect();
+        let package_buttons = self.render_package_buttons(cx);
+        let package_banners = self.render_package_banners(cx);
+        let package_pane = self.render_package_pane(cx);
         let narrow = self.narrow;
 
         // Measure the width this view is laid out at — a standalone window or
@@ -388,6 +535,7 @@ impl Render for PluginManagerWindow {
                                 .child(format!("{total} installed")),
                         )
                         .child(div().flex_1())
+                        .children(package_buttons)
                         .child(
                             Button::new("refresh-plugins")
                                 .icon(IconName::Refresh)
@@ -410,19 +558,30 @@ impl Render for PluginManagerWindow {
                             .filter(|project| project.buildable > 0)
                             .map(|project| render_project_banner(project, cx)),
                     )
-                    .child(render_extension_toolbar(
-                        &search_input,
-                        filter,
-                        sort,
-                        &counts,
-                        narrow,
-                        cx,
-                    ))
+                    .children(package_banners)
+                    .when(package_pane.is_none(), |this| {
+                        this.child(render_extension_toolbar(
+                            &search_input,
+                            filter,
+                            sort,
+                            &counts,
+                            narrow,
+                            cx,
+                        ))
+                    })
                     .when(!self.model.unattributed_problems.is_empty(), |this| {
                         this.child(render_problem_banner(&self.model.unattributed_problems, cx))
                     })
-                    .child(render_extension_workspace(self, selected.as_ref(), cx))
-                    .child(render_footer(self.visible.len(), total, narrow, cx)),
+                    .child(match package_pane {
+                        Some(pane) => pane,
+                        None => render_extension_workspace(self, selected.as_ref(), cx),
+                    })
+                    .child(render_footer(
+                        self.visible.len(),
+                        self.model.entries.len(),
+                        narrow,
+                        cx,
+                    )),
             )
     }
 }
@@ -618,6 +777,29 @@ fn render_project_banner(
                 )
                 .child(button),
         )
+        .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(cx.theme().warning)
+                        .child(blocked.message.clone()),
+                )
+                .children(blocked.license.clone().map(|request| {
+                    Button::new(("blocked-license", n))
+                        .small()
+                        .primary()
+                        .label(format!("Read the license of {}", request.external.name))
+                        .on_click(move |_, _, cx| {
+                            LicenseWindow::open(request.clone(), cx);
+                        })
+                }))
+        }))
         .children(build)
         .children(project.error.as_ref().map(|error| {
             div()

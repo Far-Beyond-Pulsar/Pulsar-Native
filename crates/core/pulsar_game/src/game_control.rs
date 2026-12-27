@@ -17,7 +17,8 @@ use glam::DVec3;
 /// Who the player's devices belong to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputMode {
-    /// Gameplay: a click captures the cursor, and gameplay input (look, move,
+    /// Gameplay: a click captures the cursor (unless the game keeps it free,
+    /// [`GameControl::set_cursor_free`]), and gameplay input (look, move,
     /// actions, the free camera) is read.
     #[default]
     Game,
@@ -44,6 +45,11 @@ pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
     SetInputMode(InputMode),
+    /// Whether a click leaves the cursor free ([`GameControl::set_cursor_free`]).
+    SetCursorFree(bool),
+    /// Hold the cursor where it is, hidden, or let it go
+    /// ([`GameControl::set_cursor_held`]).
+    SetCursorHeld(bool),
     /// Draw at most this many frames a second; 0 for no cap.
     SetFrameRateCap(u32),
     /// Save the game to this slot.
@@ -84,6 +90,8 @@ const MAX_KEPT_EVENTS: usize = 64;
 #[derive(Default)]
 struct State {
     input_mode: AtomicU8,
+    cursor_free: AtomicBool,
+    cursor_held: AtomicBool,
     quit: AtomicBool,
     in_background: AtomicBool,
     ejected: AtomicBool,
@@ -115,6 +123,32 @@ impl GameControl {
         self.0
             .input_mode
             .store(u8::from(mode == InputMode::Ui), Ordering::SeqCst);
+    }
+
+    /// Whether a click in [`InputMode::Game`] leaves the cursor alone.
+    pub fn cursor_free(&self) -> bool {
+        self.0.cursor_free.load(Ordering::SeqCst)
+    }
+
+    /// For a game whose player points with the mouse: gameplay input stays on,
+    /// and a click neither hides nor captures the cursor. A captured cursor is
+    /// let go.
+    pub fn set_cursor_free(&self, free: bool) {
+        self.0.cursor_free.store(free, Ordering::SeqCst);
+    }
+
+    /// Whether the game asked to hold the cursor. The window drops the request
+    /// when its focus changes or the cursor is let go another way (Escape, a
+    /// menu, a level load).
+    pub fn cursor_held(&self) -> bool {
+        self.0.cursor_held.load(Ordering::SeqCst)
+    }
+
+    /// For the length of a drag: hide the cursor and hold it where it is, so
+    /// it is in the same place afterwards. `MouseMoved` goes on with `dx` and
+    /// `dy`.
+    pub fn set_cursor_held(&self, held: bool) {
+        self.0.cursor_held.store(held, Ordering::SeqCst);
     }
 
     /// The frame rate cap the game set at run time (0: no cap), or `None`
@@ -200,6 +234,17 @@ mod tests {
         assert_eq!(InputMode::parse("UI"), Some(InputMode::Ui));
         assert_eq!(InputMode::parse(" game "), Some(InputMode::Game));
         assert_eq!(InputMode::parse("menu"), None);
+    }
+
+    #[test]
+    fn the_cursor_is_captured_and_not_held_until_the_game_says_otherwise() {
+        let control = GameControl::default();
+        assert!(!control.cursor_free() && !control.cursor_held());
+        control.clone().set_cursor_free(true);
+        control.clone().set_cursor_held(true);
+        assert!(control.cursor_free() && control.cursor_held());
+        control.set_cursor_held(false);
+        assert!(control.cursor_free() && !control.cursor_held());
     }
 
     #[test]

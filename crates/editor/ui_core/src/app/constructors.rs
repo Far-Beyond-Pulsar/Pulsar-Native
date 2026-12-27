@@ -61,6 +61,7 @@ impl PulsarApp {
             window.window_handle(),
             cx,
         );
+        ui_common::file_tabs::install(super::file_tabs::DockTabs, window.window_handle(), cx);
         install_docks(&dock_area, center_dock_item, &center_tabs, window, cx);
 
         // Store project_path before moving it
@@ -115,6 +116,7 @@ impl PulsarApp {
                 command_palette_id: None,
                 command_palette: None,
                 command_palette_view: None,
+                open_requests: 0,
                 project_switcher_open: false,
                 project_switcher_view: None,
                 focus_handle: cx.focus_handle(),
@@ -137,6 +139,7 @@ impl PulsarApp {
                 layout_closing: false,
                 layout_popouts: Default::default(),
                 layout_ghosts: Vec::new(),
+                diagnostic_reads: Default::default(),
                 radial: super::radial_menu::RadialHost::new(cx),
             },
         };

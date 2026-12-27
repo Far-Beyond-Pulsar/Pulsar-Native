@@ -150,16 +150,17 @@ impl LevelEditorPanel {
             // Open once the build hands off a game to run (or it is already
             // running); close when neither is true.
             let should_open = st.play.pie.active || st.play.pie.pending_start.is_some();
-            let error = st.play.pie.last_error.take();
+            let error = st.play.pie.take_error();
             (should_open, error)
         };
 
-        if let Some(err) = error {
-            window.push_notification(
-                Notification::error(t!("Notification.Title.PlayInEditorBuildFailed").to_string())
-                    .message(err),
-                cx,
-            );
+        if let Some((err, draw_failed)) = error {
+            let title = if draw_failed {
+                t!("Notification.Title.PlayInEditorDrawFailed")
+            } else {
+                t!("Notification.Title.PlayInEditorBuildFailed")
+            };
+            window.push_notification(Notification::error(title.to_string()).message(err), cx);
         }
 
         let Some(workspace) = self.workspace.clone() else {

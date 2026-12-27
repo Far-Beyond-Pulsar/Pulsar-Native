@@ -30,6 +30,7 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use sha2::{Digest, Sha256};
 
+use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
 use crate::paths;
 
@@ -61,6 +62,22 @@ pub struct Refused {
 pub struct Plan {
     pub build: Vec<Buildable>,
     pub refused: Vec<Refused>,
+}
+
+impl Plan {
+    /// Whether building has anything to do: a plugin of [`Self::build`] that
+    /// waits for it, going by `statuses`. One that was refused earlier and can
+    /// be built now counts; one that cannot be built does not.
+    pub fn offers_build(&self, statuses: &[Status]) -> bool {
+        let building = statuses.iter().any(|s| s.state == LoadState::Building);
+        !building
+            && self.build.iter().any(|plugin| {
+                statuses.iter().any(|status| {
+                    status.id == plugin.id
+                        && matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))
+                })
+            })
+    }
 }
 
 /// What the editor does with the project's plugins: `None` when the user has
@@ -102,7 +119,9 @@ pub fn plan(
                 descriptor.id
             ))
         } else {
-            library_setup(&plugin, &path).err()
+            library_setup(&plugin, &path)
+                .err()
+                .or_else(|| trust.external().lacking(descriptor, HOST))
         };
         match why {
             Some(why) => plan.refused.push(Refused {
@@ -482,10 +501,14 @@ pub fn set_status(project_root: &Path, id: &str, dir: &str, state: LoadState) {
     REVISION.fetch_add(1, Ordering::AcqRel);
 }
 
-/// Note that `id` has no library to load. A build that is running or that
-/// failed keeps saying so.
+/// Note that `id` has no library to load and can be built. A build that is
+/// running keeps saying so; why it failed or was refused before no longer
+/// holds.
 pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
-    if statuses(project_root).iter().all(|status| status.id != id) {
+    if statuses(project_root)
+        .iter()
+        .all(|status| status.id != id || matches!(status.state, LoadState::Failed(_)))
+    {
         set_status(project_root, id, dir, LoadState::NeedsBuild);
     }
 }

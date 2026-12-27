@@ -59,24 +59,24 @@ fn tan_half_fov_y(matrix: Mat4) -> f32 {
 const HANDLE_PIXELS: f32 = 112.0;
 const PICK_MARGIN: f32 = 7.0;
 #[derive(Clone, Copy, Debug)]
-struct View {
+pub(super) struct View {
     /// The world point (f64) the view's coordinates are taken from: the
     /// eye. Positions here are f32 offsets from it, exact near the eye
     /// however far it is from the world's origin (on a planet an f32 world
     /// position steps by half a metre).
-    origin: DVec3,
+    pub(super) origin: DVec3,
     /// The eye in those coordinates.
-    position: Vec3,
-    forward: Vec3,
-    matrix: Mat4,
-    size: Vec2,
-    far: f32,
+    pub(super) position: Vec3,
+    pub(super) forward: Vec3,
+    pub(super) matrix: Mat4,
+    pub(super) size: Vec2,
+    pub(super) far: f32,
     /// Half the visible world height of an orthographic view; `0` for a
     /// perspective one.
-    ortho_half_height: f32,
+    pub(super) ortho_half_height: f32,
     /// The tangent of half the perspective's vertical field of view (a lens
     /// may narrow or widen it), so the handles keep their size on screen.
-    tan_half_fov_y: f32,
+    pub(super) tan_half_fov_y: f32,
 }
 impl Default for View {
     fn default() -> Self {
@@ -94,7 +94,7 @@ impl Default for View {
 }
 impl View {
     /// World position `p` in the view's coordinates.
-    fn relative(self, p: [f64; 3]) -> Vec3 {
+    pub(super) fn relative(self, p: [f64; 3]) -> Vec3 {
         (DVec3::from_array(p) - self.origin).as_vec3()
     }
     /// The world position of `v` (view coordinates).
@@ -103,10 +103,10 @@ impl View {
     }
     /// `v` as a debug line vertex: world space, in f64 (Helio draws debug
     /// geometry relative to its frame's origin).
-    fn vertex(self, v: Vec3) -> DVec3 {
+    pub(super) fn vertex(self, v: Vec3) -> DVec3 {
         self.origin + v.as_dvec3()
     }
-    fn project(self, point: Vec3) -> Option<Vec2> {
+    pub(super) fn project(self, point: Vec3) -> Option<Vec2> {
         let p = self.matrix * point.extend(1.0);
         if p.w <= 0.001 || !p.is_finite() {
             return None;
@@ -118,13 +118,17 @@ impl View {
     }
     fn length(self, p: Vec3) -> Option<f32> {
         let depth = (p - self.position).dot(self.forward);
-        // Orthographic: the same world height at every depth.
-        let world_height = if self.ortho_half_height > 0.0 {
+        (depth > 0.1 && depth < self.far)
+            .then_some(self.world_height(depth) * HANDLE_PIXELS / self.size.y)
+    }
+    /// The visible world height at `depth` along the view. Orthographic: the
+    /// same at every depth.
+    pub(super) fn world_height(self, depth: f32) -> f32 {
+        if self.ortho_half_height > 0.0 {
             2.0 * self.ortho_half_height
         } else {
             2.0 * depth * self.tan_half_fov_y
-        };
-        (depth > 0.1 && depth < self.far).then_some(world_height * HANDLE_PIXELS / self.size.y)
+        }
     }
 }
 /// One object a gizmo drag moves.
@@ -268,6 +272,14 @@ impl SceneInteraction {
         let movable = |entity: Entity| {
             world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
         };
+        // A tool mode's handle stands in for its object.
+        if let Some(handle) = crate::scene::tool_handle::tool_handle_of(world, &selection) {
+            let transform = world_transform_of(world, handle)?;
+            return Some(GizmoTargets {
+                objects: vec![(handle, transform)],
+                pivot: transform,
+            });
+        }
         // Sub-objects selected inside the one selected object are what moves: their proxy.
         if let &[only] = selection.as_slice() {
             if movable(only) {

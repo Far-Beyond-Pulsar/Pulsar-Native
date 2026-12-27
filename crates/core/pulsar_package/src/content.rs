@@ -76,6 +76,7 @@ pub(crate) fn cook_content(
         resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
+        package_files: Content::new(),
         problems: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
         input_mappings: Vec::new(),
@@ -98,6 +99,7 @@ pub(crate) fn cook_content(
         )),
     }
     cook.add_plugin_snapshot();
+    cook.add_package_files(cancelled)?;
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
     cook.cook_levels(&registry, &startup, &settings.levels)?;
@@ -230,6 +232,8 @@ struct Cook<'a> {
     resolver: cook::AssetResolver,
     assets: cook::AssetSet,
     files: BTreeMap<String, Vec<u8>>,
+    /// The files of the project's packages (`plugins/<id>/...`).
+    package_files: Content,
     /// The machine paths shipped assets name, by shipped file.
     problems: BTreeMap<String, String>,
     selected_pipelines: BTreeMap<String, PathBuf>,
@@ -355,6 +359,45 @@ impl Cook<'_> {
             let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
+    }
+
+    /// Every file of every mounted package (`plugins/<id>/...`), and the list
+    /// of those folders, which the game serves read-only
+    /// (`engine_fs::virtual_fs::set_package_mounts` mounts them in the editor).
+    /// A binary file is read again when it is written, so a large package
+    /// need not fit in memory.
+    fn add_package_files(&mut self, cancelled: &dyn Fn() -> bool) -> Result<(), PackageError> {
+        let mut ids = BTreeSet::new();
+        for rel in virtual_fs::package_files(self.project) {
+            if cancelled() {
+                return Err(PackageError::Cancelled);
+            }
+            let path = self.project.join(&rel);
+            let bytes = virtual_fs::read_file(&path)
+                .map_err(|error| PackageError::Cook(format!("{rel}: {error:#}")))?;
+            let file = if std::str::from_utf8(&bytes).is_ok() {
+                // Held, so the check for machine paths reads it.
+                ShippedFile::held(as_shipped(&mut self.report.warnings, &rel, bytes))
+            } else {
+                ShippedFile::on_disk(&path, &bytes)
+            };
+            if let Some(id) = rel.split('/').nth(1) {
+                ids.insert(id.to_owned());
+            }
+            self.package_files.insert(rel, file);
+        }
+        if !ids.is_empty() {
+            let list: String = ids.iter().map(|id| format!("{id}\n")).collect();
+            self.files.insert(
+                format!(
+                    "{}/{}",
+                    virtual_fs::PLUGINS_FOLDER,
+                    virtual_fs::PACKAGE_LIST_NAME
+                ),
+                list.into_bytes(),
+            );
+        }
+        Ok(())
     }
 
     /// The game instance the project names, checked and as cooked content
@@ -870,6 +913,10 @@ impl Cook<'_> {
             .into_iter()
             .map(|(rel, bytes)| (rel, ShippedFile::held(bytes)))
             .collect();
+        // What was cooked from a package file goes before the file itself.
+        for (rel, file) in std::mem::take(&mut self.package_files) {
+            content.entry(rel).or_insert(file);
+        }
         content.extend(asset_files);
 
         for (rel, file) in &content {
@@ -1321,6 +1368,55 @@ mod asset_dependency_tests {
     pub(super) static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    fn a_mounted_packages_files_ship_with_the_list_a_game_serves() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        let package = tempfile::tempdir().unwrap();
+        std::fs::write(package.path().join("noise.bin"), [0xff, 0, 0xfe]).unwrap();
+        std::fs::write(package.path().join("note.txt"), "plain").unwrap();
+        engine_fs::virtual_fs::set_package_mounts(
+            project.path(),
+            &[engine_fs::virtual_fs::PackageMount {
+                id: "acme.kit".into(),
+                dir: package.path().to_path_buf(),
+                writable: false,
+            }],
+        )
+        .unwrap();
+
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = Cook {
+            project: project.path(),
+            options: &options,
+            report: &mut report,
+            resolver: cook::AssetResolver::new(project.path(), None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            package_files: Content::new(),
+            problems: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
+        };
+        cook.add_package_files(&|| false).unwrap();
+
+        assert_eq!(cook.files["plugins/packages.list"], b"acme.kit\n");
+        let noise = &cook.package_files["plugins/acme.kit/noise.bin"];
+        assert!(noise.held_bytes().is_none(), "a binary file is not held");
+        assert_eq!(*noise.load().unwrap(), [0xff, 0, 0xfe]);
+        assert_eq!(
+            cook.package_files["plugins/acme.kit/note.txt"].held_bytes(),
+            Some(&b"plain"[..])
+        );
+        engine_fs::virtual_fs::unmount_project(project.path());
+    }
+
+    #[test]
     fn the_trait_index_ships_when_the_project_has_one() {
         let _lock = PROCESS_LOCK.lock().unwrap();
         engine_fs::virtual_fs::reset_to_local();
@@ -1495,6 +1591,7 @@ mod asset_dependency_tests {
             resolver: cook::AssetResolver::new(project.path(), None),
             assets: cook::AssetSet::default(),
             files: BTreeMap::new(),
+            package_files: Content::new(),
             problems: BTreeMap::new(),
             selected_pipelines: BTreeMap::new(),
             input_mappings: Vec::new(),

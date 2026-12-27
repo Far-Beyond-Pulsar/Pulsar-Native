@@ -5,11 +5,13 @@
 use std::path::Path;
 
 use engine_fs::{FsChangeKind, FsEvent, events::FsEventSource};
-use gpui::{App, Window};
+use gpui::{App, Context, Window};
 use ui::collab::proto::{DocumentId, FieldRef};
 use ui::collab::{Shared, project_relative};
+use ui_common::document_io;
 
 use super::manual_docs::ManualDocsState;
+use crate::DocumentationWindow;
 
 /// The guide joined to a session.
 pub struct SharedGuide {
@@ -62,7 +64,12 @@ impl ManualDocsState {
 
     /// The session wrote a file: an open clean guide reloads, and one that
     /// matches the disk is no longer unsaved. Never a conflict.
-    pub fn on_disk_event(&mut self, event: &FsEvent, window: &mut Window, cx: &mut App) {
+    pub fn on_disk_event(
+        &mut self,
+        event: &FsEvent,
+        window: &mut Window,
+        cx: &mut Context<DocumentationWindow>,
+    ) {
         if event.source != FsEventSource::Remote || event.kind == FsChangeKind::Deleted {
             return;
         }
@@ -77,9 +84,30 @@ impl ManualDocsState {
         if key(&event.path) != key(&path) {
             return;
         }
-        let Ok(disk) = engine_fs::virtual_fs::read_to_string(&path) else {
-            return;
-        };
+        // Read off the UI thread; a later event replaces this read.
+        self.disk_read = Some(document_io::read_in(
+            window,
+            cx,
+            &path.clone(),
+            |path| engine_fs::virtual_fs::read_to_string(path).ok(),
+            move |this, disk, window, cx| {
+                if let Some(disk) = disk
+                    && this.manual_docs.selected_file.as_ref() == Some(&path)
+                {
+                    this.manual_docs.take_from_disk(disk, window, cx);
+                    cx.notify();
+                }
+            },
+        ));
+    }
+
+    /// Take `disk`, what the open guide's file now holds.
+    fn take_from_disk(
+        &mut self,
+        disk: String,
+        window: &mut Window,
+        cx: &mut Context<DocumentationWindow>,
+    ) {
         let current = self.editor_input_state.read(cx).value().to_string();
         let clean = current == self.saved_markdown;
         // With others in the live file, its shared text is newer than a save.

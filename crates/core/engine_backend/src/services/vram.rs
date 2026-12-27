@@ -96,6 +96,42 @@ impl pulsar_plugins::Contribution for VramProviderRegistration {
 
 pulsar_plugins::registration!(VramProviderRegistration);
 
+/// GPU resources a plugin keeps after the renderers that used them are gone,
+/// for the next renderer to take back. Such a cache only empties while the
+/// code that owns it draws; where that code may not draw again soon (a viewport
+/// freed for a game library, or a game library that has stopped), the host
+/// empties it.
+pub struct IdleGpuCacheRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Names the cache.
+    pub name: &'static str,
+    /// Lets go of every entry no renderer holds. Entries in use stay.
+    pub release: fn(),
+}
+
+impl pulsar_plugins::Contribution for IdleGpuCacheRegistration {
+    const CATEGORY: &'static str = "engine.idle_gpu_cache";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(IdleGpuCacheRegistration);
+
+/// Empty the idle GPU caches of this copy of the engine. A game library has its
+/// own copy, and empties its own when the game stops.
+pub fn release_idle_gpu_caches() {
+    for cache in pulsar_plugins::registered::<IdleGpuCacheRegistration>() {
+        (cache.release)();
+    }
+}
+
 /// What every engine device holds, and what the owners claim of it.
 #[derive(Clone, Debug, Default)]
 pub struct VramSnapshot {

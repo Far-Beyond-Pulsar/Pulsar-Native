@@ -1,4 +1,5 @@
 use super::*;
+use engine_backend::subsystems::render::helio_renderer::SceneInteraction as GizmoPointer;
 use ui_helio_viewport::capture::{self, LockError};
 
 pub(super) fn handle_mouse_move(
@@ -15,6 +16,7 @@ pub(super) fn handle_mouse_move(
     >,
     element_bounds_move: Rc<RefCell<Option<Bounds<Pixels>>>>,
     last_mouse_pos: Rc<RefCell<Option<(f32, f32)>>>,
+    camera_frame: Rc<CameraFrameCache>,
 ) {
     let capture = ViewportCursorCapture::load(&mouse_right_captured, &mouse_middle_captured);
     let is_rotating = capture.is_rotating();
@@ -77,7 +79,7 @@ pub(super) fn handle_mouse_move(
     // Read the live camera in the same non-blocking pass for
     // tool-mode dispatch. Gizmo interaction itself is queued
     // above and runs on the render thread.
-    let camera = tool_camera_frame(gpu_engine_move.try_lock().ok().as_deref());
+    let camera = camera_frame.latest(gpu_engine_move.try_lock().ok().as_deref());
 
     // Tool-mode dispatch for continuous input. `Drag` is what
     // makes a sculpt stroke continuous; `Hover` only refreshes
@@ -386,6 +388,7 @@ pub(super) fn handle_left_mouse_down(
     state_arc_click: Arc<parking_lot::RwLock<LevelEditorState>>,
     gpu_engine_click: Arc<Mutex<GpuRenderer>>,
     box_select: Rc<RefCell<Option<(Point<Pixels>, Point<Pixels>)>>>,
+    camera_frame: Rc<CameraFrameCache>,
 ) {
     if ViewportCursorCapture::load(&mouse_right_captured, &mouse_middle_captured).is_active() {
         return;
@@ -432,7 +435,7 @@ pub(super) fn handle_left_mouse_down(
     // is queued below; waiting for a whole frame here makes a
     // press look like it only registered after the user has
     // already started dragging.
-    let camera = tool_camera_frame(gpu_engine_click.try_lock().ok().as_deref());
+    let camera = camera_frame.latest(gpu_engine_click.try_lock().ok().as_deref());
     let dispatch_result = dispatch_tool_pointer(
         &state_arc_click,
         &gpu_engine_click,
@@ -474,7 +477,9 @@ pub(super) fn handle_left_mouse_down(
     // Shift + drag draws a selection box; the render thread picks what it
     // covers on release (`PendingPointerEvent::BoxSelect`). A Shift-click
     // without a drag adds or removes the object under the pointer.
-    if event.modifiers.shift {
+    // With Shift on a gizmo handle the press is the gizmo's (a tool may make
+    // that drag extrude).
+    if event.modifiers.shift && !GizmoPointer::handle_under_pointer() {
         *box_select.borrow_mut() = Some((event.position, event.position));
         return;
     }
@@ -540,18 +545,26 @@ pub(super) fn handle_left_mouse_up(
     >,
     state_arc_up: Arc<parking_lot::RwLock<LevelEditorState>>,
     gpu_engine_up: Arc<Mutex<GpuRenderer>>,
+    element_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    camera_frame: Rc<CameraFrameCache>,
 ) {
     // Close the active tool-mode gesture before the release
-    // reaches the renderer. No ray is cast for `Up`.
+    // reaches the renderer, with where it was released. A viewport that was
+    // never laid out has no position to give.
+    let (norm_x, norm_y, width, height) = element_bounds
+        .borrow()
+        .map(|bounds| pointer_in_viewport(event.position, bounds))
+        .unwrap_or_default();
+    let camera = camera_frame.latest(gpu_engine_up.try_lock().ok().as_deref());
     let consumed = dispatch_tool_pointer(
         &state_arc_up,
         &gpu_engine_up,
-        crate::tool_modes::CameraFrame::default(),
-        (0.0, 0.0),
+        camera,
+        (width, height),
         crate::tool_modes::PointerKind::Up,
         Some(gpui::MouseButton::Left),
-        0.0,
-        0.0,
+        norm_x,
+        norm_y,
         event.modifiers,
     ) == crate::tool_modes::ToolPointerResult::Consumed;
     if consumed {

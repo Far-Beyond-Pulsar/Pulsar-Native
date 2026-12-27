@@ -197,6 +197,7 @@ Language.Portuguese: "Португальська"
 Language.Russian: "Російська"
 
 Notification.Title.PlayInEditorBuildFailed: "Помилка збірки Play In Editor"
+Notification.Title.PlayInEditorDrawFailed: "Не вдалося відмалювати гру"
 Notification.Title.PlayInEditor: "Відтворити в редакторі"
 Notification.Title.SaveAsDefaultLevel: "Зберегти як стандартний рівень"
 Notification.Title.AddingToScene: "Додавання до сцени"

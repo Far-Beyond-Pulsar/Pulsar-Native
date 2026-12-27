@@ -136,7 +136,10 @@ mod dormant;
 mod format;
 mod owned;
 mod probe;
+mod repeats;
 mod resolve;
+#[cfg(test)]
+mod restore_tests;
 mod saved_level;
 mod store;
 mod window_geometry;
@@ -148,6 +151,7 @@ use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, Context, Window, WindowBounds};
 use ui::dock::{live_popouts, popout_events, DockEvent, PopoutEvent};
+use ui_level_editor::LevelEditorPanel;
 
 use super::PulsarApp;
 use format::SavedWindowLayout;
@@ -662,14 +666,16 @@ pulsar_plugins::inventory::submit! {
 struct SavedRestore {
     layout: SavedWindowLayout,
     probed: probe::Probed,
+    /// The level the first level panel opens ([`saved_level`]).
+    first_level: Option<std::path::PathBuf>,
     /// The file manager's folder, if it was recorded and is still there.
     file_manager_folder: Option<std::path::PathBuf>,
 }
 
 impl SavedRestore {
     fn read(root: &std::path::Path, slot: u32) -> Option<Self> {
-        let mut layout = LayoutStore::global().read_slot(root, slot)?;
-        layout.absolutize(root);
+        let mut layout = saved_level::read_layout(root, slot)?;
+        let first_level = saved_level::shown_level(&layout, saved_level::is_there);
         // Offer tabs shelved last time again; they resolve with everything else.
         layout.reinsert_dormant();
         let probed = probe::Probed::default();
@@ -683,6 +689,7 @@ impl SavedRestore {
         Some(Self {
             layout,
             probed,
+            first_level,
             file_manager_folder,
         })
     }
@@ -746,6 +753,7 @@ impl PulsarApp {
         let SavedRestore {
             mut layout,
             probed,
+            first_level,
             file_manager_folder,
         } = saved;
         // Chrome is plain flags; applying it cannot fail (heights are clamped).
@@ -772,6 +780,16 @@ impl PulsarApp {
             left_open = layout.dock.left_dock.as_ref().map(|d| d.is_open()),
             "layout: restoring"
         );
+        // The first level panel chooses its level a frame after the window's
+        // first, which can be later than this: that level's tab finds the
+        // panel by it.
+        if let Some(level) = first_level {
+            for panel in anchor.read(cx).all_panels() {
+                if let Ok(editor) = panel.view().downcast::<LevelEditorPanel>() {
+                    editor.update(cx, |editor, cx| editor.expect_level(&level, cx));
+                }
+            }
+        }
         // Resolve against a read-only snapshot; nothing live changes.
         let snapshot = resolve::LiveSnapshot::capture(&dock_area, &anchor, cx);
         let started = std::time::Instant::now();

@@ -6,6 +6,7 @@
 //! (`pulsar_project::local_plugins::editor`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 use editor_task_queue::{TaskContext, TaskDescription, TaskDuration};
 use engine_fs::edit_journal::Recovery;
@@ -31,16 +32,43 @@ pub(super) fn build_and_load(cx: &mut App) {
 
 /// Put back what a build killed last time left edited in the engine checkout.
 pub(super) fn recover_killed_build() {
-    let Ok(checkout) = SourceCheckout::of_this_build() else {
-        return;
-    };
+    submit_recovery(SourceCheckout::of_this_build);
+}
+
+/// Once a run, after the plugins are in: remove the vendors' files that every
+/// plugin here has moved on from (`pulsar_project::external`).
+pub(super) fn prune_external_files() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        editor_task_queue::global().submit(
+            TaskDescription::new(
+                "Remove superseded vendor files",
+                "plugins",
+                TaskDuration::Short,
+            ),
+            |_| {
+                pulsar_project::external::prune_superseded(
+                    pulsar_plugins::installed(),
+                    &TrustStore::user(),
+                )
+                .map(drop)
+            },
+        );
+    });
+}
+
+fn submit_recovery(find: impl FnOnce() -> Result<SourceCheckout, String> + Send + 'static) {
     editor_task_queue::global().submit(
         TaskDescription::new(
             "Check for an interrupted plugin build",
             "plugins",
             TaskDuration::Short,
         ),
-        move |_| {
+        |_| {
+            // Reads the disk, so it is looked for here. An installed editor has none.
+            let Ok(checkout) = find() else {
+                return Ok(());
+            };
             match editor::recover_killed_build(&checkout)? {
                 Some(Recovery::Restored) => tracing::warn!(
                     "a plugin build was interrupted; restored Cargo.toml and Cargo.lock in {}",
@@ -259,5 +287,42 @@ fn install(root: &Path, plugin: &Buildable, prepared: PreparedPlugin, cx: &mut A
                 format!("it was refused: {error}"),
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use editor_task_queue::{register_current_thread, ThreadRole, ThreadSpec};
+
+    use super::*;
+
+    #[test]
+    fn looking_for_a_killed_build_leaves_the_ui_thread_free() {
+        let (sender, looked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ui = register_current_thread(ThreadSpec::new("recovery-ui", ThreadRole::Main));
+            submit_recovery(move || {
+                sender.send(SourceCheckout::of_this_build()).unwrap();
+                // No checkout, so that the test restores nothing in the real one.
+                Err("only looking".to_owned())
+            });
+        })
+        .join()
+        .unwrap();
+        let found = looked
+            .recv_timeout(Duration::from_secs(30))
+            .expect("nobody looked for the checkout");
+        assert!(found.is_ok(), "{found:?}");
+
+        let on_ui_thread: Vec<_> = editor_task_queue::blocking_snapshots()
+            .into_iter()
+            .filter(|site| {
+                Path::new(site.location.file())
+                    .ends_with("pulsar_project/src/local_plugins/editor.rs")
+            })
+            .collect();
+        assert!(on_ui_thread.is_empty(), "{on_ui_thread:?}");
     }
 }
