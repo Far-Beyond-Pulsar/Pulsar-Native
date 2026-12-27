@@ -42,6 +42,16 @@ pub fn file_type_for_path(path: &std::path::Path) -> Option<plugin_editor_api::F
         .file_type_for_path(path)
 }
 
+/// The type `path`'s extension registers, from the name alone: never asks the
+/// disk, so the UI thread may ask it (see
+/// [`FileTypeLookup::file_type_by_extension`]).
+pub fn file_type_by_extension(path: &std::path::Path) -> Option<plugin_editor_api::FileTypeId> {
+    GLOBAL_FILE_TYPE_LOOKUP
+        .get()?
+        .load()
+        .file_type_by_extension(path)
+}
+
 // The project file index (`engine_fs`) records each file's registered type
 // through this lock-free lookup.
 inventory::submit! {

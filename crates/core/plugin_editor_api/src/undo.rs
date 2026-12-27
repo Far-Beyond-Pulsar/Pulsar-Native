@@ -80,11 +80,26 @@ impl DocumentId {
         Self(Arc::from(id.as_ref()))
     }
 
-    /// The id of the document stored at `path`: its normalised form, so the
-    /// same file reached two ways is one document.
+    /// The id of the document stored at `path`: the path made absolute, with
+    /// forward slashes and, on Windows, one case, so one file spelled two ways
+    /// is one document. It asks the disk nothing, so the UI thread may call it,
+    /// and a file has the same id before it is first saved and after. Two
+    /// paths that reach one file through a link are two documents.
     pub fn for_path(path: &std::path::Path) -> Self {
-        let path = engine_fs::virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        Self::new(path.to_string_lossy().replace('\\', "/"))
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let id = path.to_string_lossy().replace('\\', "/");
+        if !cfg!(windows) {
+            return Self::new(id);
+        }
+        // The verbatim prefix a canonical path carries names the same file.
+        let id = match id.strip_prefix("//?/") {
+            Some(rest) => match rest.strip_prefix("UNC/") {
+                Some(share) => format!("//{share}"),
+                None => rest.to_owned(),
+            },
+            None => id,
+        };
+        Self::new(id.to_lowercase())
     }
 
     pub fn as_str(&self) -> &str {
@@ -457,6 +472,31 @@ impl std::fmt::Debug for UndoService {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_document_keeps_its_id_however_it_is_spelled_and_before_it_is_saved() {
+        let folder = std::env::temp_dir().join(format!("undo_ids_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Main.level");
+        let _ = std::fs::remove_file(&file);
+        let unsaved = DocumentId::for_path(&file);
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(DocumentId::for_path(&file), unsaved);
+        assert_eq!(
+            DocumentId::for_path(&folder.join(".").join("Main.level")),
+            unsaved
+        );
+        if cfg!(windows) {
+            let canonical = std::fs::canonicalize(&file).unwrap();
+            let shouted = std::path::PathBuf::from(file.to_string_lossy().to_uppercase());
+            assert_eq!(
+                DocumentId::for_path(&canonical),
+                DocumentId::for_path(&file)
+            );
+            assert_eq!(DocumentId::for_path(&shouted), unsaved);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     use super::*;
 
     /// A test document: a list of words; entries insert or remove one.
