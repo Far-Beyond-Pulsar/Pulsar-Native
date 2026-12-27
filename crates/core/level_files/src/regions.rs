@@ -205,10 +205,15 @@ impl SplitLevel {
     /// The objects `ids` of the level `path` alone, read now, as a level in one
     /// file. Ids the level does not have are left out, and objects whose files
     /// are gone: they do not keep the others out. A file that cannot be read is
-    /// an error.
+    /// an error, and so is it when all objects are gone: the folder, or the level
+    /// is one file by now.
     pub fn read_some(&mut self, path: &Path, ids: &BTreeSet<String>) -> Result<Value> {
-        let header = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
         let folder = objects_folder(path);
+        anyhow::ensure!(
+            ids.is_empty() || virtual_fs::is_dir(&folder),
+            "{} is gone",
+            folder.display()
+        );
         let read = ids.par_iter().filter(|id| self.has(id)).map(|id| {
             let file = folder.join(file_of(id));
             if !virtual_fs::exists(&file)? {
@@ -219,6 +224,13 @@ impl SplitLevel {
             Ok(Some((Object::from_text(&bytes)?, hash_of(&bytes))))
         });
         let read: Vec<Option<(Object, [u8; 32])>> = read.collect::<Result<_>>()?;
+        // After the objects: they are deleted once the level is one file.
+        let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+        anyhow::ensure!(
+            ids.is_empty() || is_split(&header),
+            "{} is one file by now: open it again",
+            path.display()
+        );
         let read: Vec<(Object, [u8; 32])> = read.into_iter().flatten().collect();
         let here: HashSet<String> = read.iter().map(|it| it.0.descriptor.id.clone()).collect();
         let mut objects = Vec::with_capacity(read.len());

@@ -462,6 +462,28 @@ fn an_object_that_is_gone_does_not_keep_the_others_out() {
     assert_eq!(files(project.folder.path()), before);
 }
 
+/// A copy of the level would lack what is closed, and count as saved.
+#[test]
+fn objects_that_are_all_gone_are_an_error() {
+    for one_file in [true, false] {
+        let project = split_town();
+        let Read { level, split, .. } = read(&project.level).unwrap();
+        let mut split = split.unwrap();
+        let folder = objects_folder(&project.level);
+        if one_file {
+            // It stays when it has the journal of a save that was not finished.
+            std::fs::write(folder.join("save.journal.old"), "Tavern").unwrap();
+            assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+        } else {
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+        let ids = BTreeSet::from([id_of(&level, "Lamp")]);
+        assert!(split.read_some(&project.level, &ids).is_err());
+        let nothing = split.read_some(&project.level, &BTreeSet::new()).unwrap();
+        assert!(names(&nothing).is_empty());
+    }
+}
+
 /// Two branches put two objects under each other.
 #[test]
 fn a_ring_of_parents_is_opened() {
