@@ -144,7 +144,10 @@ fn a_saved_level_holds_the_shape_and_not_the_part() {
     level_io::load_from_file_with_editor_state(&mut loaded.state.scene.world_mut(), &path).unwrap();
     loaded.pump.request_rescan();
     loaded.pump();
-    assert_eq!(*target::find(&loaded.state, &id).unwrap().shape, *saved.shape);
+    assert_eq!(
+        *target::find(&loaded.state, &id).unwrap().shape,
+        *saved.shape
+    );
     assert_eq!(loaded.parts().len(), 1);
 }
 
@@ -164,21 +167,19 @@ fn a_gizmo_scale_is_taken_into_the_shape() {
     scaled.scale = [2.0, 1.0, 1.0];
     {
         let mut world = level.state.scene.world_mut();
-        world
-            .get_mut::<Transform>(entity)
-            .unwrap()
-            .set(scaled);
+        world.get_mut::<Transform>(entity).unwrap().set(scaled);
         for bake in extend::transform_bakes() {
             (bake.bake)(&mut world, entity, &before);
         }
-        let now = world
-            .get::<Transform>(entity)
-            .unwrap()
-            .load();
+        let now = world.get::<Transform>(entity).unwrap().load();
         assert_eq!(now.scale, [1.0; 3]);
     }
     let shape = target::find(&level.state, &id).unwrap().shape;
-    let width = shape.vertices().values().map(|p| p[0]).fold(f32::MIN, f32::max);
+    let width = shape
+        .vertices()
+        .values()
+        .map(|p| p[0])
+        .fold(f32::MIN, f32::max);
     assert_eq!(width, 2.0, "a 2 m block doubled is 4 m, about the origin");
 }
 

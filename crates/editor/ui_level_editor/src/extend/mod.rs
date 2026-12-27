@@ -147,8 +147,7 @@ pub fn transform_bakes() -> impl Iterator<Item = &'static TransformBake> {
 pub struct ToolHandleMoved {
     pub origin: &'static str,
     pub id: &'static str,
-    pub moved:
-        fn(&mut LevelEditorState, Entity, &engine_backend::scene::TransformValue),
+    pub moved: fn(&mut LevelEditorState, Entity, &engine_backend::scene::TransformValue),
 }
 
 /// Tells the tools which of their handles a finished gizmo drag moved.
