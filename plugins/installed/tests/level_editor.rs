@@ -182,8 +182,9 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
         modes,
         [
             "level_edit",
-            "geometry.model",
             "spline",
+            // Geometry uses splines when they are there, so it registers after.
+            "geometry.model",
             "voxel_sculpt",
             "terrain",
             "foliage",

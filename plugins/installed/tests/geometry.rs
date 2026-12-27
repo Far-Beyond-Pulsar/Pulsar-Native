@@ -133,7 +133,12 @@ fn a_saved_level_holds_the_shape_and_not_the_part() {
     level_io::save_to_file(&level.state.scene.world(), &path).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("geometry:1:"));
-    assert!(!text.contains("geometry-part-"), "the part is not saved");
+    if let Some(at) = text.find("geometry-part-") {
+        panic!(
+            "the part is not saved: {}",
+            &text[at.saturating_sub(300)..(at + 200).min(text.len())]
+        );
+    }
 
     let loaded = Level::new();
     level_io::load_from_file_with_editor_state(&mut loaded.state.scene.world_mut(), &path).unwrap();
