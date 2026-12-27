@@ -40,19 +40,7 @@ pub(crate) fn begin_pie(
         );
         return;
     }
-    {
-        let mut st = shared_state.write();
-        // Play pressed again before the viewport processed a Stop: the
-        // game keeps running and nothing is restored.
-        if st.play.pie.restore_after_stop {
-            st.play.pie.stop_requested = false;
-            st.play.pie.restore_after_stop = false;
-            st.play.pie.stop_requested_at = None;
-        }
-        // Snapshot the scene (also flips to play mode). A Play while a game
-        // runs keeps the pre-Play snapshot.
-        st.scene.enter_play_mode();
-    }
+    enter_play(&mut shared_state.write());
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(
@@ -85,7 +73,7 @@ pub(crate) fn begin_pie(
     // Native hot reload: pressing Play while a game runs rebuilds
     // and swaps the library WITHOUT dropping the world — the viewport stops
     // the old host only once the new build is in hand.
-    let (reload, loaded_artifact, generation) = {
+    let (reload, game_had_world, loaded_artifact, generation) = {
         let mut st = shared_state.write();
         st.play.pie.building = true;
         st.play.pie.stop_requested = false;
@@ -97,6 +85,7 @@ pub(crate) fn begin_pie(
         st.play.pie.build_generation = st.play.pie.build_generation.wrapping_add(1);
         (
             st.play.pie.active,
+            st.play.pie.game_had_world,
             st.play.pie.loaded_artifact.clone(),
             st.play.pie.build_generation,
         )
@@ -127,9 +116,7 @@ pub(crate) fn begin_pie(
         move |task| {
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
-            // A running game that streams has only part of its level in the
-            // world: the snapshot this Play session began with stays.
-            let written = if reload && snapshot_streams(&scene_path) {
+            let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
                 let registry = crate::scene_edit::classes::project_registry();
@@ -194,6 +181,32 @@ pub(crate) fn begin_pie(
             }
         },
     );
+}
+
+/// Put the editor in play mode for a Play.
+fn enter_play(state: &mut LevelEditorState) {
+    // Play pressed again before the viewport processed a Stop: the
+    // game keeps running and nothing is restored.
+    if state.play.pie.restore_after_stop {
+        state.play.pie.stop_requested = false;
+        state.play.pie.restore_after_stop = false;
+        state.play.pie.stop_requested_at = None;
+    }
+    // The first Play since the world was last the editor's own.
+    if !state.scene.has_play_snapshot() {
+        state.play.pie.game_had_world = false;
+    }
+    // Snapshot the scene (also flips to play mode). A Play while a game
+    // runs keeps the pre-Play snapshot.
+    state.scene.enter_play_mode();
+}
+
+/// Whether a Play uses the level written at `path` as it is, instead of
+/// writing the world there. A game of a level that streams leaves only part of
+/// it in the world, also when it failed to start or a reload stopped it: the
+/// level this Play session began with stays.
+fn keeps_snapshot(game_had_world: bool, path: &Path) -> bool {
+    game_had_world && snapshot_streams(path)
 }
 
 /// Whether the level written for Play at `path` streams.
@@ -689,6 +702,39 @@ mod tests {
             std::fs::write(&path, level).unwrap();
             assert_eq!(snapshot_streams(&path), streams, "{settings}");
         }
+    }
+
+    /// Play, a game that fails to start or stops at a failed reload, and Play
+    /// again without a Stop.
+    #[test]
+    fn play_again_after_a_failed_start_keeps_the_whole_level() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("play.level");
+        let level = |streams: bool| {
+            let json = format!(r#"{{"world_settings": {{"level_streaming": {streams}}}}}"#);
+            std::fs::write(&path, json).unwrap();
+        };
+        level(true);
+        let mut state = LevelEditorState::default();
+        enter_play(&mut state);
+        assert!(
+            !keeps_snapshot(state.play.pie.game_had_world, &path),
+            "what an earlier session wrote is not this level"
+        );
+
+        // `GameViewport::load_game`, with a start that fails.
+        state.play.pie.game_had_world = true;
+        state.play.pie.active = false;
+        enter_play(&mut state);
+        assert!(keeps_snapshot(state.play.pie.game_had_world, &path));
+        level(false);
+        assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
+
+        // Stop restores the world, so the next Play writes it.
+        level(true);
+        state.scene.exit_play_mode();
+        enter_play(&mut state);
+        assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
     }
 
     #[test]
