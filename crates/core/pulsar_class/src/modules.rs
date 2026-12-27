@@ -146,7 +146,6 @@ impl ModuleStore {
         module_json: &[u8],
     ) -> Result<PathBuf, String> {
         let dir = self.dir(&entry.id);
-        virtual_fs::create_dir_all(&dir).map_err(|e| format!("{}: {e:#}", dir.display()))?;
         let source = ModuleSource {
             class_id: entry.id.as_str().to_owned(),
             class_name: entry.name.clone(),
@@ -154,8 +153,18 @@ impl ModuleStore {
             language: language.to_owned(),
             source_hash,
         };
-        let write = |name: &str, bytes: &[u8]| {
+        // A compile of an unchanged class gives the bytes already there. They
+        // are left alone: a write waits for the disk, and tells every reader
+        // of the project that it changed.
+        let write = |name: &str, bytes: &[u8]| -> Result<(), String> {
             let path = dir.join(name);
+            if virtual_fs::read_file(&path).is_ok_and(|held| held == bytes) {
+                return Ok(());
+            }
+            if !virtual_fs::is_dir(&dir) {
+                virtual_fs::create_dir_all(&dir)
+                    .map_err(|e| format!("{}: {e:#}", dir.display()))?;
+            }
             virtual_fs::write_file_atomically(&path, bytes)
                 .map_err(|e| format!("{}: {e:#}", path.display()))
         };
@@ -353,6 +362,43 @@ mod tests {
 
         store.remove(&door.id);
         assert!(!store.has_module(&door.id));
+    }
+
+    #[test]
+    fn a_module_that_is_already_there_is_not_written_again() {
+        let project = tempfile::tempdir().unwrap();
+        let store = ModuleStore::of_project(project.path());
+        let door = entry(project.path(), "Door", "unchanged");
+        let write = |module: &[u8]| {
+            store
+                .write(&door, "blueprint", "hash".into(), module)
+                .unwrap();
+        };
+        write(b"{}");
+
+        let mut changes = engine_fs::events::subscribe();
+        // Only this store's: other tests report their own files.
+        let written = store.root().to_path_buf();
+        let mut changed = move || {
+            let mut names = Vec::new();
+            loop {
+                match changes.try_recv() {
+                    Ok(event) if event.path.starts_with(&written) => names.extend(
+                        event
+                            .path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_owned),
+                    ),
+                    Ok(_) => {}
+                    Err(_) => return names,
+                }
+            }
+        };
+        write(b"{}");
+        assert!(changed().is_empty());
+        write(b"{\"m\":1}");
+        assert_eq!(changed(), [MODULE_JSON_FILE]);
     }
 
     #[test]

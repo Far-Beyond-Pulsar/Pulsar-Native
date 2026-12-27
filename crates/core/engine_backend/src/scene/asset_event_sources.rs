@@ -29,6 +29,7 @@
 //! Events are method names. Ours is the asset kind's own catalog, reached by
 //! the property's type.
 
+use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -41,6 +42,8 @@ use super::component_events::{CatalogCall, ComponentEventCatalog};
 /// a reader that records which files the catalog depends on.
 pub struct SourceCx<'a> {
     root: &'a Path,
+    /// The cache that asked, for [`shared`](Self::shared).
+    cache: &'a EventCache,
     index: Option<Arc<engine_fs::ProjectFileIndex>>,
     files: Vec<PathBuf>,
     extensions: Vec<&'static str>,
@@ -49,9 +52,10 @@ pub struct SourceCx<'a> {
 }
 
 impl<'a> SourceCx<'a> {
-    fn new(root: &'a Path) -> Self {
+    fn new(cache: &'a EventCache, root: &'a Path) -> Self {
         Self {
             root,
+            cache,
             index: engine_fs::open_project_file_index(root).ok().flatten(),
             files: Vec::new(),
             extensions: Vec::new(),
@@ -62,6 +66,19 @@ impl<'a> SourceCx<'a> {
 
     pub fn root(&self) -> &Path {
         self.root
+    }
+
+    /// Something `build` reads from the whole project that every asset of a
+    /// kind needs (an index of its asset files, say): built once and shared by
+    /// the catalogs this cache builds, until a file of the project changes. A
+    /// source that would walk the project for each asset asked for uses this.
+    /// One value per type and project.
+    ///
+    /// The catalog still has to say what it depends on
+    /// ([`watch_extension`](Self::watch_extension),
+    /// [`depend_on_file`](Self::depend_on_file)).
+    pub fn shared<T: Any + Send + Sync>(&self, build: impl FnOnce(&Path) -> T) -> Arc<T> {
+        self.cache.shared(self.root, build)
     }
 
     /// The file an asset reference names: an asset id through the index, or a
@@ -219,9 +236,19 @@ struct Inner {
     entries: HashMap<Key, Entry>,
     /// Catalogs from a component's own values, by class and saved data.
     dynamic: HashMap<(String, String), Arc<ComponentEventCatalog>>,
+    /// What sources read from a whole project ([`SourceCx::shared`]).
+    shared: HashMap<(PathBuf, TypeId), Shared>,
     feed: Option<tokio::sync::broadcast::Receiver<engine_fs::events::FsEvent>>,
     hits: u64,
     misses: u64,
+}
+
+/// A [`SourceCx::shared`] value and the project state it was read from.
+struct Shared {
+    /// `engine_fs::events::generation` and `pulsar_plugins::generation` from
+    /// before the read, so a change made while reading is seen.
+    read_at: (u64, u64),
+    value: Arc<dyn Any + Send + Sync>,
 }
 
 /// What a source said about one asset: its catalog, the assets the catalog
@@ -302,7 +329,7 @@ impl EventCache {
             inner.misses += 1;
         }
         // The source runs unlocked: it reads files, and may be slow.
-        let mut cx = SourceCx::new(root);
+        let mut cx = SourceCx::new(self, root);
         let catalog = Arc::new((source.declare)(&mut cx, id));
         if cx.assets.is_empty() && !names_a_path(id) {
             cx.depend_on_asset(source.kind, id);
@@ -321,6 +348,31 @@ impl EventCache {
         Self::drain(&mut inner, root);
         inner.entries.insert(key, entry);
         (catalog, assets, calls)
+    }
+
+    fn shared<T: Any + Send + Sync>(&self, root: &Path, build: impl FnOnce(&Path) -> T) -> Arc<T> {
+        let key = (root.to_path_buf(), TypeId::of::<T>());
+        let read_at = (
+            engine_fs::events::generation(),
+            pulsar_plugins::generation(),
+        );
+        if let Some(held) = lock(&self.inner).shared.get(&key) {
+            if held.read_at == read_at {
+                if let Ok(value) = held.value.clone().downcast::<T>() {
+                    return value;
+                }
+            }
+        }
+        // Built unlocked, as a catalog is.
+        let value = Arc::new(build(root));
+        lock(&self.inner).shared.insert(
+            key,
+            Shared {
+                read_at,
+                value: value.clone(),
+            },
+        );
+        value
     }
 
     /// The catalog a component's own values add (`#[bp_event_source]`), built
@@ -355,6 +407,7 @@ impl EventCache {
     /// caller that knows better, and for tests.
     pub fn invalidate_path(&self, root: &Path, path: &Path) {
         let mut inner = lock(&self.inner);
+        inner.shared.clear();
         Self::evict(&mut inner, root, path);
     }
 
@@ -363,6 +416,7 @@ impl EventCache {
         let mut inner = lock(&self.inner);
         inner.entries.clear();
         inner.dynamic.clear();
+        inner.shared.clear();
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -632,6 +686,44 @@ mod tests {
         lock(&CALLS).push(asset.to_owned());
         cx.watch_extension("animgraph");
         ComponentEventCatalog::default()
+    }
+
+    static BUILDS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    struct ProjectRead;
+
+    fn reading_the_project(cx: &mut SourceCx<'_>, _: &str) -> ComponentEventCatalog {
+        cx.shared(|root| {
+            lock(&BUILDS).push(root.to_path_buf());
+            ProjectRead
+        });
+        ComponentEventCatalog::default()
+    }
+
+    #[test]
+    fn what_a_source_reads_from_the_project_is_read_once_for_all_its_assets() {
+        let cache = EventCache::new();
+        let source = source(reading_the_project);
+        let root = std::env::temp_dir().join("asset_event_sources_shared_read");
+        let builds = || lock(&BUILDS).iter().filter(|r| **r == root).count();
+
+        // Other tests of this binary report changes too, which drop the value:
+        // ask until none came between two assets.
+        let shared = (0..100).any(|round| {
+            cache.catalog(&source, &root, &format!("a{round}"));
+            let before = builds();
+            cache.catalog(&source, &root, &format!("b{round}"));
+            builds() == before
+        });
+        assert!(shared, "the second asset reads the project again");
+
+        let before = builds();
+        engine_fs::events::emit(
+            root.join("new.inputmap"),
+            engine_fs::events::FsChangeKind::Created,
+        );
+        cache.catalog(&source, &root, "after");
+        assert_eq!(builds(), before + 1, "a change is read");
     }
 
     fn source(declare: fn(&mut SourceCx<'_>, &str) -> ComponentEventCatalog) -> AssetEventSource {
