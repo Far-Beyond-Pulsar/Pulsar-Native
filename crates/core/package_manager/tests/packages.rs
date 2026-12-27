@@ -1129,3 +1129,27 @@ fn what_a_release_says_is_read_without_downloading_it() {
     let peek = world.with(|ctx| peek_add(ctx, &code)).unwrap();
     assert!(peek.has_code && peek.readme.is_none());
 }
+
+#[test]
+fn return_moves_only_the_folder_of_the_package_itself() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    let project = world.project();
+    world.with(|ctx| edit_in_project(ctx, &project, "acme.pack").unwrap());
+    // `Pulsar.toml` and the lock name another folder of the project.
+    for file in ["Pulsar.toml", "Pulsar.lock"] {
+        let path = project.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("packages/acme.pack", "levels")).unwrap();
+    }
+    std::fs::create_dir_all(project.join("levels")).unwrap();
+    std::fs::write(project.join("levels/mine.txt"), "mine").unwrap();
+    assert!(world
+        .with(|ctx| plan_return(ctx, &project, "acme.pack"))
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(project.join("levels/mine.txt")).unwrap(),
+        "mine"
+    );
+}

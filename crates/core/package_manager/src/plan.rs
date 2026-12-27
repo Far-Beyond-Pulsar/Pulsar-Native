@@ -919,6 +919,7 @@ pub fn plan_return(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
         entries.insert(id.to_owned(), published.entry);
     }
     let locals = locals_of(project, &before.descriptor)?;
+    check_retired(project, id, &path, &locals)?;
     let mut fetcher = Fetcher::new(ctx, project, old);
     let chosen = choose(&mut fetcher, &entries, &locals)?;
     let Some(now) = chosen.get(id) else {
@@ -944,6 +945,27 @@ pub fn plan_return(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
     };
     plan.lost = lost_files(ctx, project, &path, snapshot)?;
     Ok(plan)
+}
+
+/// Returning moves a whole folder to the trash, and `Pulsar.toml`, which a
+/// person or a clone can have written anything into, is what names it. So it
+/// has to be the folder of this package, reached through no link, with no
+/// other package inside.
+fn check_retired(project: &Path, id: &str, path: &str, others: &[(Local, String)]) -> Result<()> {
+    local::check_no_links(project, path)?;
+    let folder = join(project, path);
+    if !virtual_fs::exists(&folder).map_err(|e| disk_error(&folder, e))? {
+        return Ok(());
+    }
+    local::read(project, id, path)?;
+    let inside = format!("{path}/");
+    if let Some((other, at)) = others.iter().find(|(_, at)| at.starts_with(&inside)) {
+        return refused(format!(
+            "`{}` is inside `{path}`, at `{at}`: move it first",
+            other.id
+        ));
+    }
+    Ok(())
 }
 
 /// The files below `<project>/<path>` that `published` does not hold byte for

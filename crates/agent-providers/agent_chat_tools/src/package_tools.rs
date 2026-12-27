@@ -86,6 +86,40 @@ fn line(change: &Change) -> String {
     )
 }
 
+/// The most files one consequence names.
+const FILES_NAMED: usize = 20;
+
+/// Everything a person should see before a change is made: what changes, where
+/// it comes from and what it does to the project. The approval card shows the
+/// list, and `packages_apply` refuses one that differs from the plan it makes.
+fn effects(plan: &Plan) -> Vec<String> {
+    let mut out: Vec<String> = plan.changes.iter().map(line).collect();
+    out.extend(
+        plan.incoming()
+            .iter()
+            .map(|package| format!("{} comes from {}", package.id, package.source)),
+    );
+    out.extend(plan.turn_on.iter().map(|plugin| {
+        format!("needs the engine plugin {plugin}, turned on only with turn_on_plugins")
+    }));
+    named(&mut out, "your changed file moves to the trash", &plan.lost);
+    named(&mut out, "uses what is removed", &plan.used_by);
+    out
+}
+
+fn named(out: &mut Vec<String>, what: &str, files: &[String]) {
+    out.extend(
+        files
+            .iter()
+            .take(FILES_NAMED)
+            .map(|file| format!("{what}: {file}")),
+    );
+    if files.len() > FILES_NAMED {
+        let more = files.len() - FILES_NAMED;
+        out.push(format!("{what}: and {more} more"));
+    }
+}
+
 fn describe(plan: &Plan) -> Value {
     let incoming: Vec<Value> = plan
         .incoming()
@@ -102,7 +136,7 @@ fn describe(plan: &Plan) -> Value {
         .collect();
     json!({
         "ok": true,
-        "changes": plan.changes.iter().map(line).collect::<Vec<_>>(),
+        "changes": effects(plan),
         "incoming": incoming,
         "download_bytes": plan.download_bytes,
         "engine_plugins_to_turn_on": plan.turn_on,
@@ -120,7 +154,7 @@ fn apply_json(
     turn_on: bool,
 ) -> Result<Value> {
     let mut plan = plan(context, project, ask)?;
-    let mut changes: Vec<String> = plan.changes.iter().map(line).collect();
+    let mut changes = effects(&plan);
     changes.sort();
     expected.sort();
     ensure!(
@@ -169,18 +203,23 @@ fn list_json(cache: &Path, project: &Path) -> Result<Value> {
 
 /// What a `packages_apply` call would do, as the text of its approval card.
 pub fn apply_preview(args: &Value) -> String {
+    // One argument, one line: a line break in one could pass for another.
+    let flat = |text: &str| text.replace(|c: char| c.is_control(), " ");
     let mut out = String::new();
     for key in ["action", "repository", "folder", "version", "rev", "id"] {
         if let Some(value) = args.get(key).and_then(Value::as_str) {
-            out.push_str(&format!("{key}: {value}\n"));
+            out.push_str(&format!("{key}: {}\n", flat(value)));
         }
+    }
+    if args.get("action").and_then(Value::as_str) == Some("return") {
+        out.push_str("The folder of your copy moves to .pulsar/trash/packages.\n");
     }
     let changes = args
         .get("changes")
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     for change in changes.iter().filter_map(Value::as_str) {
-        out.push_str(&format!("  {change}\n"));
+        out.push_str(&format!("  {}\n", flat(change)));
     }
     if args.get("turn_on_plugins").and_then(Value::as_bool) == Some(true) {
         out.push_str("Also turns on the engine plugins the content needs.\n");
@@ -355,5 +394,7 @@ mod tests {
         assert!(text.contains("repository: acme/pack"), "{text}");
         assert!(text.contains("acme.pack: new -> 1.0.0"), "{text}");
         assert!(text.contains("turns on"), "{text}");
+        let spoofed = apply_preview(&json!({ "action": "restore", "id": "a\nchanges nothing" }));
+        assert_eq!(spoofed.lines().count(), 2, "{spoofed}");
     }
 }

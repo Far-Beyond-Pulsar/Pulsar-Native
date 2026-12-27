@@ -9,6 +9,7 @@ use engine_fs::virtual_fs;
 use git2::Repository;
 
 use crate::git;
+use crate::local;
 use crate::lock::{Lock, LockedPackage};
 use crate::plan::{check_project, plan_add, plan_remove, plan_restore, plan_update};
 use crate::plan::{AddRequest, Plan};
@@ -137,6 +138,10 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     };
     // (where it goes, what is there now)
     let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    // The person's folder, and where in the trash it went. Kept apart from
+    // `moved`: undoing that deletes what is in the way, and nothing of theirs
+    // may be deleted.
+    let mut retired: Option<(PathBuf, PathBuf)> = None;
     let result = (|| -> Result<()> {
         let mut new = Vec::new();
         for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
@@ -171,13 +176,14 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         }
         // Everything is fetched, written and checked: switch over.
         ctx.checkpoint()?;
-        let trash = plan
-            .retire
-            .as_deref()
-            .map(|path| (join(project, path), path))
-            .filter(|(folder, _)| virtual_fs::is_dir(folder))
-            .map(|(folder, path)| Ok::<_, Error>((folder, trash_slot(project, path)?)))
-            .transpose()?;
+        let trash = match plan.retire.as_deref() {
+            Some(path) if virtual_fs::is_dir(&join(project, path)) => {
+                // Again: a link may have been put in the way since the plan.
+                local::check_no_links(project, path)?;
+                Some((join(project, path), trash_slot(project, path)?))
+            }
+            _ => None,
+        };
         for (staged, place, there, name) in new {
             let aside = there.then(|| staging.join(format!("old-{name}")));
             if let Some(aside) = &aside {
@@ -190,12 +196,21 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         // the project's trash, never deleted.
         if let Some((folder, slot)) = trash {
             virtual_fs::rename(&folder, &slot).map_err(|e| disk_error(&folder, e))?;
-            moved.push((folder, Some(slot)));
+            retired = Some((folder, slot));
         }
         write_files(plan)
     })();
 
     if result.is_err() {
+        if let Some((folder, slot)) = retired {
+            if let Err(error) = virtual_fs::rename(&slot, &folder) {
+                tracing::error!(
+                    "{} could not be put back, it is at {}: {error:#}",
+                    folder.display(),
+                    slot.display()
+                );
+            }
+        }
         for (place, aside) in moved.into_iter().rev() {
             if virtual_fs::is_dir(&place) {
                 let _ = virtual_fs::delete_path(&place);

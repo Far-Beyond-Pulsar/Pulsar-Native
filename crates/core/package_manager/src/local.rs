@@ -26,7 +26,7 @@ pub fn local_folder(id: &str) -> String {
 
 /// A link anywhere on the way would show, and let the editor write, another
 /// folder than the one `Pulsar.toml` names.
-fn check_no_links(project: &Path, relative: &str) -> Result<()> {
+pub(crate) fn check_no_links(project: &Path, relative: &str) -> Result<()> {
     let mut path = project.to_path_buf();
     for part in relative.split('/') {
         path.push(part);
