@@ -62,6 +62,7 @@ impl CargoLayout {
                 binaries: texts(&value["binaries"])?,
                 library,
                 metadata: value["metadata"].clone(),
+                beside: Vec::new(),
             },
         })
     }
@@ -182,6 +183,7 @@ fn read(project_root: &Path, manifest: Option<&Path>) -> Result<CargoLayout, Str
             binaries: binary_names,
             library,
             metadata: package["metadata"].clone(),
+            beside: Vec::new(),
         },
     })
 }
@@ -230,6 +232,7 @@ mod tests {
                     crate_types: vec!["cdylib".into()],
                 }),
                 metadata: serde_json::json!({"k": 1}),
+                beside: Vec::new(),
             },
         };
         assert_eq!(CargoLayout::from_json(&layout.to_json()), Some(layout));

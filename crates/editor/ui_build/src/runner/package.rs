@@ -73,6 +73,12 @@ pub(crate) fn run(
     let layout =
         resolve_layout(project_root, manifest.as_deref(), known).map_err(StepError::Failed)?;
     let build_dir = output_dir(&layout.target_directory, triple, profile);
+    let mut game = layout.package;
+    game.beside = pulsar_project::external::beside_game(
+        project_root,
+        &pulsar_project::local_plugins::TrustStore::user(),
+        platform.family().os(),
+    );
     let request = PackageRequest {
         platform,
         project_root: project_root.to_path_buf(),
@@ -82,7 +88,7 @@ pub(crate) fn run(
         content_dir: packed.then(|| build_dir.join(pulsar_content::CONTENT_DIR_NAME)),
         output_dir: build_dir.join(PACKAGE_DIR),
         build_dir,
-        game: layout.package,
+        game,
     };
     progress.status(t!(
         "Build.Progress.Packaging",
