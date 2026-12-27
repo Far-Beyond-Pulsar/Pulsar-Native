@@ -7,6 +7,7 @@ mod collab_session;
 mod components;
 mod create;
 mod example_levels;
+mod left_out;
 mod level_rules;
 mod newer_format;
 mod objects;

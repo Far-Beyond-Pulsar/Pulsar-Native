@@ -1,16 +1,17 @@
 //! A level with a file for each object.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
 use rayon::prelude::*;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::index::Index;
 use crate::journal::{self, Changes};
-use crate::object::{file_of, Descriptor, Object};
+use crate::object::{file_of, object_files, Descriptor, Object};
 use crate::outside::header_on_disk;
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
@@ -22,8 +23,9 @@ const NOT_SHARED: [(&str, &[&str]); 2] = [
 ];
 
 /// The files of a split level as they were read or written last: what a save
-/// has to change.
-#[derive(Clone, Debug, Default)]
+/// has to change. It can be written and read again, for another process that goes
+/// on with the level as it is open here.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SplitLevel {
     /// The hash of the header; [`UNKNOWN`] for a level that has no files yet.
     pub(crate) header: [u8; 32],
@@ -37,19 +39,29 @@ const UNKNOWN: [u8; 32] = [0; 32];
 /// Nor this one: the object has no file.
 pub(crate) const NO_FILE: [u8; 32] = [0xff; 32];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Known {
     /// Of what its file held when it was read or written last, or [`UNKNOWN`]
     /// or [`NO_FILE`].
     pub hash: [u8; 32],
     /// What its file may hold since a save that failed: the hash of what that
     /// was to write, or `Some(None)` when it was to delete the file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "what_is_there"
+    )]
     pub maybe: Option<Option<[u8; 32]>>,
     pub order: String,
     /// The object it is under in the level.
     pub parent: Option<String>,
     /// It says so, but there is no such object to be under.
     pub lost_parent: Option<String>,
+}
+
+/// `null` is `Some(None)` here: a `None` is not written at all.
+fn what_is_there<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Option<[u8; 32]>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 /// An object as a save writes it: its id, what is known of its file then, and
@@ -65,10 +77,13 @@ pub struct Saved {
     /// were.
     pub missing: Vec<String>,
     /// Not written or deleted, because their files are not as this level knows
-    /// them: another program changed them too. The editor's stay unsaved until
-    /// the level is read again or [`SplitLevel::keep`] is called.
+    /// them: another program changed them too. Sorted. The editor's stay unsaved
+    /// until the level is read again or [`SplitLevel::keep`] is called.
     pub conflicts: Vec<String>,
-    /// The same for the header ([`SplitLevel::keep_header`]).
+    /// The same for the header ([`SplitLevel::keep_header`]), which is compared as
+    /// a whole. A caller that keeps parts of the file's own header has one that
+    /// equals neither side when others changed such a part and another one, and
+    /// this is said although nothing changed here.
     pub header_conflict: bool,
 }
 
@@ -290,8 +305,9 @@ impl SplitLevel {
         if self.has_files() {
             changes.look(path, &folder)?;
             saved.conflicts = self.conflicts(&changes, &next);
+            let files = saved.conflicts.iter().map(|id| file_of(id));
+            changes.leave_out(&files.collect());
             for id in &saved.conflicts {
-                changes.leave_out(&file_of(id));
                 match self.objects.get(id) {
                     Some(known) => next.objects.insert(id.clone(), known.clone()),
                     None => next.objects.remove(id),
@@ -446,26 +462,8 @@ fn with_missing<'a>(
     all
 }
 
-/// Every object file under `folder`, sorted.
-pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
-    if !virtual_fs::exists(folder)? {
-        return Ok(Vec::new());
-    }
-    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
-    let parts = parts.filter(|part| part.is_dir).map(|part| {
-        let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?.into_iter();
-        let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
-        Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
-    });
-    let parts: Vec<Vec<PathBuf>> = parts.collect::<Result<_>>()?;
-    let mut files: Vec<PathBuf> = parts.into_iter().flatten().collect();
-    files.sort_unstable();
-    Ok(files)
-}
-
 /// The header without what is not shared.
-fn header_text(header: &Value) -> Result<Vec<u8>> {
+pub(crate) fn header_text(header: &Value) -> Result<Vec<u8>> {
     let mut header = header.clone();
     for (section, keys) in NOT_SHARED {
         if let Some(section) = header.get_mut(section).and_then(Value::as_object_mut) {

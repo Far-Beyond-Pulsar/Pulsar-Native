@@ -7,7 +7,7 @@
 //! The journal is there during every save. Only who holds the level's lock
 //! writes one or carries it out, so one that is found then was left behind.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -103,12 +103,12 @@ impl Changes {
         found.is_some_and(|found| *found == hash.map(|hash| hash_as_text(&hash)))
     }
 
-    /// Leave `file` as it is.
-    pub fn leave_out(&mut self, file: &str) {
-        self.write.remove(file);
-        self.delete.retain(|it| it != file);
+    /// Leave `files` as they are.
+    pub fn leave_out(&mut self, files: &HashSet<String>) {
+        self.write.retain(|file, _| !files.contains(file));
+        self.delete.retain(|file| !files.contains(file));
         if let Some(before) = &mut self.before {
-            before.files.remove(file);
+            before.files.retain(|file, _| !files.contains(file));
         }
     }
 
@@ -237,12 +237,11 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
 /// Wait until nobody else writes the level `path`, and keep others from it while
 /// the result lives. A save that another window left when it ended is finished:
 /// its journal would be written over, and what it did is another program's change
-/// to this one. See [`lock::hold`] for the errors and who must not call it.
+/// to this one. When that cannot be done it is an error, and the journal stays
+/// for the next try. See [`lock::hold`] for the others and who must not call it.
 pub(crate) fn begin(path: &Path, folder: &Path) -> Result<lock::Held> {
     let held = lock::hold(folder)?;
-    if let Err(error) = finish(path, folder) {
-        tracing::warn!(level = %path.display(), "{error:#}");
-    }
+    finish(path, folder)?;
     Ok(held)
 }
 

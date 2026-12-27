@@ -243,9 +243,18 @@ impl LevelEditorPanel {
                         Some(level) => level.unsaved()?,
                         None => None,
                     };
+                    let known = match &continued {
+                        Some(level) => level.known()?,
+                        None => None,
+                    };
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
-                            level_io::prepare_level_contents_for_hydration(contents, &path)?
+                            let mut prepared =
+                                level_io::prepare_level_contents_for_hydration(contents, &path)?;
+                            if let Some(known) = known {
+                                prepared.compare_with(known);
+                            }
+                            prepared
                         }
                         (Some(path), None) => {
                             use crate::state::regions;

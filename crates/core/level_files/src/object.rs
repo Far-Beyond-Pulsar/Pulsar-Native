@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
+use rayon::prelude::*;
 use serde::de::{Deserializer as _, Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -77,6 +78,24 @@ pub(crate) fn file_of(id: &str) -> String {
         }
     }
     format!("{folder:02x}/{name}.object")
+}
+
+/// Every object file under `folder`, sorted.
+pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
+    if !virtual_fs::exists(folder)? {
+        return Ok(Vec::new());
+    }
+    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
+    let parts = parts.filter(|part| part.is_dir).map(|part| {
+        let part = folder.join(part.name);
+        let files = virtual_fs::list_dir(&part)?.into_iter();
+        let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
+        Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
+    });
+    let parts: Vec<Vec<PathBuf>> = parts.collect::<Result<_>>()?;
+    let mut files: Vec<PathBuf> = parts.into_iter().flatten().collect();
+    files.sort_unstable();
+    Ok(files)
 }
 
 impl Object {

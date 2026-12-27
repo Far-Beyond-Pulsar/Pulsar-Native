@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
+use engine_fs::virtual_fs;
 use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
@@ -389,6 +390,27 @@ pub(super) fn with_closed_regions(
     on_disk.whole(level, &closed, &places)
 }
 
+/// What a level that is saved as `path` replaces there: the files of a split one,
+/// or none that are known. An error when there is one that cannot be read.
+fn replaced_at(path: &Path) -> Result<SplitLevel, String> {
+    let there = match level_files::read(path) {
+        Ok(read) => read.split,
+        Err(error) if virtual_fs::is_dir(&level_files::objects_folder(path)) => {
+            let name = path.display();
+            return Err(format!(
+                "{name} cannot be read, so it is not replaced: {error:#}"
+            ));
+        }
+        // Nothing is there, or one file, which is replaced whole.
+        Err(_) => None,
+    };
+    #[cfg(test)]
+    if let Some(then) = BEFORE_SAVE_AS.take() {
+        then();
+    }
+    Ok(there.unwrap_or_default())
+}
+
 /// Write `level` to `path`: the files that changed, or all of them when it is
 /// saved somewhere else.
 pub(super) fn save(
@@ -418,8 +440,7 @@ pub(super) fn save(
     };
     let mut elsewhere = None;
     if on_disk.path != path {
-        let there = level_files::read(path).ok().and_then(|read| read.split);
-        elsewhere = Some(there.unwrap_or_default());
+        elsewhere = Some(replaced_at(path)?);
         level = on_disk.whole(level, &closed, &places)?;
         here.extend(closed.iter().cloned());
     }
@@ -463,6 +484,10 @@ pub(super) fn save(
     if !Arc::ptr_eq(&files.on_disk.level, &on_disk.level) {
         return left_out(&saved, &level);
     }
+    if elsewhere.is_some() {
+        // The editor stays at the level it has, so its files are those still.
+        left_out(&saved, &level)?;
+    }
     if let Some(split) = elsewhere {
         files.on_disk = OnDisk::new(path, split);
     }
@@ -482,6 +507,22 @@ pub(super) fn save(
     left_out(&saved, &level)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What another program does in the middle of this thread's next Save As:
+    /// after it read the level it replaces and before it writes.
+    pub(super) static BEFORE_SAVE_AS: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// What a save of the level with the files `open` compares with, for an editor
+/// that goes on with that level. It waits for a save that is written.
+pub(crate) fn comparison(open: &Handle) -> SplitLevel {
+    let on_disk = lock(open).on_disk.clone();
+    let level = on_disk.level().clone();
+    level
+}
+
 /// How many of the objects that a save left out are named: all of a large
 /// checkout do not fit in a notification.
 const NAMED: usize = 3;
@@ -498,26 +539,34 @@ fn left_out(saved: &level_files::Saved, level: &Value) -> Result<(), String> {
         what.push("the level's own settings".to_owned());
     }
     let is_left = |object: &&Value| {
-        let id = object["id"].as_str();
-        id.is_some_and(|id| saved.conflicts.iter().any(|left| left == id))
+        let id = object["id"].as_str().unwrap_or_default();
+        let conflicts = &saved.conflicts;
+        conflicts.binary_search_by(|it| it.as_str().cmp(id)).is_ok()
     };
     let objects = level["objects"].as_array().into_iter().flatten();
-    let named = objects.filter(is_left).take(NAMED);
+    let left: Vec<&Value> = objects.filter(is_left).collect();
+    // What is deleted here is not in `level`.
+    let deleted = count - left.len();
+    let named = left.iter().take(NAMED);
     let named: Vec<String> = named
         .filter_map(|object| Some(format!("\"{}\"", object["name"].as_str()?)))
         .collect();
-    let others = count - named.len();
+    let others = left.len() - named.len();
     what.extend(named);
-    // Those that are deleted here have no name any more.
     match others {
         0 => {}
         1 => what.push("one more object".to_owned()),
         others => what.push(format!("{others} more objects")),
     }
+    match deleted {
+        0 => {}
+        1 => what.push("an object you deleted".to_owned()),
+        deleted => what.push(format!("{deleted} objects you deleted")),
+    }
     Err(format!(
-        "Another program changed the files of what you changed here too, so your changes to it \
-         are not saved: {}. Everything else is saved. To keep yours, use Save As. To have those \
-         of the files, open the level again: your changes to them are lost then.",
+        "Not saved, because another program or window changed the same files: {}. Everything \
+         else is saved. To keep your version, use Save As under another name. To take theirs, \
+         open the level again: your changes to these are lost then.",
         what.join(", ")
     ))
 }
