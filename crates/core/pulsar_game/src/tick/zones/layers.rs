@@ -1,4 +1,4 @@
-//! A layer of the level that one server turns on or off is so in every zone.
+//! What one server sets a layer of the level to, it is in every zone.
 //!
 //! Each server tells the others of what play set, and all of it to one it
 //! meets. What was set last holds: a setting has a number above every one its
@@ -44,7 +44,7 @@ impl Layers {
             Word::Layer(set) => {
                 let older = |known: &LayerSet| (known.count, known.by) < (set.count, set.by);
                 if self.known.get(&set.layer).is_none_or(older) {
-                    layers::set_on(world, &set.layer, set.on);
+                    layers::set(world, &set.layer, set.state);
                     self.known.insert(set.layer.clone(), set.clone());
                 }
             }
@@ -67,13 +67,14 @@ impl Layers {
             0
         };
         self.began = true;
-        for (layer, on) in layers::set_by_play(world) {
-            if self.known.get(&layer).is_some_and(|set| set.on == on) {
+        for (layer, state) in layers::set_by_play(world) {
+            let known = self.known.get(&layer);
+            if known.is_some_and(|set| set.state == state) {
                 continue;
             }
             let set = LayerSet {
                 layer: layer.clone(),
-                on,
+                state,
                 count,
                 by: me.0,
             };
@@ -88,6 +89,7 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_backend::scene::level_streaming::layers::LayerState;
 
     struct Server {
         zone: Zone,
@@ -100,7 +102,9 @@ mod tests {
     fn server(zone: u16, saved: &[(&str, bool)]) -> Server {
         let world = World::new();
         let level = ["east".to_owned(), "west".to_owned()];
-        let saved = saved.iter().map(|(layer, on)| (layer.to_string(), *on));
+        let saved = saved
+            .iter()
+            .map(|(layer, on)| (layer.to_string(), (*on).into()));
         layers::begin(&world, &level, &serde_json::Value::Null, saved.collect());
         Server {
             zone: Zone(zone),
@@ -165,6 +169,14 @@ mod tests {
         layers::set_on(&servers[0].world, "east", true);
         settle(&mut servers);
         assert_eq!(on(&servers, "east"), [true; 3]);
+
+        // Loaded and not in the world is a setting like the others.
+        layers::set(&servers[1].world, "east", LayerState::Ready);
+        settle(&mut servers);
+        for server in &servers {
+            let east = layers::state(&server.world, "east");
+            assert_eq!(east, Some(LayerState::Ready));
+        }
 
         // Two set one at the same time: all agree.
         layers::set_on(&servers[0].world, "west", false);
