@@ -22954,6 +22954,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene",
  "pulsar_scene_model",
+ "pulsar_settings",
  "pulsar_state_sync",
  "pulsar_studio_client",
  "pulsar_traits",
