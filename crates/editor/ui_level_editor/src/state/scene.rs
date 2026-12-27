@@ -853,12 +853,14 @@ impl SceneDomain {
             let stepped = session.lock().undo();
             return self.after_collab_step(stepped, "undo");
         }
-        let is_open = self.open_for_a_step(|history| history.undo_entries().next_back());
+        // The step stays: the files may be repaired.
+        if !self.open_for_a_step(|history| history.undo_entries().next_back()) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                _ if !is_open => false,
                 SceneEdit::Extension(edit) => edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
@@ -923,12 +925,13 @@ impl SceneDomain {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
         }
-        let is_open = self.open_for_a_step(|history| history.redo_entries().next());
+        if !self.open_for_a_step(|history| history.redo_entries().next()) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                _ if !is_open => false,
                 SceneEdit::Extension(edit) => edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();

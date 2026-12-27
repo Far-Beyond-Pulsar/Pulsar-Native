@@ -327,6 +327,31 @@ fn undo_in_a_closed_region_leaves_what_came_from_outside() {
     save_and_compare(&editor);
 }
 
+/// A merge left its marks in the file. Once it is repaired the step works.
+#[test]
+fn a_step_whose_region_cannot_be_read_is_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-3").unwrap();
+    shift(&editor, &id, 650.0);
+    let parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+    let mut files = parts.map(|part| part.unwrap().path().join(format!("{id}.object")));
+    let file = files.find(|file| file.exists()).unwrap();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    let steps: [(fn(&Editor) -> bool, f64); 2] = [(undo, 600.0), (redo, 650.0)];
+    for (step, x) in steps {
+        editor.save();
+        editor.state.write().scene.close_regions(&middle).unwrap();
+        let text = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "<<<<<<< ours").unwrap();
+        assert!(!step(&editor));
+        assert!(notice(&editor).is_some());
+        std::fs::write(&file, text).unwrap();
+        assert!(step(&editor));
+        assert_eq!(get(&editor, &id).transform.position[0], x);
+    }
+}
+
 /// Undo opens the region before anybody looked at the files. A game and a copy
 /// read them first, and a Save As goes on with what it read: neither may hide
 /// the change.
