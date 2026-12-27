@@ -1,0 +1,218 @@
+//! One object's file.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+use engine_fs::virtual_fs;
+use serde::de::{Deserializer as _, Error as _, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// What an object is, without what is in its components: the head of its file.
+/// It is written from the object at every save, and the object is the truth
+/// while it is loaded.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Descriptor {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Its place among its siblings ([`crate::order`]).
+    #[serde(default)]
+    pub order: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub transform: Value,
+    /// The classes of its components, in their order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<String>,
+    /// What its data names by a unique id: other objects, and assets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// What the engine and plugins add (bounds, role, layer), by key.
+    #[serde(flatten)]
+    pub more: Map<String, Value>,
+}
+
+/// An object as its file has it.
+pub(crate) struct Object {
+    pub descriptor: Descriptor,
+    /// The object of a level in one file, but for what the descriptor has and
+    /// what follows from other objects.
+    pub object: Map<String, Value>,
+    /// `None`: the level has no list for it.
+    pub components: Option<Value>,
+    pub bindings: Option<Value>,
+}
+
+/// Follow from the other objects, so they are in no file.
+pub(crate) const DERIVED: [&str; 2] = ["children", "scene_path"];
+const HEAD: &str = "descriptor";
+/// How much of a file is read for its head at first.
+const HEAD_LENGTH: usize = 4096;
+
+/// Where in the objects folder the file of `id` is.
+pub(crate) fn file_of(id: &str) -> String {
+    let hash = id.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    // The low bits of this hash alone are poor for ids that differ at the end.
+    let folder = (hash ^ hash >> 16) & 0xff;
+    let mut name = String::with_capacity(id.len());
+    for byte in id.bytes() {
+        // One name on disks that do not tell capitals apart.
+        if byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte) {
+            name.push(char::from(byte));
+        } else {
+            name.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format!("{folder:02x}/{name}.object")
+}
+
+impl Object {
+    /// The object `value` of a level in one file.
+    pub fn new(value: &Map<String, Value>, components: Option<&Value>, order: String) -> Self {
+        let mut object = value.clone();
+        for key in DERIVED {
+            object.remove(key);
+        }
+        let mut text = |key: &str| match object.remove(key) {
+            Some(Value::String(text)) => Some(text),
+            _ => None,
+        };
+        let (id, name, parent) = (text("id"), text("name"), text("parent"));
+        let transform = object.remove("transform").unwrap_or_default();
+        let mut names = BTreeSet::new();
+        let data = object.values().chain(components);
+        data.for_each(|value| add_names(value, &mut names));
+        let id = id.unwrap_or_default();
+        names.remove(&id);
+        let listed = components.or_else(|| object.get("component_instances"));
+        let classes = listed.and_then(Value::as_array).into_iter().flatten();
+        let classes = classes.filter_map(|component| component.get("class_name")?.as_str());
+        Self {
+            descriptor: Descriptor {
+                classes: classes.map(str::to_owned).collect(),
+                id,
+                name: name.unwrap_or_default(),
+                parent,
+                order,
+                transform,
+                names: names.into_iter().collect(),
+                more: Map::new(),
+            },
+            object,
+            components: components.cloned(),
+            bindings: None,
+        }
+    }
+
+    pub fn text(&self) -> Result<Vec<u8>> {
+        // The head first; all else is sorted.
+        #[derive(Serialize)]
+        struct File {
+            descriptor: Value,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            blueprint_bindings: Option<Value>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            components: Option<Value>,
+            object: Value,
+        }
+        let file = File {
+            descriptor: crate::sorted(&serde_json::to_value(&self.descriptor)?),
+            blueprint_bindings: self.bindings.as_ref().map(crate::sorted),
+            components: self.components.as_ref().map(crate::sorted),
+            object: crate::sorted(&Value::Object(self.object.clone())),
+        };
+        let mut text = serde_json::to_vec_pretty(&file)?;
+        text.push(b'\n');
+        Ok(text)
+    }
+
+    pub fn from_text(bytes: &[u8]) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct File {
+            descriptor: Descriptor,
+            #[serde(default)]
+            blueprint_bindings: Option<Value>,
+            #[serde(default)]
+            components: Option<Value>,
+            #[serde(default)]
+            object: Map<String, Value>,
+        }
+        let file: File = serde_json::from_slice(bytes)?;
+        anyhow::ensure!(!file.descriptor.id.is_empty(), "the object has no id");
+        Ok(Self {
+            descriptor: file.descriptor,
+            object: file.object,
+            components: file.components,
+            bindings: file.blueprint_bindings,
+        })
+    }
+}
+
+/// The descriptor of the object in `file`; what follows it is not parsed.
+pub(crate) fn read_head(file: &Path) -> Result<Descriptor> {
+    let start = virtual_fs::read_file_prefix(file, HEAD_LENGTH)?;
+    let head = match head_of(&start) {
+        Ok(head) => head,
+        Err(error) if start.len() < HEAD_LENGTH => return Err(error),
+        Err(_) => head_of(&virtual_fs::read_file(file)?)?,
+    };
+    anyhow::ensure!(!head.id.is_empty(), "the object has no id");
+    Ok(head)
+}
+
+fn head_of(bytes: &[u8]) -> Result<Descriptor> {
+    struct Head<'a>(&'a mut Option<Descriptor>);
+    impl<'de> Visitor<'de> for Head<'_> {
+        type Value = ();
+
+        fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+            out.write_str("an object's file")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            while let Some(key) = map.next_key::<String>()? {
+                if key == HEAD {
+                    *self.0 = Some(map.next_value()?);
+                    // The parser has no other way to stop here.
+                    return Err(A::Error::custom("read"));
+                }
+                map.next_value::<IgnoredAny>()?;
+            }
+            Ok(())
+        }
+    }
+    let mut head = None;
+    let read = serde_json::Deserializer::from_slice(bytes).deserialize_map(Head(&mut head));
+    match (head, read) {
+        (Some(head), _) => Ok(head),
+        (None, Err(error)) => Err(error.into()),
+        (None, Ok(())) => None.context("the file does not say which object it is"),
+    }
+}
+
+/// Add every unique id that `value` holds as a text of its own.
+fn add_names(value: &Value, names: &mut BTreeSet<String>) {
+    match value {
+        Value::String(text) if is_unique_id(text) => {
+            names.insert(text.clone());
+        }
+        Value::Array(list) => list.iter().for_each(|value| add_names(value, names)),
+        Value::Object(map) => map.values().for_each(|value| add_names(value, names)),
+        _ => {}
+    }
+}
+
+/// Whether it is written as [`new_id`](crate::convert::new_id) writes them.
+pub(crate) fn is_unique_id(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(place, byte)| match place {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+        })
+}

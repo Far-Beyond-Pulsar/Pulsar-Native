@@ -1,0 +1,406 @@
+//! A level with a file for each object.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result};
+use engine_fs::virtual_fs;
+use rayon::prelude::*;
+use serde_json::{json, Map, Value};
+
+use crate::journal::Changes;
+use crate::object::{file_of, Descriptor, Object};
+use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
+
+/// Belongs to who has the level open, or to one save; in no file of a split
+/// level.
+const NOT_SHARED: [(&str, &[&str]); 2] = [
+    ("editor", &["camera"]),
+    ("metadata", &["modified", "editor_version"]),
+];
+
+/// The files of a split level as they were read or written last: what a save
+/// has to change.
+#[derive(Clone, Debug, Default)]
+pub struct SplitLevel {
+    header: [u8; 32],
+    objects: HashMap<String, Known>,
+}
+
+#[derive(Clone, Debug)]
+struct Known {
+    hash: [u8; 32],
+    order: String,
+    /// It says so, but there is no such object to be under.
+    lost_parent: Option<String>,
+}
+
+/// What a save did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub written: usize,
+    pub deleted: usize,
+    /// Neither in the level nor said to be deleted: their files are as they
+    /// were.
+    pub missing: Vec<String>,
+}
+
+impl SplitLevel {
+    /// The level whose header `path` is `header`, as a level in one file.
+    pub(crate) fn read(path: &Path, header: Value) -> Result<(Value, Self, Vec<Problem>)> {
+        let folder = objects_folder(path);
+        let files = object_files(&folder)?;
+        let read = files.into_par_iter().map(|file| {
+            let object = virtual_fs::read_file(&file).and_then(|bytes| {
+                let object = Object::from_text(&bytes)?;
+                Ok((object, hash_of(&bytes)))
+            });
+            (file, object)
+        });
+        let read: Vec<_> = read.collect();
+
+        let mut problems = Vec::new();
+        let mut objects: BTreeMap<String, (Object, [u8; 32])> = BTreeMap::new();
+        for (file, object) in read {
+            match object {
+                Ok((object, hash)) => {
+                    let id = object.descriptor.id.clone();
+                    // The one a save writes is where it belongs.
+                    if file == folder.join(file_of(&id)) {
+                        objects.insert(id, (object, hash));
+                    } else {
+                        problems.push(Problem::Duplicate { file, id });
+                    }
+                }
+                Err(error) => problems.push(Problem::Unreadable {
+                    file,
+                    error: format!("{error:#}"),
+                }),
+            }
+        }
+        // One that is only somewhere else was renamed by hand.
+        for problem in &mut problems {
+            if let Problem::Duplicate { file, id } = problem {
+                if !objects.contains_key(id) {
+                    *problem = Problem::Unreadable {
+                        error: format!("the file of {id} is {}", file_of(id)),
+                        file: std::mem::take(file),
+                    };
+                }
+            }
+        }
+
+        let mut known = Self {
+            header: hash_of(&header_text(&header)?),
+            objects: HashMap::with_capacity(objects.len()),
+        };
+        for (id, (object, hash)) in &objects {
+            known.objects.insert(
+                id.clone(),
+                Known {
+                    hash: *hash,
+                    order: object.descriptor.order.clone(),
+                    lost_parent: None,
+                },
+            );
+        }
+        let parents = objects
+            .values()
+            .map(|(object, _)| {
+                (
+                    object.descriptor.id.as_str(),
+                    object.descriptor.parent.as_deref(),
+                )
+            })
+            .collect();
+        for (id, parent, problem) in lost_parents(&parents) {
+            if let Some(known) = known.objects.get_mut(&id) {
+                known.lost_parent = Some(parent);
+            }
+            problems.push(problem);
+        }
+        let objects = objects.into_iter().map(|(id, (mut object, _))| {
+            if known.objects[&id].lost_parent.is_some() {
+                object.descriptor.parent = None;
+            }
+            object
+        });
+        let level = join(header, objects.collect());
+        Ok((level, known, problems))
+    }
+
+    /// Every object the level had when it was read or saved last.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.objects.keys().map(String::as_str)
+    }
+
+    /// Write `level` (as a level in one file, parsed from its text) to `path`:
+    /// only the files that differ from what they held. An object that is not in
+    /// `level` is only deleted when `deleted` has it. `describe` adds to what
+    /// an object's file says at its head ([`Descriptor::more`]).
+    ///
+    /// Interrupted at any point, the next [`crate::read`] finds the level as it
+    /// was or as it is now.
+    pub fn save(
+        &mut self,
+        path: &Path,
+        level: &Value,
+        deleted: &HashSet<String>,
+        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+    ) -> Result<Saved> {
+        let (header, objects) = self.split(level)?;
+        let folder = objects_folder(path);
+        let header = header_text(&header)?;
+        let header_hash = hash_of(&header);
+        let texts = objects.into_par_iter().map(|(mut object, value)| {
+            describe(value, &mut object.descriptor);
+            let text = object.text()?;
+            let known = Known {
+                hash: hash_of(&text),
+                order: std::mem::take(&mut object.descriptor.order),
+                lost_parent: None,
+            };
+            Ok((object.descriptor.id, known, text))
+        });
+        let texts: Vec<(String, Known, Vec<u8>)> = texts.collect::<Result<_>>()?;
+
+        let mut changes = Changes::default();
+        if header_hash != self.header {
+            changes.header = Some(text_of(header)?);
+        }
+        let mut saved = Saved::default();
+        let mut next = Self {
+            header: header_hash,
+            objects: HashMap::with_capacity(texts.len()),
+        };
+        for (id, mut known, text) in texts {
+            let before = self.objects.get(&id);
+            known.lost_parent = before.and_then(|before| before.lost_parent.clone());
+            if before.is_none_or(|before| before.hash != known.hash) {
+                changes.write.insert(file_of(&id), text_of(text)?);
+            }
+            if next.objects.insert(id.clone(), known).is_some() {
+                anyhow::bail!("two objects have the id {id}");
+            }
+        }
+        for (id, known) in &self.objects {
+            if next.objects.contains_key(id) {
+                continue;
+            }
+            if deleted.contains(id) {
+                changes.delete.push(file_of(id));
+            } else {
+                saved.missing.push(id.clone());
+                next.objects.insert(id.clone(), known.clone());
+            }
+        }
+        saved.missing.sort_unstable();
+        saved.written = changes.write.len();
+        saved.deleted = changes.delete.len();
+        changes.carry_out(path, &folder)?;
+        *self = next;
+        Ok(saved)
+    }
+
+    /// `level` as a header and objects, each with the value it is made of.
+    fn split<'a>(&self, level: &'a Value) -> Result<(Value, Vec<(Object, &'a Value)>)> {
+        let mut header = level.as_object().context("a level is an object")?.clone();
+        // Sections of the objects.
+        header.remove("objects");
+        header.remove("components");
+        header.remove("blueprint_bindings");
+        header.insert("version".into(), SPLIT_VERSION.into());
+        let list = level.get("objects").and_then(Value::as_array);
+        let list = list.map_or(&[][..], Vec::as_slice);
+        let text = |value: &'a Value, key: &str| value.get(key).and_then(Value::as_str);
+
+        let mut siblings: BTreeMap<Option<&str>, Vec<usize>> = BTreeMap::new();
+        for (place, value) in list.iter().enumerate() {
+            text(value, "id").context("an object has no id")?;
+            let parent = text(value, "parent");
+            siblings.entry(parent).or_default().push(place);
+        }
+        let mut orders = vec![String::new(); list.len()];
+        for places in siblings.values() {
+            let of = |place: &usize| {
+                let id = text(&list[*place], "id").unwrap_or_default();
+                let known = self.objects.get(id);
+                (id, known.map(|known| known.order.as_str()))
+            };
+            let keys = order::assign(&places.iter().map(of).collect::<Vec<_>>());
+            for (place, key) in places.iter().zip(keys) {
+                orders[*place] = key;
+            }
+        }
+        let section = |section: &str, id: &str| level.get(section)?.get(id);
+        let ids: HashSet<&str> = list.iter().filter_map(|value| text(value, "id")).collect();
+        let mut objects = Vec::with_capacity(list.len());
+        for (value, order) in list.iter().zip(orders) {
+            let map = value.as_object().context("an object is no object")?;
+            let id = text(value, "id").unwrap_or_default();
+            let mut object = Object::new(map, section("components", id), order);
+            object.bindings = section("blueprint_bindings", id).cloned();
+            // Its parent may come back: another branch has it, or its file
+            // could not be read.
+            let lost = self.objects.get(id).and_then(|it| it.lost_parent.as_ref());
+            if let (None, Some(lost)) = (&object.descriptor.parent, lost) {
+                if !ids.contains(lost.as_str()) {
+                    object.descriptor.parent = Some(lost.clone());
+                }
+            }
+            objects.push((object, value));
+        }
+        Ok((Value::Object(header), objects))
+    }
+}
+
+/// Every object file under `folder`, sorted.
+pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
+    if !virtual_fs::exists(folder)? {
+        return Ok(Vec::new());
+    }
+    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
+    let parts = parts.filter(|part| part.is_dir).map(|part| {
+        let part = folder.join(part.name);
+        let files = virtual_fs::list_dir(&part)?.into_iter();
+        let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
+        Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
+    });
+    let parts: Vec<Vec<PathBuf>> = parts.collect::<Result<_>>()?;
+    let mut files: Vec<PathBuf> = parts.into_iter().flatten().collect();
+    files.sort_unstable();
+    Ok(files)
+}
+
+/// The header without what is not shared.
+fn header_text(header: &Value) -> Result<Vec<u8>> {
+    let mut header = header.clone();
+    for (section, keys) in NOT_SHARED {
+        if let Some(section) = header.get_mut(section).and_then(Value::as_object_mut) {
+            for key in keys {
+                section.remove(*key);
+            }
+        }
+        let empty = |section: &Value| section.as_object().is_some_and(Map::is_empty);
+        if header.get(section).is_some_and(empty) {
+            if let Some(header) = header.as_object_mut() {
+                header.remove(section);
+            }
+        }
+    }
+    crate::text(&header)
+}
+
+fn text_of(bytes: Vec<u8>) -> Result<String> {
+    Ok(String::from_utf8(bytes)?)
+}
+
+/// The objects whose parent is not there, or that are under themselves, and
+/// the parent they name. Of a ring only the one with the lowest id.
+fn lost_parents(parents: &BTreeMap<&str, Option<&str>>) -> Vec<(String, String, Problem)> {
+    let mut lost = Vec::new();
+    let mut fine: HashSet<&str> = HashSet::with_capacity(parents.len());
+    for start in parents.keys() {
+        let mut way: Vec<&str> = Vec::new();
+        let mut on_way: HashSet<&str> = HashSet::new();
+        let mut next = *start;
+        while !fine.contains(next) {
+            if !on_way.insert(next) {
+                let ring = way.iter().skip_while(|id| **id != next).min();
+                if let Some((id, parent)) = ring.and_then(|id| Some((*id, parents[id]?))) {
+                    let (id, parent) = (id.to_owned(), parent.to_owned());
+                    let problem = Problem::UnderItself {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                }
+                break;
+            }
+            way.push(next);
+            match parents[next] {
+                Some(parent) if parents.contains_key(parent) => next = parent,
+                Some(parent) => {
+                    let (id, parent) = (next.to_owned(), parent.to_owned());
+                    let problem = Problem::NoParent {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                    break;
+                }
+                None => break,
+            }
+        }
+        fine.extend(way);
+    }
+    lost
+}
+
+/// A level in one file. Every parent is there, and before its children.
+fn join(header: Value, objects: Vec<Object>) -> Value {
+    let mut children: HashMap<Option<String>, Vec<usize>> = HashMap::new();
+    for (place, object) in objects.iter().enumerate() {
+        let parent = object.descriptor.parent.clone();
+        children.entry(parent).or_default().push(place);
+    }
+    let of = |place: usize| &objects[place].descriptor;
+    for places in children.values_mut() {
+        places.sort_by_key(|place| (&of(*place).order, &of(*place).id));
+    }
+    let under = |parent: Option<&String>| {
+        let places = children.get(&parent.cloned());
+        places.map_or(&[][..], Vec::as_slice)
+    };
+    let mut list = Vec::with_capacity(objects.len());
+    let mut components = Map::new();
+    let mut bindings = Map::new();
+    // What comes next, and the names above it.
+    let mut next: Vec<(usize, String)> = Vec::new();
+    next.extend(
+        under(None)
+            .iter()
+            .rev()
+            .map(|place| (*place, String::new())),
+    );
+    while let Some((place, above)) = next.pop() {
+        let Object {
+            descriptor,
+            object,
+            components: own,
+            bindings: bound,
+        } = &objects[place];
+        let mut object = object.clone();
+        let scene_path = format!("{above}{}", descriptor.name);
+        let below = under(Some(&descriptor.id));
+        let ids: Vec<&str> = below.iter().map(|place| of(*place).id.as_str()).collect();
+        object.insert("id".into(), descriptor.id.clone().into());
+        object.insert("name".into(), descriptor.name.clone().into());
+        object.insert("parent".into(), json!(descriptor.parent));
+        if !descriptor.transform.is_null() {
+            object.insert("transform".into(), descriptor.transform.clone());
+        }
+        object.insert("children".into(), json!(ids));
+        object.insert("scene_path".into(), scene_path.clone().into());
+        list.push(Value::Object(object));
+        if let Some(own) = own {
+            components.insert(descriptor.id.clone(), own.clone());
+        }
+        if let Some(bound) = bound {
+            bindings.insert(descriptor.id.clone(), bound.clone());
+        }
+        let below = below.iter().rev();
+        next.extend(below.map(|place| (*place, format!("{scene_path}/"))));
+    }
+    let mut level = match header {
+        Value::Object(header) => header,
+        _ => Map::new(),
+    };
+    level.insert("version".into(), OBJECTS_VERSION.into());
+    level.insert("objects".into(), list.into());
+    level.insert("components".into(), components.into());
+    if !bindings.is_empty() {
+        level.insert("blueprint_bindings".into(), bindings.into());
+    }
+    Value::Object(level)
+}
