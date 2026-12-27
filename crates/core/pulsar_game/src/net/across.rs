@@ -21,12 +21,12 @@ use super::fields;
 use super::orders::{Said, To};
 use super::Lanes;
 use crate::clock::Instant;
-use crate::save::format::SaveData;
+use crate::save::format::{ParentState, SaveData, TransformState};
 use crate::save::keep::{pack, unpack};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
-use places::{lanes_in, put_at};
+use places::{lanes_in, place_in_world, put_at};
 
 mod places;
 
@@ -416,11 +416,7 @@ impl Neighbour {
             }
             if let Some(tree) = whole(shown, &objects) {
                 news.made.push(tree);
-                // What it is made of says where it is in its folder.
-                let place = lanes_in(world, *root, *root).map(|lanes| (*root, lanes));
-                let said = place.map(|(root, lanes)| (root.bits(), lanes));
-                news.places.extend(said);
-                let places = place.into_iter().collect();
+                let places = HashMap::new();
                 self.told.insert(*root, Told { objects, places });
             }
         }
@@ -447,13 +443,12 @@ impl Neighbour {
         }
         let mut went: HashMap<Entity, [f32; 3]> = HashMap::new();
         for (number, lanes) in news.places {
-            let is_root = self.theirs.contains_key(&number);
             let Some(tree) = self.tree_of(number) else {
                 continue;
             };
             match tree.objects.get(&number) {
                 Some(object) => {
-                    went.insert(*object, put_at(world, *object, &lanes, is_root));
+                    went.insert(*object, put_at(world, *object, &lanes));
                 }
                 None => {
                     tree.places.insert(number, lanes);
@@ -514,7 +509,7 @@ impl Neighbour {
     /// Put in the trees whose place is free: an object that came from here, or
     /// goes there, is in both until this side let go of it.
     fn settle(&mut self, zone: &str, world: &mut World, driver: &mut ScriptDriver) {
-        for (root, tree) in &mut self.theirs {
+        for tree in self.theirs.values_mut() {
             let Some(made) = &tree.waits else {
                 continue;
             };
@@ -544,7 +539,7 @@ impl Neighbour {
                 .collect();
             for (number, lanes) in std::mem::take(&mut tree.places) {
                 if let Some(object) = tree.objects.get(&number) {
-                    put_at(world, *object, &lanes, number == *root);
+                    put_at(world, *object, &lanes);
                 }
             }
             for ((number, field), bytes) in std::mem::take(&mut tree.values) {
@@ -559,10 +554,14 @@ impl Neighbour {
 /// `objects`, the first of which the others are under, as they are now.
 fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
     let among: HashSet<Entity> = objects.iter().copied().collect();
-    let save = shown.driver.capture_for_copies(shown.world, &among);
+    let mut save = shown.driver.capture_for_copies(shown.world, &among);
     let root = *objects.first()?;
     // One that is not saved has no copy: nothing says what it is made of.
-    save.objects.get(shown.world.stable_id_of(root)?)?;
+    let state = save.objects.get_mut(shown.world.stable_id_of(root)?)?;
+    // Its folder may stand elsewhere there, or go: the copy is in none.
+    state.parent = Some(ParentState::None);
+    let place = place_in_world(shown.world, root);
+    state.transform = place.and_then(|place| TransformState::of(&place));
     let numbered = objects.iter().filter_map(|object| {
         let id = shown.world.stable_id_of(*object)?;
         Some((object.bits(), id.to_owned()))

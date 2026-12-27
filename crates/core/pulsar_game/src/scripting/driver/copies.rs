@@ -84,7 +84,7 @@ impl ScriptDriver {
     ) {
         for id in ids {
             let copy = world.entity_for(id).filter(|it| is_copied(world, *it));
-            // What it is in may be the level's own folder, which stays.
+            // A script here may have put it under what is no copy, which stays.
             let parents = std::iter::successors(copy, |object| {
                 let parent = world.parent_of(*object);
                 parent.filter(|parent| is_copied(world, *parent))
