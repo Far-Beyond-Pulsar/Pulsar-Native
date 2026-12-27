@@ -239,7 +239,7 @@ def flat(level, arguments, chance):
 
 
 def planet(radius, gravity, seed):
-    return component("VoxelTerrainComponent", shape="Sphere", planet_radius=radius, generator_id="helio.terrain", generator_version=1, seed=seed, gravity=gravity)
+    return component("VoxelTerrainComponent", enabled=True, voxel_size=0.1, editable=True, source_revision=0, shape="Sphere", planet_radius=radius, generator_id="helio.terrain", generator_version=1, seed=seed, gravity=gravity)
 
 
 def planets(level, arguments, chance):

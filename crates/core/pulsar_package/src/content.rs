@@ -163,12 +163,13 @@ pub(crate) fn cook_content(
 /// The project's trait index, to ship into the pak: a packaged game checks
 /// its classes' traits against the same index the editor writes (the
 /// PlayerCharacter possession check reads it), so the pak ships it beside
-/// the project settings. `None` when the project has none (a failed
+/// the project settings, with what the plugins' classes implement
+/// (`TraitIndex::to_ship`). `None` when the project has none (a failed
 /// rebuild): the game falls back to the engine's and the plugins' traits.
 fn trait_index_file(project: &Path) -> Option<(String, Vec<u8>)> {
     let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
-    let bytes = virtual_fs::read_file(&project.join(rel)).ok()?;
-    Some((rel.to_owned(), bytes))
+    let index = pulsar_traits::TraitIndex::load(project).ok()?;
+    Some((rel.to_owned(), index.to_ship().ok()?))
 }
 
 /// Compile the project's scripts; any error stops packaging, warnings go to
@@ -1427,10 +1428,12 @@ mod asset_dependency_tests {
         let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
         let path = project.path().join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"{\"schema_version\": 3}").unwrap();
+        let stored = br#"{"schema_version": 3, "traits": [], "implementers": []}"#;
+        std::fs::write(&path, stored).unwrap();
         let (shipped_rel, bytes) = trait_index_file(project.path()).unwrap();
         assert_eq!(shipped_rel, ".pulsar/trait_index.json");
-        assert_eq!(bytes, b"{\"schema_version\": 3}");
+        let index: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(index["schema_version"], 3);
     }
 
     const GADGET: &str = "0d6b1c52-7a1f-4a43-9a0e-3f1f6f0f2a11";
