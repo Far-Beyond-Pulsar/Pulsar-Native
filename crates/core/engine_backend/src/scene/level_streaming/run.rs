@@ -146,6 +146,12 @@ impl LevelStreaming {
             && !self.destroyed.contains(stable_id)
     }
 
+    /// Whether `stable_id` is one of the level's objects that stream, wherever
+    /// it is now.
+    pub fn is_of_level(&self, stable_id: &str) -> bool {
+        self.plan.unit_of.contains_key(stable_id)
+    }
+
     /// Whether what the source `id` of the last step wants is in the world.
     pub fn area(&self, id: SourceId) -> AreaState {
         self.grid.area(id)
