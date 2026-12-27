@@ -1202,13 +1202,22 @@ fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Que
             (light(with) - light(&without)) * 100.0
         };
         let (left, right) = ((8, 150), (170, 312));
-        // The media make their density on a worker first, however fast the frames.
+        // The media make their density on a worker first, however fast the
+        // frames: wait until both copies show what is asserted of them below.
+        // Light in the open alone is no sign of that: a frame of the new objects
+        // can differ by a little before their effect is drawn, and ended the
+        // wait then.
         let started = std::time::Instant::now();
-        while added(&frames.render(&mut renderer, 1), right).abs() < 0.1
-            && started.elapsed().as_secs() < 60
-        {
+        loop {
+            let frame = frames.render(&mut renderer, 1);
+            let shown = added(&frame, right) > 0.3 && added(&frame, left) < -0.2;
+            if shown || started.elapsed().as_secs() >= 60 {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        let waited = started.elapsed().as_secs_f32();
+        eprintln!("[{tier}] {name}: waited {waited:.1} s for it");
         let with = frames.render(&mut renderer, 24);
         dump(&format!("{tier}_{name}_shadow"), &with);
         let (shadowed, sunlit) = (added(&with, left), added(&with, right));
