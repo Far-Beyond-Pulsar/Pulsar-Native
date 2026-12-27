@@ -207,6 +207,68 @@ fn a_requested_level_streams_around_the_viewer() {
     assert!(!ghost);
 }
 
+/// The log of a test.
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A script looks for an object whose cell is out: it finds nothing, as for one
+/// that does not exist, and the log names the object, once.
+#[test]
+fn a_script_that_misses_what_is_out_is_told_so() {
+    use pulsar_script_vm::{Host, Value};
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("a.level"), row_of_blocks("a", true)).unwrap();
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    game.set_blocking_level_loads(true);
+    game.request_level("a.level");
+    game.tick_once();
+
+    let runtime = crate::scripting::new_runtime();
+    let find = runtime.natives().get("world::find_by_stable_id").unwrap();
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let mut found = Vec::new();
+    {
+        let _logged = tracing::subscriber::set_default(subscriber);
+        for _ in 0..2 {
+            for id in ["a0", "a90", "nowhere"] {
+                let mut store = game.scene_store.write();
+                let mut host = Host::new(&mut store.world, Entity::DANGLING);
+                found.push(find.call(&mut host, &mut [Value::from(id)]).unwrap());
+            }
+            game.tick_once();
+        }
+    }
+    pulsar_content::set_current(before);
+
+    let nothing = Value::Entity(Entity::DANGLING);
+    assert_ne!(found[0], nothing, "it is there");
+    assert_eq!((&found[1], &found[2]), (&nothing, &nothing));
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(log.matches("\"a90\"").count(), 1, "{log}");
+    assert!(!log.contains("\"a0\"") && !log.contains("nowhere"), "{log}");
+}
+
 /// A plugin's listener: the cells it was told are in, by the level's first
 /// object of the test that plays it.
 mod heard {
