@@ -156,7 +156,10 @@ impl LevelGrid {
             }
             // Some bodies say how fast they go in the world, and some how fast
             // over the ground they stand on, whatever that does. Nothing goes
-            // over ground at the speed of a planet: it is the smaller one.
+            // over ground at the speed of a planet: it is the smaller one. A
+            // source that says nothing of its speed has 0, which is right too.
+            // It is wrong only for who goes against a moving ground about as
+            // fast as it moves: then too little is looked ahead for.
             let ground = if self.step > 0.0 {
                 (position - frame.before.transform_point3(here)) / self.step
             } else {
@@ -206,7 +209,9 @@ impl LevelGrid {
             // What lies ahead is on the ground it goes over, not on the way of
             // the planet under it. A space smaller than the range, such as a
             // train, is no ground: all of it is near, and what comes towards it
-            // is outside.
+            // is outside. The gap: from a moving space larger than the range,
+            // such as a carrier, what the level has ahead comes in at the range
+            // and not before.
             let viewer = StreamingBody {
                 position: source.position,
                 velocity: source.velocity,

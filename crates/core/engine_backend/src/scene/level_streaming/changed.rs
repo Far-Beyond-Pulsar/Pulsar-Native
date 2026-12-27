@@ -9,7 +9,8 @@
 //! it is of classes that stream, it is about where the level has it, nothing
 //! else was put into it, and no script holds one of its objects
 //! ([`LevelStreaming::let_changed_leave`]). Any other stays until the level
-//! ends.
+//! ends or its layer is turned off. That takes a unit out wherever it is and
+//! whoever holds it; only one that is not whole stays.
 
 use std::collections::HashSet;
 use std::ops::Range;
