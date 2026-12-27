@@ -230,6 +230,12 @@ impl Panel for LevelEditorPanel {
         }
         self.viewport
             .update(cx, |v, _| v.set_tab_active(true, active));
+        if let Some(game) = &self.game_panel {
+            game.update(cx, |game, cx| {
+                game.set_tab_active(true, active);
+                cx.notify();
+            });
+        }
         // Split-off viewports are inside this tab too.
         for extra in self.extra_viewports.live() {
             if let Some(panel) = extra.panel.upgrade() {
@@ -388,21 +394,29 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_top_view))
             .on_action(cx.listener(Self::on_front_view))
             .on_action(cx.listener(Self::on_side_view))
+            // The active tool mode has the keys first. Registered before the
+            // shortcuts below, which a consumed key never reaches.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.is_held || !this.has_editor_keys(window, cx) {
+                    return;
+                }
+                let key = &event.keystroke;
+                let consumed = if key.key == "escape" && !key.modifiers.modified() {
+                    this.mode_takes_command(crate::tool_modes::EditorCommand::Cancel, cx)
+                } else {
+                    this.mode_takes_key(key, cx)
+                };
+                if consumed {
+                    cx.stop_propagation();
+                }
+            }))
             // Conventional tool shortcuts; camera navigation owns keys during capture.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // Ignore repeats so releasing RMB while a movement key is still
                 // held cannot unexpectedly switch tools.
-                if !this.focus_handle.contains_focused(window, cx)
-                    // A search or property field is a child of this panel:
-                    // its letters are text, not tool keys.
-                    || window.has_focused_input(cx)
+                if !this.has_editor_keys(window, cx)
                     || event.is_held
                     || window.pressed_mouse_button().is_some()
-                    || this
-                        .viewport_panel
-                        .as_ref()
-                        .and_then(|panel| panel.upgrade())
-                        .is_some_and(|panel| panel.read(cx).is_camera_navigating())
                     || event.keystroke.modifiers.control
                     || event.keystroke.modifiers.alt
                     || event.keystroke.modifiers.shift

@@ -93,6 +93,8 @@ pub struct SettingsScreen {
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
 
     pub(crate) has_pending_changes: bool,
+    /// Counts written settings, so a save knows of those made while it ran.
+    pub(crate) edits: u64,
     /// What each unsaved write changed, oldest first.
     pub(crate) unsaved: Vec<store::Before>,
     /// A changed setting applies only after the editor restarts.
@@ -200,6 +202,7 @@ impl SettingsScreen {
             fields: HashMap::new(),
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
+            edits: 0,
             unsaved: Vec::new(),
             restart_required: false,
             rebuilding: false,

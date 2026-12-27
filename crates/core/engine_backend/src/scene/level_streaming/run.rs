@@ -8,9 +8,12 @@ use pulsar_scene::format::SceneObject;
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
 use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::instances::decode_record;
+use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::plan::{part_of, StreamedCells};
+use super::written::Written;
 use super::{length, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
@@ -58,6 +61,8 @@ pub struct LevelStreaming {
     unit_of: HashMap<String, usize>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
+    /// The component instances play wrote to.
+    written: Written,
     work: Option<Work>,
     /// Where the sources were when everything near them was in and the rest
     /// was out.
@@ -79,6 +84,7 @@ impl LevelStreaming {
             units: vec![Presence::Out; plan.units.len()],
             unit_of,
             destroyed: HashSet::new(),
+            written: Written::default(),
             work: None,
             settled_at: None,
             plan,
@@ -118,12 +124,32 @@ impl LevelStreaming {
         self.work.is_none() && (sources.is_empty() || self.settled_at.as_ref().is_some_and(there))
     }
 
+    /// Read which component values play wrote. For a tick that does not
+    /// [`step`](Self::step): what is not read in time makes every instance of
+    /// its class be compared when its cell leaves.
+    pub fn follow(&mut self, world: &World) {
+        self.written.follow(world);
+    }
+
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are.
     pub fn step(&mut self, world: &mut World, sources: &[[f64; 3]], budget: Duration) -> bool {
         profiling::profile_scope!("level_streaming::step");
         let started = Instant::now();
+        self.written.follow(world);
+        let settled = self.work_until(world, sources, started, budget);
+        self.written.skip(world);
+        settled
+    }
+
+    fn work_until(
+        &mut self,
+        world: &mut World,
+        sources: &[[f64; 3]],
+        started: Instant,
+        budget: Duration,
+    ) -> bool {
         loop {
             let Some(work) = self.work.take().or_else(|| self.next_work(world, sources)) else {
                 return true;
@@ -325,8 +351,7 @@ impl LevelStreaming {
             && world.descendants_of(Some(entity)).len() + 1 == here.len()
             && here.iter().all(|(object, entity)| {
                 let records = component_records_of(authored, object);
-                let enabled: Vec<bool> = records.iter().map(|record| record.enabled).collect();
-                is_as_authored(world, *entity, object, &enabled)
+                is_as_authored(world, *entity, object, records, &self.written)
             });
         if !as_authored {
             return Presence::Stays;
@@ -341,13 +366,14 @@ fn of_start(cell: &super::plan::Cell, plan: &StreamedCells) -> usize {
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene
-/// model goes: place, parent, name, visibility, props and which components it
-/// has. The components' own values are not compared.
+/// model goes: place, parent, name, visibility, props, which components it has
+/// and their values. Only the values play wrote to are compared.
 fn is_as_authored(
     world: &World,
     entity: Entity,
     object: &SceneObject,
-    components_enabled: &[bool],
+    records: Vec<ComponentRecord>,
+    written: &Written,
 ) -> bool {
     let transform = TransformValue {
         position: object.world_position(),
@@ -366,8 +392,39 @@ fn is_as_authored(
         && world
             .get::<RenderProps>(entity)
             .is_some_and(|props| props.props == object.props)
-        && attachments::instances(world, entity)
+        && has_authored_components(world, entity, records, written)
+}
+
+fn has_authored_components(
+    world: &World,
+    entity: Entity,
+    records: Vec<ComponentRecord>,
+    written: &Written,
+) -> bool {
+    let instances = attachments::instances(world, entity);
+    instances.len() == records.len()
+        && instances
             .into_iter()
-            .map(|instance| attachments::is_enabled(world, instance))
-            .eq(components_enabled.iter().copied())
+            .zip(records)
+            .all(|(instance, record)| {
+                attachments::is_enabled(world, instance) == record.enabled
+                    && attachments::meta(world, instance)
+                        .is_some_and(|meta| meta.class_name == record.class_name)
+                    && (!written.contains(instance) || has_authored_value(world, instance, record))
+            })
+}
+
+/// Whether the value of `instance` is what a load makes of `record`, as far as
+/// a level or a save can say it. A system may have written to it and changed
+/// nothing of that.
+fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
+    profiling::profile_scope!("level_streaming::compare_value");
+    let record = record.into_instance();
+    let now = instance_engine_class(world, instance).and_then(|value| value.to_json().ok());
+    let authored = decode_record(&record).ok().flatten().and_then(|value| {
+        value_engine_class(&record.class_name, value.as_ref())?
+            .to_json()
+            .ok()
+    });
+    now.is_some() && now == authored
 }

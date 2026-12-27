@@ -5,7 +5,7 @@
 //! always in the same place however many configurations there are.
 
 use engine_state::build_config::{
-    BuildConfiguration, PLAY_IN_EDITOR_ID, build_configurations, ensure_loaded, persist,
+    BuildConfiguration, PLAY_IN_EDITOR_ID, build_configurations, ensure_loaded,
 };
 use gpui::{
     App, AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
@@ -125,7 +125,7 @@ impl BuildPicker {
 
     fn select(&mut self, id: &str, cx: &mut Context<Self>) {
         build_configurations().update(|store| store.select(id));
-        persist();
+        crate::configurator::persist_in_background();
         cx.emit(DismissEvent);
     }
 
