@@ -76,8 +76,6 @@ pub(super) struct Cell {
     pub(super) bounds: Box3,
     /// Around what of it is solid to bodies; [`Box3::EMPTY`] when nothing is.
     pub(super) solid: Box3,
-    /// How near a source brings it in.
-    pub(super) range: f64,
     /// Its objects and their components, unit after unit; `None` while they
     /// are only on disk.
     pub(super) file: Option<Arc<SceneFile>>,
@@ -473,6 +471,9 @@ impl<'a> References<'a> {
     }
 }
 
+/// The grid level of what reaches further than any world.
+const LARGEST: f64 = 100.0;
+
 /// A cell's key: its grid level, then its place.
 pub(super) type Place = (i32, [i64; 3]);
 
@@ -488,7 +489,7 @@ fn take_units(
         let level = (bounds.diagonal() / settings.cell_size)
             .log2()
             .ceil()
-            .max(0.0);
+            .clamp(0.0, LARGEST);
         let side = settings.cell_size * level.exp2();
         let place = bounds.centre().map(|c| (c / side).floor() as i64);
         by_place.entry((level as i32, place)).or_default().push(top);
@@ -531,7 +532,6 @@ fn take_units(
             place,
             bounds,
             solid,
-            range: settings.load_range * f64::from(place.0).exp2(),
             objects: own_objects.len(),
             file: Some(Arc::new(part_of(
                 file,

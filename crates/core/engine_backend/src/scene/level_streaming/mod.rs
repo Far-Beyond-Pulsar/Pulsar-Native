@@ -14,6 +14,7 @@
 use std::any::Any;
 
 mod bodies;
+mod grid;
 mod plan;
 mod run;
 mod store;

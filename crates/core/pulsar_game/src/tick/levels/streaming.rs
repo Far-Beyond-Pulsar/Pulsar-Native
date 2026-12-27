@@ -14,7 +14,8 @@ use crate::save::sublevels;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
-/// Where the level is seen from: the viewer, and the player's view target.
+/// Where the level is seen from: the viewer, and the local player's view
+/// target.
 pub(in crate::tick) fn viewed_from(world: &World, targets: &ViewTargets) -> Vec<[f64; 3]> {
     let mut sources = vec![world.asset_focus()];
     sources.extend(
@@ -59,14 +60,22 @@ impl TickLoop {
             return;
         };
         profiling::profile_scope!("TickLoop::stream_level");
+        let characters = self.scripts.as_ref().map(|driver| {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.characters().map(|(_, it)| it).collect::<Vec<_>>()
+        });
         let sources = {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
-            let sources = viewed_from(&store.world, &self.view_targets);
+            let mut sources = viewed_from(&store.world, &self.view_targets);
+            // On a server, what is around each player on another machine.
+            let places = characters.into_iter().flatten();
+            let places = places.filter_map(|it| world_transform_of(&store.world, it));
+            sources.extend(places.map(|transform| transform.position));
             streaming.follow_bodies(&store.world);
+            let settled = streaming.is_settled(&sources);
             // Or there is nothing to do but wait for the disk.
-            let waits = !self.levels.blocking && streaming.is_reading();
-            if waits || streaming.is_settled(&sources) {
+            if settled || !self.levels.blocking && streaming.is_reading() {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
                 return;
@@ -89,6 +98,22 @@ impl TickLoop {
             },
             |_, streaming, id| streaming.is_streamed_out(id),
         );
+    }
+
+    /// The object `stable_id` of the level, which stays in the world from now
+    /// on wherever the players are: it is not only scenery any more.
+    pub(crate) fn keep_from_streaming(&mut self, world: &mut World, stable_id: &str) {
+        if let Some(streaming) = &mut self.levels.streaming {
+            streaming.keep(world, stable_id);
+        }
+    }
+
+    /// The server destroyed the object `stable_id` of the level, which may not
+    /// be here.
+    pub(crate) fn destroyed_elsewhere(&mut self, stable_id: &str) {
+        if let Some(streaming) = &mut self.levels.streaming {
+            streaming.destroy(stable_id);
+        }
     }
 
     /// Show what the level's displays ask for now, and take the rest out: the

@@ -464,7 +464,7 @@ impl TickLoop {
     /// played. `false`, and the world untouched, when it does not stream.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
         let streams = StreamingSettings::of(self.world_roles.settings()).is_some();
-        if !streams || !self.may_stream() {
+        if !streams {
             return false;
         }
         self.end_level();
