@@ -41,6 +41,7 @@ mod view_natives;
 
 pub use commands::WorldCommand;
 pub use driver::GameInstanceEntity;
+pub(crate) use driver::read_class_modules;
 pub use driver::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, DriverReport,
     LockTimes, ReloadRequests, ScriptDriver, ScriptingConfig, MODULE_BINARY_FILE, MODULE_JSON_FILE,
@@ -149,10 +150,29 @@ pub fn capability_policy(
 /// classes and global scripts, with the limits and capability allowlist of
 /// its `Pulsar/project.json` in that file's profile.
 pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver {
-    let settings = content.settings();
+    ScriptDriver::new(content_runtime(&content.settings()), content.root())
+}
+
+/// [`new_content_driver`] over what was read ahead for a Play session.
+pub(crate) fn new_read_content_driver(
+    content: &pulsar_content::ContentRoot,
+    read: crate::play_content::PlayScripts,
+) -> ScriptDriver {
+    let runtime = content_runtime(&read.settings);
+    ScriptDriver::with_read_parts(
+        runtime,
+        content.root(),
+        read.registry,
+        read.config,
+        read.traits,
+        read.modules,
+    )
+}
+
+fn content_runtime(settings: &pulsar_content::ProjectSettings) -> ScriptRuntime {
     let mut runtime = new_runtime();
-    runtime.set_limits(script_limits(&settings));
-    runtime.set_capabilities(capability_policy(&settings));
+    runtime.set_limits(script_limits(settings));
+    runtime.set_capabilities(capability_policy(settings));
     tracing::info!(
         profile = settings.profile.as_str(),
         budget = runtime.limits().instruction_budget,
@@ -161,7 +181,7 @@ pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver
         capabilities = ?settings.scripting.allowed_capabilities,
         "Script runtime limits"
     );
-    ScriptDriver::new(runtime, content.root())
+    runtime
 }
 
 // ---- class component slots ------------------------------------------

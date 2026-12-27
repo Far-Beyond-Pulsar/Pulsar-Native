@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use engine_backend::services::gpu_renderer::GpuRenderer;
 
 use super::{
-    level_edit::LevelEditMode, CameraFrame, ToolModeContext, ToolModeId, ToolPointerEvent,
-    ToolPointerResult, ViewportFrame,
+    level_edit::LevelEditMode, CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId,
+    ToolPointerEvent, ToolPointerResult, ViewportFrame,
 };
 use crate::state::LevelEditorState;
 
@@ -40,6 +40,52 @@ impl ToolModeDispatcher {
         camera: CameraFrame,
         viewport: ViewportFrame,
     ) -> ToolPointerResult {
+        Self::with_selected(state, gpu_engine, camera, viewport, |mode, ctx| {
+            mode.on_pointer(event, ctx)
+        })
+    }
+
+    /// Offer a key to the active mode; whether it consumed it.
+    pub fn dispatch_key(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        key: &gpui::Keystroke,
+        camera: CameraFrame,
+    ) -> bool {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            camera,
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_key(key, ctx),
+        )
+    }
+
+    /// Offer an editor command to the active mode; whether it consumed it.
+    pub fn dispatch_command(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        command: EditorCommand,
+        camera: CameraFrame,
+    ) -> bool {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            camera,
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_command(command, ctx),
+        )
+    }
+
+    /// Run `run` on the active mode, which is taken out of the registry while
+    /// it holds the state.
+    fn with_selected<R>(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        camera: CameraFrame,
+        viewport: ViewportFrame,
+        run: impl FnOnce(&mut dyn ToolMode, &mut ToolModeContext) -> R,
+    ) -> R {
         let (mut active_mode, idx) = state
             .editor
             .tool_mode_registry
@@ -51,7 +97,7 @@ impl ToolModeDispatcher {
                 camera,
                 viewport,
             };
-            active_mode.on_pointer(event, &mut ctx)
+            run(active_mode.as_mut(), &mut ctx)
         };
         state
             .editor
@@ -112,5 +158,95 @@ impl ToolModeDispatcher {
             .editor
             .tool_mode_registry
             .restore_swapped(new_idx, new_mode);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_backend::services::gpu_renderer::GpuRendererBuilder;
+
+    /// Consumes Delete and the X key, nothing else.
+    #[derive(Clone)]
+    struct FaceMode;
+
+    impl ToolMode for FaceMode {
+        fn id(&self) -> ToolModeId {
+            ToolModeId("test.faces")
+        }
+        fn label(&self) -> String {
+            "Faces".into()
+        }
+        fn icon(&self) -> ui::IconName {
+            ui::IconName::BoxIso
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn on_mode_entered(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_mode_exited(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_pointer(
+            &mut self,
+            _event: &ToolPointerEvent,
+            _ctx: &mut ToolModeContext,
+        ) -> ToolPointerResult {
+            ToolPointerResult::PassThrough
+        }
+        fn on_key(&mut self, key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
+            key.key == "x"
+        }
+        fn on_command(&mut self, command: EditorCommand, _ctx: &mut ToolModeContext) -> bool {
+            command == EditorCommand::Delete
+        }
+        fn clone_box(&self) -> Box<dyn ToolMode> {
+            Box::new(self.clone())
+        }
+    }
+
+    #[test]
+    fn keys_and_commands_go_to_the_active_mode_first() {
+        // Never drawn with: no GPU.
+        let gpu = Mutex::new(GpuRendererBuilder::new(1, 1).build());
+        let mut state = LevelEditorState::new();
+        let camera = CameraFrame::default();
+        let key = |name: &str| gpui::Keystroke {
+            key: name.into(),
+            ..Default::default()
+        };
+        let command = |state: &mut LevelEditorState, command| {
+            ToolModeDispatcher::dispatch_command(state, &gpu, command, camera)
+        };
+
+        // Level Edit consumes nothing.
+        assert!(!command(&mut state, EditorCommand::Delete));
+        assert!(!ToolModeDispatcher::dispatch_key(
+            &mut state,
+            &gpu,
+            &key("x"),
+            camera
+        ));
+
+        state.editor.tool_mode_registry.register(Box::new(FaceMode));
+        state
+            .editor
+            .tool_mode_registry
+            .select(ToolModeId("test.faces"), None);
+        assert!(command(&mut state, EditorCommand::Delete));
+        assert!(!command(&mut state, EditorCommand::Duplicate));
+        assert!(!command(&mut state, EditorCommand::Cancel));
+        assert!(ToolModeDispatcher::dispatch_key(
+            &mut state,
+            &gpu,
+            &key("x"),
+            camera
+        ));
+        assert!(!ToolModeDispatcher::dispatch_key(
+            &mut state,
+            &gpu,
+            &key("w"),
+            camera
+        ));
+        // The mode is back in the registry afterwards.
+        assert_eq!(state.editor.tool_mode_registry.selected().label(), "Faces");
     }
 }

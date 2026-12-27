@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    global, owner_label, FrameTarget, RenderRuntimes, RuntimeDescription, RuntimeState,
-    SharedRenderer, UpdateMode,
+    global, owner_label, AnyRenderer, FrameTarget, RenderRuntimes, RuntimeDescription,
+    RuntimeState, UpdateMode,
 };
 
 pub(super) struct Runtime {
     pub(super) id: u64,
     pub(super) description: Mutex<RuntimeDescription>,
-    pub(super) renderer: SharedRenderer,
+    pub(super) renderer: AnyRenderer,
     pub(super) output: Mutex<Option<Arc<dyn FrameTarget>>>,
     pub(super) state: Mutex<RuntimeState>,
     /// The owner asked to pause or stop it (cleared by resume).
@@ -195,7 +195,7 @@ impl RuntimeHandle {
     }
 
     /// The renderer, for what the owner drives (camera, selection, mailbox).
-    pub fn renderer(&self) -> &SharedRenderer {
+    pub fn renderer(&self) -> &AnyRenderer {
         &self.runtime.renderer
     }
 
@@ -272,6 +272,13 @@ impl RuntimeHandle {
     /// Ask for `n` more frames (an [`UpdateMode::OnDemand`] runtime).
     pub fn request_frames(&self, n: u32) {
         self.runtime.demanded.fetch_add(n, Ordering::AcqRel);
+        global().wake();
+    }
+
+    /// Ask for a frame unless one is owed already: for an owner that asks
+    /// every time its state changes, faster than frames are drawn.
+    pub fn want_frame(&self) {
+        self.runtime.demanded.fetch_max(1, Ordering::AcqRel);
         global().wake();
     }
 
