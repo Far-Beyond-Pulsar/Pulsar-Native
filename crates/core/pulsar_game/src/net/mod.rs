@@ -69,6 +69,7 @@ pub use slots::InStep;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -529,7 +530,7 @@ impl TickLoop {
         if !store.world.is_alive(entity) {
             return;
         }
-        if let Some(id) = store.world.stable_id_of(entity).map(str::to_owned) {
+        if let Some(id) = SceneWorldExt::stable_id_of(&store.world, entity).map(str::to_owned) {
             self.keep_from_streaming(&mut store.world, &id);
         }
         store.world.insert(entity, Replicated);
