@@ -7,7 +7,7 @@ use pulsar_script_vm::{
 use std::collections::HashMap;
 
 use super::ScriptRuntime;
-use crate::class::{Class, ScriptInstance, BEGIN_PLAY, END_PLAY};
+use crate::class::{Class, ScriptInstance, BEGIN_PLAY, CONSTRUCT, END_PLAY};
 use crate::latent;
 use crate::RuntimeError;
 
@@ -26,6 +26,11 @@ impl ScriptRuntime {
             .filter_map(|id| self.run_lifecycle(id, BEGIN_PLAY, world).err())
             .inspect(|err| tracing::warn!("{err}"))
             .collect()
+    }
+
+    /// Run the construction hook of one instance, when its class has one.
+    pub fn construct(&mut self, object_id: &str, world: &mut World) -> Result<(), RuntimeError> {
+        self.run_lifecycle(object_id, CONSTRUCT, world)
     }
 
     /// Run `begin_play` of one spawned instance now, instead of at the next
@@ -215,6 +220,7 @@ impl ScriptRuntime {
             return Ok(());
         };
         let func = match event {
+            CONSTRUCT => class.entries.construct,
             BEGIN_PLAY => class.entries.begin_play,
             END_PLAY => class.entries.end_play,
             _ => class.entries.tick,

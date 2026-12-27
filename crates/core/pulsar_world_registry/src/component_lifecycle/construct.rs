@@ -3,6 +3,7 @@
 use super::session::{PendingConstruct, Session};
 use super::tick::lifecycles;
 use pulsar_component_lifecycle::{ActorCx, ActorRegistration, ConstructInfo, ConstructReason};
+use crate::pulsar_scene_model::level_instances::despawn_orphan_parts;
 use pulsar_events::EventHub;
 use pulsar_hot_code::current;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
@@ -57,10 +58,12 @@ pub(super) fn absorb_construct_changes(
         return true;
     }
     let pending = construct.pending.entry(component_type).or_default();
+    let removed = &mut construct.removed;
     for change in &state.scratch {
         match change.kind {
             ComponentChangeKind::Removed => {
                 pending.remove(&change.entity.bits());
+                removed.push(change.entity);
             }
             kind => {
                 if own(change.entity) {
@@ -111,6 +114,8 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
 
     let mut scanned = false;
     if std::mem::take(&mut state.construct.rescan) {
+        // A restore or load may have taken instances away with no journal to read.
+        despawn_orphan_parts(world);
         // The content changed wholesale: forget what was pending and read
         // fresh from the head of every journal.
         state.construct.cursors.clear();
@@ -133,6 +138,10 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
     }
     if scanned {
         state.construct.stats.rescans += 1;
+    }
+    // The generated parts of the instances removed since the last pump.
+    if !std::mem::take(&mut state.construct.removed).is_empty() {
+        despawn_orphan_parts(world);
     }
 
     let mut delivered = 0;
