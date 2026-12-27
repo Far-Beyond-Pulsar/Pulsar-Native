@@ -26,6 +26,8 @@ pub enum RegionsBusy {
     InUse,
     /// The level is being written.
     Saving,
+    /// The level has to stay as it is: it is being converted, or regions open.
+    Held,
 }
 
 impl RegionsBusy {
@@ -35,6 +37,7 @@ impl RegionsBusy {
             Self::Unsaved => rust_i18n::t!("LevelEditor.RegionsPanel.SaveFirst"),
             Self::InUse => rust_i18n::t!("LevelEditor.RegionsPanel.InUse"),
             Self::Saving => rust_i18n::t!("LevelEditor.RegionsPanel.Saving"),
+            Self::Held => rust_i18n::t!("LevelEditor.Regions.Held"),
         }
         .into_owned()
     }
@@ -48,9 +51,11 @@ impl SceneDomain {
     }
 
     /// Why no region opens or closes now, if so.
-    fn regions_busy(&self) -> Option<RegionsBusy> {
+    pub(crate) fn regions_busy(&self) -> Option<RegionsBusy> {
         if self.collab.is_some() || self.is_play_mode() || self.is_loading() {
             Some(RegionsBusy::InUse)
+        } else if self.is_held() {
+            Some(RegionsBusy::Held)
         } else {
             self.is_saving().then_some(RegionsBusy::Saving)
         }
@@ -61,9 +66,12 @@ impl SceneDomain {
         Arc::strong_count(&self.saving) > 1
     }
 
-    /// Whether an undo has to wait: it may have to open a region, and a save
-    /// is running. The person is told.
-    pub(super) fn waits_for_a_save(&mut self) -> bool {
+    /// Whether an undo has to wait: the level is held, or a save is running and
+    /// the undo may have to open a region. The person is told.
+    pub(super) fn history_waits(&mut self) -> bool {
+        if self.refuses_edits() {
+            return true;
+        }
         let waits = self.is_saving() && !split_files::closed_regions(&self.world()).is_empty();
         if waits {
             self.pending_notice = Some(RegionsBusy::Saving.text());

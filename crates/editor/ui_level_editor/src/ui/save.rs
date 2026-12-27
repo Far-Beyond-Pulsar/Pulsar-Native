@@ -45,6 +45,7 @@ use rust_i18n::t;
 use ui::ContextModal as _;
 
 use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
+use crate::state::regions::RegionsBusy;
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -320,6 +321,11 @@ pub(crate) fn snapshot(
         }
         if state.scene.is_loading() {
             return Err("The level is still loading: save when it has finished".into());
+        }
+        // Its files are being written in another form, or parts of it have come
+        // into the world without their components.
+        if state.scene.is_held() {
+            return Err(RegionsBusy::Held.text());
         }
         if kind == SaveKind::Level {
             state.scene.has_unsaved_changes = false;

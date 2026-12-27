@@ -500,6 +500,50 @@ fn open_siblings_swap_around_a_closed_one() {
     assert_eq!(roots, expected);
 }
 
+/// The level's files are written in another form: what is done or saved in the
+/// meantime would not be in them, or damage them.
+#[test]
+fn a_level_that_is_converted_stays_as_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let rename = |name: &str| {
+        let command = SceneCommand::SetName {
+            id: id.clone(),
+            name: name.into(),
+        };
+        execute_command(&mut editor.state.write(), command).changed
+    };
+    let begin = || editor.state.read().scene.begin_converting(&editor.level);
+    assert!(rename("Mill"));
+    editor.state.write().scene.has_unsaved_changes = true;
+    assert_eq!(begin().unwrap_err(), RegionsBusy::Unsaved);
+    editor.save();
+    {
+        let _saving = Arc::clone(&editor.state.read().scene.saving);
+        assert_eq!(begin().unwrap_err(), RegionsBusy::Saving);
+    }
+
+    let held = begin().unwrap();
+    assert!(!rename("Inn"));
+    assert!(!editor.state.write().scene.undo());
+    assert!(editor.state.write().scene.pending_notice.is_some());
+    assert!(save_now(&editor.state, &editor.level, None).is_err());
+    assert_eq!(begin().unwrap_err(), RegionsBusy::Held);
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    let close = editor.state.write().scene.close_regions(&here);
+    assert_eq!(close, Err(RegionsBusy::Held));
+    assert!(editor.id("Mill").is_some());
+
+    // Another level that opens is not held.
+    let other = sea(folder.path(), 1.0, true);
+    load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
+    let mut state = editor.state.write();
+    state.scene.set_current_scene(Some(other), false);
+    assert!(!state.scene.is_held());
+    drop((state, held));
+}
+
 /// Save as Default while the default level is the one that is open.
 #[test]
 fn a_copy_over_the_level_itself_leaves_it_split() {

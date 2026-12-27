@@ -132,6 +132,9 @@ pub struct SceneDomain {
     pub pending_notice: Option<String>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
+    /// Shared with whoever needs the level to stay as it is
+    /// ([`super::held::Held`]).
+    pub(super) held: Arc<()>,
 }
 
 /// One undoable change to a level.
@@ -267,6 +270,7 @@ impl Default for SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             saving: Arc::default(),
+            held: Arc::default(),
         }
     }
 }
@@ -303,6 +307,7 @@ impl SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             saving: Arc::default(),
+            held: Arc::default(),
         }
     }
 
@@ -441,6 +446,7 @@ impl SceneDomain {
         if !keep_history {
             self.history = new_history();
             self.level_epoch = self.level_epoch.wrapping_add(1);
+            self.held = Arc::default();
         }
         self.document = document;
         self.adopt_history();
@@ -821,7 +827,7 @@ impl SceneDomain {
     /// edit that can no longer be reverted is dropped; one whose closed regions
     /// cannot be read stays. Those are read here, on the calling thread.
     pub fn undo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {
@@ -873,7 +879,7 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {

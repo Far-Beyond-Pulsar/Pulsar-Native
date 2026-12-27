@@ -40,6 +40,9 @@ pub(crate) fn begin_pie(
         );
         return;
     }
+    if shared_state.write().scene.refuses_edits() {
+        return;
+    }
     enter_play(&mut shared_state.write());
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {

@@ -258,6 +258,8 @@ LevelEditor.Regions.AskSplit: "The level is saved and written as one file per ob
 LevelEditor.Regions.AskOneFile: "The level is saved and written as one file again, and the folder with its objects is deleted."
 LevelEditor.Regions.NoFile: "Save the level first."
 LevelEditor.Regions.InUse: "Not while a game plays or others edit the level."
+LevelEditor.Regions.Held: "The level is being converted, or its regions open. Try again when that has ended."
+LevelEditor.Regions.Lost: "What you changed while the level was converted is not in it."
 LevelEditor.Regions.Problems: "%{count} of the level's files have a problem; the log says which. Nothing was changed."
 LevelEditor.Streaming.Title: "Streaming del livello"
 LevelEditor.Streaming.StreamDistant: "Trasmetti gli oggetti distanti"
