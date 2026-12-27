@@ -12,6 +12,8 @@ use crate::scene::runtime_level::{version_string, PreparedLevelFile};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KeptReason {
     Camera,
+    /// Someone said so ([`super::super::ALWAYS_LOADED_PROP`]).
+    AlwaysLoaded,
     /// It defines a coordinate space or belongs to a content space.
     CoordinateSpace,
     /// A component's class declares no reach.

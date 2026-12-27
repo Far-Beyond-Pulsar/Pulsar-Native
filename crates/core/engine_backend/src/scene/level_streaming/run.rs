@@ -16,8 +16,10 @@ use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::bodies::bodies_of;
+use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
+use super::layers;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
@@ -29,10 +31,11 @@ use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibi
 
 /// Whether a unit is in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Presence {
+pub(super) enum Presence {
     Out,
     In,
-    /// Play changed it, so it is the world's until the level ends.
+    /// Play changed it, and it cannot leave as it is ([`super::changed`]), so it
+    /// is the world's until the level ends.
     Stays,
 }
 
@@ -56,10 +59,21 @@ enum Did {
 
 /// The cells of the level in the world; see the module doc.
 pub struct LevelStreaming {
-    plan: StreamedCells,
+    pub(super) plan: StreamedCells,
     /// Says which cells come and go, and when.
     grid: LevelGrid,
-    units: Vec<Presence>,
+    pub(super) units: Vec<Presence>,
+    /// The units play changed that left, as they were then.
+    pub(super) changed: HashMap<usize, Changed>,
+    /// `None`: what play changed does not leave.
+    pub(super) held: Option<Held>,
+    /// What `held` said in this step.
+    held_now: Option<HashSet<Entity>>,
+    /// Whether each layer is on.
+    layers: Vec<bool>,
+    /// Units of layers that were turned off, and those that came in for a save,
+    /// which their cells do not take out: `(cell, unit)`.
+    leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
     /// The component instances play wrote to.
@@ -85,6 +99,11 @@ impl LevelStreaming {
             told: HashSet::new(),
             grid,
             units: vec![Presence::Out; plan.units.len()],
+            changed: HashMap::new(),
+            held: None,
+            held_now: None,
+            layers: vec![true; plan.layers.len()],
+            leftover: Vec::new(),
             destroyed: HashSet::new(),
             written: Written::default(),
             work: HashMap::new(),
@@ -202,7 +221,88 @@ impl LevelStreaming {
     }
 
     fn is_done(&self) -> bool {
-        self.work.is_empty() && self.reading.is_empty() && !self.grid.grid.has_work()
+        self.work.is_empty()
+            && self.reading.is_empty()
+            && self.leftover.is_empty()
+            && !self.grid.grid.has_work()
+    }
+
+    /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
+    /// before [`Self::is_settled`] it says whether there is something to do.
+    pub fn follow_layers(&mut self, world: &World) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let on = layers::are_on(world, &self.plan.layers);
+        for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
+            if *is == was {
+                continue;
+            }
+            self.grid.set_layer(number + 1, *is);
+            if !is {
+                self.sweep(number + 1);
+            }
+        }
+        self.layers = on;
+        if self.is_done() {
+            layers::settled(world);
+        }
+    }
+
+    /// What is in the world of `layer` while its cell is not goes too.
+    fn sweep(&mut self, layer: usize) {
+        for (number, cell) in self.plan.cells.iter().enumerate() {
+            if cell.layer == layer {
+                let units = cell.units.clone();
+                let stays = units.filter(|unit| self.units[*unit] == Presence::Stays);
+                self.leftover.extend(stays.map(|unit| (number, unit)));
+            }
+        }
+    }
+
+    /// Bring in, with their whole units, the objects of layers that a save
+    /// speaks of: it puts back what it knows of them in the world. The next
+    /// step takes out what is of a layer that is off. It waits for the disk.
+    pub fn bring_what_is_kept(&mut self, world: &mut World) {
+        for id in std::mem::take(&mut self.plan.kept) {
+            if self.keep(world, &id) {
+                let unit = self.plan.unit_of[&id];
+                if let Some(cell) = self.cell_with(unit) {
+                    self.leftover.push((cell, unit));
+                }
+            }
+        }
+        self.leftover.sort_unstable();
+        self.leftover.dedup();
+    }
+
+    fn cell_with(&self, unit: usize) -> Option<usize> {
+        let mut cells = self.plan.cells.iter();
+        cells.position(|cell| cell.units.contains(&unit))
+    }
+
+    fn is_off(&self, cell: usize) -> bool {
+        let layer = self.plan.cells[cell].layer;
+        layer != 0 && !self.layers[layer - 1]
+    }
+
+    /// Take out what is left of layers that are off.
+    fn take_leftover(&mut self, world: &mut World) {
+        for (cell, unit) in std::mem::take(&mut self.leftover) {
+            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+                continue;
+            }
+            let was_in_memory = self.plan.cells[cell].file.is_some();
+            let Some(file) = self.objects_of(cell) else {
+                continue;
+            };
+            let authored = persisted_components(&file.components);
+            self.plan.cells[cell].file = Some(file);
+            self.units[unit] = self.take_out(world, cell, unit, &authored);
+            if !was_in_memory {
+                self.plan.cells[cell].file = None;
+            }
+        }
     }
 
     /// Read which component values play wrote. For a tick that does not
@@ -230,10 +330,12 @@ impl LevelStreaming {
         if self.destroyed.contains(stable_id) {
             return false;
         }
-        let holds = |cell: &super::plan::Cell| cell.units.contains(&unit);
-        let Some(cell) = self.plan.cells.iter().position(holds) else {
+        let Some(cell) = self.cell_with(unit) else {
             return false;
         };
+        if self.is_off(cell) {
+            return false;
+        }
         profiling::profile_scope!("level_streaming::keep");
         self.written.follow(world);
         self.next_moment();
@@ -258,11 +360,13 @@ impl LevelStreaming {
             return false;
         };
         self.forget_orphans(world, unit, &all);
-        let members = &all.objects[self.plan.units[unit].objects()];
-        let skipped = self.skipped(unit, &all);
+        let from = self.changed.get(&unit).map(|it| Arc::clone(&it.file));
+        let from = from.as_ref().unwrap_or(&all);
+        let members = self.members(unit, &all);
+        let skipped = self.skipped(unit, members);
         let here = members.iter();
         let here = here.filter(|object| !skipped.contains(object.id.as_str()));
-        let part = part_of(&all, here.cloned().collect(), all.components.clone());
+        let part = part_of(from, here.cloned().collect(), from.components.clone());
         let brought = LevelHydration::of_part(Arc::new(part))
             .and_then(|mut hydration| hydration.step(world, Duration::MAX));
         if let Err(error) = &brought {
@@ -354,12 +458,18 @@ impl LevelStreaming {
         budget: Duration,
     ) -> bool {
         profiling::profile_scope!("level_streaming::step");
+        self.held_now = None;
         let started = Instant::now();
         self.written.follow(world);
+        self.follow_layers(world);
+        self.take_leftover(world);
         self.grid.set_sources(sources);
         self.next_moment();
         let settled = self.work_until(world, started, budget);
         self.written.skip(world);
+        if settled && !self.layers.is_empty() {
+            layers::settled(world);
+        }
         settled
     }
 
@@ -505,9 +615,9 @@ impl LevelStreaming {
 
     /// The objects of `unit` that do not come in: what play destroyed, with
     /// all below it, and everything of a unit that is in the world for good.
-    fn skipped<'a>(&self, unit: usize, cell: &'a SceneFile) -> HashSet<&'a str> {
+    fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
         let mut skipped: HashSet<&str> = HashSet::new();
-        for object in &cell.objects[self.plan.units[unit].objects()] {
+        for object in members {
             let parent = object.parent.as_deref();
             if parent.is_some_and(|parent| skipped.contains(parent))
                 || self.units[unit] == Presence::Stays
@@ -517,6 +627,15 @@ impl LevelStreaming {
             }
         }
         skipped
+    }
+
+    /// The objects of `unit` as they come in: as play left them, or as `cell`
+    /// has them.
+    fn members<'a>(&'a self, unit: usize, cell: &'a SceneFile) -> &'a [SceneObject] {
+        match self.changed.get(&unit) {
+            Some(changed) => &changed.file.objects,
+            None => &cell.objects[self.plan.units[unit].objects()],
+        }
     }
 
     /// The cell's objects that play has not destroyed or kept.
@@ -532,9 +651,10 @@ impl LevelStreaming {
         for unit in units {
             self.forget_orphans(world, unit, &all);
             let range = self.plan.units[unit].objects();
-            let members = &all.objects[range.clone()];
-            let skipped = self.skipped(unit, &all);
-            if !skipped.is_empty() && objects.is_none() {
+            let members = self.members(unit, &all);
+            let skipped = self.skipped(unit, members);
+            let is_other = !skipped.is_empty() || self.changed.contains_key(&unit);
+            if is_other && objects.is_none() {
                 objects = Some(all.objects[start..range.start].to_vec());
             }
             if let Some(objects) = &mut objects {
@@ -547,7 +667,15 @@ impl LevelStreaming {
         let file = match objects {
             None => all,
             Some(objects) => {
-                let components = all.components.clone();
+                let mut components = all.components.clone();
+                if let serde_json::Value::Object(all) = &mut components {
+                    let units = self.plan.cells[cell].units.clone();
+                    for changed in units.filter_map(|unit| self.changed.get(&unit)) {
+                        let of = changed.file.components.as_object();
+                        let of = of.into_iter().flatten();
+                        all.extend(of.map(|(id, records)| (id.clone(), records.clone())));
+                    }
+                }
                 Arc::new(part_of(&all, objects, components))
             }
         };
@@ -611,7 +739,12 @@ impl LevelStreaming {
             }
         };
         let end = of.units.end;
-        if unit < end && self.units[unit] == Presence::In {
+        let leaves = match self.units.get(unit) {
+            Some(Presence::In) => true,
+            Some(Presence::Stays) => self.is_off(cell),
+            _ => false,
+        };
+        if unit < end && leaves {
             self.units[unit] = self.take_out(world, cell, unit, &authored);
         }
         if unit + 1 >= end {
@@ -630,12 +763,25 @@ impl LevelStreaming {
         unit: usize,
         authored: &HashMap<String, Vec<ComponentRecord>>,
     ) -> Presence {
-        let Some(file) = &self.plan.cells[cell].file else {
+        let Some(level) = self.plan.cells[cell].file.clone() else {
             return Presence::In;
         };
+        // It is compared with what it came in as.
+        let came = self.changed.get(&unit).cloned();
+        let came_with = came
+            .as_ref()
+            .map(|came| persisted_components(&came.file.components));
+        let authored = came_with.as_ref().unwrap_or(authored);
+        let (file, trees) = match &came {
+            Some(came) => (&came.file, &came.trees),
+            None => (&level, &self.plan.units[unit].trees),
+        };
         let mut tops = Vec::new();
+        let mut all = Vec::with_capacity(trees.len());
         let mut as_authored = true;
-        for tree in &self.plan.units[unit].trees {
+        // Nothing but what the level put there, and whole.
+        let mut is_whole = true;
+        for tree in trees {
             let members = &file.objects[tree.clone()];
             let mut here = Vec::with_capacity(members.len());
             for object in members {
@@ -647,19 +793,35 @@ impl LevelStreaming {
                 }
             }
             let Some((top, entity)) = here.first().copied() else {
+                all.push(here);
                 continue;
             };
             tops.push(entity);
-            as_authored = as_authored
+            is_whole = is_whole
                 && top.id == members[0].id
-                && world.descendants_of(Some(entity)).len() + 1 == here.len()
+                && world.descendants_of(Some(entity)).len() + 1 == here.len();
+            as_authored = as_authored
+                && is_whole
                 && here.iter().all(|(object, entity)| {
                     let records = component_records_of(authored, object);
                     is_as_authored(world, *entity, object, records, &self.written)
                 });
+            all.push(here);
         }
         if !as_authored {
-            return Presence::Stays;
+            // A layer that is turned off goes, whoever holds what is in it.
+            let is_off = self.is_off(cell);
+            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
+                return Presence::Stays;
+            }
+            let range = self.plan.units[unit].objects();
+            let members = level.objects[range].to_vec();
+            let as_level_has_it = part_of(&level, members, level.components.clone());
+            let settings = self.plan.settings;
+            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
+                Some(changed) => self.changed.insert(unit, changed),
+                None => return Presence::Stays,
+            };
         }
         if tops.is_empty() {
             return Presence::Out;
@@ -672,6 +834,24 @@ impl LevelStreaming {
         pulsar_scene_model::follow_indexes(world);
         Presence::Out
     }
+}
+
+/// Whether a script holds something of `objects`, or nobody says what they hold.
+fn is_held(
+    held: &mut Option<Held>,
+    now: &mut Option<HashSet<Entity>>,
+    world: &World,
+    objects: &[Vec<(&SceneObject, Entity)>],
+) -> bool {
+    let Some(held) = held else {
+        return true;
+    };
+    let held = now.get_or_insert_with(|| held(world));
+    let mut entities = objects.iter().flatten().map(|(_, entity)| *entity);
+    entities.any(|entity| {
+        let mut instances = attachments::instances(world, entity).into_iter();
+        held.contains(&entity) || instances.any(|instance| held.contains(&instance))
+    })
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene

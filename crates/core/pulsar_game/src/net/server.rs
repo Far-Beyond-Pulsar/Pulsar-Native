@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::StableId;
 use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
@@ -128,6 +129,8 @@ pub(super) struct Server {
     /// The objects the level came with, which clients have too: what they must
     /// be told about when one is destroyed. `None` before the first tick.
     pub(super) placed: Option<HashSet<String>>,
+    /// The layers of the level that play turned on or off, as last told.
+    layers: BTreeMap<String, bool>,
     pub(super) next_id: u32,
     pub(super) tick: u32,
     pub(super) next_send_us: u64,
@@ -231,6 +234,7 @@ impl Server {
             level: None,
             since: 0,
             placed: None,
+            layers: BTreeMap::new(),
             next_id: 1,
             tick: 0,
             next_send_us: 0,
@@ -300,6 +304,7 @@ impl Server {
         self.players.clear();
         self.piloted.clear();
         self.speaks.clear();
+        self.layers.clear();
         self.level = game.current_level().map(str::to_owned);
         // The next one published.
         self.since = self.tick + 1;
@@ -491,6 +496,21 @@ impl Server {
         }
     }
 
+    /// Tell the players of the layers play turned on or off since the last time.
+    fn tell_layers(&mut self, game: &TickLoop) {
+        let set = layers::set_by_play(&game.scene_store.read_traced().world);
+        if set == self.layers {
+            return;
+        }
+        for (layer, on) in &set {
+            if self.layers.get(layer) != Some(on) {
+                let (layer, on) = (layer.clone(), *on);
+                self.order(Order::Layer { layer, on });
+            }
+        }
+        self.layers = set;
+    }
+
     /// Publish the world when a send is due. While a level loads there is
     /// nothing to publish; the players are kept by the network thread.
     pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
@@ -502,6 +522,7 @@ impl Server {
         for stable_id in game.take_told_of_ended() {
             self.order(Order::Destroyed { stable_id });
         }
+        self.tell_layers(game);
         if self.zone {
             let slot = super::slots::slot_now(self.settings.send_interval_us);
             if slot == self.slot {

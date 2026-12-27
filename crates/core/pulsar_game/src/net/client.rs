@@ -4,6 +4,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::player::PlayerKey;
@@ -248,6 +249,12 @@ impl Client {
                     match store.world.entity_for(&stable_id) {
                         Some(entity) => Self::remove(game, &mut store.world, entity),
                         None => game.destroyed_elsewhere(&stable_id),
+                    }
+                }
+                ServerMessage::Layer { layer, on } => {
+                    let store = store.read_traced();
+                    if !layers::set_on(&store.world, &layer, on) {
+                        tracing::warn!(layer, "The level here does not have this layer");
                     }
                 }
                 ServerMessage::Refused { reason } => {

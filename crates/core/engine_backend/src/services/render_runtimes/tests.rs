@@ -145,8 +145,7 @@ fn an_offscreen_output_is_ready_again_without_its_frame_being_taken() {
         return;
     };
     let queue = output.queue();
-    assert!(output
-        .draw(&mut |_, _, _| { queue.submit(std::iter::empty::<wgpu::CommandBuffer>()) }));
+    assert!(output.draw(&mut |_, _, _| { queue.submit(std::iter::empty::<wgpu::CommandBuffer>()) }));
     eventually("ready again", || output.ready());
 }
 

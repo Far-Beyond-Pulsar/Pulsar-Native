@@ -120,11 +120,11 @@ fn report(path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
 }
 
 fn findings(path: &Path, level: &PreparedLevelFile, report: &StreamingReport) -> Vec<Finding> {
-    // A camera always stays and nobody can change that.
+    // A camera always stays and nobody can change that; the other was asked for.
     let mut groups: Vec<&KeptGroup> = report
         .kept
         .iter()
-        .filter(|group| group.reason != KeptReason::Camera)
+        .filter(|group| !matches!(group.reason, KeptReason::Camera | KeptReason::AlwaysLoaded))
         .collect();
     let kept: usize = groups.iter().map(|group| group.objects).sum();
     let all = report.streaming + report.kept_objects();
@@ -198,6 +198,11 @@ fn counted(objects: usize) -> String {
 fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, String, &'static str) {
     match reason {
         KeptReason::Camera => ("camera".into(), "cameras".into(), "Cameras always stay."),
+        KeptReason::AlwaysLoaded => (
+            "always".into(),
+            "set to Always Loaded".into(),
+            "Turn Always Loaded off in the Properties panel to let them leave.",
+        ),
         KeptReason::CoordinateSpace => (
             "space".into(),
             "rigid frames or content spaces".into(),

@@ -317,7 +317,11 @@ fn encode(
         .map(|object| (object.id.as_str(), object))
         .filter(|(id, _)| !kept.contains(id))
         .collect();
-    let changed: HashMap<&str, &CapturedObject> = (capture.objects.values())
+    let out: Vec<CapturedObject> = (capture.changed_out.iter())
+        .flat_map(|part| part.objects().map(object_that_is_out))
+        .collect();
+    // One that is on its way in is not whole in the world yet.
+    let changed: HashMap<&str, &CapturedObject> = (capture.objects.values().chain(&out))
         .map(|object| (object.id.as_str(), object))
         .filter(|(id, _)| wanted(id))
         .collect();
@@ -383,6 +387,7 @@ fn encode(
     let mut save = SaveData {
         level: name.to_owned(),
         viewed_from: viewed_from.copied().collect(),
+        layers: capture.layers.clone(),
         destroyed,
         objects,
         scripts,
@@ -396,6 +401,47 @@ fn encode(
         save,
         same,
         gone: still_gone,
+    }
+}
+
+/// An object that left the world after play changed it, as the capture of one
+/// that is there: all of it, for the comparison to find what changed.
+fn object_that_is_out(
+    (object, records): (&SceneObject, Vec<engine_backend::scene::ComponentInstance>),
+) -> CapturedObject {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let components: Vec<CapturedComponent> = records
+        .into_iter()
+        .map(|record| {
+            let count = counts.entry(record.class_name.clone()).or_default();
+            *count += 1;
+            let (meta, body) = pulsar_class::overrides::split_meta(&record.data);
+            let id = meta.get(INSTANCE_ID_KEY).and_then(Value::as_str);
+            let value =
+                pulsar_world_registry::decode_world_component_value(&record.class_name, &body);
+            CapturedComponent {
+                key: ComponentKey {
+                    slot: None,
+                    id: id.map(str::to_owned),
+                    nth: *count - 1,
+                    class: record.class_name,
+                },
+                enabled: record.enabled,
+                value: value.and_then(Result::ok),
+            }
+        })
+        .collect();
+    CapturedObject {
+        id: object.id.clone(),
+        transform: TransformState::of(&engine_backend::scene::TransformValue {
+            position: object.world_position(),
+            rotation: object.world_rotation(),
+            scale: object.world_scale(),
+        }),
+        visible: Some(object.visible),
+        present: Some(components.iter().map(|it| it.key.clone()).collect()),
+        components,
+        ..CapturedObject::default()
     }
 }
 
