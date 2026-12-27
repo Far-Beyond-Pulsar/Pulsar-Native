@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
@@ -23,9 +23,59 @@ pub struct Open(Mutex<Option<Files>>);
 
 pub type Handle = Arc<Open>;
 
-struct Files {
+/// The files on the disk. They have a lock of their own: a save holds it for as
+/// long as it writes, and what the editor draws does not wait for that.
+#[derive(Clone)]
+struct OnDisk {
     path: PathBuf,
-    level: SplitLevel,
+    level: Arc<Mutex<SplitLevel>>,
+}
+
+impl OnDisk {
+    fn new(path: &Path, level: SplitLevel) -> Self {
+        Self {
+            path: path.to_owned(),
+            level: Arc::new(Mutex::new(level)),
+        }
+    }
+
+    fn level(&self) -> MutexGuard<'_, SplitLevel> {
+        self.level.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `level` with the objects `closed`, which are not open. Copies of a level
+    /// are whole. `places`: where the objects are among their siblings, those
+    /// that are not open too.
+    fn whole(
+        &self,
+        mut level: Value,
+        closed: &BTreeSet<ObjectId>,
+        places: &Places,
+    ) -> Result<Value, String> {
+        if closed.is_empty() {
+            return Ok(level);
+        }
+        let failed = |error| format!("Failed to read the closed regions: {error:#}");
+        let rest = self.level().read_some(&self.path, closed);
+        let mut rest = rest.map_err(failed)?;
+        if let (Some(all), Value::Array(rest)) =
+            (level["objects"].as_array_mut(), rest["objects"].take())
+        {
+            all.extend(rest);
+            in_order(all, places);
+        }
+        if let (Some(all), Value::Object(rest)) = (
+            level["components"].as_object_mut(),
+            rest["components"].take(),
+        ) {
+            all.extend(rest);
+        }
+        Ok(level)
+    }
+}
+
+struct Files {
+    on_disk: OnDisk,
     /// Objects the world was given when the level opened. One of these that is
     /// not there any more was deleted.
     came_in: HashSet<ObjectId>,
@@ -57,30 +107,6 @@ impl Files {
         let of = self.regions.iter();
         let of = of.filter(|(id, region)| regions.contains(region) && !self.came_in.contains(*id));
         of.map(|(id, _)| id.clone()).collect()
-    }
-
-    /// `level` with what is not open. Copies of a level are whole. `places`:
-    /// where the objects are among their siblings, those that are not open too.
-    fn whole(&mut self, mut level: Value, places: &Places) -> Result<Value, String> {
-        let closed = self.not_here(&self.closed.clone());
-        if closed.is_empty() {
-            return Ok(level);
-        }
-        let failed = |error| format!("Failed to read the closed regions: {error:#}");
-        let mut rest = self.level.read_some(&self.path, &closed).map_err(failed)?;
-        if let (Some(all), Value::Array(rest)) =
-            (level["objects"].as_array_mut(), rest["objects"].take())
-        {
-            all.extend(rest);
-            in_order(all, places);
-        }
-        if let (Some(all), Value::Object(rest)) = (
-            level["components"].as_object_mut(),
-            rest["components"].take(),
-        ) {
-            all.extend(rest);
-        }
-        Ok(level)
     }
 }
 
@@ -201,8 +227,7 @@ pub(super) fn opened(
     set_unique_ids(world, level.is_some());
     say_what_is_absent(world, &closed);
     let files = level.map(|level| Files {
-        path: path.to_owned(),
-        level,
+        on_disk: OnDisk::new(path, level),
         came_in: objects
             .iter()
             .filter(|id| world.entity_for(id).is_some())
@@ -239,7 +264,7 @@ pub fn files_of(world: &World) -> Option<Handle> {
     is_split.then_some(open)
 }
 
-fn lock(open: &Open) -> std::sync::MutexGuard<'_, Option<Files>> {
+fn lock(open: &Open) -> MutexGuard<'_, Option<Files>> {
     open.0.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -314,12 +339,14 @@ pub(super) fn read_regions(
     open: &Handle,
     regions: &BTreeSet<Region>,
 ) -> Result<(PathBuf, Value), String> {
-    let mut files = lock(open);
-    let files = files.as_mut().ok_or("The level was closed")?;
-    let ids = files.not_here(regions);
-    let level = files.level.read_some(&files.path, &ids);
+    let (on_disk, ids) = {
+        let files = lock(open);
+        let files = files.as_ref().ok_or("The level was closed")?;
+        (files.on_disk.clone(), files.not_here(regions))
+    };
+    let level = on_disk.level().read_some(&on_disk.path, &ids);
     let level = level.map_err(|error| format!("Failed to read the region: {error:#}"))?;
-    Ok((files.path.clone(), level))
+    Ok((on_disk.path, level))
 }
 
 /// The objects `ids` of `regions` came into `world`.
@@ -364,13 +391,14 @@ pub(super) fn with_closed_regions(
     mut places: Places,
 ) -> Result<Value, String> {
     let level = serde_json::to_value(level).map_err(|e| format!("Failed to serialize: {e}"))?;
-    match lock(open).as_mut() {
+    let (on_disk, closed) = match lock(open).as_ref() {
         Some(files) => {
             files.add_places(&mut places);
-            files.whole(level, &places)
+            (files.on_disk.clone(), files.not_here(&files.closed))
         }
-        None => Ok(level),
-    }
+        None => return Ok(level),
+    };
+    on_disk.whole(level, &closed, &places)
 }
 
 /// Write `level` to `path`: the files that changed, or all of them when it is
@@ -390,52 +418,79 @@ pub(super) fn save(
         .filter_map(|it| it["id"].as_str().map(str::to_owned))
         .collect();
 
-    let mut open = open.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let files = open
-        .as_mut()
-        .ok_or("The level was closed before it was saved")?;
-    files.add_places(&mut places);
+    // The editor asks for its regions while this goes on: see `OnDisk`.
+    let (on_disk, came_in, closed) = {
+        let files = lock(open);
+        let files = files
+            .as_ref()
+            .ok_or("The level was closed before it was saved")?;
+        files.add_places(&mut places);
+        (
+            files.on_disk.clone(),
+            files.came_in.clone(),
+            files.not_here(&files.closed),
+        )
+    };
     let mut elsewhere = None;
-    if files.path != path {
+    if on_disk.path != path {
         let there = level_files::read(path).ok().and_then(|read| read.split);
         elsewhere = Some(there.unwrap_or_default());
-        level = files.whole(level, &places)?;
-        here.extend(files.not_here(&files.closed));
+        level = on_disk.whole(level, &closed, &places)?;
+        here.extend(closed.iter().cloned());
     }
     let mut deleted: HashSet<ObjectId> = match &elsewhere {
         // It replaces what is there.
         Some(there) => there.ids().map(str::to_owned).collect(),
-        None => files.came_in.clone(),
+        None => came_in.clone(),
     };
     deleted.retain(|id| !here.contains(id));
     let placeless = placeless(&level);
-    let split = elsewhere.as_mut().unwrap_or(&mut files.level);
-    let saved = split
-        .save_in_order(path, &level, &deleted, &places, &|_, head| {
-            head.placeless = placeless.contains(&head.id);
-        })
-        .map_err(|e| failed(&e))?;
-    let closed = files.not_here(&files.closed);
+    let describe = |_: &Value, head: &mut level_files::Descriptor| {
+        head.placeless = placeless.contains(&head.id);
+    };
+    let saved = match &mut elsewhere {
+        Some(split) => split.save_in_order(path, &level, &deleted, &places, &describe),
+        None => on_disk
+            .level()
+            .save_in_order(path, &level, &deleted, &places, &describe),
+    };
+    let saved = saved.map_err(|e| failed(&e))?;
     for id in &saved.missing {
         if closed.contains(id) {
             continue;
         }
         tracing::warn!("The object {id} did not come into the editor; its file is as it was");
     }
+    let regions = level_files::regions_of(&level, &placeless);
+
+    let mut files = lock(open);
+    // Another level may be open by now, or this one from somewhere else.
+    let is_same = |files: &&mut Files| Arc::ptr_eq(&files.on_disk.level, &on_disk.level);
+    let Some(files) = files.as_mut().filter(is_same) else {
+        return Ok(());
+    };
     if let Some(split) = elsewhere {
-        files.level = split;
-        files.path = path.to_owned();
+        files.on_disk = OnDisk::new(path, split);
     }
     // What has no place any more is in none.
     for id in here.iter().chain(&deleted) {
         files.regions.remove(id);
     }
-    let regions = level_files::regions_of(&level, &placeless);
     files.regions.extend(regions);
     here.retain(|id| !closed.contains(id));
+    // What came in meanwhile is in the world too.
+    here.extend(files.came_in.difference(&came_in).cloned());
     files.came_in = here;
     files.revision = next_revision();
     Ok(())
+}
+
+/// Run `then` as if a save was writing the files of the level.
+#[cfg(test)]
+pub(super) fn while_it_is_written<T>(open: &Handle, then: impl FnOnce() -> T) -> T {
+    let on_disk = lock(open).as_ref().unwrap().on_disk.clone();
+    let _written = on_disk.level();
+    then()
 }
 
 /// The header of a split level as a level without objects, so that what a save

@@ -143,6 +143,33 @@ impl Editor {
 }
 
 #[test]
+fn the_editor_does_not_wait_for_files_that_are_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    editor.state.write().scene.close_regions(&here).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let (say, said) = std::sync::mpsc::channel();
+    let state = Arc::clone(&editor.state);
+    split_files::while_it_is_written(&files, || {
+        std::thread::spawn(move || {
+            let state = state.read();
+            let world = state.scene.world();
+            let _ = split_files::regions_revision(&world);
+            let closed = split_files::closed_objects(&world).len();
+            let open = split_files::regions(&world)
+                .iter()
+                .filter(|it| it.is_open)
+                .count();
+            say.send((closed, open)).unwrap();
+        });
+        let said = said.recv_timeout(std::time::Duration::from_secs(20));
+        let (closed, open) = said.expect("it does not wait for the save");
+        assert!(closed > 0 && open > 0);
+    });
+}
+
+#[test]
 fn a_region_closes_when_saved_and_an_undo_opens_it() {
     let folder = tempfile::tempdir().unwrap();
     let editor = Editor::new(folder.path(), true);
