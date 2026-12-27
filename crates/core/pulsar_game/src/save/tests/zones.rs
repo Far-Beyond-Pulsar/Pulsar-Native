@@ -316,6 +316,8 @@ fn a_zone_has_the_scenery_around_its_players() {
         scenery.push(object);
     }
     level["objects"].as_array_mut().unwrap().extend(scenery);
+    // An older one never streams.
+    level["version"] = json!("2.3");
     let settings = [
         ("level_streaming", json!(true)),
         ("streaming_cell_size", json!(10.0)),

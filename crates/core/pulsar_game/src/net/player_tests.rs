@@ -748,14 +748,15 @@ fn who_joins_late_finds_what_play_changed() {
         [60, 61].iter().all(|n| has(&g[0], *n) && has(&g[1], *n))
     });
     // One is moved, and one is destroyed.
-    let (moved, gone) = (lamp(&games[0], 60), lamp(&games[0], 61));
-    let moved = moved.expect("there");
+    let [moved, gone] = [60, 61].map(|n| lamp(&games[0], n).expect("there"));
     games[0].replicate(moved);
+    games[0].replicate(gone);
+    wait(&mut games);
     {
         let mut store = games[0].scene_store.write_traced();
         let transform = store.world.get_mut::<pulsar_scene_model::Transform>(moved);
         transform.expect("alive").get_mut().position[1] = 7.0;
-        store.world.despawn_tree(gone.expect("there"));
+        store.world.despawn_tree(gone);
     }
     run_until(&mut games, "the first player sees both", |g| {
         height(&g[1], 60) == Some(7.0) && !has(&g[1], 61)
