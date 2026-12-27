@@ -59,6 +59,40 @@ impl pulsar_plugins::Contribution for StreamingClassRegistration {
 
 pulsar_plugins::registration!(StreamingClassRegistration);
 
+/// What a class that declares no reach says of its objects leaving the world
+/// ([`super::ClassSpec::role`]). One that says nothing keeps them in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StreamingRole {
+    /// Data that only its own object, or what is near, reads: it goes where
+    /// its object goes.
+    Passive,
+    /// It acts by itself, seen or not.
+    Behaviour,
+    /// Something looks it up from anywhere in the level.
+    Resident,
+}
+
+/// The [`StreamingRole`] of a class.
+pub struct StreamingRoleRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    pub role: StreamingRole,
+}
+
+impl pulsar_plugins::Contribution for StreamingRoleRegistration {
+    const CATEGORY: &'static str = "level.streaming_role";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(StreamingRoleRegistration);
+
 /// A class that is solid to bodies and whose objects may leave the world while
 /// they are far away from the viewer and from every body
 /// ([`super::ClassSpec::solid`]).

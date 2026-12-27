@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, solid, one_server, presentation })`.
+//! streams, solid, role, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -26,6 +26,10 @@
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
 //!   of `streams`.
+//! - **role**: for a class with neither, whether its objects may leave with
+//!   what else they have: data that goes with its object, something that acts by
+//!   itself, or something that is looked up from anywhere
+//!   ([`crate::scene::level_streaming::StreamingRole`]).
 //! - **one_server**: its objects act by themselves, so in a world that several
 //!   servers share one of them alone has each ([`is_one_servers`]). Absent,
 //!   they are scenery, which is on every server.
@@ -45,7 +49,8 @@
 //! with its data, the rest keep working.
 
 use crate::scene::level_streaming::{
-    AsLoaded, Reach, SolidClassRegistration, StreamingClassRegistration,
+    AsLoaded, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
+    StreamingRoleRegistration,
 };
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
@@ -79,6 +84,10 @@ pub struct ClassSpec {
     /// As `streams`, for what is solid: how far its shape goes from its object
     /// in metres, whatever the object's scale. Set one of the two.
     pub solid: Option<Reach>,
+    /// Without `streams` and `solid`: whether its objects may leave the world
+    /// all the same. Every class should say it; one that does not keeps its
+    /// objects in the world.
+    pub role: Option<StreamingRole>,
     /// Of several servers that share a world, one alone has its objects.
     pub one_server: bool,
     pub presentation: Presentation,
@@ -174,6 +183,13 @@ impl Components<'_> {
                 origin,
                 class_name,
                 reach,
+            });
+        }
+        if let Some(role) = spec.role {
+            self.builder.add(StreamingRoleRegistration {
+                origin,
+                class_name,
+                role,
             });
         }
         if spec.one_server {

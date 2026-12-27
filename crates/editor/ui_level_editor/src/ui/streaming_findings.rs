@@ -209,6 +209,27 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
             "An object named from outside its tree stays so the reference cannot break. Remove \
              the reference if it is not needed.",
         ),
+        KeptReason::GroupTooLarge => (
+            "group".into(),
+            "too many or too far apart to stream with what names them".into(),
+            "Objects that name each other stream together when they are near each other. Place \
+             them closer, or remove a reference that is not needed.",
+        ),
+        KeptReason::BehaviourClass(class) => (
+            format!("behaviour|{class}"),
+            format!("`{class}` acts by itself"),
+            "An object that acts while nobody is near stays, with everything under it.",
+        ),
+        KeptReason::ResidentClass(class) => (
+            format!("resident|{class}"),
+            format!("`{class}` is looked up from anywhere"),
+            "Something far away may ask for it, so it stays.",
+        ),
+        KeptReason::NoExtent => (
+            "no-extent".into(),
+            "nothing says how far they matter".into(),
+            "An object streams when it, or something under it, has a size: a mesh or a light.",
+        ),
         KeptReason::ReferencedByLevel => (
             "referenced-by-level".into(),
             "referenced by World Settings".into(),

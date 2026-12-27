@@ -3,7 +3,8 @@
 
 use engine_backend::scene::level_streaming::{
     KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
-    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
+    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
+    StreamingRoleRegistration,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -71,6 +72,39 @@ pulsar_plugins::inventory::submit! {
         }),
     }
 }
+
+macro_rules! with_role {
+    ($class:ident, $role:ident) => {
+        #[engine_class(
+            category = "Test",
+            default,
+            clone,
+            debug,
+            serialize,
+            deserialize,
+            no_register
+        )]
+        pub struct $class {
+            #[property]
+            pub target: String,
+        }
+
+        #[register_world_component]
+        impl $class {}
+
+        pulsar_plugins::inventory::submit! {
+            StreamingRoleRegistration {
+                origin: "engine:level_streaming_test",
+                class_name: stringify!($class),
+                role: StreamingRole::$role,
+            }
+        }
+    };
+}
+
+with_role!(StreamingPassive, Passive);
+with_role!(StreamingActor, Behaviour);
+with_role!(StreamingKnown, Resident);
 
 /// Something to stand on, `metres` around its object.
 #[engine_class(
@@ -274,6 +308,147 @@ fn the_report_says_why_objects_stay() {
         ]
     );
     assert_eq!(report.kept_objects() + report.streaming, 7);
+}
+
+/// `object`, naming `to` in its data.
+fn naming(mut object: Value, to: &str) -> Value {
+    object["props"] = json!({"link": to});
+    object
+}
+
+/// What a level keeps, by reason.
+fn kept(objects: Vec<Value>) -> Vec<(KeptReason, Vec<String>)> {
+    let report = prepare(objects).streaming_report().unwrap();
+    let groups = report.kept.into_iter();
+    groups.map(|group| (group.reason, group.causes)).collect()
+}
+
+#[test]
+fn objects_that_name_each_other_come_and_go_together() {
+    for load in WAYS {
+        let (mut world, cells) = load(vec![
+            naming(object("a", 0.0, None, block(1.0)), "b"),
+            naming(object("b", 3.0, None, block(1.0)), "a_child"),
+            object("a_child", 1.0, Some("a"), block(1.0)),
+            naming(object("c", 6.0, None, block(1.0)), "b"),
+            object("other", 500.0, None, block(1.0)),
+        ]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let three = ["a", "a_child", "b", "c"];
+        for x in 0..600 {
+            go(&mut streaming, &mut world, f64::from(x));
+            let here = three.iter().filter(|id| has(&world, id)).count();
+            assert!(here == 0 || here == 4, "{here} at {x}");
+        }
+        assert!(!has(&world, "a") && has(&world, "other"));
+
+        go(&mut streaming, &mut world, 0.0);
+        let c = world.entity_for("c").unwrap();
+        let moved = world
+            .shared_view()
+            .update::<Transform>(c, |value| value.position[1] = 1.0);
+        moved.unwrap();
+        go(&mut streaming, &mut world, 500.0);
+        assert!(three.iter().all(|id| has(&world, id)), "play moved one");
+    }
+}
+
+/// One that is gone is gone, and the others still come and go.
+#[test]
+fn a_destroyed_object_does_not_hold_what_named_it() {
+    let (mut world, cells) = load(vec![
+        naming(object("a", 0.0, None, block(1.0)), "b"),
+        object("b", 5.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    let b = world.entity_for("b").unwrap();
+    world.despawn_tree(b);
+    go(&mut streaming, &mut world, 500.0);
+    assert!(!has(&world, "a"));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(has(&world, "a") && !has(&world, "b"));
+    assert!(!streaming.is_streamed_out("b"));
+}
+
+#[test]
+fn a_group_that_is_too_large_keeps_what_is_named() {
+    // Two far apart, and a pair beside them that streams.
+    let apart = vec![
+        naming(object("a", 0.0, None, block(1.0)), "b"),
+        object("b", 300.0, None, block(1.0)),
+        naming(object("c", 0.0, None, block(1.0)), "d"),
+        object("d", 2.0, None, block(1.0)),
+    ];
+    let of = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        kept(apart.clone()),
+        [(KeptReason::GroupTooLarge, of(&["b"]))]
+    );
+    let (world, cells) = load(apart);
+    assert_eq!((ids(&world), cells.unwrap().objects()), (of(&["b"]), 3));
+
+    // Too many. They all name the first.
+    let crowd = |many: u32| {
+        let first = object("n000", 0.0, None, block(1.0));
+        let others = (1..many).map(|n| {
+            let at = f64::from(n) * 0.01;
+            naming(object(&format!("n{n:03}"), at, None, block(1.0)), "n000")
+        });
+        std::iter::once(first).chain(others).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(crowd(256)), []);
+    assert_eq!(
+        kept(crowd(257)),
+        [(KeptReason::GroupTooLarge, of(&["n000"]))]
+    );
+}
+
+#[test]
+fn what_stays_keeps_what_it_names_to_the_end() {
+    let (world, cells) = load(vec![
+        object("stays", 0.0, None, undeclared("a")),
+        naming(object("a", 200.0, None, block(1.0)), "b"),
+        naming(object("b", 400.0, None, block(1.0)), "c"),
+        object("c", 402.0, None, block(1.0)),
+        object("free", 402.0, None, block(1.0)),
+    ]);
+    assert_eq!(ids(&world), ["a", "b", "c", "stays"]);
+    assert_eq!(cells.unwrap().objects(), 1);
+}
+
+/// Of a class with this role; see the registrations below.
+fn role(class: &str) -> Value {
+    let mut components = block(1.0);
+    let more = json!({"class_name": class, "data": {"target": ""}});
+    components.as_array_mut().unwrap().push(more);
+    components
+}
+
+#[test]
+fn a_class_says_whether_its_objects_may_leave() {
+    let mut mark = role("StreamingPassive");
+    mark.as_array_mut().unwrap().remove(0);
+    let of = |id: &str| vec![id.to_owned()];
+    assert_eq!(
+        kept(vec![
+            object("data", 0.0, None, role("StreamingPassive")),
+            object("mark", 10.0, None, mark),
+            object("actor", 20.0, None, role("StreamingActor")),
+            object("known", 30.0, None, role("StreamingKnown")),
+        ]),
+        [
+            (
+                KeptReason::BehaviourClass("StreamingActor".into()),
+                of("actor")
+            ),
+            (
+                KeptReason::ResidentClass("StreamingKnown".into()),
+                of("known")
+            ),
+            (KeptReason::NoExtent, of("mark")),
+        ]
+    );
 }
 
 #[test]

@@ -180,13 +180,12 @@ impl LevelStreaming {
         let Some(all) = self.objects_of(cell) else {
             return false;
         };
-        let members = &all.objects[self.plan.units[unit].objects.clone()];
-        let gone = |object: &SceneObject| self.destroyed.contains(&object.id);
-        let parent = members[0].parent.as_deref();
-        if members.iter().any(gone) || parent.is_some_and(|it| world.entity_for(it).is_none()) {
-            return false;
-        }
-        let part = part_of(&all, members.to_vec(), all.components.clone());
+        self.forget_orphans(world, unit, &all);
+        let members = &all.objects[self.plan.units[unit].objects()];
+        let skipped = self.skipped(unit, &all);
+        let here = members.iter();
+        let here = here.filter(|object| !skipped.contains(object.id.as_str()));
+        let part = part_of(&all, here.cloned().collect(), all.components.clone());
         let brought = LevelHydration::of_part(Arc::new(part))
             .and_then(|mut hydration| hydration.step(world, Duration::MAX));
         if let Err(error) = &brought {
@@ -406,6 +405,38 @@ impl LevelStreaming {
         self.grid.grid.report(order, outcome, Duration::ZERO);
     }
 
+    /// Of a unit that is out: what hung under an object that is gone went with
+    /// it.
+    fn forget_orphans(&mut self, world: &World, unit: usize, cell: &SceneFile) {
+        if self.units[unit] != Presence::Out {
+            return;
+        }
+        for tree in &self.plan.units[unit].trees {
+            let members = &cell.objects[tree.clone()];
+            let parent = members[0].parent.as_deref();
+            if parent.is_some_and(|parent| world.entity_for(parent).is_none()) {
+                let ids = members.iter().map(|object| object.id.clone());
+                self.destroyed.extend(ids);
+            }
+        }
+    }
+
+    /// The objects of `unit` that do not come in: what play destroyed, with
+    /// all below it, and everything of a unit that is in the world for good.
+    fn skipped<'a>(&self, unit: usize, cell: &'a SceneFile) -> HashSet<&'a str> {
+        let mut skipped: HashSet<&str> = HashSet::new();
+        for object in &cell.objects[self.plan.units[unit].objects()] {
+            let parent = object.parent.as_deref();
+            if parent.is_some_and(|parent| skipped.contains(parent))
+                || self.units[unit] == Presence::Stays
+                || self.destroyed.contains(&object.id)
+            {
+                skipped.insert(&object.id);
+            }
+        }
+        skipped
+    }
+
     /// The cell's objects that play has not destroyed or kept.
     fn begin_load(
         &mut self,
@@ -416,30 +447,10 @@ impl LevelStreaming {
         let of = &self.plan.cells[cell];
         let mut objects: Option<Vec<SceneObject>> = None;
         for unit in of.units.clone() {
-            let range = self.plan.units[unit].objects.clone();
+            self.forget_orphans(world, unit, &all);
+            let range = self.plan.units[unit].objects();
             let members = &all.objects[range.clone()];
-            // The object it hangs under went, and everything below with it.
-            let orphan = members[0]
-                .parent
-                .as_deref()
-                .is_some_and(|parent| world.entity_for(parent).is_none());
-            if orphan && self.units[unit] == Presence::Out {
-                self.destroyed
-                    .extend(members.iter().map(|object| object.id.clone()));
-            }
-            let mut skipped: HashSet<&str> = HashSet::new();
-            for object in members {
-                let under_skipped = object
-                    .parent
-                    .as_deref()
-                    .is_some_and(|parent| skipped.contains(parent));
-                if under_skipped
-                    || self.units[unit] == Presence::Stays
-                    || self.destroyed.contains(&object.id)
-                {
-                    skipped.insert(&object.id);
-                }
-            }
+            let skipped = self.skipped(unit, &all);
             if !skipped.is_empty() && objects.is_none() {
                 objects = Some(all.objects[of_start(of, &self.plan)..range.start].to_vec());
             }
@@ -539,29 +550,40 @@ impl LevelStreaming {
         let Some(file) = &self.plan.cells[cell].file else {
             return Presence::In;
         };
-        let members = &file.objects[self.plan.units[unit].objects.clone()];
-        let mut here = Vec::with_capacity(members.len());
-        for object in members {
-            match world.entity_for(&object.id) {
-                Some(entity) => here.push((object, entity)),
-                None => {
-                    self.destroyed.insert(object.id.clone());
+        let mut tops = Vec::new();
+        let mut as_authored = true;
+        for tree in &self.plan.units[unit].trees {
+            let members = &file.objects[tree.clone()];
+            let mut here = Vec::with_capacity(members.len());
+            for object in members {
+                match world.entity_for(&object.id) {
+                    Some(entity) => here.push((object, entity)),
+                    None => {
+                        self.destroyed.insert(object.id.clone());
+                    }
                 }
             }
+            let Some((top, entity)) = here.first().copied() else {
+                continue;
+            };
+            tops.push(entity);
+            as_authored = as_authored
+                && top.id == members[0].id
+                && world.descendants_of(Some(entity)).len() + 1 == here.len()
+                && here.iter().all(|(object, entity)| {
+                    let records = component_records_of(authored, object);
+                    is_as_authored(world, *entity, object, records, &self.written)
+                });
         }
-        let Some((top, entity)) = here.first().copied() else {
-            return Presence::Out;
-        };
-        let as_authored = top.id == members[0].id
-            && world.descendants_of(Some(entity)).len() + 1 == here.len()
-            && here.iter().all(|(object, entity)| {
-                let records = component_records_of(authored, object);
-                is_as_authored(world, *entity, object, records, &self.written)
-            });
         if !as_authored {
             return Presence::Stays;
         }
-        world.despawn_tree(entity);
+        if tops.is_empty() {
+            return Presence::Out;
+        }
+        for top in tops {
+            world.despawn_tree(top);
+        }
         // Unloading does not read all of them, and the next load would pay. A
         // load does this itself, in each of its steps.
         pulsar_scene_model::follow_indexes(world);
@@ -570,7 +592,7 @@ impl LevelStreaming {
 }
 
 fn of_start(cell: &super::plan::Cell, plan: &StreamedCells) -> usize {
-    plan.units[cell.units.start].objects.start
+    plan.units[cell.units.start].objects().start
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene
