@@ -339,6 +339,10 @@ impl LevelStreaming {
         // What the grid asked for stays in memory.
         let is_wanted = self.plan.cells[cell].file.is_some() || self.reading.contains_key(&cell);
         let Some(file) = self.objects_of(cell) else {
+            // Nothing says what play changed in it, so it stays.
+            if self.units[unit] == Presence::Waits {
+                self.units[unit] = Presence::Stays;
+            }
             return;
         };
         let authored = persisted_components(&file.components);
@@ -361,7 +365,8 @@ impl LevelStreaming {
             }
             // A cell that is on its way in counts on it being there.
             if self.work.contains_key(&cell)
-                || is_held(&mut self.held, &mut self.held_now, world, &objects)
+                || !self.is_off(cell)
+                    && is_held(&mut self.held, &mut self.held_now, world, &objects)
             {
                 self.wait(cell, unit, objects);
                 continue;
