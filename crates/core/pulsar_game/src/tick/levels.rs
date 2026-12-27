@@ -59,6 +59,7 @@ use engine_backend::scene::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
+use pulsar_solids::absent;
 
 use super::TickLoop;
 use crate::game_control::LevelEvent;
@@ -645,6 +646,7 @@ impl TickLoop {
         sources::clear(world);
         layers::clear(world);
         bodies::clear(world);
+        absent::set(world, &[]);
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {
             let mut driver = driver

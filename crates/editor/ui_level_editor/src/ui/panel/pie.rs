@@ -119,17 +119,19 @@ pub(crate) fn begin_pie(
             let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
-                let registry = crate::scene_edit::classes::project_registry();
-                let snapshot = {
-                    let scene = play_scene.read_traced();
-                    crate::scene_edit::level_io::snapshot_level(
-                        &scene.world,
-                        &registry,
-                        view.clone(),
-                        play_settings,
-                    )
-                };
-                crate::scene_edit::level_io::write_level(snapshot, &scene_path)
+                crate::state::regions::bring_closed_regions(&shared).and_then(|()| {
+                    let registry = crate::scene_edit::classes::project_registry();
+                    let snapshot = {
+                        let scene = play_scene.read_traced();
+                        crate::scene_edit::level_io::snapshot_level(
+                            &scene.world,
+                            &registry,
+                            view.clone(),
+                            play_settings,
+                        )
+                    };
+                    crate::scene_edit::level_io::write_level(snapshot, &scene_path)
+                })
             };
             let result = written
                 .map_err(|e| {

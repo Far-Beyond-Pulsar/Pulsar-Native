@@ -78,13 +78,16 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
-    /// With `streams`, for a class whose loading fills in what a level may
+    /// As `streams`, in metres whatever the object's scale: how far a sound is
+    /// heard. Set one of the two.
+    pub streams_metres: Option<Reach>,
+    /// With either, for a class whose loading fills in what a level may
     /// leave out.
     pub as_loaded: Option<AsLoaded>,
     /// As `streams`, for what is solid: how far its shape goes from its object
-    /// in metres, whatever the object's scale. Set one of the two.
+    /// in metres, whatever the object's scale. Instead of both.
     pub solid: Option<Reach>,
-    /// Without `streams` and `solid`: whether its objects may leave the world
+    /// Without any of these: whether its objects may leave the world
     /// all the same. Every class should say it; one that does not keeps its
     /// objects in the world.
     pub role: Option<StreamingRole>,
@@ -170,11 +173,13 @@ impl Components<'_> {
                 table,
             });
         }
-        if let Some(reach) = spec.streams {
+        let reach = spec.streams.map(|reach| (reach, false));
+        if let Some((reach, in_metres)) = reach.or(spec.streams_metres.map(|reach| (reach, true))) {
             self.builder.add(StreamingClassRegistration {
                 origin,
                 class_name,
                 reach,
+                in_metres,
                 as_loaded: spec.as_loaded,
             });
         }

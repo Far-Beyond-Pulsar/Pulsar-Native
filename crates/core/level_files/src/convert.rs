@@ -41,11 +41,12 @@ fn unique_id(level: &str, id: &str) -> String {
 ///
 /// Every id that is not unique by itself is replaced, with all that names it.
 /// An id is a text like any other, so a text that is the same as an id by
-/// chance is replaced too.
+/// chance is replaced too. `placeless` says which topmost objects of the level,
+/// with their new ids, are in no region ([`Descriptor::placeless`]).
 pub fn split_into_regions(
     path: &Path,
     name: &str,
-    describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+    placeless: impl FnOnce(&Value) -> HashSet<String>,
 ) -> Result<Converted> {
     let mut level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
     anyhow::ensure!(!is_split(&level), "the level is split already");
@@ -60,6 +61,20 @@ pub fn split_into_regions(
         bindings.is_none_or(Map::is_empty),
         "the level has classes in an old form: open it in the editor and save it first"
     );
+    let converted = make_split(&mut level, name)?;
+    let placeless = placeless(&level);
+    let describe = |_: &Value, head: &mut Descriptor| head.placeless = placeless.contains(&head.id);
+    SplitLevel::default().save(path, &level, &HashSet::new(), &describe)?;
+    Ok(converted)
+}
+
+/// Give `level`, which is in no file yet, the ids and the setting of a split
+/// one: it is saved as one. No other level gets the same ids.
+pub fn make_new_split(level: &mut Value) -> Result<Converted> {
+    make_split(level, &new_id())
+}
+
+fn make_split(level: &mut Value, name: &str) -> Result<Converted> {
     let mut converted = Converted::default();
     let objects = level.get("objects").and_then(Value::as_array);
     for object in objects.into_iter().flatten() {
@@ -70,7 +85,7 @@ pub fn split_into_regions(
             converted.ids.insert(id.to_owned(), unique_id(name, id));
         }
     }
-    rename_ids(&mut level, &converted.ids);
+    rename_ids(level, &converted.ids);
     if let Some(settings) = level
         .get_mut("world_settings")
         .and_then(Value::as_object_mut)
@@ -80,7 +95,6 @@ pub fn split_into_regions(
         let settings = serde_json::json!({ "split_into_regions": true });
         level.insert("world_settings".into(), settings);
     }
-    SplitLevel::default().save(path, &level, &HashSet::new(), describe)?;
     Ok(converted)
 }
 

@@ -245,8 +245,14 @@ fn save_blocking(
     number: u64,
 ) -> Result<SaveOutcome, String> {
     profiling::profile_scope!("level_editor::save");
-    let snapshot = snapshot(state, path, editor_camera, kind)?;
-    let outcome = write_coalesced(path, snapshot, number)?;
+    // Held over the write and what a failed one leaves unsaved.
+    let _saving = Arc::clone(&state.read().scene.saving);
+    let written = snapshot(state, path, editor_camera, kind)
+        .and_then(|snapshot| write_coalesced(path, snapshot, number));
+    if written.is_err() && kind == SaveKind::Level {
+        state.write().scene.has_unsaved_changes = true;
+    }
+    let outcome = written?;
     if kind == SaveKind::Level {
         crate::ui::streaming_findings::level_saved();
     }
@@ -266,7 +272,7 @@ pub(crate) fn snapshot(
     // Snapshot under a read lock on the shared scene only (the editor-state
     // lock is released straight away), so the renderer keeps going. A level
     // save counts as saved from this point: later edits dirty it again.
-    let (scene, settings, editor_data) = {
+    let (scene, settings, editor_data, saving) = {
         let mut state = state.write();
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
@@ -287,6 +293,7 @@ pub(crate) fn snapshot(
             state.scene.shared_scene(),
             state.scene.world_settings.clone(),
             editor_data,
+            Arc::clone(&state.scene.saving),
         )
     };
     if kind == SaveKind::Level {
@@ -295,8 +302,11 @@ pub(crate) fn snapshot(
     let scene = scene.read_traced();
     let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
     snapshot.editor_data = Some(editor_data);
+    snapshot.saving = Some(saving);
     if kind == SaveKind::Level {
         snapshot.split = split_files::files_of(&scene.world);
+    } else {
+        snapshot.copy_of = split_files::files_of(&scene.world);
     }
     Ok(snapshot)
 }

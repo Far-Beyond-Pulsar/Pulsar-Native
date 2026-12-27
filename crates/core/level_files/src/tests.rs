@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -44,7 +44,7 @@ fn split_town() -> Project {
     let folder = tempfile::tempdir().unwrap();
     let level = folder.path().join("town.level");
     std::fs::write(&level, town().to_string()).unwrap();
-    let converted = split_into_regions(&level, "town.level", &|_, _| {}).unwrap();
+    let converted = split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
     assert_eq!((converted.objects, converted.ids.len()), (4, 4));
     Project { folder, level }
 }
@@ -138,7 +138,7 @@ fn there_and_back_changes_nothing() {
     assert!(one.split.is_none());
     assert_eq!(one.level["objects"], before["objects"]);
     assert_eq!(one.level["components"], before["components"]);
-    let again = split_into_regions(&project.level, "town.level", &|_, _| {}).unwrap();
+    let again = split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
     assert!(again.ids.is_empty(), "the ids are unique now");
     assert_eq!(files(project.folder.path()), split);
 }
@@ -473,7 +473,7 @@ fn what_a_large_level_costs() {
     };
     let cache = folder.path().join("index.json");
     time("split", &mut || {
-        drop(split_into_regions(&path, "large.level", &|_, _| {}).unwrap())
+        drop(split_into_regions(&path, "large.level", |_| HashSet::new()).unwrap())
     });
     time("index, no cache", &mut || {
         drop(Index::open(&path, Some(&cache)).unwrap())
@@ -496,6 +496,59 @@ fn what_a_large_level_costs() {
     });
 }
 
+/// `Town` in one region and `Lamp` in another, which are opened, changed and
+/// closed in turn: the files are those of a level that is open as a whole.
+#[test]
+fn what_is_open_does_not_show_in_the_files() {
+    let run = |parts: bool| {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("town.level");
+        let mut level = town();
+        // Ids as they are after a conversion, so that both runs have the same.
+        let ids = [1, 2, 3, 4].map(|n| format!("0192f0c1-2b3c-7d4e-8f5a-6b7c8d9e0f0{n}"));
+        let mut text = level.to_string();
+        for (n, id) in ids.iter().enumerate() {
+            text = text.replace(&format!("object_{}", n + 1), id);
+        }
+        level = serde_json::from_str(&text).unwrap();
+        level["objects"][3]["transform"]["position"] = json!([600.0, 0.0, -1.0]);
+        level["version"] = json!(SPLIT_VERSION);
+        let mut split = SplitLevel::default();
+        let nothing = HashSet::new();
+        split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+
+        let regions = regions_of(&level, &HashSet::new());
+        assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
+        assert_eq!(regions[&ids[3]], Region { x: 1, z: -1 });
+        let mut edit = |region: Region, name: &str| {
+            let here = regions.iter().filter(|(_, of)| !parts || **of == region);
+            let here = here.map(|(id, _)| id.clone()).collect();
+            let mut level = split.read_some(&path, &here).unwrap();
+            assert_eq!(level["objects"].as_array().unwrap().len(), here.len());
+            let objects = level["objects"].as_array_mut().unwrap();
+            let first = objects
+                .iter_mut()
+                .find(|it| regions[it["id"].as_str().unwrap()] == region);
+            first.unwrap()["name"] = json!(name);
+            objects.push(object(&format!("new-{name}"), name, None));
+            // Next to the first one, and what is not open is after it.
+            objects.insert(1, object(&format!("near-{name}"), name, Some(&ids[0])));
+            if !here.contains(&ids[0]) {
+                objects.remove(1);
+            }
+            split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+        };
+        edit(regions[&ids[0]], "City");
+        edit(regions[&ids[3]], "Light");
+        let found = files(folder.path()).into_iter();
+        let found = found.filter(|(file, _)| !file.to_string_lossy().contains("near-%4Cight"));
+        let found =
+            found.map(|(file, text)| (file.strip_prefix(folder.path()).unwrap().to_owned(), text));
+        found.collect::<Vec<_>>()
+    };
+    assert_eq!(run(true), run(false));
+}
+
 #[test]
 fn a_level_is_renamed_with_its_objects() {
     let project = split_town();
@@ -515,4 +568,93 @@ fn a_level_is_renamed_with_its_objects() {
     std::fs::write(&other, "{}").unwrap();
     assert_eq!(objects_beside(&other), None);
     assert_eq!(objects_beside(&to), Some(taken));
+}
+
+#[test]
+fn a_closed_region_is_not_read_when_the_level_opens() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/heads.json");
+    // Lamp stands alone; the others are under Town.
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    change(&mut level, "Lamp")["transform"] = json!({"position": [5000.0, 0.0, 0.0]});
+    change(&mut level, "Town")["transform"] = json!({"position": [1.0, 0.0, 1.0]});
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let whole = read(&project.level).unwrap().level;
+    let lamp = id_of(&whole, "Lamp");
+    let far = Region::of([5000.0, 0.0, 0.0]);
+    let open = |closed: &BTreeSet<Region>| {
+        let read = read_in_part(&project.level, closed, Some(&cache));
+        read.unwrap().unwrap()
+    };
+
+    // With nothing closed it is the level.
+    let all = open(&BTreeSet::new());
+    assert_eq!(all.level, whole);
+    let regions = regions_of(&whole, &HashSet::new());
+    assert_eq!(all.regions, regions);
+    assert!(all.closed.is_empty());
+
+    let closed = BTreeSet::from([far]);
+    let part = open(&closed);
+    assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
+    assert_eq!(part.regions, regions);
+    let objects = whole["objects"].as_array().unwrap().iter();
+    let order: Vec<&str> = objects.map(|it| it["id"].as_str().unwrap()).collect();
+    assert_eq!(part.order, order);
+    assert_eq!(part.closed.len(), 1);
+    assert_eq!(
+        (&part.closed[0].id, &part.closed[0].name),
+        (&lamp, &"Lamp".to_owned())
+    );
+
+    // A save leaves what was not read alone, and writes what was only if it
+    // changed.
+    let mut split = part.split;
+    let before = files(project.folder.path());
+    let saved = save(&project, &mut split, &part.level, &[]);
+    assert_eq!((saved.written, saved.deleted), (0, 0));
+    assert_eq!(saved.missing, [lamp.clone()]);
+    assert_eq!(files(project.folder.path()), before);
+
+    // Only the head of its file is read: the rest can be anything.
+    let file = objects_folder(&project.level).join(file_of(&lamp));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+    assert_eq!(names(&open(&closed).level), ["Town", "Mill", "Inn"]);
+    // What is damaged and open is for `read`, which says so.
+    let none = read_in_part(&project.level, &BTreeSet::new(), Some(&cache));
+    assert!(none.unwrap().is_none());
+    std::fs::write(&file, text).unwrap();
+    let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
+    assert_eq!(names(&some.unwrap()), ["Lamp"]);
+}
+
+/// What is said to have no place is open with every region closed, and so is
+/// what is under it.
+#[test]
+fn what_has_no_place_is_in_no_region() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let town = id_of(&level, "Town");
+    let placeless = HashSet::from([town.clone()]);
+    let regions = regions_of(&level, &placeless);
+    assert_eq!(
+        regions.keys().collect::<Vec<_>>(),
+        [&id_of(&level, "Lamp")],
+        "only what stands alone is in one"
+    );
+    let describe = |_: &Value, head: &mut Descriptor| head.placeless = head.id == town;
+    let mut split = split.unwrap();
+    let saved = split.save(&project.level, &level, &HashSet::new(), &describe);
+    assert_eq!(saved.unwrap().written, 1);
+
+    let closed = regions.values().copied().collect();
+    let part = read_in_part(&project.level, &closed, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
+    assert_eq!(part.regions, regions);
 }

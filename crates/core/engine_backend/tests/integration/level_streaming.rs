@@ -2,7 +2,7 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, open_cooked, sources, AreaState, KeptGroup, KeptReason,
+    cook, cooked_path, layers, open_cooked, placeless, sources, AreaState, KeptGroup, KeptReason,
     LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
     StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
     StreamingSource,
@@ -65,6 +65,7 @@ pulsar_plugins::inventory::submit! {
             let radius = value.downcast_ref::<StreamingBlock>()?.radius;
             (radius >= 0.0).then_some(radius)
         },
+        in_metres: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -131,6 +132,34 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
         reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+    }
+}
+
+/// What is heard from metres away, however small its object is.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingBell {
+    #[property]
+    pub metres: f32,
+}
+
+#[register_world_component]
+impl StreamingBell {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingBell",
+        reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
+        in_metres: true,
+        as_loaded: None,
     }
 }
 
@@ -1410,6 +1439,25 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     assert!(has(&world, "small"));
 }
 
+#[test]
+fn a_reach_in_metres_is_the_same_at_any_scale() {
+    let bell = |id: &str, scale: f64| {
+        let heard = json!([{"class_name": "StreamingBell", "data": {"metres": 300.0}}]);
+        let mut bell = object(id, 350.0, None, heard);
+        bell["transform"]["scale"] = json!([scale, scale, scale]);
+        bell
+    };
+    let far = object("far", 350.0, None, block(1.0));
+    let (mut world, cells) = load(vec![bell("small", 0.1), bell("large", 10.0), far]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "small") && has(&world, "large") && !has(&world, "far"));
+    // Nobody hears it from here. It would still be there if it were as large as
+    // it is loud, or its reach grew with its object.
+    go(&mut streaming, &mut world, -250.0);
+    assert!(!has(&world, "small") && !has(&world, "large"));
+}
+
 /// Whether a body at `x` is to stay where it is.
 fn waits_at(world: &World, x: f64) -> bool {
     let at = pulsar_solids::Region::around(glam::DVec3::X * x, glam::DVec3::ONE);
@@ -1728,4 +1776,29 @@ fn every_cell_is_told_once_each_way() {
     assert!(streaming.changes().is_empty(), "nothing happened since");
     assert_eq!(streaming.end().unloaded.len(), here.len());
     assert!(streaming.end().is_empty());
+}
+
+/// The sun has no place, wherever it stands; what says how far it matters has
+/// one, and so has what is under it or over it.
+#[test]
+fn what_says_no_reach_has_no_place() {
+    let level = json!({
+        "objects": [
+            {"id": "sun"}, {"id": "script"}, {"id": "house"}, {"id": "player"}, {"id": "mark"},
+            {"id": "folder"}, {"id": "lamp", "parent": "folder"}, {"id": "note", "parent": "folder"},
+            {"id": "sky"}, {"id": "cloud", "parent": "sky"},
+        ],
+        "components": {
+            "sun": block(-1.0), "script": undeclared(""), "house": block(2.0),
+            // In whichever order they are.
+            "player": [undeclared("")[0], floor(1.0)[0]],
+            "note": undeclared(""), "lamp": block(3.0),
+            "cloud": undeclared(""),
+        },
+    });
+    let found: std::collections::BTreeSet<String> = placeless(&level).into_iter().collect();
+    assert_eq!(
+        found.into_iter().collect::<Vec<_>>(),
+        ["script", "sky", "sun"]
+    );
 }
