@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
@@ -12,7 +13,7 @@ use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use serde_json::Value;
 
-use super::{LevelFile, ObjectId};
+use super::{LevelFile, ObjectId, ObjectType};
 
 /// The split level that is open in a world.
 #[derive(Default)]
@@ -29,6 +30,16 @@ struct Files {
     /// The region of every object the files have.
     regions: HashMap<ObjectId, Region>,
     closed: BTreeSet<Region>,
+    /// What the Hierarchy shows of objects that are not open.
+    closed_objects: BTreeMap<ObjectId, ClosedObject>,
+    /// Another one after each change of regions.
+    revision: u64,
+}
+
+/// A number no other call gave.
+fn next_revision() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Files {
@@ -60,6 +71,15 @@ impl Files {
         }
         Ok(level)
     }
+}
+
+/// An object that is only in its file.
+#[derive(Clone, Debug)]
+pub struct ClosedObject {
+    pub name: String,
+    pub object_type: ObjectType,
+    pub parent: Option<ObjectId>,
+    pub region: Region,
 }
 
 /// A region with something in it, as the Regions tab shows it.
@@ -115,6 +135,7 @@ pub(super) fn opened(
     objects: &[ObjectId],
     regions: HashMap<ObjectId, Region>,
     closed: BTreeSet<Region>,
+    closed_objects: BTreeMap<ObjectId, ClosedObject>,
 ) {
     set_unique_ids(world, level.is_some());
     let files = level.map(|level| Files {
@@ -127,6 +148,8 @@ pub(super) fn opened(
             .collect(),
         regions,
         closed,
+        closed_objects,
+        revision: next_revision(),
     });
     let open = world.extension::<Open>();
     *open.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
@@ -165,6 +188,21 @@ pub fn regions(world: &World) -> Vec<RegionInfo> {
         is_open: !files.closed.contains(&region),
     };
     counted.into_iter().map(info).collect()
+}
+
+/// Changes when [`regions`] may.
+pub fn regions_revision(world: &World) -> u64 {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    files.as_ref().map_or(0, |files| files.revision)
+}
+
+/// The objects that are not open.
+pub fn closed_objects(world: &World) -> BTreeMap<ObjectId, ClosedObject> {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    let closed = files.as_ref().map(|files| files.closed_objects.clone());
+    closed.unwrap_or_default()
 }
 
 /// The closed regions the objects `ids` are in: an edit of them has to open
@@ -208,20 +246,29 @@ pub(super) fn regions_opened(world: &World, regions: &BTreeSet<Region>, ids: &[O
     let open = world.extension::<Open>();
     if let Some(files) = lock(&open).as_mut() {
         files.closed.retain(|region| !regions.contains(region));
+        let is_closed = |object: &ClosedObject| !regions.contains(&object.region);
+        files.closed_objects.retain(|_, object| is_closed(object));
+        files.revision = next_revision();
         let here = ids.iter().filter(|id| world.entity_for(id).is_some());
         files.came_in.extend(here.cloned());
     }
 }
 
-/// `regions` are closed now, and the objects `ids` of the files are not in the
+/// `regions` are closed now, and the objects `gone` of the files are not in the
 /// world any more.
-pub(super) fn regions_closed(world: &World, regions: &BTreeSet<Region>, ids: &[ObjectId]) {
+pub(super) fn regions_closed(
+    world: &World,
+    regions: &BTreeSet<Region>,
+    gone: BTreeMap<ObjectId, ClosedObject>,
+) {
     let open = world.extension::<Open>();
     if let Some(files) = lock(&open).as_mut() {
         files.closed.extend(regions);
-        for id in ids {
+        for id in gone.keys() {
             files.came_in.remove(id);
         }
+        files.closed_objects.extend(gone);
+        files.revision = next_revision();
     }
 }
 
@@ -284,6 +331,7 @@ pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), 
         files.regions.remove(id);
     }
     files.regions.extend(level_files::regions_of(&level));
+    files.revision = next_revision();
     Ok(())
 }
 

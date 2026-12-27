@@ -9,14 +9,11 @@ use rust_i18n::t;
 use ui::{
     button::Button,
     dock::{Panel, PanelEvent},
-    h_flex,
-    notification::Notification,
-    v_flex, ActiveTheme, ContextModal as _, Sizable as _,
+    h_flex, v_flex, ActiveTheme, Sizable as _,
 };
 
 use crate::scene_edit::split_files::{self, RegionInfo};
-use crate::scene_edit::{classes, level_io};
-use crate::state::{regions, LevelEditorState};
+use crate::state::LevelEditorState;
 
 /// The most squares that are drawn; a level with more has the buttons.
 const MOST_SQUARES: usize = 4096;
@@ -26,8 +23,6 @@ pub struct RegionsPanel {
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
     /// What the map shows.
     shown: Vec<RegionInfo>,
-    /// Regions are being read.
-    reading: bool,
     pump_started: bool,
 }
 
@@ -37,7 +32,6 @@ impl RegionsPanel {
             focus_handle: cx.focus_handle(),
             state,
             shown: Vec::new(),
-            reading: false,
             pump_started: false,
         }
     }
@@ -53,7 +47,7 @@ impl RegionsPanel {
             if state.editor_loading.snapshot().is_some() || state.scene.is_play_mode() {
                 return;
             }
-            let revision = state.scene.world_revision();
+            let revision = split_files::regions_revision(&state.scene.world());
             if last == Some(revision) {
                 return;
             }
@@ -68,63 +62,17 @@ impl RegionsPanel {
     }
 
     fn set_open(
-        &mut self,
+        &self,
         regions: BTreeSet<Region>,
         open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.reading || regions.is_empty() {
-            return;
+        if open {
+            crate::ui::regions::open(self.state.clone(), regions, window, cx);
+        } else {
+            crate::ui::regions::close(&self.state, &regions, window, cx);
         }
-        if !open {
-            let closed = self.state.write().scene.close_regions(&regions);
-            match closed {
-                Ok(()) => self.remember(cx),
-                Err(busy) => window.push_notification(Notification::warning(busy.text()), cx),
-            }
-            cx.notify();
-            return;
-        }
-        let Some(files) = split_files::files_of(&self.state.read().scene.world()) else {
-            return;
-        };
-        self.reading = true;
-        let read = cx.background_executor().spawn(async move {
-            level_io::prepare_regions(&files, &regions, &classes::project_registry())
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let read = read.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.reading = false;
-                let opened = read.and_then(|prepared| {
-                    let opened = this.state.write().scene.open_regions(prepared);
-                    opened.map_err(regions::RegionsBusy::text)
-                });
-                match opened {
-                    Ok(()) => this.remember(cx),
-                    Err(error) => window.push_notification(Notification::error(error), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// The level opens like this the next time.
-    fn remember(&self, cx: &mut Context<Self>) {
-        let state = self.state.read();
-        let project = engine_state::get_project_path();
-        let (Some(level), Some(project)) = (state.scene.current_scene.clone(), project) else {
-            return;
-        };
-        let closed = split_files::closed_regions(&state.scene.world());
-        let write = async move {
-            if let Err(error) = regions::remember(project.as_ref(), &level, closed) {
-                tracing::warn!("Which regions are closed is not remembered: {error:#}");
-            }
-        };
-        cx.background_executor().spawn(write).detach();
     }
 
     fn all(&self, open: bool) -> BTreeSet<Region> {

@@ -9,6 +9,7 @@ mod high_res_screenshot_window;
 pub(crate) mod mode_widgets;
 pub(crate) mod panel;
 pub(crate) mod properties;
+pub(crate) mod regions;
 pub(crate) mod save;
 pub(crate) mod selection;
 #[cfg(test)]

@@ -8,6 +8,7 @@ use pulsar_class::ClassRegistry;
 use pulsar_scenedb::World;
 
 use super::classes::{self, project_registry};
+use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
 use engine_backend::scene::SceneWorldExt;
@@ -551,6 +552,7 @@ pub(crate) struct PreparedLevel {
     /// Where the objects of a split level are, and which regions stay closed.
     regions: HashMap<ObjectId, level_files::Region>,
     closed: BTreeSet<level_files::Region>,
+    closed_objects: BTreeMap<ObjectId, ClosedObject>,
 }
 
 impl PreparedLevel {
@@ -562,6 +564,18 @@ impl PreparedLevel {
         let there: BTreeSet<_> = self.regions.values().copied().collect();
         self.closed = closed.intersection(&there).copied().collect();
         let regions = &self.regions;
+        for object in &self.objects {
+            let region = regions.get(&object.id).copied();
+            if let Some(region) = region.filter(|it| self.closed.contains(it)) {
+                let closed = ClosedObject {
+                    name: object.name.clone(),
+                    object_type: object.object_type,
+                    parent: object.parent.clone(),
+                    region,
+                };
+                self.closed_objects.insert(object.id.clone(), closed);
+            }
+        }
         let stays = |id: &ObjectId| !regions.get(id).is_some_and(|it| self.closed.contains(it));
         self.objects.retain(|object| stays(&object.id));
         self.components.retain(|id, _| stays(id));
@@ -646,6 +660,7 @@ pub(crate) fn prepare_new_level_for_hydration(
             object_ids: Vec::new(),
             regions: HashMap::new(),
             closed: BTreeSet::new(),
+            closed_objects: BTreeMap::new(),
         }),
     }
 }
@@ -731,6 +746,7 @@ fn prepare_level_value_for_hydration<P: AsRef<Path>>(
         object_ids: Vec::new(),
         regions: HashMap::new(),
         closed: BTreeSet::new(),
+        closed_objects: BTreeMap::new(),
     })
 }
 
@@ -787,21 +803,32 @@ pub(crate) fn close_regions(
     regions: &BTreeSet<level_files::Region>,
 ) -> Vec<ObjectId> {
     profiling::profile_scope!("scene_edit::close_regions");
-    let tops = get_all_objects(world).into_iter();
-    let tops = tops.filter(|it| it.parent.is_none());
-    let tops = tops.filter(|it| regions.contains(&level_files::Region::of(it.transform.position)));
-    let tops: Vec<ObjectId> = tops.map(|it| it.id).collect();
-    let mut gone = Vec::new();
-    for top in &tops {
-        let Some(entity) = world.entity_for(top) else {
+    let mut tops = Vec::new();
+    let mut gone: BTreeMap<ObjectId, ClosedObject> = BTreeMap::new();
+    // Parents come before their children.
+    for object in get_all_objects(world) {
+        let region = match &object.parent {
+            Some(parent) => gone.get(parent).map(|parent| parent.region),
+            None => Some(level_files::Region::of(object.transform.position)),
+        };
+        let Some(region) = region.filter(|it| regions.contains(it)) else {
             continue;
         };
-        let below = world.descendants_of(Some(entity));
-        let all = below.into_iter().chain([entity]);
-        gone.extend(all.filter_map(|it| world.stable_id_of(it).map(str::to_owned)));
+        if object.parent.is_none() {
+            tops.push(object.id.clone());
+        }
+        let closed = ClosedObject {
+            name: object.name,
+            object_type: object.object_type,
+            parent: object.parent,
+            region,
+        };
+        gone.insert(object.id, closed);
+    }
+    for top in &tops {
         super::objects::remove_object(world, top);
     }
-    super::split_files::regions_closed(world, regions, &gone);
+    super::split_files::regions_closed(world, regions, gone);
     tops
 }
 
@@ -852,6 +879,7 @@ fn finish_prepared_hydration_with_registry(
         &prepared.object_ids,
         prepared.regions.clone(),
         prepared.closed.clone(),
+        prepared.closed_objects.clone(),
     );
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
@@ -922,6 +950,7 @@ mod interactive_hydration_tests {
                 object_ids: Vec::new(),
                 regions: HashMap::new(),
                 closed: BTreeSet::new(),
+                closed_objects: BTreeMap::new(),
             };
             {
                 let mut store = loading_scene.write();
