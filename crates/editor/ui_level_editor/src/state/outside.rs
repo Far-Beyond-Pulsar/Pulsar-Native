@@ -33,7 +33,7 @@ impl SceneDomain {
     }
 
     /// What the undo history needs to know of `ids` before they change.
-    fn note_for_history(&self, ids: &HashSet<ObjectId>) -> Before {
+    pub(super) fn note_for_history(&self, ids: &HashSet<ObjectId>) -> Before {
         let history = lock(&self.history);
         let world = self.world();
         Before::of(

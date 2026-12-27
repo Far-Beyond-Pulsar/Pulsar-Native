@@ -91,7 +91,7 @@ impl Editor {
         all.into_iter().find(|it| it.name == name).map(|it| it.id)
     }
 
-    fn open(&self, regions: &BTreeSet<Region>) {
+    pub fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
         self.state.write().scene.open_regions(&files, read).unwrap();

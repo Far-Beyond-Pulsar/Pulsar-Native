@@ -113,10 +113,10 @@ fn write_level(
         }
         let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
         let files = snapshot.copy_of.clone();
+        let files = files.as_ref().map(split_files::comparison).transpose()?;
         level_io::write_level(snapshot, file)?;
-        // After it: it reads the closed regions, whose files are known from then on.
         if let Some(files) = files {
-            let text = serde_json::to_vec(&split_files::comparison(&files));
+            let text = serde_json::to_vec(&files);
             let text = text.map_err(|error| error.to_string())?;
             let beside = file.with_extension("known.json");
             virtual_fs::write_file(&beside, &text).map_err(|error| error.to_string())?;

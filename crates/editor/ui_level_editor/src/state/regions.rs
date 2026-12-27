@@ -82,16 +82,28 @@ impl SceneDomain {
             return Ok(());
         }
         match level_io::regions_up_to_date(files, prepared) {
-            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
+            Ok(prepared) => self.bring_regions(files, prepared),
             Err(error) => {
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
                 return Ok(());
             }
         }
-        self.bring_history_up_to_date();
         self.regions_changed();
         Ok(())
+    }
+
+    /// Put `prepared`, just read from `files`, into the level, and what another
+    /// program had changed in it into the undo history. That must not be locked.
+    fn bring_regions(&mut self, files: &Handle, mut prepared: PreparedLevel) {
+        let changed = level_io::know_read(files, &mut prepared);
+        if !changed.is_empty() {
+            // Before they open: only what is closed is noted as the history has it.
+            let before = self.note_for_history(&changed);
+            self.unfollowed.extend(before);
+        }
+        level_io::open_regions(&mut self.world_mut(), prepared);
+        self.bring_history_up_to_date();
     }
 
     /// Take `regions` out of the editor. The level has to be saved.
@@ -152,14 +164,13 @@ impl SceneDomain {
         };
         let registry = classes::project_registry();
         match level_io::prepare_regions(&files, regions, &registry) {
-            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
+            Ok(prepared) => self.bring_regions(&files, prepared),
             Err(error) => {
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
                 return false;
             }
         }
-        self.bring_history_up_to_date();
         self.construct_pump.request_rescan();
         true
     }

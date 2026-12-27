@@ -115,7 +115,7 @@ enum Found {
 impl Known {
     /// Whether the file may hold what has the hash `now` (`None`: it is not
     /// there) without another program's doing.
-    fn fits(&self, now: Option<[u8; 32]>) -> bool {
+    pub(crate) fn fits(&self, now: Option<[u8; 32]>) -> bool {
         let known = Some(self.hash).filter(|hash| *hash != NO_FILE);
         now == known || self.maybe == Some(now)
     }

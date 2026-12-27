@@ -590,9 +590,8 @@ pub(crate) struct PreparedLevel {
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Every object of a level with closed regions, in the level's order.
     order: Vec<ObjectId>,
-    /// Of [`prepare_regions`]: how often a change in the files was followed
-    /// before it read them ([`regions_up_to_date`]).
-    followed: u64,
+    /// Of [`prepare_regions`].
+    from: super::split_files::ReadFrom,
 }
 
 impl PreparedLevel {
@@ -806,7 +805,7 @@ pub(crate) fn prepare_new_level_for_hydration(
             regions: HashMap::new(),
             closed: BTreeSet::new(),
             closed_objects: BTreeMap::new(),
-            followed: 0,
+            from: Default::default(),
             order: Vec::new(),
         }),
     }
@@ -895,7 +894,7 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
         regions: HashMap::new(),
         closed: BTreeSet::new(),
         closed_objects: BTreeMap::new(),
-        followed: 0,
+        from: Default::default(),
         order: Vec::new(),
     })
 }
@@ -910,7 +909,7 @@ pub(crate) fn prepare_regions(
     profiling::profile_scope!("scene_edit::prepare_regions");
     let read = super::split_files::read_regions(open, regions)?;
     let mut prepared = prepare_level_value_for_hydration(read.level, read.path, registry)?;
-    prepared.followed = read.followed;
+    prepared.from = read.from;
     prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
     prepared.closed.clone_from(regions);
     prepared.read_classes();
@@ -924,10 +923,19 @@ pub(crate) fn regions_up_to_date(
     open: &super::split_files::Handle,
     prepared: PreparedLevel,
 ) -> Result<PreparedLevel, String> {
-    if prepared.followed == super::split_files::followed(open) {
+    if prepared.from.followed == super::split_files::followed(open) {
         return Ok(prepared);
     }
     prepare_regions(open, &prepared.closed, &prepared.registry)
+}
+
+/// The files `open` are known as `prepared` ([`prepare_regions`]) read them. For
+/// who opens the regions next: [`super::split_files::know_read`].
+pub(crate) fn know_read(
+    open: &super::split_files::Handle,
+    prepared: &mut PreparedLevel,
+) -> HashSet<ObjectId> {
+    super::split_files::know_read(open, std::mem::take(&mut prepared.from))
 }
 
 /// Bring what [`prepare_regions`] read into the world, beside what is there.
@@ -1148,7 +1156,7 @@ mod interactive_hydration_tests {
                 regions: HashMap::new(),
                 closed: BTreeSet::new(),
                 closed_objects: BTreeMap::new(),
-                followed: 0,
+                from: Default::default(),
                 order: Vec::new(),
             };
             {

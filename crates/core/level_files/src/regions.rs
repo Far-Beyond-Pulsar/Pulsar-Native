@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::index::Index;
 use crate::object::{file_of, Descriptor, Object};
-use crate::split::{join, SplitLevel};
+use crate::split::{join, SplitLevel, UNKNOWN};
 use crate::{hash_of, is_split, journal, objects_folder};
 
 /// A region, by its number along x and z.
@@ -203,10 +203,31 @@ impl Descriptor {
     }
 }
 
+/// What [`SplitLevel::read_some`] read.
+pub struct ReadSome {
+    /// The objects, as a level in one file.
+    pub level: Value,
+    pub files: ReadFiles,
+}
+
+/// What the files of some objects held when they were read.
+#[derive(Clone, Debug, Default)]
+pub struct ReadFiles(Vec<(Descriptor, [u8; 32])>);
+
+impl ReadFiles {
+    /// Leave out the objects whose ids `keep` refuses.
+    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.0.retain(|(descriptor, _)| keep(&descriptor.id));
+    }
+}
+
 impl SplitLevel {
-    /// The objects `ids` of the level `path` alone, read now, as a level in one
-    /// file. Ids the level does not have are left out.
-    pub fn read_some(&mut self, path: &Path, ids: &BTreeSet<String>) -> Result<Value> {
+    /// The objects `ids` of the level `path` alone, read now. Ids the level does
+    /// not have are left out.
+    ///
+    /// Who goes on with what was read has to call [`Self::know`]. Until then what
+    /// another program changed in these files still counts as a change.
+    pub fn read_some(&self, path: &Path, ids: &BTreeSet<String>) -> Result<ReadSome> {
         let header = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
         let folder = objects_folder(path);
         let read = ids.par_iter().filter(|id| self.has(id)).map(|id| {
@@ -215,9 +236,10 @@ impl SplitLevel {
         });
         let read: Vec<(Object, [u8; 32])> = read.collect::<Result<_>>()?;
         let mut objects = Vec::with_capacity(read.len());
+        let mut files = Vec::with_capacity(read.len());
         for (mut object, hash) in read {
             let of = &mut object.descriptor;
-            self.was_read(of, hash);
+            files.push((of.clone(), hash));
             // Of a ring of parents one is at the top.
             let is_lost = self.parent_of(&of.id).is_none();
             if is_lost || of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
@@ -225,6 +247,38 @@ impl SplitLevel {
             }
             objects.push(object);
         }
-        Ok(join(header, objects))
+        Ok(ReadSome {
+            level: join(header, objects),
+            files: ReadFiles(files),
+        })
+    }
+
+    /// The objects whose files were not read yet: [`read_in_part`] leaves those of
+    /// closed regions.
+    pub fn unread(&self) -> BTreeSet<String> {
+        let all = self.objects.iter();
+        let unread = all.filter(|(_, known)| known.hash == UNKNOWN);
+        unread.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The objects of `files` that another program changed: their files held
+    /// something else than is known of them. Nothing can be said of a file that
+    /// was not read before, so its object is none of these.
+    pub fn differ(&self, files: &ReadFiles) -> HashSet<String> {
+        let differs = |id: &str, hash: [u8; 32]| {
+            let known = self.objects.get(id).filter(|known| known.hash != UNKNOWN);
+            known.is_some_and(|known| !known.fits(Some(hash)))
+        };
+        let differ = files.0.iter().filter(|(of, hash)| differs(&of.id, *hash));
+        differ.map(|(of, _)| of.id.clone()).collect()
+    }
+
+    /// The level goes on with what `files` held: a save compares with that, and
+    /// [`Self::outside`] tells of later changes only. [`Self::differ`] says before
+    /// what others changed.
+    pub fn know(&mut self, files: &ReadFiles) {
+        for (descriptor, hash) in &files.0 {
+            self.was_read(descriptor, *hash);
+        }
     }
 }

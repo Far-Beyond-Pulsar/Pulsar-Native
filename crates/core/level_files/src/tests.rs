@@ -786,7 +786,9 @@ fn what_is_open_does_not_show_in_the_files() {
         let mut edit = |region: Region, name: &str| {
             let here = regions.iter().filter(|(_, of)| !parts || **of == region);
             let here = here.map(|(id, _)| id.clone()).collect();
-            let mut level = split.read_some(&path, &here).unwrap();
+            let read = split.read_some(&path, &here).unwrap();
+            split.know(&read.files);
+            let mut level = read.level;
             assert_eq!(level["objects"].as_array().unwrap().len(), here.len());
             let objects = level["objects"].as_array_mut().unwrap();
             let first = objects
@@ -892,7 +894,39 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     assert!(none.unwrap().is_none());
     std::fs::write(&file, text).unwrap();
     let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
-    assert_eq!(names(&some.unwrap()), ["Lamp"]);
+    assert_eq!(names(&some.unwrap().level), ["Lamp"]);
+}
+
+/// A copy of the level or a game reads objects too, and the editor does not have
+/// what they read.
+#[test]
+fn a_file_that_is_read_is_only_known_when_that_is_said() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let inn = id_of(&level, "Inn");
+    let only_inn = BTreeSet::from([inn.clone()]);
+    let same = split.read_some(&project.level, &only_inn).unwrap();
+    assert!(split.differ(&same.files).is_empty());
+
+    let file = objects_folder(&project.level).join(file_of(&inn));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let theirs = text.replace("\"Inn\"", "\"Tavern\"");
+    std::fs::write(&file, &theirs).unwrap();
+    let some = split.read_some(&project.level, &only_inn).unwrap();
+    assert_eq!(names(&some.level), ["Tavern"]);
+    change(&mut level, "Inn")["locked"] = true.into();
+    let saved = save(&project, &mut split, &level, &[]);
+    assert_eq!(saved.conflicts, [inn.clone()]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+
+    assert_eq!(split.differ(&some.files), HashSet::from([inn]));
+    split.know(&some.files);
+    assert!(split.differ(&some.files).is_empty());
+    let saved = save(&project, &mut split, &level, &[]);
+    assert_eq!((saved.written, saved.conflicts.len()), (1, 0));
 }
 
 /// What is said to have no place is open with every region closed, and so is

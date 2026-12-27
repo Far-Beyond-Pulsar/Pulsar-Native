@@ -28,7 +28,7 @@ pub(crate) fn apply(world: &mut World, mut plan: Plan) -> bool {
     if !same || !before.all(|(id, state)| state_of(world, id) == *state) {
         return false;
     }
-    // Who reads a region holds it while the disk is read: not worth a wait.
+    // A save or a choice may hold it while the disk is busy: not worth a wait.
     let mut level = match plan.on_disk.level.try_lock() {
         Ok(level) => level,
         Err(TryLockError::Poisoned(level)) => level.into_inner(),

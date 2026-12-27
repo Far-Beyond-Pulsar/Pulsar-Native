@@ -358,10 +358,12 @@ impl<'a> Next<'a> {
         let path = &scan.on_disk.path;
         let read = self.level.read_some(path, &self.read);
         let read = read.map_err(|e| format!("Failed to read the changed objects: {e:#}"))?;
+        // The history hears of all of them: they are in `Plan::touched`.
+        self.level.know(&read.files);
         if !self.changed.values().all(|it| self.level.knows(it)) {
             return Ok(None);
         }
-        let mut prepared = level_io::prepare_level_value_for_hydration(read, path, registry)?;
+        let mut prepared = level_io::prepare_level_value_for_hydration(read.level, path, registry)?;
         for object in &mut prepared.objects {
             // Read alone, it has no parent that is not read with it.
             object.parent = self.level.parent_of(&object.id).map(str::to_owned);

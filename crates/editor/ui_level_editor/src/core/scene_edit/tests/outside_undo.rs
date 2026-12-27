@@ -10,11 +10,14 @@ use super::outside::{elsewhere, here, in_files, rename, report};
 use super::regions::{object, Editor};
 use crate::core::commands::SceneCommand;
 use crate::scene_edit::components::{add_component_value, get_components, set_component_enabled};
+use crate::scene_edit::level_io::write_level;
 use crate::scene_edit::objects::{
     add_folder, get_object, remove_object, reparent_object, set_name, update_object,
 };
 use crate::scene_edit::outside::Report;
 use crate::scene_edit::SceneObjectData;
+use crate::state::regions::bring_closed_regions;
+use crate::ui::save::{save_now, snapshot, SaveKind};
 
 /// An editor with a split level, and another program that saves `edit`.
 fn follow(editor: &Editor, edit: impl FnOnce(&mut World)) {
@@ -284,5 +287,71 @@ fn undo_in_a_closed_region_leaves_what_came_from_outside() {
     let object = get(&editor, &id);
     assert_eq!(object.transform.position[0], 600.0);
     assert_eq!(object.name, "Inn");
+    save_and_compare(&editor);
+}
+
+/// Undo opens the region before anybody looked at the files. A game and a copy
+/// read them first, and a Save As goes on with what it read: neither may hide
+/// the change.
+#[test]
+fn undo_that_opens_a_region_leaves_what_nobody_followed() {
+    let play = |editor: &Editor| {
+        editor.state.write().scene.enter_play_mode();
+        bring_closed_regions(&editor.state).unwrap();
+        editor.state.write().scene.exit_play_mode();
+        editor.level.clone()
+    };
+    let copy = |editor: &Editor| {
+        let copy = editor.level.with_file_name("copy.level");
+        let level = snapshot(&editor.state, &copy, None, SaveKind::Copy).unwrap();
+        write_level(level, &copy).unwrap();
+        editor.level.clone()
+    };
+    let save_as = |editor: &Editor| {
+        let other = editor.level.with_file_name("other.level");
+        save_now(&editor.state, &other, None).unwrap();
+        other
+    };
+    let nothing = |editor: &Editor| editor.level.clone();
+    let befores: [&dyn Fn(&Editor) -> std::path::PathBuf; 4] = [&nothing, &play, &copy, &save_as];
+    for (number, before) in befores.into_iter().enumerate() {
+        let folder = tempfile::tempdir().unwrap();
+        let editor = Editor::new(folder.path(), true);
+        let id = editor.id("start-3").unwrap();
+        shift(&editor, &id, 650.0);
+        editor.save();
+        let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+        editor.state.write().scene.close_regions(&middle).unwrap();
+        elsewhere(&editor.level, |world| {
+            assert!(set_name(world, &id, "Inn".into()));
+        });
+        let level = before(&editor);
+
+        assert!(undo(&editor), "{number}");
+        let object = get(&editor, &id);
+        assert_eq!(object.transform.position[0], 600.0, "{number}");
+        assert_eq!(object.name, "Inn", "{number}");
+        save_now(&editor.state, &level, None).unwrap();
+        assert!(in_files(&level).contains(&"Inn".to_owned()), "{number}");
+    }
+}
+
+/// Opening a region by hand is the same: undo comes later.
+#[test]
+fn a_change_that_came_with_a_region_is_not_taken_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-3").unwrap();
+    rename(&editor, &id, "Mine");
+    editor.save();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    elsewhere(&editor.level, |world| {
+        assert!(set_name(world, &id, "Theirs".into()));
+    });
+    editor.open(&middle);
+    assert!(notice(&editor).is_some(), "the rename is gone");
+    assert!(!undo(&editor));
+    assert_eq!(get(&editor, &id).name, "Theirs");
     save_and_compare(&editor);
 }
