@@ -38,9 +38,9 @@ use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
 
-use crate::scene::hierarchy_transform;
 use crate::scene::{
-    ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
+    content, hierarchy_transform, ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject,
+    TransformValue, Visibility,
 };
 
 /// Errors from [`RuntimeLevel::load`].
@@ -431,6 +431,10 @@ impl LevelHydration {
     ) -> Result<HydrationProgress, RuntimeLevelError> {
         profiling::profile_scope!("level_hydration::step");
         let progress = self.work_until(world, budget);
+        if !matches!(progress, Ok(HydrationProgress::More)) {
+            // Those too that a failure or play kept from getting any.
+            content::have_arrived(world, &self.spawned);
+        }
         pulsar_scene_model::follow_indexes(world);
         progress
     }
@@ -463,7 +467,9 @@ impl LevelHydration {
                         continue;
                     };
                     profiling::profile_scope!("level_hydration::spawn_object");
-                    self.spawned.push(spawn_file_object(world, obj)?);
+                    let entity = spawn_file_object(world, obj)?;
+                    self.spawned.push(entity);
+                    content::arrives(world, entity);
                     self.cursor += 1;
                 }
                 HydrationStage::Frames => {
@@ -517,6 +523,7 @@ impl LevelHydration {
                     profiling::profile_scope!("level_hydration::components");
                     let unit_started = crate::clock::Instant::now();
                     hydrate_components(world, entity, &obj.id, &instances)?;
+                    content::have_arrived(world, &[entity]);
                     // One object's components are the smallest unit there is: one
                     // that outlasts the frame's budget is named, so it can be fixed
                     // where it is slow (its class's own hydration).

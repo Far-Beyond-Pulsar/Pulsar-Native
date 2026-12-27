@@ -7,8 +7,9 @@
 //! a class says how far it reaches ([`super::ClassSpec::streams`]), and the
 //! world knows the assets that a component names.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use parking_lot::Mutex;
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_scenedb::handle_ledger::collect_fn_for;
@@ -21,15 +22,52 @@ use super::SceneWorldExt;
 /// The assets that the content of an object names.
 #[derive(Debug, Default)]
 pub struct ContentAssets {
-    /// One of them is still loading. One that cannot be loaded is not.
+    /// One of them is still loading, or not all of them are known
+    /// ([`Self::is_arriving`]). One that cannot be loaded is not loading.
     pub is_loading: bool,
-    /// The objects with one that is loaded. Their components take it in a
-    /// little after that, so one may show nothing yet.
+    /// The object, or one under it, has not been given its components yet: a
+    /// level that is loaded a little at a time gives them to one object after
+    /// the other. It shows only a part of itself, and [`content_reach`] says
+    /// how far that part goes.
+    pub is_arriving: bool,
+    /// The objects with one that is loaded; none while it is arriving. Their
+    /// components take it in a little after that, so one may show nothing yet.
     pub loaded: Vec<Entity>,
+}
+
+/// The objects of a world that wait for their components.
+#[derive(Default)]
+struct Arriving(Mutex<HashSet<Entity>>);
+
+/// `object` was spawned and is given its components later.
+pub(super) fn arrives(world: &World, object: Entity) {
+    world.extension::<Arriving>().0.lock().insert(object);
+}
+
+/// `objects` have their components, or never get any.
+pub(super) fn have_arrived(world: &World, objects: &[Entity]) {
+    let arriving = world.extension::<Arriving>();
+    let mut arriving = arriving.0.lock();
+    for object in objects {
+        arriving.remove(object);
+    }
+}
+
+fn is_arriving(world: &World, top: Entity) -> bool {
+    let arriving = world.extension::<Arriving>();
+    let arriving = arriving.0.lock();
+    !arriving.is_empty() && objects(world, top).any(|object| arriving.contains(&object))
 }
 
 /// What `top` and the objects under it still wait for.
 pub fn content_assets(world: &World, top: Entity) -> ContentAssets {
+    if is_arriving(world, top) {
+        return ContentAssets {
+            is_loading: true,
+            is_arriving: true,
+            loaded: Vec::new(),
+        };
+    }
     let mut assets = ContentAssets::default();
     let mut named = Vec::new();
     for object in objects(world, top) {

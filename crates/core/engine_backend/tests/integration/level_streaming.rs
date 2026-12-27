@@ -1409,6 +1409,52 @@ fn a_budget_spreads_a_cell_over_ticks() {
     assert_eq!(ids(&world).len(), 50);
 }
 
+/// Whoever makes something of an object and all under it knows when only a
+/// part of that is there.
+#[test]
+fn an_object_arrives_until_all_under_it_has_its_components() {
+    let objects = ["street", "lane"]
+        .into_iter()
+        .flat_map(|id| {
+            let (house, roof) = (format!("{id}_house"), format!("{id}_roof"));
+            [
+                object(id, 0.0, None, floor(-1.0)),
+                object(&house, 0.1, Some(id), block(0.1)),
+                object(&roof, 0.1, Some(&house), block(0.1)),
+            ]
+        })
+        .collect();
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let has_components = |world: &World, id: &str| {
+        let object = world.entity_for(id);
+        object.is_some_and(|object| !attachments::instances(world, object).is_empty())
+    };
+    let (mut parts, mut one_of_two) = (0, 0);
+    let mut settled = false;
+    while !settled {
+        settled = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+        let mut whole = 0;
+        for id in ["street", "lane"] {
+            let Some(top) = world.entity_for(id) else {
+                continue;
+            };
+            let is_whole = ["", "_house", "_roof"]
+                .iter()
+                .all(|part| has_components(&world, &format!("{id}{part}")));
+            let assets = engine_backend::scene::content::content_assets(&world, top);
+            assert_eq!(assets.is_arriving, !is_whole, "{id}");
+            assert_eq!(assets.is_loading, !is_whole, "{id} names no asset");
+            whole += usize::from(is_whole);
+            parts += usize::from(!is_whole && has_components(&world, id));
+        }
+        one_of_two += usize::from(whole == 1);
+    }
+    assert!(parts > 0, "a step ended with a part of one");
+    assert!(one_of_two > 0, "one is whole before its cell is");
+    assert!(has_components(&world, "street_roof") && has_components(&world, "lane_roof"));
+}
+
 /// What a step writes it also reads into the indexes of the scene, so no later
 /// one pays for the cells before it.
 #[test]
