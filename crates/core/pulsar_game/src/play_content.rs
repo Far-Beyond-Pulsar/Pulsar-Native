@@ -29,6 +29,8 @@ pub(crate) struct PlayScripts {
     pub(crate) registry: ClassRegistry,
     pub(crate) config: ScriptingConfig,
     pub(crate) traits: Arc<TraitIndex>,
+    /// The classes' compiled modules, whose events are declared at the start.
+    pub(crate) modules: Vec<pulsar_script_vm::Module>,
 }
 
 #[derive(Clone)]
@@ -47,9 +49,15 @@ impl PlayContent {
         // A project run from its sources writes its Rust classes' folders
         // before they are scanned for.
         crate::tick::export_code_classes(&content);
+        let registry = ClassRegistry::scan(content.root());
+        // What plugins read as a session begins; each keeps it for that.
+        for hook in engine_backend::scene::game_hooks::game_session_prepares() {
+            (hook.prepare)(content.root());
+        }
         let scripts = PlayScripts {
             settings: content.settings(),
-            registry: ClassRegistry::scan(content.root()),
+            modules: crate::scripting::read_class_modules(content.root(), &registry),
+            registry,
             config: ScriptingConfig::load(content.root()),
             traits: Arc::new(
                 TraitIndex::load(content.root())
