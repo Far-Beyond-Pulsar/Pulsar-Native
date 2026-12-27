@@ -9,7 +9,6 @@ use pulsar_class::{ClassEntry, ClassId, ClassInstance, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::RuntimeError;
 
-use super::config::{module_file, read_module_bytes};
 use super::reconcile::{depth, sort_roots};
 use super::{DriverReport, ReloadRequests, ScriptDriver};
 use crate::scripting::bind_class_slots;
@@ -79,28 +78,23 @@ impl ScriptDriver {
             self.loaded.insert(entry.id.clone(), entry.name.clone());
             return Some(entry.name.clone());
         }
-        let module = module_file(&self.project_root, entry);
-        let loaded = match read_module_bytes(&module) {
-            None => {
+        let loaded = match self.modules.get(&self.project_root, entry) {
+            Ok(None) => {
                 tracing::info!(
                     class = %entry.name,
-                    module = %module.display(),
                     "Class has no compiled script module; nothing runs for it (compile the class)"
                 );
                 return None;
             }
-            Some(Ok(bytes)) => self
+            Ok(Some(module)) => self
                 .runtime
-                .load_class_bytes(&bytes, &module)
+                .load_class_bytes(&module.bytes, &module.path)
                 .map(|(name, _)| name),
-            Some(Err(source)) => Err(RuntimeError::Io {
-                path: module.clone(),
-                source,
-            }),
+            Err((path, source)) => Err(RuntimeError::Io { path, source }),
         };
         match loaded {
             Ok(name) => {
-                tracing::info!(class = %entry.name, module = %module.display(), "Loaded script class");
+                tracing::info!(class = %entry.name, "Loaded script class");
                 self.loaded.insert(entry.id.clone(), name.clone());
                 Some(name)
             }
@@ -119,6 +113,9 @@ impl ScriptDriver {
 
     /// Asset updates to apply at the start of the next frame. Share it with
     /// whatever receives asset events; see [`subscribe_class_reloads`](Self::subscribe_class_reloads).
+    /// An update pushed here reloads from the module already held:
+    /// [`subscribe_class_reloads`](Self::subscribe_class_reloads) reads the
+    /// new one first.
     pub fn reload_requests(&self) -> ReloadRequests {
         Arc::clone(&self.reloads)
     }
@@ -128,9 +125,14 @@ impl ScriptDriver {
     /// it is safe from any thread, even during the script phase.
     pub fn subscribe_class_reloads(&self) -> pulsar_events::AssetSubscription {
         let requests = self.reload_requests();
+        let modules = self.modules.clone();
+        let project_root = self.project_root.clone();
         pulsar_events::subscribe_asset_updates(
             Some(pulsar_events::AssetKind::Blueprint),
             move |event| {
+                // Read here, on the announcing thread, not in the frame.
+                let id = event.id.as_deref().map(ClassId::from);
+                modules.refresh(&project_root, id.as_ref());
                 requests
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -151,6 +153,9 @@ impl ScriptDriver {
         event: &pulsar_events::AssetUpdated,
     ) -> Option<String> {
         let mut report = DriverReport::default();
+        // A direct call: nothing has read the new module yet.
+        let id = event.id.as_deref().map(ClassId::from);
+        self.modules.forget(id.as_ref());
         self.reload_class_for_asset_into(world, event, &mut report)
     }
 
@@ -178,14 +183,10 @@ impl ScriptDriver {
         let entry = by_id.or_else(by_path)?;
 
         if let Some(class) = self.loaded.get(&entry.id).cloned() {
-            let module = module_file(&self.project_root, &entry);
-            if let Some(read) = read_module_bytes(&module) {
+            if let Some(read) = self.modules.get(&self.project_root, &entry).transpose() {
                 let loaded = read
-                    .map_err(|source| RuntimeError::Io {
-                        path: module.clone(),
-                        source,
-                    })
-                    .and_then(|bytes| self.runtime.load_class_bytes(&bytes, &module));
+                    .map_err(|(path, source)| RuntimeError::Io { path, source })
+                    .and_then(|module| self.runtime.load_class_bytes(&module.bytes, &module.path));
                 match loaded {
                     Ok((name, reloaded)) => {
                         report.dropped_calls.extend(

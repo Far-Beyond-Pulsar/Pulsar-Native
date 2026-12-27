@@ -7,7 +7,7 @@
 //! (their compiled modules and prefabs), and the SDK index (which plugins
 //! exist, which crate names are taken).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use engine_fs::virtual_fs;
@@ -18,6 +18,7 @@ use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
 use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
+use crate::package_plugins::{self, PackageUse};
 use crate::paths;
 use crate::sdk::SdkIndex;
 
@@ -37,6 +38,10 @@ pub struct ProjectModel {
     /// The enabled plugins of the project's own (`extensions/`), sorted by
     /// package; none until the user allowed them.
     pub local_plugins: Vec<LocalDependency>,
+    /// The packages from GitHub, by id, whose plugins are among
+    /// `local_plugins`. What they resolve to is checked against their
+    /// permission before anything of them is generated.
+    pub packages_used: BTreeMap<String, PackageUse>,
     /// The plugins of both lists a dedicated server leaves out.
     pub client_only: BTreeSet<String>,
     /// The runtime, plugin and component crates that have default features:
@@ -115,17 +120,71 @@ impl ProjectModel {
         index: &SdkIndex,
         trust: &TrustStore,
     ) -> Result<Self, SyncError> {
+        Self::resolve_without(project_root, descriptor, index, trust, &BTreeSet::new())
+    }
+
+    /// [`Self::resolve`], leaving out the plugins of the packages `without`.
+    pub fn resolve_without(
+        project_root: &Path,
+        descriptor: &ProjectDescriptor,
+        index: &SdkIndex,
+        trust: &TrustStore,
+        without: &BTreeSet<String>,
+    ) -> Result<Self, SyncError> {
+        Self::build(project_root, descriptor, index, trust, without, None)
+    }
+
+    /// [`Self::resolve`] as it would be with the package `id` allowed and all
+    /// its plugins on, to find what they would compile. Never written.
+    pub(crate) fn resolve_reviewing(
+        project_root: &Path,
+        descriptor: &ProjectDescriptor,
+        index: &SdkIndex,
+        trust: &TrustStore,
+        id: &str,
+    ) -> Result<Self, SyncError> {
+        Self::build(
+            project_root,
+            descriptor,
+            index,
+            trust,
+            &BTreeSet::new(),
+            Some(id),
+        )
+    }
+
+    fn build(
+        project_root: &Path,
+        descriptor: &ProjectDescriptor,
+        index: &SdkIndex,
+        trust: &TrustStore,
+        without: &BTreeSet<String>,
+        reviewing: Option<&str>,
+    ) -> Result<Self, SyncError> {
         let mut problems = Vec::new();
 
         let mut installed = index.plugin_descriptors().map_err(SyncError::Sdk)?;
         let scripts = scripts_crates(project_root, index, &mut problems)?;
-        let (local, left_out) = usable_local_plugins(
+        let (mut local, mut left_out) = usable_local_plugins(
             project_root,
             index,
             &installed,
             &scripts,
             &descriptor.plugins,
             trust,
+            &mut problems,
+        );
+        let packages_used = add_package_plugins(
+            project_root,
+            index,
+            &installed,
+            &scripts,
+            &descriptor.plugins,
+            trust,
+            without,
+            reviewing,
+            &mut local,
+            &mut left_out,
             &mut problems,
         );
         installed.extend(local.iter().map(|plugin| plugin.descriptor.clone()));
@@ -229,6 +288,7 @@ impl ProjectModel {
             plugin_roots,
             component_crates,
             local_plugins: local_dependencies,
+            packages_used,
             client_only,
             client_features,
             scripts,
@@ -296,6 +356,85 @@ fn usable_local_plugins(
         }
     }
     (usable, left_out)
+}
+
+/// Add to `local` the plugins of the project's downloaded packages that are on
+/// and allowed, and return which packages those are. One that cannot go in is
+/// a problem and is listed in `left_out`.
+#[allow(clippy::too_many_arguments)]
+fn add_package_plugins(
+    project_root: &Path,
+    index: &SdkIndex,
+    engine: &[PluginDescriptor],
+    scripts: &[ScriptCrate],
+    listed: &ProjectPlugins,
+    trust: &TrustStore,
+    without: &BTreeSet<String>,
+    reviewing: Option<&str>,
+    local: &mut Vec<LocalPlugin>,
+    left_out: &mut BTreeSet<String>,
+    problems: &mut Vec<String>,
+) -> BTreeMap<String, PackageUse> {
+    let (found, broken) = package_plugins::discover(project_root, trust);
+    problems.extend(
+        broken
+            .iter()
+            .map(|broken| format!("{}: {}", broken.dir, broken.message)),
+    );
+    let mut used = BTreeMap::new();
+    for package in found {
+        let plugin = package.plugin;
+        let id = plugin.descriptor.id.clone();
+        let reviewed = reviewing == Some(package.package.as_str());
+        if !reviewed && !package_plugins::is_on(listed, &plugin) {
+            left_out.insert(id);
+            continue;
+        }
+        let clashes = local.iter().any(|other| {
+            other.descriptor.id == id
+                || other
+                    .crates
+                    .iter()
+                    .any(|c| plugin.crates.iter().any(|p| p.name == c.name))
+        });
+        let why = if without.contains(&package.package) {
+            // The caller says why.
+            left_out.insert(id);
+            continue;
+        } else if !reviewed && !trust.allows_package(&package.sha256) {
+            Some(format!(
+                "`{}` is native code that has not been allowed on this machine (`pulsar allow {}`)",
+                package.package, package.package
+            ))
+        } else if !reviewed && !trust.runs_on_this_engine(&package.sha256, package.engine.as_ref())
+        {
+            Some(package_plugins::other_engine(
+                &package.package,
+                package.engine.as_ref(),
+            ))
+        } else if !plugin.descriptor.external.is_empty() {
+            Some("a package's plugin cannot download files from a vendor yet".to_owned())
+        } else if clashes {
+            Some("the project already has a plugin with its id or a crate name".to_owned())
+        } else {
+            conflict_with_engine(&plugin, index, engine, scripts)
+        };
+        match why {
+            Some(why) => {
+                problems.push(format!("{}: {why}", plugin.dir));
+                left_out.insert(id);
+            }
+            None => {
+                let used_as = PackageUse {
+                    sha256: package.sha256,
+                    folder: package.folder,
+                };
+                used.insert(package.package, used_as);
+                local.push(plugin);
+            }
+        }
+    }
+    used
 }
 
 /// Why `plugin` cannot be part of a game built from this engine.
@@ -473,6 +612,13 @@ pub fn has_code(project_root: &Path) -> bool {
         || !rust_classes(project_root, &mut problems).is_empty()
         || (!local_plugins::discover(project_root).plugins.is_empty()
             && TrustStore::user().allows(project_root))
+        || {
+            let trust = TrustStore::user();
+            package_plugins::discover(project_root, &trust)
+                .0
+                .iter()
+                .any(|package| trust.allows_package(&package.sha256))
+        }
 }
 
 /// The crate for `src/`: the files of the enabled [`NativeLanguage`], laid out

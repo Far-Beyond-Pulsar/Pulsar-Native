@@ -9407,6 +9407,7 @@ dependencies = [
  "decals_plugin",
  "default_pipelines_plugin",
  "editor_table_plugin",
+ "editor_task_queue",
  "editor_terminal",
  "engine_backend",
  "engine_class_derive",
@@ -15571,6 +15572,7 @@ dependencies = [
  "glam 0.33.5",
  "inventory",
  "pulsar_component_lifecycle",
+ "pulsar_events",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -16093,6 +16095,8 @@ name = "pulsar_project"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "git2",
+ "package_manager",
  "pulsar_class",
  "pulsar_install_layout",
  "pulsar_language",

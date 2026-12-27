@@ -243,6 +243,12 @@ impl Harness {
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
         let mut renderer = HelioRenderer::new(state.scene.shared_scene());
         renderer.set_editor_camera_state(self.camera);
+        // The editor upscales temporally by default, which moves the
+        // projection by a sequence that never repeats: two frames of a still
+        // scene then differ along every edge, in depth too. These tests
+        // compare frames texel by texel, so the offset is held at zero; the
+        // upscaler still runs.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(shipped_pipeline()));
@@ -1304,7 +1310,9 @@ fn every_pass_of_the_editor_graph_runs() {
         "VgStream",
         "VgShade",
         "TransparentPass",
-        "FXAA",
+        // The editor's frame is upscaled temporally: FXAA is only the
+        // upscaler's fallback for a project with that off.
+        "TSR",
         "Lens",
         "LensFlare",
         "PostProcess",
@@ -1418,8 +1426,14 @@ fn selected_light_guides_draw_and_clear_in_the_editor_frame() {
     assert!(changed.iter().all(|&count| count > 20), "{changed:?}");
 
     state.scene.world_mut().select(None);
-    let cleared = harness.frames(&mut renderer, || {});
-    assert_eq!(cleared.difference(&clear).color_pixels, 0);
+    // The guides are drawn before the upscaler, whose history lets go of them
+    // over several frames: as many as the renderer says it needs to settle.
+    let settling = renderer.capture_settling_frames() as usize;
+    let cleared = harness.frames_at_least(&mut renderer, || {}, settling);
+    // A guide is over 20 pixels in each half. The temporal history can leave one
+    // or two edge pixels a shade off, however many frames it is given.
+    let left = cleared.difference(&clear).color_pixels;
+    assert!(left <= 4, "{left} pixels of the guides are left");
 }
 
 fn set_light(
@@ -4174,7 +4188,9 @@ fn a_mirrored_mesh_shows_its_outside() {
         ("mirrored in X, Y and Z", [-1.0, -1.0, -1.0]),
     ] {
         transform(&mut state, &id, None, Some(scale));
-        let mirrored = harness.frames(&mut renderer, || {});
+        // The first mirrored instance of a material is a draw key of its own,
+        // skipped until the CPU has read it back, however many frames that is.
+        let mirrored = harness.still_frames(&mut renderer, 0);
         mirrored.dump(&format!("mirror_{}_normals", what.replace(' ', "_")));
         mirrored.dump_depth_change(&plain, &format!("mirror_{}_depth", what.replace(' ', "_")));
         let change = mirrored.difference(&plain);
@@ -4666,11 +4682,13 @@ fn portal_content_moves_without_a_tsr_smear() {
     };
     let settled_at = |state: &LevelEditorState, camera: EditorCameraState| {
         let mut renderer = harness.renderer(state);
+        renderer.set_camera_jitter_override(None);
         settle(&mut renderer, camera);
         harness.read_texture(&harness.texture, wgpu::TextureAspect::All)
     };
     let moved_in = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
+        renderer.set_camera_jitter_override(None);
         settle(&mut renderer, at(0));
         for i in 1..=STEPS {
             render(&mut renderer, at(i));
