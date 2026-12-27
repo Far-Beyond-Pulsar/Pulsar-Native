@@ -101,6 +101,25 @@ pub(crate) fn look(
     touched: &Touched,
     choices: &[Choice],
 ) -> Result<Option<Report>, String> {
+    let looked = compare(state, path, touched, choices)?;
+    let keeps = |choice: &Choice| matches!(choice, Choice::Keep(_) | Choice::KeepHeader);
+    if looked.is_some() && choices.iter().any(keeps) {
+        // The file has the other version until the next save.
+        let mut state = state.write();
+        if state.scene.current_scene.as_deref() == Some(path) {
+            state.scene.bump_revision(true);
+        }
+    }
+    Ok(looked)
+}
+
+/// [`look`], but for what a choice leaves to be saved.
+fn compare(
+    state: &RwLock<LevelEditorState>,
+    path: &Path,
+    touched: &Touched,
+    choices: &[Choice],
+) -> Result<Option<Report>, String> {
     let (files, scene, unsaved) = {
         let state = state.read();
         let is_open = state.scene.current_scene.as_deref() == Some(path);

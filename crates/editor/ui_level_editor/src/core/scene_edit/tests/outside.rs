@@ -182,6 +182,29 @@ fn what_changed_on_both_sides_waits_for_a_choice() {
     }
 }
 
+/// Nothing else is unsaved here, so closing the level would ask nothing.
+#[test]
+fn keeping_the_editors_settings_leaves_them_to_be_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let time_scale = || {
+        let header = std::fs::read(&editor.level).unwrap();
+        let header: serde_json::Value = serde_json::from_slice(&header).unwrap();
+        (header["world_settings"]["time_scale"].clone(), header)
+    };
+    let (ours, mut header) = time_scale();
+    header["world_settings"]["time_scale"] = 2.0.into();
+    assert_ne!(ours, header["world_settings"]["time_scale"]);
+    std::fs::write(&editor.level, header.to_string()).unwrap();
+    assert!(report(&editor, &[]).header);
+    assert!(!editor.state.read().scene.has_unsaved_changes);
+
+    assert_eq!(report(&editor, &[Choice::KeepHeader]), Report::default());
+    assert!(editor.state.read().scene.has_unsaved_changes);
+    editor.save();
+    assert_eq!(time_scale().0, ours);
+}
+
 #[test]
 fn a_closed_region_changes_only_its_heads() {
     let folder = tempfile::tempdir().unwrap();
