@@ -67,6 +67,10 @@ const NOT_MEASURED: &[(&str, &str)] = &[
     ("pulsar.lights.api", GPU),
     ("pulsar.materials.api", GPU),
     ("pulsar.meshes.api", GPU),
+    (
+        "pulsar.npcs.movement",
+        "one call a frame for all of a mover's NPCs, with lists in and out: nothing is called for each NPC",
+    ),
     ("pulsar.platform_android.api", EDITOR),
     ("pulsar.platform_macos.api", EDITOR),
     ("pulsar.portals.api", GPU),
