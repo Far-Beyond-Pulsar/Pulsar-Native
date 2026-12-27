@@ -169,6 +169,14 @@ impl SplitLevel {
         self.objects.contains_key(id)
     }
 
+    /// The object `id` is at the top of the level now, as its parent is not
+    /// there. Its file goes on naming that one.
+    pub(crate) fn lost_its_parent(&mut self, id: &str) {
+        if let Some(known) = self.objects.get_mut(id) {
+            known.lost_parent = known.parent.take();
+        }
+    }
+
     /// The file of an object holds this now.
     pub(crate) fn was_read(&mut self, descriptor: &Descriptor, hash: [u8; 32]) {
         if let Some(known) = self.objects.get_mut(&descriptor.id) {

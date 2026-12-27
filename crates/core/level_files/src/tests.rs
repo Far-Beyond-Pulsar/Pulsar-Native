@@ -368,6 +368,25 @@ fn an_object_that_gets_a_parent_forgets_the_one_it_lost() {
     assert!(!read(&project.level).unwrap().problems.iter().any(lost));
 }
 
+/// Someone deleted the file of a closed object.
+#[test]
+fn an_object_that_is_gone_does_not_keep_the_others_out() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let ids = BTreeSet::from(["Town", "Mill", "Lamp"].map(|name| id_of(&level, name)));
+    let town = file_of(&id_of(&level, "Town"));
+    std::fs::remove_file(objects_folder(&project.level).join(town)).unwrap();
+    let some = split.read_some(&project.level, &ids).unwrap();
+    let mut some_names = names(&some);
+    some_names.sort_unstable();
+    assert_eq!(some_names, ["Lamp", "Mill"]);
+    // The file goes on naming the parent, which may come back.
+    let before = files(project.folder.path());
+    save(&project, &mut split, &some, &[]);
+    assert_eq!(files(project.folder.path()), before);
+}
+
 /// Two branches put two objects under each other.
 #[test]
 fn a_ring_of_parents_is_opened() {

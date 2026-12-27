@@ -91,7 +91,8 @@ pub struct ReadInPart {
 
 /// The split level `path` without what is in the regions `closed`. With a
 /// `cache` ([`Index::open`]) only the files of what is open are read, and those
-/// that changed since.
+/// that changed since. A save that was interrupted is finished first, which
+/// writes to the disk.
 ///
 /// `None` when something is wrong with the files, or the level is in one file:
 /// [`crate::read`] says what, and reads it all. A closed object whose file is
@@ -196,21 +197,35 @@ fn region_of(transform: &Value) -> Option<Region> {
 
 impl SplitLevel {
     /// The objects `ids` of the level `path` alone, read now, as a level in one
-    /// file. Ids the level does not have are left out.
+    /// file. Ids the level does not have are left out, and objects whose files
+    /// are gone: they do not keep the others out. A file that cannot be read is
+    /// an error.
     pub fn read_some(&mut self, path: &Path, ids: &BTreeSet<String>) -> Result<Value> {
         let header = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
         let folder = objects_folder(path);
         let read = ids.par_iter().filter(|id| self.has(id)).map(|id| {
-            let bytes = virtual_fs::read_file(&folder.join(file_of(id)))?;
-            Ok((Object::from_text(&bytes)?, hash_of(&bytes)))
+            let file = folder.join(file_of(id));
+            if !virtual_fs::exists(&file)? {
+                tracing::warn!("The object {id} is left out: {} is gone", file.display());
+                return Ok(None);
+            }
+            let bytes = virtual_fs::read_file(&file)?;
+            Ok(Some((Object::from_text(&bytes)?, hash_of(&bytes))))
         });
-        let read: Vec<(Object, [u8; 32])> = read.collect::<Result<_>>()?;
+        let read: Vec<Option<(Object, [u8; 32])>> = read.collect::<Result<_>>()?;
+        let read: Vec<(Object, [u8; 32])> = read.into_iter().flatten().collect();
+        let here: HashSet<String> = read.iter().map(|it| it.0.descriptor.id.clone()).collect();
         let mut objects = Vec::with_capacity(read.len());
         for (mut object, hash) in read {
             let of = &mut object.descriptor;
             self.was_read(of, hash);
             if of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
                 of.parent = None;
+            }
+            // Its parent is one of those that are gone.
+            if of.parent.as_ref().is_some_and(|it| !here.contains(it)) {
+                of.parent = None;
+                self.lost_its_parent(&of.id);
             }
             objects.push(object);
         }
