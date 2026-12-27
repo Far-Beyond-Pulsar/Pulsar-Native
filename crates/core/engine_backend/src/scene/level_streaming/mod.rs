@@ -17,7 +17,7 @@ use std::any::Any;
 /// everything under it: something scripts look up from afar.
 pub const ALWAYS_LOADED_PROP: &str = "always_loaded";
 
-mod bodies;
+pub mod bodies;
 mod changed;
 mod cooked;
 pub mod events;

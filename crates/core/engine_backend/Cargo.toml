@@ -59,6 +59,8 @@ pulsar_scenedb.workspace = true
 pulsar_scene_model = { workspace = true }
 # Which way is up under a camera.
 pulsar_gravity = { workspace = true }
+# What is solid: a level says there where ground is still to come.
+pulsar_solids = { workspace = true }
 pulsar_class = { workspace = true }
 pulsar_world_registry.workspace = true
 pulsar_component_lifecycle.workspace = true

@@ -4374,6 +4374,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_script_object_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_traits",
  "pulsar_world_registry",
  "scenedb-inspector-agent",

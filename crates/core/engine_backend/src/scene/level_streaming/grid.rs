@@ -166,6 +166,26 @@ impl LevelGrid {
         }
     }
 
+    /// Around where `solid` of a cell in the space with this number
+    /// ([`Cell::frame`]) is in the world until the next step.
+    pub(super) fn in_world(&self, number: usize, solid: Box3) -> Box3 {
+        let Some(frame) = number.checked_sub(1).map(|at| &self.frames[at]) else {
+            return solid;
+        };
+        // It goes on as it did in the last step.
+        let next = frame.at * frame.before.inverse() * frame.at;
+        let mut around = Box3::EMPTY;
+        for corner in 0..8 {
+            let side = |axis: usize| [solid.min[axis], solid.max[axis]][corner >> axis & 1];
+            let corner = DVec3::new(side(0), side(1), side(2));
+            for at in [frame.at, next] {
+                let place = at.transform_point3(corner).to_array();
+                around = around.with(Box3::sphere(place, 0.0));
+            }
+        }
+        around
+    }
+
     /// A layer that is off is out, wherever its cells are.
     pub(super) fn set_layer(&mut self, layer: usize, on: bool) {
         let limit = if on {

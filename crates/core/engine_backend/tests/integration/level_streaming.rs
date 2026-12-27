@@ -1410,7 +1410,17 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     assert!(has(&world, "small"));
 }
 
-/// A body does not wait for the disk to be asked in turn, nor for the budget.
+/// Whether a body at `x` is to stay where it is.
+fn waits_at(world: &World, x: f64) -> bool {
+    let at = pulsar_solids::Region::around(glam::DVec3::X * x, glam::DVec3::ONE);
+    let sources = pulsar_solids::sources(world);
+    let mut coming = sources
+        .iter()
+        .filter_map(|(_, placed)| placed.source.coming());
+    coming.any(|ground| ground.meets(&at))
+}
+
+/// A body has its ground or waits for it, and goes on once it is read.
 #[test]
 fn a_body_finds_ground_that_is_on_disk() {
     let floors = (0..500)
@@ -1425,9 +1435,20 @@ fn a_body_finds_ground_that_is_on_disk() {
         world.insert(traveller, body(x, 0.0));
         streaming.follow_bodies(&world);
         assert!(!streaming.is_reading(), "there is more to do than wait");
-        streaming.secure_bodies(&mut world);
-        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
-        let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+        let under = format!("f{:03}", x / 10.0);
+        let started = std::time::Instant::now();
+        loop {
+            streaming.secure_bodies(&mut world);
+            streaming.hold_bodies(&world);
+            assert_ne!(has(&world, &under), waits_at(&world, x), "at {x}");
+            let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+            if !waits_at(&world, x) {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "at {x}");
+            std::thread::yield_now();
+            streaming.follow_bodies(&world);
+        }
     }
 }
 
