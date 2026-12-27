@@ -165,8 +165,8 @@ mod tests {
 
     #[gpui::test]
     fn quitting_waits_for_the_saves_being_written(cx: &mut TestAppContext) {
-        use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
 
         let written = Arc::new(AtomicBool::new(false));
         let done = written.clone();

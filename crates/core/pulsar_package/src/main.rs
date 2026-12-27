@@ -5,11 +5,21 @@
 //!                [--loose] [--skip-build] [--startup-level <path>] [--report <file>]
 //!                [--allow-project-plugins]
 //! pulsar build-scripts --project <dir> [--profile dev|shipping]
+//! pulsar add <owner/repository> [--version 1.4.0 | --rev <commit>] [--folder <dir>] [--id <id>]
+//! pulsar update [<id>]
+//! pulsar remove <id>
+//! pulsar restore [--locked]
+//! pulsar new-package <folder> --id <id>
+//! pulsar check-package <folder>
 //! ```
+//!
+//! The package commands work on `--project`, the current folder without it.
+//! They add content only: nothing from a package is built or run.
 
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use package_manager::AddRequest;
 use pulsar_content::BuildProfile;
 
 #[derive(Parser)]
@@ -74,6 +84,54 @@ enum Command {
         #[arg(long, default_value = "dev")]
         profile: BuildProfile,
     },
+    /// Add a package from a GitHub repository, or change the version of one.
+    Add {
+        /// `owner/repository` or its https://github.com address.
+        repository: String,
+        /// The release to add (default: the newest this engine can use).
+        #[arg(long, conflicts_with = "rev")]
+        version: Option<String>,
+        /// A commit to pin instead of a release.
+        #[arg(long)]
+        rev: Option<String>,
+        /// The folder of the repository that holds the package.
+        #[arg(long)]
+        folder: Option<String>,
+        /// Which package, when the repository releases several.
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Move the listed packages, or one, to their newest compatible release.
+    Update {
+        id: Option<String>,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Take a package out of the project.
+    Remove {
+        id: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Write a new, empty content package to a folder.
+    NewPackage {
+        folder: PathBuf,
+        /// The package's permanent id, such as `acme.rocks`.
+        #[arg(long)]
+        id: String,
+    },
+    /// Check a package before publishing it. Exits non-zero on problems.
+    CheckPackage { folder: PathBuf },
+    /// Fetch what Pulsar.lock names.
+    Restore {
+        /// Fail if Pulsar.toml and Pulsar.lock disagree.
+        #[arg(long)]
+        locked: bool,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
 }
 
 fn main() {
@@ -128,6 +186,7 @@ fn main() {
             let root = engine_fs::virtual_fs::canonicalize(&options.project)
                 .unwrap_or_else(|_| options.project.clone());
             engine_state::set_project_path(root.display().to_string());
+            let _packages = packages_for_game(&options.project);
             match pulsar_package::package(&options) {
                 Ok(result) => {
                     for warning in &result.warnings {
@@ -184,8 +243,170 @@ fn main() {
                 }
             }
         }
+        command => run_package_command(command),
     };
     std::process::exit(code);
+}
+
+/// The `add`, `update`, `remove` and `restore` commands.
+fn run_package_command(command: Command) -> i32 {
+    match command {
+        Command::Add {
+            repository,
+            version,
+            rev,
+            folder,
+            id,
+            project,
+        } => {
+            let request = AddRequest {
+                github: repository,
+                folder,
+                version,
+                rev,
+                id,
+            };
+            change_packages(&project, |ctx, root| {
+                package_manager::add(ctx, root, &request)
+            })
+        }
+        Command::Update { id, project } => change_packages(&project, |ctx, root| {
+            package_manager::update(ctx, root, id.as_deref())
+        }),
+        Command::Remove { id, project } => change_packages(&project, |ctx, root| {
+            package_manager::remove(ctx, root, &id)
+        }),
+        Command::Restore { locked, project } => change_packages(&project, |ctx, root| {
+            package_manager::restore(ctx, root, locked)
+        }),
+        Command::NewPackage { folder, id } => match package_manager::new_package(&folder, &id) {
+            Ok(()) => {
+                println!("made the package {id} in {}", folder.display());
+                0
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                1
+            }
+        },
+        Command::CheckPackage { folder } => check_package(&folder),
+        // The other commands are handled in `main`.
+        Command::Package { .. } | Command::BuildScripts { .. } => 1,
+    }
+}
+
+fn check_package(folder: &std::path::Path) -> i32 {
+    // A language says which files of a package are its scripts.
+    engine_state::EngineContext::new().set_global();
+    match with_packages(|ctx| package_manager::check_package(ctx, folder)) {
+        Ok(report) => {
+            println!(
+                "{} {}: {} files, {} bytes",
+                report.id, report.version, report.files, report.bytes
+            );
+            for warning in &report.warnings {
+                println!("warning: {warning}");
+            }
+            for problem in &report.problems {
+                println!("problem: {problem}");
+            }
+            i32::from(!report.problems.is_empty())
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    }
+}
+
+/// A package's content ships with the game: fetch what the lock names and
+/// show it where the cook reads it. Exits when that fails.
+fn packages_for_game(project: &std::path::Path) -> Option<package_manager::Lease> {
+    restore_packages(project).unwrap_or_else(|error| {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    })
+}
+
+/// Run a package operation against GitHub, printing what it did.
+fn with_packages<T>(
+    operation: impl FnOnce(&package_manager::Context<'_>) -> package_manager::Result<T>,
+) -> package_manager::Result<T> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let context = package_manager::Context {
+        remotes: package_manager::Remotes::github(package_manager::user_cache_dir()),
+        engine: package_manager::engine_version(),
+        limits: package_manager::Limits::default(),
+        cancel: &cancel,
+        progress: &|line| eprintln!("{line}"),
+    };
+    operation(&context)
+}
+
+fn change_packages(
+    project: &std::path::Path,
+    operation: impl FnOnce(
+        &package_manager::Context<'_>,
+        &std::path::Path,
+    ) -> package_manager::Result<package_manager::Plan>,
+) -> i32 {
+    // A language says which files of a package are its scripts.
+    engine_state::EngineContext::new().set_global();
+    let root = engine_fs::virtual_fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    match with_packages(|ctx| operation(ctx, &root)) {
+        Ok(plan) => {
+            for change in &plan.changes {
+                match (&change.from, &change.to) {
+                    (None, Some(to)) => println!("added {} {to}", change.id),
+                    (Some(from), Some(to)) => println!("changed {} {from} -> {to}", change.id),
+                    (_, None) => println!("removed {}", change.id),
+                }
+            }
+            for note in &plan.notes {
+                println!("note: {note}");
+            }
+            if !plan.turn_on.is_empty() {
+                println!(
+                    "note: the content needs these engine plugins, turned off in Pulsar.toml: {}",
+                    plan.turn_on.join(", ")
+                );
+            }
+            for used in &plan.used_by {
+                println!("note: still refers to what was removed: {used}");
+            }
+            if plan.used_by_incomplete {
+                println!("note: not every file could be looked at for references");
+            }
+            if plan.changes.is_empty() {
+                println!("no package changed");
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    }
+}
+
+/// Before a game is packaged: every locked package is here and mounted, or it
+/// fails. Neither `Pulsar.toml` nor `Pulsar.lock` changes.
+fn restore_packages(
+    project: &std::path::Path,
+) -> package_manager::Result<Option<package_manager::Lease>> {
+    use package_manager::Status;
+    let cache = package_manager::user_cache_dir();
+    if package_manager::status(&cache, project)? == Status::NoPackages {
+        return Ok(None);
+    }
+    with_packages(|ctx| package_manager::restore(ctx, project, true))?;
+    // A game must not be packaged with a package silently left out.
+    if package_manager::status(&cache, project)? != Status::Ready {
+        return Err(package_manager::Error::Disk(
+            "the restored packages could not be verified".to_owned(),
+        ));
+    }
+    package_manager::mount_installed(&cache, project).map(Some)
 }
 
 // std::fs allowed: the CLI writes its JSON report to the path the user gave, a real machine path

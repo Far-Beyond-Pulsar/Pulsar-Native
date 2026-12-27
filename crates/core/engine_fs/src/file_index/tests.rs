@@ -403,11 +403,8 @@ fn an_open_index_is_found_again_without_asking_the_disk() {
             .sum::<u64>()
     };
     let before = from_registry();
-    std::thread::spawn(move || {
-        let _ui = editor_task_queue::register_current_thread(editor_task_queue::ThreadSpec::new(
-            "test-ui",
-            editor_task_queue::ThreadRole::Main,
-        ));
+    let ui = editor_task_queue::ThreadSpec::new("test-ui", editor_task_queue::ThreadRole::Main);
+    editor_task_queue::spawn_named(ui, move || {
         for _ in 0..3 {
             assert!(super::registry::open_project_file_index(&path)
                 .unwrap()

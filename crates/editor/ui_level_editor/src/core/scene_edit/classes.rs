@@ -291,6 +291,32 @@ pub struct ClassInstanceView {
     pub slots: Vec<ClassSlotView>,
 }
 
+// The instance's own definition: what it was last built from, held by the
+// world and kept current by `apply_class_asset_update`. Reading it asks the
+// disk nothing, which looking the class up in the project registry does (a
+// scan of every class folder, then the class's files).
+
+/// The definition the class root at `id` was built from. `None` when `id` is
+/// not a class root or its class was never resolved.
+pub fn built_definition_of<'a>(world: &'a World, id: &str) -> Option<&'a ClassDefinition> {
+    let root = entity(world, id)?;
+    class_world::class_instance_of(world, root)?;
+    class_world::built_definition(world, root)
+}
+
+/// [`class_instance_view`] from the definition the instance was built from and
+/// the class's `variables` (`ClassDefinition::variables`, which reads the
+/// compiled module: the caller reads it off the UI thread). `None` when `id`
+/// has no built definition.
+pub fn built_instance_view(
+    world: &World,
+    id: &str,
+    variables: Vec<pulsar_class::ClassVariable>,
+) -> Option<ClassInstanceView> {
+    let def = built_definition_of(world, id)?;
+    Some(view_of(world, entity(world, id)?, def, variables))
+}
+
 /// Build the details-panel view of the instance at `id`.
 pub fn class_instance_view(
     world: &World,
@@ -318,11 +344,20 @@ pub fn class_instance_view(
             slots: Vec::new(),
         });
     };
-    let current = class_world::collect_overrides(world, root, &def);
+    let variables = def.variables();
+    Some(view_of(world, root, &def, variables))
+}
+
+fn view_of(
+    world: &World,
+    root: Entity,
+    def: &ClassDefinition,
+    class_variables: Vec<pulsar_class::ClassVariable>,
+) -> ClassInstanceView {
+    let current = class_world::collect_overrides(world, root, def);
     let slots_at = class_world::slot_map(world, root);
 
-    let mut variables: Vec<ClassVariableView> = def
-        .variables()
+    let mut variables: Vec<ClassVariableView> = class_variables
         .into_iter()
         .map(|var| {
             let over = current
@@ -358,7 +393,7 @@ pub fn class_instance_view(
         .map(|component| {
             let slot = &component.slot_id;
             let removed = class_world::slot_removed(&current, slot);
-            let default = pulsar_class::plan::slot_default(&def, slot).unwrap_or(Value::Null);
+            let default = pulsar_class::plan::slot_default(def, slot).unwrap_or(Value::Null);
             let overridden = match current.component_overrides.get(slot) {
                 Some(diff) if !removed => pulsar_class::overrides::leaf_paths(diff)
                     .into_iter()
@@ -382,13 +417,13 @@ pub fn class_instance_view(
         })
         .collect();
 
-    Some(ClassInstanceView {
+    ClassInstanceView {
         class_name: def.name.clone(),
         class_id: def.id.to_string(),
         resolved: true,
         variables,
         slots,
-    })
+    }
 }
 
 /// Set a script variable on the instance at `id` (stored as an override
@@ -416,6 +451,21 @@ pub fn set_variable(
     }
     class_world::store_class_instance(world, root, &instance);
     true
+}
+
+/// [`set_variable`] against the definition the instance was built from. `None`,
+/// with nothing changed, when it has none: use [`set_variable`] then.
+pub fn set_variable_built(world: &mut World, id: &str, name: &str, value: Value) -> Option<bool> {
+    let root = entity(world, id)?;
+    let mut instance = class_world::class_instance_of(world, root)?;
+    let defaults = class_world::built_definition(world, root)?
+        .prefab
+        .variable_defaults();
+    instance.variable_overrides.insert(name.to_string(), value);
+    instance.variable_overrides =
+        pulsar_class::overrides::prune_variable_overrides(&defaults, &instance.variable_overrides);
+    class_world::store_class_instance(world, root, &instance);
+    Some(true)
 }
 
 /// Revert a script variable of the instance at `id` to the class default.
@@ -547,17 +597,35 @@ pub fn slot_defaults(
     id: &str,
     registry: &ClassRegistry,
 ) -> std::collections::HashMap<usize, SlotDefault> {
-    let mut out = std::collections::HashMap::new();
+    let template = class_root_of(world, id)
+        .and_then(|root| class_world::class_instance_of(world, root))
+        .and_then(|instance| registry.definition_for(&instance))
+        .map(|def| pulsar_class::template(&def));
+    match template {
+        Some(template) => slot_defaults_from(world, id, &template),
+        None => Default::default(),
+    }
+}
+
+/// [`slot_defaults`] from the template the instance was built from, without the
+/// disk. `None` for a class instance that has none: use [`slot_defaults`].
+pub fn built_slot_defaults(
+    world: &World,
+    id: &str,
+) -> Option<std::collections::HashMap<usize, SlotDefault>> {
     let Some(root) = class_root_of(world, id) else {
-        return out;
+        return Some(Default::default());
     };
-    let Some(instance) = class_world::class_instance_of(world, root) else {
-        return out;
-    };
-    let Some(def) = registry.definition_for(&instance) else {
-        return out;
-    };
-    let template = pulsar_class::template(&def);
+    let built = world.get::<class_world::BuiltFrom>(root)?;
+    Some(slot_defaults_from(world, id, &built.0))
+}
+
+fn slot_defaults_from(
+    world: &World,
+    id: &str,
+    template: &std::sync::Arc<pulsar_class::ClassTemplate>,
+) -> std::collections::HashMap<usize, SlotDefault> {
+    let mut out = std::collections::HashMap::new();
     let Some(object) = entity(world, id) else {
         return out;
     };
@@ -576,7 +644,7 @@ pub fn slot_defaults(
             SlotDefault {
                 slot_id: slot.to_string(),
                 class_name: slot_template.class_name.clone(),
-                template: std::sync::Arc::clone(&template),
+                template: std::sync::Arc::clone(template),
             },
         );
     }
@@ -593,10 +661,12 @@ pub fn default_of_property(
     class_name: &str,
     prop_name: &str,
 ) -> Option<Box<dyn std::any::Any>> {
-    // The registry is a scan of the project's class folders: only for objects
-    // a class placed.
+    // Only objects a class placed have slot defaults. The registry, a scan of
+    // the project's class folders, only for an instance that was never built.
     if class_root_of(world, id).is_some() {
-        let slot = slot_defaults(world, id, &project_registry()).remove(&index);
+        let mut slots = built_slot_defaults(world, id)
+            .unwrap_or_else(|| slot_defaults(world, id, &project_registry()));
+        let slot = slots.remove(&index);
         if let Some(slot) = slot.filter(|slot| slot.class_name == class_name) {
             return slot.property(prop_name);
         }
@@ -652,10 +722,22 @@ pub fn folded_class_instance(
     root_id: &str,
     registry: &ClassRegistry,
 ) -> Option<ClassInstance> {
+    if let Some(folded) = folded_built_instance(world, root_id) {
+        return Some(folded);
+    }
     let root = entity(world, root_id)?;
     let instance = class_world::class_instance_of(world, root)?;
-    let def = class_world::built_definition(world, root)
-        .cloned()
-        .or_else(|| registry.definition_for(&instance))?;
+    let def = registry.definition_for(&instance)?;
     Some(class_world::collect_overrides(world, root, &def))
+}
+
+/// [`folded_class_instance`] for an instance that has the definition it was
+/// built from, which needs no class registry.
+pub fn folded_built_instance(world: &World, root_id: &str) -> Option<ClassInstance> {
+    let def = built_definition_of(world, root_id)?;
+    Some(class_world::collect_overrides(
+        world,
+        entity(world, root_id)?,
+        def,
+    ))
 }

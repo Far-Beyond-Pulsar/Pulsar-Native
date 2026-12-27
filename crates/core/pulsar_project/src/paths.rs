@@ -37,12 +37,13 @@ pub const GITIGNORE: &str = ".gitignore";
 pub const LOCAL_PLUGINS_DIR: &str = "extensions";
 
 /// The `.gitignore` lines a project needs: build output, the per-machine
-/// generated trees and the saves of games played in the editor. Added when
+/// generated trees, the fetched packages and the saves of games played in the editor. Added when
 /// missing; the file is otherwise the user's.
 pub const IGNORED: &[&str] = &[
     "/target/",
     "/.pulsar/sdk/",
     "/.pulsar/build/",
+    "/.pulsar/packages/",
     "/.pulsar/saves/",
 ];
 
