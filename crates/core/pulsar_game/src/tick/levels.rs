@@ -127,6 +127,9 @@ struct Prepared {
     /// and not all, by their ids.
     shared_out: HashSet<String>,
     cells: Option<StreamedCells>,
+    /// The names of all layers of the level, also of those nothing in this
+    /// zone is in.
+    layers: Vec<String>,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
 }
@@ -352,11 +355,13 @@ fn prepare(
                 left: others,
                 prepared,
                 shared_out: HashSet::new(),
+                layers: cells.layers().to_vec(),
                 cells: Some(cells),
             });
         }
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
+    let layers = prepared.layers();
     let part = shape.zone.as_ref();
     let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     if let Some(saved) = &mut saved {
@@ -384,6 +389,7 @@ fn prepare(
         prepared,
         shared_out: shared_out.unwrap_or_default(),
         cells,
+        layers,
         roles,
         pipeline,
     })

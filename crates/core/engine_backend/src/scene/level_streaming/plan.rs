@@ -1,6 +1,6 @@
 //! Splitting a prepared level into what stays and the cells that stream.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -167,6 +167,16 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
+    /// The names of the level's layers ([`super::layers`]), in order, whether or
+    /// not anything in them can leave the world. An older level that never
+    /// [streams](Self::split_for_streaming) has none.
+    pub fn layers(&self) -> Vec<String> {
+        if file_has_world_space_transforms(&version_string(&self.file.version)) {
+            return Vec::new();
+        }
+        layer_names(&self.file.objects)
+    }
+
     /// Take what may stream out of this level and into cells, except the
     /// objects whose ids are in `kept`: they stay in the world. `None`, and the
     /// level unchanged, when it does not opt in or nothing in it streams. What
@@ -220,6 +230,12 @@ impl PreparedLevelFile {
 fn layer_of(object: &SceneObject) -> Option<&str> {
     let layer = object.props.get(LAYER_PROP)?.as_str()?.trim();
     (!layer.is_empty()).then_some(layer)
+}
+
+/// The layers `objects` are put in, in order.
+fn layer_names(objects: &[SceneObject]) -> Vec<String> {
+    let names: BTreeSet<&str> = objects.iter().filter_map(layer_of).collect();
+    names.into_iter().map(str::to_owned).collect()
 }
 
 /// What a class declared of how far it matters.
@@ -428,9 +444,7 @@ impl Tree {
             }
         }
 
-        let layers: std::collections::BTreeSet<&str> =
-            objects.iter().filter_map(layer_of).collect();
-        let layers: Vec<String> = layers.into_iter().map(str::to_owned).collect();
+        let layers = layer_names(objects);
         let mut in_layer: Vec<usize> = Vec::with_capacity(objects.len());
 
         let persisted = persisted_components(&file.components);

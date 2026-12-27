@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{layers, StreamedCells};
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use pulsar_solids::absent;
@@ -232,6 +232,7 @@ impl TickLoop {
             prepared,
             shared_out,
             cells,
+            layers,
             roles,
             pipeline,
         } = prepared;
@@ -277,7 +278,7 @@ impl TickLoop {
         }
         layers::begin(
             &self.scene_store.read_traced().world,
-            cells.as_ref().map_or(&[], StreamedCells::layers),
+            &layers,
             &world_settings,
             saved
                 .as_ref()

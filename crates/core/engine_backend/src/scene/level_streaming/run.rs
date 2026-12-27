@@ -230,9 +230,6 @@ impl LevelStreaming {
     /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
     /// before [`Self::is_settled`] it says whether there is something to do.
     pub fn follow_layers(&mut self, world: &World) {
-        if self.layers.is_empty() {
-            return;
-        }
         let on = layers::are_on(world, &self.plan.layers);
         for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
             if *is == was {
@@ -244,6 +241,7 @@ impl LevelStreaming {
             }
         }
         self.layers = on;
+        // Also for the layers nothing here is in: another server may have it.
         if self.is_done() {
             layers::settled(world);
         }
@@ -467,7 +465,7 @@ impl LevelStreaming {
         self.next_moment();
         let settled = self.work_until(world, started, budget);
         self.written.skip(world);
-        if settled && !self.layers.is_empty() {
+        if settled {
             layers::settled(world);
         }
         settled

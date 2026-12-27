@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::level_streaming::{
-    events, sources, AreaState, LevelStreaming, StreamedCells,
+    events, layers, sources, AreaState, LevelStreaming, StreamedCells,
 };
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
@@ -80,7 +80,8 @@ impl TickLoop {
             let wanted = self.levels.paces.follow(step, places);
             let wanted = sources::collect(&store.world, wanted);
             let Some(streaming) = &mut self.levels.streaming else {
-                // All of it is there.
+                // All of it is there, and none of it can go with its layer.
+                layers::settled(&store.world);
                 sources::tell_areas(&store.world, |_| AreaState::Ready);
                 return;
             };

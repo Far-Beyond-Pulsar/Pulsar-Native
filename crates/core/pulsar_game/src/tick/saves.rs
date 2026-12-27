@@ -499,8 +499,8 @@ impl TickLoop {
         let mut capture = capture_objects(world, tracker, &savable);
         if let Some(streaming) = &self.levels.streaming {
             capture.changed_out = streaming.changed_out();
-            capture.layers = layers::set_by_play(world);
         }
+        capture.layers = layers::set_by_play(world);
         if !leaving {
             // A level entered again is entered where it starts.
             capture.viewed_from = viewed_from(world, &self.view_targets);
