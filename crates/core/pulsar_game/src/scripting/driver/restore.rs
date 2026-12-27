@@ -25,7 +25,7 @@ use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 use crate::scripting::game_natives::MatchClock;
 
 /// The steps a kept world's match clock is written in, seconds.
-const KEPT_CLOCK_STEP: f64 = 10.0;
+pub(crate) const KEPT_CLOCK_STEP: f64 = 10.0;
 
 /// A level that comes back as it was, in the world, and whose scripts have
 /// not begun.

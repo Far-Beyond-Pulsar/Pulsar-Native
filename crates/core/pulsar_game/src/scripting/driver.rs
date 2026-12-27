@@ -104,6 +104,8 @@ pub(crate) use moving::{Bundle, Going};
 pub(crate) use player::PlayerSpawn;
 pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
+#[cfg(test)]
+pub(crate) use restore::KEPT_CLOCK_STEP;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
