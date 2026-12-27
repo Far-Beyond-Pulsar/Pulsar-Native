@@ -11,6 +11,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "VaultComponent",
         reach: |_| Some(1.0),
         in_metres: false,
+        reach_asset: None,
         as_loaded: None,
     }
 }

@@ -1,5 +1,6 @@
 //! Splitting a prepared level into what stays and the cells that stream.
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -26,9 +27,11 @@ use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
 mod groups;
+mod heads;
 mod placeless;
 mod report;
 
+pub use heads::heads;
 pub use placeless::placeless;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
 
@@ -333,6 +336,26 @@ impl Own {
     }
 }
 
+/// The value `record` holds; `None` when its class is not there or cannot read
+/// it.
+fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
+    let record = pulsar_scene_model::ComponentInstance {
+        class_name: record.class_name.clone(),
+        enabled: record.enabled,
+        data: record.data.clone(),
+    };
+    pulsar_world_registry::instances::decode_record(&record).ok()?
+}
+
+/// How far `value`, of a class that `declared` this, matters.
+fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
+    let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) = declared
+    else {
+        return None;
+    };
+    reach(value).filter(|reach| reach.is_finite())
+}
+
 fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
@@ -366,21 +389,8 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
-        let reach = declared.and_then(|declared| {
-            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
-                declared
-            else {
-                return None;
-            };
-            let record = pulsar_scene_model::ComponentInstance {
-                class_name: record.class_name.clone(),
-                enabled: record.enabled,
-                data: record.data.clone(),
-            };
-            let value = pulsar_world_registry::instances::decode_record(&record);
-            reach(value.ok()??.as_ref())
-        });
-        match (reach.filter(|reach| reach.is_finite()), declared) {
+        let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
+        match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_))) => {
                 own.has_extent = true;
                 own.reach = own.reach.max(reach);

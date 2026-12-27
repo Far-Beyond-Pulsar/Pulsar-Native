@@ -34,7 +34,7 @@ pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{
-    placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+    heads, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
@@ -44,6 +44,10 @@ pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistrat
 /// registered. `None`: this one has no known
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
+
+/// The asset a component's [`Reach`] is read from, as a path in the project
+/// (`meshes/house.mesh`); `None` when this one has none.
+pub type ReachAsset = fn(&dyn Any) -> Option<String>;
 
 /// Does to the value a level gives (the second) what the class's own loading
 /// did to the one in the world (the first), such as a mesh that lists the
@@ -58,6 +62,8 @@ pub struct StreamingClassRegistration {
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
     pub in_metres: bool,
+    /// `None` for a class whose reach follows from its own values alone.
+    pub reach_asset: Option<ReachAsset>,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }

@@ -44,7 +44,7 @@ fn split_town() -> Project {
     let folder = tempfile::tempdir().unwrap();
     let level = folder.path().join("town.level");
     std::fs::write(&level, town().to_string()).unwrap();
-    let converted = split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
+    let converted = split_into_regions(&level, "town.level", |_| Heads::default()).unwrap();
     assert_eq!((converted.objects, converted.ids.len()), (4, 4));
     Project { folder, level }
 }
@@ -87,7 +87,7 @@ fn change<'a>(level: &'a mut Value, name: &str) -> &'a mut Value {
 fn save(project: &Project, split: &mut SplitLevel, level: &Value, deleted: &[&str]) -> Saved {
     let deleted: HashSet<String> = deleted.iter().map(|id| (*id).to_owned()).collect();
     split
-        .save(&project.level, level, &deleted, &|_, _| {})
+        .save(&project.level, level, &deleted, &Heads::default())
         .unwrap()
 }
 
@@ -138,7 +138,7 @@ fn there_and_back_changes_nothing() {
     assert!(one.split.is_none());
     assert_eq!(one.level["objects"], before["objects"]);
     assert_eq!(one.level["components"], before["components"]);
-    let again = split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
+    let again = split_into_regions(&project.level, "town.level", |_| Heads::default()).unwrap();
     assert!(again.ids.is_empty(), "the ids are unique now");
     assert_eq!(files(project.folder.path()), split);
 }
@@ -473,7 +473,7 @@ fn what_a_large_level_costs() {
     };
     let cache = folder.path().join("index.json");
     time("split", &mut || {
-        drop(split_into_regions(&path, "large.level", |_| HashSet::new()).unwrap())
+        drop(split_into_regions(&path, "large.level", |_| Heads::default()).unwrap())
     });
     time("index, no cache", &mut || {
         drop(Index::open(&path, Some(&cache)).unwrap())
@@ -490,7 +490,7 @@ fn what_a_large_level_costs() {
     level["objects"][7]["visible"] = false.into();
     time("save one change", &mut || {
         let saved = split
-            .save(&path, &level, &HashSet::new(), &|_, _| {})
+            .save(&path, &level, &HashSet::new(), &Heads::default())
             .unwrap();
         assert_eq!(saved.written, 1);
     });
@@ -515,7 +515,9 @@ fn what_is_open_does_not_show_in_the_files() {
         level["version"] = json!(SPLIT_VERSION);
         let mut split = SplitLevel::default();
         let nothing = HashSet::new();
-        split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+        split
+            .save(&path, &level, &nothing, &Heads::default())
+            .unwrap();
 
         let regions = regions_of(&level, &HashSet::new());
         assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
@@ -536,7 +538,9 @@ fn what_is_open_does_not_show_in_the_files() {
             if !here.contains(&ids[0]) {
                 objects.remove(1);
             }
-            split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+            split
+                .save(&path, &level, &nothing, &Heads::default())
+                .unwrap();
         };
         edit(regions[&ids[0]], "City");
         edit(regions[&ids[3]], "Light");
@@ -639,16 +643,19 @@ fn what_has_no_place_is_in_no_region() {
     let project = split_town();
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
-    let placeless = HashSet::from([town.clone()]);
+    let placeless = HashSet::from([town]);
     let regions = regions_of(&level, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
         [&id_of(&level, "Lamp")],
         "only what stands alone is in one"
     );
-    let describe = |_: &Value, head: &mut Descriptor| head.placeless = head.id == town;
+    let heads = Heads {
+        placeless,
+        ..Heads::default()
+    };
     let mut split = split.unwrap();
-    let saved = split.save(&project.level, &level, &HashSet::new(), &describe);
+    let saved = split.save(&project.level, &level, &HashSet::new(), &heads);
     assert_eq!(saved.unwrap().written, 1);
 
     let closed = regions.values().copied().collect();
@@ -657,4 +664,67 @@ fn what_has_no_place_is_in_no_region() {
         .unwrap();
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
     assert_eq!(part.regions, regions);
+}
+
+/// What a head adds may follow from other files. It is written with its object,
+/// and nothing is written because of it.
+#[test]
+fn what_a_head_adds_is_written_with_its_object() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let head_of = |name: &str| {
+        let file = file_of(&id_of(&read(&project.level).unwrap().level, name));
+        object::read_head(&objects_folder(&project.level).join(file)).unwrap()
+    };
+    let radius = |metres: f64| Heads {
+        more: Box::new(move |object| {
+            let more = json!({"reach": {"House": metres}, "of": object["name"]});
+            more.as_object().unwrap().clone()
+        }),
+        ..Heads::default()
+    };
+    let nothing = HashSet::new();
+
+    // The files are from before heads had this.
+    let before = files(project.folder.path());
+    let saved = split.save(&project.level, &level, &nothing, &radius(0.1));
+    assert_eq!(saved.unwrap(), Saved::default());
+    assert_eq!(files(project.folder.path()), before);
+
+    change(&mut level, "Inn")["visible"] = false.into();
+    let saved = split.save(&project.level, &level, &nothing, &radius(0.1));
+    assert_eq!(saved.unwrap().written, 1);
+    let more = json!({"reach": {"House": 0.1}, "of": "Inn"});
+    assert_eq!(Value::Object(head_of("Inn").more), more);
+    assert!(head_of("Mill").more.is_empty());
+
+    // An asset changed, or the plugin that knows it is not there: in this
+    // session, in the next one, and in one that has only read the heads.
+    let after = files(project.folder.path());
+    let mut again = read(&project.level).unwrap().split.unwrap();
+    let mut in_part = read_in_part(&project.level, &BTreeSet::new(), None)
+        .unwrap()
+        .unwrap()
+        .split;
+    for split in [&mut split, &mut again, &mut in_part] {
+        for heads in [radius(7.5), Heads::default()] {
+            let saved = split.save(&project.level, &level, &nothing, &heads);
+            assert_eq!(saved.unwrap(), Saved::default());
+        }
+    }
+    assert_eq!(files(project.folder.path()), after);
+
+    change(&mut level, "Inn")["visible"] = true.into();
+    let saved = split.save(&project.level, &level, &nothing, &radius(7.5));
+    assert_eq!(saved.unwrap().written, 1);
+    assert_eq!(head_of("Inn").more["reach"], json!({"House": 7.5}));
+
+    // Splitting writes it for all.
+    convert_to_one_file(&project.level).unwrap();
+    split_into_regions(&project.level, "town.level", |_| radius(2.0)).unwrap();
+    assert_eq!(head_of("Mill").more["of"], "Mill");
+    assert_eq!(stamp_of(b"a"), "ca978112ca1bbdca");
 }

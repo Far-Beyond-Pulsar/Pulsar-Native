@@ -2,8 +2,8 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, open_cooked, placeless, sources, AreaState, KeptGroup, KeptReason,
-    LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
+    cook, cooked_path, heads, layers, open_cooked, placeless, sources, AreaState, KeptGroup,
+    KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
     StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
     StreamingSource,
 };
@@ -65,6 +65,7 @@ pulsar_plugins::inventory::submit! {
             (radius >= 0.0).then_some(radius)
         },
         in_metres: false,
+        reach_asset: None,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -72,6 +73,35 @@ pulsar_plugins::inventory::submit! {
                 authored.from_file = now.from_file;
             }
         }),
+    }
+}
+
+/// Its radius is read from an asset.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingMesh {
+    #[property]
+    pub asset: String,
+}
+
+#[register_world_component]
+impl StreamingMesh {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingMesh",
+        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        in_metres: false,
+        reach_asset: Some(|value| Some(value.downcast_ref::<StreamingMesh>()?.asset.clone())),
+        as_loaded: None,
     }
 }
 
@@ -158,6 +188,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "StreamingBell",
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
+        reach_asset: None,
         as_loaded: None,
     }
 }
@@ -1612,4 +1643,53 @@ fn what_says_no_reach_has_no_place() {
         found.into_iter().collect::<Vec<_>>(),
         ["script", "sky", "sun"]
     );
+}
+
+/// What is at the head of an object's file: enough to plan with, and to tell
+/// that it is old.
+#[test]
+fn a_head_says_what_the_plan_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let asset = folder.path().join("house.mesh");
+    let name = asset.to_string_lossy().into_owned();
+    std::fs::write(&asset, "a").unwrap();
+    let of_asset = |asset: &str| json!([{"class_name": "StreamingMesh", "data": {"asset": asset}}]);
+    let level = json!({
+        "objects": [
+            {"id": "house", "props": {"layer": "Town", "always_loaded": true, "note": 1}},
+            {"id": "two"}, {"id": "one of two"}, {"id": "gone"}, {"id": "sun"}, {"id": "mark"},
+        ],
+        "components": {
+            "house": of_asset(&name),
+            "two": [block(2.0)[0], block(1.7320508)[0], floor(3.0)[0], undeclared("")[0]],
+            "one of two": [block(2.0)[0], block(-1.0)[0], floor(3.0)[0]],
+            "gone": of_asset("no such.mesh"), "sun": block(-1.0),
+        },
+    });
+    let more = |id: &str| {
+        let mut objects = level["objects"].as_array().unwrap().iter();
+        let object = objects.find(|it| it["id"] == id).unwrap();
+        Value::Object((heads(&level).more)(object))
+    };
+    let house = |stamp: &str| {
+        json!({
+            "assets": {name.as_str(): stamp},
+            "props": {"always_loaded": true, "layer": "Town"},
+            // Not 0.10000000149011612, which is how an f64 has it.
+            "reach": {"StreamingMesh": 0.1},
+        })
+    };
+    assert_eq!(more("house"), house("ca978112ca1bbdca"));
+    std::fs::write(&asset, "b").unwrap();
+    assert_eq!(more("house"), house("3e23e8160039594a"));
+    let two = json!({"reach": {"StreamingBlock": 2.0, "StreamingFloor": 3.0}});
+    assert_eq!(more("two"), two);
+    assert_eq!(
+        more("one of two"),
+        json!({"reach": {"StreamingFloor": 3.0}})
+    );
+    for nothing in ["gone", "sun", "mark"] {
+        assert_eq!(more(nothing), json!({}), "{nothing}");
+    }
+    assert_eq!(heads(&level).placeless, placeless(&level));
 }

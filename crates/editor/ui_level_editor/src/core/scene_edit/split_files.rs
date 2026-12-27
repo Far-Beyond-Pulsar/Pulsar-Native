@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use engine_backend::scene::level_streaming::placeless;
+use engine_backend::scene::level_streaming::heads;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
@@ -444,15 +444,12 @@ pub(super) fn save(
         None => came_in.clone(),
     };
     deleted.retain(|id| !here.contains(id));
-    let placeless = placeless(&level);
-    let describe = |_: &Value, head: &mut level_files::Descriptor| {
-        head.placeless = placeless.contains(&head.id);
-    };
+    let heads = heads(&level);
     let saved = match &mut elsewhere {
-        Some(split) => split.save_in_order(path, &level, &deleted, &places, &describe),
+        Some(split) => split.save_in_order(path, &level, &deleted, &places, &heads),
         None => on_disk
             .level()
-            .save_in_order(path, &level, &deleted, &places, &describe),
+            .save_in_order(path, &level, &deleted, &places, &heads),
     };
     let saved = saved.map_err(|e| failed(&e))?;
     for id in &saved.missing {
@@ -461,7 +458,7 @@ pub(super) fn save(
         }
         tracing::warn!("The object {id} did not come into the editor; its file is as it was");
     }
-    let regions = level_files::regions_of(&level, &placeless);
+    let regions = level_files::regions_of(&level, &heads.placeless);
 
     let mut files = lock(open);
     // Another level may be open by now, or this one from somewhere else.

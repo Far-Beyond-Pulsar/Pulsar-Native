@@ -2,10 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pulsar_scene_model::ComponentInstance;
 use serde_json::Value;
 
-use super::{own_reaches, Declared, Reaches};
+use super::{decoded, own_reaches, reach_of, Declared, Reaches};
 use crate::scene::runtime_level::persisted_components;
 
 /// The ids of the topmost objects of `level` (as a level in one file, saved by
@@ -19,7 +18,7 @@ pub fn placeless(level: &Value) -> HashSet<String> {
     placeless_with(level, &own_reaches())
 }
 
-fn placeless_with(level: &Value, reaches: &Reaches) -> HashSet<String> {
+pub(super) fn placeless_with(level: &Value, reaches: &Reaches) -> HashSet<String> {
     let components = persisted_components(&level["components"]);
     // The topmost object each object is under, and whether what was seen of it
     // has a place. Parents come before their children.
@@ -37,22 +36,10 @@ fn placeless_with(level: &Value, reaches: &Reaches) -> HashSet<String> {
             continue;
         }
         let has = records.iter().any(|record| {
-            let Some(declared) = reaches.get(record.class_name.as_str()) else {
-                return false;
-            };
-            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
-                declared
-            else {
-                return false;
-            };
-            let instance = ComponentInstance {
-                class_name: record.class_name.clone(),
-                enabled: record.enabled,
-                data: record.data.clone(),
-            };
-            let value = pulsar_world_registry::instances::decode_record(&instance);
-            let value = value.ok().flatten();
-            value.is_some_and(|value| reach(value.as_ref()).is_some_and(f32::is_finite))
+            let declared = reaches.get(record.class_name.as_str()).copied();
+            let declared = declared.filter(|it| !matches!(it, Declared::Role(_)));
+            let value = declared.and_then(|declared| Some((decoded(record)?, declared)));
+            value.is_some_and(|(value, declared)| reach_of(value.as_ref(), declared).is_some())
         });
         has_place.insert(top, has);
     }
