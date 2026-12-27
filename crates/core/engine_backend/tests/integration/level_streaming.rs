@@ -685,6 +685,25 @@ fn what_play_changed_leaves_and_comes_back_with(load: Load) {
     assert_eq!(height(&world, "moved"), 1.0);
 }
 
+/// What someone set to stay does, with everything under it.
+#[test]
+fn an_object_can_be_kept_in_the_world() {
+    let mut tower = object("tower", 5000.0, None, block(1.0));
+    tower["props"]["always_loaded"] = json!(true);
+    let mut not = object("not", 5000.0, None, block(1.0));
+    not["props"]["always_loaded"] = json!(false);
+    let bell = object("bell", 1.0, Some("tower"), block(1.0));
+    let (mut world, cells) = load(vec![
+        tower,
+        not,
+        bell,
+        object("near", 0.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["bell", "near", "tower"]);
+}
+
 fn in_layer(mut object: Value, layer: &str) -> Value {
     object["props"]["layer"] = json!(layer);
     object

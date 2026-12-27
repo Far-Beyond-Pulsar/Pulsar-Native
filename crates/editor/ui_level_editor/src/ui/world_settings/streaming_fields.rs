@@ -4,6 +4,7 @@
 use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
 
 fn section_title() -> String {
     rust_i18n::t!("LevelEditor.Streaming.Title").into_owned()
@@ -43,6 +44,25 @@ inventory::submit! {
         0,
         StreamingSettings::ENABLED_KEY,
         WorldSettingKind::Toggle { default: false },
+    )
+}
+
+/// Turned on, the level's files are written another way: a command does that.
+fn split(on: bool) -> Box<dyn gpui::Action> {
+    if on {
+        Box::new(SplitIntoRegions)
+    } else {
+        Box::new(ConvertToOneFile)
+    }
+}
+
+inventory::submit! {
+    field(
+        "streaming.split",
+        || rust_i18n::t!("LevelEditor.Menu.SplitIntoRegions").into_owned(),
+        5,
+        StreamingSettings::SPLIT_KEY,
+        WorldSettingKind::Switch { turn: split },
     )
 }
 

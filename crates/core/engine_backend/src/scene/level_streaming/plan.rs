@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::layers::LAYER_PROP;
 use super::store::{CellStore, Extent};
+use super::ALWAYS_LOADED_PROP;
 use super::{
     Box3, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
     StreamingRoleRegistration,
@@ -422,6 +423,7 @@ impl Tree {
         let mut subtree = Vec::with_capacity(objects.len());
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
+        let mut always: Vec<bool> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
             // The file lists parents before children (validated).
             let above = parent[index].map_or(DMat4::IDENTITY, |parent| world[parent]);
@@ -469,7 +471,14 @@ impl Tree {
             for value in object.props.values() {
                 named.read(Some(index), value);
             }
-            let own = own(object, &records, reaches);
+            let mut own = own(object, &records, reaches);
+            let is_always = object.props.get(ALWAYS_LOADED_PROP) == Some(&Value::Bool(true))
+                || parent[index].is_some_and(|parent| always[parent]);
+            always.push(is_always);
+            if is_always {
+                own.streams = false;
+                own.reason = Some(KeptReason::AlwaysLoaded);
+            }
             if let Some(KeptReason::UndeclaredClass(class) | KeptReason::UnknownReach(class)) =
                 &own.reason
             {

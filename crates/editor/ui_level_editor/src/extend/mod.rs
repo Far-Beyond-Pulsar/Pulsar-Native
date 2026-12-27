@@ -634,6 +634,11 @@ pub fn ai_tool_namespaces() -> impl Iterator<Item = &'static AiToolNamespace> {
 pub enum WorldSettingKind {
     /// On or off.
     Toggle { default: bool },
+    /// On or off, by a command of the level editor instead of a change of the
+    /// value: what it does to the level is more than that.
+    Switch {
+        turn: fn(on: bool) -> Box<dyn gpui::Action>,
+    },
     /// One number, with its unit (`"s"`) and the least value it accepts.
     Number {
         default: f64,

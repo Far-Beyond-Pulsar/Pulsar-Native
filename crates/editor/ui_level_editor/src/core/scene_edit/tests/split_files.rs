@@ -48,8 +48,8 @@ fn id_of(world: &pulsar_scenedb::World, name: &str) -> String {
 
 /// A split level of `Town` with `Mill` and `Inn`, and `Lamp`.
 fn town(folder: &Path) -> PathBuf {
-    let scene = new_scene();
-    let world = &mut scene.write().world;
+    let mut scene = new_scene();
+    let world = &mut scene.world;
     let town = add_folder(world, "Town", None);
     add_folder(world, "Mill", Some(town.clone()));
     add_folder(world, "Inn", Some(town));
@@ -64,8 +64,8 @@ fn town(folder: &Path) -> PathBuf {
 fn an_edit_writes_the_files_of_what_it_changed() {
     let folder = tempfile::tempdir().unwrap();
     let path = town(folder.path());
-    let scene = new_scene();
-    let world = &mut scene.write().world;
+    let mut scene = new_scene();
+    let world = &mut scene.world;
     load_from_file(world, &path).unwrap();
     assert_eq!(names(world), ["Town", "Mill", "Inn", "Lamp"]);
 
@@ -101,8 +101,8 @@ fn an_edit_writes_the_files_of_what_it_changed() {
     assert!(reparent_object(world, &mill, Some(new)));
     save(world, &path);
 
-    let again = new_scene();
-    let again = &mut again.write().world;
+    let mut again = new_scene();
+    let again = &mut again.world;
     load_from_file(again, &path).unwrap();
     assert_eq!(names(again), names(world));
     let copy = duplicate_object(again, &inn).unwrap();
@@ -113,8 +113,8 @@ fn an_edit_writes_the_files_of_what_it_changed() {
 fn a_copy_is_one_file_and_save_as_is_split() {
     let folder = tempfile::tempdir().unwrap();
     let path = town(folder.path());
-    let scene = new_scene();
-    let world = &mut scene.write().world;
+    let mut scene = new_scene();
+    let world = &mut scene.world;
     load_from_file(world, &path).unwrap();
     let copy = folder.path().join("copy.level");
     save_to_file(world, &copy).unwrap();

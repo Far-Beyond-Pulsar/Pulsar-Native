@@ -287,6 +287,17 @@ pub fn get_object_name(world: &World, id: &str) -> Option<String> {
     Some(world.get::<Name>(entity)?.0.clone())
 }
 
+/// Whether the object itself is set to stay in the world of a level that streams
+/// (`engine_backend::scene::level_streaming::ALWAYS_LOADED_PROP`).
+pub fn is_always_loaded(world: &World, id: &str) -> Option<bool> {
+    let entity = world.entity_for(id)?;
+    let props = &world
+        .get::<engine_backend::scene::RenderProps>(entity)?
+        .props;
+    let always = props.get(engine_backend::scene::level_streaming::ALWAYS_LOADED_PROP);
+    Some(always.and_then(|it| it.as_bool()).unwrap_or(false))
+}
+
 /// Just the layer the object itself is put in
 /// (`engine_backend::scene::level_streaming::layers`); empty for none.
 pub fn get_object_layer(world: &World, id: &str) -> Option<String> {
