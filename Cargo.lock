@@ -4329,6 +4329,7 @@ version = "0.1.34"
 dependencies = [
  "anyhow",
  "ash",
+ "bincode 2.0.1",
  "bitflags 2.13.1",
  "bytemuck",
  "crossbeam-channel",

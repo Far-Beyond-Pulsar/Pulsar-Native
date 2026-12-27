@@ -10,6 +10,7 @@ use pulsar_scenedb::stream::{
 };
 use pulsar_scenedb::World;
 
+use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
@@ -186,12 +187,12 @@ impl LevelGrid {
         around
     }
 
-    /// A layer that is off is out, wherever its cells are.
-    pub(super) fn set_layer(&mut self, layer: usize, on: bool) {
-        let limit = if on {
-            ChunkState::Active
-        } else {
-            ChunkState::Out
+    /// A layer that is not on is out of the world, wherever its cells are.
+    pub(super) fn set_layer(&mut self, layer: usize, to: LayerState) {
+        let limit = match to {
+            LayerState::Off => ChunkState::Out,
+            LayerState::Ready => ChunkState::Ready,
+            LayerState::On => ChunkState::Active,
         };
         self.grid.set_tag(tag_of(layer), limit, Keep::Changes);
     }

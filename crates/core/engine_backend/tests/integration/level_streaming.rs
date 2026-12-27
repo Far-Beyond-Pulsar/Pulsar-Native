@@ -6,10 +6,10 @@ use engine_backend::scene::level_streaming::stand_ins::{
     StandIns,
 };
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, missed, open_cooked, placeless, sources, AreaState, KeptGroup,
-    KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
-    StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
-    StreamingSource,
+    cook, cooked_path, layers, layers::LayerState, missed, open_cooked, placeless, sources,
+    AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
+    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
+    StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -2116,4 +2116,80 @@ fn what_is_on_a_planet_has_no_stand_in() {
     go(&mut streaming, &mut world, 0.0);
     assert!(streaming.is_streamed_out("tree"));
     assert_eq!(drawn(&world), ["still"]);
+}
+
+/// A layer that is ready is read from disk where it is near, and not in the
+/// world.
+#[test]
+fn a_layer_can_be_loaded_and_not_in_the_world() {
+    let (mut world, cells) = load_on_disk(vec![
+        object("house", 0.0, None, block(1.0)),
+        in_layer(object("tent", 1.0, None, block(1.0)), "quest"),
+        in_layer(object("far", 5000.0, None, block(1.0)), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    let settings = json!({"layers_off_at_start": "quest"});
+    layers::begin(&world, cells.layers(), &settings, Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    // The cells in the world, and those in memory.
+    let count = |streaming: &LevelStreaming| (streaming.cells().0, streaming.cells_in_memory());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(count(&streaming), (1, 1));
+
+    assert!(layers::set(&world, "quest", LayerState::Ready));
+    assert!(!layers::set(&world, "autumn", LayerState::Ready));
+    assert!(!layers::is_ready(&world, "quest"));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(layers::is_ready(&world, "quest") && !layers::is_on(&world, "quest"));
+    assert_eq!(ids(&world), ["house"]);
+    assert!(streaming.is_streamed_out("tent"));
+    assert_eq!(count(&streaming), (1, 2));
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["house", "tent"]);
+    let tent = world.entity_for("tent").unwrap();
+    let mut transform = world.get_mut::<Transform>(tent).unwrap();
+    transform.get_mut().position[1] = 700.0;
+    drop(transform);
+
+    // It goes, whoever holds it, and stays loaded for as long as it is near.
+    layers::set(&world, "quest", LayerState::Ready);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["house"]);
+    assert_eq!(count(&streaming), (1, 2));
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(count(&streaming), (0, 1), "far is loaded in its place");
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(count(&streaming), (0, 0));
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    let tent = world.entity_for("tent").unwrap();
+    let height = world.get::<Transform>(tent).unwrap().load().position[1];
+    assert_eq!(height, 700.0);
+}
+
+/// Its cell was being read when an object of it that had been kept in the world
+/// had to go.
+#[test]
+fn a_layer_made_ready_while_it_is_read_can_be_turned_on() {
+    let (mut world, cells) = load_on_disk(vec![
+        in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+        object("house", 5000.0, None, block(1.0)),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(streaming.keep(&mut world, "tent"));
+    // Asks for the cell, and no more.
+    assert!(!streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO));
+    layers::set(&world, "quest", LayerState::Ready);
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).is_empty());
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["tent"]);
 }

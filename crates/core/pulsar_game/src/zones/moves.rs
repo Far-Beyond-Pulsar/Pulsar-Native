@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::LayerState;
 use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
@@ -57,7 +58,7 @@ pub(crate) enum Word {
     Kept {
         number: u64,
     },
-    /// Not about what moves: a layer of the level was turned on or off
+    /// Not about what moves: a layer of the level was set
     /// (`tick::zones::layers`).
     Layer(LayerSet),
 }
@@ -66,7 +67,7 @@ pub(crate) enum Word {
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub(crate) struct LayerSet {
     pub layer: String,
-    pub on: bool,
+    pub state: LayerState,
     /// The higher one is newer.
     pub count: u64,
     /// The zone it was set in.

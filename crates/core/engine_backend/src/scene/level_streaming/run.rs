@@ -23,7 +23,7 @@ use super::bodies::{bodies_of, set_awaited};
 use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
-use super::layers;
+use super::layers::{self, LayerState};
 use super::missed::Told;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
@@ -108,9 +108,9 @@ pub struct LevelStreaming {
     waiting: BTreeMap<(Duration, usize, usize), Vec<Entity>>,
     /// The game time that went by ([`Self::follow_frames`]).
     played: Duration,
-    /// Whether each layer is on.
-    layers: Vec<bool>,
-    /// Units of layers that were turned off, and those that came in for a save,
+    /// What each layer was last set to.
+    layers: Vec<LayerState>,
+    /// Units of layers that are not on any more, and those that came in for a save,
     /// which their cells do not take out: `(cell, unit)`.
     leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
@@ -182,7 +182,7 @@ impl LevelStreaming {
             held_now: None,
             waiting: BTreeMap::new(),
             played: Duration::ZERO,
-            layers: vec![true; plan.layers.len()],
+            layers: vec![LayerState::On; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
             told_missed: Told::default(),
@@ -321,24 +321,24 @@ impl LevelStreaming {
         first.is_some_and(|((at, ..), _)| *at <= self.played)
     }
 
-    /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
+    /// Look at what the layers are set to ([`layers`]). [`Self::step`] does it too;
     /// before [`Self::is_settled`] it says whether there is something to do.
     pub fn follow_layers(&mut self, world: &World) {
         if self.layers.is_empty() {
             return;
         }
-        let on = layers::are_on(world, &self.plan.layers);
+        let now = layers::states(world, &self.plan.layers);
         let was = self.layers.clone();
-        for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
+        for (number, (is, was)) in now.iter().zip(self.layers.clone()).enumerate() {
             if *is == was {
                 continue;
             }
             self.grid.set_layer(number + 1, *is);
-            if !is {
+            if was == LayerState::On {
                 self.sweep(number + 1);
             }
         }
-        self.layers = on;
+        self.layers = now;
         if self.out.is_some() && self.layers != was {
             for cell in 0..self.plan.cells.len() {
                 if self.plan.cells[cell].layer != 0 {
@@ -430,7 +430,7 @@ impl LevelStreaming {
 
     /// Bring in, with their whole units, the objects of layers that a save
     /// speaks of: it puts back what it knows of them in the world. The next
-    /// step takes out what is of a layer that is off. It waits for the disk.
+    /// step takes out what is of a layer that is not on. It waits for the disk.
     pub fn bring_what_is_kept(&mut self, world: &mut World) {
         for id in std::mem::take(&mut self.plan.kept) {
             if self.keep(world, &id) {
@@ -451,12 +451,17 @@ impl LevelStreaming {
         cells.get(at)?.units.contains(&unit).then_some(at)
     }
 
+    /// Whether `cell` is in a layer that is not on.
     pub(super) fn is_off(&self, cell: usize) -> bool {
-        let layer = self.plan.cells[cell].layer;
-        layer != 0 && !self.layers[layer - 1]
+        !self.is_on(cell)
     }
 
-    /// Take out what is left of layers that are off.
+    fn is_on(&self, cell: usize) -> bool {
+        let layer = self.plan.cells[cell].layer;
+        layer == 0 || self.layers[layer - 1] == LayerState::On
+    }
+
+    /// Take out what is left of layers that are not on.
     fn take_leftover(&mut self, world: &mut World) {
         for (cell, unit) in std::mem::take(&mut self.leftover) {
             // A cell that is still coming in takes it out itself, when it goes.
@@ -557,7 +562,7 @@ impl LevelStreaming {
         let Some(cell) = self.cell_with(unit) else {
             return false;
         };
-        if self.is_off(cell) {
+        if !self.is_on(cell) {
             return false;
         }
         profiling::profile_scope!("level_streaming::keep");

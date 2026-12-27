@@ -35,6 +35,8 @@ helio-core = { workspace = true, optional = true }
 toml.workspace = true
 ui_gen_macros = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+# What a session says of the level's layers (`scene::level_streaming::layers`).
+bincode = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 editor_task_queue = { workspace = true }
 # What the editor asks of a game it started (`services::game_line`).
