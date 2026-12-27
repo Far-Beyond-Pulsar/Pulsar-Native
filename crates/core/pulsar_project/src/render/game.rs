@@ -328,10 +328,10 @@ fn main_rs(model: &ProjectModel) -> String {
 //! reads content from DIR.
 
 fn main() {{
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into()))
-        .init();
-    std::process::exit(pulsar_game::standalone::run({game}::setup));
+    let log = pulsar_game::log::start();
+    let code = pulsar_game::standalone::run({game}::setup);
+    drop(log);
+    std::process::exit(code);
 }}
 "#,
         game = model.package,

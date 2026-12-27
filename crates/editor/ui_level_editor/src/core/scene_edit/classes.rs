@@ -539,12 +539,7 @@ pub fn set_variable_built(world: &mut World, id: &str, name: &str, value: Value)
 }
 
 /// Revert a script variable of the instance at `id` to the class default.
-pub fn revert_variable(
-    world: &mut World,
-    id: &str,
-    name: &str,
-    registry: &ClassRegistry,
-) -> bool {
+pub fn revert_variable(world: &mut World, id: &str, name: &str, registry: &ClassRegistry) -> bool {
     let Some(root) = entity(world, id) else {
         return false;
     };

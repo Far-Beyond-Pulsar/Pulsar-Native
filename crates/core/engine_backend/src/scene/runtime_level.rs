@@ -33,6 +33,7 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
 use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
+use pulsar_world_registry::instances::INSTANCE_ID_KEY;
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
@@ -198,7 +199,9 @@ impl PreparedLevelFile {
     }
 
     /// This level's file with `prefix` before every object id, as a level that
-    /// is shown under an object has them.
+    /// is shown under an object has them. Its component instances get ids made
+    /// from `prefix` and their own ([`derived_instance_id`]): a world holds an
+    /// instance id once, and the file may be shown any number of times.
     fn prefixed(&self, prefix: &str) -> SceneFile {
         let mut file = SceneFile::clone(&self.file);
         let prefixed = |id: &str| format!("{prefix}{id}");
@@ -207,6 +210,14 @@ impl PreparedLevelFile {
             obj.parent = obj.parent.as_deref().map(prefixed);
         }
         if let Some(map) = file.components.as_object_mut() {
+            for record in map.values_mut().filter_map(Value::as_array_mut).flatten() {
+                if let Some(Value::String(id)) = record
+                    .get_mut("data")
+                    .and_then(|data| data.get_mut(INSTANCE_ID_KEY))
+                {
+                    *id = derived_instance_id(prefix, id);
+                }
+            }
             *map = std::mem::take(map)
                 .into_iter()
                 .map(|(id, value)| (prefixed(&id), value))
@@ -751,8 +762,20 @@ impl RuntimeLevel {
         registry: &pulsar_class::ClassRegistry,
     ) -> Result<(), RuntimeLevelError> {
         let mut hydration = LevelHydration::new(file, registry.clone())?;
-        while let HydrationProgress::More = hydration.step(world, std::time::Duration::MAX)? {}
-        Ok(())
+        loop {
+            match hydration.step(world, std::time::Duration::MAX) {
+                Ok(HydrationProgress::More) => {}
+                Ok(HydrationProgress::Done(_)) => return Ok(()),
+                Err(error) => {
+                    // Leave no half-loaded objects in the world: they would
+                    // have no parent and be saved with the open level.
+                    for &entity in hydration.spawned().iter().rev() {
+                        world.despawn_tree(entity);
+                    }
+                    return Err(error);
+                }
+            }
+        }
     }
 
     /// The shared, authoritative scene. Renderers and the tick loop all clone
@@ -920,6 +943,22 @@ pub(super) fn version_string(version: &Value) -> String {
         Value::Number(n) => n.to_string(),
         other => other.to_string(),
     }
+}
+
+/// The id a shown copy of a component instance has: the same from one load to
+/// the next, and different for each `prefix`. FNV-1a, so that it does not
+/// change with the toolchain (saved games name components by it).
+fn derived_instance_id(prefix: &str, id: &str) -> String {
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let hash = prefix
+        .bytes()
+        .chain([0])
+        .chain(id.bytes())
+        .fold(OFFSET, |hash, byte| {
+            (hash ^ u128::from(byte)).wrapping_mul(PRIME)
+        });
+    pulsar_scene_model::ComponentInstanceId(hash).to_string()
 }
 
 /// Spawn one file-format object into the world, with its props and

@@ -520,6 +520,21 @@ impl TraitIndex {
         self.db.publish(project_root);
     }
 
+    /// The index as a packaged game needs it: with the implementers among the
+    /// plugins' files too. What reads those (the Blueprint editor) is not in a
+    /// game, which would find a plugin's class to implement nothing.
+    pub fn to_ship(&self) -> Result<Vec<u8>> {
+        // A game links its native components, and lists them itself.
+        let is_file = |entry: &&ImplementerEntry| entry.kind != sources::NATIVE_KIND;
+        serde_json::to_vec_pretty(&Persisted {
+            schema_version: SCHEMA_VERSION,
+            traits: self.project.traits.clone(),
+            implementers: self.implementers.iter().filter(is_file).cloned().collect(),
+            problems: self.project.problems.clone(),
+        })
+        .context("Failed to serialize the trait index")
+    }
+
     fn persist(&self, project_root: &Path) -> Result<()> {
         let path = project_root.join(INDEX_RELATIVE_PATH);
         let parent = path

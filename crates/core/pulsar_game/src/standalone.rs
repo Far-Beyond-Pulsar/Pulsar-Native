@@ -369,7 +369,7 @@ pub fn run_with(
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
-    run_windowed(setup, content, threads)
+    run_windowed(setup, content, threads, options.net)
 }
 
 /// Names the file Helio keeps what the driver compiled in, so the next start
@@ -400,6 +400,7 @@ fn run_windowed(
     _setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     _content: ContentRoot,
     _threads: usize,
+    _net: Option<NetLaunch>,
 ) -> Result<Option<HeadlessReport>, String> {
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
@@ -410,9 +411,13 @@ fn run_windowed(
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     content: ContentRoot,
     threads: usize,
+    net: Option<NetLaunch>,
 ) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
+    if let Some(net) = net {
+        game.set_net_launch(net);
+    }
     let settings = content.settings();
     let window = crate::window::WindowDescriptor {
         title: settings.window_title(&game_name()),
