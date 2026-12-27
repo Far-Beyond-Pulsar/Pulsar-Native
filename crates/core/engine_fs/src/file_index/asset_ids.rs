@@ -25,15 +25,37 @@ pub const ASSET_ID_MANIFEST: &str = ".pulsar/asset_ids.json";
 static ASSET_ID_MANIFEST_LOCK: OnceLock<parking_lot::Mutex<()>> = OnceLock::new();
 
 thread_local! {
-    /// Set while this thread writes a package's table under the lock above.
-    static WRITING_PACKAGE_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set while this thread holds the lock above.
+    static HOLDS_ID_TABLES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The lock over every id table. Taken before an index's connection.
-pub(super) fn lock_id_tables() -> parking_lot::MutexGuard<'static, ()> {
-    ASSET_ID_MANIFEST_LOCK
+/// The lock over every id table, held.
+pub(super) struct IdTables {
+    _guard: parking_lot::MutexGuard<'static, ()>,
+}
+
+impl Drop for IdTables {
+    fn drop(&mut self) {
+        // Runs before the field unlocks; only this thread reads it.
+        HOLDS_ID_TABLES.set(false);
+    }
+}
+
+/// Take the lock over every id table. Taken before an index's connection, and
+/// after the lock over queued index updates (`deferred`), never before it.
+pub(super) fn lock_id_tables() -> IdTables {
+    let guard = ASSET_ID_MANIFEST_LOCK
         .get_or_init(|| parking_lot::Mutex::new(()))
-        .lock()
+        .lock();
+    HOLDS_ID_TABLES.set(true);
+    IdTables { _guard: guard }
+}
+
+/// Whether this thread holds [`lock_id_tables`]. Writing a table reports a
+/// file event on the writing thread, and its index update must wait until the
+/// lock is released: it, or one queued before it, may take the lock.
+pub(super) fn holds_id_tables() -> bool {
+    HOLDS_ID_TABLES.get()
 }
 
 /// How many id associations the index holds: a deletion of files cascades to
@@ -181,8 +203,7 @@ impl ProjectFileIndex {
             anyhow::bail!("typed asset kind cannot be empty");
         }
         self.refresh_path(path)?;
-        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
-        let _guard = lock.lock();
+        let _guard = lock_id_tables();
         let table = self.table_of(&relative);
         let mut manifest = table.read()?;
         if let Some(id) = manifest
@@ -238,8 +259,7 @@ impl ProjectFileIndex {
     }
 
     pub(super) fn remove_durable_asset_ids(&self, relative: &str) -> Result<()> {
-        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
-        let _guard = lock.lock();
+        let _guard = lock_id_tables();
         let table = self.table_of(relative);
         // A package's folder itself goes when it is unmounted, which deletes
         // none of its files.
@@ -259,7 +279,7 @@ impl ProjectFileIndex {
         &self,
         from: &str,
         to: &str,
-        _tables: &parking_lot::MutexGuard<'static, ()>,
+        _tables: &IdTables,
     ) -> Result<()> {
         let source = self.table_of(from);
         let target = self.table_of(to);
@@ -286,14 +306,8 @@ impl ProjectFileIndex {
 
     /// Put the ids of the package table of `plugins/<id>` into the index.
     pub(super) fn restore_package_asset_ids(&self, id: &str) -> Result<()> {
-        // The event of this thread's own table write: the index holds those
-        // ids already, and this thread holds the lock.
-        if WRITING_PACKAGE_TABLE.get() {
-            return Ok(());
-        }
         let folder = self.project_root.join(virtual_fs::PLUGINS_FOLDER).join(id);
-        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
-        let _guard = lock.lock();
+        let _guard = lock_id_tables();
         // A broken table is the package's problem, not a reason to fail an open.
         let manifest = match read_durable_asset_id_manifest(&folder.join(PACKAGE_ASSET_ID_TABLE)) {
             Ok(manifest) => manifest,
@@ -323,8 +337,7 @@ impl ProjectFileIndex {
     }
 
     pub(super) fn restore_durable_asset_ids(&self) -> Result<()> {
-        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
-        let _guard = lock.lock();
+        let _guard = lock_id_tables();
         let manifest = read_durable_asset_id_manifest(&self.project_root.join(ASSET_ID_MANIFEST))?;
         for (relative, kinds) in manifest.assets {
             if virtual_fs::in_package(&self.project_root.join(&relative)).is_some() {
@@ -566,12 +579,11 @@ impl IdTable {
             return write_durable_asset_id_manifest(&self.path, manifest);
         }
         // The provider reports the write on this thread, while the caller
-        // holds the lock that reading the table back would wait for.
+        // holds the tables' lock: see `holds_id_tables`.
         let bytes = serde_json::to_vec_pretty(manifest)?;
-        WRITING_PACKAGE_TABLE.set(true);
-        let written = virtual_fs::provider().write_file_atomically(&self.path, &bytes);
-        WRITING_PACKAGE_TABLE.set(false);
-        written.with_context(|| format!("write asset IDs to {}", self.path.display()))
+        virtual_fs::provider()
+            .write_file_atomically(&self.path, &bytes)
+            .with_context(|| format!("write asset IDs to {}", self.path.display()))
     }
 }
 
@@ -607,10 +619,8 @@ fn read_durable_asset_id_manifest(path: &Path) -> Result<DurableAssetIdManifest>
 }
 
 fn write_durable_asset_id_manifest(path: &Path, manifest: &DurableAssetIdManifest) -> Result<()> {
-    // The caller holds the manifest's lock, and a file event reaches the index on
-    // this thread: one for the folder would refresh it and, finding a file of it
-    // gone, wait for that lock forever. Writing makes the folder without one, and
-    // the index leaves the manifest itself out.
+    // The caller holds the tables' lock, and the write's file event reaches the
+    // index on this thread: see `holds_id_tables`.
     let bytes = serde_json::to_vec_pretty(manifest)?;
     crate::virtual_fs::write_file_atomically(path, &bytes)
         .or_else(|_| crate::virtual_fs::write_file(path, &bytes))
