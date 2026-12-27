@@ -96,22 +96,29 @@ struct Download {
     header: BTreeMap<String, String>,
 }
 
-fn client() -> Result<reqwest::blocking::Client> {
+/// What every HTTPS request of this crate starts from.
+pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
     // The command line has not chosen one; the editor has, and this then does
     // nothing.
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::blocking::Client::builder()
         .user_agent("pulsar-packages")
         .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(30 * 60))
         .https_only(true)
+}
+
+fn client() -> Result<reqwest::blocking::Client> {
+    client_builder()
+        // In the blocking client this bounds each wait (the answer's headers,
+        // then every read), not the whole download: a stall limit.
+        .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| Error::Fetch(e.to_string()))
 }
 
 /// Read at most `size` bytes and one more, telling a longer answer from a
 /// whole one, and stopping when cancelled.
-fn read_body(ctx: &Context<'_>, from: &mut dyn Read, size: u64) -> Result<Vec<u8>> {
+pub(crate) fn read_body(ctx: &Context<'_>, from: &mut dyn Read, size: u64) -> Result<Vec<u8>> {
     let mut from = from.take(size.saturating_add(1));
     let mut bytes = Vec::new();
     let mut part = vec![0; 256 * 1024];

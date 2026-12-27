@@ -803,10 +803,14 @@ fn parked_cars_sleep_and_wake() {
         .filter(|(car, was)| steps(&level, car) != **was);
     assert_eq!(awake.count(), 0, "all sleep");
     assert!(simulated_counts(&level.state).0 >= 100);
-    level.set(&cars[42], |car| car.throttle = 1.0);
+    // One of the front row (cars drive towards -Z): the car of a later row
+    // meets the one 8 m ahead of it within these two seconds, and its speed
+    // is then what the collision left.
+    level.set(&cars[2], |car| car.throttle = 1.0);
     level.run(2.0);
-    assert!(level.vehicle(&cars[42]).speed > 3.0);
-    assert!(level.vehicle(&cars[43]).speed < 1.0e-3);
+    let speed = level.vehicle(&cars[2]).speed;
+    assert!(speed > 3.0, "{speed}");
+    assert!(level.vehicle(&cars[3]).speed < 1.0e-3);
 }
 
 /// What a frame costs with cars: `cargo test --release ... -- --ignored

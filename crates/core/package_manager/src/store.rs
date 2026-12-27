@@ -84,6 +84,9 @@ pub(crate) fn remove_if_unused(project: &Path) {
 /// Every file below `dir`, `/` separated, with its size and when it was
 /// written. A link is refused.
 pub(crate) fn files(dir: &Path, most: usize) -> Result<Vec<(String, u64, Option<u64>)>> {
+    // The disk as it is: the mounts leave a writable package's content out of
+    // listings of the project.
+    let disk = virtual_fs::base_provider();
     let mut found = Vec::new();
     let mut folders = vec![String::new()];
     let mut seen = 0usize;
@@ -92,7 +95,7 @@ pub(crate) fn files(dir: &Path, most: usize) -> Result<Vec<(String, u64, Option<
             .split('/')
             .filter(|p| !p.is_empty())
             .fold(dir.to_path_buf(), |path, part| path.join(part));
-        for entry in virtual_fs::list_dir(&folder).map_err(|e| disk_error(&folder, e))? {
+        for entry in disk.list_dir(&folder).map_err(|e| disk_error(&folder, e))? {
             seen += 1;
             if seen > most.saturating_mul(2) {
                 return refused(format!("{} holds too many files", dir.display()));

@@ -245,7 +245,7 @@ pub fn class_name_of_dir(dir: &Path) -> String {
 fn distinct_fallback_id(name: &str, dir: &Path, taken: &HashMap<ClassId, usize>) -> ClassId {
     let plugins = dir
         .ancestors()
-        .filter(|at| virtual_fs::mount_of(at).is_some())
+        .filter(|at| virtual_fs::is_mounted(at))
         .last();
     if let Some(place) = plugins.and_then(|plugins| dir.strip_prefix(plugins).ok()) {
         return ClassId(format!(
@@ -342,7 +342,7 @@ pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
     // folder, which looks like a project's `Pulsar/`, is never the project.
     if let Some(plugins) = class_dir
         .ancestors()
-        .filter(|dir| virtual_fs::mount_of(dir).is_some())
+        .filter(|dir| virtual_fs::is_mounted(dir))
         .last()
     {
         return plugins.parent().map(Path::to_path_buf);
@@ -484,10 +484,7 @@ impl ClassRegistry {
         dirs.sort();
         dirs.dedup();
         let mut registry = Self::default();
-        let mounted: Vec<bool> = dirs
-            .iter()
-            .map(|dir| virtual_fs::mount_of(dir).is_some())
-            .collect();
+        let mounted: Vec<bool> = dirs.iter().map(|dir| virtual_fs::is_mounted(dir)).collect();
         // The project's own classes claim their ids first; the entries keep
         // the sorted order.
         let mut claim: Vec<usize> = (0..dirs.len()).collect();

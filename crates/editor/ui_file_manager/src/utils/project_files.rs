@@ -77,7 +77,7 @@ pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
 /// archive), and deleting the original would lose it.
 fn copied_whole(from: &Path, to: &Path) -> anyhow::Result<()> {
     if engine_fs::virtual_fs::is_dir(from) {
-        for entry in engine_fs::virtual_fs::list_dir(from)? {
+        for entry in engine_fs::virtual_fs::list_dir_whole(from)? {
             copied_whole(&from.join(&entry.name), &to.join(&entry.name))?;
         }
         return Ok(());

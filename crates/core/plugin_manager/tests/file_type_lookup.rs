@@ -145,3 +145,26 @@ fn a_registered_extension_is_answered_without_the_file_system() {
     .join()
     .unwrap();
 }
+
+/// What a tab open asks on the UI thread before it decides whether the disk
+/// has to be asked too.
+#[test]
+fn the_extension_alone_answers_only_for_a_registered_one() {
+    let mut registry = FileTypeRegistry::new();
+    registry.register(
+        definition("skeleton", "skeleton", FileStructure::Standalone),
+        plugin(),
+    );
+    let lookup = registry.lookup_handle();
+    let by_extension = |path: &str| {
+        lookup
+            .load()
+            .file_type_by_extension(std::path::Path::new(path))
+    };
+    assert_eq!(
+        by_extension("a/x.skeleton"),
+        Some(FileTypeId::new("skeleton"))
+    );
+    assert_eq!(by_extension("a/Door"), None, "may be a folder");
+    assert_eq!(by_extension("a/x.other"), None);
+}
