@@ -23,7 +23,7 @@ impl HiddenFiles {
     pub(crate) fn contains(&self, name: &str, is_folder: bool) -> bool {
         // The objects of a split level are its own business.
         name.starts_with('.')
-            || (is_folder && name.ends_with(".objects"))
+            || (is_folder && level_files::is_objects_folder(name))
             || (!is_folder && self.0.contains(name))
     }
 }
