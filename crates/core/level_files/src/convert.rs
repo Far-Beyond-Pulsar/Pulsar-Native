@@ -185,9 +185,14 @@ pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
         return virtual_fs::write_file_atomically(path, text);
     };
     let _held = lock::hold(&folder)?;
+    write_and_delete(path, &folder, text)
+}
+
+/// [`write_one_file`] over a split level, for who holds its lock.
+fn write_and_delete(path: &Path, folder: &Path, text: &[u8]) -> Result<()> {
     virtual_fs::write_file_atomically(path, text)?;
     // Not before the level is whole without them.
-    if let Err(error) = delete_objects(&folder) {
+    if let Err(error) = delete_objects(folder) {
         tracing::warn!(
             "{} is one file, but {} cannot be deleted: {error:#}",
             path.display(),
@@ -198,9 +203,14 @@ pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
 }
 
 /// Write the split level `path` as one file ([`write_one_file`]). It is refused
-/// while something is wrong with its files, which would be lost.
+/// while something is wrong with its files, which would be lost. It waits while
+/// others write the level.
 pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
-    let mut read = crate::read(path)?;
+    let folder = objects_folder(path);
+    // From the first read to the last delete: what another window saves in
+    // between would be in neither form.
+    let _held = journal::begin(path, &folder)?;
+    let mut read = crate::read_files(path)?;
     anyhow::ensure!(read.split.is_some(), "the level is one file already");
     if !read.problems.is_empty() {
         return Ok(read.problems);
@@ -209,6 +219,6 @@ pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
     if let Some(settings) = settings.and_then(Value::as_object_mut) {
         settings.remove("split_into_regions");
     }
-    write_one_file(path, &crate::text(&read.level)?)?;
+    write_and_delete(path, &folder, &crate::text(&read.level)?)?;
     Ok(Vec::new())
 }

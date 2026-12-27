@@ -210,6 +210,17 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
     finish(path, &folder)
 }
 
+/// Wait until nobody else writes the level `path`, and keep others from it while
+/// the result lives. A save that another window left when it ended is finished:
+/// its journal would be written over, and what it did is another program's change
+/// to this one. When that cannot be done it is an error, and the journal stays
+/// for the next try. See [`lock::hold`] for the others and who must not call it.
+pub(crate) fn begin(path: &Path, folder: &Path) -> Result<lock::Held> {
+    let held = lock::hold(folder)?;
+    finish(path, folder)?;
+    Ok(held)
+}
+
 /// [`recover`] for who holds the lock. A save whose journal is not whole did not
 /// begin. One that the files do not fit any more is left as it is, and its journal
 /// is kept ([`kept_in`]) for the person, who is told ([`crate::unfinished_saves`]).

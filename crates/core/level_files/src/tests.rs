@@ -143,6 +143,43 @@ fn there_and_back_changes_nothing() {
     assert_eq!(files(project.folder.path()), split);
 }
 
+/// What another window saves after the level was read would be lost.
+#[test]
+fn a_level_is_held_from_reading_it_to_writing_it_as_one_file() {
+    let project = split_town();
+    let file = lock::lock_file_of(&objects_folder(&project.level));
+    let is_held = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = std::rc::Rc::clone(&is_held);
+    AFTER_HEADER.set(Some(Box::new(move || {
+        let taken = engine_fs::providers::try_lock_file(&file).unwrap();
+        seen.set(taken.is_none());
+    })));
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert!(is_held.get(), "another window could write it");
+}
+
+/// A package or a game would be without the objects, and nothing would say so.
+#[test]
+fn a_level_that_becomes_one_file_while_it_is_read_is_whole() {
+    let becomes_one_file = |level: &Path| {
+        let level = level.to_owned();
+        AFTER_HEADER.set(Some(Box::new(move || {
+            assert_eq!(convert_to_one_file(&level).unwrap(), []);
+        })));
+    };
+    let project = split_town();
+    becomes_one_file(&project.level);
+    let read = read(&project.level).unwrap();
+    assert!(read.split.is_none() && read.problems.is_empty());
+    assert_eq!(names(&read.level), ["Town", "Mill", "Inn", "Lamp"]);
+
+    let project = split_town();
+    becomes_one_file(&project.level);
+    let closed = BTreeSet::from([Region { x: 5, z: 5 }]);
+    let in_part = read_in_part(&project.level, &closed, None).unwrap();
+    assert!(in_part.is_none(), "it has to be read whole");
+}
+
 /// Another program has one of the objects' files open.
 #[cfg(windows)]
 #[test]

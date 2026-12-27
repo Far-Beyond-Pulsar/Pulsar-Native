@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::index::Index;
 use crate::object::{file_of, Descriptor, Object};
 use crate::split::{join, SplitLevel};
-use crate::{hash_of, is_split, journal, objects_folder};
+use crate::{hash_of, is_split, is_split_now, journal, objects_folder};
 
 /// A region, by its number along x and z.
 #[derive(
@@ -107,6 +107,8 @@ pub fn read_in_part(
     if !is_split(&header) {
         return Ok(None);
     }
+    #[cfg(test)]
+    crate::header_was_read();
     let (index, problems) = Index::open(path, cache)?;
     if !problems.is_empty() {
         return Ok(None);
@@ -167,6 +169,10 @@ pub fn read_in_part(
         object
     });
     let objects = objects.collect();
+    // It became one file meanwhile, and objects may be deleted already.
+    if !is_split_now(path)? {
+        return Ok(None);
+    }
     Ok(Some(ReadInPart {
         level: join(header, objects),
         split,

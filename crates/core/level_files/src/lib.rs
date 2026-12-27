@@ -106,6 +106,12 @@ pub fn is_split_text(text: &str) -> bool {
     serde_json::from_str::<Head>(text).is_ok_and(|head| head.version == SPLIT_VERSION)
 }
 
+/// Whether the file of the level `path` is the header of a split one at this
+/// moment. It reads the whole file.
+pub(crate) fn is_split_now(path: &Path) -> Result<bool> {
+    Ok(is_split_text(&virtual_fs::read_to_string(path)?))
+}
+
 /// The folder with the objects of the split level `level`. The same for
 /// `town.level` and `town.level2d`: only one of the two can be split.
 pub fn objects_folder(level: &Path) -> PathBuf {
@@ -167,6 +173,26 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
 /// files are read is not: some of them can then be from after it.
 pub fn read(path: &Path) -> Result<Read> {
     journal::recover(path)?;
+    read_files(path)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What another window does after this thread's next read of a split level's
+    /// header, before it looks at the objects.
+    static AFTER_HEADER: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn header_was_read() {
+    if let Some(then) = AFTER_HEADER.take() {
+        then();
+    }
+}
+
+/// [`read`] for who holds the level's lock or has waited for a save already.
+fn read_files(path: &Path) -> Result<Read> {
     let level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
     if !is_split(&level) {
         return Ok(Read {
@@ -175,7 +201,15 @@ pub fn read(path: &Path) -> Result<Read> {
             problems: Vec::new(),
         });
     }
-    let (level, split, problems) = SplitLevel::read(path, level)?;
+    #[cfg(test)]
+    header_was_read();
+    let read = SplitLevel::read(path, level);
+    // It became one file meanwhile, and its objects are deleted: they are not
+    // missing from the level, and no problem of it.
+    if !is_split_now(path)? {
+        return read_files(path);
+    }
+    let (level, split, problems) = read?;
     Ok(Read {
         level,
         split: Some(split),
