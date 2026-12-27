@@ -12152,6 +12152,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "npcs_api"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
+]
+
+[[package]]
 name = "npcs_behavior"
 version = "0.1.0"
 dependencies = [
@@ -12180,6 +12188,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "npcs_api",
  "npcs_behavior",
  "npcs_nav",
  "parking_lot 0.12.5",
@@ -12259,6 +12268,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "helio",
+ "npcs_api",
  "npcs_component",
  "npcs_editor",
  "parking_lot 0.12.5",
@@ -23561,6 +23571,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio_component",
+ "npcs_api",
  "parking_lot 0.12.5",
  "physics_api",
  "profiling_api",
