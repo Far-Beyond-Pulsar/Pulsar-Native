@@ -261,6 +261,8 @@ impl GameViewport {
         // wgpu returns what was dropped at its next maintain; do one now,
         // before the game allocates.
         let _ = surface.device().poll(wgpu::PollType::Poll);
+        // Before the start: one that fails may have changed the world by then.
+        self.shared_state.write().play.pie.game_had_world = true;
         let started = match &req.library {
             Some(library) => self.load_library(surface, &req, library, w, h),
             None => self.start_in_editor(surface, &req, w, h),
