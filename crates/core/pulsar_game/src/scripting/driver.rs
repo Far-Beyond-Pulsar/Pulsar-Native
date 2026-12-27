@@ -94,11 +94,11 @@ mod world_commands;
 
 pub(crate) use calls::{ArrivedCall, Caller};
 pub use config::{
-    MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE, ScriptingConfig,
-    global_instance_id, instance_id_for, module_file, scripting_config_path,
+    global_instance_id, instance_id_for, module_file, scripting_config_path, ScriptingConfig,
+    MODULE_BINARY_FILE, MODULE_JSON_FILE, SCRIPTING_CONFIG_FILE,
 };
 pub(crate) use event_hub::read_class_modules;
-pub use game_instance::{GAME_INSTANCE_STABLE_ID, GameInstanceEntity};
+pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
 pub(crate) use kept::Found;
 pub(crate) use mirrored::replicated_schema;
 pub(crate) use modules::ClassModules;
