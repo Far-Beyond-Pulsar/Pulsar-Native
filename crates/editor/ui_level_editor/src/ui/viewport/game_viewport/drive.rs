@@ -12,6 +12,31 @@ use super::running::{EditorHosted, RunningGame};
 use super::GameViewport;
 use crate::state::PieStartRequest;
 
+/// Why the Game tab ends Play after a game's frame.
+#[derive(Debug, PartialEq)]
+enum PlayEnd {
+    Quit,
+    DrawFailed(String),
+}
+
+/// Whether this frame ends Play. Not while a Stop is already under way, so
+/// Play ends once. A draw that failed with the GPU device is left to the
+/// restart on the new device.
+fn play_end(
+    stopping: bool,
+    device_lost: bool,
+    draw_failure: Option<String>,
+    quit_requested: bool,
+) -> Option<PlayEnd> {
+    if stopping {
+        return None;
+    }
+    match draw_failure.filter(|_| !device_lost) {
+        Some(reason) => Some(PlayEnd::DrawFailed(reason)),
+        None => quit_requested.then_some(PlayEnd::Quit),
+    }
+}
+
 impl GameViewport {
     /// Drive the game while the tab is not painted (another tab in front, the
     /// window minimized): requests are honoured and the simulation advances,
@@ -73,7 +98,8 @@ impl GameViewport {
         // a screenshot's frames here instead.
         let offscreen =
             screenshot && !painted && self.game.as_ref().is_some_and(RunningGame::is_in_editor);
-        self.tick_game(size.0, size.1, painted || (screenshot && !offscreen));
+        let draw = painted || (screenshot && !offscreen);
+        self.tick_game(size.0, size.1, draw, surface.is_device_lost());
         if offscreen {
             if let Some(game) = &mut self.game {
                 game.draw_offscreen(size.0, size.1);
@@ -300,7 +326,7 @@ impl GameViewport {
 
     /// Feed the running game its queued asset updates and pause/step
     /// requests, then advance it to now, with a frame drawn if `draw`.
-    fn tick_game(&mut self, w: u32, h: u32, draw: bool) {
+    fn tick_game(&mut self, w: u32, h: u32, draw: bool, device_lost: bool) {
         let Some(host) = self.game.as_mut() else {
             return;
         };
@@ -339,13 +365,30 @@ impl GameViewport {
         self.last_frame = now;
         host.tick(dt);
         Self::report_problems(host, &self.shared_state);
-        // Quit Game ends Play, as Stop does; the next frame shuts the game
-        // down and restores the editor's world.
-        if host.quit_requested() {
-            tracing::info!("PiE: the game quit; stopping Play");
-            self.captured = false;
-            crate::ui::panel::pie::end_pie(self.shared_state.clone());
+        // Quit Game and a game that cannot be drawn end Play, as Stop does;
+        // the next frame shuts the game down and restores the editor's world.
+        let stopping = {
+            let st = self.shared_state.read();
+            st.play.pie.stop_requested || st.play.pie.restore_after_stop
+        };
+        let end = play_end(
+            stopping,
+            device_lost,
+            host.draw_failure(),
+            host.quit_requested(),
+        );
+        match end {
+            None => return,
+            Some(PlayEnd::Quit) => tracing::info!("PiE: the game quit; stopping Play"),
+            Some(PlayEnd::DrawFailed(reason)) => {
+                tracing::error!("PiE: the game cannot be drawn ({reason}); stopping Play");
+                self.shared_state.write().play.pie.last_error = Some(format!(
+                    "The game could not be drawn, so Play stopped: {reason}"
+                ));
+            }
         }
+        self.captured = false;
+        crate::ui::panel::pie::end_pie(self.shared_state.clone());
     }
 
     /// Copy a game library's offscreen texture into the surface's back buffer.
@@ -364,5 +407,38 @@ impl GameViewport {
                 blit.blit(surface.device(), surface.queue(), &tex, view);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{play_end, PlayEnd};
+
+    fn failed() -> Option<String> {
+        Some("drawing a frame panicked".into())
+    }
+
+    #[test]
+    fn a_failed_draw_ends_play_with_its_reason() {
+        let end = Some(PlayEnd::DrawFailed("drawing a frame panicked".into()));
+        assert_eq!(play_end(false, false, failed(), false), end);
+        // Also when the game asked to quit in the same frame.
+        assert_eq!(play_end(false, false, failed(), true), end);
+    }
+
+    #[test]
+    fn quit_still_ends_play() {
+        assert_eq!(play_end(false, false, None, true), Some(PlayEnd::Quit));
+        assert_eq!(play_end(false, false, None, false), None);
+    }
+
+    #[test]
+    fn a_lost_device_is_left_to_the_restart() {
+        assert_eq!(play_end(false, true, failed(), false), None);
+    }
+
+    #[test]
+    fn play_that_is_stopping_is_not_ended_again() {
+        assert_eq!(play_end(true, false, failed(), true), None);
     }
 }

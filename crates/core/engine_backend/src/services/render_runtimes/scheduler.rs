@@ -183,7 +183,11 @@ impl RenderRuntimes {
             .clone();
         match held {
             Some(RuntimeState::Paused) => {
-                runtime.set_state(RuntimeState::Paused);
+                // A failure stays readable: its owner may pause before it
+                // has looked.
+                if !matches!(runtime.state(), RuntimeState::Failed(_)) {
+                    runtime.set_state(RuntimeState::Paused);
+                }
                 return Step::Idle;
             }
             Some(RuntimeState::Stopped) => {
@@ -568,6 +572,7 @@ impl RenderRuntimes {
             return true;
         }
         tracing::trace!(target: "render_runtimes", runtime = runtime.id, "draw: prepared");
+        let claimed = runtime.claim_frame();
         let published = output.draw(&mut |view, width, height| {
             tracing::trace!(target: "render_runtimes", "draw: output acquired");
             let submitted =
@@ -591,18 +596,7 @@ impl RenderRuntimes {
         if published {
             let frames = runtime.frames.fetch_add(1, Ordering::AcqRel) + 1;
             runtime.task.context().tick(took);
-            if let UpdateMode::OnDemand(_) = runtime
-                .description
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .mode
-            {
-                let _ = runtime
-                    .demanded
-                    .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
-                        left.checked_sub(1)
-                    });
-            }
+            claimed.drawn();
             // The details are a snapshot for the Renderers view: a few times
             // a second is plenty.
             if frames % 30 == 1 {

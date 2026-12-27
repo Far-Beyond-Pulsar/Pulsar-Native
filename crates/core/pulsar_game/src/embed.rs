@@ -32,7 +32,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use engine_backend::services::render_runtimes::{FrameTarget, UpdateMode};
+use engine_backend::services::render_runtimes::{FrameTarget, RuntimeState, UpdateMode};
 use engine_backend::subsystems::render::{
     DeviceOwner, PipelineBuildMode, SceneRenderer, SceneRendererOptions,
 };
@@ -1110,6 +1110,19 @@ impl InEditorGame {
 
     pub fn quit_requested(&self) -> bool {
         self.game().session.tick_loop.control().quit_requested()
+    }
+
+    /// Why the render thread gave up drawing this game, if it did (drawing
+    /// panicked, or the renderer could not be built). The game still ticks,
+    /// so its host has to end Play. A lost GPU device is not a failure.
+    pub fn draw_failure(&self) -> Option<String> {
+        match &self.game().frames {
+            Frames::Scheduled { runtime, .. } => match runtime.state() {
+                RuntimeState::Failed(reason) => Some(reason),
+                _ => None,
+            },
+            Frames::Inline(_) => None,
+        }
     }
 
     /// The script problems raised since the last call.
