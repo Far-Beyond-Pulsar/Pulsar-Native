@@ -153,6 +153,30 @@ impl Runtime {
         super::FrameKind::from_bits(self.kind.load(Ordering::Acquire))
     }
 
+    /// Take one owed frame as its drawing starts, so that a frame wanted
+    /// while it draws ([`RuntimeHandle::want_frame`]) is not mistaken for this
+    /// one. Dropped without [`ClaimedFrame::drawn`] (nothing was published, or
+    /// drawing panicked), the frame is owed again.
+    pub(super) fn claim_frame(&self) -> ClaimedFrame<'_> {
+        let on_demand = matches!(
+            self.description
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .mode,
+            UpdateMode::OnDemand(_)
+        );
+        let taken = on_demand
+            && self
+                .demanded
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok();
+        ClaimedFrame {
+            owed: taken.then_some(&self.demanded),
+        }
+    }
+
     pub(super) fn wants_frames(&self) -> bool {
         let mode = self
             .description
@@ -164,6 +188,26 @@ impl Runtime {
             UpdateMode::WhenVisible => self.visible.load(Ordering::Acquire),
             UpdateMode::OnDemand(_) => self.demanded.load(Ordering::Acquire) > 0,
             UpdateMode::Disabled => false,
+        }
+    }
+}
+
+/// An on-demand frame being drawn ([`Runtime::claim_frame`]).
+pub(super) struct ClaimedFrame<'a> {
+    owed: Option<&'a AtomicU32>,
+}
+
+impl ClaimedFrame<'_> {
+    /// The frame was published: it is no longer owed.
+    pub(super) fn drawn(mut self) {
+        self.owed = None;
+    }
+}
+
+impl Drop for ClaimedFrame<'_> {
+    fn drop(&mut self) {
+        if let Some(owed) = self.owed {
+            owed.fetch_add(1, Ordering::AcqRel);
         }
     }
 }

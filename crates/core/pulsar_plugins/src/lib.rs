@@ -166,6 +166,12 @@ impl PluginDescriptor {
                 .check()
                 .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
         }
+        if !descriptor.external.is_empty() && !external::is_name(&descriptor.id) {
+            return Err(format!(
+                "plugin `{}`: an `id` with externals names a folder, and this one cannot",
+                descriptor.id
+            ));
+        }
         for (n, external) in descriptor.external.iter().enumerate() {
             external
                 .check()

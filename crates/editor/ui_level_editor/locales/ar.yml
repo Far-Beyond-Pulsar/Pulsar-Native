@@ -197,6 +197,7 @@ Language.Portuguese: "البرتغالية"
 Language.Russian: "الروسية"
 
 Notification.Title.PlayInEditorBuildFailed: "فشل بناء التشغيل في المحرر"
+Notification.Title.PlayInEditorDrawFailed: "تعذّر رسم اللعبة في المحرر"
 Notification.Title.PlayInEditor: "التشغيل في المحرر"
 Notification.Title.SaveAsDefaultLevel: "الحفظ كمستوى افتراضي"
 Notification.Title.AddingToScene: "جارٍ الإضافة إلى المشهد"

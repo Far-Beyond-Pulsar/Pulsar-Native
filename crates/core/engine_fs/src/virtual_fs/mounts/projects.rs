@@ -9,11 +9,33 @@ use parking_lot::RwLock;
 
 use super::*;
 
-/// A project root: as compared against paths (forward slashes, no trailing
-/// slash, lower case on Windows) and as given.
+/// A project root: every spelling of it that was asked for, as compared
+/// against paths (forward slashes, no trailing slash, lower case on Windows),
+/// and the path as it was first given.
 pub(super) struct ProjectRoot {
-    pub(super) key: String,
+    /// The spellings it is known by: the ones it was mounted by and the
+    /// canonical one (long names for a Windows 8.3 path, links resolved).
+    pub(super) keys: Vec<String>,
     pub(super) path: PathBuf,
+}
+
+impl ProjectRoot {
+    fn is(&self, key: &str) -> bool {
+        self.keys.iter().any(|known| known == key)
+    }
+
+    /// How much of `text` (a comparable path) is left below this root, under
+    /// whichever spelling it uses: `""` for the root itself.
+    fn below<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.keys.iter().find_map(|key| {
+            let rest = text.strip_prefix(key.as_str())?;
+            if rest.is_empty() {
+                Some(rest)
+            } else {
+                rest.strip_prefix('/')
+            }
+        })
+    }
 }
 
 fn comparable(path: &str) -> String {
@@ -38,20 +60,43 @@ pub(super) fn projects() -> &'static RwLock<Vec<ProjectRoot>> {
     PROJECTS.get_or_init(|| RwLock::new(Vec::new()))
 }
 
+/// The canonical spelling of `root`, compared like any other; `None` when the
+/// provider has none (a remote project, a folder that is not there). This asks
+/// the disk, so only mounting and unmounting call it.
+fn canonical_key(root: &Path) -> Option<String> {
+    let canonical = super::super::base_provider().canonicalize(root).ok()?;
+    Some(comparable(&canonical.to_string_lossy()))
+}
+
 /// Give the project at `root` its `plugins/` folder. Idempotent and cheap
-/// after the first call; reports an on-disk `plugins/` folder once.
+/// after the first call with a spelling; reports an on-disk `plugins/` folder
+/// once.
+///
+/// One folder has several spellings (a Windows 8.3 short path, a link), and
+/// the file index asks by the canonical one: both are remembered here, so that
+/// looking a path up never touches the disk.
 pub fn mount_project(root: &Path) {
     let key = comparable(&root.to_string_lossy());
-    if key.is_empty() || projects().read().iter().any(|p| p.key == key) {
+    if key.is_empty() || projects().read().iter().any(|p| p.is(&key)) {
         return;
     }
+    let canonical = canonical_key(root).filter(|canonical| *canonical != key);
     {
         let mut list = projects().write();
-        if list.iter().any(|p| p.key == key) {
+        if list.iter().any(|p| p.is(&key)) {
+            return;
+        }
+        // Another spelling of a mounted project, or a project mounted by
+        // another spelling of this one's canonical path.
+        let known = list
+            .iter_mut()
+            .find(|p| p.is(canonical.as_deref().unwrap_or(&key)));
+        if let Some(known) = known {
+            known.keys.push(key);
             return;
         }
         list.push(ProjectRoot {
-            key,
+            keys: std::iter::once(key).chain(canonical).collect(),
             path: root.to_path_buf(),
         });
     }
@@ -60,10 +105,34 @@ pub fn mount_project(root: &Path) {
     }
 }
 
-/// Take the `plugins/` folder away from the project at `root` (closing it).
+/// Take the `plugins/` folder away from the project at `root` (closing it),
+/// whichever spelling it was mounted by.
 pub fn unmount_project(root: &Path) {
-    let key = comparable(&root.to_string_lossy());
-    projects().write().retain(|known| known.key != key);
+    let mut key = comparable(&root.to_string_lossy());
+    if !projects().read().iter().any(|p| p.is(&key)) {
+        let Some(canonical) = canonical_key(root) else {
+            return;
+        };
+        key = canonical;
+    }
+    projects().write().retain(|known| !known.is(&key));
+}
+
+/// `path` relative to the mounted project that `root` names, when the two may
+/// spell that project differently (`""` for the project itself). Touches no
+/// disk, so it also answers for a file that is gone or virtual.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn path_in_project(root: &Path, path: &Path) -> Option<String> {
+    let root = comparable(&root.to_string_lossy());
+    let text = comparable(&path.to_string_lossy());
+    let length = {
+        let roots = projects().read();
+        roots.iter().find(|p| p.is(&root))?.below(&text)?.len()
+    };
+    // The same span of the path as written (case kept).
+    let original = path.to_string_lossy().replace('\\', "/");
+    let original = original.trim_end_matches('/');
+    Some(original[original.len() - length..].to_owned())
 }
 
 /// What is wrong with how the project at `root` meets the plugin folders: a
@@ -150,24 +219,17 @@ pub(super) fn locate(path: &Path) -> Located {
     // whose building calls plugins.
     let found = {
         let roots = projects().read();
-        let mut found = None;
-        for root in roots.iter() {
-            if text == root.key {
-                return Located::ProjectRoot;
-            }
-            if let Some(rest) = text
-                .strip_prefix(root.key.as_str())
-                .and_then(|rest| rest.strip_prefix('/'))
-            {
-                found = Some((root.path.clone(), rest.to_owned()));
-                break;
-            }
-        }
-        found
+        roots.iter().find_map(|root| {
+            let rest = root.below(&text)?;
+            Some((root.path.clone(), rest.to_owned()))
+        })
     };
     let Some((project, rest)) = found else {
         return Located::Outside;
     };
+    if rest.is_empty() {
+        return Located::ProjectRoot;
+    }
     if rest == PLUGINS_FOLDER {
         return Located::PluginsFolder;
     }
