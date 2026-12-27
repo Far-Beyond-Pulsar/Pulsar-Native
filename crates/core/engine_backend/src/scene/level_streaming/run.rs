@@ -215,13 +215,23 @@ impl LevelStreaming {
         }
     }
 
+    /// Look at where the rigid frames of the level are: their cells go with
+    /// them, and none comes or goes because its frame moved the viewer along.
+    /// `step` is the game time since the last call. Call it before
+    /// [`Self::follow_bodies`].
+    pub fn follow_frames(&mut self, world: &World, step: Duration) {
+        self.grid.follow_frames(world, step);
+    }
+
     /// Look at where the bodies of `world` are and go
     /// ([`super::StreamingBodiesRegistration`]): the solid cells there are
     /// wanted like those near a source, and before them. Call it before
     /// [`Self::is_settled`] and [`Self::step`].
     pub fn follow_bodies(&mut self, world: &World) {
         if self.grid.has_ground {
-            self.grid.grid.set_bodies(&bodies_of(world));
+            let bodies = bodies_of(world).into_iter();
+            let bodies: Vec<_> = bodies.map(|body| self.grid.place(body)).collect();
+            self.grid.grid.set_bodies(&bodies);
         }
     }
 

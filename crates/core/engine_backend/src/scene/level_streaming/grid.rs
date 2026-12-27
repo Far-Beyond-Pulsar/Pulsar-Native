@@ -1,0 +1,245 @@
+//! The level's cells as chunks of SceneDB's streaming grid, which decides what comes and goes and in which order.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use glam::{DMat4, DVec3};
+use pulsar_scenedb::stream::{
+    self, Body, Channel, ChannelConfig, Chunk, ChunkId, FrameKey, Pose, Source, SourceKey,
+    StreamGrid, Tag,
+};
+use pulsar_scenedb::World;
+
+use super::plan::{rigid, Cell, StreamedCells};
+use super::{Box3, StreamingBody};
+use crate::scene::hierarchy_transform::world_matrix_of;
+use crate::scene::SceneWorldExt;
+
+/// The level's own frame.
+pub(super) const LEVEL: FrameKey = FrameKey(0);
+/// What the cells hold: ordinary objects.
+const OBJECTS: Channel = Channel(0);
+/// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
+/// and go.
+const LEAVE_BEYOND: f64 = 1.15;
+
+/// A space of the level that moves as a whole ([`super::plan::Frame`]).
+struct Moving {
+    id: String,
+    key: FrameKey,
+    /// As [`super::plan::Frame::within`].
+    within: usize,
+    /// From its axes to the world's, now and a step ago.
+    at: DMat4,
+    before: DMat4,
+    /// Around all its cells, in its axes.
+    content: Box3,
+}
+
+/// The grid of one level, and which chunk is which cell.
+pub(super) struct LevelGrid {
+    pub(super) grid: StreamGrid,
+    /// Parents first.
+    frames: Vec<Moving>,
+    /// The seconds between [`Moving::before`] and [`Moving::at`].
+    step: f64,
+    /// How far around its content a space is where a body is.
+    near: f64,
+    cells: HashMap<ChunkId, usize>,
+    /// Whether something in it is solid.
+    pub(super) has_ground: bool,
+    /// Where the sources are, as they were given.
+    sources: usize,
+}
+
+impl LevelGrid {
+    pub(super) fn new(plan: &StreamedCells) -> Self {
+        let mut grid = StreamGrid::new();
+        let config = ChannelConfig {
+            cell_size: plan.settings.cell_size,
+            range: plan.settings.load_range,
+            leave_at: LEAVE_BEYOND,
+            min_stay: Duration::ZERO,
+            memory: u64::MAX,
+        };
+        grid.set_channel(OBJECTS, config);
+        let mut frames: Vec<Moving> = Vec::with_capacity(plan.frames.len());
+        for frame in &plan.frames {
+            frames.push(Moving {
+                id: frame.id.clone(),
+                key: key_of(&frame.id),
+                within: frame.within,
+                at: frame.at,
+                before: frame.at,
+                content: Box3::EMPTY,
+            });
+        }
+        for cell in &plan.cells {
+            if let Some(frame) = frame_in(&mut frames, cell.frame) {
+                frame.content = frame.content.with(cell.bounds);
+            }
+        }
+        // At rest, and there before what is in it.
+        let _ = grid.set_frame(LEVEL, None, Pose::default());
+        for number in 0..frames.len() {
+            put_frame(&mut grid, &frames, number);
+        }
+        let key = |number: usize| number.checked_sub(1).map_or(LEVEL, |at| frames[at].key);
+        let cells = plan.cells.iter();
+        let chunks: Vec<Chunk> = cells.map(|cell| chunk_of(cell, key(cell.frame))).collect();
+        grid.add_chunks(&chunks);
+        Self {
+            grid,
+            frames,
+            step: 0.0,
+            near: plan.settings.load_range,
+            has_ground: chunks.iter().any(|chunk| chunk.solid.is_some()),
+            cells: chunks.iter().map(|chunk| chunk.id).zip(0..).collect(),
+            sources: 0,
+        }
+    }
+
+    /// The cell that is `chunk`.
+    pub(super) fn cell(&self, chunk: ChunkId) -> usize {
+        self.cells[&chunk]
+    }
+
+    /// Where the spaces of the level are now, `step` after the last time.
+    pub(super) fn follow_frames(&mut self, world: &World, step: Duration) {
+        self.step = step.as_secs_f64();
+        for number in 0..self.frames.len() {
+            let entity = world.entity_for(&self.frames[number].id);
+            // One that is gone stays where it was last.
+            let now = entity.and_then(|entity| world_matrix_of(world, entity));
+            let frame = &mut self.frames[number];
+            frame.before = frame.at;
+            if let Some(now) = now {
+                frame.at = rigid(now);
+            }
+        }
+        for number in 0..self.frames.len() {
+            let frame = &self.frames[number];
+            let parent = frame.within.checked_sub(1).map(|at| &self.frames[at]);
+            if frame.at != frame.before || parent.is_some_and(|it| it.at != it.before) {
+                put_frame(&mut self.grid, &self.frames, number);
+            }
+        }
+    }
+
+    /// `body` in the innermost space it is in or next to.
+    pub(super) fn place(&self, body: StreamingBody) -> Body {
+        let position = DVec3::from_array(body.position);
+        let velocity = DVec3::from_array(body.velocity);
+        for frame in self.frames.iter().rev() {
+            let into = frame.at.inverse();
+            let here = into.transform_point3(position);
+            if frame.content.distance_to(here.to_array()) > self.near {
+                continue;
+            }
+            // Some bodies say how fast they go in the world, and some how fast
+            // over the ground they stand on, whatever that does. Nothing goes
+            // over ground at the speed of a planet: it is the smaller one.
+            let ground = if self.step > 0.0 {
+                (position - frame.before.transform_point3(here)) / self.step
+            } else {
+                DVec3::ZERO
+            };
+            let over = velocity - ground;
+            let slower = if over.length_squared() < velocity.length_squared() {
+                over
+            } else {
+                velocity
+            };
+            return Body {
+                frame: frame.key,
+                position: here.to_array(),
+                velocity: into.transform_vector3(slower).to_array(),
+                radius: body.radius,
+            };
+        }
+        Body {
+            frame: LEVEL,
+            position: body.position,
+            velocity: body.velocity,
+            radius: body.radius,
+        }
+    }
+
+    /// Where the level is seen from. None at all changes nothing.
+    pub(super) fn set_sources(&mut self, sources: &[[f64; 3]]) {
+        if sources.is_empty() {
+            return;
+        }
+        for (number, position) in sources.iter().enumerate() {
+            let source = Source {
+                frame: LEVEL,
+                position: *position,
+                velocity: [0.0; 3],
+                range_scale: 1.0,
+                priority: 0,
+                channels: 1 << OBJECTS.0,
+            };
+            self.grid.set_source(SourceKey(number as u64), Some(source));
+        }
+        for gone in sources.len()..self.sources {
+            self.grid.set_source(SourceKey(gone as u64), None);
+        }
+        self.sources = sources.len();
+    }
+}
+
+fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
+    frames.get_mut(number.checked_sub(1)?)
+}
+
+/// The same on every machine and in every run.
+fn key_of(id: &str) -> FrameKey {
+    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    // `LEVEL` is taken.
+    FrameKey(hash.max(1))
+}
+
+/// Tell the grid where a frame is in its parent. It is not told how fast it
+/// goes: sources say nothing of their speed, and [`LevelGrid::place`] says that
+/// of bodies in their own space.
+fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
+    let frame = &frames[number];
+    let (parent, at) = match frame.within.checked_sub(1) {
+        Some(parent) => {
+            let parent = &frames[parent];
+            (parent.key, parent.at.inverse() * frame.at)
+        }
+        None => (LEVEL, frame.at),
+    };
+    let (_, rotation, position) = at.to_scale_rotation_translation();
+    let pose = Pose {
+        position: position.to_array(),
+        rotation: rotation.to_array(),
+        ..Pose::default()
+    };
+    if let Err(error) = grid.set_frame(frame.key, Some(parent), pose) {
+        tracing::warn!(object = frame.id, "What streams there stays where it was: {error}");
+    }
+}
+
+fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
+    let (level, place) = cell.place;
+    let bounds = |of: Box3| stream::Box3 {
+        min: of.min,
+        max: of.max,
+    };
+    Chunk {
+        id: ChunkId {
+            frame,
+            channel: OBJECTS,
+            tag: Tag(0),
+            size: level as i8,
+            place,
+        },
+        bounds: bounds(cell.bounds),
+        solid: (cell.solid != Box3::EMPTY).then(|| bounds(cell.solid)),
+        baseline: 0,
+    }
+}

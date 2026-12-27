@@ -952,3 +952,97 @@ fn cells_that_cannot_be_written_stay_in_memory() {
     go(&mut LevelStreaming::new(cells), &mut world, 0.0);
     assert_eq!(ids(&world), ["a"]);
 }
+
+/// `n000` to `n499`, solid, 10 m apart on `planet`, which is `x` from the
+/// middle of the world; and `still`, a block at the middle.
+fn planet(x: f64) -> (World, LevelStreaming) {
+    let mut ground = object("planet", x, None, undeclared(""));
+    ground["props"] = json!({"rigid_frame": true});
+    let mut objects = vec![ground, object("still", 0.0, None, block(1.0))];
+    objects.extend((0..500).map(|n| {
+        let at = f64::from(n) * 10.0;
+        object(&format!("n{n:03}"), at, Some("planet"), floor(4.0))
+    }));
+    let (world, cells) = load(objects);
+    let cells = cells.unwrap();
+    assert_eq!(cells.objects(), 501, "the planet itself stays");
+    (world, LevelStreaming::new(cells))
+}
+
+/// Put the planet `x` from the middle of the world, and say where `on` of its
+/// axis is there.
+fn carry(world: &mut World, x: f64, on: f64) -> [f64; 3] {
+    let planet = world.entity_for("planet").unwrap();
+    let moved = world
+        .shared_view()
+        .update::<Transform>(planet, |value| value.position[0] = x);
+    moved.unwrap();
+    let matrix = engine_backend::scene::hierarchy_transform::world_matrix_of(world, planet);
+    let at = matrix.unwrap() * glam::DVec4::new(on, 0.0, 0.0, 1.0);
+    [at.x, at.y, at.z]
+}
+
+#[test]
+fn what_is_on_a_moving_planet_streams_there() {
+    const DT: Duration = Duration::from_millis(16);
+    const FAR: f64 = 2.0e10;
+    let (mut world, mut streaming) = planet(FAR);
+    let viewer = carry(&mut world, FAR, 1000.0);
+    streaming.follow_frames(&world, Duration::ZERO);
+    assert!(streaming.step(&mut world, &[viewer], Duration::MAX));
+    assert!(has(&world, "n100") && !has(&world, "n200"));
+    assert!(!has(&world, "still"), "nobody is at the middle");
+
+    // It goes at 30 km/s and the viewer with it: nothing comes or goes.
+    let before = ids(&world);
+    for tick in 1..100 {
+        let viewer = carry(&mut world, FAR + f64::from(tick) * 480.0, 1000.0);
+        streaming.follow_frames(&world, DT);
+        assert!(streaming.is_settled(&[viewer]), "in tick {tick}");
+        streaming.step(&mut world, &[viewer], Duration::MAX);
+        assert_eq!(ids(&world), before, "in tick {tick}");
+    }
+    // The viewer walks on it.
+    let viewer = carry(&mut world, FAR, 2000.0);
+    streaming.follow_frames(&world, DT);
+    assert!(streaming.step(&mut world, &[viewer], Duration::MAX));
+    assert!(!has(&world, "n100") && has(&world, "n200"));
+    // It goes away from under the viewer.
+    carry(&mut world, 3.0 * FAR, 0.0);
+    streaming.follow_frames(&world, DT);
+    assert!(streaming.step(&mut world, &[viewer], Duration::MAX));
+    assert!(!has(&world, "n200"));
+}
+
+#[test]
+fn a_body_on_a_moving_planet_has_only_its_ground() {
+    const DT: Duration = Duration::from_millis(16);
+    const SPEED: f64 = 30_000.0;
+    let (mut world, mut streaming) = planet(1.0e9);
+    let rider = world.spawn();
+    // What it says of its speed: in the world, and over the ground.
+    for said in [SPEED, 0.0] {
+        for tick in 1..60 {
+            let x = 1.0e9 + f64::from(tick) * SPEED * DT.as_secs_f64();
+            let position = carry(&mut world, x, 3000.0);
+            world.insert(
+                rider,
+                TestBody(StreamingBody {
+                    position,
+                    velocity: [said, 0.0, 0.0],
+                    radius: 1.0,
+                }),
+            );
+            // The first look at it knows nothing of how the planet goes.
+            let step = if tick == 1 { Duration::ZERO } else { DT };
+            streaming.follow_frames(&world, step);
+            streaming.follow_bodies(&world);
+            streaming.secure_bodies(&mut world);
+            streaming.step(&mut world, &[[0.0; 3]], Duration::MAX);
+            assert!(has(&world, "n300"), "under it in tick {tick}");
+            if tick > 1 {
+                assert!(!has(&world, "n000") && !has(&world, "n499"), "far from it");
+            }
+        }
+    }
+}

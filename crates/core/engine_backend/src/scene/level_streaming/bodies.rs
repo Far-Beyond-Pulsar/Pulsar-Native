@@ -5,17 +5,14 @@
 //! at rest far away keeps its floor. Plugins say what moves
 //! ([`StreamingBodiesRegistration`]), so the engine names no kind of body.
 
-use pulsar_scenedb::stream::Body;
 use pulsar_scenedb::World;
-
-use super::grid::LEVEL;
 
 /// Something that falls or walks, and so needs what is solid around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StreamingBody {
     /// In the world, metres.
     pub position: [f64; 3],
-    /// Metres a second.
+    /// Metres a second, in the world or over the ground it stands on.
     pub velocity: [f64; 3],
     /// How far its shape goes from `position`, in metres.
     pub radius: f64,
@@ -45,18 +42,12 @@ impl pulsar_plugins::Contribution for StreamingBodiesRegistration {
 
 pulsar_plugins::registration!(StreamingBodiesRegistration);
 
-/// Every body of `world`, for the grid.
-pub(super) fn bodies_of(world: &World) -> Vec<Body> {
+/// Every body of `world`.
+pub(super) fn bodies_of(world: &World) -> Vec<StreamingBody> {
     profiling::profile_scope!("level_streaming::bodies");
     let mut bodies = Vec::new();
     for registration in pulsar_plugins::registered::<StreamingBodiesRegistration>() {
         (registration.bodies)(world, &mut bodies);
     }
-    let body = |body: StreamingBody| Body {
-        frame: LEVEL,
-        position: body.position,
-        velocity: body.velocity,
-        radius: body.radius,
-    };
-    bodies.into_iter().map(body).collect()
+    bodies
 }

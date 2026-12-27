@@ -47,6 +47,7 @@ impl TickLoop {
         // Until this level's first frame is drawn the viewer is where it
         // starts, not where the last level's camera was.
         store.world.set_asset_focus(sources[0]);
+        streaming.follow_frames(&store.world, Duration::ZERO);
         streaming.follow_bodies(&store.world);
         streaming.step(&mut store.world, &sources, budget)
     }
@@ -55,7 +56,7 @@ impl TickLoop {
     /// and take the others out. Physics never steps a body over ground that is
     /// out: what one may reach before the next tick's cells are solid comes in
     /// here, over the budget if it has to.
-    pub(in crate::tick) fn stream_level(&mut self) {
+    pub(in crate::tick) fn stream_level(&mut self, step: Duration) {
         let Some(streaming) = &mut self.levels.streaming else {
             return;
         };
@@ -72,6 +73,7 @@ impl TickLoop {
             let places = characters.into_iter().flatten();
             let places = places.filter_map(|it| world_transform_of(&store.world, it));
             sources.extend(places.map(|transform| transform.position));
+            streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
             let settled = streaming.is_settled(&sources);
             // Or there is nothing to do but wait for the disk.
