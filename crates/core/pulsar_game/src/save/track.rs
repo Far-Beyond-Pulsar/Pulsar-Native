@@ -180,6 +180,7 @@ impl ChangeTracker {
             .map(|(entity, id)| (id.as_str(), *entity))
             .collect();
         let mut spawned = Vec::new();
+        let mut touched = Vec::new();
         for (id, state) in &save.objects {
             let Some(&entity) = by_id.get(id.as_str()) else {
                 continue;
@@ -187,6 +188,9 @@ impl ChangeTracker {
             if state.spawned.is_some() {
                 spawned.push(entity);
             }
+            touched.push(entity);
+        }
+        for entity in touched {
             self.touch(world, entity);
         }
         for entity in spawned {

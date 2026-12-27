@@ -6,6 +6,7 @@
 //! game it belongs to, and after it, so it does not undo the save. What
 //! `begin_play` asked to spawn is dropped, because the save has it already.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 

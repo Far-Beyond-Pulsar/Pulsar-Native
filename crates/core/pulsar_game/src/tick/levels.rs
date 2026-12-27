@@ -176,7 +176,7 @@ pub(crate) struct LevelFlow {
     blocking: bool,
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
-    streaming: Option<LevelStreaming>,
+    pub(super) streaming: Option<LevelStreaming>,
 }
 
 impl LevelFlow {
