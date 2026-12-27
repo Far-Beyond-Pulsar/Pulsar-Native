@@ -311,5 +311,23 @@ fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
         tick(&mut game);
     }
     assert!(in_world(&game, "far") && !in_world(&game, "near"));
-    assert!(in_world(&game, "painted"), "play changed it");
+    // What play changed leaves too, and comes back as it was.
+    assert!(!in_world(&game, "painted"));
+    game.scene_store
+        .write()
+        .world
+        .set_asset_focus([0.0, 0.0, 0.0]);
+    for _ in 0..10 {
+        tick(&mut game);
+    }
+    let store = game.scene_store.read();
+    let paint = |id: &str| {
+        let entity = store.world.entity_for(id).unwrap();
+        let mesh = pulsar_scene_model::attachments::instances(&store.world, entity)[0];
+        let shown = store.world.get::<StaticMeshComponent>(mesh).unwrap();
+        let slot = shown.material_slots.slots.first();
+        slot.map(|slot| slot.material_asset.to_string())
+    };
+    assert_eq!(paint("painted").as_deref(), Some("materials/limestone.mat"));
+    assert_ne!(paint("near").as_deref(), Some("materials/limestone.mat"));
 }
