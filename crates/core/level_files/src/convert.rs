@@ -147,7 +147,8 @@ fn rename(value: &mut Value, ids: &HashMap<String, String>) {
 /// An error when the folder for the objects of `path`, which is not split, has
 /// some: another level left them there, or shares the folder
 /// ([`objects_folder`]). They would be in this level too once it is split. A
-/// journal counts as objects; an empty folder is in nobody's way.
+/// journal counts as objects, but for the ones that are kept; an empty folder is
+/// in nobody's way.
 pub fn ensure_no_objects(path: &Path) -> Result<()> {
     let folder = objects_folder(path);
     anyhow::ensure!(
@@ -155,6 +156,21 @@ pub fn ensure_no_objects(path: &Path) -> Result<()> {
         "{} has objects that do not belong to this level: move or delete it first",
         folder.display()
     );
+    Ok(())
+}
+
+/// Delete `folder` with the objects of a level. What saves that were not finished
+/// were to write stays ([`crate::unfinished_saves`]): the person has it nowhere
+/// else.
+fn delete_objects(folder: &Path) -> Result<()> {
+    if journal::kept_in(folder).is_empty() {
+        return virtual_fs::delete_path(folder);
+    }
+    for part in virtual_fs::list_dir(folder)? {
+        if part.is_dir {
+            virtual_fs::delete_path(&folder.join(part.name))?;
+        }
+    }
     Ok(())
 }
 
@@ -170,7 +186,7 @@ pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
     let _held = lock::hold(&folder)?;
     virtual_fs::write_file_atomically(path, text)?;
     // Not before the level is whole without them.
-    if let Err(error) = virtual_fs::delete_path(&folder) {
+    if let Err(error) = delete_objects(&folder) {
         tracing::warn!(
             "{} is one file, but {} cannot be deleted: {error:#}",
             path.display(),

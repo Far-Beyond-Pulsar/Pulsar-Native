@@ -170,6 +170,21 @@ fn a_level_is_one_file_though_its_objects_cannot_be_deleted() {
     split().unwrap();
 }
 
+/// The person may still need what a save was to write that was not finished.
+#[test]
+fn what_an_unfinished_save_left_is_kept_beside_one_file() {
+    let project = split_town();
+    let folder = objects_folder(&project.level);
+    let kept = folder.join("save.journal.old");
+    std::fs::write(&kept, "Tavern").unwrap();
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert_eq!(unfinished_saves(&project.level), [kept]);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    // It is no object: the level may be split again.
+    split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
+}
+
 #[test]
 fn a_save_writes_only_what_changed() {
     let project = split_town();
