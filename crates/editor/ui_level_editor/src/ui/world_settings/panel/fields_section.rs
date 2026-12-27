@@ -230,15 +230,21 @@ fn watch_number(
                 let mut state = state.write();
                 let settings = &mut state.scene.world_settings;
                 match (parsed.filter(|value| allowed(*value)), field.kind, axis) {
-                    (Some(value), WorldSettingKind::Number { .. }, _) => {
-                        settings.set_value(field.key, Some(json!(value)));
-                        mark_world_settings_dirty(&mut state);
+                    (Some(value), WorldSettingKind::Number { default, .. }, _) => {
+                        // Showing the stored number is a change too.
+                        let stored = number(settings, field, default);
+                        if format!("{stored:.3}") != input.text().to_string() {
+                            settings.set_value(field.key, Some(json!(value)));
+                            mark_world_settings_dirty(&mut state);
+                        }
                     }
                     (Some(value), WorldSettingKind::Vector3 { default, .. }, Some(axis)) => {
                         let mut current = vector3(settings, field, default);
-                        current[axis] = value;
-                        settings.set_value(field.key, Some(json!(current)));
-                        mark_world_settings_dirty(&mut state);
+                        if format!("{:.3}", current[axis]) != input.text().to_string() {
+                            current[axis] = value;
+                            settings.set_value(field.key, Some(json!(current)));
+                            mark_world_settings_dirty(&mut state);
+                        }
                     }
                     _ if matches!(event, InputEvent::Blur) => {
                         let stored = match (field.kind, axis) {
