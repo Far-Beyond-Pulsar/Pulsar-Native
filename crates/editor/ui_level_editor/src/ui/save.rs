@@ -158,6 +158,7 @@ pub(crate) fn save_in_background(
     then: impl FnOnce(&Result<SaveOutcome, String>, &mut Window, &mut App) + 'static,
 ) {
     let number = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
+    let epoch = state.read().scene.level_epoch;
     window
         .spawn(cx, async move |cx| {
             let work_state = state.clone();
@@ -171,8 +172,13 @@ pub(crate) fn save_in_background(
                 ),
                 move |task| {
                     task.set_phase("Saving level");
-                    let result =
-                        save_blocking(&work_state, &work_path, editor_camera, kind, number);
+                    // The path is of the level the save was asked for.
+                    let is_open = work_state.read().scene.level_epoch == epoch;
+                    let result = if is_open {
+                        save_blocking(&work_state, &work_path, editor_camera, kind, number)
+                    } else {
+                        Err("Another level was opened before this one was saved".into())
+                    };
                     let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
                     let _ = done.try_send(result);
                     status
@@ -183,22 +189,7 @@ pub(crate) fn save_in_background(
                 .await
                 .unwrap_or_else(|_| Err("The save task ended without a result".into()));
 
-            match &result {
-                Ok(SaveOutcome::Saved) if kind == SaveKind::Level => {
-                    state
-                        .write()
-                        .scene
-                        .set_current_scene(Some(path.clone()), true);
-                    request_thumbnail_capture(&state);
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::error!("Save of {} failed: {error}", path.display());
-                    if kind == SaveKind::Level {
-                        state.write().scene.has_unsaved_changes = true;
-                    }
-                }
-            }
+            after_save(&state, &path, kind, epoch, &result);
             cx.update(|window, cx| {
                 if let Err(error) = &result {
                     window.push_notification(
@@ -218,6 +209,34 @@ pub(crate) fn save_in_background(
             .ok();
         })
         .detach();
+}
+
+/// What the end of a save changes in the editor. `epoch` is the
+/// `SceneDomain::level_epoch` of the level that was saved: when another one was
+/// opened meanwhile, that keeps its own path, which its next save writes to.
+fn after_save(
+    state: &StateArc,
+    path: &std::path::Path,
+    kind: SaveKind,
+    epoch: u64,
+    result: &Result<SaveOutcome, String>,
+) {
+    if let Err(error) = result {
+        tracing::error!("Save of {} failed: {error}", path.display());
+    }
+    let mut open = state.write();
+    if kind != SaveKind::Level || open.scene.level_epoch != epoch {
+        return;
+    }
+    match result {
+        Ok(SaveOutcome::Saved) => {
+            open.scene.set_current_scene(Some(path.to_owned()), true);
+            drop(open);
+            request_thumbnail_capture(state);
+        }
+        Ok(SaveOutcome::Superseded) => {}
+        Err(_) => open.scene.has_unsaved_changes = true,
+    }
 }
 
 /// Save now on the calling thread, in order with every other save. For
@@ -496,6 +515,20 @@ mod tests {
         ));
         assert!(!state.read().scene.has_unsaved_changes);
         assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
+    }
+
+    /// Its next save would write the open level over the one that was saved.
+    #[test]
+    fn a_save_that_ends_late_leaves_the_path_of_the_level_that_is_open() {
+        let state = state_with_object("Crate");
+        let open = std::path::Path::new("open.level");
+        let epoch = state.read().scene.level_epoch;
+        let opened = Some(open.to_path_buf());
+        state.write().scene.set_current_scene(opened, false);
+        let saved = std::path::Path::new("saved.level");
+        let ended = Ok(SaveOutcome::Saved);
+        after_save(&state, saved, SaveKind::Level, epoch, &ended);
+        assert_eq!(state.read().scene.current_scene.as_deref(), Some(open));
     }
 
     fn snapshot_of(state: &StateArc) -> level_io::LevelSnapshot {
