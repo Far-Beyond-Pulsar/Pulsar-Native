@@ -489,6 +489,41 @@ fn a_journal_leaves_files_that_are_others_by_now() {
     assert!(kept.contains("Tavern"));
 }
 
+/// The journal is the only copy of what the interrupted save was to write. The
+/// level can still be read, and saved once the journal has a place.
+#[test]
+fn a_journal_that_cannot_be_put_aside_is_not_written_over() {
+    let (project, folder, mut changes) = town_and_rename();
+    changes.note(&project.level, &folder).unwrap();
+    let (inn, text) = changes.write.first_key_value().unwrap();
+    std::fs::write(folder.join(inn), text.replace("Tavern", "Hotel")).unwrap();
+    // Every place is taken, and the last one by a folder, which no file replaces.
+    std::fs::write(folder.join("save.journal.old"), "").unwrap();
+    for number in 2..=7 {
+        std::fs::write(folder.join(format!("save.journal.old{number}")), "").unwrap();
+    }
+    let last = folder.join("save.journal.old8");
+    std::fs::create_dir_all(last.join("in the way")).unwrap();
+    let journal = folder.join("save.journal");
+    let left = std::fs::read(&journal).unwrap();
+
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    assert_eq!(names(&level), ["Town", "Mill", "Hotel", "Lamp"]);
+    let mut split = split.unwrap();
+    change(&mut level, "Mill")["name"] = "Windmill".into();
+    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read(&journal).unwrap(), left);
+
+    std::fs::remove_dir_all(&last).unwrap();
+    save(&project, &mut split, &level, &[]);
+    assert_eq!(std::fs::read(&last).unwrap(), left);
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(names(&level), ["Town", "Windmill", "Hotel", "Lamp"]);
+}
+
 /// Version control wrote the files with the line ends of the machine.
 #[test]
 fn other_line_ends_are_no_change() {
