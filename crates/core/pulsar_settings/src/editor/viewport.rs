@@ -142,6 +142,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(5.0),
             })
             .validator(Validator::float_range(0.0, 3600.0)),
+        )
+        .setting(
+            "free_hidden_while_playing",
+            SchemaEntry::new(
+                "While a game plays in the editor, free the video memory of viewports the Game tab covers, before the game loads. They are built again when shown or when the game stops, which takes seconds. Turn off to switch back and forth without that wait, on a card with room for both",
+                true,
+            )
+            .label("Free Hidden Viewports While Playing")
+            .page("Viewport")
+            .field_type(FieldType::Checkbox),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }
