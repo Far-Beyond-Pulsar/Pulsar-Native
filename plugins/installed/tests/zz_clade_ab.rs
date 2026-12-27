@@ -1,7 +1,6 @@
 //! The Clade A/B suite: Clade against the classic mesh for every gate species, at every angle and distance,
-//! still and moving, image and GPU cost. Headless, the real `HelioRenderer`, one process. Not kept in the
-//! repository: bench/clade_ab.sh copies it into plugins/installed/tests for the run and deletes it again
-//! (the same build selection as run.sh, so it shares that build).
+//! still and moving, image and GPU cost. Headless, the real `HelioRenderer`, one process. It needs the bench
+//! project (CLADE_AB_PROJECT) and gate.json, which are not in the repository, so its test is ignored.
 //!
 //! The level (scene/clade_gate.level) holds one plant of each species, 300 m apart, nothing else
 //! (tools: make_gate.js, gate.json). Three modes of its tree layer:
@@ -1481,14 +1480,21 @@ fn clade_ab() {
     }
     // Warm: every species' Clade cooked and landed (the cook is cached beside the source), the impostors baked.
     let t_warm = Instant::now();
+    // The band case's impostor picture switches every plant to its stand-in (switch_size 4096), so Clade
+    // never lands there: warm it on the classic path.
+    let warm = if band.as_deref() == Some("impostor") {
+        Mode::A
+    } else {
+        Mode::B
+    };
     for p in &plants {
         let cam = look(
             [p.at[0], p.at[1] + p.height * 0.55, p.at[2] + 10.0],
             [p.at[0], p.at[1] + p.height * 0.55, p.at[2]],
         );
-        let f = set_mode(&gpu, &state, &mut rd, Mode::B, cam);
+        let f = set_mode(&gpu, &state, &mut rd, warm, cam);
         println!(
-            "warm {}: B settled in {f} frames, vg_instances {}",
+            "warm {}: {warm:?} settled in {f} frames, vg_instances {}",
             p.name,
             stat(&rd, "foliage.stored.vg_instances")
         );
