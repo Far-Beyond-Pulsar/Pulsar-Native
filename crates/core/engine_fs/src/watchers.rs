@@ -425,8 +425,16 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
         if let Err(error) = file_index.refresh_path(from) {
             tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
         }
-    } else if let Err(error) = file_index.move_path(from, to) {
-        tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
+    } else {
+        // It can be moved back at any time until the index is locked.
+        let moved = if case_only {
+            file_index.move_path(from, to)
+        } else {
+            file_index.follow_move(from, to)
+        };
+        if let Err(error) = moved {
+            tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
+        }
     }
     // Refreshing a path with nothing at it drops its ids. A file renamed again
     // within the burst takes them on with the next move; one removed again is
