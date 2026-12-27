@@ -170,6 +170,7 @@ members = [
     "plugins/vendor/character/api",
     "plugins/vendor/gameplay",
     "plugins/vendor/npcs",
+    "plugins/vendor/npcs/api",
     "plugins/vendor/npcs/behavior",
     "plugins/vendor/npcs/nav",
     "plugins/vendor/npcs/component",
@@ -1026,7 +1027,10 @@ once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 lazy_static = "1.4"
 toml = "1.0"
-toml_edit = "0.22"
+# The features `proc-macro-crate` takes it with. Its `default` adds nothing to
+# them but is another set, and a build with it replaces the shared libraries of
+# one without: they no longer fit what was linked to them.
+toml_edit = { version = "0.22", default-features = false, features = ["display", "parse"] }
 semver = "1"
 unicode-normalization = "0.1"
 proc-macro2 = { version = "1.0", features = ["span-locations"] }

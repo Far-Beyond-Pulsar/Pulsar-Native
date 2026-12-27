@@ -13,6 +13,7 @@
 //! The legacy "Object Type" card that hard-coded `ObjectType` enum variants
 //! has been removed.  Component behaviour now drives all object logic.
 
+use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SharedScene;
 use gpui::{prelude::*, *};
@@ -26,6 +27,7 @@ use ui::confirm::ConfirmHost;
 use ui::dropdown::{SearchableList, SearchableListEvent};
 use ui::popover::Popover;
 use ui::{v_flex, ActiveTheme, IconName, Sizable as _};
+use ui_common::in_task::InTask as _;
 use ui_common::inspector::{Inspector, InspectorCarry, InspectorRow};
 use ui_common::{AssetPicker, PropertyStateManager};
 
@@ -159,8 +161,14 @@ pub struct ObjectTypeFieldsSection {
     pub(super) subs_epoch: u64,
 
     // ── Class instances ──────────────────────────────────────────────
-    /// The project's classes, scanned once per section (selection).
-    pub(super) class_registry: Option<pulsar_class::ClassRegistry>,
+    /// The variables of the selected instance's class, read off the UI thread.
+    class_variables: Option<(ClassVariablesKey, Vec<pulsar_class::ClassVariable>)>,
+    /// What the last read of them was asked for.
+    class_variables_asked: Option<ClassVariablesKey>,
+    /// The read in flight: one at a time, however often the world changes.
+    class_variables_task: Option<Task<()>>,
+    /// The world changed while it ran, so what it brings may be old.
+    class_variables_behind: bool,
     /// Class defaults of this object's components that were built from a
     /// class slot, by component index; what `card_defaults` takes for them.
     pub(super) slot_defaults: HashMap<usize, crate::scene_edit::classes::SlotDefault>,
@@ -272,7 +280,10 @@ impl ObjectTypeFieldsSection {
             card_entities: HashMap::new(),
             unsubscribable_classes: HashSet::new(),
             subs_epoch: 0, // corrected against the live epoch on first render
-            class_registry: None,
+            class_variables: None,
+            class_variables_asked: None,
+            class_variables_task: None,
+            class_variables_behind: false,
             slot_defaults: HashMap::new(),
             card_defaults: HashMap::new(),
             changed_values: HashMap::new(),
@@ -304,26 +315,17 @@ impl ObjectTypeFieldsSection {
 
     /// Re-read the class caches (slot defaults, class variables card) when
     /// something that feeds them changed.
-    fn refresh_class_caches(&mut self) {
+    ///
+    /// Both come from the definition the instance was built from, which the
+    /// world holds: selecting or editing an instance reads no file on the UI
+    /// thread. The class's script variables are in its compiled module, so
+    /// they are read in a task and the card shows once they arrive.
+    fn refresh_class_caches(&mut self, cx: &mut Context<Self>) {
         let generation = crate::scene_edit::classes::class_defs_generation();
         let revision = self.state_arc.read().scene.world_revision();
-        if generation != self.class_defs_generation {
-            // The registry is a project scan, so keep it for this selected
-            // object but discard it when a class asset update advances the
-            // generation. The next class-aware refresh must see new defs.
-            self.class_registry = None;
-        }
         if self.class_view.is_some() && revision != self.class_view_revision {
             self.class_view_revision = revision;
-            let registry = self
-                .class_registry
-                .get_or_insert_with(crate::scene_edit::classes::project_registry);
-            let world = self.scene_db.read_traced();
-            self.class_view = crate::scene_edit::classes::class_instance_view(
-                &world.world,
-                &self.object_id,
-                registry,
-            );
+            self.refresh_class_view(generation, revision, cx);
         }
         if !self.class_cache_dirty && generation == self.class_defs_generation {
             return;
@@ -331,12 +333,7 @@ impl ObjectTypeFieldsSection {
 
         // Most inspected objects are ordinary scene entities. Only placed
         // class roots and their generated children can have class defaults
-        // or a class variables card. Avoid asking the project class registry
-        // for those objects: `project_registry()` scans the project's class
-        // directories, and this section is recreated whenever selection
-        // changes. The existing dirty/generation check above ensures this
-        // lightweight ancestry lookup happens only when these caches need
-        // an initial build or an actual class-definition refresh.
+        // or a class variables card.
         if self.class_view.is_none() && self.slot_defaults.is_empty() {
             let belongs_to_class = {
                 let world = self.scene_db.read_traced();
@@ -354,17 +351,98 @@ impl ObjectTypeFieldsSection {
         self.class_cache_dirty = false;
         self.class_defs_generation = generation;
         self.forget_defaults();
-        let registry = self
-            .class_registry
-            .get_or_insert_with(crate::scene_edit::classes::project_registry);
-        let world = self.scene_db.read_traced();
-        self.slot_defaults =
-            crate::scene_edit::classes::slot_defaults(&world.world, &self.object_id, registry);
-        self.class_view = crate::scene_edit::classes::class_instance_view(
-            &world.world,
-            &self.object_id,
-            registry,
-        );
+        let built = {
+            let world = self.scene_db.read_traced();
+            crate::scene_edit::classes::built_slot_defaults(&world.world, &self.object_id)
+        };
+        self.slot_defaults = built.unwrap_or_else(|| {
+            // An instance that was never built: its class may be in the
+            // project all the same.
+            let registry = crate::scene_edit::classes::project_registry();
+            let world = self.scene_db.read_traced();
+            crate::scene_edit::classes::slot_defaults(&world.world, &self.object_id, &registry)
+        });
+        self.refresh_class_view(generation, revision, cx);
+    }
+
+    /// Rebuild the class variables card, and ask for the class's variables
+    /// when the ones held are not of this class, its generation and this world.
+    fn refresh_class_view(&mut self, generation: u64, revision: u64, cx: &mut Context<Self>) {
+        use crate::scene_edit::classes;
+        let (definition, unbuilt) = {
+            let world = self.scene_db.read_traced();
+            let definition = classes::built_definition_of(&world.world, &self.object_id).cloned();
+            let unbuilt = definition.is_none()
+                && classes::class_instance(&world.world, &self.object_id).is_some();
+            (definition, unbuilt)
+        };
+        let Some(definition) = definition else {
+            self.class_view = None;
+            if unbuilt {
+                let registry = classes::project_registry();
+                let world = self.scene_db.read_traced();
+                self.class_view =
+                    classes::class_instance_view(&world.world, &self.object_id, &registry);
+            }
+            return;
+        };
+        let key = ClassVariablesKey {
+            class: definition.id.clone(),
+            generation,
+            revision,
+        };
+        match &self.class_variables {
+            Some((held, variables)) if held.is_of(&key) => {
+                let variables = variables.clone();
+                let world = self.scene_db.read_traced();
+                self.class_view =
+                    classes::built_instance_view(&world.world, &self.object_id, variables);
+            }
+            // The card of another class is not shown meanwhile. The same
+            // class's stays until the new variables arrive.
+            _ => {
+                let same_class = self
+                    .class_view
+                    .as_ref()
+                    .is_some_and(|view| view.class_id == definition.id.to_string());
+                if !same_class {
+                    self.class_view = None;
+                }
+            }
+        }
+        self.ask_class_variables(key, definition, cx);
+    }
+
+    fn ask_class_variables(
+        &mut self,
+        key: ClassVariablesKey,
+        definition: pulsar_class::ClassDefinition,
+        cx: &mut Context<Self>,
+    ) {
+        if self.class_variables_asked.as_ref() == Some(&key) {
+            return;
+        }
+        if self.class_variables_task.is_some() {
+            self.class_variables_behind = true;
+            return;
+        }
+        self.class_variables_asked = Some(key.clone());
+        self.class_variables_task = Some(cx.in_task(
+            TaskDescription::new("Read a class's variables", "classes", TaskDuration::Short),
+            move |_| definition.variables(),
+            move |this: &mut Self, variables, cx| {
+                this.class_variables_task = None;
+                let changed = this
+                    .class_variables
+                    .as_ref()
+                    .is_none_or(|(held, old)| !held.is_of(&key) || *old != variables);
+                this.class_variables = Some((key, variables));
+                if std::mem::take(&mut this.class_variables_behind) || changed {
+                    this.class_cache_dirty = true;
+                    cx.notify();
+                }
+            },
+        ));
     }
 
     /// Add Component: the class default, attached through the command
@@ -408,6 +486,24 @@ impl ObjectTypeFieldsSection {
                     .child(message.to_string()),
             )
             .into_any_element()
+    }
+}
+
+/// What a read of a class's variables was for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ClassVariablesKey {
+    class: pulsar_class::ClassId,
+    /// `classes::class_defs_generation()`.
+    generation: u64,
+    /// The world's revision.
+    revision: u64,
+}
+
+impl ClassVariablesKey {
+    /// Whether variables read for `self` are the ones of `other`'s class as it
+    /// is now. The world's revision is not the class's.
+    fn is_of(&self, other: &Self) -> bool {
+        self.class == other.class && self.generation == other.generation
     }
 }
 
@@ -575,7 +671,7 @@ impl Render for ObjectTypeFieldsSection {
         }
 
         // Class variables feed the class card and the slot override markers.
-        self.refresh_class_caches();
+        self.refresh_class_caches(cx);
         let has_class_view = self.class_view.is_some();
         if has_class_view != self.layout_had_class_view {
             self.layout_had_class_view = has_class_view;

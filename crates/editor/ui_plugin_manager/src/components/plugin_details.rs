@@ -184,7 +184,7 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                                 .text_color(cx.theme().foreground)
                                 .child(pulsar_plugins::translated(&entry.name)),
                         )
-                        .child(tag(entry.kind.label(), cx))
+                        .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )
                 .child(

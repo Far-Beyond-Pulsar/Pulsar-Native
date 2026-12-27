@@ -19,7 +19,8 @@ use crate::components::{
 };
 use crate::handlers;
 use crate::license_window::{LicenseRequest, LicenseWindow};
-use crate::model::{Entry, Extensions, Filter, Sort};
+use crate::model::{Entry, EntryKind, Extensions, Filter, PackageState, Sort};
+use crate::packages::Packages;
 
 /// Below this width the viewer switches from side-by-side list and details to
 /// one pane at a time (the list, then an entry's details on click): narrow
@@ -60,6 +61,8 @@ pub struct PluginManagerWindow {
     loaded_from: Revision,
     /// The open project's own plugins, when it has any.
     pub(crate) project: Option<ProjectExtensions>,
+    /// The project's packages from GitHub.
+    pub(crate) packages: Packages,
     _search_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
@@ -203,6 +206,7 @@ impl PluginManagerWindow {
             sort: Sort::Name,
             loaded_from: (0, 0, 0, 0),
             project: None,
+            packages: Packages::new(window, cx),
             _search_subscription: search_subscription,
             focus_handle: cx.focus_handle(),
         };
@@ -261,6 +265,17 @@ impl PluginManagerWindow {
     }
 
     fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let package = self
+            .selected
+            .as_deref()
+            .and_then(|id| self.model.entry(id))
+            .filter(|entry| entry.package.is_some())
+            .cloned();
+        if let Some(entry) = &package {
+            if let Some(row) = &entry.package {
+                return self.render_package_details(entry, row, cx);
+            }
+        }
         div()
             .relative()
             .size_full()
@@ -335,6 +350,8 @@ impl PluginManagerWindow {
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         // Tries the ones that failed again.
         crate::load_project_plugins(cx);
+        // Reads the packages again.
+        crate::packages::changed();
         self.reload();
         cx.notify();
     }
@@ -349,9 +366,11 @@ impl PluginManagerWindow {
         }
     }
 
-    fn reload(&mut self) {
+    pub(crate) fn reload(&mut self) {
         self.loaded_from = current_revision();
         (self.model, self.project) = load();
+        self.model
+            .add_packages(&self.packages.overview, &self.packages.session.updates);
         self.rebuild_visible();
     }
 }
@@ -365,7 +384,18 @@ impl Focusable for PluginManagerWindow {
 impl Render for PluginManagerWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reload_if_changed();
-        let total = self.model.entries.len();
+        self.sync_packages(cx);
+        let total = self
+            .model
+            .entries
+            .iter()
+            .filter(|entry| {
+                !entry
+                    .package
+                    .as_ref()
+                    .is_some_and(|row| row.state == PackageState::Missing)
+            })
+            .count();
         let selected = self
             .selected
             .as_ref()
@@ -374,7 +404,20 @@ impl Render for PluginManagerWindow {
         let search_input = self.search_input.clone();
         let filter = self.filter;
         let sort = self.sort;
-        let counts = Filter::ALL.map(|filter| (filter, self.model.count(filter)));
+        // "Updates" means nothing in a project without packages.
+        let has_packages = self
+            .model
+            .entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::Package);
+        let counts: Vec<(Filter, usize)> = Filter::ALL
+            .into_iter()
+            .filter(|filter| *filter != Filter::Updates || has_packages)
+            .map(|filter| (filter, self.model.count(filter)))
+            .collect();
+        let package_buttons = self.render_package_buttons(cx);
+        let package_banners = self.render_package_banners(cx);
+        let package_pane = self.render_package_pane(cx);
         let narrow = self.narrow;
 
         // Measure the width this view is laid out at — a standalone window or
@@ -439,6 +482,7 @@ impl Render for PluginManagerWindow {
                                 .child(format!("{total} installed")),
                         )
                         .child(div().flex_1())
+                        .children(package_buttons)
                         .child(
                             Button::new("refresh-plugins")
                                 .icon(IconName::Refresh)
@@ -461,19 +505,30 @@ impl Render for PluginManagerWindow {
                             .filter(|project| project.buildable > 0)
                             .map(|project| render_project_banner(project, cx)),
                     )
-                    .child(render_extension_toolbar(
-                        &search_input,
-                        filter,
-                        sort,
-                        &counts,
-                        narrow,
-                        cx,
-                    ))
+                    .children(package_banners)
+                    .when(package_pane.is_none(), |this| {
+                        this.child(render_extension_toolbar(
+                            &search_input,
+                            filter,
+                            sort,
+                            &counts,
+                            narrow,
+                            cx,
+                        ))
+                    })
                     .when(!self.model.unattributed_problems.is_empty(), |this| {
                         this.child(render_problem_banner(&self.model.unattributed_problems, cx))
                     })
-                    .child(render_extension_workspace(self, selected.as_ref(), cx))
-                    .child(render_footer(self.visible.len(), total, narrow, cx)),
+                    .child(match package_pane {
+                        Some(pane) => pane,
+                        None => render_extension_workspace(self, selected.as_ref(), cx),
+                    })
+                    .child(render_footer(
+                        self.visible.len(),
+                        self.model.entries.len(),
+                        narrow,
+                        cx,
+                    )),
             )
     }
 }

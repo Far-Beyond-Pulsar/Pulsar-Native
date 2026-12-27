@@ -30,6 +30,16 @@ pub struct Manifest {
     /// Engine plugins its content needs.
     pub requires: Vec<String>,
     pub dependencies: Vec<Requirement>,
+    /// Folders a person may copy into their project.
+    pub samples: Vec<Sample>,
+}
+
+/// One sample of a package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sample {
+    pub name: String,
+    /// A folder of the package.
+    pub path: String,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +73,7 @@ struct RawDependency {
 
 #[derive(Deserialize)]
 struct RawSample {
+    name: Option<String>,
     path: String,
 }
 
@@ -96,8 +107,17 @@ impl Manifest {
             ));
         };
         check_folder(&content)?;
-        for sample in &raw.samples {
+        if raw.samples.len() > MAX_LISTED {
+            return refused(format!("`{id}` lists more than {MAX_LISTED} samples"));
+        }
+        let mut samples = Vec::new();
+        for sample in raw.samples {
             check_folder(&sample.path)?;
+            let folder = sample.path.rsplit('/').next().unwrap_or(&sample.path);
+            samples.push(Sample {
+                name: sample.name.unwrap_or_else(|| folder.to_owned()),
+                path: sample.path,
+            });
         }
         let engine = match raw.engine {
             Some(text) => Some(version(&text, &format!("`{id}`, engine"))?),
@@ -130,6 +150,7 @@ impl Manifest {
             content,
             requires: raw.requires,
             dependencies,
+            samples,
             id,
         })
     }

@@ -142,12 +142,18 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
     let mut class_instances = HashMap::new();
     let mut class_held = HashMap::new();
     if !class_roots.is_empty() {
-        let registry = super::classes::project_registry();
+        // Every edit of a placed class is captured here, on the UI thread: the
+        // project is only scanned for an instance that was never built.
+        let mut registry = None;
         for root in class_roots {
             let Some(id) = world.stable_id_of(root) else {
                 continue;
             };
-            if let Some(instance) = super::classes::folded_class_instance(world, id, &registry) {
+            let folded = super::classes::folded_built_instance(world, id).or_else(|| {
+                let registry = registry.get_or_insert_with(super::classes::project_registry);
+                super::classes::folded_class_instance(world, id, registry)
+            });
+            if let Some(instance) = folded {
                 class_instances.insert(id.to_string(), instance);
             }
             let held = CarriedSlots::of(world, root);

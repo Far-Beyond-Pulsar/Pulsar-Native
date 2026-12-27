@@ -12253,6 +12253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "npcs_api"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
+]
+
+[[package]]
 name = "npcs_behavior"
 version = "0.1.0"
 dependencies = [
@@ -12281,6 +12289,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "npcs_api",
  "npcs_behavior",
  "npcs_nav",
  "parking_lot 0.12.5",
@@ -12360,6 +12369,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "helio",
+ "npcs_api",
  "npcs_component",
  "npcs_editor",
  "parking_lot 0.12.5",
@@ -13586,6 +13596,8 @@ dependencies = [
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
+ "reqwest 0.13.4",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
@@ -16309,6 +16321,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "tracing-appender",
 ]
 
 [[package]]
@@ -22961,6 +22974,7 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
+ "package_manager",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
@@ -23082,13 +23096,16 @@ name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
  "inventory",
+ "package_manager",
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest 0.13.4",
+ "rust-i18n",
  "smol",
  "tracing",
  "ui",
@@ -23660,6 +23677,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio_component",
+ "npcs_api",
  "parking_lot 0.12.5",
  "physics_api",
  "profiling_api",

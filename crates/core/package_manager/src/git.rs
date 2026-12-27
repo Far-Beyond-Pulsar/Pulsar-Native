@@ -13,6 +13,7 @@ use git2::{
 };
 
 use crate::id::GitHubRepo;
+use crate::lfs::{self, Pointer};
 use crate::project::disk_error;
 use crate::{refused, Context, Error, Result};
 
@@ -175,6 +176,7 @@ impl Remotes {
         let url = self.url(repo)?;
         (ctx.progress)(&format!("downloading {repo}"));
         let too_large = Cell::new(false);
+        let mut shown = 0usize;
         let fetched = {
             let mut remote = self.remote(&repository, &url)?;
             let mut callbacks = RemoteCallbacks::new();
@@ -183,6 +185,14 @@ impl Remotes {
                     || progress.total_objects() > MAX_OBJECTS;
                 if over {
                     too_large.set(true);
+                }
+                let received = progress.received_objects().saturating_mul(100);
+                // No percentage before the number of objects is known.
+                if let Some(percent) = received.checked_div(progress.total_objects()) {
+                    if percent != shown {
+                        shown = percent;
+                        (ctx.progress)(&format!("downloading {repo}: {percent}%"));
+                    }
                 }
                 !over && ctx.checkpoint().is_ok()
             });
@@ -214,6 +224,52 @@ impl Remotes {
             return Err(Error::Fetch(format!("{repo} has no commit {commit}")));
         }
         Ok(repository)
+    }
+
+    /// Where the LFS object `oid` is kept. `oid` is 64 hex digits.
+    pub(crate) fn lfs_object(&self, oid: &str) -> PathBuf {
+        self.cache.join("lfs").join(oid)
+    }
+
+    /// Have every object of `wanted` in the cache, each checked against its
+    /// pointer.
+    pub(crate) fn fetch_lfs(
+        &self,
+        ctx: &Context<'_>,
+        repo: &GitHubRepo,
+        wanted: &[Pointer],
+    ) -> Result<()> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut missing = Vec::new();
+        for pointer in wanted {
+            ctx.checkpoint()?;
+            if seen.insert(pointer.oid.as_str())
+                && !lfs::is_object(&self.lfs_object(&pointer.oid), pointer)
+            {
+                missing.push(pointer.clone());
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+        match &self.origin {
+            Origin::GitHub => lfs::download(ctx, repo, &missing, &|oid| self.lfs_object(oid)),
+            Origin::Offline => Err(Error::Offline(repo.to_string())),
+            Origin::Folder(folder) => {
+                let objects = folder
+                    .join(&repo.owner)
+                    .join(&repo.name)
+                    .join("lfs-objects");
+                for pointer in &missing {
+                    let from = objects.join(&pointer.oid);
+                    let data = virtual_fs::read_file(&from).map_err(|e| {
+                        Error::Fetch(format!("{repo} has no Git LFS object: {e:#}"))
+                    })?;
+                    lfs::store(&self.lfs_object(&pointer.oid), pointer, &data)?;
+                }
+                Ok(())
+            }
+        }
     }
 }
 
@@ -248,7 +304,9 @@ fn folder_bytes(path: &Path, depth: usize) -> u64 {
 pub(crate) struct Blob {
     pub path: String,
     pub id: Oid,
+    /// Of the file as written: of the LFS object, where the blob points at one.
     pub size: u64,
+    pub lfs: Option<Pointer>,
 }
 
 /// The files of `folder` (the root without one) at `commit`, with sizes read
@@ -324,7 +382,15 @@ impl Walk<'_, '_> {
                 }
                 0o100644 | 0o100664 | 0o100755 => {
                     let (size, _) = odb.read_header(entry.id()).map_err(git)?;
-                    let size = size as u64;
+                    let mut size = size as u64;
+                    let mut pointer = None;
+                    if size < lfs::MOST_POINTER {
+                        let blob = repository.find_blob(entry.id()).map_err(git)?;
+                        pointer = lfs::pointer(blob.content());
+                        if let Some(pointer) = &pointer {
+                            size = pointer.size;
+                        }
+                    }
                     self.bytes = self.bytes.saturating_add(size);
                     if size > limits.file_bytes {
                         return refused(format!("`{path}` is too large for a package"));
@@ -336,6 +402,7 @@ impl Walk<'_, '_> {
                         path,
                         id: entry.id(),
                         size,
+                        lfs: pointer,
                     });
                 }
                 0o120000 => return refused(format!("`{path}` is a symbolic link")),

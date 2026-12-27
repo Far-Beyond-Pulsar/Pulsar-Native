@@ -16,36 +16,48 @@
 //! Every change is planned first ([`plan_add`], [`plan_remove`],
 //! [`plan_update`], [`plan_restore`]) and then applied ([`apply`]), so a
 //! window can show the [`Plan`] before anything in the project changes. All of
-//! these block: call them off the UI thread. [`status`], [`installed`] and
-//! [`mount_installed`] never use the network.
+//! these block: call them off the UI thread. [`status`], [`installed`],
+//! [`overview`] and [`mount_installed`] never use the network.
 
 mod apply;
+mod check;
 mod collisions;
 mod content;
 mod fetch;
 mod git;
 mod id;
+mod lfs;
 mod lock;
 mod manifest;
 mod open;
 mod plan;
 mod project;
 mod resolve;
+mod samples;
 mod snapshot;
 mod store;
 mod trust;
+mod uses;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use apply::{add, apply, remove, restore, update};
+pub use check::{check_package, new_package, CheckReport};
 pub use content::Limits;
 pub use git::Remotes;
 pub use id::{check_package_id, GitHubRepo};
 pub use lock::{Lock, LockedPackage, LOCK_FILE};
-pub use manifest::{Manifest, MANIFEST_FILE};
-pub use open::{installed, mount_installed, status, Installed, Status};
-pub use plan::{plan_add, plan_remove, plan_restore, plan_update, AddRequest, Change, Plan};
+pub use manifest::{Manifest, Sample, MANIFEST_FILE};
+pub use open::{
+    installed, mount_installed, mount_project_packages, overview, shown_is_stale, status,
+    Installed, Overview, PackageInfo, Status,
+};
+pub use plan::{
+    available_updates, plan_add, plan_remove, plan_restore, plan_update, AddRequest, Change,
+    Incoming, Plan,
+};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
+pub use samples::{copy_sample, sample_destination};
 pub use semver::Version;
 pub use store::{Lease, STORE_DIR};
 

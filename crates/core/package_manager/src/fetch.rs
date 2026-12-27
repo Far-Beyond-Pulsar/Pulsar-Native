@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
+use engine_fs::virtual_fs;
 use git2::Oid;
 use semver::Version;
 
@@ -67,7 +68,7 @@ pub(crate) struct Fetcher<'a, 'b> {
     pub(crate) project: &'a Path,
     pins: Lock,
     tags: BTreeMap<String, Vec<(String, Oid)>>,
-    snapshots: BTreeMap<(String, Option<String>, String), Rc<Snapshot>>,
+    snapshots: BTreeMap<(String, Option<String>, String), Arc<Snapshot>>,
 }
 
 impl<'a, 'b> Fetcher<'a, 'b> {
@@ -103,7 +104,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
 
     /// The package of `source` at `commit`: from the store when the lock knows
     /// it and this machine verified the folder ([`trust`]), from git otherwise.
-    pub(crate) fn read(&mut self, source: &Source, commit: &str) -> Result<Rc<Snapshot>> {
+    pub(crate) fn read(&mut self, source: &Source, commit: &str) -> Result<Arc<Snapshot>> {
         let key = (
             source.repo.to_string().to_ascii_lowercase(),
             source.folder.clone(),
@@ -137,7 +138,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
                 ));
             }
         }
-        let snapshot = Rc::new(snapshot);
+        let snapshot = Arc::new(snapshot);
         self.snapshots.insert(key, snapshot.clone());
         Ok(snapshot)
     }
@@ -147,7 +148,12 @@ impl<'a, 'b> Fetcher<'a, 'b> {
             .map_err(|_| Error::Refused(format!("`{commit}` is not a commit")))?;
         let repository = self.ctx.remotes.fetch(self.ctx, &source.repo, oid)?;
         let blobs = git::list(self.ctx, &repository, oid, source.folder.as_deref())?;
-        let ids: BTreeMap<&str, Oid> = blobs.iter().map(|b| (b.path.as_str(), b.id)).collect();
+        let pointers: Vec<_> = blobs.iter().filter_map(|b| b.lfs.clone()).collect();
+        self.ctx
+            .remotes
+            .fetch_lfs(self.ctx, &source.repo, &pointers)?;
+        let remotes = &self.ctx.remotes;
+        let ids: BTreeMap<&str, &git::Blob> = blobs.iter().map(|b| (b.path.as_str(), b)).collect();
         let names = blobs.iter().map(|b| b.path.clone()).collect();
         let origin = Origin::Git {
             repository: repository.path().to_path_buf(),
@@ -155,8 +161,13 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         };
         inspect(self.ctx, origin, names, &mut |name| {
             ids.get(name)
-                .and_then(|id| repository.find_blob(*id).ok())
-                .map(|blob| blob.content().to_vec())
+                .and_then(|blob| match &blob.lfs {
+                    Some(pointer) => virtual_fs::read_file(&remotes.lfs_object(&pointer.oid)).ok(),
+                    None => repository
+                        .find_blob(blob.id)
+                        .ok()
+                        .map(|blob| blob.content().to_vec()),
+                })
                 .ok_or_else(|| Error::Fetch(format!("`{name}` is missing from the download")))
         })
     }

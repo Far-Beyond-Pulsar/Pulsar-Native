@@ -87,14 +87,27 @@ fn set_class_variable(
 ) -> CommandResult {
     let changed = match value {
         Some(value) => {
-            let registry = crate::scene_edit::classes::project_registry();
-            crate::scene_edit::classes::set_variable(
+            // Its own statement, so the world is released before the fallback
+            // takes it again.
+            let built = crate::scene_edit::classes::set_variable_built(
                 &mut state.scene.world_mut(),
                 id,
                 name,
                 value.clone(),
-                &registry,
-            )
+            );
+            match built {
+                Some(changed) => changed,
+                None => {
+                    let registry = crate::scene_edit::classes::project_registry();
+                    crate::scene_edit::classes::set_variable(
+                        &mut state.scene.world_mut(),
+                        id,
+                        name,
+                        value.clone(),
+                        &registry,
+                    )
+                }
+            }
         }
         None => {
             let registry = crate::scene_edit::classes::project_registry();
