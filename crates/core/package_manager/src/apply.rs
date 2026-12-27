@@ -11,7 +11,9 @@ use git2::Repository;
 use crate::git;
 use crate::local;
 use crate::lock::{Lock, LockedPackage};
-use crate::plan::{check_project, plan_add, plan_remove, plan_restore, plan_update};
+use crate::plan::{
+    check_project, plan_add, plan_add_with_code, plan_remove, plan_restore, plan_update,
+};
 use crate::plan::{AddRequest, Plan};
 use crate::project::{self, disk_error, read_optional, write_or_remove, Files};
 use crate::snapshot::{inspect_folder, join, Origin};
@@ -314,6 +316,13 @@ fn trim_cache(ctx: &Context<'_>) {
 
 pub fn add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
     let plan = plan_add(ctx, project, request)?;
+    apply(ctx, &plan)?;
+    Ok(plan)
+}
+
+/// [`add`] for a package that may have plugins. Nothing is allowed or built.
+pub fn add_with_code(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
+    let plan = plan_add_with_code(ctx, project, request)?;
     apply(ctx, &plan)?;
     Ok(plan)
 }

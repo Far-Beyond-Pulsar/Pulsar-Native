@@ -540,8 +540,6 @@ impl TraitIndex {
         let parent = path
             .parent()
             .context("Trait index path has no parent directory")?;
-        virtual_fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create '{}'", parent.display()))?;
         let persisted = Persisted {
             schema_version: SCHEMA_VERSION,
             traits: self.project.traits.clone(),
@@ -551,6 +549,14 @@ impl TraitIndex {
         let mut bytes =
             serde_json::to_vec_pretty(&persisted).context("Failed to serialize the trait index")?;
         bytes.push(b'\n');
+        // Every rebuild gets here, most of them with nothing new. Leave the
+        // file alone then: a write waits for the disk, and tells every reader
+        // of the project that it changed.
+        if virtual_fs::read_file(&path).is_ok_and(|held| held == bytes) {
+            return Ok(());
+        }
+        virtual_fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create '{}'", parent.display()))?;
         replace_file(&path, &bytes)
             .with_context(|| format!("Failed to write derived index '{}'", path.display()))
     }

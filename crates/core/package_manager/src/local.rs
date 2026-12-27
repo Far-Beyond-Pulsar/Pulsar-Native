@@ -149,6 +149,11 @@ pub fn edit_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()
     if snapshot.sha256 != locked.sha256 {
         return refused(format!("the files of `{id}` changed: restore it first"));
     }
+    if !snapshot.plugins.is_empty() {
+        return refused(format!(
+            "`{id}` has plugins, and a package with plugins cannot be edited in the project yet"
+        ));
+    }
     // Kept with the entry, to go back to.
     let listed = before.entries()?.remove(id);
     let asked = match listed.as_ref().map(|entry| &entry.asked) {

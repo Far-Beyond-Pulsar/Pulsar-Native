@@ -1,6 +1,7 @@
 //! What adding a package would bring, plugins included.
 //!
-//! A package with plugins cannot be added: [`crate::plan_add`] refuses it. This
+//! [`crate::plan_add`] refuses a package with plugins; [`crate::plan_add_with_code`]
+//! adds one. This
 //! reads one so that a person can be shown what it holds and needs. The result
 //! is not a [`crate::Plan`], so nothing can apply it. It downloads over git into
 //! the per-user cache, writes nothing into the project and runs nothing.
@@ -226,6 +227,7 @@ fn read_git(ctx: &Context<'_>, source: &Source, commit: &str) -> Result<Read> {
             sha256: hex(hasher.finalize().as_slice()),
             asset_ids,
             classes,
+            plugins: code.plugins.clone(),
         }),
         plugins: code.plugins,
     })
@@ -246,7 +248,7 @@ impl Catalog for Previewing<'_, '_, '_> {
 
 /// One plugin id and one crate name each, across the packages and the
 /// project's `extensions/`: a game links them all.
-fn check_plugin_names(project: &Path, plugins: &[PluginListing]) -> Result<()> {
+pub(crate) fn check_plugin_names(project: &Path, plugins: &[PluginListing]) -> Result<()> {
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
     let mut crates: BTreeMap<String, String> = BTreeMap::new();
     let extensions = project.join("extensions");

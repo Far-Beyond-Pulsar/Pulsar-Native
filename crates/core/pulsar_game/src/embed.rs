@@ -1184,6 +1184,9 @@ where
     if ctx.is_null() {
         return INIT_ERR;
     }
+    // The editor keeps this library loaded between sessions, and does not tell
+    // it of classes compiled while no game ran.
+    pulsar_class::modules::announce_module_changed(None);
     let ctx_ref = &mut *ctx;
     match EmbeddedGame::new(ctx_ref, setup) {
         Ok(game) => {

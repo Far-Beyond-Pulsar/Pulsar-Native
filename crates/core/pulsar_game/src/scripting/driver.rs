@@ -78,6 +78,7 @@ mod frame;
 mod game_instance;
 mod kept;
 mod mirrored;
+mod modules;
 mod moving;
 mod native_libs;
 mod player;
@@ -100,6 +101,7 @@ pub(crate) use event_hub::read_class_modules;
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
 pub(crate) use kept::Found;
 pub(crate) use mirrored::replicated_schema;
+pub(crate) use modules::ClassModules;
 pub(crate) use moving::{Bundle, Going};
 pub(crate) use player::PlayerSpawn;
 pub(crate) use possession::PossessionAttachment;
@@ -150,8 +152,8 @@ pub struct ScriptDriver {
     /// Rescan `project_root` when a class is not in the registry (a class
     /// created after startup). Off for a registry given by the caller.
     rescan_registry: bool,
-    /// Class modules read ahead, for the first declaration of their events.
-    read_modules: Option<Vec<pulsar_script_vm::Module>>,
+    /// Compiled modules held, so that loading a class reads no file.
+    modules: ClassModules,
     config: ScriptingConfig,
     /// What the component lifecycle told the driver about placed classes
     /// (`pulsar_class::lifecycle`). The session scope holds a clone as a
@@ -269,12 +271,12 @@ impl ScriptDriver {
         registry: ClassRegistry,
         config: ScriptingConfig,
         traits: Arc<pulsar_traits::TraitIndex>,
-        modules: Vec<pulsar_script_vm::Module>,
+        modules: ClassModules,
     ) -> Self {
         let mut driver = Self::with_parts(runtime, project_root, registry, config);
         driver.rescan_registry = true;
         driver.traits.seed(traits);
-        driver.read_modules = Some(modules);
+        driver.modules = modules;
         driver.load_project_native_libraries();
         driver
     }
@@ -291,7 +293,7 @@ impl ScriptDriver {
             project_root: project_root.into(),
             registry,
             rescan_registry: false,
-            read_modules: None,
+            modules: ClassModules::default(),
             config,
             inbox: ClassInbox::default(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),

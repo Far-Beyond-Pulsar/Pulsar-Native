@@ -1,6 +1,6 @@
 //! A package at one commit: every file of it checked and hashed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use engine_fs::sync::rules::check_path;
@@ -8,9 +8,10 @@ use engine_fs::virtual_fs;
 use pulsar_language::LanguageRegistry;
 use sha2::{Digest, Sha256};
 
+use crate::code::{self, PluginListing};
 use crate::content::{self, CLASS_FILE};
 use crate::git;
-use crate::manifest::{Manifest, MANIFEST_FILE};
+use crate::manifest::{Declared, Manifest, MANIFEST_FILE};
 use crate::project::disk_error;
 use crate::store;
 use crate::{refused, Context, Error, Result};
@@ -42,6 +43,8 @@ pub(crate) struct Snapshot {
     /// Of its content: asset id and file.
     pub(crate) asset_ids: Vec<(String, String)>,
     pub(crate) classes: Vec<Class>,
+    /// Empty for a content package.
+    pub(crate) plugins: Vec<PluginListing>,
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -64,18 +67,53 @@ pub(crate) fn inspect(
     }
     let manifest = String::from_utf8(read(MANIFEST_FILE)?)
         .map_err(|_| Error::Refused(format!("{MANIFEST_FILE} is not text")))?;
-    let manifest = Manifest::parse(&manifest)?;
+    let declared = Declared::parse(&manifest)?;
+    let code = {
+        let names: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+        code::read(&declared, &names, read)?
+    };
+    let manifest = declared.manifest;
+    let in_code = |path: &str| {
+        code.roots.iter().any(|root| {
+            path.strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
     let languages = LanguageRegistry::current();
+    let large: BTreeSet<&str> = match &origin {
+        Origin::Git { blobs, .. } => blobs
+            .iter()
+            .filter(|b| b.lfs.is_some())
+            .map(|b| b.path.as_str())
+            .collect(),
+        Origin::Store => BTreeSet::new(),
+    };
     for file in &files {
-        content::check_name(file, &languages)?;
+        if !code.plugins.is_empty() && file.split('/').any(|p| p.eq_ignore_ascii_case(".cargo")) {
+            return refused(format!("`{file}` changes how Cargo runs"));
+        }
+        if in_code(file) {
+            content::check_code_name(file)?;
+            // Source is what a person can read in the repository.
+            if large.contains(file.as_str()) {
+                return refused(format!(
+                    "`{file}` is a Git LFS file, and source to build is not"
+                ));
+            }
+        } else {
+            content::check_name(file, &languages)?;
+        }
     }
-    content::check_class_folders(files.iter().map(String::as_str))?;
-    let content_prefix = format!("{}/", manifest.content);
-    if !files.iter().any(|f| f.starts_with(&content_prefix)) {
-        return refused(format!(
-            "`{}` has no file in its content folder `{}`",
-            manifest.id, manifest.content
-        ));
+    content::check_class_folders(files.iter().map(String::as_str).filter(|f| !in_code(f)))?;
+    // A package of plugins alone has no content folder.
+    let content_prefix = (!manifest.content.is_empty()).then(|| format!("{}/", manifest.content));
+    if let Some(prefix) = &content_prefix {
+        if !files.iter().any(|f| f.starts_with(prefix.as_str())) {
+            return refused(format!(
+                "`{}` has no file in its content folder `{}`",
+                manifest.id, manifest.content
+            ));
+        }
     }
 
     let mut hasher = Sha256::new();
@@ -85,7 +123,11 @@ pub(crate) fn inspect(
     for file in &files {
         ctx.checkpoint()?;
         let data = read(file)?;
-        content::check_start(file, &data)?;
+        if in_code(file) {
+            content::check_code_start(file, &data)?;
+        } else {
+            content::check_start(file, &data)?;
+        }
         bytes = bytes.saturating_add(data.len() as u64);
         if bytes > ctx.limits.package_bytes {
             return refused("the package is larger than a package may be");
@@ -94,7 +136,10 @@ pub(crate) fn inspect(
         hasher.update([0]);
         hasher.update((data.len() as u64).to_le_bytes());
         hasher.update(Sha256::digest(&data));
-        let Some(inside) = file.strip_prefix(&content_prefix) else {
+        let Some(inside) = content_prefix
+            .as_deref()
+            .and_then(|prefix| file.strip_prefix(prefix))
+        else {
             continue;
         };
         let (folder, name) = inside.rsplit_once('/').unwrap_or(("", inside));
@@ -113,6 +158,7 @@ pub(crate) fn inspect(
             asset_ids = asset_table(&data, file)?;
         }
     }
+    drop(large);
     Ok(Snapshot {
         manifest,
         origin,
@@ -120,6 +166,7 @@ pub(crate) fn inspect(
         sha256: hex(hasher.finalize().as_slice()),
         asset_ids,
         classes,
+        plugins: code.plugins,
     })
 }
 
