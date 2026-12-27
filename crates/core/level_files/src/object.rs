@@ -1,6 +1,6 @@
 //! One object's file.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,8 @@ use rayon::prelude::*;
 use serde::de::{Deserializer as _, Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::Problem;
 
 /// What an object is, without what is in its components: the head of its file.
 /// It is written from the object at every save, and the object is the truth
@@ -99,6 +101,50 @@ pub(crate) fn files_in(part: &Path) -> Result<Vec<PathBuf>> {
     let files = virtual_fs::list_dir(part)?.into_iter();
     let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
     Ok(files.map(|file| part.join(file.name)).collect())
+}
+
+/// The objects whose parent is not there, or that are under themselves, and
+/// the parent they name. Of a ring only the one with the lowest id.
+pub(crate) fn lost_parents(
+    parents: &BTreeMap<&str, Option<&str>>,
+) -> Vec<(String, String, Problem)> {
+    let mut lost = Vec::new();
+    let mut fine: HashSet<&str> = HashSet::with_capacity(parents.len());
+    for start in parents.keys() {
+        let mut way: Vec<&str> = Vec::new();
+        let mut on_way: HashSet<&str> = HashSet::new();
+        let mut next = *start;
+        while !fine.contains(next) {
+            if !on_way.insert(next) {
+                let ring = way.iter().skip_while(|id| **id != next).min();
+                if let Some((id, parent)) = ring.and_then(|id| Some((*id, parents[id]?))) {
+                    let (id, parent) = (id.to_owned(), parent.to_owned());
+                    let problem = Problem::UnderItself {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                }
+                break;
+            }
+            way.push(next);
+            match parents[next] {
+                Some(parent) if parents.contains_key(parent) => next = parent,
+                Some(parent) => {
+                    let (id, parent) = (next.to_owned(), parent.to_owned());
+                    let problem = Problem::NoParent {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                    break;
+                }
+                None => break,
+            }
+        }
+        fine.extend(way);
+    }
+    lost
 }
 
 impl Object {

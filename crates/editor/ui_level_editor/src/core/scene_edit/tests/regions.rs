@@ -155,7 +155,7 @@ fn names_in(path: &Path) -> Vec<String> {
 }
 
 /// Another level beside the first: one object, `Sea`, at `x`.
-fn sea(folder: &Path, x: f64, split: bool) -> PathBuf {
+pub(super) fn sea(folder: &Path, x: f64, split: bool) -> PathBuf {
     let path = folder.join("sea.level");
     let mut scene = new_scene();
     let mut data = object("Sea", x);

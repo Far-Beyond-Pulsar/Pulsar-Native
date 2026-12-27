@@ -179,7 +179,7 @@ fn a_save_says_what_it_left_out_and_what_to_do() {
         snapshot.split = files_of(&mine.world);
         let error = level_io::write_level(snapshot, &path).unwrap_err();
         for text in [
-            "\"Tavern\", one more object",
+            "\"Tavern\", an object you deleted",
             "Save As",
             "open the level again",
         ] {

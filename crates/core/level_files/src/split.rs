@@ -7,11 +7,12 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
 use rayon::prelude::*;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::index::{stamp, Index};
 use crate::journal::{self, Changes};
-use crate::object::{file_of, object_files, Descriptor, Object};
+use crate::object::{file_of, lost_parents, object_files, Descriptor, Object};
 use crate::outside::header_on_disk;
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
@@ -23,8 +24,9 @@ const NOT_SHARED: [(&str, &[&str]); 2] = [
 ];
 
 /// The files of a split level as they were read or written last: what a save
-/// has to change.
-#[derive(Clone, Debug, Default)]
+/// has to change. It can be written and read again, for another process that goes
+/// on with the level as it is open here.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SplitLevel {
     /// The hash of the header; [`UNKNOWN`] for a level that has no files yet.
     pub(crate) header: [u8; 32],
@@ -33,6 +35,7 @@ pub struct SplitLevel {
     pub(crate) objects: HashMap<String, Known>,
     /// The size and time the files had when the level was opened, by object: a
     /// file that still has them holds what it held. Shared by the copies.
+    #[serde(skip)]
     pub(crate) stamps: Arc<HashMap<String, (u64, u128)>>,
 }
 
@@ -41,19 +44,29 @@ pub(crate) const UNKNOWN: [u8; 32] = [0; 32];
 /// Nor this one: the object has no file.
 pub(crate) const NO_FILE: [u8; 32] = [0xff; 32];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Known {
     /// Of what its file held when it was read or written last, or [`UNKNOWN`]
     /// or [`NO_FILE`].
     pub hash: [u8; 32],
     /// What its file may hold since a save that failed: the hash of what that
     /// was to write, or `Some(None)` when it was to delete the file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "what_is_there"
+    )]
     pub maybe: Option<Option<[u8; 32]>>,
     pub order: String,
     /// The object it is under in the level.
     pub parent: Option<String>,
     /// It says so, but there is no such object to be under.
     pub lost_parent: Option<String>,
+}
+
+/// `null` is `Some(None)` here: a `None` is not written at all.
+fn what_is_there<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Option<[u8; 32]>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 /// An object as a save writes it: its id, what is known of its file then, and
@@ -69,10 +82,13 @@ pub struct Saved {
     /// were.
     pub missing: Vec<String>,
     /// Not written or deleted, because their files are not as this level knows
-    /// them: another program changed them too. The editor's stay unsaved until
-    /// the level is read again or [`SplitLevel::keep`] is called.
+    /// them: another program changed them too. Sorted. The editor's stay unsaved
+    /// until the level is read again or [`SplitLevel::keep`] is called.
     pub conflicts: Vec<String>,
-    /// The same for the header ([`SplitLevel::keep_header`]).
+    /// The same for the header ([`SplitLevel::keep_header`]), which is compared as
+    /// a whole. A caller that keeps parts of the file's own header has one that
+    /// equals neither side when others changed such a part and another one, and
+    /// this is said although nothing changed here.
     pub header_conflict: bool,
 }
 
@@ -307,8 +323,9 @@ impl SplitLevel {
         if self.has_files() {
             changes.look(path, &folder)?;
             saved.conflicts = self.conflicts(&changes, &next);
+            let files = saved.conflicts.iter().map(|id| file_of(id));
+            changes.leave_out(&files.collect());
             for id in &saved.conflicts {
-                changes.leave_out(&file_of(id));
                 match self.objects.get(id) {
                     Some(known) => next.objects.insert(id.clone(), known.clone()),
                     None => next.objects.remove(id),
@@ -484,50 +501,6 @@ pub(crate) fn header_text(header: &Value) -> Result<Vec<u8>> {
 
 fn text_of(bytes: Vec<u8>) -> Result<String> {
     Ok(String::from_utf8(bytes)?)
-}
-
-/// The objects whose parent is not there, or that are under themselves, and
-/// the parent they name. Of a ring only the one with the lowest id.
-pub(crate) fn lost_parents(
-    parents: &BTreeMap<&str, Option<&str>>,
-) -> Vec<(String, String, Problem)> {
-    let mut lost = Vec::new();
-    let mut fine: HashSet<&str> = HashSet::with_capacity(parents.len());
-    for start in parents.keys() {
-        let mut way: Vec<&str> = Vec::new();
-        let mut on_way: HashSet<&str> = HashSet::new();
-        let mut next = *start;
-        while !fine.contains(next) {
-            if !on_way.insert(next) {
-                let ring = way.iter().skip_while(|id| **id != next).min();
-                if let Some((id, parent)) = ring.and_then(|id| Some((*id, parents[id]?))) {
-                    let (id, parent) = (id.to_owned(), parent.to_owned());
-                    let problem = Problem::UnderItself {
-                        id: id.clone(),
-                        parent: parent.clone(),
-                    };
-                    lost.push((id, parent, problem));
-                }
-                break;
-            }
-            way.push(next);
-            match parents[next] {
-                Some(parent) if parents.contains_key(parent) => next = parent,
-                Some(parent) => {
-                    let (id, parent) = (next.to_owned(), parent.to_owned());
-                    let problem = Problem::NoParent {
-                        id: id.clone(),
-                        parent: parent.clone(),
-                    };
-                    lost.push((id, parent, problem));
-                    break;
-                }
-                None => break,
-            }
-        }
-        fine.extend(way);
-    }
-    lost
 }
 
 /// A level in one file. Every parent is there, and before its children.

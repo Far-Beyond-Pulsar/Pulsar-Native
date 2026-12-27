@@ -532,7 +532,7 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
 }
 
 /// Replace what is in `world` with `prepared`, in one go.
-pub(super) fn hydrate(
+pub(crate) fn hydrate(
     world: &mut World,
     prepared: &mut PreparedLevel,
     registry: &ClassRegistry,
@@ -630,6 +630,12 @@ impl PreparedLevel {
             }
             _ => classes::rebuild_instance(world, id, &self.registry).is_some(),
         }
+    }
+
+    /// Compare with `known` when the level is saved, and not with what its files
+    /// hold by now: these contents are from an editor that knew them so.
+    pub(crate) fn compare_with(&mut self, known: level_files::SplitLevel) {
+        self.split = Some(known);
     }
 
     /// Leave out what is in the regions `closed` of a split level.

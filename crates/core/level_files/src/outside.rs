@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use crate::index::stamp;
 use crate::journal::{self, Changes};
-use crate::object::{file_of, files_in, object_files, Descriptor, Object};
-use crate::split::{header_text, lost_parents, Known, SplitLevel, NO_FILE, UNKNOWN};
+use crate::object::{file_of, files_in, lost_parents, object_files, Descriptor, Object};
+use crate::split::{header_text, Known, SplitLevel, NO_FILE, UNKNOWN};
 use crate::{hash_of, is_split, objects_folder};
 
 /// What the files hold that the level does not know of.
