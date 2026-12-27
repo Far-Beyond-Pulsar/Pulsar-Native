@@ -13,6 +13,7 @@
 //! cargo run -p plugin_builder -- [--release] [--only <id>,..] [--out <dir>] [--no-host] [--check]
 //!     [--with <package>]..
 //! cargo run -p plugin_builder -- [--release] --plugin-dir <folder>.. --out <dir>
+//!     [--within <folder> [--skip <path>]..] [--lock <Cargo.lock>] [--resolve <dir>]
 //! ```
 //!
 //! 1. Reads every `plugins/vendor/*/pulsar-plugin.toml` (every plugin but
@@ -41,6 +42,14 @@
 //! only loads into an editor when it was built in the same workspace. A plugin
 //! that would change the features of a package the editor already builds is
 //! refused before anything is built.
+//!
+//! A plugin of a package from GitHub comes with more flags. `--within` copies
+//! the whole package folder that holds the plugins, but for each `--skip`
+//! (its content and samples). `--lock` is the `Cargo.lock` the workspace
+//! starts from for this build, and the build runs `--locked`, so it compiles
+//! exactly what that names. `--resolve <dir>` builds nothing: it runs `cargo
+//! metadata`, which runs no build script, and writes `metadata.json` and the
+//! resolved `Cargo.lock` there, for the editor to check before it builds.
 
 use std::collections::BTreeSet;
 use std::env::consts::DLL_PREFIX;
@@ -88,6 +97,14 @@ struct Options {
     with: Vec<String>,
     /// Folders of project plugins to build instead of the engine's.
     plugin_dirs: Vec<PathBuf>,
+    /// The folder copied for them, when they are part of a package.
+    within: Option<PathBuf>,
+    /// Folders of [`Self::within`] that are not copied.
+    skip: Vec<PathBuf>,
+    /// The `Cargo.lock` their build starts from and may not change.
+    lock: Option<PathBuf>,
+    /// Only resolve, and write what resolved here.
+    resolve: Option<PathBuf>,
 }
 
 fn parse_options() -> Result<Options> {
@@ -99,6 +116,10 @@ fn parse_options() -> Result<Options> {
         check: false,
         with: Vec::new(),
         plugin_dirs: Vec::new(),
+        within: None,
+        skip: Vec::new(),
+        lock: None,
+        resolve: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -117,6 +138,16 @@ fn parse_options() -> Result<Options> {
             "--plugin-dir" => options
                 .plugin_dirs
                 .push(args.next().ok_or("--plugin-dir needs a folder")?.into()),
+            "--within" => {
+                options.within = Some(args.next().ok_or("--within needs a folder")?.into());
+            }
+            "--skip" => options
+                .skip
+                .push(args.next().ok_or("--skip needs a path")?.into()),
+            "--lock" => options.lock = Some(args.next().ok_or("--lock needs a file")?.into()),
+            "--resolve" => {
+                options.resolve = Some(args.next().ok_or("--resolve needs a directory")?.into());
+            }
             other => return Err(format!("unknown argument `{other}`").into()),
         }
     }
@@ -219,6 +250,10 @@ fn package_of(id: &str) -> &str {
 fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
     let mut command = cargo();
     command.args(["build", "--message-format=json-render-diagnostics"]);
+    // What was checked before is what gets compiled.
+    if options.lock.is_some() {
+        command.arg("--locked");
+    }
     if options.release {
         command.arg("--release");
     }
@@ -508,7 +543,14 @@ struct Staged {
 }
 
 impl Staged {
-    fn new(root: &Path, sources: &[PathBuf]) -> Result<Self> {
+    /// `sources` are the plugins' folders. With `within`, that folder is
+    /// copied for all of them, but for `skip`.
+    fn new(
+        root: &Path,
+        sources: &[PathBuf],
+        within: Option<&Path>,
+        skip: &[PathBuf],
+    ) -> Result<Self> {
         let journal_dir = pulsar_install_layout::project_plugin_journal_dir(root);
         let Some((journal, recovered)) = EditJournal::open(&journal_dir)? else {
             return Err("another build of a project plugin is running in this checkout".into());
@@ -541,16 +583,27 @@ impl Staged {
             std::slice::from_ref(&stage),
         )?;
         let mut members = Vec::new();
-        for (index, source) in sources.iter().enumerate() {
-            let name = source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| format!("{} has no folder name", source.display()))?;
-            let folder = format!("{index}-{name}");
+        if let Some(within) = within {
+            let folder = format!("0-{}", folder_name(within)?);
             let destination = stage.join(&folder);
-            copy_sources(source, &destination)?;
-            members.push(format!("{STAGE_DIR}/{folder}"));
-            staged.plugins.push(destination);
+            let skip: Vec<PathBuf> = skip.iter().map(|path| within.join(path)).collect();
+            copy_sources(within, &destination, &skip)?;
+            for source in sources {
+                let inside = source
+                    .strip_prefix(within)
+                    .map_err(|_| format!("{} is not in {}", source.display(), within.display()))?;
+                let relative = inside.to_string_lossy().replace('\\', "/");
+                members.push(format!("{STAGE_DIR}/{folder}/{relative}"));
+                staged.plugins.push(destination.join(inside));
+            }
+        } else {
+            for (index, source) in sources.iter().enumerate() {
+                let folder = format!("{index}-{}", folder_name(source)?);
+                let destination = stage.join(&folder);
+                copy_sources(source, &destination, &[])?;
+                members.push(format!("{STAGE_DIR}/{folder}"));
+                staged.plugins.push(destination);
+            }
         }
         let manifest = strip_members(&virtual_fs::read_to_string(&manifest_path)?);
         let spliced = splice_members(&manifest, &members)
@@ -586,23 +639,49 @@ impl Drop for Staged {
     }
 }
 
-/// Copy a plugin's folder, without build output, version control or links.
-fn copy_sources(from: &Path, to: &Path) -> Result<()> {
+fn folder_name(folder: &Path) -> Result<&str> {
+    folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("{} has no folder name", folder.display()).into())
+}
+
+/// Copy a plugin's folder, without build output, version control, links or the
+/// paths of `skip`.
+fn copy_sources(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
     virtual_fs::create_dir_all(to)?;
     for entry in virtual_fs::list_dir(from)? {
         let source = from.join(&entry.name);
         if entry.name == "target"
             || entry.name == ".git"
             || virtual_fs::is_symlink(&source).unwrap_or(false)
+            || skip.contains(&source)
         {
             continue;
         }
         if entry.is_dir {
-            copy_sources(&source, &to.join(&entry.name))?;
+            copy_sources(&source, &to.join(&entry.name), skip)?;
         } else {
             virtual_fs::copy(&source, &to.join(&entry.name))?;
         }
     }
+    Ok(())
+}
+
+/// Resolve the workspace with the staged plugins in it and write what came of
+/// it into `into`. `cargo metadata` downloads and reads manifests; it compiles
+/// and runs nothing.
+fn resolve(root: &Path, into: &Path) -> Result<()> {
+    let output = cargo()
+        .args(["metadata", "--format-version", "1"])
+        .stderr(Stdio::inherit())
+        .output()?;
+    if !output.status.success() {
+        return Err("cargo could not resolve the plugin's crates".into());
+    }
+    virtual_fs::create_dir_all(into)?;
+    virtual_fs::write_file_atomically(&into.join("metadata.json"), &output.stdout)?;
+    virtual_fs::copy(&root.join(EDITED[1]), &into.join(EDITED[1]))?;
     Ok(())
 }
 
@@ -612,7 +691,20 @@ fn run_project(root: &Path, mut options: Options) -> Result<()> {
     // The running editor is not rebuilt: its libraries are what the plugin
     // must be built against.
     options.with_host = false;
-    let staged = Staged::new(root, &options.plugin_dirs)?;
+    let mut staged = Staged::new(
+        root,
+        &options.plugin_dirs,
+        options.within.as_deref(),
+        &options.skip,
+    )?;
+    if let Some(lock) = &options.lock {
+        // Journaled with the manifest, so the checkout's lockfile comes back.
+        let content = virtual_fs::read_file(lock)?;
+        staged.journal.write(&root.join(EDITED[1]), &content)?;
+    }
+    if let Some(into) = &options.resolve {
+        return resolve(root, into);
+    }
     let plugins = staged
         .plugins
         .iter()

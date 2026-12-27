@@ -107,6 +107,15 @@ impl Manifest {
     }
 }
 
+impl Manifest {
+    /// The manifest of a downloaded package, which may have plugins. Their
+    /// code is only built once it is allowed; `content` is empty for a
+    /// package of plugins alone.
+    pub(crate) fn parse_downloaded(text: &str) -> Result<Self> {
+        Ok(Declared::parse(text)?.manifest)
+    }
+}
+
 /// Whether one of two folders of a package is, or is inside, the other.
 pub(crate) fn overlap(a: &str, b: &str) -> bool {
     let within = |a: &str, b: &str| {

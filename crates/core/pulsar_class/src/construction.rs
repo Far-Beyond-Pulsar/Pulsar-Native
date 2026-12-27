@@ -17,11 +17,12 @@ use serde_json::Value;
 
 use crate::component::ClassInstance;
 use crate::overrides::{apply, split_meta};
-use crate::registry::ClassDefinition;
+use crate::registry::{ClassDefinition, ClassEntry};
 
 /// Runs a class's construction on a freshly built instance.
 pub struct ConstructionHook {
-    /// Whether the class has a construction to run.
+    /// Whether the class has a construction to run. It looks only at the
+    /// class's id, name and folder, and may read and keep the class's module.
     pub applies: fn(&ClassDefinition) -> bool,
     /// Runs it on the instance at the given root, with the instance's
     /// variable values. The components are at their class defaults.
@@ -33,6 +34,17 @@ inventory::collect!(ConstructionHook);
 /// The hook that constructs `def`'s instances, when one does.
 pub(crate) fn hook_for(def: &ClassDefinition) -> Option<&'static ConstructionHook> {
     inventory::iter::<ConstructionHook>().find(|hook| (hook.applies)(def))
+}
+
+/// Let the hooks read a class's module before an instance of it is built, so
+/// that building reads no file. Call off the UI thread.
+pub fn read_ahead(entry: &ClassEntry) {
+    hook_for(&ClassDefinition {
+        id: entry.id.clone(),
+        name: entry.name.clone(),
+        dir: entry.dir.clone(),
+        ..Default::default()
+    });
 }
 
 /// Whether instances of `def` are shaped by a construction hook, so a change

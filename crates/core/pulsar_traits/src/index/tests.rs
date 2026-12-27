@@ -476,3 +476,16 @@ fn what_ships_says_what_the_plugins_classes_implement() {
     let game = TraitIndex::load(root.path()).unwrap();
     assert!(game.db().implements(class, "TestGreeter"));
 }
+
+#[test]
+fn a_rebuild_that_finds_nothing_new_leaves_the_stored_index_alone() {
+    let project = tempfile::tempdir().unwrap();
+    let stored = project.path().join(INDEX_RELATIVE_PATH);
+    TraitIndex::rebuild(project.path()).unwrap();
+    let mut changes = engine_fs::events::subscribe();
+    TraitIndex::rebuild(project.path()).unwrap();
+    // Other tests report their own files.
+    while let Ok(event) = changes.try_recv() {
+        assert_ne!(event.path, stored, "written again");
+    }
+}

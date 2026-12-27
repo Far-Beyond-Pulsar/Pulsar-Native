@@ -11,6 +11,7 @@ use pulsar_plugins::ProjectPlugins;
 use semver::Version;
 use sha2::{Digest, Sha256};
 
+use crate::code::PluginListing;
 use crate::collisions::check_collisions;
 use crate::fetch::{releases, releases_of, Fetcher, Release};
 use crate::git;
@@ -18,6 +19,7 @@ use crate::id::{check_folder, check_package_id, GitHubRepo};
 use crate::local;
 use crate::lock::{Lock, LockedPackage};
 use crate::manifest::Manifest;
+use crate::preview::check_plugin_names;
 use crate::project::{self, disk_error, Asked, Entries, Entry, Files};
 use crate::resolve::{compatible, resolve_with, Chosen, Local, Requirement, Source, Want};
 use crate::snapshot::{hex, join, Origin, Snapshot};
@@ -69,6 +71,9 @@ pub struct Incoming {
     /// Every file and its size. Empty when the files are in the project's
     /// store already.
     pub files: Vec<(String, u64)>,
+    /// The names of its plugins: native code, built only once the person has
+    /// allowed it. Empty for a content package.
+    pub plugins: Vec<String>,
 }
 
 /// What an operation would do. Nothing in the project has changed yet.
@@ -188,6 +193,7 @@ impl Plan {
             bytes: locked.bytes,
             requires: locked.requires.clone(),
             files,
+            plugins: snapshot.plugins.iter().map(|p| p.name.clone()).collect(),
         })
     }
 }
@@ -351,6 +357,17 @@ fn plan_of(
         return refused("together the packages are larger than a project may hold");
     }
     check_collisions(project, &snapshots, extra.retire.as_deref())?;
+    let plugins: Vec<PluginListing> = snapshots
+        .values()
+        .flat_map(|s| s.plugins.iter().cloned())
+        .collect();
+    check_plugin_names(project, &plugins)?;
+    let mut notes = extra.notes;
+    for (id, _) in snapshots.iter().filter(|(_, s)| !s.plugins.is_empty()) {
+        notes.push(format!(
+            "`{id}` has native code: it is not built until it is allowed (`pulsar allow {id}`)"
+        ));
+    }
 
     let changes = changes(&before.lock_or_empty(), &lock);
 
@@ -377,7 +394,7 @@ fn plan_of(
         changes,
         download_bytes,
         turn_on: turn_on.into_iter().collect(),
-        notes: extra.notes,
+        notes,
         used_by: Vec::new(),
         used_by_incomplete: false,
         retire: extra.retire,
@@ -505,7 +522,32 @@ pub(crate) fn newest_release(
     Ok((found, Asked::Version(version)))
 }
 
+/// Adds a content package. One with plugins is refused: adding it takes a
+/// caller that shows a person its code, [`plan_add_with_code`].
 pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
+    let plan = plan_add_with_code(ctx, project, request)?;
+    let with_plugins = plan
+        .changes
+        .iter()
+        .filter(|change| change.from.is_none())
+        .find(|change| {
+            let snapshot = plan.snapshots.get(&change.id);
+            snapshot.is_some_and(|s| !s.plugins.is_empty())
+        })
+        .map(|change| change.id.clone());
+    if let Some(id) = with_plugins {
+        return refused(format!(
+            "`{id}` has plugins: native code that runs with your rights. Add it with \
+             `pulsar add --allow-code`"
+        ));
+    }
+    Ok(plan)
+}
+
+/// [`plan_add`] for a package that may have plugins. Applying the plan writes
+/// their source into the project's store and allows nothing: it is not built
+/// until `pulsar_project::package_plugins` has a permission for it.
+pub fn plan_add_with_code(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
     check_project(project)?;
     let before = Files::read(project)?;
     let mut entries = before.entries()?;
@@ -566,7 +608,21 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
             ));
         }
     }
-    finish(fetcher, before, &entries, chosen, &locals, notes)
+    let plan = finish(fetcher, before, &entries, chosen, &locals, notes)?;
+    // What a plugin downloads from a vendor is accepted and kept per plugin,
+    // and that is not wired up for packages yet.
+    if let Some(id) = plan
+        .snapshots
+        .iter()
+        .find(|(_, s)| s.plugins.iter().any(|p| !p.external.is_empty()))
+        .map(|(id, _)| id)
+    {
+        return refused(format!(
+            "`{id}` has a plugin that downloads files from a vendor, which a package's plugin \
+             cannot do yet"
+        ));
+    }
+    Ok(plan)
 }
 
 pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> {
