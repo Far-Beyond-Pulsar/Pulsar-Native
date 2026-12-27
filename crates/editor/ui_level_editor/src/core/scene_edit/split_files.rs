@@ -80,8 +80,9 @@ impl OnDisk {
 /// What the editor knows of the files of a level that is open ([`Handle`]).
 pub struct Files {
     on_disk: OnDisk,
-    /// Objects the world was given when the level opened, and those that a save
-    /// wrote or tried to. One of these that is not there any more was deleted.
+    /// Objects the world was given when the level opened, those that a save wrote
+    /// or tried to, and those that were deleted before a hand-over. One of these
+    /// that is not there any more was deleted.
     came_in: HashSet<ObjectId>,
     /// The region of every object the files have, but for those that are in
     /// none.
@@ -222,6 +223,26 @@ pub(super) fn opened(
     });
     let open = world.extension::<Open>();
     *open.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
+}
+
+/// The objects of the files that were deleted from `world` and that no save has
+/// deleted yet. An object that did not come in is none of them.
+pub(crate) fn deleted(world: &World) -> Vec<ObjectId> {
+    let Some(files) = files_of(world) else {
+        return Vec::new();
+    };
+    let files = lock(&files);
+    let gone = files.came_in.iter();
+    let gone = gone.filter(|id| world.entity_for(id).is_none());
+    gone.cloned().collect()
+}
+
+/// The objects `ids` are not in `world` because the editor before this one
+/// [`deleted`] them.
+pub(super) fn were_deleted(world: &World, ids: &[ObjectId]) {
+    if let Some(files) = files_of(world) {
+        lock(&files).came_in.extend(ids.iter().cloned());
+    }
 }
 
 /// What is solid in closed regions is not known, for who asks (a navmesh).

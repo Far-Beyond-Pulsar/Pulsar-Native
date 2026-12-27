@@ -519,7 +519,7 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
 }
 
 /// Replace what is in `world` with `prepared`, in one go.
-pub(super) fn hydrate(
+pub(crate) fn hydrate(
     world: &mut World,
     prepared: &mut PreparedLevel,
     registry: &ClassRegistry,
@@ -574,6 +574,9 @@ pub(crate) struct PreparedLevel {
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Every object of a level with closed regions, in the level's order.
     order: Vec<ObjectId>,
+    /// Objects that the editor before this one deleted and did not save. The
+    /// next save deletes their files.
+    pub(crate) deleted: Vec<ObjectId>,
 }
 
 impl PreparedLevel {
@@ -695,10 +698,7 @@ pub(crate) fn prepare_level_contents_for_hydration(
         prepared.regions = level_files::regions_of(&level, &placeless(&level));
         prepared.split = Some(split);
     }
-    // Everything in the files that is not in the contents was deleted.
-    if let Some(split) = &prepared.split {
-        prepared.object_ids = split.ids().map(str::to_owned).collect();
-    }
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
     Ok(prepared)
 }
 
@@ -745,6 +745,7 @@ pub(crate) fn prepare_new_level_for_hydration(
             closed: BTreeSet::new(),
             closed_objects: BTreeMap::new(),
             order: Vec::new(),
+            deleted: Vec::new(),
         }),
     }
 }
@@ -832,6 +833,7 @@ fn prepare_level_value_for_hydration<P: AsRef<Path>>(
         closed: BTreeSet::new(),
         closed_objects: BTreeMap::new(),
         order: Vec::new(),
+        deleted: Vec::new(),
     })
 }
 
@@ -987,6 +989,7 @@ fn finish_prepared_hydration_with_registry(
         prepared.closed.clone(),
         closed_objects,
     );
+    super::split_files::were_deleted(world, &prepared.deleted);
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
     // slot (`docs/public/docs/engine-dev/scene-data/frames.md`).
@@ -1058,6 +1061,7 @@ mod interactive_hydration_tests {
                 closed: BTreeSet::new(),
                 closed_objects: BTreeMap::new(),
                 order: Vec::new(),
+                deleted: Vec::new(),
             };
             {
                 let mut store = loading_scene.write();

@@ -16,7 +16,7 @@ use engine_fs::virtual_fs;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::scene_edit::{level_io, LevelEditorCameraState, ObjectId};
+use crate::scene_edit::{level_io, split_files, LevelEditorCameraState, ObjectId};
 use crate::ui::save::{snapshot, SaveKind};
 use crate::LevelEditorState;
 
@@ -35,6 +35,11 @@ pub(crate) struct Level {
     contents: Option<PathBuf>,
     pub camera: Option<LevelEditorCameraState>,
     pub selection: Vec<ObjectId>,
+    /// Objects of a split level that were deleted, but whose files are there:
+    /// the level was not saved since. The contents cannot say it, as they also
+    /// lack an object whose file could not be read, which has to stay.
+    #[serde(default)]
+    pub deleted: Vec<ObjectId>,
 }
 
 impl Level {
@@ -84,6 +89,7 @@ fn write_level(
     if path.is_none() && !unsaved {
         return Ok(None);
     }
+    let mut deleted = Vec::new();
     if unsaved {
         // A save keeps what it does not know of the file it replaces.
         let saved = path
@@ -97,12 +103,16 @@ fn write_level(
         }
         let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
         level_io::write_level(snapshot, file)?;
+        // After the snapshot: what is deleted in between is then in both, and
+        // an object that is in the contents is not deleted.
+        deleted = split_files::deleted(&state.read().scene.world());
     }
     Ok(Some(Level {
         path,
         contents: unsaved.then(|| file.to_owned()),
         camera,
         selection,
+        deleted,
     }))
 }
 
@@ -224,6 +234,50 @@ mod tests {
         assert_eq!(names, ["House", "Tower"]);
     }
 
+    /// The next editor's save deletes the file of an object this one deleted.
+    #[test]
+    fn a_deletion_in_a_split_level_goes_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("town.level");
+        let state = Arc::new(RwLock::new(LevelEditorState::new()));
+        add(&state, "House");
+        add(&state, "Tower");
+        crate::ui::save::save_now(&state, &path, None).unwrap();
+        level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+        {
+            let mut state = state.write();
+            level_io::load_from_file(&mut state.scene.world_mut(), &path).unwrap();
+            state.scene.set_current_scene(Some(path.clone()), false);
+        }
+        let tower = {
+            let state = state.read();
+            let all = crate::scene_edit::objects::get_all_objects(&state.scene.world());
+            all.into_iter().find(|it| it.name == "Tower").unwrap().id
+        };
+        execute_command(&mut state.write(), SceneCommand::RemoveObject { id: tower });
+        let file = folder.path().join("next/0.level");
+        let level = write_level(&state, None, &file).unwrap().unwrap();
+
+        let contents = level.unsaved().unwrap().unwrap();
+        let mut prepared = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
+        assert_eq!(level.deleted.len(), 1);
+        prepared.deleted.clone_from(&level.deleted);
+        let next = Arc::new(RwLock::new(LevelEditorState::new()));
+        {
+            let mut state = next.write();
+            let registry = Default::default();
+            let mut world = state.scene.world_mut();
+            level_io::hydrate(&mut world, &mut prepared, &registry, &mut |_| {});
+            drop(world);
+            state.scene.set_current_scene(Some(path.clone()), false);
+        }
+        crate::ui::save::save_now(&next, &path, None).unwrap();
+        let saved = level_files::read(&path).unwrap().level;
+        let objects = saved["objects"].as_array().unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0]["name"], "House");
+    }
+
     #[test]
     fn a_level_nobody_opened_again_goes_on_to_the_next_editor() {
         let folder = tempfile::tempdir().unwrap();
@@ -235,6 +289,7 @@ mod tests {
             contents,
             camera: None,
             selection: vec![],
+            deleted: vec![],
         };
         let left = [level(Some(first.join("0.level"))), level(None)];
 
