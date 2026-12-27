@@ -5,8 +5,9 @@
 //! server knew of, and of two with the same number that of the zone further on
 //! in the map. So all servers come to the same, whoever was away.
 //!
-//! A store keeps the settings without their numbers. After all servers began
-//! anew they agree in the same way.
+//! A store keeps the settings without their numbers. When all servers begin
+//! anew and their stores differ, the setting of the zone furthest on in the map
+//! holds, also when its store is the oldest.
 //!
 //! **Limit.** A server that has not heard the others since it began, or since
 //! it was cut off, may set a layer with a lower number than theirs. When they

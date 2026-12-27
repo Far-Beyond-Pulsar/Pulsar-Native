@@ -375,6 +375,10 @@ fn prepare(
     // What the save knows about is there from the start and stays. So does what
     // only this zone has: no other server could say where it is. The scenery of
     // a level is on every server, and each has what is around its players.
+    //
+    // Limit: what is in a layer leaves with it, also under an object that one
+    // zone has. What is out when that object goes to another zone does not go
+    // with it and is lost there.
     let mut kept = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
