@@ -115,12 +115,13 @@ mod tests {
     use super::*;
     use std::sync::mpsc::{channel, Receiver, Sender};
 
-    /// Takes a line only when it is told to, and passes it on.
+    /// Takes a line only when it is told to, or after a while so that a test
+    /// fails and does not hang, and passes it on.
     struct Slow(Receiver<()>, Sender<Vec<u8>>);
 
     impl Write for Slow {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            let _ = self.0.recv();
+            let _ = self.0.recv_timeout(Duration::from_secs(5));
             let _ = self.1.send(bytes.to_vec());
             Ok(bytes.len())
         }
@@ -137,7 +138,7 @@ mod tests {
         let (go_on, told) = channel();
         let (written, read) = channel();
         let (mut lines, guard) = on_a_thread(Slow(told, written));
-        // Would never return if a line were written here.
+        // Would take a while if a line were written here.
         for line in [b"0\n", b"1\n", b"2\n"] {
             lines.write_all(line).unwrap();
         }
