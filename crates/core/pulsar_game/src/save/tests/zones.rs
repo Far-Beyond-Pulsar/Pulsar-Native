@@ -536,6 +536,27 @@ fn who_goes_where_their_folder_is_gone_keeps_their_place() {
     assert_eq!(store.world.parent_of(npc), None);
 }
 
+/// A space without a component is no folder: one zone has it with all that is
+/// in it, scenery too, and it goes to the next one whole.
+#[test]
+fn a_space_goes_with_all_that_is_in_it() {
+    for prop in [
+        json!({ "rigid_frame": true }),
+        json!({ "content_space": 1 }),
+    ] {
+        let mut land = Land::new(camp_project(prop));
+        for id in ["camp", "tent", "npc0", "npc1"] {
+            assert_eq!(have(&mut land, id), [true, false, false], "{id}");
+        }
+        land.put(0, "camp", INSIDE[2].1);
+        land.until(|land| land.has(2, "camp"));
+        for id in ["camp", "tent", "npc0", "npc1"] {
+            assert_eq!(have(&mut land, id), [false, false, true], "{id}");
+        }
+        assert_stands(&mut land, 2, "tent", [-28.0, 0.0, 0.0]);
+    }
+}
+
 /// Who acts goes from zone to zone by themselves, in and out of a folder that
 /// every zone has. The scenery beside them is in every zone all the time, also
 /// when its layer was off as they went.

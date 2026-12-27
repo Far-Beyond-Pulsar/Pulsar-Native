@@ -6,7 +6,8 @@ use engine_backend::scene::SceneWorldExt;
 use pulsar_scenedb::{Entity, World};
 
 /// The folders of a level with something in them that one zone alone has, by
-/// their ids. A folder has no component, and is under nothing but folders.
+/// their ids. A folder has no component, is no space of its own (a rigid frame or
+/// a content space), and is under nothing but folders.
 ///
 /// Every zone has all of them for as long as the level is played, for what is
 /// in them may come from another zone. A thing goes from zone to zone out of

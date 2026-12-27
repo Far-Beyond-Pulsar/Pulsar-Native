@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use engine_backend::scene::hierarchy_transform::to_matrix;
 use engine_backend::scene::{is_one_servers, PreparedLevelFile, TransformValue};
 use glam::DMat4;
+use pulsar_world_registry::pulsar_scene_model::frames::FRAME_PROP;
+use pulsar_world_registry::pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 
 use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
@@ -74,10 +76,15 @@ pub(in crate::tick) fn take_part(level: &mut PreparedLevelFile, map: &ZoneMap, m
                     Some(folder) => folder * own,
                     None => own,
                 };
+                // A space moves with all that is in it, so one zone has it whole.
+                let is_space = [FRAME_PROP, CONTENT_SPACE_PROP]
+                    .iter()
+                    .any(|prop| object.props.contains_key(*prop));
+                let is_folder = !is_space && records_of(id).is_empty();
                 Placed {
                     top: id,
                     folder: above.map(|(folder, _)| *folder),
-                    axes: records_of(id).is_empty().then_some(at),
+                    axes: is_folder.then_some(at),
                     zone: map.begins_with(at.w_axis.truncate().to_array()),
                 }
             }
