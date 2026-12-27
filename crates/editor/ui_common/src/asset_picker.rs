@@ -1,3 +1,5 @@
+use crate::in_task::InTask as _;
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -211,6 +213,35 @@ impl RenderOnce for AssetPickerControl {
 }
 
 impl AssetPicker {
+    /// Add the project's assets to what is offered, after Create and in path
+    /// order, and request the selected one's thumbnail again if it was not
+    /// among the items yet.
+    fn add_assets(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let mut by_path: std::collections::BTreeMap<String, AssetItem> = Default::default();
+        let mut create = Vec::new();
+        for item in self.items.drain(..) {
+            match item.path.clone() {
+                Some(path) => {
+                    by_path.insert(path, item);
+                }
+                None => create.push(item),
+            }
+        }
+        for path in paths {
+            by_path.entry(path.clone()).or_insert_with(|| AssetItem {
+                display_name: Path::new(&path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone()),
+                path: Some(path),
+            });
+        }
+        self.items = create.into_iter().chain(by_path.into_values()).collect();
+        self.searchable_list
+            .update(cx, |list, cx| list.set_items(self.items.clone(), cx));
+        cx.notify();
+    }
+
     /// Include Create as the first result when it matches the search.
     pub fn with_create_action(
         mut self,
@@ -262,10 +293,15 @@ impl AssetPicker {
             assets.insert(normalize_asset_path(&builtin));
         }
 
-        if let Some(root) = project_root.as_ref() {
-            for path in query_assets(root, &queries) {
-                assets.insert(path);
-            }
+        // The project's own assets come from the file index, which may have to
+        // be opened (and filled) first: asked for in a task, added when in.
+        if let Some(root) = project_root.clone() {
+            cx.in_task(
+                TaskDescription::new("List assets for a picker", "assets", TaskDuration::Short),
+                move |_| query_assets(&root, &queries),
+                |picker: &mut Self, paths, cx| picker.add_assets(paths, cx),
+            )
+            .detach();
         }
 
         let items: Vec<AssetItem> = assets

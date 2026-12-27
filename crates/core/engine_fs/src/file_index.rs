@@ -7,6 +7,7 @@
 mod asset_deps;
 mod asset_ids;
 mod classify;
+mod deferred;
 mod link_generation;
 mod query;
 mod registry;

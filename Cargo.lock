@@ -682,45 +682,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "asn1-rs"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7f43a50ac4fdca5df8e885c21b835997f0a1cdee65494a6847694a98652d9d8"
-dependencies = [
- "asn1-rs-derive",
- "asn1-rs-impl",
- "displaydoc",
- "nom 7.1.3",
- "num-traits",
- "rusticata-macros",
- "thiserror 2.0.20",
- "time",
-]
-
-[[package]]
-name = "asn1-rs-derive"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3109e49b1e4909e9db6515a30c633684d68cdeaa252f215214cb4fa1a5bfee2c"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "synstructure",
-]
-
-[[package]]
-name = "asn1-rs-impl"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b18050c2cd6fe86c3a76584ef5e0baf286d038cda203eb6223df2cc413565f7"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "assert_type_match"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3686,20 +3647,6 @@ checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
  "pem-rfc7468 1.0.0",
  "zeroize",
-]
-
-[[package]]
-name = "der-parser"
-version = "10.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07da5016415d5a3c4dd39b11ed26f915f52fc4e0dc197d87908bc916e51bc1a6"
-dependencies = [
- "asn1-rs",
- "displaydoc",
- "nom 7.1.3",
- "num-bigint 0.4.8",
- "num-traits",
- "rusticata-macros",
 ]
 
 [[package]]
@@ -7263,6 +7210,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-external-upscaler"
+version = "0.1.0"
+dependencies = [
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "log",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-flare"
 version = "0.1.0"
 dependencies = [
@@ -8673,6 +8631,7 @@ dependencies = [
  "helio-pass-air-light",
  "helio-pass-debug-overlay",
  "helio-pass-denoise",
+ "helio-pass-external-upscaler",
  "helio-pass-fxaa",
  "helio-pass-history",
  "helio-pass-light-tree",
@@ -11504,7 +11463,7 @@ dependencies = [
 [[package]]
 name = "naga"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -11529,7 +11488,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -13004,15 +12963,6 @@ name = "octets"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d59d30d3ad7f7e1c9a66e51c9cb71ae1c794b28ffe7053fd785defb0d180069"
-
-[[package]]
-name = "oid-registry"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12f40cff3dde1b6087cc5d5f5d4d65712f34016a03ed60e9c08dcc392736b5b7"
-dependencies = [
- "asn1-rs",
-]
 
 [[package]]
 name = "once_cell"
@@ -15386,6 +15336,7 @@ dependencies = [
  "prometheus",
  "proptest",
  "pulsar-multiplayer-core",
+ "pulsar_net",
  "quinn",
  "rand 0.10.2",
  "rcgen",
@@ -15663,6 +15614,7 @@ dependencies = [
  "openxr",
  "parking_lot 0.12.5",
  "parking_lot_core 0.9.12",
+ "pem",
  "pollster 1.0.1",
  "profiling_api",
  "pulsar_class",
@@ -15864,6 +15816,7 @@ dependencies = [
  "bytes",
  "js-sys",
  "parking_lot 0.12.5",
+ "pem",
  "quinn-proto",
  "rcgen",
  "ring",
@@ -17736,11 +17689,8 @@ version = "0.14.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "091e7a8e7d86e6feb87a27ce8e2cba29d49eff9507afeebefab7eeb2ca667fb4"
 dependencies = [
- "pem",
- "ring",
  "rustls-pki-types",
  "time",
- "x509-parser",
  "yasna",
 ]
 
@@ -18459,15 +18409,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
-]
-
-[[package]]
-name = "rusticata-macros"
-version = "4.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faf0c4a6ece9950b9abdb62b1cfcf2a68b3b67a10ba445b3bb85be2a293d0632"
-dependencies = [
- "nom 7.1.3",
 ]
 
 [[package]]
@@ -22344,6 +22285,7 @@ name = "ui_about"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "engine_state",
  "gpui-ce",
  "image",
  "smallvec",
@@ -22414,6 +22356,7 @@ dependencies = [
  "pulsar_auth",
  "pulsar_language",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -22990,12 +22933,15 @@ dependencies = [
 name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_state",
  "gpui-ce",
  "inventory",
  "plugin_manager",
  "pulsar_plugins",
  "pulsar_project",
+ "reqwest 0.13.4",
+ "smol",
  "tracing",
  "ui",
  "ui_common",
@@ -23620,6 +23566,7 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_fs",
+ "helio",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_content",
@@ -23627,6 +23574,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
  "vehicles_assets",
  "vehicles_component",
  "vehicles_editor",
@@ -24269,7 +24217,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.1",
@@ -24298,7 +24246,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -24332,7 +24280,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24340,7 +24288,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24348,7 +24296,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24356,7 +24304,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "wgpu-hal",
 ]
@@ -24364,7 +24312,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -24418,7 +24366,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "naga",
  "wgpu-types 31.0.1",
@@ -24427,7 +24375,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "cfg-if 1.0.4",
  "lock_api",
@@ -24455,7 +24403,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#a6a82b95de091b6ea6087499ef64ea9d3477203d"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#d177a0f0a3a5fe4262b8449f9fd4a102c19911b9"
 dependencies = [
  "bitflags 2.13.1",
  "bytemuck",
@@ -25462,24 +25410,6 @@ name = "x11rb-protocol"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
-
-[[package]]
-name = "x509-parser"
-version = "0.18.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d43b0f71ce057da06bc0851b23ee24f3f86190b07203dd8f567d0b706a185202"
-dependencies = [
- "asn1-rs",
- "data-encoding",
- "der-parser",
- "lazy_static",
- "nom 7.1.3",
- "oid-registry",
- "ring",
- "rusticata-macros",
- "thiserror 2.0.20",
- "time",
-]
 
 [[package]]
 name = "xattr"

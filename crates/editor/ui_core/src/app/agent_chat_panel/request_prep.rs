@@ -110,7 +110,7 @@ fn plan_mode_keeps(name: &str, plan_mode: bool) -> bool {
     !plan_mode || agent_chat_tools::is_read_only(name)
 }
 
-/// The git-checkpoint instruction block (see `.agents/AGENT_CHAT_PERMISSIONS.md`):
+/// The git-checkpoint instruction block (see `docs/public/docs/engine-dev/editor/agent-chat-permissions.md`):
 /// the agent owns its commits. Kept to a few lines — it rides on every request.
 const GIT_CHECKPOINT_INSTRUCTIONS: &str = "\
 ## Git checkpoints

@@ -140,7 +140,8 @@ pulsar_language = { workspace = true }
 engine_class_derive = { workspace = true }
 tempfile = { workspace = true }
 # Certificates for a server that browsers join (src/net/browsers.rs).
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false }
+pem = "3"
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }

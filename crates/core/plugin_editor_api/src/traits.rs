@@ -8,7 +8,7 @@
 //!
 //! There is no new vtable and no host callback to link against: a plugin's
 //! copy of `pulsar_reflection` shares the editor's registries (see
-//! `.agents/PLUGIN_SYSTEM.md`), so these functions read what the host
+//! `docs/public/docs/engine-dev/foundations/plugin-system.md`), so these functions read what the host
 //! published. A plugin that is not Rust reads the same data as JSON
 //! ([`ProjectTraits::to_json`]).
 //!

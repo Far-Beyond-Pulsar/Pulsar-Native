@@ -8,8 +8,8 @@ use anyhow::{Context, Result};
 use quinn::{
     crypto::rustls::QuicClientConfig, Endpoint, RecvStream, SendStream, ServerConfig, VarInt,
 };
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rcgen::{CertificateParams, DistinguishedName, DnType};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::{
     net::SocketAddr,
     path::Path,
@@ -341,11 +341,7 @@ impl QuicServer {
             .distinguished_name
             .push(DnType::OrganizationName, "Pulsar");
 
-        let key_pair = KeyPair::generate()?;
-        let cert = params.self_signed(&key_pair)?;
-
-        let cert_der = cert.der().clone();
-        let key_der = PrivatePkcs8KeyDer::from(key_pair.serialize_der());
+        let (cert_der, key_der) = pulsar_net::game::self_signed(params)?;
 
         Ok((vec![cert_der], PrivateKeyDer::Pkcs8(key_der)))
     }

@@ -1,4 +1,4 @@
-//! Mesh impostors end to end, headless (`.agents/MESH_IMPOSTOR_PLAN.md`): a
+//! Mesh impostors end to end, headless (`docs/public/docs/engine-dev/geometry/mesh-impostors.md`): a
 //! dense mesh with `impostor` on, small enough on screen to switch, is baked
 //! in the background and then drawn from its atlas through the editor's real
 //! `HelioRenderer`; up close, and with it off, the triangles draw.

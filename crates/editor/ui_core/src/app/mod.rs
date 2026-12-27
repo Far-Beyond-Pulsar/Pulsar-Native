@@ -11,6 +11,7 @@ mod language_server_footer;
 mod layout;
 pub(crate) use layout::saved_window_bounds;
 mod class_problems;
+mod file_tabs;
 mod findings;
 mod hand_over;
 mod manual_tool_panel;

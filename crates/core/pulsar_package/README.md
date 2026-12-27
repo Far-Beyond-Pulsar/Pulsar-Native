@@ -6,4 +6,4 @@ Packages a project as a standalone game and provides the `pulsar` command-line t
 - Entry points: `package(&PackageOptions)`; the `pulsar` binary (`pulsar package`, `pulsar build-scripts`).
 - Layer: host. A host may depend on any layer (`architecture/layers.toml`).
 - Must not depend on: nothing is forbidden here: this is a host that links every script language and plugin migration it needs.
-- See: [`.agents/GAME_BUILD.md`](../../../.agents/GAME_BUILD.md), [`.agents/COOK_GRAPH_PLAN.md`](../../../.agents/COOK_GRAPH_PLAN.md).
+- See: [`docs/public/docs/engine-dev/building/game-build.md`](../../../docs/public/docs/engine-dev/building/game-build.md), [`docs/public/docs/engine-dev/building/cook-reference-graph.md`](../../../docs/public/docs/engine-dev/building/cook-reference-graph.md).

@@ -435,7 +435,7 @@ codegen-units = 16
 # repeats the debug info of everything linked into it: 10.2 GB of 27.6 GB for one test binary). Line tables
 # keep what a backtrace, the profiler and the allocation tracker read (function names and, for this
 # workspace, file:line); dependencies keep function names but lose file:line (see `[profile.dev.package]`).
-# Measured in .agents/BUILD_LESSONS.md section 10. For a debugger session that needs more, build once with
+# Measured in docs/public/docs/engine-dev/building/build-lessons.md section 10. For a debugger session that needs more, build once with
 # CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
@@ -828,6 +828,7 @@ helio-gi-api = { path = "plugins/vendor/gi/api" }
 helio-pass-gi = { path = "plugins/vendor/gi/feature" }
 helio-pass-sky = { path = "plugins/vendor/sky/feature" }
 helio-pass-tsr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-tsr" }
+helio-pass-external-upscaler = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-external-upscaler" }
 helio-pass-billboard = { path = "plugins/vendor/view_icons/feature" }
 view-icons-api = { path = "plugins/vendor/view_icons/api" }
 view_icons_plugin = { path = "plugins/vendor/view_icons" }

@@ -5,7 +5,7 @@
 //! A kind registers a [`PickRegistration`]: its object's pick shape (a box, a
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
-//! kind. (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
+//! kind. (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections A and B.)
 mod proxy;
 #[cfg(feature = "render")]
 mod surface;
