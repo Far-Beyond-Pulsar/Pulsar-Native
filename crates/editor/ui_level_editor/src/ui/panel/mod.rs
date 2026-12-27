@@ -325,7 +325,11 @@ impl Render for LevelEditorPanel {
         let (mode, context) = {
             let state = self.shared_state.read();
             let mode = state.editor.tool_mode_registry.selected_id();
-            let extra = state.editor.tool_mode_registry.selected().key_context(&state);
+            let extra = state
+                .editor
+                .tool_mode_registry
+                .selected()
+                .key_context(&state);
             (mode, format!("LevelEditor {extra}"))
         };
         let mut content = v_flex()
