@@ -27,8 +27,8 @@ use glam::{DVec3, Vec3};
 use gpui::{
     canvas, div, px, wgpu_surface, App, Bounds, Context, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, Pixels, Point, Render, ScrollWheelEvent, Styled as _,
-    MouseUpEvent, Subscription, SurfaceColorConversion, WgpuSurfaceHandle, Window,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollWheelEvent,
+    Styled as _, Subscription, SurfaceColorConversion, WgpuSurfaceHandle, Window,
 };
 use pulsar_scene_model::SceneWorldExt as _;
 use pulsar_scenedb::Entity;
