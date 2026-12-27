@@ -1,8 +1,9 @@
-//! Loads the open project's own plugins into the running editor. Opening a
+//! Loads the open project's own plugins, and those of its packages from
+//! GitHub, into the running editor. Opening a
 //! project only loads libraries already built from the plugins as they are;
 //! building, which edits the engine checkout for its duration, waits for the
 //! Build button of the Extensions window. Both run in an editor task, and
-//! nothing happens for a project the user has not allowed
+//! nothing happens for code the user has not allowed
 //! (`pulsar_project::local_plugins::editor`).
 
 use std::path::{Path, PathBuf};
@@ -174,7 +175,7 @@ fn run(
     let mut failures = 0;
     for plugin in plan.build {
         let out = editor::plugin_output(root, &plugin);
-        let key = match editor::library_key(&plugin.path, &engine, target.release) {
+        let key = match editor::key_of(&plugin, &engine, target.release) {
             Ok(key) => key,
             Err(why) => {
                 failures += 1;
@@ -200,8 +201,8 @@ fn run(
         };
         let prepared = library.and_then(|library| {
             // Allowed still? A build may have taken minutes.
-            if !TrustStore::user().allows(root) {
-                return Err("this project's plugins are no longer allowed".to_owned());
+            if !editor::still_allowed(root, &TrustStore::user(), &plugin) {
+                return Err("it is no longer allowed".to_owned());
             }
             ctx.set_phase(format!("Loading {}", plugin.id));
             PluginManager::prepare_plugin(&library).map_err(|error| {

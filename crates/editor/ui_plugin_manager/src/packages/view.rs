@@ -1,11 +1,13 @@
 //! The window's part for packages: its buttons, the add form, the review,
 //! progress, and a package's details. Every text is in `locales/`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use package_manager::{AddRequest, Incoming, Overview, Peek, Plan};
+use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -17,6 +19,7 @@ use ui_common::in_task::InTask as _;
 
 use super::ops::{self, News, Running};
 use super::state::{size, Activity, Failure, FailureKind, Job, Notice, Preview, Session};
+use super::CodeState;
 use crate::model::{Entry, PackageRow, PackageState};
 use crate::screen::PluginManagerWindow;
 use editor_task_queue::{TaskDescription, TaskDuration};
@@ -31,6 +34,10 @@ pub(crate) struct Packages {
     project: Option<PathBuf>,
     /// As last read, in a task.
     pub(crate) overview: Overview,
+    /// The packages with plugins, read with the overview.
+    code: BTreeMap<String, CodeState>,
+    /// The package whose code to review once the change is written.
+    review_next: Option<String>,
     /// Why they could not be read.
     unreadable: Option<String>,
     /// The [`super::revision`] the overview is from.
@@ -83,6 +90,8 @@ impl Packages {
         Self {
             project: None,
             overview: Overview::default(),
+            code: BTreeMap::new(),
+            review_next: None,
             unreadable: None,
             loaded: None,
             loading: None,
@@ -131,6 +140,8 @@ fn title_of(job: &Job) -> String {
         Job::EditInProject(id) => t!("Packages.Progress.Edit", id = id),
         Job::ReturnToPublished(id) => t!("Packages.Progress.Return", id = id),
         Job::Look => t!("Packages.Progress.Look"),
+        Job::ReviewCode(id) => t!("Packages.Progress.ReviewCode", id = id),
+        Job::AllowCode(id) => t!("Packages.Progress.AllowCode", id = id),
     }
     .into_owned()
 }
@@ -161,6 +172,8 @@ impl PluginManagerWindow {
             self.packages.project = project;
             self.packages.session.reset();
             self.packages.overview = Overview::default();
+            self.packages.code.clear();
+            self.packages.review_next = None;
             self.packages.unreadable = None;
             self.packages.adding = false;
             self.packages.loaded = None;
@@ -217,18 +230,20 @@ impl PluginManagerWindow {
                 let cache = package_manager::user_cache_dir();
                 let stale = package_manager::shown_is_stale(&cache, &project).unwrap_or(false);
                 package_manager::overview(&cache, &project)
-                    .map(|overview| (overview, stale))
+                    .map(|overview| (overview, stale, super::code_of(&project)))
                     .map_err(|error| error.to_string())
             },
             |this, read, cx| {
                 match read {
-                    Ok((overview, stale)) => {
+                    Ok((overview, stale, code)) => {
+                        this.packages.code = code;
                         this.packages.stale = stale;
                         this.packages.overview = overview;
                         this.packages.unreadable = None;
                     }
                     Err(why) => {
                         this.packages.overview = Overview::default();
+                        this.packages.code.clear();
                         this.packages.unreadable = Some(why);
                     }
                 }
@@ -262,9 +277,14 @@ impl PluginManagerWindow {
         if matches!(job, Job::CopySample(_)) && self.packages.sample.is_none() {
             return;
         }
+        // Allowing starts from its review, never from here.
+        if matches!(job, Job::AllowCode(_)) {
+            return;
+        }
         let Some(token) = self.packages.session.begin(job.clone()) else {
             return;
         };
+        self.packages.review_next = None;
         let (news, heard) = smol::channel::unbounded();
         let title = title_of(&job);
         self.packages.running = Some(match job {
@@ -276,6 +296,7 @@ impl PluginManagerWindow {
             }
             Job::New(id) => ops::in_project(title, id, false, project, news),
             Job::EditInProject(id) => ops::in_project(title, id, true, project, news),
+            Job::ReviewCode(id) => ops::review_code(title, id, project, news),
             job => ops::plan(title, job, request, project, news),
         });
         Self::listen(token, heard, cx);
@@ -320,6 +341,25 @@ impl PluginManagerWindow {
             }
             News::Applied(result) => {
                 self.packages.session.applied(token, result);
+                // Restored files of an allowed package may have a plugin
+                // whose library is built already.
+                crate::load_project_plugins(cx);
+                self.reload(cx);
+                // Native code that was just written is shown right away.
+                if let Some(id) = self.packages.review_next.take() {
+                    if self.packages.session.notice == Some(Notice::Done) {
+                        self.start_package_job(Job::ReviewCode(id), cx);
+                    }
+                }
+            }
+            News::Reviewed(result) => {
+                self.packages.session.reviewed(token, result);
+                self.reload(cx);
+            }
+            News::Allowed(result) => {
+                self.packages.session.allowed(token, result);
+                // Its plugins can now be built for the editor.
+                crate::load_project_plugins(cx);
                 self.reload(cx);
             }
             News::Checked(result) => {
@@ -354,7 +394,20 @@ impl PluginManagerWindow {
             self.refuse(kind, cx);
             return;
         }
+        let code = match &self.packages.session.activity {
+            Activity::Review {
+                job: Job::Add | Job::ChangeVersion(_) | Job::Update(_),
+                preview,
+                ..
+            } => preview
+                .incoming
+                .iter()
+                .find(|incoming| !incoming.plugins.is_empty())
+                .map(|incoming| incoming.id.clone()),
+            _ => None,
+        };
         if let Some((token, mut plan)) = self.packages.session.confirm() {
+            self.packages.review_next = code;
             self.packages.adding = false;
             let turned = if std::mem::take(&mut self.packages.turn_on) {
                 plan.turn_on_plugins()
@@ -365,6 +418,25 @@ impl PluginManagerWindow {
                 Ok(()) => self.apply_plan(token, plan, cx),
                 Err(error) => self.packages.session.applied(token, Err(error.into())),
             }
+            cx.notify();
+        }
+    }
+
+    /// The person pressed Allow under the review of a package's code.
+    fn allow_code(&mut self, cx: &mut Context<Self>) {
+        if let Some(kind) = blocked() {
+            // The review stays, to be allowed once it has stopped.
+            self.refuse(kind, cx);
+            return;
+        }
+        let Some(project) = self.packages.project.clone() else {
+            return;
+        };
+        if let Some((token, review)) = self.packages.session.allow() {
+            let title = title_of(&Job::AllowCode(review.package.clone()));
+            let (news, heard) = smol::channel::unbounded();
+            self.packages.running = Some(ops::allow_code(title, review, project, news));
+            Self::listen(token, heard, cx);
             cx.notify();
         }
     }
@@ -550,6 +622,11 @@ impl PluginManagerWindow {
         if let Some(notice) = &self.packages.session.notice {
             let warning = cx.theme().warning;
             let (text, detail, color) = match notice {
+                Notice::Allowed(id) => (
+                    t!("Packages.Notice.Allowed", id = id).into_owned(),
+                    None,
+                    muted,
+                ),
                 Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, muted),
                 Notice::Copied(folder) => (
                     t!("Packages.Notice.Copied", folder = folder).into_owned(),
@@ -585,6 +662,18 @@ impl PluginManagerWindow {
             banners.push(banner(text, detail, Some(close), color, cx));
         }
         let warning = cx.theme().warning;
+        let waiting: Vec<&str> = self
+            .packages
+            .code
+            .iter()
+            .filter(|(_, code)| code.waiting)
+            .map(|(id, _)| id.as_str())
+            .collect();
+        if let Some(first) = waiting.first() {
+            let text = t!("Packages.Banner.Code", ids = waiting.join(", ")).into_owned();
+            let review = self.review_code_button("review-package-code-banner", first, cx);
+            banners.push(banner(text, None, Some(review), warning, cx));
+        }
         if let Some(why) = &self.packages.unreadable {
             let text = t!("Packages.Banner.Unreadable", why = why).into_owned();
             banners.push(banner(text, None, None, warning, cx));
@@ -617,6 +706,22 @@ impl PluginManagerWindow {
         banners
     }
 
+    fn review_code_button(
+        &self,
+        element: &'static str,
+        package: &str,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let package = package.to_owned();
+        Button::new(element)
+            .small()
+            .label(t!("Packages.Button.ReviewCode").into_owned())
+            .disabled(!self.packages.session.is_idle())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.start_package_job(Job::ReviewCode(package.clone()), cx)
+            }))
+    }
+
     fn restore_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
         Button::new(id)
             .small()
@@ -630,6 +735,7 @@ impl PluginManagerWindow {
     pub(crate) fn render_package_pane(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let body = match &self.packages.session.activity {
             Activity::Review { job, preview, .. } => self.render_review(job, preview, cx),
+            Activity::Consent { review } => self.render_consent(review, cx),
             _ if self.packages.adding => self.render_add_form(cx),
             _ if self.packages.making => self.render_new_form(cx),
             _ => return None,
@@ -659,7 +765,7 @@ impl PluginManagerWindow {
         ];
         let mut body = vec![
             heading(t!("Packages.Add.Title").into_owned(), cx),
-            text_line(t!("Packages.Add.ContentOnly").into_owned(), cx),
+            text_line(t!("Packages.Add.Code").into_owned(), cx),
         ];
         body.extend(fields.map(|(label, input)| {
             v_flex()
@@ -743,10 +849,18 @@ impl PluginManagerWindow {
             | Job::CheckUpdates
             | Job::CopySample(_)
             | Job::New(_)
-            | Job::EditInProject(_) => (
+            | Job::EditInProject(_)
+            | Job::ReviewCode(_)
+            | Job::AllowCode(_) => (
                 t!("Packages.Review.Title.Restore"),
                 t!("Packages.Button.Confirm.Restore"),
             ),
+        };
+        let with_code = preview.incoming.iter().any(|i| !i.plugins.is_empty());
+        let confirm = if with_code && *job == Job::Add {
+            t!("Packages.Button.Confirm.AddCode")
+        } else {
+            confirm
         };
         let mut body = vec![
             heading(title.into_owned(), cx),
@@ -884,6 +998,80 @@ impl PluginManagerWindow {
         body
     }
 
+    /// What a package's native code is, for the person to allow or not. Every
+    /// crate is listed: the permission covers exactly these.
+    fn render_consent(&self, review: &Review, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let title = t!(
+            "Packages.Code.Title",
+            id = &review.package,
+            version = &review.version
+        );
+        let warning = |text: String, cx: &mut Context<Self>| {
+            div()
+                .text_xs()
+                .text_color(cx.theme().warning)
+                .child(text)
+                .into_any_element()
+        };
+        let mut body = vec![
+            heading(title.into_owned(), cx),
+            warning(t!("Packages.Code.Warning").into_owned(), cx),
+        ];
+        if review.other_engine {
+            let here = package_manager::engine_version();
+            let text = match &review.engine {
+                Some(wrote) => t!("Packages.Code.OtherEngine", wrote = wrote, here = here),
+                None => t!("Packages.Code.UnknownEngine", here = here),
+            };
+            body.push(warning(text.into_owned(), cx));
+        }
+        body.push(heading(t!("Packages.Code.Plugins").into_owned(), cx));
+        body.extend(
+            review
+                .plugins
+                .iter()
+                .map(|(id, name)| text_line(format!("{name} ({id})"), cx)),
+        );
+        body.push(heading(t!("Packages.Code.Crates").into_owned(), cx));
+        if review.crates.is_empty() {
+            body.push(text_line(t!("Packages.Code.NoCrates").into_owned(), cx));
+        }
+        body.extend(review.crates.iter().map(|line| {
+            div()
+                .font_family("monospace")
+                .child(text_line(line.clone(), cx))
+                .into_any_element()
+        }));
+        body.push(text_line(t!("Packages.Code.Scope").into_owned(), cx));
+        body.push(
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("allow-package-code")
+                        .small()
+                        .primary()
+                        .label(
+                            if review.other_engine {
+                                t!("Packages.Button.TryAnyway")
+                            } else {
+                                t!("Packages.Button.AllowCode")
+                            }
+                            .into_owned(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.allow_code(cx))),
+                )
+                .child(
+                    Button::new("keep-package-code-out")
+                        .small()
+                        .ghost()
+                        .label(t!("Packages.Button.NotNow").into_owned())
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_packages(cx))),
+                )
+                .into_any_element(),
+        );
+        body
+    }
+
     /// A package's details, in the details pane.
     pub(crate) fn render_package_details(
         &self,
@@ -936,6 +1124,21 @@ impl PluginManagerWindow {
         }
 
         let mut actions = Vec::new();
+        if let Some(code) = self.packages.code.get(&info.id) {
+            let plugins = code.plugins.join(", ");
+            lines.push(t!("Packages.Code.Has", plugins = plugins).into_owned());
+            lines.push(if code.allowed && code.other_engine {
+                t!("Packages.Code.HeldBack").into_owned()
+            } else if code.allowed {
+                t!("Packages.Code.Allowed").into_owned()
+            } else {
+                t!("Packages.Code.NotAllowed").into_owned()
+            });
+            actions.push(
+                self.review_code_button("review-package-code", &info.id, cx)
+                    .into_any_element(),
+            );
+        }
         if let PackageState::Update(version) = &row.state {
             let id = info.id.clone();
             actions.push(
@@ -1283,6 +1486,15 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
         t!("Packages.Details.License", license = license).into_owned(),
         cx,
     ));
+    if !incoming.plugins.is_empty() {
+        let plugins = incoming.plugins.join(", ");
+        block = block.child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().warning)
+                .child(t!("Packages.Review.Code", plugins = plugins).into_owned()),
+        );
+    }
     if !incoming.requires.is_empty() {
         let ids = incoming.requires.join(", ");
         block = block.child(text_line(

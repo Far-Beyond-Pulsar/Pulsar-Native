@@ -13,7 +13,7 @@ use pulsar_class::ClassRegistry;
 use pulsar_content::ContentRoot;
 use pulsar_traits::{TraitIndex, WorldRoles};
 
-use crate::scripting::driver::ScriptingConfig;
+use crate::scripting::driver::{ClassModules, ScriptingConfig};
 
 /// Each part is taken once, by the step that would have read it.
 #[derive(Clone, Default)]
@@ -37,7 +37,7 @@ pub(crate) struct PlayScripts {
     pub(crate) config: ScriptingConfig,
     pub(crate) traits: Arc<TraitIndex>,
     /// The classes' compiled modules, whose events are declared at the start.
-    pub(crate) modules: Vec<pulsar_script_vm::Module>,
+    pub(crate) modules: ClassModules,
 }
 
 #[derive(Clone)]
@@ -58,6 +58,10 @@ impl PlayContent {
         // before they are scanned for.
         crate::tick::export_code_classes(&content);
         let registry = ClassRegistry::scan(content.root());
+        // The level's instances are constructed on the UI thread.
+        for entry in registry.entries() {
+            pulsar_class::construction::read_ahead(entry);
+        }
         // What plugins read as a session begins; each keeps it for that.
         for hook in engine_backend::scene::game_hooks::game_session_prepares() {
             (hook.prepare)(content.root());
