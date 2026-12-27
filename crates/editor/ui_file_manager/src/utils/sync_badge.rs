@@ -177,6 +177,9 @@ pub struct SyncBadges {
     /// Whether the last frame said editing is refused.
     locked: Rc<Cell<bool>>,
     subscription: u64,
+    /// How often the watch repainted the view.
+    #[cfg(test)]
+    repaints: Rc<Cell<usize>>,
     _watch: Task<()>,
 }
 
@@ -202,6 +205,10 @@ impl SyncBadges {
         let subscription = store.subscribe(move || {
             let _ = changes.try_send(());
         });
+        #[cfg(test)]
+        let repaints = Rc::new(Cell::new(0));
+        #[cfg(test)]
+        let counted = repaints.clone();
         let watch = cx.spawn(async move |view, cx| {
             while changed_rx.recv().await.is_ok() {
                 let changed = drawn_locked.get() == store.may_edit()
@@ -209,8 +216,12 @@ impl SyncBadges {
                         .borrow()
                         .iter()
                         .any(|(path, (folder, drawn))| badge_of(store, path, *folder) != *drawn);
-                if changed && view.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
+                if changed {
+                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                    #[cfg(test)]
+                    counted.set(counted.get() + 1);
                 }
                 cx.background_executor().timer(COALESCE).await;
             }
@@ -220,6 +231,8 @@ impl SyncBadges {
             shown,
             locked,
             subscription,
+            #[cfg(test)]
+            repaints,
             _watch: watch,
         }
     }
@@ -239,6 +252,20 @@ impl SyncBadges {
             .values()
             .filter(|(_, badge)| badge.is_some())
             .count()
+    }
+
+    /// The badge the last frame drew for `path`.
+    #[cfg(test)]
+    pub(crate) fn drawn_badge(&self, path: &Path) -> Option<SyncBadge> {
+        let shown = self.shown.borrow();
+        shown.get(path)?.1.as_ref().map(|badge| badge.sync)
+    }
+
+    /// How often a changed badge repainted the view. Its other repaints (a
+    /// listing or an import state that arrives) are not counted.
+    #[cfg(test)]
+    pub(crate) fn repaints(&self) -> usize {
+        self.repaints.get()
     }
 
     /// Forget the rows of the last frame; call at the start of `render`.

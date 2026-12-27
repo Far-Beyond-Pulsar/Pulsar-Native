@@ -259,7 +259,14 @@ impl FileTypeDefinition {
     /// type, its marker file and template structure. `name` replaces
     /// `New<DisplayName>` as the stem when given (still numbered on a clash).
     /// Returns the path created.
-    pub fn create_asset(&self, folder: &Path, name: Option<&str>) -> Result<PathBuf, String> {
+    ///
+    /// `taken` says which other paths are not free, though nothing is there.
+    pub fn create_asset(
+        &self,
+        folder: &Path,
+        name: Option<&str>,
+        mut taken: impl FnMut(&Path) -> bool,
+    ) -> Result<PathBuf, String> {
         if !self.is_creatable() {
             return Err(format!(
                 "'{}' files are imported or produced by a tool, not created empty",
@@ -277,7 +284,7 @@ impl FileTypeDefinition {
         let ext = &self.extension;
         let mut path = join_path(folder, &format!("{stem}.{ext}"));
         let mut counter = 1;
-        while engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
+        while engine_fs::virtual_fs::exists(&path).unwrap_or(false) || taken(&path) {
             path = join_path(folder, &format!("{stem}_{counter}.{ext}"));
             counter += 1;
         }

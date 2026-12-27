@@ -23,8 +23,10 @@
 //! outside the project. See `docs/public/docs/engine-dev/building/game-build.md`.
 
 pub mod apply;
+pub mod credits;
 pub mod descriptor;
 pub mod error;
+pub mod external;
 pub mod generated;
 mod hash;
 mod legacy;

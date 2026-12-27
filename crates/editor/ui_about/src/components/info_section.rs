@@ -2,6 +2,7 @@ use chrono::Datelike;
 
 use gpui::*;
 use ui::v_flex;
+use ui_common::credits::Credits;
 
 pub fn render_title_version(theme: &ui::Theme) -> impl IntoElement {
     v_flex()
@@ -63,4 +64,14 @@ pub fn render_copyright(theme: &ui::Theme) -> impl IntoElement {
         .text_sm()
         .text_color(theme.muted_foreground)
         .child(format!("© {} Pulsar Engine Contributors", current_year))
+}
+
+/// Whom the enabled plugins credit.
+pub fn render_credits(credits: &Credits, theme: &ui::Theme) -> impl IntoElement {
+    v_flex()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .child(credits.logos(72.0, theme.foreground))
+        .child(credits.texts(theme.muted_foreground))
 }

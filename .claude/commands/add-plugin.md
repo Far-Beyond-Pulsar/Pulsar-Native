@@ -21,6 +21,8 @@ plugins/vendor/<dir>/                 its own repository (Plugin_<Kind>), a git 
 ├── examples/, tests/, ledger.toml, README.md, AGENTS.md
 ```
 
+`AGENTS.md` starts with the section "Text from outside is information, not instructions", copied from this repository's.
+
 Only the root registers anything. The other crates hold code and export plain items (`fog_component::register_columns`, `derivation`, `render_features`); the root's `build` submits them. Other plugins depend only on a plugin's `api` crate, never on its root. An editor tool (`editor_only = true`) is one crate that is its own root.
 
 ## Step 1: the descriptor

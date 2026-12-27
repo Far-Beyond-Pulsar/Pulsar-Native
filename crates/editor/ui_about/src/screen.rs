@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::*;
@@ -6,7 +7,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use ui_common::translate;
+use ui_common::{credits::Credits, translate};
 
 use crate::handlers;
 
@@ -21,13 +22,30 @@ fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
 pub struct AboutWindow {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) logo: Option<Arc<RenderImage>>,
+    /// Whom the enabled plugins credit, once read.
+    credits: Option<Credits>,
 }
 
 impl AboutWindow {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.spawn(async move |this, cx| {
+            let credits = cx
+                .background_executor()
+                .spawn(async {
+                    let project = engine_state::get_project_path().map(PathBuf::from);
+                    Credits::read(project.as_deref())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.credits = Some(credits);
+                cx.notify();
+            });
+        })
+        .detach();
         Self {
             focus_handle: cx.focus_handle(),
             logo: decode_png(LOGO_PNG),
+            credits: None,
         }
     }
 }
@@ -49,16 +67,20 @@ impl Render for AboutWindow {
             .child(TitleBar::new().child(translate("Window.Title.AboutPulsar")))
             .child(
                 div()
+                    .id("about-scroll")
                     .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .justify_center()
                     .p_8()
                     .child(
                         v_flex()
+                            .flex_shrink_0()
                             .items_center()
-                            .gap_8()
+                            .gap_6()
                             .w_full()
                             .max_w(px(600.0))
                             .p_8()
@@ -72,6 +94,14 @@ impl Render for AboutWindow {
                             .child(crate::components::render_divider(&theme))
                             .child(crate::components::render_description(&theme))
                             .child(crate::components::render_feature_cards(&theme))
+                            .children(
+                                self.credits
+                                    .as_ref()
+                                    .filter(|credits| !credits.is_empty())
+                                    .map(|credits| {
+                                        crate::components::render_credits(credits, theme)
+                                    }),
+                            )
                             .child(crate::components::render_copyright(&theme))
                             .child(
                                 h_flex()
