@@ -318,7 +318,13 @@ pub(super) fn region_of(world: &World, id: &str) -> Option<Region> {
 
 /// Every closed region.
 pub fn closed_regions(world: &World) -> BTreeSet<Region> {
-    files_of(world).map_or_else(BTreeSet::new, |files| lock(&files).closed.clone())
+    files_of(world).map_or_else(BTreeSet::new, |files| closed_in(&files))
+}
+
+/// Every closed region of the level whose files these are, whether it is still
+/// the open one or not. It needs no lock on the world.
+pub(crate) fn closed_in(files: &Handle) -> BTreeSet<Region> {
+    lock(files).closed.clone()
 }
 
 /// The objects of `regions` that are not in the world, read from their files,

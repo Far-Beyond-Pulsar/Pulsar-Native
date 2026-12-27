@@ -56,6 +56,10 @@ pub(crate) fn close(
     window.refresh();
 }
 
+/// Held while what is closed is read and remembered. Of two quick clicks the
+/// later one is then remembered last.
+static REMEMBERS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// The level opens like this the next time.
 fn remember(state: &StateArc, cx: &mut App) {
     let state = state.read();
@@ -63,8 +67,12 @@ fn remember(state: &StateArc, cx: &mut App) {
     let (Some(level), Some(project)) = (state.scene.current_scene.clone(), project) else {
         return;
     };
-    let closed = split_files::closed_regions(&state.scene.world());
+    let Some(files) = split_files::files_of(&state.scene.world()) else {
+        return;
+    };
     let write = async move {
+        let _remembers = REMEMBERS.lock();
+        let closed = split_files::closed_in(&files);
         if let Err(error) = regions::remember(project.as_ref(), &level, closed) {
             tracing::warn!("Which regions are closed is not remembered: {error:#}");
         }

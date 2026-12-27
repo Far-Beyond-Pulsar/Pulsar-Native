@@ -251,6 +251,11 @@ pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
         .unwrap_or_default()
 }
 
+/// Held from reading the file to writing it, so that no other level's regions
+/// are lost. Another window is not kept out: of two that write at once one level
+/// may be forgotten, which then opens whole.
+static WRITES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// Remember, for this user, that `closed` are closed in `level`. It writes to
 /// the disk.
 pub(crate) fn remember(
@@ -261,6 +266,7 @@ pub(crate) fn remember(
     let Some(key) = key(project, level) else {
         return Ok(());
     };
+    let _writes = WRITES.lock();
     let mut all = read(project);
     all.remove(&key);
     while all.len() >= MOST_LEVELS {
@@ -296,5 +302,19 @@ mod tests {
             remember(project, &level, closed.clone()).unwrap();
         }
         assert_eq!(read(project).len(), MOST_LEVELS);
+    }
+
+    #[test]
+    fn levels_that_are_remembered_at_once_are_all_kept() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        std::thread::scope(|scope| {
+            for number in 0..32 {
+                let (level, closed) = (project.join(format!("{number}.level")), closed.clone());
+                scope.spawn(move || remember(project, &level, closed).unwrap());
+            }
+        });
+        assert_eq!(read(project).len(), 32);
     }
 }
