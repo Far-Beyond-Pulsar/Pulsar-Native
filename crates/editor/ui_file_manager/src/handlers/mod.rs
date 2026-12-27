@@ -727,6 +727,7 @@ impl FileManagerDrawer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn a_gitignore_entry_is_added_once_and_taken_out_again() {

@@ -1710,6 +1710,8 @@ fn _unused(_: &RefCell<()>, _: widgets::Cx) {}
 mod load_tests {
     use gpui::TestAppContext;
 
+    use core::prelude::v1::test;
+
     use super::*;
 
     #[gpui::test]
