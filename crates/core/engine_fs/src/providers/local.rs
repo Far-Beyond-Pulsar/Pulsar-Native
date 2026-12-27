@@ -8,6 +8,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+use std::time::Duration;
 
 use super::provider_trait::{FsEntry, FsMetadata, FsProvider};
 use crate::{events, FsChangeKind};
@@ -553,6 +555,14 @@ fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
 #[cfg(windows)]
 const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+#[cfg(windows)]
+const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(windows)]
+const ERROR_SHARING_VIOLATION: i32 = 32;
+/// The pauses between tries to replace a held file double up to this, about a
+/// second in all.
+#[cfg(windows)]
+const LONGEST_PAUSE: Duration = Duration::from_millis(512);
 
 #[cfg(windows)]
 #[link(name = "kernel32")]
@@ -609,11 +619,25 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
         } else {
             0
         };
-    let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
-    if result == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
+    // Windows refuses to replace a file while anything has it open, a reader
+    // that shares deletion too. Viewers, indexers and virus scanners hold one
+    // for a moment, so a refused replacement is tried again before it is lost.
+    let mut pause = Duration::from_millis(1);
+    loop {
+        let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
+        if result != 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        let held = matches!(
+            error.raw_os_error(),
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+        );
+        if !(replace && held) || pause > LONGEST_PAUSE {
+            return Err(error);
+        }
+        std::thread::sleep(pause);
+        pause *= 2;
     }
 }
 
@@ -985,6 +1009,28 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_waits_for_a_reader_of_the_old_file() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider =
+            LocalFsProvider::with_root(temp.path().to_path_buf()).expect("create local provider");
+        let path = temp.path().join("thumbnail.png");
+        std::fs::write(&path, b"old").expect("write existing file");
+
+        let reader = std::fs::File::open(&path).expect("open existing file");
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(reader);
+        });
+        provider
+            .write_file_atomically(&path, b"new")
+            .expect("replace file once the reader closed it");
+        closing.join().expect("reader thread");
+
+        assert_eq!(std::fs::read(&path).expect("read replaced file"), b"new");
     }
 
     #[test]
