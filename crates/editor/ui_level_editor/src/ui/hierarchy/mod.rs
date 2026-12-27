@@ -808,13 +808,17 @@ pub struct HierarchyPanel {
     tree_generation: u64,
 }
 
-/// Rows for the objects in closed regions, after all others.
-fn add_closed(
+/// Rows for the objects in closed regions, each where it is among its siblings.
+pub(crate) fn add_closed(
     world: &pulsar_scenedb::World,
     rows: &mut Vec<crate::scene_edit::objects::HierarchyObjectProjection>,
     roots: &mut Vec<String>,
 ) {
+    use engine_backend::scene::SiblingIndex;
     let closed = crate::scene_edit::split_files::closed_objects(world);
+    if closed.is_empty() {
+        return;
+    }
     let mut children: std::collections::HashMap<String, Vec<String>> = Default::default();
     let mut top = Vec::new();
     for (id, object) in &closed {
@@ -823,12 +827,30 @@ fn add_closed(
             None => top.push(id.clone()),
         }
     }
-    let name = |id: &String| closed.get(id).map(|object| object.name.clone());
-    top.sort_by_cached_key(name);
-    roots.extend(top);
+    let place = |id: &String| closed.get(id).map_or(0, |object| object.place);
+    top.sort_by_key(place);
+    let entities: std::collections::HashMap<&str, _> = rows
+        .iter()
+        .filter_map(|row| Some((row.id.as_str(), row.entity?)))
+        .collect();
+    let of_open = |id: &String| {
+        let entity = entities.get(id.as_str())?;
+        world.get::<SiblingIndex>(*entity).map(|place| place.0)
+    };
+    // The open ones keep their order, whatever it is.
+    let mut top = top.into_iter().peekable();
+    let mut merged = Vec::with_capacity(roots.len() + top.len());
+    for root in std::mem::take(roots) {
+        if let Some(open) = of_open(&root) {
+            merged.extend(std::iter::from_fn(|| top.next_if(|id| place(id) < open)));
+        }
+        merged.push(root);
+    }
+    merged.extend(top);
+    *roots = merged;
     for (id, object) in &closed {
         let mut children = children.remove(id).unwrap_or_default();
-        children.sort_by_cached_key(name);
+        children.sort_by_key(place);
         rows.push(crate::scene_edit::objects::HierarchyObjectProjection {
             entity: None,
             id: id.clone(),

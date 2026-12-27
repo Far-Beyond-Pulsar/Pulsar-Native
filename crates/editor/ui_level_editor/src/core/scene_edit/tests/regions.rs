@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::scene_edit::level_io::{load_from_file, prepare_regions};
-use crate::scene_edit::objects::{add_object, get_all_objects};
+use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
 use crate::state::regions::RegionsBusy;
 use crate::state::LevelEditorState;
@@ -192,6 +192,26 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     let before = editor.files();
     editor.save();
     assert_eq!(editor.files(), before);
+}
+
+#[test]
+fn a_closed_object_is_listed_where_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let rows = || {
+        let state = editor.state.read();
+        let world = state.scene.world();
+        let (mut rows, mut roots) = get_hierarchy_projection(&world);
+        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
+        let children: HashMap<String, Vec<String>> =
+            rows.into_iter().map(|row| (row.id, row.children)).collect();
+        (roots, children)
+    };
+    let all_open = rows();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    assert_eq!(rows(), all_open);
 }
 
 #[test]
