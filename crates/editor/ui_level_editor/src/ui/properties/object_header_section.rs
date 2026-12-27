@@ -6,6 +6,7 @@
 use engine_backend::scene::level_streaming::{layers::LAYER_PROP, ALWAYS_LOADED_PROP};
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme};
 
@@ -19,11 +20,13 @@ pub struct ObjectHeaderSection {
     name_field: Entity<StringBoundField>,
     layer_field: Entity<StringBoundField>,
     always_field: Entity<BoolBoundField>,
+    range_field: Entity<StringBoundField>,
     visible_field: Entity<BoolBoundField>,
     locked_field: Entity<BoolBoundField>,
     /// What the sub-object count row reads: the object and its scene.
     object_id: String,
     scene_db: SharedScene,
+    state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
 }
 
 impl ObjectHeaderSection {
@@ -141,6 +144,42 @@ impl ObjectHeaderSection {
             )
         });
 
+        let range_field = cx.new(|cx| {
+            let state_arc = state_arc.clone();
+            StringBoundField::new(
+                StringFieldBinding::new_with_db(
+                    |id, db| {
+                        let world = db.read_traced();
+                        crate::scene_edit::objects::get_load_range(&world.world, id)
+                    },
+                    move |id, typed, _db| {
+                        let mut state = state_arc.write();
+                        let found = {
+                            let world = state.scene.world();
+                            crate::scene_edit::objects::get_object(&world, id)
+                        };
+                        let Some(mut data) = found else {
+                            return false;
+                        };
+                        // Showing the stored range is a change too.
+                        crate::scene_edit::objects::set_load_range(&mut data, &typed)
+                            && execute_command(&mut state, SceneCommand::UpdateObject { data })
+                                .changed
+                    },
+                ),
+                t!("LevelEditor.Streaming.LoadRange"),
+                object_id.clone(),
+                scene_db.clone(),
+                window,
+                cx,
+            )
+        });
+        let input = range_field.read(cx).input.clone();
+        input.update(cx, |input, cx| {
+            let hint = t!("LevelEditor.Streaming.ObjectRangeHint").into_owned();
+            input.set_placeholder(hint, window, cx);
+        });
+
         // Visible field
         let visible_field = cx.new(|cx| {
             let state_arc = state_arc.clone();
@@ -173,6 +212,7 @@ impl ObjectHeaderSection {
 
         // Locked field
         let (row_id, row_db) = (object_id.clone(), scene_db.clone());
+        let row_state = state_arc.clone();
         let locked_field = cx.new(|cx| {
             BoolBoundField::new(
                 BoolFieldBinding::new_with_db(
@@ -210,10 +250,12 @@ impl ObjectHeaderSection {
             name_field,
             layer_field,
             always_field,
+            range_field,
             visible_field,
             locked_field,
             object_id: row_id,
             scene_db: row_db,
+            state_arc: row_state,
         }
     }
 
@@ -224,6 +266,8 @@ impl ObjectHeaderSection {
         self.layer_field
             .update(cx, |field, cx| field.refresh(window, cx));
         self.always_field
+            .update(cx, |field, cx| field.refresh(window, cx));
+        self.range_field
             .update(cx, |field, cx| field.refresh(window, cx));
         self.visible_field
             .update(cx, |field, cx| field.refresh(window, cx));
@@ -240,11 +284,29 @@ impl ObjectHeaderSection {
         let entity = world.entity_for(&self.object_id)?;
         engine_backend::scene::pick::sub_object_line(world, entity)
     }
+
+    /// "Loads from 1024 m" for an object with a load range of its own: the grid
+    /// rounds what was typed.
+    fn range_row(&self) -> Option<String> {
+        let own = {
+            let scene = self.scene_db.read_traced();
+            crate::scene_edit::objects::get_load_range(&scene.world, &self.object_id)?
+        };
+        let metres = own.parse().ok()?;
+        let given = self
+            .state_arc
+            .read()
+            .scene
+            .world_settings
+            .range_for(metres)?;
+        Some(t!("LevelEditor.Streaming.ObjectRangeGiven", metres = given).into_owned())
+    }
 }
 
 impl Render for ObjectHeaderSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sub_objects = self.sub_object_row();
+        let range = self.range_row();
         v_flex()
             .w_full()
             .gap_0p5()
@@ -258,6 +320,27 @@ impl Render for ObjectHeaderSection {
             .child(self.name_field.clone())
             .child(self.layer_field.clone())
             .child(self.always_field.clone())
+            .child(
+                div()
+                    .id("load-range")
+                    .w_full()
+                    .tooltip(|window, cx| {
+                        let help = t!("LevelEditor.Streaming.ObjectRangeHelp").into_owned();
+                        let help = move |_: &mut Window, _: &mut App| {
+                            div().max_w(px(320.0)).child(help.clone())
+                        };
+                        ui::tooltip::Tooltip::element(help).build(window, cx)
+                    })
+                    .child(self.range_field.clone())
+                    .when_some(range, |this, row| {
+                        this.child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(row),
+                        )
+                    }),
+            )
             // Visibility and Locked toggles in a row
             .child(
                 h_flex()

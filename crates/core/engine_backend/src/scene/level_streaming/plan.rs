@@ -30,11 +30,14 @@ use pulsar_scenedb::stream::ChunkId;
 mod groups;
 mod heads;
 mod placeless;
+mod range;
 mod report;
 mod sizes;
 
 pub use heads::heads;
 pub use placeless::placeless;
+pub use range::load_range_of;
+use range::Wanted;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
 use sizes::Sizes;
 pub use sizes::StreamingSettings;
@@ -318,9 +321,8 @@ pub(super) struct Subtree {
     pub(super) bounds: Box3,
     /// Of it, around what is solid.
     solid: Box3,
-    /// From how far something in it matters that is not seen, a sound, in
-    /// metres.
-    heard: f64,
+    /// From how far it is wanted, whatever its size.
+    wanted: Wanted,
 }
 
 /// What one object alone says.
@@ -473,6 +475,8 @@ impl Tree {
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
+        // The range set for each object, or for the nearest one above it.
+        let mut ranges: Vec<Option<f64>> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
             // The file lists parents before children (validated).
             let above = parent[index].map_or(DMat4::IDENTITY, |parent| world[parent]);
@@ -533,6 +537,14 @@ impl Tree {
             {
                 *kept_by.entry(class.clone()).or_insert(0) += 1;
             }
+            let above_it = || parent[index].and_then(|parent| ranges[parent]);
+            let range = load_range_of(&object.props).or_else(above_it);
+            ranges.push(range);
+            let wanted = if own.has_components {
+                Wanted::of(own.metres, range)
+            } else {
+                Wanted::NOTHING
+            };
             let (bounds, solid) = own.boxes(&matrix);
             reasons.push(own.reason);
             subtree.push(Subtree {
@@ -542,7 +554,7 @@ impl Tree {
                 mixed: false,
                 bounds,
                 solid,
-                heard: f64::from(own.metres),
+                wanted,
             });
         }
         for id in file.blueprint_bindings.keys() {
@@ -569,7 +581,7 @@ impl Tree {
                 above.has_extent |= below.has_extent;
                 above.mixed |= below.mixed || other;
                 above.bounds = above.bounds.with(below.bounds);
-                above.heard = above.heard.max(below.heard);
+                above.wanted = above.wanted.with(below.wanted);
                 above.solid = above.solid.with(below.solid);
             }
         }
@@ -682,24 +694,6 @@ impl<'a> References<'a> {
     }
 }
 
-/// The grid level of what reaches further than any world.
-const LARGEST: f64 = 100.0;
-
-/// How much further than it is heard a sound is brought in. A guess.
-const HEARD_EARLY: f64 = 1.25;
-
-/// The grid level of what is `diagonal` wide and heard from `heard`, in metres.
-/// What is large is seen from afar, so a cell of a level is wanted from twice
-/// as far as one of the level below. A sound is there a little before it is
-/// heard.
-fn grid_level(diagonal: f64, heard: f64, settings: StreamingSettings) -> f64 {
-    (diagonal / settings.cell_size)
-        .max(heard * HEARD_EARLY / settings.load_range)
-        .log2()
-        .ceil()
-        .clamp(0.0, LARGEST)
-}
-
 /// A cell's key: its grid level, then its place.
 pub(super) type Place = (i32, [i64; 3]);
 
@@ -722,8 +716,9 @@ fn take_units(
             continue;
         }
         let bounds = tree.bounds_of(&tops);
-        let heard = tops.iter().map(|top| tree.subtree[*top].heard);
-        let level = grid_level(bounds.diagonal(), heard.fold(0.0, f64::max), settings);
+        let wanted = tops.iter().map(|top| tree.subtree[*top].wanted);
+        let wanted = wanted.fold(Wanted::NOTHING, Wanted::with);
+        let level = wanted.grid_level(bounds.diagonal(), settings);
         let side = settings.cell_size * level.exp2();
         let place = bounds.centre().map(|c| (c / side).floor() as i64);
         let key = (frame, layer, (level as i32, place));

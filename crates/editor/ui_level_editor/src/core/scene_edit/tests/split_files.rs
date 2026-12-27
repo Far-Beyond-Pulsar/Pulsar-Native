@@ -7,8 +7,8 @@ use pulsar_class::ClassRegistry;
 
 use crate::scene_edit::level_io::{self, load_from_file, save_to_file, snapshot_level};
 use crate::scene_edit::objects::{
-    add_folder, add_object, duplicate_object, get_all_objects, get_object, remove_object,
-    reparent_object, set_name, set_visible, update_object,
+    add_folder, add_object, duplicate_object, get_all_objects, get_load_range, get_object,
+    remove_object, reparent_object, set_load_range, set_name, set_visible, update_object,
 };
 use crate::scene_edit::split_files::files_of;
 
@@ -193,6 +193,48 @@ fn a_save_says_what_it_left_out_and_what_to_do() {
     let mut kept = new_scene();
     load_from_file(&mut kept.world, &other).unwrap();
     assert_eq!(names(&kept.world), ["Town", "Windmill", "Tavern"]);
+}
+
+#[test]
+fn a_load_range_is_kept_in_the_file_of_its_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    save(world, &path);
+    let before = object_files(&path);
+
+    let inn = id_of(world, "Inn");
+    assert_eq!(get_load_range(world, &inn).unwrap(), "");
+    let mut object = get_object(world, &inn).unwrap();
+    assert!(set_load_range(&mut object, " 2000 "));
+    assert!(!set_load_range(&mut object, "2000"), "it is the same");
+    assert!(update_object(world, object));
+    save(world, &path);
+    let after = object_files(&path);
+    let same = after.iter().filter(|file| before.contains(file)).count();
+    assert_eq!((before.len(), after.len(), same), (4, 4, 3));
+    let (index, _) = level_files::Index::open(&path, None).unwrap();
+    let props = &index.get(&inn).unwrap().more["props"];
+    assert_eq!(*props, serde_json::json!({ "load_range": 2000.0 }));
+
+    // One file and back.
+    level_files::convert_to_one_file(&path).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+    let mut again = new_scene();
+    let again = &mut again.world;
+    load_from_file(again, &path).unwrap();
+    let inn = id_of(again, "Inn");
+    assert_eq!(get_load_range(again, &inn).unwrap(), "2000");
+    let mill = id_of(again, "Mill");
+    assert_eq!(get_load_range(again, &mill).unwrap(), "");
+
+    for typed in ["", "-5", "0", "inf", "NaN", "far"] {
+        let mut object = get_object(again, &inn).unwrap();
+        assert!(set_load_range(&mut object, typed), "{typed:?} is no range");
+        assert!(!object.props.contains_key("load_range"));
+    }
 }
 
 #[test]
