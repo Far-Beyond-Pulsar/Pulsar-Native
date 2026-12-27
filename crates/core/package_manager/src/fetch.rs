@@ -8,6 +8,7 @@ use engine_fs::virtual_fs;
 use git2::Oid;
 use semver::Version;
 
+use crate::content::Limits;
 use crate::git;
 use crate::id::{check_package_id, is_commit, GitHubRepo};
 use crate::lock::{Lock, LockedPackage};
@@ -63,10 +64,26 @@ pub(crate) fn releases_of<'a>(releases: &'a [Release], id: Option<&str>) -> Vec<
     }
 }
 
+/// Add `bytes` read from a repository to what one plan has read, and stop past
+/// twice what a project may hold. The project's limit is checked only once every
+/// version is chosen, and until then each package a manifest or a lock names is
+/// downloaded in full. Twice, because older versions are read too.
+pub(crate) fn count_read(total: &mut u64, bytes: u64, limits: Limits) -> Result<()> {
+    *total = total.saturating_add(bytes);
+    if *total > limits.project_bytes.saturating_mul(2) {
+        return refused(
+            "these packages are too large: reading them would download more than twice what a project may hold",
+        );
+    }
+    Ok(())
+}
+
 pub(crate) struct Fetcher<'a, 'b> {
     pub(crate) ctx: &'a Context<'b>,
     pub(crate) project: &'a Path,
     pins: Lock,
+    /// Bytes of the packages read from git so far.
+    read_bytes: u64,
     tags: BTreeMap<String, Vec<(String, Oid)>>,
     snapshots: BTreeMap<(String, Option<String>, String), Arc<Snapshot>>,
 }
@@ -77,6 +94,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
             ctx,
             project,
             pins,
+            read_bytes: 0,
             tags: BTreeMap::new(),
             snapshots: BTreeMap::new(),
         }
@@ -128,7 +146,11 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         }
         let snapshot = match stored {
             Some(snapshot) => snapshot,
-            None => self.read_git(source, commit)?,
+            None => {
+                let snapshot = self.read_git(source, commit)?;
+                count_read(&mut self.read_bytes, snapshot.bytes, self.ctx.limits)?;
+                snapshot
+            }
         };
         if let Some(pin) = pinned {
             if snapshot.sha256 != pin.sha256 {

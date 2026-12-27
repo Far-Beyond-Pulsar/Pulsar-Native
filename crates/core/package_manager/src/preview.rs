@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::code::{self, PluginListing};
 use crate::collisions::check_collisions;
 use crate::content::{self, CLASS_FILE};
-use crate::fetch::{loaded, Fetcher};
+use crate::fetch::{count_read, loaded, Fetcher};
 use crate::git;
 use crate::id::{check_folder, check_package_id, GitHubRepo};
 use crate::lock::{Lock, LockedPackage};
@@ -55,6 +55,8 @@ struct Read {
 struct Reads<'a, 'b> {
     ctx: &'a Context<'b>,
     pins: Lock,
+    /// As [`count_read`] adds it up.
+    read_bytes: u64,
     found: BTreeMap<(String, Option<String>, String), Arc<Read>>,
 }
 
@@ -69,6 +71,7 @@ impl Reads<'_, '_> {
             return Ok(read.clone());
         }
         let read = Arc::new(read_git(self.ctx, source, commit)?);
+        count_read(&mut self.read_bytes, read.snapshot.bytes, self.ctx.limits)?;
         let pin = self.pins.packages.iter().find(|p| {
             p.commit == commit
                 && p.folder == source.folder
@@ -308,6 +311,7 @@ pub fn preview_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> R
     let mut reads = Reads {
         ctx,
         pins: old.clone(),
+        read_bytes: 0,
         found: BTreeMap::new(),
     };
     let mut notes = Vec::new();

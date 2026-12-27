@@ -1153,3 +1153,38 @@ fn return_moves_only_the_folder_of_the_package_itself() {
         "mine"
     );
 }
+
+/// Each package is read in full before the project's limit is checked, so a
+/// long chain of dependencies would fill the disk first.
+#[test]
+fn a_chain_of_dependencies_stops_downloading_past_the_projects_limit() {
+    let world = World::new();
+    let data = "x".repeat(1000);
+    let needs = |name: &str| {
+        format!(
+            "[dependencies]\n\"acme.{name}\" = {{ github = \"acme/{name}\", version = \"1.0.0\" }}\n"
+        )
+    };
+    world.package("c", "1.0.0", &data, "");
+    world.package("b", "1.0.0", &data, &needs("c"));
+    world.package("a", "1.0.0", &data, &needs("b"));
+    let cancel = AtomicBool::new(false);
+    let context = Context {
+        remotes: world.remotes(),
+        engine: Version::new(0, 3, 3),
+        limits: Limits {
+            project_bytes: 1300,
+            ..Limits::default()
+        },
+        cancel: &cancel,
+        progress: &|_| {},
+    };
+    let request = AddRequest {
+        github: "acme/a".to_owned(),
+        ..AddRequest::default()
+    };
+    let before = world.snapshot();
+    let error = plan_add(&context, &world.project(), &request).unwrap_err();
+    assert!(error.to_string().contains("would download"), "{error}");
+    assert_eq!(world.snapshot(), before);
+}

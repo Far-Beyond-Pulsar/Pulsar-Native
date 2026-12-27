@@ -78,6 +78,23 @@ const SYSTEM_EXTENSIONS: &[&str] = &[
     "ps1xml",
     "command",
     "desktop",
+    // Shortcuts and searches that name a server.
+    "website",
+    "search-ms",
+    "settingcontent-ms",
+    "appref-ms",
+    "theme",
+    "themepack",
+    // Run on a double click.
+    "pif",
+    "chm",
+    "ws",
+    "wsh",
+    "msp",
+    "msix",
+    "appx",
+    "appinstaller",
+    "diagcab",
 ];
 
 /// Characters that are not seen: a name with one looks like another name, and
@@ -365,6 +382,13 @@ mod tests {
             "autorun.inf",
             "a/readme.LNK",
             "a/site.url",
+            "a/Open me.website",
+            "a/files.search-ms",
+            "a/more.SettingContent-ms",
+            "a/dark.themepack",
+            "a/help.chm",
+            "a/photo.pif",
+            "a/start.wsh",
         ] {
             assert!(check_name(path, &none).is_err(), "{path}");
         }
