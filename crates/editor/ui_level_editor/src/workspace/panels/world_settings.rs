@@ -4,10 +4,21 @@ use crate::state::LevelEditorState;
 use crate::ui::WorldSettingsPanelImpl;
 use gpui::*;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme,
 };
+
+/// How often the panel rebuilds for changes to the world while a game plays.
+/// A running game changes the world every frame, and a rebuild of this panel
+/// rebuilds every view above it.
+const PLAY_REFRESH: Duration = Duration::from_millis(250);
+
+/// Whether a changed world is shown now.
+fn refresh_due(playing: bool, since_rendered: Duration) -> bool {
+    !playing || since_rendered >= PLAY_REFRESH
+}
 
 /// World Settings Panel (replaced Scene Browser)
 pub struct WorldSettingsPanel {
@@ -17,6 +28,7 @@ pub struct WorldSettingsPanel {
     /// World revision last painted: the Sky section shows a component of the
     /// world, which edits anywhere (properties panel, undo) can change.
     last_revision: u64,
+    rendered_at: Instant,
     pump_started: bool,
     environment_only: bool,
 }
@@ -33,6 +45,7 @@ impl WorldSettingsPanel {
             focus_handle: cx.focus_handle(),
             state,
             last_revision,
+            rendered_at: Instant::now(),
             pump_started: false,
             environment_only: false,
         }
@@ -60,8 +73,10 @@ impl WorldSettingsPanel {
                 return;
             }
             let revision = state.scene.world_revision();
+            let playing = state.play.pie.active;
             drop(state);
-            if revision != this.last_revision {
+            // Not taken until it is due: the next poll sees it again.
+            if revision != this.last_revision && refresh_due(playing, this.rendered_at.elapsed()) {
                 this.last_revision = revision;
                 cx.notify();
             }
@@ -87,6 +102,7 @@ impl WorldSettingsPanel {
 
         self.start_pump(window, cx);
         self.last_revision = self.state.read().scene.world_revision();
+        self.rendered_at = Instant::now();
 
         v_flex()
             .size_full()
@@ -107,5 +123,19 @@ impl Panel for WorldSettingsPanel {
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         "World".into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{refresh_due, PLAY_REFRESH};
+    use std::time::Duration;
+
+    #[test]
+    fn a_playing_game_does_not_rebuild_the_panel_every_frame() {
+        let frame = Duration::from_millis(16);
+        assert!(refresh_due(false, frame), "edits show at once");
+        assert!(!refresh_due(true, frame));
+        assert!(refresh_due(true, PLAY_REFRESH));
     }
 }
