@@ -71,6 +71,40 @@ pub fn objects_folder(level: &Path) -> PathBuf {
     level.with_extension("objects")
 }
 
+/// The folder with the objects of `path` if that is a split level: it has to go
+/// wherever the file goes.
+pub fn objects_beside(path: &Path) -> Option<PathBuf> {
+    let extension = path.extension()?.to_str()?;
+    let folder = objects_folder(path);
+    if !extension.starts_with("level") || !virtual_fs::is_dir(&folder) {
+        return None;
+    }
+    let header = serde_json::from_slice(&virtual_fs::read_file(path).ok()?).ok()?;
+    is_split(&header).then_some(folder)
+}
+
+/// Rename the file or folder `from`; a split level with its objects.
+pub fn rename(from: &Path, to: &Path) -> Result<()> {
+    let Some(objects) = objects_beside(from) else {
+        return virtual_fs::rename(from, to);
+    };
+    let objects_to = objects_folder(to);
+    let same =
+        objects.to_string_lossy().to_lowercase() == objects_to.to_string_lossy().to_lowercase();
+    anyhow::ensure!(
+        same || !virtual_fs::exists(&objects_to)?,
+        "{} already exists",
+        objects_to.display()
+    );
+    virtual_fs::rename(&objects, &objects_to)?;
+    if let Err(error) = virtual_fs::rename(from, to) {
+        // It stays whole where it was.
+        virtual_fs::rename(&objects_to, &objects)?;
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// The level in `path`, whichever way it is stored. A save that was
 /// interrupted is finished first.
 pub fn read(path: &Path) -> Result<Read> {

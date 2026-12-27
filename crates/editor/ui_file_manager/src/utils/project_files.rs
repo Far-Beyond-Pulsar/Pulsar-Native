@@ -296,10 +296,25 @@ impl FileManagerDrawer {
             copies
                 .into_iter()
                 .map(|(from, to)| {
-                    let mut result = copy_new(&from, &to);
+                    let objects = level_files::objects_beside(&from);
+                    let mut result = match &objects {
+                        Some(objects) => copy_new(objects, &level_files::objects_folder(&to)),
+                        None => Ok(()),
+                    };
+                    result = result.and_then(|()| copy_new(&from, &to));
                     if remove_originals && result.is_ok() {
-                        result = copied_whole(&from, &to)
+                        let whole = copied_whole(&from, &to).and_then(|()| match &objects {
+                            Some(objects) => {
+                                copied_whole(objects, &level_files::objects_folder(&to))
+                            }
+                            None => Ok(()),
+                        });
+                        result = whole
                             .and_then(|()| engine_fs::virtual_fs::delete_path(&from))
+                            .and_then(|()| match &objects {
+                                Some(objects) => engine_fs::virtual_fs::delete_path(objects),
+                                None => Ok(()),
+                            })
                             .map_err(|error| {
                                 anyhow::anyhow!("copied, but the original stays: {error:#}")
                             });
@@ -377,7 +392,7 @@ impl FileManagerDrawer {
             }
             // Through the virtual filesystem, or announced like its operations,
             // so the project's file index lists the result at once.
-            match engine_fs::virtual_fs::rename(item, &target) {
+            match level_files::rename(item, &target) {
                 Ok(()) => {
                     open_tabs::renamed(item, &target, cx);
                     pasted.push(target);
