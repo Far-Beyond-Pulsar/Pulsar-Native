@@ -1,0 +1,223 @@
+//! Which regions of a split level are open in the editor.
+//!
+//! A region that is closed is only in its files. It closes only when the level
+//! is saved, so what is closed always equals its file; an edit that needs it
+//! (an undo, a Play) opens it first.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use engine_backend::scene::SceneWorldExt as _;
+use engine_fs::virtual_fs;
+use level_files::Region;
+
+use super::scene::SceneDomain;
+use crate::scene_edit::level_io::{self, PreparedLevel};
+use crate::scene_edit::{classes, split_files, ObjectId};
+
+/// Why regions do not open or close now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionsBusy {
+    /// There are changes that are in no file.
+    Unsaved,
+    /// Others edit the level too, or a game plays in it.
+    InUse,
+    /// The level is being written.
+    Saving,
+}
+
+impl RegionsBusy {
+    pub fn text(self) -> String {
+        match self {
+            Self::Unsaved => rust_i18n::t!("LevelEditor.RegionsPanel.SaveFirst"),
+            Self::InUse => rust_i18n::t!("LevelEditor.RegionsPanel.InUse"),
+            Self::Saving => rust_i18n::t!("LevelEditor.RegionsPanel.Saving"),
+        }
+        .into_owned()
+    }
+}
+
+impl SceneDomain {
+    pub fn regions(&self) -> Vec<split_files::RegionInfo> {
+        split_files::regions(&self.world())
+    }
+
+    /// Why no region opens or closes now, if so.
+    fn regions_busy(&self) -> Option<RegionsBusy> {
+        if self.collab.is_some() || self.is_play_mode() || self.is_loading() {
+            Some(RegionsBusy::InUse)
+        } else {
+            self.is_saving().then_some(RegionsBusy::Saving)
+        }
+    }
+
+    /// A snapshot of the level is not written yet.
+    pub(crate) fn is_saving(&self) -> bool {
+        Arc::strong_count(&self.saving) > 1
+    }
+
+    /// Whether an undo has to wait: it may have to open a region, and a save
+    /// is running. The person is told.
+    pub(super) fn waits_for_a_save(&mut self) -> bool {
+        let waits = self.is_saving() && !split_files::closed_regions(&self.world()).is_empty();
+        if waits {
+            self.pending_notice = Some(RegionsBusy::Saving.text());
+        }
+        waits
+    }
+
+    /// Put what was read of closed regions into the level.
+    pub(crate) fn open_regions(&mut self, prepared: PreparedLevel) -> Result<(), RegionsBusy> {
+        if let Some(busy) = self.regions_busy() {
+            return Err(busy);
+        }
+        level_io::open_regions(&mut self.world_mut(), prepared);
+        self.regions_changed();
+        Ok(())
+    }
+
+    /// Take `regions` out of the editor. The level has to be saved.
+    pub fn close_regions(&mut self, regions: &BTreeSet<Region>) -> Result<(), RegionsBusy> {
+        if let Some(busy) = self.regions_busy() {
+            return Err(busy);
+        }
+        if self.has_unsaved_changes {
+            return Err(RegionsBusy::Unsaved);
+        }
+        let selected = self.selected_objects();
+        level_io::close_regions(&mut self.world_mut(), regions);
+        let left: Vec<ObjectId> = {
+            let world = self.world();
+            let is_here = |id: &ObjectId| world.entity_for(id).is_some();
+            selected.iter().filter(|id| is_here(id)).cloned().collect()
+        };
+        if left.len() != selected.len() {
+            self.select_objects(&left);
+        }
+        self.regions_changed();
+        Ok(())
+    }
+
+    fn regions_changed(&mut self) {
+        self.construct_pump.request_rescan();
+        self.bump_revision(false);
+    }
+
+    /// Open the closed regions that the objects `ids` are in, now: an edit is
+    /// about to change them. `false` when they cannot be read.
+    pub(super) fn open_regions_of(&mut self, ids: &[ObjectId]) -> bool {
+        let regions = split_files::closed_regions_of(&self.world(), ids);
+        self.bring_regions(&regions, true)
+    }
+
+    /// Every closed region into the world, for a game to play in. They are
+    /// still closed for the editor, which takes them out with the rest of what
+    /// the game leaves.
+    pub(super) fn bring_closed_regions(&mut self) {
+        let regions = split_files::closed_regions(&self.world());
+        self.bring_regions(&regions, false);
+    }
+
+    fn bring_regions(&mut self, regions: &BTreeSet<Region>, open: bool) -> bool {
+        if regions.is_empty() {
+            return true;
+        }
+        let files = split_files::files_of(&self.world());
+        let Some(files) = files else {
+            return true;
+        };
+        let registry = classes::project_registry();
+        match level_io::prepare_regions(&files, regions, &registry) {
+            Ok(prepared) if open => level_io::open_regions(&mut self.world_mut(), prepared),
+            Ok(mut prepared) => level_io::bring(&mut self.world_mut(), &mut prepared),
+            Err(error) => {
+                tracing::error!("{error}");
+                self.pending_notice = Some(error);
+                return false;
+            }
+        }
+        self.construct_pump.request_rescan();
+        true
+    }
+}
+
+/// The most levels whose closed regions are remembered.
+const MOST_LEVELS: usize = 64;
+
+/// By level, project-relative.
+type Remembered = BTreeMap<String, BTreeSet<Region>>;
+
+fn file(project: &Path) -> PathBuf {
+    project
+        .join(".pulsar")
+        .join("cache")
+        .join("level_regions.json")
+}
+
+fn read(project: &Path) -> Remembered {
+    let bytes = virtual_fs::read_file(&file(project)).ok();
+    let remembered = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    remembered.unwrap_or_default()
+}
+
+fn key(project: &Path, level: &Path) -> Option<String> {
+    let level = level.strip_prefix(project).ok()?;
+    Some(level.to_string_lossy().replace('\\', "/"))
+}
+
+/// The regions that were closed in this level when it was open last. It reads
+/// the disk.
+pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
+    let key = key(project, level);
+    key.and_then(|key| read(project).remove(&key))
+        .unwrap_or_default()
+}
+
+/// Remember, for this user, that `closed` are closed in `level`. It writes to
+/// the disk.
+pub(crate) fn remember(
+    project: &Path,
+    level: &Path,
+    closed: BTreeSet<Region>,
+) -> anyhow::Result<()> {
+    let Some(key) = key(project, level) else {
+        return Ok(());
+    };
+    let mut all = read(project);
+    all.remove(&key);
+    while all.len() >= MOST_LEVELS {
+        all.pop_first();
+    }
+    if !closed.is_empty() {
+        all.insert(key, closed);
+    }
+    let file = file(project);
+    if let Some(folder) = file.parent() {
+        virtual_fs::create_dir_all(folder)?;
+    }
+    virtual_fs::write_file_atomically(&file, &serde_json::to_vec(&all)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_regions_are_remembered_by_level() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let (town, sea) = (project.join("scene/town.level"), project.join("sea.level"));
+        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        remember(project, &town, closed.clone()).unwrap();
+        assert_eq!(remembered(project, &town), closed);
+        assert!(remembered(project, &sea).is_empty());
+        remember(project, &town, BTreeSet::new()).unwrap();
+        assert!(remembered(project, &town).is_empty());
+        for number in 0..100 {
+            let level = project.join(format!("{number}.level"));
+            remember(project, &level, closed.clone()).unwrap();
+        }
+        assert_eq!(read(project).len(), MOST_LEVELS);
+    }
+}

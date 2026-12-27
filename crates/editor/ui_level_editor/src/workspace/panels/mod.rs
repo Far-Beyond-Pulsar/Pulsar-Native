@@ -6,10 +6,12 @@
 
 mod hierarchy;
 pub(crate) mod properties;
+mod regions;
 mod viewport;
 mod world_settings;
 
 pub use hierarchy::HierarchyPanelWrapper;
 pub use properties::PropertiesPanelWrapper;
+pub use regions::RegionsPanel;
 pub use viewport::ViewportPanelWrapper;
 pub use world_settings::WorldSettingsPanel;

@@ -31,6 +31,7 @@ pub mod editor;
 pub mod hierarchy;
 pub mod overlays;
 pub mod play;
+pub mod regions;
 pub mod scene;
 
 pub use build::BuildDomain;

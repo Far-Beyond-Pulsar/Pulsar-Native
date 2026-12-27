@@ -16,6 +16,7 @@ mod index;
 mod journal;
 mod object;
 mod order;
+mod regions;
 mod split;
 
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ use serde_json::Value;
 pub use convert::{convert_to_one_file, new_id, split_into_regions, Converted};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
+pub use regions::{regions_of, Region};
 pub use split::{Saved, SplitLevel};
 
 /// The format of a split level's header. Engines that do not know it refuse

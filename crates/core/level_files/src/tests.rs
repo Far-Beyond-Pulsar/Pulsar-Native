@@ -495,3 +495,56 @@ fn what_a_large_level_costs() {
         assert_eq!(saved.written, 1);
     });
 }
+
+/// `Town` in one region and `Lamp` in another, which are opened, changed and
+/// closed in turn: the files are those of a level that is open as a whole.
+#[test]
+fn what_is_open_does_not_show_in_the_files() {
+    let run = |parts: bool| {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("town.level");
+        let mut level = town();
+        // Ids as they are after a conversion, so that both runs have the same.
+        let ids = [1, 2, 3, 4].map(|n| format!("0192f0c1-2b3c-7d4e-8f5a-6b7c8d9e0f0{n}"));
+        let mut text = level.to_string();
+        for (n, id) in ids.iter().enumerate() {
+            text = text.replace(&format!("object_{}", n + 1), id);
+        }
+        level = serde_json::from_str(&text).unwrap();
+        level["objects"][3]["transform"]["position"] = json!([600.0, 0.0, -1.0]);
+        level["version"] = json!(SPLIT_VERSION);
+        let mut split = SplitLevel::default();
+        let nothing = HashSet::new();
+        split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+
+        let regions = regions_of(&level);
+        assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
+        assert_eq!(regions[&ids[3]], Region { x: 1, z: -1 });
+        let mut edit = |region: Region, name: &str| {
+            let here = regions.iter().filter(|(_, of)| !parts || **of == region);
+            let here = here.map(|(id, _)| id.clone()).collect();
+            let mut level = split.read_some(&path, &here).unwrap();
+            assert_eq!(level["objects"].as_array().unwrap().len(), here.len());
+            let objects = level["objects"].as_array_mut().unwrap();
+            let first = objects
+                .iter_mut()
+                .find(|it| regions[it["id"].as_str().unwrap()] == region);
+            first.unwrap()["name"] = json!(name);
+            objects.push(object(&format!("new-{name}"), name, None));
+            // Next to the first one, and what is not open is after it.
+            objects.insert(1, object(&format!("near-{name}"), name, Some(&ids[0])));
+            if !here.contains(&ids[0]) {
+                objects.remove(1);
+            }
+            split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+        };
+        edit(regions[&ids[0]], "City");
+        edit(regions[&ids[3]], "Light");
+        let found = files(folder.path()).into_iter();
+        let found = found.filter(|(file, _)| !file.to_string_lossy().contains("near-Light"));
+        let found =
+            found.map(|(file, text)| (file.strip_prefix(folder.path()).unwrap().to_owned(), text));
+        found.collect::<Vec<_>>()
+    };
+    assert_eq!(run(true), run(false));
+}

@@ -31,6 +31,8 @@ pub struct SplitLevel {
 struct Known {
     hash: [u8; 32],
     order: String,
+    /// The object it is under in the level.
+    parent: Option<String>,
     /// It says so, but there is no such object to be under.
     lost_parent: Option<String>,
 }
@@ -100,6 +102,7 @@ impl SplitLevel {
                 Known {
                     hash: *hash,
                     order: object.descriptor.order.clone(),
+                    parent: object.descriptor.parent.clone(),
                     lost_parent: None,
                 },
             );
@@ -116,6 +119,7 @@ impl SplitLevel {
         for (id, parent, problem) in lost_parents(&parents) {
             if let Some(known) = known.objects.get_mut(&id) {
                 known.lost_parent = Some(parent);
+                known.parent = None;
             }
             problems.push(problem);
         }
@@ -134,6 +138,18 @@ impl SplitLevel {
         self.objects.keys().map(String::as_str)
     }
 
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.objects.contains_key(id)
+    }
+
+    /// The file of an object holds this now.
+    pub(crate) fn was_read(&mut self, descriptor: &Descriptor, hash: [u8; 32]) {
+        if let Some(known) = self.objects.get_mut(&descriptor.id) {
+            known.hash = hash;
+            known.order.clone_from(&descriptor.order);
+        }
+    }
+
     /// Write `level` (as a level in one file, parsed from its text) to `path`:
     /// only the files that differ from what they held. An object that is not in
     /// `level` is only deleted when `deleted` has it. `describe` adds to what
@@ -148,7 +164,7 @@ impl SplitLevel {
         deleted: &HashSet<String>,
         describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
     ) -> Result<Saved> {
-        let (header, objects) = self.split(level)?;
+        let (header, objects) = self.split(level, deleted)?;
         let folder = objects_folder(path);
         let header = header_text(&header)?;
         let header_hash = hash_of(&header);
@@ -158,6 +174,7 @@ impl SplitLevel {
             let known = Known {
                 hash: hash_of(&text),
                 order: std::mem::take(&mut object.descriptor.order),
+                parent: text_at(value, "parent").map(str::to_owned),
                 lost_parent: None,
             };
             Ok((object.descriptor.id, known, text))
@@ -202,8 +219,14 @@ impl SplitLevel {
         Ok(saved)
     }
 
-    /// `level` as a header and objects, each with the value it is made of.
-    fn split<'a>(&self, level: &'a Value) -> Result<(Value, Vec<(Object, &'a Value)>)> {
+    /// `level` as a header and objects, each with the value it is made of. The
+    /// places of new ones are found among all siblings, those that are not in
+    /// `level` too: which parts of a level are open does not change its files.
+    fn split<'a>(
+        &self,
+        level: &'a Value,
+        deleted: &HashSet<String>,
+    ) -> Result<(Value, Vec<(Object, &'a Value)>)> {
         let mut header = level.as_object().context("a level is an object")?.clone();
         // Sections of the objects.
         header.remove("objects");
@@ -211,7 +234,15 @@ impl SplitLevel {
         header.insert("version".into(), SPLIT_VERSION.into());
         let list = level.get("objects").and_then(Value::as_array);
         let list = list.map_or(&[][..], Vec::as_slice);
-        let text = |value: &'a Value, key: &str| value.get(key).and_then(Value::as_str);
+        let text = text_at;
+        let ids: HashSet<&str> = list.iter().filter_map(|value| text(value, "id")).collect();
+        let mut missing: HashMap<Option<&str>, Vec<(&str, &str)>> = HashMap::new();
+        for (id, known) in &self.objects {
+            if !ids.contains(id.as_str()) && !deleted.contains(id) {
+                let siblings = missing.entry(known.parent.as_deref()).or_default();
+                siblings.push((&known.order, id));
+            }
+        }
 
         let mut siblings: BTreeMap<Option<&str>, Vec<usize>> = BTreeMap::new();
         for (place, value) in list.iter().enumerate() {
@@ -220,18 +251,24 @@ impl SplitLevel {
             siblings.entry(parent).or_default().push(place);
         }
         let mut orders = vec![String::new(); list.len()];
-        for places in siblings.values() {
+        for (parent, places) in &siblings {
             let of = |place: &usize| {
                 let id = text(&list[*place], "id").unwrap_or_default();
+                // A key says nothing among other siblings.
                 let known = self.objects.get(id);
+                let known = known.filter(|known| known.parent.as_deref() == *parent);
                 (id, known.map(|known| known.order.as_str()))
             };
-            let keys = order::assign(&places.iter().map(of).collect::<Vec<_>>());
-            for (place, key) in places.iter().zip(keys) {
-                orders[*place] = key;
+            let here: Vec<_> = places.iter().map(of).collect();
+            let missing = missing.remove(parent).unwrap_or_default();
+            let all = with_missing(&here, missing);
+            let siblings: Vec<_> = all.iter().map(|(_, sibling)| *sibling).collect();
+            for ((place, _), key) in all.iter().zip(order::assign(&siblings)) {
+                if let Some(place) = place {
+                    orders[places[*place]] = key;
+                }
             }
         }
-        let ids: HashSet<&str> = list.iter().filter_map(|value| text(value, "id")).collect();
         let mut objects = Vec::with_capacity(list.len());
         for (value, order) in list.iter().zip(orders) {
             let map = value.as_object().context("an object is no object")?;
@@ -250,6 +287,39 @@ impl SplitLevel {
         }
         Ok((Value::Object(header), objects))
     }
+}
+
+fn text_at<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// An id and its key, if it has one.
+type Sibling<'a> = (&'a str, Option<&'a str>);
+
+/// The siblings `here` in their order, each with its number, and among them the
+/// `missing` ones (key, id) where their keys put them. What is new at the end
+/// of `here` stays at the end.
+fn with_missing<'a>(
+    here: &[Sibling<'a>],
+    mut missing: Vec<(&'a str, &'a str)>,
+) -> Vec<(Option<usize>, Sibling<'a>)> {
+    missing.sort_unstable();
+    let old = here.iter().rposition(|(_, key)| key.is_some());
+    let end = old.map_or(0, |last| last + 1);
+    let mut missing = missing.into_iter().peekable();
+    let mut all = Vec::with_capacity(here.len() + missing.len());
+    for (number, sibling) in here.iter().enumerate() {
+        let before = |(key, id): &(&str, &str)| match sibling {
+            (own, Some(own_key)) => (*key, *id) < (*own_key, *own),
+            _ => number >= end,
+        };
+        while let Some((key, id)) = missing.next_if(before) {
+            all.push((None, (id, Some(key))));
+        }
+        all.push((Some(number), *sibling));
+    }
+    all.extend(missing.map(|(key, id)| (None, (id, Some(key)))));
+    all
 }
 
 /// Every object file under `folder`, sorted.
@@ -336,7 +406,7 @@ fn lost_parents(parents: &BTreeMap<&str, Option<&str>>) -> Vec<(String, String, 
 }
 
 /// A level in one file. Every parent is there, and before its children.
-fn join(header: Value, objects: Vec<Object>) -> Value {
+pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
     let mut children: HashMap<Option<String>, Vec<usize>> = HashMap::new();
     for (place, object) in objects.iter().enumerate() {
         let parent = object.descriptor.parent.clone();

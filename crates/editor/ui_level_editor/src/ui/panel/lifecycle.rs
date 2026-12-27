@@ -244,7 +244,15 @@ impl LevelEditorPanel {
                         (Some(path), Some(contents)) => {
                             level_io::prepare_level_contents_for_hydration(contents, &path)?
                         }
-                        (Some(path), None) => level_io::prepare_level_for_hydration(path)?,
+                        (Some(path), None) => {
+                            let mut prepared = level_io::prepare_level_for_hydration(&path)?;
+                            if let Some(project) = engine_state::get_project_path() {
+                                let closed =
+                                    crate::state::regions::remembered(project.as_ref(), &path);
+                                prepared.close(&closed);
+                            }
+                            prepared
+                        }
                         (None, unsaved) => {
                             level_io::prepare_new_level_for_hydration(embedded.or(unsaved))?
                         }

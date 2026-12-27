@@ -121,6 +121,8 @@ pub struct SceneDomain {
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
     pub pending_notice: Option<String>,
+    /// Shared with every snapshot that is still to be written.
+    pub(crate) saving: Arc<()>,
 }
 
 /// One undoable change to a level.
@@ -241,6 +243,7 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 }
@@ -274,6 +277,7 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 
@@ -783,6 +787,9 @@ impl SceneDomain {
     /// leaves to the caller since it has no `cx` to notify with here). An
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
             // In a shared session undo is this participant's own: it takes back
             // their last edit and leaves other people's edits to the object alone.
@@ -796,6 +803,9 @@ impl SceneDomain {
                 SceneEdit::Extension(edit) => edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
@@ -813,6 +823,9 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
@@ -824,6 +837,9 @@ impl SceneDomain {
                 SceneEdit::Extension(edit) => edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
@@ -894,6 +910,8 @@ impl SceneDomain {
                 .map(|(entity, ())| entity)
                 .collect();
             self.play_entities = Some(live);
+            // After it, so that Stop takes them out again.
+            self.bring_closed_regions();
         }
         // The game's session owns the shared world from here: the editor's
         // construct pump delivers nothing until Stop (the game's own session

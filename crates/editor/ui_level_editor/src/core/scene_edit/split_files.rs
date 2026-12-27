@@ -2,12 +2,12 @@
 //!
 //! What a save compares with is kept beside the world the level is open in.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
-use level_files::{Problem, SplitLevel};
+use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use serde_json::Value;
@@ -26,6 +26,49 @@ struct Files {
     /// Objects the world was given when the level opened. One of these that is
     /// not there any more was deleted.
     came_in: HashSet<ObjectId>,
+    /// The region of every object the files have.
+    regions: HashMap<ObjectId, Region>,
+    closed: BTreeSet<Region>,
+}
+
+impl Files {
+    /// The objects of `regions` that are only in their files.
+    fn not_here(&self, regions: &BTreeSet<Region>) -> BTreeSet<ObjectId> {
+        let of = self.regions.iter();
+        let of = of.filter(|(id, region)| regions.contains(region) && !self.came_in.contains(*id));
+        of.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// `level` with what is not open. Copies of a level are whole.
+    fn whole(&mut self, mut level: Value) -> Result<Value, String> {
+        let closed = self.not_here(&self.closed.clone());
+        if closed.is_empty() {
+            return Ok(level);
+        }
+        let failed = |error| format!("Failed to read the closed regions: {error:#}");
+        let mut rest = self.level.read_some(&self.path, &closed).map_err(failed)?;
+        if let (Some(all), Value::Array(rest)) =
+            (level["objects"].as_array_mut(), rest["objects"].take())
+        {
+            all.extend(rest);
+        }
+        if let (Some(all), Value::Object(rest)) = (
+            level["components"].as_object_mut(),
+            rest["components"].take(),
+        ) {
+            all.extend(rest);
+        }
+        Ok(level)
+    }
+}
+
+/// A region with something in it, as the Regions tab shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionInfo {
+    pub region: Region,
+    /// How many objects it has in the files.
+    pub objects: usize,
+    pub is_open: bool,
 }
 
 /// The level in `path` and its files; `None` for a level in one file.
@@ -65,7 +108,14 @@ fn describe(problem: &Problem) -> String {
 }
 
 /// `world` has the level `path` now, and should have `objects`.
-pub(super) fn opened(world: &World, path: &Path, level: Option<SplitLevel>, objects: &[ObjectId]) {
+pub(super) fn opened(
+    world: &World,
+    path: &Path,
+    level: Option<SplitLevel>,
+    objects: &[ObjectId],
+    regions: HashMap<ObjectId, Region>,
+    closed: BTreeSet<Region>,
+) {
     set_unique_ids(world, level.is_some());
     let files = level.map(|level| Files {
         path: path.to_owned(),
@@ -75,6 +125,8 @@ pub(super) fn opened(world: &World, path: &Path, level: Option<SplitLevel>, obje
             .filter(|id| world.entity_for(id).is_some())
             .cloned()
             .collect(),
+        regions,
+        closed,
     });
     let open = world.extension::<Open>();
     *open.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
@@ -91,15 +143,106 @@ pub fn files_of(world: &World) -> Option<Handle> {
     is_split.then_some(open)
 }
 
+fn lock(open: &Open) -> std::sync::MutexGuard<'_, Option<Files>> {
+    open.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The regions of the level that is open in `world`, in order; none when it is
+/// in one file.
+pub fn regions(world: &World) -> Vec<RegionInfo> {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    let Some(files) = files.as_ref() else {
+        return Vec::new();
+    };
+    let mut counted: BTreeMap<Region, usize> = BTreeMap::new();
+    for region in files.regions.values() {
+        *counted.entry(*region).or_default() += 1;
+    }
+    let info = |(region, objects)| RegionInfo {
+        region,
+        objects,
+        is_open: !files.closed.contains(&region),
+    };
+    counted.into_iter().map(info).collect()
+}
+
+/// The closed regions the objects `ids` are in: an edit of them has to open
+/// these first.
+pub fn closed_regions_of(world: &World, ids: &[ObjectId]) -> BTreeSet<Region> {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    let Some(files) = files.as_ref() else {
+        return BTreeSet::new();
+    };
+    let of = ids.iter().filter(|id| !files.came_in.contains(*id));
+    let of = of.filter_map(|id| files.regions.get(id).copied());
+    of.filter(|region| files.closed.contains(region)).collect()
+}
+
+/// Every closed region.
+pub fn closed_regions(world: &World) -> BTreeSet<Region> {
+    let open = world.extension::<Open>();
+    let files = lock(&open);
+    files
+        .as_ref()
+        .map_or_else(BTreeSet::new, |it| it.closed.clone())
+}
+
+/// The objects of `regions` that are not in the world, read from their files,
+/// as a level in one file. It needs no lock on the world.
+pub(super) fn read_regions(
+    open: &Handle,
+    regions: &BTreeSet<Region>,
+) -> Result<(PathBuf, Value), String> {
+    let mut files = lock(open);
+    let files = files.as_mut().ok_or("The level was closed")?;
+    let ids = files.not_here(regions);
+    let level = files.level.read_some(&files.path, &ids);
+    let level = level.map_err(|error| format!("Failed to read the region: {error:#}"))?;
+    Ok((files.path.clone(), level))
+}
+
+/// The objects `ids` of `regions` came into `world`.
+pub(super) fn regions_opened(world: &World, regions: &BTreeSet<Region>, ids: &[ObjectId]) {
+    let open = world.extension::<Open>();
+    if let Some(files) = lock(&open).as_mut() {
+        files.closed.retain(|region| !regions.contains(region));
+        let here = ids.iter().filter(|id| world.entity_for(id).is_some());
+        files.came_in.extend(here.cloned());
+    }
+}
+
+/// `regions` are closed now, and the objects `ids` of the files are not in the
+/// world any more.
+pub(super) fn regions_closed(world: &World, regions: &BTreeSet<Region>, ids: &[ObjectId]) {
+    let open = world.extension::<Open>();
+    if let Some(files) = lock(&open).as_mut() {
+        files.closed.extend(regions);
+        for id in ids {
+            files.came_in.remove(id);
+        }
+    }
+}
+
+/// `level`, a copy of what is in the world, with the closed regions.
+pub(super) fn with_closed_regions(open: &Handle, level: &LevelFile) -> Result<Value, String> {
+    let level = serde_json::to_value(level).map_err(|e| format!("Failed to serialize: {e}"))?;
+    match lock(open).as_mut() {
+        Some(files) => files.whole(level),
+        None => Ok(level),
+    }
+}
+
 /// Write `level` to `path`: the files that changed, or all of them when it is
 /// saved somewhere else.
 pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), String> {
     let failed = |error: &dyn std::fmt::Display| format!("Failed to write the level: {error:#}");
     // Through its text: numbers read as they do from a file.
     let text = serde_json::to_vec(level).map_err(|e| failed(&e))?;
-    let level: Value = serde_json::from_slice(&text).map_err(|e| failed(&e))?;
+    let mut level: Value = serde_json::from_slice(&text).map_err(|e| failed(&e))?;
     let objects = level["objects"].as_array().into_iter().flatten();
-    let here: HashSet<ObjectId> = objects
+    let mut here: HashSet<ObjectId> = objects
         .filter_map(|it| it["id"].as_str().map(str::to_owned))
         .collect();
 
@@ -111,6 +254,8 @@ pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), 
     if files.path != path {
         let there = level_files::read(path).ok().and_then(|read| read.split);
         elsewhere = Some(there.unwrap_or_default());
+        level = files.whole(level)?;
+        here.extend(files.not_here(&files.closed));
     }
     let mut deleted: HashSet<ObjectId> = match &elsewhere {
         // It replaces what is there.
@@ -122,14 +267,23 @@ pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), 
     let saved = split
         .save(path, &level, &deleted, &|_, _| {})
         .map_err(|e| failed(&e))?;
+    let closed = files.not_here(&files.closed);
     for id in &saved.missing {
+        if closed.contains(id) {
+            continue;
+        }
         tracing::warn!("The object {id} did not come into the editor; its file is as it was");
     }
     if let Some(split) = elsewhere {
         files.level = split;
         files.path = path.to_owned();
     }
+    here.retain(|id| !closed.contains(id));
     files.came_in = here;
+    for id in &deleted {
+        files.regions.remove(id);
+    }
+    files.regions.extend(level_files::regions_of(&level));
     Ok(())
 }
 

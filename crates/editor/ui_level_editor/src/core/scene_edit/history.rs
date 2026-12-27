@@ -74,6 +74,15 @@ impl SceneHistoryDelta {
             .map(|object| object.id.clone())
             .collect()
     }
+
+    /// The objects it changes and those they are under.
+    pub(crate) fn needs(&self) -> Vec<ObjectId> {
+        let objects = self.before.objects.iter().chain(&self.after.objects);
+        objects
+            .flat_map(|object| object.parent.iter().chain([&object.id]))
+            .cloned()
+            .collect()
+    }
 }
 
 /// Capture a full, restorable snapshot of the current scene: every object's
