@@ -147,7 +147,8 @@ pub(crate) fn save_as(
 }
 
 /// Save in the background, then call `then(result)` on the UI thread (e.g.
-/// for a success notification; failures are already notified).
+/// for a success notification; failures are already notified). While the level is
+/// held (`SceneDomain::is_held`) it calls that at once, with an error.
 pub(crate) fn save_in_background(
     state: StateArc,
     path: PathBuf,
@@ -157,6 +158,11 @@ pub(crate) fn save_in_background(
     cx: &mut App,
     then: impl FnOnce(&Result<SaveOutcome, String>, &mut Window, &mut App) + 'static,
 ) {
+    if let Err(refused) = ensure_free(&state) {
+        tell_failed(&refused, window, cx);
+        then(&Err(refused), window, cx);
+        return;
+    }
     let number = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
     let epoch = state.read().scene.level_epoch;
     window
@@ -192,16 +198,7 @@ pub(crate) fn save_in_background(
             after_save(&state, &path, kind, epoch, &result);
             cx.update(|window, cx| {
                 if let Err(error) = &result {
-                    window.push_notification(
-                        ui::notification::Notification::error(
-                            t!("Notification.Title.SaveScene").to_string(),
-                        )
-                        .message(
-                            t!("Notification.Message.SaveFailed", error => error.to_string())
-                                .to_string(),
-                        ),
-                        cx,
-                    );
+                    tell_failed(error, window, cx);
                 }
                 then(&result, window, cx);
                 window.refresh();
@@ -209,6 +206,20 @@ pub(crate) fn save_in_background(
             .ok();
         })
         .detach();
+}
+
+fn tell_failed(error: &str, window: &mut Window, cx: &mut App) {
+    let title = t!("Notification.Title.SaveScene").to_string();
+    let message = t!("Notification.Message.SaveFailed", error => error).to_string();
+    let notification = ui::notification::Notification::error(title).message(message);
+    window.push_notification(notification, cx);
+}
+
+/// An error while the level is held. Asked before a save begins: one that fails
+/// leaves the level unsaved, and here nothing was tried.
+fn ensure_free(state: &StateArc) -> Result<(), String> {
+    let why = state.read().scene.why_held();
+    why.map_or(Ok(()), |why| Err(why.text()))
 }
 
 /// What the end of a save changes in the editor. `epoch` is the
@@ -271,6 +282,7 @@ pub(crate) fn save_now(
     path: &std::path::Path,
     editor_camera: Option<LevelEditorCameraState>,
 ) -> Result<SaveOutcome, String> {
+    ensure_free(state)?;
     let number = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
     let result = save_blocking(state, path, editor_camera, SaveKind::Level, number);
     if result.is_err() {

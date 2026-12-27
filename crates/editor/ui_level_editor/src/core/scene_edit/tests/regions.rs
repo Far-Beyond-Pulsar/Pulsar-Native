@@ -583,6 +583,8 @@ fn a_level_that_is_converted_stays_as_it_is() {
     assert!(!editor.state.write().scene.undo());
     assert!(editor.state.write().scene.pending_notice.is_some());
     assert!(save_now(&editor.state, &editor.level, None).is_err());
+    let is_unsaved = editor.state.read().scene.has_unsaved_changes;
+    assert!(!is_unsaved, "nothing was changed");
     assert_eq!(begin().unwrap_err(), RegionsBusy::Held);
     let here = BTreeSet::from([Region { x: 0, z: 0 }]);
     let close = editor.state.write().scene.close_regions(&here);
