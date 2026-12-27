@@ -8,7 +8,6 @@ use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::open_tabs;
-use crate::utils::operations::FileOperations;
 
 impl FileManagerDrawer {
     /// Move `paths` into `target`, and the open tabs of what was moved along:
@@ -149,7 +148,7 @@ impl FileManagerDrawer {
         let (taken, s): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| {
             path.file_name().is_some_and(|name| {
                 let to = t.join(name);
-                open_tabs::is_taken(&to, cx) || !names.insert(pulsar_lsp::path_key(&to))
+                self.name_taken(&to, cx) || !names.insert(pulsar_lsp::path_key(&to))
             })
         });
         for path in &taken {
@@ -185,32 +184,28 @@ impl FileManagerDrawer {
         tracing::debug!("{} files not moved: open in an editor", refused.len());
 
         let mut any_ok = false;
+        // Moves are renames and happen here; copies can be large and run in
+        // the background (`start_copies`).
+        let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let into = |path: &PathBuf| (path.clone(), t.join(path.file_name().unwrap_or_default()));
 
         // Bring non-model files in unchanged.
         if !others.is_empty() {
-            let r = if move_others {
-                match self.move_with_tabs(&others, &t, cx) {
-                    Ok(_) => Ok(()),
-                    Err(e) => {
-                        tracing::warn!("External move failed: {}, fallback copy", e);
-                        FileOperations::copy_items(&others, &t)
-                    }
-                }
+            let moved = if move_others {
+                self.move_with_tabs(&others, &t, cx)
+                    .map_err(|e| tracing::warn!("External move failed: {}, fallback copy", e))
+                    .is_ok()
             } else {
-                FileOperations::copy_items(&others, &t)
+                false
             };
-            match r {
-                Ok(_) => {
+            for path in &others {
+                // After a move that failed part way, some have left already.
+                if moved || (move_others && !engine_fs::virtual_fs::exists(path).unwrap_or(true)) {
                     any_ok = true;
-                    for p in &others {
-                        let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-                        w.push_notification(
-                            Notification::success(format!("Imported \"{}\"", n)),
-                            cx,
-                        );
-                    }
+                    say_imported(path, w, cx);
+                } else {
+                    copies.push(into(path));
                 }
-                Err(e) => tracing::error!("Failed to import files: {}", e),
             }
         }
 
@@ -218,36 +213,29 @@ impl FileManagerDrawer {
         // import like any other importable file the project holds: the import
         // window lets the user keep or convert them. Nothing is converted
         // behind the user's back.
-        //
-        // NOTE: The modal MUST be opened asynchronously (on the next frame)
-        // rather than synchronously during the drop handler. Opening a modal
-        // re-enters the event loop, which on macOS prevents the
-        // `performDragOperation` callback from returning and releasing the
-        // `NSDraggingSession`. This would silently break all subsequent drops.
-        if !models.is_empty() {
-            match FileOperations::copy_items(&models, &t) {
-                Ok(()) => {
-                    any_ok = true;
-                    if let Some(root) = self.project_path.clone() {
-                        let mut by_ext: std::collections::BTreeMap<String, Vec<PathBuf>> =
-                            Default::default();
-                        for src in &models {
-                            let (Some(name), Some(ext)) =
-                                (src.file_name(), src.extension().and_then(|e| e.to_str()))
-                            else {
-                                continue;
-                            };
-                            by_ext
-                                .entry(ext.to_ascii_lowercase())
-                                .or_default()
-                                .push(t.join(name));
-                        }
-                        let host = w.window_handle();
-                        cx.defer(move |cx| offer_dropped(root, by_ext, host, cx));
+        copies.extend(models.iter().map(into));
+
+        if !copies.is_empty() {
+            any_ok = true;
+            let host = w.window_handle();
+            self.start_copies(copies, Some(host), cx, move |drawer, copied, cx| {
+                let mut by_ext: std::collections::BTreeMap<String, Vec<PathBuf>> =
+                    Default::default();
+                for (from, to) in copied {
+                    if !models.contains(&from) {
+                        let _ = host.update(cx, |_, window, cx| say_imported(&from, window, cx));
+                    } else if let Some(ext) = from.extension().and_then(|e| e.to_str()) {
+                        by_ext.entry(ext.to_ascii_lowercase()).or_default().push(to);
                     }
                 }
-                Err(e) => tracing::error!("Failed to copy models into the project: {}", e),
-            }
+                // The modal must be opened on a later frame, never inside the
+                // drop handler: opening it re-enters the event loop, which on
+                // macOS keeps `performDragOperation` from returning and breaks
+                // all later drops.
+                if let (Some(root), false) = (drawer.project_path.clone(), by_ext.is_empty()) {
+                    cx.defer(move |cx| offer_dropped(root, by_ext, host, cx));
+                }
+            });
         }
 
         if any_ok {
@@ -287,6 +275,11 @@ impl FileManagerDrawer {
             });
         }));
     }
+}
+
+fn say_imported(path: &Path, window: &mut Window, cx: &mut App) {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    window.push_notification(Notification::success(format!("Imported \"{}\"", name)), cx);
 }
 
 /// Import the dropped files that need no question, and offer the others.

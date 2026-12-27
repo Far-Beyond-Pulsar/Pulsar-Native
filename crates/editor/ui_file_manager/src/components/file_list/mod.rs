@@ -74,6 +74,9 @@ pub struct FileManagerDrawer {
     /// out-of-date badges.
     pub(crate) import_states: crate::utils::import_state::FolderImportStates,
     pub(crate) clipboard: Option<(Vec<PathBuf>, bool)>,
+    /// Where the copies still running will put their files
+    /// ([`Self::start_copies`]): those names are taken already.
+    pub(crate) copying: HashSet<PathBuf>,
     pub(crate) grid_scroll_handle: UniformListScrollHandle,
     pub(crate) list_scroll_handle: UniformListScrollHandle,
     pub(crate) grid_scrollbar_state: ScrollbarState,
@@ -258,6 +261,7 @@ impl FileManagerDrawer {
             import_states: Default::default(),
             show_hidden_files: picking || show_hidden_files,
             clipboard: None,
+            copying: HashSet::new(),
             registered_file_types: Vec::new(),
             grid_scroll_handle: UniformListScrollHandle::new(),
             list_scroll_handle: UniformListScrollHandle::new(),
