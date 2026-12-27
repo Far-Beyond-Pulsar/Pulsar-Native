@@ -331,6 +331,30 @@ fn what_is_wrong_is_said_and_kept() {
     assert_eq!(named(&level, "Inn")["locked"], true);
 }
 
+/// Its parent is not there, and it gets another one before it goes to the top.
+#[test]
+fn an_object_that_gets_a_parent_forgets_the_one_it_lost() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let town = file_of(&id_of(&level, "Town"));
+    std::fs::remove_file(objects_folder(&project.level).join(town)).unwrap();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let mill = id_of(&level, "Mill");
+    for parent in [Value::from(mill), Value::Null] {
+        change(&mut level, "Inn")["parent"] = parent;
+        assert_eq!(save(&project, &mut split, &level, &[]).written, 1);
+    }
+    let inn = id_of(&level, "Inn");
+    let file = objects_folder(&project.level).join(file_of(&inn));
+    let object: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(object["parent"], Value::Null);
+    let lost = |it: &Problem| matches!(it, Problem::NoParent { id, .. } if *id == inn);
+    assert!(!read(&project.level).unwrap().problems.iter().any(lost));
+}
+
 /// Two branches put two objects under each other.
 #[test]
 fn a_ring_of_parents_is_opened() {

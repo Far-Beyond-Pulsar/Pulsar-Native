@@ -235,7 +235,10 @@ impl SplitLevel {
         };
         for (id, mut known, text) in texts {
             let before = self.objects.get(&id);
-            known.lost_parent = before.and_then(|before| before.lost_parent.clone());
+            // Who put it under another object is done with the one it lost.
+            if known.parent.is_none() {
+                known.lost_parent = before.and_then(|before| before.lost_parent.clone());
+            }
             if before.is_none_or(|before| before.hash != known.hash) {
                 changes.write.insert(file_of(&id), text_of(text)?);
             }
