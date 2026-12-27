@@ -61,6 +61,52 @@ impl ToolModeDispatcher {
         )
     }
 
+    /// Tell the active mode a key was released.
+    pub fn dispatch_key_up(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        key: &gpui::Keystroke,
+        camera: CameraFrame,
+    ) {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            camera,
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_key_up(key, ctx),
+        )
+    }
+
+    /// Run a context menu entry of the active mode.
+    pub fn dispatch_menu(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        id: &str,
+        camera: CameraFrame,
+    ) {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            camera,
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_menu(id, ctx),
+        )
+    }
+
+    /// Switch to the mode the last mode asked for
+    /// ([`crate::state::editor`]'s `requested_tool_mode`), if any.
+    pub fn apply_requested_mode(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        camera: CameraFrame,
+    ) -> bool {
+        let Some(id) = state.editor.requested_tool_mode.take() else {
+            return false;
+        };
+        Self::select_tool_mode(state, gpu_engine, id, camera, ViewportFrame::default());
+        true
+    }
+
     /// Offer an editor command to the active mode; whether it consumed it.
     pub fn dispatch_command(
         state: &mut LevelEditorState,

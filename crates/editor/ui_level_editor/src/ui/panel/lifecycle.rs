@@ -697,6 +697,7 @@ impl LevelEditorPanel {
                         for edit in edits {
                             match edit {
                                 ViewportEdit::Moved(drag) => {
+                                    crate::extend::tool_handles_moved(&mut s, &drag.moved);
                                     s.scene.record_gizmo_drag(&drag.moved);
                                 }
                                 ViewportEdit::Undo => stepped |= step_history(&mut s, false),

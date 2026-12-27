@@ -122,6 +122,12 @@ pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection
     let objects = world
         .descendants_of(None)
         .into_iter()
+        // A component's generated parts are their owner, not rows of their own.
+        .filter(|&entity| {
+            world
+                .get::<engine_backend::scene::level_instances::InternalPart>(entity)
+                .is_none()
+        })
         .map(|entity| hierarchy_row(world, entity, &ids, &icons))
         .collect();
     let root_ids = world

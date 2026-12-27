@@ -87,6 +87,7 @@ pub(crate) fn level_contents(
         while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
             obj.parent = parent_of.get(&parent).cloned().flatten();
         }
+        obj.children.retain(|child| !generated.contains(child));
         let mut list = get_components(world, &obj.id);
         if classes::is_class_root(world, &obj.id) {
             let overrides = classes::current_overrides(world, &obj.id, registry);
