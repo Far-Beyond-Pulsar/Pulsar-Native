@@ -189,6 +189,9 @@ fn main() {
 
     prepare_process();
 
+    // A game played in the editor prints from the editor's threads.
+    let _printing = pulsar_std::console::start();
+
     // Name the main thread FIRST
     profiling::set_thread_name("Main Thread");
     // The UI thread is listed in the Tasks window's Threads view, with the
@@ -255,6 +258,8 @@ fn main() {
         editor_task_queue::set_ui_activity_source(gpui::ui_work::current);
 
         startup::init_ui_stack(cx);
+        // A save still being written when the editor quits is finished first.
+        ui_common::close_hooks::wait_for_writes_on_quit(cx);
 
         let uri_path = engine_context
             .store
@@ -279,6 +284,8 @@ fn main() {
         })
         .detach();
     });
+    // For a platform that ends the loop without the quit callbacks.
+    editor_task_queue::writes::wait();
 }
 
 /// Process-wide setup that must happen before anything else in `main`: TLS

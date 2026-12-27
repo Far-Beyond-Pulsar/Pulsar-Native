@@ -294,6 +294,8 @@ impl Harness {
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
         let mut renderer = HelioRenderer::new(state.scene.shared_scene());
         renderer.set_editor_camera_state(self.camera);
+        // Frames are compared, whichever of the temporal sequence they are.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(shipped_pipeline()));

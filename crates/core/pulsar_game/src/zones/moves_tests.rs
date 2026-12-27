@@ -382,3 +382,24 @@ fn what_a_zone_says_before_it_is_in_the_map_is_not_lost() {
     }
     assert_eq!(came, [packed(&[7])]);
 }
+
+/// Two servers that meet for the first time while one of them writes a cut:
+/// what goes with that cut is sent when it is written, not with the next one.
+#[test]
+fn what_goes_is_sent_when_the_other_greets_during_the_cut() {
+    let map = map();
+    let mut here = Moves::new(&map, Zone(0), None, 1).unwrap();
+    let mut there = Moves::new(&map, Zone(1), None, 2).unwrap();
+    here.met(Zone(1));
+    let hello = there.met(Zone(0)).unwrap();
+    here.send(Zone(1), packed(&[7]));
+    here.cut();
+    here.hear(Zone(1), hello).unwrap();
+    let mut said = Vec::new();
+    here.say(|zone, word| said.push((zone, word)));
+    assert!(said.is_empty(), "the store does not have it yet");
+    here.kept();
+    here.say(|zone, word| said.push((zone, word)));
+    let (number, bytes) = (1, packed(&[7]));
+    assert_eq!(said, [(Zone(1), Word::Parcel { number, bytes })]);
+}

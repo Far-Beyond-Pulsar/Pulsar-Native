@@ -99,24 +99,4 @@ impl FileOperations {
         }
         Ok(())
     }
-
-    pub fn copy_items(sources: &[PathBuf], target_dir: &Path) -> Result<()> {
-        fs_mkdir(target_dir)?;
-        for src in sources {
-            let name = src
-                .file_name()
-                .ok_or_else(|| anyhow::anyhow!("Invalid source path"))?;
-            let dst = target_dir.join(name);
-            if engine_fs::virtual_fs::is_remote()
-                || engine_fs::is_cloud_path(src)
-                || engine_fs::is_cloud_path(target_dir)
-            {
-                let data = engine_fs::virtual_fs::read_file(src)?;
-                engine_fs::virtual_fs::write_file(&dst, &data)?;
-            } else {
-                copy_local(src, &dst)?;
-            }
-        }
-        Ok(())
-    }
 }

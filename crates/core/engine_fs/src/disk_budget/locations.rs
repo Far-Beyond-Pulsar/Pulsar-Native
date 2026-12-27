@@ -16,6 +16,9 @@ pub enum Policy {
     Capped(Budget),
     /// The code that writes it enforces the limit named here.
     LimitedByOwner(&'static str),
+    /// Its owner removes what is superseded, as `by` says. What is left is in
+    /// use or may be wanted back, so the sweep only warns above `warn_bytes`.
+    PrunedByOwner { by: &'static str, warn_bytes: u64 },
     /// Something the user made or may want back. Never deleted by the engine;
     /// it warns above `warn_bytes`.
     UserData { warn_bytes: u64 },
@@ -82,6 +85,13 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         Policy::LimitedByOwner(
             "engine_fs::sync: one state file per project joined, rewritten in place; merge bases \
              trimmed to 512 MiB after each sync",
+        ),
+    ),
+    at(
+        "packages",
+        Policy::LimitedByOwner(
+            "package_manager: the files of the packages Pulsar.lock names, at most 4 GiB each and \
+             16 GiB together; a folder nothing locks and no editor holds is removed after a change",
         ),
     ),
     // What a session sync replaced or deleted. `trash` as a whole is the user's.
@@ -197,6 +207,11 @@ pub const USER_LOCATIONS: &[Location] = &[
     at("mcp", capped(MIB, 32, 8, DAY)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Repositories packages were fetched from, one each: fetched again when needed.
+    at("packages", capped(8 * GIB, 512, 0, DAY)),
+    // One small file per package folder of a project that this machine
+    // verified; a lost one means restoring that project again.
+    at("package_records", capped(16 * MIB, 4096, 0, DAY)),
     // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
     at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
@@ -215,6 +230,15 @@ pub const USER_LOCATIONS: &[Location] = &[
     at(
         "tools",
         Policy::DoesNotAccumulate("downloaded language servers, one install of each"),
+    ),
+    // Vendors' files the person accepted a license for.
+    at(
+        "external",
+        Policy::PrunedByOwner {
+            by: "pulsar_project::external::prune_superseded: versions no plugin here asks for any \
+                 more, 30 days after they were last asked for",
+            warn_bytes: 4 * GIB,
+        },
     ),
     at(
         "bin",

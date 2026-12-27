@@ -9,15 +9,18 @@ use ui::confirm::Confirmation;
 use crate::DocumentationWindow;
 use crate::utils::{DocCategory, RowAction, ViewMode};
 
-pub fn refresh_current_category(window: &mut DocumentationWindow) {
+pub fn refresh_current_category(
+    window: &mut DocumentationWindow,
+    cx: &mut Context<DocumentationWindow>,
+) {
     match window.current_category {
         DocCategory::Engine => {
             window.engine_docs.tree_items.clear();
             window.engine_docs.expanded_paths.clear();
             window.engine_docs.load_documentation();
         }
-        DocCategory::Project => window.project_docs.refresh(),
-        DocCategory::Manual => window.manual_docs.load_file_tree(),
+        DocCategory::Project => window.project_docs.load(cx),
+        DocCategory::Manual => window.manual_docs.load_file_tree(cx),
     }
 }
 
@@ -36,7 +39,7 @@ pub fn activate_row(
         }
         (DocCategory::Project, RowAction::Open(path)) => window.project_docs.load_content(&path),
         (DocCategory::Manual, RowAction::Toggle(path)) => {
-            window.manual_docs.toggle_folder(PathBuf::from(path))
+            window.manual_docs.toggle_folder(PathBuf::from(path), cx)
         }
         (DocCategory::Manual, RowAction::Open(path)) => {
             open_guide(window, PathBuf::from(path), window_handle, cx)
@@ -103,20 +106,24 @@ pub fn create_new_file(
     );
 }
 
-fn create_and_open(window: &mut DocumentationWindow, window_handle: &mut Window, cx: &mut App) {
+fn create_and_open(
+    window: &mut DocumentationWindow,
+    window_handle: &mut Window,
+    cx: &mut Context<DocumentationWindow>,
+) {
     let file_name = window.new_file_name.trim().to_string();
-    if let Err(e) = window
+    // The dialog closes once the file is there.
+    window
         .manual_docs
-        .create_new_file(file_name, window_handle, cx)
-    {
-        tracing::error!("Failed to create file: {}", e);
-        return;
-    }
-    close_new_file_dialog(window);
+        .create_new_file(file_name, window_handle, cx, close_new_file_dialog);
 }
 
-pub fn save_current_file(window: &mut DocumentationWindow, window_handle: &mut Window, cx: &App) {
-    let _ = window.manual_docs.save_current_file(window_handle, cx);
+pub fn save_current_file(
+    window: &mut DocumentationWindow,
+    window_handle: &mut Window,
+    cx: &mut Context<DocumentationWindow>,
+) {
+    window.manual_docs.save_current_file(window_handle, cx);
 }
 
 pub fn set_view_mode(window: &mut DocumentationWindow, mode: ViewMode) {

@@ -1156,6 +1156,8 @@ fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entit
 /// in the open lighter than the black sky.
 fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
     let effects: [(&str, PlaceEffect); 2] = [("particles", puff), ("neural_fluids", neural_fluid)];
+    // Frames are compared: automatic upscaling moves them by parts of a pixel.
+    upscale("native");
     let frames = Frames::new(device, queue);
     let (hidden, open) = (Vec3::new(-1.6, 1.5, 0.6), Vec3::new(1.6, 1.5, 0.6));
     for (name, attach) in effects {

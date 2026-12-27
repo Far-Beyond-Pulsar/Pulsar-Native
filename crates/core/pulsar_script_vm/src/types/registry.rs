@@ -42,7 +42,7 @@ fn external_value(name: &str) -> Option<ExternalValue> {
     external.values.get(name).copied()
 }
 
-/// Every Rust type scripts can see. Built once from the builtins and the
+/// Every Rust type scripts can see, built from the builtins and the
 /// `inventory` registrations; see the module docs.
 pub struct TypeRegistry {
     by_rust: HashMap<TypeId, TypeBinding>,
@@ -54,11 +54,30 @@ pub struct TypeRegistry {
     event_codecs: HashMap<&'static str, &'static EventValueCodecRegistration>,
 }
 
-static GLOBAL: LazyLock<TypeRegistry> = LazyLock::new(TypeRegistry::collect);
+static GLOBAL: LazyLock<RwLock<&'static TypeRegistry>> =
+    LazyLock::new(|| RwLock::new(Box::leak(Box::new(TypeRegistry::collect()))));
 
 impl TypeRegistry {
     pub fn global() -> &'static TypeRegistry {
-        &GLOBAL
+        *GLOBAL.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Collect again, and replace [`global`](Self::global) if the component
+    /// types differ. The providers list only the classes of enabled plugins,
+    /// so another set of plugins has another set of types. Call it before
+    /// building a native registry. Each replaced registry is kept for the life
+    /// of the process, so whoever holds it can go on using it.
+    pub fn refresh() {
+        let own = Self::global();
+        let new = Self::collect();
+        let same = new.components.len() == own.components.len()
+            && new
+                .components
+                .keys()
+                .all(|name| own.components.contains_key(name));
+        if !same {
+            *GLOBAL.write().unwrap_or_else(PoisonError::into_inner) = Box::leak(Box::new(new));
+        }
     }
 
     fn collect() -> Self {

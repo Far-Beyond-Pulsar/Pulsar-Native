@@ -17,6 +17,10 @@
 //!    fresh as the tick, not as old as the last frame, and a thousand events a
 //!    second cost one publish per tick.
 //!
+//! A mouse that reports where it is instead of how far it went (remote
+//! desktop, some virtual machines and pen tablets) is turned into motion by
+//! [`AbsoluteMotion`].
+//!
 //! No other platform has a raw-input thread yet: there the event loop's
 //! device events feed the same accumulator ([`PointerSampler::add_motion`]) and
 //! only the stamp is late.
@@ -144,12 +148,17 @@ impl PointerSampler {
         self.cursor_y.store(y.to_bits(), Ordering::Relaxed);
     }
 
+    /// Whether motion counts now: the cursor captured, the window focused.
+    fn counts_motion(&self) -> bool {
+        self.captured.load(Ordering::Acquire) && self.focused.load(Ordering::Acquire)
+    }
+
     /// Relative motion, in device counts. From the raw-input thread (or the
     /// event loop where there is none); counted only while the cursor is
     /// captured and the window focused. `at` is the arrival stamp
     /// ([`crate::latency::stamp`]).
     pub fn add_motion(&self, dx: f64, dy: f64, at: u64) {
-        if !self.captured.load(Ordering::Acquire) || !self.focused.load(Ordering::Acquire) {
+        if !self.counts_motion() {
             return;
         }
         if dx == 0.0 && dy == 0.0 {
@@ -338,13 +347,45 @@ impl PointerSampler {
     }
 }
 
+/// Absolute mouse reports (0..=65535 across the screen) turned into motion in
+/// pixels: the difference from the device's report before. Kept only while
+/// motion counts, so what moved in between turns no view.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct AbsoluteMotion {
+    last: std::collections::HashMap<u64, (i32, i32)>,
+}
+
+#[cfg(any(windows, test))]
+impl AbsoluteMotion {
+    /// `device` reports `at` on a screen `size` pixels large.
+    fn report(
+        &mut self,
+        counts: bool,
+        device: u64,
+        at: (i32, i32),
+        size: (i32, i32),
+    ) -> Option<(f64, f64)> {
+        const RANGE: f64 = 65535.0;
+        if !counts {
+            self.last.clear();
+            return None;
+        }
+        let (lx, ly) = self.last.insert(device, at)?;
+        Some((
+            f64::from(at.0 - lx) * f64::from(size.0) / RANGE,
+            f64::from(at.1 - ly) * f64::from(size.1) / RANGE,
+        ))
+    }
+}
+
 #[cfg(windows)]
 mod raw {
     //! The Win32 side: a message-only window that receives `WM_INPUT`. Direct
     //! `user32` declarations, as `engine_fs` does for `kernel32`, so no
     //! `windows` feature set changes (and with it every crate's feature hash).
 
-    use super::PointerSampler;
+    use super::{AbsoluteMotion, PointerSampler};
     use std::sync::Arc;
 
     type Hwnd = isize;
@@ -356,6 +397,11 @@ mod raw {
     const RIM_TYPEMOUSE: u32 = 0;
     const RIM_TYPEKEYBOARD: u32 = 1;
     const MOUSE_MOVE_ABSOLUTE: u16 = 0x0001;
+    const MOUSE_VIRTUAL_DESKTOP: u16 = 0x0002;
+    const SM_CXSCREEN: i32 = 0;
+    const SM_CYSCREEN: i32 = 1;
+    const SM_CXVIRTUALSCREEN: i32 = 78;
+    const SM_CYVIRTUALSCREEN: i32 = 79;
     const RI_KEY_BREAK: u16 = 0x0001;
 
     #[repr(C)]
@@ -421,6 +467,7 @@ mod raw {
             size: *mut u32,
             header_size: u32,
         ) -> u32;
+        fn GetSystemMetrics(index: i32) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -504,12 +551,13 @@ mod raw {
             }
             let _ = ready.send(true);
 
+            let mut absolute = AbsoluteMotion::default();
             let mut msg: Msg = std::mem::zeroed();
             // 0 is WM_QUIT, -1 an error: either ends the thread.
             while GetMessageW(&mut msg, 0, 0, 0) > 0 {
                 if msg.message == WM_INPUT {
                     let at = crate::latency::stamp();
-                    read(&sampler, msg.lparam, at);
+                    read(&sampler, &mut absolute, msg.lparam, at);
                 }
                 // `DefWindowProc` also releases the raw input's buffer.
                 DispatchMessageW(&msg);
@@ -519,8 +567,13 @@ mod raw {
     }
 
     /// Decode one `RAWINPUT` (24-byte header, then the mouse or keyboard
-    /// record): relative mouse motion and key edges.
-    unsafe fn read(sampler: &PointerSampler, handle: isize, at: u64) {
+    /// record): mouse motion and key edges.
+    unsafe fn read(
+        sampler: &PointerSampler,
+        absolute: &mut AbsoluteMotion,
+        handle: isize,
+        at: u64,
+    ) {
         const HEADER: u32 = 24;
         // Header plus the largest record this reads (mouse, 24 bytes).
         let mut buffer = [0u64; 8];
@@ -548,9 +601,24 @@ mod raw {
         let kind = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         match kind {
             RIM_TYPEMOUSE if bytes.len() >= 44 => {
-                // RAWMOUSE: flags u16 at 24; lLastX and lLastY at 36 and 40.
-                if u16_at(24) & MOUSE_MOVE_ABSOLUTE == 0 {
-                    sampler.add_motion(f64::from(i32_at(36)), f64::from(i32_at(40)), at);
+                // The header's hDevice at 8. RAWMOUSE: flags u16 at 24;
+                // lLastX and lLastY at 36 and 40.
+                let flags = u16_at(24);
+                let (x, y) = (i32_at(36), i32_at(40));
+                if flags & MOUSE_MOVE_ABSOLUTE == 0 {
+                    sampler.add_motion(f64::from(x), f64::from(y), at);
+                } else {
+                    let device = u64::from(i32_at(8) as u32) | u64::from(i32_at(12) as u32) << 32;
+                    let (width, height) = if flags & MOUSE_VIRTUAL_DESKTOP != 0 {
+                        (SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN)
+                    } else {
+                        (SM_CXSCREEN, SM_CYSCREEN)
+                    };
+                    let size = (GetSystemMetrics(width), GetSystemMetrics(height));
+                    let counts = sampler.counts_motion();
+                    if let Some((dx, dy)) = absolute.report(counts, device, (x, y), size) {
+                        sampler.add_motion(dx, dy, at);
+                    }
                 }
             }
             RIM_TYPEKEYBOARD if bytes.len() >= 40 => {
@@ -610,6 +678,26 @@ mod tests {
         sampler.set_captured(false);
         sampler.set_captured(true);
         assert!(sampler.drain().is_none());
+    }
+
+    #[test]
+    fn absolute_reports_become_the_motion_between_them_per_device() {
+        let size = (65535, 1000);
+        let mut motion = AbsoluteMotion::default();
+        assert_eq!(
+            motion.report(true, 1, (100, 0), size),
+            None,
+            "no motion yet"
+        );
+        assert_eq!(motion.report(true, 2, (60_000, 0), size), None);
+        assert_eq!(
+            motion.report(true, 1, (110, 65535), size),
+            Some((10.0, 1000.0))
+        );
+        // A release forgets the positions: the pointer moved meanwhile.
+        assert_eq!(motion.report(false, 1, (500, 0), size), None);
+        assert_eq!(motion.report(true, 1, (900, 0), size), None);
+        assert_eq!(motion.report(true, 1, (905, 0), size), Some((5.0, 0.0)));
     }
 
     #[test]

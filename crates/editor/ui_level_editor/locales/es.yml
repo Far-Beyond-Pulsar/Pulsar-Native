@@ -197,6 +197,7 @@ Language.Portuguese: "Portugués"
 Language.Russian: "Ruso"
 
 Notification.Title.PlayInEditorBuildFailed: "Error de compilación de Reproducir en Editor"
+Notification.Title.PlayInEditorDrawFailed: "No se pudo dibujar el juego"
 Notification.Title.PlayInEditor: "Reproducir en Editor"
 Notification.Title.SaveAsDefaultLevel: "Guardar como Nivel Predeterminado"
 Notification.Title.AddingToScene: "Agregando a la Escena"

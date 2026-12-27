@@ -1,6 +1,9 @@
 //! The details of an open code diagnostic: its quick fixes as side-by-side
 //! diffs and a few lines of its file around the problem.
 
+use std::path::{Path, PathBuf};
+
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
 use rust_i18n::t;
 use ui::{
@@ -8,8 +11,9 @@ use ui::{
     input::{InputState, TextInput},
     v_flex, ActiveTheme as _, IconName,
 };
+use ui_common::in_task::InTask as _;
 
-use crate::screen::ProblemsDrawer;
+use crate::screen::{Preview, ProblemsDrawer};
 use crate::utils::filter::compute_aligned_diff;
 use crate::utils::types::{Diagnostic, DiffLineType, Hint};
 
@@ -307,66 +311,92 @@ pub fn render_hint_diff(
         )
 }
 
+/// The lines around `line` (1-based) of `content`, and how many they are.
+/// `None` when the file has no such line.
+pub(crate) fn excerpt(content: &str, line: usize) -> Option<(String, usize)> {
+    const CONTEXT_LINES: usize = 2;
+    let lines: Vec<&str> = content.lines().collect();
+    let error_line = line.saturating_sub(1);
+    (error_line < lines.len()).then(|| {
+        let start = error_line.saturating_sub(CONTEXT_LINES);
+        let end = (error_line + CONTEXT_LINES + 1).min(lines.len());
+        (lines[start..end].join("\n"), end - start)
+    })
+}
+
+/// A language's own grammar (its registration names it); the languages with no
+/// plugin keep a small table.
+fn preview_language(path: &Path) -> &'static str {
+    pulsar_language::LanguageRegistry::current()
+        .for_path(path)
+        .map(|language| language.highlight_id)
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| {
+            match path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+            {
+                "js" => "javascript",
+                "py" => "python",
+                "toml" => "toml",
+                "json" => "json",
+                "md" => "markdown",
+                "html" => "html",
+                "css" => "css",
+                _ => "text",
+            }
+        })
+}
+
 pub fn render_file_preview(
     drawer: &mut ProblemsDrawer,
     diagnostic: &Diagnostic,
     window: &mut Window,
     cx: &mut Context<ProblemsDrawer>,
 ) -> Div {
-    const CONTEXT_LINES: usize = 2;
     let key = (diagnostic.file_path.clone(), diagnostic.line);
-    // Read the file once per (file, line), not on every frame.
-    if !drawer.preview_inputs.contains_key(&key) {
-        let path = std::path::Path::new(&diagnostic.file_path);
-        let preview = engine_fs::virtual_fs::read_to_string(path)
-            .ok()
-            .and_then(|content| {
-                let lines: Vec<&str> = content.lines().collect();
-                let error_line = diagnostic.line.saturating_sub(1);
-                (error_line < lines.len()).then(|| {
-                    let start = error_line.saturating_sub(CONTEXT_LINES);
-                    let end = (error_line + CONTEXT_LINES + 1).min(lines.len());
-                    (lines[start..end].join("\n"), end - start)
-                })
-            })
-            .map(|(text, rows)| {
-                // A language's own grammar (its registration names it); the
-                // languages with no plugin keep a small table.
-                let language = pulsar_language::LanguageRegistry::current()
-                    .for_path(path)
-                    .map(|language| language.highlight_id)
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or_else(|| {
-                        match path
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .unwrap_or_default()
-                        {
-                            "js" => "javascript",
-                            "py" => "python",
-                            "toml" => "toml",
-                            "json" => "json",
-                            "md" => "markdown",
-                            "html" => "html",
-                            "css" => "css",
-                            _ => "text",
-                        }
-                    });
-                let state = cx.new(|cx| {
-                    let mut state = InputState::new(window, cx)
-                        .code_editor(language)
-                        .soft_wrap(false)
-                        .rows(rows);
-                    state.set_value(&text, window, cx);
-                    state
-                });
-                (state, rows)
+    match drawer.previews.get(&key) {
+        // Read once per (file, line), in a task: this runs on every frame.
+        None => {
+            let (path, line) = (PathBuf::from(&diagnostic.file_path), diagnostic.line);
+            let read_key = key.clone();
+            let task = cx.in_task(
+                TaskDescription::new("Read the problem's file", "problems", TaskDuration::Short),
+                move |_| {
+                    engine_fs::virtual_fs::read_to_string(&path)
+                        .ok()
+                        .and_then(|content| excerpt(&content, line))
+                },
+                move |drawer, read, cx| {
+                    drawer.previews.insert(read_key, Preview::Read(read));
+                    cx.notify();
+                },
+            );
+            drawer.previews.insert(key.clone(), Preview::Reading(task));
+        }
+        // The editor needs the window, so it is made here, not in the task.
+        Some(Preview::Read(Some((text, rows)))) => {
+            let (text, rows) = (text.clone(), *rows);
+            let language = preview_language(Path::new(&diagnostic.file_path));
+            let state = cx.new(|cx| {
+                let mut state = InputState::new(window, cx)
+                    .code_editor(language)
+                    .soft_wrap(false)
+                    .rows(rows);
+                state.set_value(&text, window, cx);
+                state
             });
-        drawer.preview_inputs.insert(key.clone(), preview);
+            drawer
+                .previews
+                .insert(key.clone(), Preview::Shown(state, rows));
+        }
+        Some(_) => {}
     }
-    let Some(Some((state, rows))) = drawer.preview_inputs.get(&key).cloned() else {
+    let Some(Preview::Shown(state, rows)) = drawer.previews.get(&key) else {
         return div();
     };
+    let (state, rows) = (state.clone(), *rows);
     div()
         .w_full()
         .rounded_md()
@@ -382,4 +412,18 @@ pub fn render_file_preview(
                 .text_size(px(12.0))
                 .border_0(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excerpt;
+
+    #[test]
+    fn a_preview_is_the_lines_around_the_problem() {
+        let text = "1\n2\n3\n4\n5\n6\n";
+        assert_eq!(excerpt(text, 4), Some(("2\n3\n4\n5\n6".to_string(), 5)));
+        assert_eq!(excerpt(text, 1), Some(("1\n2\n3".to_string(), 3)));
+        assert_eq!(excerpt(text, 7), None);
+        assert_eq!(excerpt("", 1), None);
+    }
 }
