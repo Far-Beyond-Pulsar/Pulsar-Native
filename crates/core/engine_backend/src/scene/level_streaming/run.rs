@@ -42,6 +42,8 @@ pub(super) enum Presence {
 
 /// The objects of a cell that are on their way in.
 struct Loading {
+    /// Those that come in, in the order they are spawned: without what play
+    /// destroyed or kept.
     file: Arc<SceneFile>,
     hydration: LevelHydration,
 }
@@ -94,6 +96,9 @@ pub struct LevelStreaming {
     destroyed: HashSet<String>,
     /// The component instances play wrote to.
     written: Written,
+    /// The cells whose objects [`Self::keep`] has read. It is asked for many of
+    /// a cell at once, so they are let go of only at the next step.
+    lent: Vec<usize>,
     /// The cells that are partly in the world.
     work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
@@ -122,6 +127,7 @@ impl LevelStreaming {
             leftover: Vec::new(),
             destroyed: HashSet::new(),
             written: Written::default(),
+            lent: Vec::new(),
             work: HashMap::new(),
             reading: HashMap::new(),
             started: Instant::now(),
@@ -292,6 +298,10 @@ impl LevelStreaming {
             };
             if self.stay(world, cell, unit) {
                 self.leftover.push((cell, unit));
+            } else if self.plan.cells[cell].file.is_none() {
+                // It cannot be read: do not try again for each unit of it.
+                let units = self.plan.cells[cell].units.clone();
+                self.plan.kept.retain(|unit| !units.contains(unit));
             }
             let next = self.plan.kept.last();
             if next.is_none_or(|next| !self.plan.cells[cell].units.contains(next)) {
@@ -334,6 +344,10 @@ impl LevelStreaming {
                 self.is_off(cell) && self.units[unit] == Presence::Stays && !self.is_in(cell);
             if leaves {
                 self.take_out_late(world, cell, unit);
+                if self.plan.cells[cell].file.is_none() {
+                    // It cannot be read: do not try again for each unit of it.
+                    self.leftover.retain(|(other, _)| *other != cell);
+                }
             }
             if self.leftover.last().is_none_or(|(next, _)| *next != cell) {
                 self.let_go(cell);
@@ -359,6 +373,7 @@ impl LevelStreaming {
     /// [`step`](Self::step): what is not read in time makes every instance of
     /// its class be compared when its cell leaves.
     pub fn follow(&mut self, world: &World) {
+        self.let_go_of_lent();
         self.written.follow(world);
     }
 
@@ -400,7 +415,7 @@ impl LevelStreaming {
             self.carry_out(world, order, Duration::MAX);
         }
         let here = self.stay(world, cell, unit);
-        self.let_go(cell);
+        self.lent.push(cell);
         self.written.skip(world);
         here && world.entity_for(stable_id).is_some()
     }
@@ -478,6 +493,12 @@ impl LevelStreaming {
         }
     }
 
+    fn let_go_of_lent(&mut self) {
+        for cell in std::mem::take(&mut self.lent) {
+            self.let_go(cell);
+        }
+    }
+
     /// Look at where the rigid frames of the level are: their cells go with
     /// them, and none comes or goes because its frame moved the viewer along.
     /// `step` is the game time since the last call. Call it before
@@ -543,6 +564,7 @@ impl LevelStreaming {
     ) -> bool {
         profiling::profile_scope!("level_streaming::step");
         self.held_now = None;
+        self.let_go_of_lent();
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
@@ -814,9 +836,23 @@ impl LevelStreaming {
                     Some(again) if fewer(&again) => Did::More(Work::Load(again)),
                     _ => {
                         self.failed(cell, &error.to_string());
+                        self.take_out_with_layer(world, cell);
                         Did::Failed
                     }
                 }
+            }
+        }
+    }
+
+    /// Of a cell that failed to come in, and so never leaves: what stayed of it
+    /// goes if its layer was turned off meanwhile.
+    fn take_out_with_layer(&mut self, world: &mut World, cell: usize) {
+        if !self.is_off(cell) {
+            return;
+        }
+        for unit in self.plan.cells[cell].units.clone() {
+            if self.units[unit] == Presence::Stays {
+                self.take_out_late(world, cell, unit);
             }
         }
     }

@@ -272,3 +272,30 @@ fn what_was_made_anew_does_not_keep_the_rest_of_its_tree_out() {
         assert_eq!(world.entity_for("wheel"), Some(anew));
     }
 }
+
+/// The layer goes off while its cell comes in, and then the cell fails. It never
+/// leaves, so it cannot take out what stayed of it.
+#[test]
+fn what_stays_goes_with_its_layer_when_its_cell_fails() {
+    let broken = json!([{"class_name": "StreamingPassive", "data": {"target": 5}}]);
+    let mark = |id: &str, components| in_layer(object(id, 0.0, None, components), "quest");
+    // Not validated: that would refuse the level.
+    let mut prepared = prepare(vec![
+        mark("kept", passive()),
+        mark("one", passive()),
+        mark("two", passive()),
+        mark("broken", broken),
+    ]);
+    let cells = prepared.split_for_streaming(&Default::default()).unwrap();
+    let mut world = World::new();
+    RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    assert!(streaming.keep(&mut world, "kept"));
+    load_until(&mut streaming, &mut world, "one");
+    assert!(!has(&world, "broken"), "the cell is on its way in");
+
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).is_empty());
+}

@@ -322,6 +322,39 @@ mod tests {
         assert!(world.entity_for("o0").is_some());
     }
 
+    /// A client hears of many objects of one cell in a tick, and keeps each.
+    #[test]
+    fn a_cell_is_read_once_for_all_that_is_kept_of_it_in_a_tick() {
+        let (cells, reads, let_through) = on_disk(4);
+        for _ in 0..4 {
+            let_through.send(()).unwrap();
+        }
+        let mut world = World::new();
+        let mut streaming = LevelStreaming::new(cells);
+        for id in ["o0", "o1", "o2", "o3"] {
+            assert!(streaming.keep(&mut world, id));
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        streaming.follow(&world);
+        assert_eq!(streaming.cells_in_memory(), 0);
+    }
+
+    /// Nobody waits for the same broken cell once for each object of it.
+    #[test]
+    fn a_cell_that_cannot_be_read_is_tried_once_for_a_save() {
+        let (mut cells, reads, let_through) = on_disk(4);
+        cells.kept = (0..4).collect();
+        cells.cells[0].stored.as_mut().unwrap().len += 1;
+        for _ in 0..4 {
+            let_through.send(()).unwrap();
+        }
+        let mut world = World::new();
+        let mut streaming = LevelStreaming::new(cells);
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::MAX));
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert!(world.entity_for("o0").is_none());
+    }
+
     /// What a save speaks of comes in a unit at a time, and goes so with its
     /// layer. Its cell is read once for each, however many units it has.
     #[test]
