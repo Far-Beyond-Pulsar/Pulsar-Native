@@ -490,16 +490,12 @@ pub(super) fn while_it_is_written<T>(open: &Handle, then: impl FnOnce() -> T) ->
 /// The header of a split level as a level without objects, so that what a save
 /// keeps of the old file is found in it. Any other text as it is.
 pub(super) fn header_as_level(text: String) -> String {
-    // A header is small: no need to look into a large level.
-    if text.len() > 1 << 20 {
+    if !level_files::is_split_text(&text) {
         return text;
     }
     let Ok(mut header) = serde_json::from_str::<Value>(&text) else {
         return text;
     };
-    if level_files::is_split(&header) {
-        header["objects"] = Value::Array(Vec::new());
-        return header.to_string();
-    }
-    text
+    header["objects"] = Value::Array(Vec::new());
+    header.to_string()
 }

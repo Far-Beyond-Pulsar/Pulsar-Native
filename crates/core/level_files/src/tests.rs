@@ -170,6 +170,18 @@ fn a_level_is_one_file_though_its_objects_cannot_be_deleted() {
     split().unwrap();
 }
 
+/// The header holds what plugins keep with a level, which has no limit.
+#[test]
+fn a_large_header_is_one_of_a_split_level() {
+    let project = split_town();
+    let mut header: Value =
+        serde_json::from_slice(&std::fs::read(&project.level).unwrap()).unwrap();
+    header["editor"]["paint"] = "x".repeat(3 << 20).into();
+    std::fs::write(&project.level, header.to_string()).unwrap();
+    let text: Value = serde_json::from_str(&read_text(&project.level).unwrap()).unwrap();
+    assert_eq!(names(&text).len(), 4);
+}
+
 /// The person may still need what a save was to write that was not finished.
 #[test]
 fn what_an_unfinished_save_left_is_kept_beside_one_file() {

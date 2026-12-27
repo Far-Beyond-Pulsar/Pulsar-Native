@@ -95,6 +95,17 @@ pub fn is_split(header: &Value) -> bool {
     header.get("version").and_then(Value::as_str) == Some(SPLIT_VERSION)
 }
 
+/// [`is_split`] for the text of a level's file. It goes through the whole text,
+/// but keeps nothing of a level in one file, which may be large. A text that is
+/// no level is not split.
+pub fn is_split_text(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        version: Value,
+    }
+    serde_json::from_str::<Head>(text).is_ok_and(|head| head.version == SPLIT_VERSION)
+}
+
 /// The folder with the objects of the split level `level`. The same for
 /// `town.level` and `town.level2d`: only one of the two can be split.
 pub fn objects_folder(level: &Path) -> PathBuf {
@@ -177,10 +188,7 @@ pub fn read(path: &Path) -> Result<Read> {
 pub fn read_text(path: &Path) -> Result<String> {
     journal::recover(path)?;
     let text = virtual_fs::read_to_string(path)?;
-    // Without parsing a large level twice: a header is small.
-    let split = text.len() < 1 << 20
-        && serde_json::from_str(&text).is_ok_and(|header: Value| is_split(&header));
-    if !split {
+    if !is_split_text(&text) {
         return Ok(text);
     }
     let read = read(path)?;
