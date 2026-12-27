@@ -250,7 +250,9 @@ impl Harness {
     }
 
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
-        let renderer = HelioRenderer::new(state.scene.shared_scene());
+        let mut renderer = HelioRenderer::new(state.scene.shared_scene());
+        // Pictures are compared, whichever of the temporal sequence they are.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(impostor_scene::shipped_pipeline()));
@@ -755,6 +757,12 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
         })
         .collect();
     set_shadow_budget(200.0);
+    // Frames are compared: automatic upscaling moves them by parts of a pixel.
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, "rendering")
+        .expect("the rendering settings")
+        .set("tsr_quality", "native")
+        .expect("set");
     let (mut state, sun) = state_and_sun();
     split_sets(&mut state, &folder.0, &mesh, &records, 1, true);
     let mut renderer = harness.renderer(&state);

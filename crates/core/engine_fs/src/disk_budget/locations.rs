@@ -87,6 +87,13 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              trimmed to 512 MiB after each sync",
         ),
     ),
+    at(
+        "packages",
+        Policy::LimitedByOwner(
+            "package_manager: the files of the packages Pulsar.lock names, at most 4 GiB each and \
+             16 GiB together; a folder nothing locks and no editor holds is removed after a change",
+        ),
+    ),
     // What a session sync replaced or deleted. `trash` as a whole is the user's.
     at("trash/sync", Policy::Capped(crate::sync::TRASH_BUDGET)),
     // The originals of render graphs converted to a newer format on load.
@@ -200,6 +207,11 @@ pub const USER_LOCATIONS: &[Location] = &[
     at("mcp", capped(MIB, 32, 8, DAY)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Repositories packages were fetched from, one each: fetched again when needed.
+    at("packages", capped(8 * GIB, 512, 0, DAY)),
+    // One small file per package folder of a project that this machine
+    // verified; a lost one means restoring that project again.
+    at("package_records", capped(16 * MIB, 4096, 0, DAY)),
     // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
     at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),

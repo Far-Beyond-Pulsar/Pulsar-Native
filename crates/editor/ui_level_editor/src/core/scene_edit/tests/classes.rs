@@ -355,6 +355,49 @@ fn details_view_marks_overrides_and_reverts_them() {
     assert!(view.variables.iter().all(|v| !v.overridden));
 }
 
+// The details panel, undo capture and variable edits run on the UI thread and
+// use the definition each instance was built from. With the class's files gone
+// they still answer: nothing of theirs reads them.
+#[test]
+fn a_built_instance_is_described_without_its_class_files() {
+    let (project, dir) = project_with_lamp(1.0);
+    let registry = ClassRegistry::scan(project.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    let a = place(world, &dir, 0.0);
+    let entity = light_instance(world, &a);
+    world
+        .get_mut::<LightComponent>(entity)
+        .unwrap()
+        .intensity
+        .intensity = 9.0;
+    let variables = classes::built_definition_of(world, &a).unwrap().variables();
+    let from_disk = classes::class_instance_view(world, &a, &registry).unwrap();
+    let folded = classes::folded_class_instance(world, &a, &registry).unwrap();
+    let first_slot = slot(&dir, 0);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let view = classes::built_instance_view(world, &a, variables).unwrap();
+    assert_eq!(view, from_disk);
+    let built = classes::folded_built_instance(world, &a).unwrap();
+    assert_eq!(built.class, folded.class);
+    assert_eq!(built.component_overrides, folded.component_overrides);
+    assert_eq!(built.variable_overrides, folded.variable_overrides);
+    let defaults = classes::built_slot_defaults(world, &a).unwrap();
+    assert!(defaults.values().any(|slot| slot.slot_id == first_slot));
+    assert_eq!(
+        classes::set_variable_built(world, &a, "speed", json!(8.0)),
+        Some(true)
+    );
+    assert_eq!(
+        classes::class_instance(world, &a)
+            .unwrap()
+            .variable_overrides["speed"],
+        json!(8.0)
+    );
+}
+
 /// Publishing `AssetUpdated` for a class rebuilds every placed
 /// instance from the new definition, keeping each instance's overrides
 /// (including unsaved edits), and queues the event for a running game.
@@ -592,6 +635,8 @@ fn resetting_all_overrides_asks_first(cx: &mut gpui::TestAppContext) {
     let intensity = || light(&state.read().scene.world(), &id).intensity.intensity;
 
     cx.update(ui::init);
+    // The section reads the class's variables on an editor task.
+    cx.executor().allow_parking();
     let (section, cx) = cx.add_window_view(|window, cx| {
         ObjectTypeFieldsSection::new(id.clone(), scene, state.clone(), window, cx)
     });

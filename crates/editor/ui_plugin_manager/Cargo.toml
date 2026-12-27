@@ -22,6 +22,12 @@ tracing.workspace = true
 editor_task_queue = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 smol = { workspace = true }
+# The project's packages from GitHub: what is listed, added and removed.
+package_manager = { workspace = true }
+# When Pulsar.toml and Pulsar.lock were written, to notice a change.
+engine_fs = { workspace = true }
+# The texts of the packages part, in `locales/`.
+rust-i18n.workspace = true
 
 [lints]
 workspace = true

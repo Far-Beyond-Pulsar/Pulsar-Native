@@ -1,0 +1,668 @@
+//! What an add, a remove, an update or a restore would do. Nothing in the
+//! project changes here.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use engine_fs::virtual_fs;
+use pulsar_plugins::ProjectPlugins;
+use semver::Version;
+
+use crate::collisions::check_collisions;
+use crate::fetch::{releases, releases_of, Fetcher, Release};
+use crate::id::{check_folder, check_package_id, GitHubRepo};
+use crate::lock::{Lock, LockedPackage};
+use crate::project::{self, Asked, Entries, Entry, Files};
+use crate::resolve::{compatible, resolve, Chosen, Requirement, Source, Want};
+use crate::snapshot::{Origin, Snapshot};
+use crate::store;
+use crate::uses;
+use crate::{refused, Context, Error, Result};
+
+/// How many older versions are read to find one the engine is new enough for.
+const MAX_OLDER_TRIED: usize = 8;
+
+/// What to add.
+#[derive(Clone, Debug, Default)]
+pub struct AddRequest {
+    /// `owner/repository` or its https://github.com address.
+    pub github: String,
+    pub folder: Option<String>,
+    /// The newest release without one.
+    pub version: Option<String>,
+    /// A commit, instead of a version.
+    pub rev: Option<String>,
+    /// Which package, for a repository that holds several.
+    pub id: Option<String>,
+}
+
+/// One package that is added, changes or goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub id: String,
+    /// `version (commit)` now; `None` when it is new.
+    pub from: Option<String>,
+    /// `None` when it goes.
+    pub to: Option<String>,
+}
+
+/// A package an operation would bring into the project, for a person to look
+/// at before it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Incoming {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// `owner/repository`, and the folder in it.
+    pub source: String,
+    pub license: String,
+    pub description: String,
+    pub bytes: u64,
+    /// The packages it needs.
+    pub requires: Vec<String>,
+    /// Every file and its size. Empty when the files are in the project's
+    /// store already.
+    pub files: Vec<(String, u64)>,
+}
+
+/// What an operation would do. Nothing in the project has changed yet.
+///
+/// Planned and applied in different tasks, so it can be sent between threads.
+#[derive(Debug)]
+pub struct Plan {
+    pub(crate) project: PathBuf,
+    pub(crate) before: Files,
+    pub(crate) descriptor: String,
+    pub(crate) lock: Lock,
+    pub(crate) snapshots: BTreeMap<String, Arc<Snapshot>>,
+    pub changes: Vec<Change>,
+    /// The size of the files that will be written into the project.
+    pub download_bytes: u64,
+    /// Engine plugins the content needs and the project has turned off.
+    pub turn_on: Vec<String>,
+    pub notes: Vec<String>,
+    /// For a removal: the project's files that use what goes, as
+    /// `<package id>: <file>`.
+    pub used_by: Vec<String>,
+    /// The list above is known to miss something.
+    pub used_by_incomplete: bool,
+}
+
+impl Plan {
+    pub fn lock(&self) -> &Lock {
+        &self.lock
+    }
+
+    /// Also turn on, in `[plugins]` of `Pulsar.toml`, the engine plugins in
+    /// [`Plan::turn_on`]. Only when the person asked for it: it changes what
+    /// the project is built from.
+    pub fn turn_on_plugins(&mut self) -> Result<()> {
+        self.descriptor = project::turn_on(&self.descriptor, &self.turn_on)?;
+        Ok(())
+    }
+
+    /// The packages that are added or change version, with what each brings.
+    pub fn incoming(&self) -> Vec<Incoming> {
+        self.changes
+            .iter()
+            .filter(|change| change.to.is_some())
+            .filter_map(|change| {
+                let locked = self.lock.get(&change.id)?;
+                let snapshot = self.snapshots.get(&change.id)?;
+                let files = match &snapshot.origin {
+                    Origin::Git { blobs, .. } => {
+                        blobs.iter().map(|b| (b.path.clone(), b.size)).collect()
+                    }
+                    Origin::Store => Vec::new(),
+                };
+                let source = match &locked.folder {
+                    Some(folder) => format!("{}/{folder}", locked.github),
+                    None => locked.github.clone(),
+                };
+                Some(Incoming {
+                    id: locked.id.clone(),
+                    name: snapshot.manifest.name.clone(),
+                    version: locked.version.clone(),
+                    source,
+                    license: snapshot.manifest.license.clone(),
+                    description: snapshot.manifest.description.clone(),
+                    bytes: locked.bytes,
+                    requires: locked.requires.clone(),
+                    files,
+                })
+            })
+            .collect()
+    }
+}
+
+fn roots(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<Vec<Requirement>> {
+    entries
+        .iter()
+        .map(|(id, entry)| -> Result<Requirement> {
+            let want = match &entry.asked {
+                Asked::Version(version) => Want::AtLeast(version.clone()),
+                Asked::Rev(rev) => Want::Commit(fetcher.commit_of(Some(id), &entry.source, rev)?),
+            };
+            Ok(Requirement {
+                id: id.clone(),
+                source: entry.source.clone(),
+                want,
+            })
+        })
+        .collect()
+}
+
+fn choose(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<BTreeMap<String, Chosen>> {
+    let roots = roots(fetcher, entries)?;
+    resolve(&roots, fetcher)
+}
+
+/// The set `chosen` as a plan: checked against the engine and the project.
+fn finish(
+    mut fetcher: Fetcher<'_, '_>,
+    before: Files,
+    entries: &Entries,
+    chosen: BTreeMap<String, Chosen>,
+    notes: Vec<String>,
+) -> Result<Plan> {
+    let ctx = fetcher.ctx;
+    let project = fetcher.project;
+    let mut packages = Vec::new();
+    let mut snapshots = BTreeMap::new();
+    for (id, chosen) in &chosen {
+        let snapshot = fetcher.read(&chosen.source, &chosen.commit)?;
+        if let Some(engine) = &snapshot.manifest.engine {
+            if *engine > ctx.engine {
+                return refused(format!(
+                    "`{id}` {} needs engine {engine} or later, and this is {}",
+                    chosen.version, ctx.engine
+                ));
+            }
+        }
+        packages.push(LockedPackage {
+            id: id.clone(),
+            version: chosen.version.to_string(),
+            github: chosen.source.repo.to_string(),
+            folder: chosen.source.folder.clone(),
+            commit: chosen.commit.clone(),
+            sha256: snapshot.sha256.clone(),
+            bytes: snapshot.bytes,
+            requires: chosen.requires.clone(),
+        });
+        snapshots.insert(id.clone(), snapshot);
+    }
+    let lock = Lock::new(packages);
+    plan_of(ctx, project, before, entries, lock, snapshots, notes)
+}
+
+fn plan_of(
+    ctx: &Context<'_>,
+    project: &Path,
+    before: Files,
+    entries: &Entries,
+    lock: Lock,
+    snapshots: BTreeMap<String, Arc<Snapshot>>,
+    notes: Vec<String>,
+) -> Result<Plan> {
+    if lock
+        .packages
+        .iter()
+        .fold(0u64, |sum, p| sum.saturating_add(p.bytes))
+        > ctx.limits.project_bytes
+    {
+        return refused("together the packages are larger than a project may hold");
+    }
+    check_collisions(project, &snapshots)?;
+
+    let old = before.lock_or_empty();
+    let describe = |p: &LockedPackage| format!("{} ({})", p.version, &p.commit[..12]);
+    let ids: BTreeSet<&str> = old
+        .packages
+        .iter()
+        .chain(&lock.packages)
+        .map(|p| p.id.as_str())
+        .collect();
+    let changes = ids
+        .into_iter()
+        .filter_map(|id| {
+            let from = old.get(id).map(describe);
+            let to = lock.get(id).map(describe);
+            (from != to).then(|| Change {
+                id: id.to_owned(),
+                from,
+                to,
+            })
+        })
+        .collect();
+
+    let off =
+        ProjectPlugins::from_project_file(Some(&before.descriptor)).map_err(Error::Refused)?;
+    let turn_on: BTreeSet<String> = snapshots
+        .values()
+        .flat_map(|s| s.manifest.requires.iter())
+        .filter(|plugin| off.listed.get(*plugin) == Some(&false))
+        .cloned()
+        .collect();
+
+    let download_bytes = snapshots
+        .values()
+        .filter(|s| matches!(s.origin, Origin::Git { .. }))
+        .map(|s| s.bytes)
+        .sum();
+    Ok(Plan {
+        project: project.to_path_buf(),
+        descriptor: project::rewrite(&before.descriptor, entries)?,
+        before,
+        lock,
+        snapshots,
+        changes,
+        download_bytes,
+        turn_on: turn_on.into_iter().collect(),
+        notes,
+        used_by: Vec::new(),
+        used_by_incomplete: false,
+    })
+}
+
+pub(crate) fn check_project(project: &Path) -> Result<()> {
+    if virtual_fs::is_remote() {
+        return refused("the packages of a project on a server cannot be changed yet");
+    }
+    store::check_no_links(project)?;
+    store::check_written_files(project)
+}
+
+/// The package and version `request` means: the one it names, or the newest
+/// release this engine is new enough for.
+fn newest_release(
+    fetcher: &mut Fetcher<'_, '_>,
+    source: &Source,
+    request: &AddRequest,
+    notes: &mut Vec<String>,
+) -> Result<(String, Asked)> {
+    let ctx = fetcher.ctx;
+    let releases = releases(fetcher.tags(&source.repo)?);
+    let mut id = request.id.clone();
+    let named: BTreeSet<&str> = releases.iter().filter_map(|r| r.id.as_deref()).collect();
+    let plain = releases.iter().any(|r| r.id.is_none());
+    if id.is_none() && !(plain && (source.folder.is_none() || named.is_empty())) {
+        match named.iter().collect::<Vec<_>>().as_slice() {
+            [only] => id = Some((**only).to_owned()),
+            [] => {}
+            _ => {
+                return refused(format!(
+                    "{} releases several packages: name one ({})",
+                    source.repo,
+                    named.iter().copied().collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
+    }
+    let wanted = match &request.version {
+        Some(text) => Some(crate::manifest::version(text, "the version")?),
+        None => None,
+    };
+    let mut candidates = releases_of(&releases, id.as_deref());
+    candidates.retain(|r| match &wanted {
+        Some(version) => r.version == *version,
+        None => r.version.pre.is_empty(),
+    });
+    if candidates.is_empty() {
+        return refused(format!(
+            "{} has no such release. Releases are tags like v1.0.0; a commit can be added with --rev",
+            source.repo
+        ));
+    }
+    let mut fitting = None;
+    let mut newer_engine = None;
+    for release in candidates.into_iter().take(MAX_OLDER_TRIED) {
+        let snapshot = fetcher.read(source, &release.commit.to_string())?;
+        let manifest = &snapshot.manifest;
+        match &manifest.engine {
+            Some(engine) if *engine > ctx.engine => {
+                newer_engine.get_or_insert((manifest.version.clone(), engine.clone()));
+            }
+            _ => {
+                fitting = Some((manifest.id.clone(), manifest.version.clone()));
+                break;
+            }
+        }
+    }
+    if let Some((version, engine)) = &newer_engine {
+        let Some((_, older)) = &fitting else {
+            return refused(format!(
+                "{version} needs engine {engine} or later, and this is {}",
+                ctx.engine
+            ));
+        };
+        notes.push(format!(
+            "{version} needs engine {engine}; {older} is the newest that works with {}",
+            ctx.engine
+        ));
+    }
+    let Some((found, version)) = fitting else {
+        return refused(format!("{} has no release for this engine", source.repo));
+    };
+    Ok((found, Asked::Version(version)))
+}
+
+pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
+    check_project(project)?;
+    let before = Files::read(project)?;
+    let mut entries = before.entries()?;
+    let source = Source {
+        repo: GitHubRepo::parse(&request.github)?,
+        folder: request.folder.clone(),
+    };
+    if let Some(folder) = &source.folder {
+        check_folder(folder)?;
+    }
+    if let Some(id) = &request.id {
+        check_package_id(id)?;
+    }
+    let mut fetcher = Fetcher::new(ctx, project, before.lock_or_empty());
+    let mut notes = Vec::new();
+
+    let (id, asked) = if let Some(rev) = &request.rev {
+        if request.version.is_some() {
+            return refused("give a version or a commit, not both");
+        }
+        let rev = rev.to_ascii_lowercase();
+        let commit = fetcher.commit_of(request.id.as_deref(), &source, &rev)?;
+        let snapshot = fetcher.read(&source, &commit)?;
+        (snapshot.manifest.id.clone(), Asked::Rev(commit))
+    } else {
+        newest_release(&mut fetcher, &source, request, &mut notes)?
+    };
+
+    if request.id.as_ref().is_some_and(|wanted| *wanted != id) {
+        return refused(format!("{} holds `{id}`", source.repo));
+    }
+    if entries
+        .get(&id)
+        .is_some_and(|old| !old.source.same(&source))
+    {
+        return refused(format!(
+            "the project already has `{id}` from somewhere else: remove it first"
+        ));
+    }
+    let asked_version = match (&request.version, &asked) {
+        (Some(_), Asked::Version(version)) => Some(version.clone()),
+        _ => None,
+    };
+    entries.insert(id.clone(), Entry { source, asked });
+    let chosen = choose(&mut fetcher, &entries)?;
+    // A version asked for by name can be overruled by what another package
+    // needs: say so.
+    if let Some((asked, used)) = asked_version.zip(chosen.get(&id)) {
+        if used.version != asked {
+            notes.push(format!(
+                "`{id}` is used at {}, not {asked}: another package needs that",
+                used.version
+            ));
+        }
+    }
+    finish(fetcher, before, &entries, chosen, notes)
+}
+
+pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> {
+    check_project(project)?;
+    let before = Files::read(project)?;
+    let mut entries = before.entries()?;
+    let old = before.lock_or_empty();
+    if entries.remove(id).is_none() {
+        let by: Vec<&str> = old
+            .packages
+            .iter()
+            .filter(|p| p.requires.iter().any(|r| r == id))
+            .map(|p| p.id.as_str())
+            .collect();
+        return if by.is_empty() {
+            refused(format!("the project has no package `{id}`"))
+        } else {
+            refused(format!(
+                "`{id}` is there because {} needs it",
+                by.join(", ")
+            ))
+        };
+    }
+    let mut fetcher = Fetcher::new(ctx, project, old.clone());
+    let mut notes = Vec::new();
+    loop {
+        let chosen = choose(&mut fetcher, &entries)?;
+        // Removing one package never takes another back to an older version:
+        // the project's assets may have been saved with the newer one.
+        let lowered = chosen.iter().find_map(|(other, chosen)| {
+            let locked = old.get(other)?;
+            let version = Version::parse(&locked.version).ok()?;
+            (chosen.version < version).then(|| (other.clone(), version, chosen.source.clone()))
+        });
+        let Some((other, version, source)) = lowered else {
+            if chosen.contains_key(id) {
+                notes.push(format!("`{id}` stays: another package needs it"));
+            }
+            let ctx = fetcher.ctx;
+            let mut plan = finish(fetcher, before, &entries, chosen, notes)?;
+            let going: Vec<&LockedPackage> = old
+                .packages
+                .iter()
+                .filter(|p| plan.lock.get(&p.id).is_none())
+                .collect();
+            let uses = uses::find(ctx, project, &going)?;
+            plan.used_by = uses.files;
+            plan.used_by_incomplete = uses.incomplete;
+            return Ok(plan);
+        };
+        notes.push(format!(
+            "`{other}` is now listed at {version}, the version the project uses"
+        ));
+        entries.insert(
+            other,
+            Entry {
+                source,
+                asked: Asked::Version(version),
+            },
+        );
+    }
+}
+
+/// The version the project has of `name`, which is at least the one it asks
+/// for.
+fn current_version(lock: &Lock, name: &str, asked: &Version) -> Version {
+    lock.get(name)
+        .and_then(|p| Version::parse(&p.version).ok())
+        .filter(|v| v > asked)
+        .unwrap_or_else(|| asked.clone())
+}
+
+/// The releases of `name` that `current` can move to, newest first.
+fn newer<'a>(
+    releases: &'a [Release],
+    name: &str,
+    current: &'a Version,
+) -> impl Iterator<Item = &'a Release> {
+    releases_of(releases, Some(name))
+        .into_iter()
+        .filter(move |r| {
+            r.version > *current
+                && compatible(current, &r.version)
+                && (r.version.pre.is_empty() || !current.pre.is_empty())
+        })
+}
+
+/// The newest release each listed package has that is newer than the
+/// project's, by the tags alone: nothing is downloaded. Whether this engine is
+/// new enough for it is found out by [`plan_update`].
+pub fn available_updates(ctx: &Context<'_>, project: &Path) -> Result<BTreeMap<String, String>> {
+    let before = Files::read(project)?;
+    let lock = before.lock_or_empty();
+    let mut fetcher = Fetcher::new(ctx, project, lock.clone());
+    let mut found = BTreeMap::new();
+    for (name, entry) in &before.entries()? {
+        let Asked::Version(asked) = &entry.asked else {
+            continue;
+        };
+        ctx.checkpoint()?;
+        let current = current_version(&lock, name, asked);
+        let releases = releases(fetcher.tags(&entry.source.repo)?);
+        if let Some(release) = newer(&releases, name, &current).next() {
+            found.insert(name.clone(), release.version.to_string());
+        };
+    }
+    Ok(found)
+}
+
+/// The newest release each listed package can move to without a new major
+/// version. All of them without an `id`.
+pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Result<Plan> {
+    check_project(project)?;
+    let before = Files::read(project)?;
+    let mut entries = before.entries()?;
+    let old = before.lock_or_empty();
+    if let Some(id) = id {
+        match entries.get(id).map(|e| &e.asked) {
+            None => return refused(format!("`{id}` is not listed in Pulsar.toml")),
+            Some(Asked::Rev(_)) => return refused(format!("`{id}` is pinned to a commit")),
+            Some(Asked::Version(_)) => {}
+        }
+    }
+    let mut fetcher = Fetcher::new(ctx, project, old.clone());
+    let mut notes = Vec::new();
+    for (name, entry) in &mut entries {
+        let Asked::Version(asked) = &entry.asked else {
+            continue;
+        };
+        if id.is_some_and(|id| id != name) {
+            continue;
+        }
+        let current = current_version(&old, name, asked);
+        let releases = releases(fetcher.tags(&entry.source.repo)?);
+        for release in newer(&releases, name, &current).take(MAX_OLDER_TRIED) {
+            let snapshot = fetcher.read(&entry.source, &release.commit.to_string())?;
+            match &snapshot.manifest.engine {
+                Some(engine) if *engine > ctx.engine => notes.push(format!(
+                    "`{name}` {} needs engine {engine}",
+                    release.version
+                )),
+                _ => {
+                    entry.asked = Asked::Version(release.version.clone());
+                    break;
+                }
+            }
+        }
+    }
+    let chosen = choose(&mut fetcher, &entries)?;
+    finish(fetcher, before, &entries, chosen, notes)
+}
+
+/// Whether `lock` is what `entries` asks for, as far as the two files tell.
+pub(crate) fn agreement(entries: &Entries, lock: &Lock) -> std::result::Result<(), String> {
+    for (id, entry) in entries {
+        let Some(locked) = lock.get(id) else {
+            return Err(format!("`{id}` is not locked"));
+        };
+        let same_source = GitHubRepo::parse(&locked.github)
+            .is_ok_and(|repo| repo.same(&entry.source.repo))
+            && locked.folder == entry.source.folder;
+        let fits = match &entry.asked {
+            Asked::Rev(rev) => locked.commit.starts_with(rev),
+            Asked::Version(asked) => {
+                Version::parse(&locked.version).is_ok_and(|v| v >= *asked && compatible(&v, asked))
+            }
+        };
+        if !same_source || !fits {
+            return Err(format!("`{id}` is locked as something else than is asked"));
+        }
+    }
+    let mut reached = BTreeSet::new();
+    let mut next: Vec<&str> = entries.keys().map(String::as_str).collect();
+    while let Some(id) = next.pop() {
+        if !reached.insert(id) {
+            continue;
+        }
+        let Some(locked) = lock.get(id) else {
+            return Err(format!("`{id}` is needed and not locked"));
+        };
+        next.extend(locked.requires.iter().map(String::as_str));
+    }
+    match lock
+        .packages
+        .iter()
+        .find(|p| !reached.contains(p.id.as_str()))
+    {
+        Some(extra) => Err(format!("`{}` is locked and nothing needs it", extra.id)),
+        None => Ok(()),
+    }
+}
+
+/// What the lock names, fetched where it is missing. When the two files
+/// disagree, `locked` fails; otherwise they are brought to agree again.
+pub fn plan_restore(ctx: &Context<'_>, project: &Path, locked: bool) -> Result<Plan> {
+    check_project(project)?;
+    let before = Files::read(project)?;
+    let entries = before.entries()?;
+    let lock = match &before.lock {
+        Some(text) => Lock::parse(text),
+        None => Ok(Lock::new(Vec::new())),
+    };
+    let agreed = match &lock {
+        Ok(lock) => agreement(&entries, lock),
+        Err(error) => Err(error.to_string()),
+    };
+    if let Err(why) = agreed {
+        if locked {
+            return Err(Error::Disagree(why));
+        }
+        let mut fetcher = Fetcher::new(ctx, project, before.lock_or_empty());
+        let chosen = choose(&mut fetcher, &entries)?;
+        return finish(fetcher, before, &entries, chosen, vec![why]);
+    }
+    let lock = lock?;
+    let mut fetcher = Fetcher::new(ctx, project, lock.clone());
+    let mut snapshots = BTreeMap::new();
+    for package in &lock.packages {
+        let source = Source {
+            repo: GitHubRepo::parse(&package.github)?,
+            folder: package.folder.clone(),
+        };
+        let snapshot = fetcher.read(&source, &package.commit)?;
+        let manifest = &snapshot.manifest;
+        let needs: BTreeSet<&str> = manifest
+            .dependencies
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect();
+        let locked_needs: BTreeSet<&str> = package.requires.iter().map(String::as_str).collect();
+        let satisfied = manifest.dependencies.iter().all(|d| match &d.want {
+            Want::AtLeast(v) => lock.get(&d.id).is_some_and(|p| {
+                Version::parse(&p.version).is_ok_and(|have| have >= *v && compatible(&have, v))
+            }),
+            Want::Commit(_) => false,
+        });
+        // A dependency the project does not list comes from where its asker
+        // says, not from wherever the lock says.
+        let moved = manifest.dependencies.iter().any(|d| {
+            !entries.contains_key(&d.id)
+                && lock.get(&d.id).is_some_and(|p| {
+                    let same_repo =
+                        GitHubRepo::parse(&p.github).is_ok_and(|repo| repo.same(&d.source.repo));
+                    !same_repo || p.folder != d.source.folder
+                })
+        });
+        if manifest.id != package.id
+            || manifest.version.to_string() != package.version
+            || snapshot.bytes != package.bytes
+            || moved
+            || needs != locked_needs
+            || !satisfied
+        {
+            return refused(format!(
+                "Pulsar.lock does not say what `{}` says about itself. Delete it and run `pulsar restore`",
+                package.id
+            ));
+        }
+        snapshots.insert(package.id.clone(), snapshot);
+    }
+    plan_of(ctx, project, before, &entries, lock, snapshots, Vec::new())
+}

@@ -30,10 +30,11 @@ pub mod path_utils;
 
 pub use mounts::{
     canonical_mount_path, folder_segments, is_plugin_examples_path, is_read_only, mount_of,
-    mount_owner_id, mount_problems, mount_project, plugin_snapshot, provided_files,
-    serve_packaged_folders, unmount_project, CacheFolder, EmbeddedFile, FileProvider, FolderSource,
-    InGame, MemoryFolder, MountedFs, PluginFolder, ReadOnlyMount, CACHE_FOLDER, ENGINE_FOLDER,
-    ENGINE_FOLDER_NAME, PLUGINS_FOLDER,
+    mount_owner_id, mount_problems, mount_project, package_files, package_mounts, plugin_snapshot,
+    provided_files, serve_packaged_folders, set_package_mounts, unmount_project, CacheFolder,
+    EmbeddedFile, FileProvider, FolderSource, InGame, MemoryFolder, MountedFs, PackageMount,
+    PackageMountError, PluginFolder, ReadOnlyMount, CACHE_FOLDER, ENGINE_FOLDER,
+    ENGINE_FOLDER_NAME, PACKAGE_LIST_NAME, PLUGINS_FOLDER,
 };
 // Re-export commonly used path utilities
 pub use path_utils::{cloud_join, is_cloud_path, normalize_path};
@@ -63,6 +64,7 @@ fn layer() -> Arc<MountedFs> {
 /// The change is process-wide and takes effect immediately.
 pub fn set_provider(provider: Arc<dyn FsProvider>) {
     *global().write() = Arc::new(MountedFs::new(provider));
+    mounts::forget_packaged_tree();
 }
 
 /// Restore the default local-disk provider (e.g. when disconnecting).
