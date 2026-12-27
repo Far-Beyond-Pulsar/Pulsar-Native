@@ -591,18 +591,17 @@ impl Cook<'_> {
         listed: bool,
     ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
-        let bytes =
-            virtual_fs::read_file(&path).map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
-        let level_text = std::str::from_utf8(&bytes)
-            .map_err(|e| PackageError::Cook(format!("{rel}: level is not UTF-8: {e}")))?;
+        // A split level ships as one: a game needs no file for each object.
+        let level_text = level_files::read_text(&path)
+            .map_err(|e| PackageError::Cook(format!("{rel}: {e:#}")))?;
         if let Some(pipeline) =
-            selected_pipeline_for_cook(level_text)?.filter(|_| listed && !self.options.server)
+            selected_pipeline_for_cook(&level_text)?.filter(|_| listed && !self.options.server)
         {
             self.selected_pipelines
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
         }
-        let value: serde_json::Value = serde_json::from_slice(&bytes)
+        let value: serde_json::Value = serde_json::from_str(&level_text)
             .map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
@@ -627,7 +626,18 @@ impl Cook<'_> {
             }
         }
         self.take_placed(level_report.placed, &rel);
-        self.files.insert(rel.clone(), json_bytes(&cooked));
+        let bytes = json_bytes(&cooked);
+        // Split here, so that the game need not read all of it to start.
+        match engine_backend::scene::level_streaming::cook(&bytes, registry) {
+            Ok(Some(cells)) => {
+                self.files.insert(format!("{rel}.cells"), cells);
+            }
+            Ok(None) => {}
+            Err(error) => self.report.warnings.push(format!(
+                "{rel}: not split for streaming, so the game does it as it loads: {error}"
+            )),
+        }
+        self.files.insert(rel.clone(), bytes);
         self.report.levels.push(rel);
         Ok(())
     }

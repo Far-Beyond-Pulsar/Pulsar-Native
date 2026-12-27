@@ -1,6 +1,7 @@
 use super::*;
 use rust_i18n::t;
 use ui::confirm::Confirmation;
+use ui::ContextModal as _;
 
 impl LevelEditorPanel {
     /// Run `replace`, which loads another scene, first asking when this one
@@ -30,6 +31,71 @@ impl LevelEditorPanel {
         let what = Confirmation::discard_unsaved(&[name.into()]);
         self.confirm.ask(what, window, cx, replace);
         cx.notify();
+    }
+
+    pub(in crate::ui::panel) fn on_split_into_regions(
+        &mut self,
+        _: &SplitIntoRegions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.convert_level(true, window, cx);
+    }
+
+    pub(in crate::ui::panel) fn on_convert_to_one_file(
+        &mut self,
+        _: &ConvertToOneFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.convert_level(false, window, cx);
+    }
+
+    /// Save the level, write it in the other form and open it again.
+    fn convert_level(&mut self, split: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.shared_state.read().scene.current_scene.clone() else {
+            return;
+        };
+        let this = cx.entity().downgrade();
+        let converted = path.clone();
+        crate::ui::save::save_in_background(
+            self.shared_state.clone(),
+            path,
+            self.current_editor_camera_state(),
+            crate::ui::save::SaveKind::Level,
+            window,
+            cx,
+            move |saved, window, cx| {
+                // What went wrong with the save is on screen already.
+                if !matches!(saved, Ok(crate::ui::save::SaveOutcome::Saved)) {
+                    return;
+                }
+                let files = converted.clone();
+                let work = cx
+                    .background_executor()
+                    .spawn(async move { convert_files(&files, split) });
+                window
+                    .spawn(cx, async move |cx| {
+                        let result = work.await;
+                        cx.update(|window, cx| {
+                            _ = this.update(cx, |panel, cx| match result {
+                                Ok(message) => {
+                                    notify(message, true, window, cx);
+                                    // Its objects may have other ids: a load
+                                    // starts a new undo history too.
+                                    panel.begin_scene_load(converted, cx);
+                                }
+                                Err(error) => {
+                                    tracing::error!("{}: {error}", converted.display());
+                                    notify(error, false, window, cx);
+                                }
+                            });
+                        })
+                        .ok();
+                    })
+                    .detach();
+            },
+        );
     }
 
     pub(in crate::ui::panel) fn on_open_scene(
@@ -149,4 +215,41 @@ fn focus_camera(
         yaw: forward.x.atan2(-forward.z) as f32,
         pitch: forward.y.clamp(-1.0, 1.0).asin() as f32,
     })
+}
+
+/// Runs on a worker. What to tell the user.
+fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
+    if split {
+        let name = engine_state::get_project_path()
+            .and_then(|project| Some(path.strip_prefix(project).ok()?.to_owned()))
+            .unwrap_or_else(|| path.to_owned());
+        let name = name.to_string_lossy().replace('\\', "/");
+        let done = level_files::split_into_regions(path, &name, &|_, _| {})
+            .map_err(|e| format!("{e:#}"))?;
+        for (old, new) in &done.ids {
+            tracing::debug!("The object {old} is {new} now");
+        }
+        return Ok(t!("LevelEditor.Regions.Split", count => done.objects).to_string());
+    }
+    let problems = level_files::convert_to_one_file(path).map_err(|e| format!("{e:#}"))?;
+    match problems.len() {
+        0 => Ok(t!("LevelEditor.Regions.OneFile").to_string()),
+        count => {
+            for problem in &problems {
+                tracing::error!("{problem:?}");
+            }
+            Err(t!("LevelEditor.Regions.Problems", count => count).to_string())
+        }
+    }
+}
+
+fn notify(message: String, good: bool, window: &mut Window, cx: &mut App) {
+    use ui::notification::Notification;
+    let title = t!("LevelEditor.Regions.Title").to_string();
+    let notification = if good {
+        Notification::success(title)
+    } else {
+        Notification::error(title)
+    };
+    window.push_notification(notification.message(message), cx);
 }

@@ -14,6 +14,7 @@
 use std::any::Any;
 
 mod bodies;
+mod cooked;
 pub mod events;
 mod grid;
 mod plan;
@@ -23,6 +24,7 @@ mod store;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
+pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings};
 pub use run::LevelStreaming;

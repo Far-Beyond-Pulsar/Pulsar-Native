@@ -44,7 +44,7 @@ use gpui::{App, Window};
 use rust_i18n::t;
 use ui::ContextModal as _;
 
-use crate::scene_edit::{classes, level_io, LevelEditorCameraState};
+use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -295,6 +295,9 @@ pub(crate) fn snapshot(
     let scene = scene.read_traced();
     let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
     snapshot.editor_data = Some(editor_data);
+    if kind == SaveKind::Level {
+        snapshot.split = split_files::files_of(&scene.world);
+    }
     Ok(snapshot)
 }
 

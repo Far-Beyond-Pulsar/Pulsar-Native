@@ -38,6 +38,8 @@ pub struct StreamingSettings {
 
 impl StreamingSettings {
     pub const ENABLED_KEY: &'static str = "level_streaming";
+    /// The level is split into regions, and one file per object (`level_files`).
+    pub const SPLIT_KEY: &'static str = "split_into_regions";
     pub const CELL_SIZE_KEY: &'static str = "streaming_cell_size";
     pub const LOAD_RANGE_KEY: &'static str = "streaming_load_range";
     pub const DEFAULT: Self = Self {
@@ -47,7 +49,9 @@ impl StreamingSettings {
 
     /// `None` for a level that does not stream.
     pub fn of(world_settings: &Value) -> Option<Self> {
-        let on = world_settings.get(Self::ENABLED_KEY)?.as_bool()?;
+        let is = |key: &str| world_settings.get(key).and_then(Value::as_bool);
+        // A level that is split into regions always streams.
+        let on = is(Self::ENABLED_KEY) == Some(true) || is(Self::SPLIT_KEY) == Some(true);
         let metres = |key: &str, default: f64| {
             world_settings
                 .get(key)

@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
+# A level in one file or many.
+level_files = { workspace = true }
 # The extension points (`extend`): plugins' editor crates register tool
 # modes, create entries, World Settings sections, undo steps, save hooks and
 # overlays, each naming its origin; a disabled plugin's are skipped.

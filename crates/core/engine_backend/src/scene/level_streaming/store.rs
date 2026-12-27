@@ -23,8 +23,8 @@ use super::plan::{part_of, StreamedCells};
 /// Where a cell is in the file.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Extent {
-    at: u64,
-    len: usize,
+    pub(super) at: u64,
+    pub(super) len: usize,
 }
 
 impl Extent {
@@ -51,7 +51,7 @@ struct CellIn {
     components: Value,
 }
 
-fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
+pub(super) fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
     let locked = cell.objects.iter().enumerate();
     serde_json::to_vec(&CellOut {
         objects: &cell.objects,
@@ -63,7 +63,7 @@ fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
 }
 
 /// `level`: an empty part of the level, for its format.
-fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, String> {
+pub(super) fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, String> {
     let mut cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     for at in cell.locked {
         if let Some(object) = cell.objects.get_mut(at) {
@@ -101,14 +101,20 @@ impl CellStore {
     }
 }
 
-/// A file that is not kept.
-struct Scratch {
-    file: std::fs::File,
-    /// Its name, when it could not be taken away while the file is open.
+/// The file the cells are in.
+pub(super) struct Source {
+    file: Box<dyn engine_fs::ReadSeek>,
+    /// The name of a file that is not kept, when it could not be taken away
+    /// while the file is open.
     path: Option<PathBuf>,
 }
 
-impl Scratch {
+impl Source {
+    /// A file that others read too, and that stays.
+    pub(super) fn shared(file: Box<dyn engine_fs::ReadSeek>) -> Self {
+        Self { file, path: None }
+    }
+
     fn read(&mut self, extent: Extent) -> std::io::Result<Vec<u8>> {
         let mut bytes = vec![0; extent.len];
         self.file.seek(SeekFrom::Start(extent.at))?;
@@ -117,7 +123,7 @@ impl Scratch {
     }
 }
 
-impl Drop for Scratch {
+impl Drop for Source {
     fn drop(&mut self) {
         if let Some(path) = &self.path {
             let _ = virtual_fs::delete_path(path);
@@ -155,8 +161,8 @@ impl StreamedCells {
             }
         };
         let name_stays = virtual_fs::delete_path(&path).is_err();
-        let scratch = Scratch {
-            file,
+        let scratch = Source {
+            file: Box::new(file),
             path: name_stays.then_some(path),
         };
         self.store = Some(serve(scratch, level).map_err(|e| format!("no thread to read it: {e}"))?);
@@ -191,14 +197,14 @@ impl StreamedCells {
     }
 }
 
-fn serve(mut scratch: Scratch, level: SceneFile) -> std::io::Result<CellStore> {
+pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<CellStore> {
     let (wanted, asked) = std::sync::mpsc::channel::<(usize, Extent)>();
     let (answer, read) = std::sync::mpsc::channel();
     let spec = editor_task_queue::ThreadSpec::new("level-cells", editor_task_queue::ThreadRole::Io);
     editor_task_queue::spawn_thread(spec.owner("engine_backend"), move || {
         for (cell, extent) in asked {
             profiling::profile_scope!("level_streaming::read_cell");
-            let objects = scratch
+            let objects = source
                 .read(extent)
                 .map_err(|e| e.to_string())
                 .and_then(|bytes| decode(&level, &bytes));

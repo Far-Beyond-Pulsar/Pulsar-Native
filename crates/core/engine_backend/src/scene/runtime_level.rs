@@ -109,6 +109,12 @@ impl PreparedLevelFile {
         }
     }
 
+    /// The level `file`, whose classes are migrated already.
+    pub(super) fn of_file(mut file: SceneFile, registry: &pulsar_class::ClassRegistry) -> Self {
+        migrate_scene_file(&mut file, registry);
+        Self::new(file, registry)
+    }
+
     /// A level with nothing in it, to put objects into
     /// ([`patch_objects`](Self::patch_objects)).
     pub fn empty(registry: &pulsar_class::ClassRegistry) -> Self {
@@ -135,6 +141,11 @@ impl PreparedLevelFile {
     /// The camera saved under `editor.camera`, if any.
     pub fn editor_camera(&self) -> Option<EditorCamera> {
         editor_camera(&self.file.editor)
+    }
+
+    /// The level's own settings, as its file has them.
+    pub fn world_settings(&self) -> &Value {
+        &self.file.world_settings
     }
 
     /// The classes this level was prepared with.
@@ -840,9 +851,8 @@ fn load_scene_file(
         path: path.display().to_string(),
         message,
     };
-    let bytes = engine_fs::virtual_fs::read_file(path).map_err(|e| io_error(e.to_string()))?;
-    let mut value: Value =
-        serde_json::from_slice(&bytes).map_err(|e| parse_error(e.to_string()))?;
+    let text = level_files::read_text(path).map_err(|e| io_error(e.to_string()))?;
+    let mut value: Value = serde_json::from_str(&text).map_err(|e| parse_error(e.to_string()))?;
     // Migrate on the raw JSON first: it still sees fields the typed
     // `SceneFile` drops (a `Blueprint` object type, a flat `script_asset`).
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
