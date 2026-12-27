@@ -2873,6 +2873,10 @@ pub fn reconcile_detail_within(
             None if bound.vacancy == REVIVE => u32::MAX,
             None => {
                 drop_read(address, &key);
+                // Recorded as looked at: a level left differing from the one
+                // wanted is queued again by every feedback, and queued work
+                // keeps a still view drawing.
+                set_level(key, wanted);
                 continue;
             }
         };
