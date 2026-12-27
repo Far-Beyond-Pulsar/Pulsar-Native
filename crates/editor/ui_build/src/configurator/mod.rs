@@ -132,7 +132,7 @@ impl Drop for BuildConfiguratorWindow {
         // editor may be quitting: written here.
         if self.persist_task.is_some() {
             // After a save on its way, so the two do not write at once.
-            editor_task_queue::writes::wait();
+            editor_task_queue::writes::wait_for_saves();
             editor_task_queue::allow_blocking("last build configuration edit", persist);
         }
     }

@@ -1,9 +1,13 @@
+use crate::DocumentationWindow;
 use crate::utils::doc_source::DocSource;
 use gpui::{prelude::*, *};
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use ui::ContextModal as _;
 use ui::input::{InputState, TabSize};
+use ui::notification::Notification;
+use ui_common::document_io;
 
 #[derive(Clone, Debug)]
 pub struct FileEntry {
@@ -35,6 +39,17 @@ pub struct ManualDocsState {
     pub view_mode: ViewMode,
     /// The selected file's part in a shared editing session.
     pub shared: Option<super::shared_doc::SharedGuide>,
+    /// The guide being read. Until it is there the editor is not shown, so
+    /// nothing can be typed that reading it would replace, or saved over it.
+    pub opening: Option<Task<()>>,
+    /// The running walk of the guides folder; a newer one replaces it.
+    tree_load: Option<Task<()>>,
+    /// The running read of a file the shared session wrote.
+    pub(crate) disk_read: Option<Task<()>>,
+    /// The `file://` address of each image link of the open guide, or none
+    /// when there is no such file.
+    images: HashMap<String, Option<String>>,
+    image_load: Option<Task<()>>,
 }
 
 impl DocSource for ManualDocsState {
@@ -68,7 +83,7 @@ impl ManualDocsState {
                 .soft_wrap(true)
         });
 
-        let mut state = Self {
+        Self {
             project_root: project_root.clone(),
             docs_folder: project_root.as_ref().map(|p| p.join("docs")),
             file_tree: Vec::new(),
@@ -81,37 +96,32 @@ impl ManualDocsState {
             editor_input_state,
             view_mode: ViewMode::Split,
             shared: None,
-        };
-
-        state.load_file_tree();
-        state
-    }
-
-    pub fn load_file_tree(&mut self) {
-        self.file_tree.clear();
-        self.visible_entries.clear();
-
-        let docs_folder = match &self.docs_folder {
-            Some(folder) => folder.clone(),
-            None => return,
-        };
-
-        if !engine_fs::virtual_fs::exists(&docs_folder).unwrap_or(false) {
-            let _ = engine_fs::virtual_fs::create_dir_all(&docs_folder);
-
-            let readme_path = docs_folder.join("README.md");
-            let _ = engine_fs::virtual_fs::write_file(
-                &readme_path,
-                b"# Project Documentation\n\nWelcome to your project documentation!\n\n## Getting Started\n\nAdd your documentation here.",
-            );
+            opening: None,
+            tree_load: None,
+            disk_read: None,
+            images: HashMap::new(),
+            image_load: None,
         }
-
-        self.scan_directory(&docs_folder, 0);
-        self.rebuild_visible_list();
     }
 
-    fn scan_directory(&mut self, path: &Path, depth: usize) {
-        scan_docs_dir(path, depth, &self.expanded_folders, &mut self.file_tree);
+    /// Walk the guides folder off the UI thread, making it on the first use.
+    pub fn load_file_tree(&mut self, cx: &mut Context<DocumentationWindow>) {
+        let Some(docs_folder) = self.docs_folder.clone() else {
+            self.file_tree.clear();
+            self.visible_entries.clear();
+            return;
+        };
+        let expanded = self.expanded_folders.clone();
+        self.tree_load = Some(document_io::read(
+            cx,
+            &docs_folder,
+            move |folder| read_tree(folder, &expanded),
+            |this, tree, cx| {
+                this.manual_docs.file_tree = tree;
+                this.manual_docs.rebuild_visible_list();
+                cx.notify();
+            },
+        ));
     }
 
     pub fn rebuild_visible_list(&mut self) {
@@ -122,107 +132,214 @@ impl ManualDocsState {
         }
     }
 
-    pub fn toggle_folder(&mut self, path: PathBuf) {
+    pub fn toggle_folder(&mut self, path: PathBuf, cx: &mut Context<DocumentationWindow>) {
         if self.expanded_folders.contains(&path) {
             self.expanded_folders.remove(&path);
         } else {
             self.expanded_folders.insert(path);
         }
 
-        self.load_file_tree();
+        self.load_file_tree(cx);
     }
 
-    pub fn select_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut App) {
+    /// Open the guide at `path`, reading it off the UI thread. The guide open
+    /// now is closed at once; the caller has asked about its unsaved text.
+    pub fn select_file(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<DocumentationWindow>,
+    ) {
         // Before the input takes the new text, which is not the old file's.
         self.unshare(cx);
-        self.selected_file = Some(path.clone());
+        self.selected_file = None;
+        self.current_markdown.clear();
+        self.saved_markdown.clear();
+        self.markdown_preview.clear();
+        self.images.clear();
+        self.image_load = None;
+        self.disk_read = None;
 
-        if let Ok(content) = engine_fs::virtual_fs::read_to_string(&path) {
-            self.editor_input_state.update(cx, |editor, cx| {
-                editor.set_value(content.clone(), window, cx);
-            });
-            self.saved_markdown = content.clone();
-            self.current_markdown = content.clone();
-            self.markdown_preview = self.resolve_image_urls(&content);
-            self.share(window, cx);
-        }
+        self.opening = Some(document_io::read_in(
+            window,
+            cx,
+            &path.clone(),
+            |path| {
+                engine_fs::virtual_fs::read_to_string(path).map_err(|error| format!("{error:#}"))
+            },
+            move |this, read, window, cx| {
+                this.manual_docs.opening = None;
+                match read {
+                    Ok(content) => this.manual_docs.show_file(path, content, window, cx),
+                    Err(error) => report(
+                        format!("Could not open {}: {error}", path.display()),
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            },
+        ));
     }
 
-    pub fn update_preview(&mut self, cx: &App) {
+    fn show_file(
+        &mut self,
+        path: PathBuf,
+        content: String,
+        window: &mut Window,
+        cx: &mut Context<DocumentationWindow>,
+    ) {
+        self.editor_input_state.update(cx, |editor, cx| {
+            editor.set_value(content.clone(), window, cx);
+        });
+        self.selected_file = Some(path);
+        self.saved_markdown = content.clone();
+        self.current_markdown = content;
+        self.update_preview(cx);
+        self.share(window, cx);
+    }
+
+    pub fn update_preview(&mut self, cx: &mut Context<DocumentationWindow>) {
         let content = self.editor_input_state.read(cx).value().to_string();
-        self.current_markdown = content.clone();
-        self.markdown_preview = self.resolve_image_urls(&content);
+        self.markdown_preview = rewrite_image_urls(&content, &self.images);
+        self.current_markdown = content;
+        self.resolve_images(cx);
     }
 
-    fn resolve_image_urls(&self, markdown: &str) -> String {
-        rewrite_image_urls(self.selected_file.as_deref(), markdown)
+    /// Look up, off the UI thread, the image links not looked up yet, then
+    /// draw the preview again.
+    fn resolve_images(&mut self, cx: &mut Context<DocumentationWindow>) {
+        // One runs at a time; its end asks again for what was typed meanwhile.
+        if self.image_load.is_some() {
+            return;
+        }
+        let Some(folder) = self.selected_file.as_deref().and_then(Path::parent) else {
+            return;
+        };
+        let unknown: Vec<String> = relative_images(&self.current_markdown)
+            .into_iter()
+            .filter(|url| !self.images.contains_key(url))
+            .collect();
+        if unknown.is_empty() {
+            return;
+        }
+        self.image_load = Some(document_io::read(
+            cx,
+            folder,
+            move |folder| {
+                unknown
+                    .into_iter()
+                    .map(|url| {
+                        let resolved = resolve_image(folder, &url);
+                        (url, resolved)
+                    })
+                    .collect::<Vec<_>>()
+            },
+            |this, resolved, cx| {
+                this.manual_docs.image_load = None;
+                this.manual_docs.images.extend(resolved);
+                this.manual_docs.update_preview(cx);
+                cx.notify();
+            },
+        ));
     }
 
+    /// Write the open guide, off the UI thread. It stays unsaved until the
+    /// file has it, and when the write fails.
     pub fn save_current_file(
         &mut self,
-        _window: &mut Window,
-        cx: &App,
-    ) -> Result<(), std::io::Error> {
-        let Some(path) = &self.selected_file else {
-            return Ok(());
+        window: &mut Window,
+        cx: &mut Context<DocumentationWindow>,
+    ) {
+        let Some(path) = self.selected_file.clone() else {
+            return;
         };
 
         let content = self.editor_input_state.read(cx).value().to_string();
         self.current_markdown = content.clone();
+        // A read begun before this save would bring the old text back.
+        self.disk_read = None;
+        // An image added since it was looked for is found again.
+        self.images.clear();
 
-        engine_fs::virtual_fs::write_file(path, self.current_markdown.as_bytes())
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-
-        self.saved_markdown = self.current_markdown.clone();
-        self.markdown_preview = self.resolve_image_urls(&self.current_markdown.clone());
-
-        Ok(())
+        let written = content.clone();
+        let saved = path.clone();
+        document_io::write_in(
+            window,
+            cx,
+            path,
+            move |path| {
+                engine_fs::virtual_fs::write_file(path, written.as_bytes())
+                    .map_err(|error| error.to_string())
+            },
+            move |this, result, window, cx| {
+                match result {
+                    Ok(()) if this.manual_docs.selected_file.as_ref() == Some(&saved) => {
+                        this.manual_docs.saved_markdown = content;
+                        this.manual_docs.update_preview(cx);
+                    }
+                    Ok(()) => {}
+                    Err(error) => report(
+                        format!("Could not save {}: {error}", saved.display()),
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            },
+        );
     }
 
+    /// Make the guide `name`, off the UI thread, and open it; `made` runs
+    /// then. It is not opened over text typed since this was asked.
     pub fn create_new_file(
         &mut self,
         name: String,
         window: &mut Window,
-        cx: &mut App,
-    ) -> Result<(), std::io::Error> {
+        cx: &mut Context<DocumentationWindow>,
+        made: impl FnOnce(&mut DocumentationWindow) + 'static,
+    ) {
         let Some(docs_folder) = &self.docs_folder else {
-            return Ok(());
+            return;
         };
 
-        let file_name = markdown_file_name(&name);
+        let file_path = docs_folder.join(markdown_file_name(&name));
+        let text = format!("# {}\n\n", name.trim_end_matches(".md"));
+        let shown = self.editor_input_state.read(cx).value().to_string();
 
-        let file_path = docs_folder.join(&file_name);
-
-        if engine_fs::virtual_fs::exists(&file_path).unwrap_or(false) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "File already exists",
-            ));
-        }
-
-        engine_fs::virtual_fs::write_file(
-            &file_path,
-            format!("# {}\n\n", name.trim_end_matches(".md")).as_bytes(),
-        )
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-        self.load_file_tree();
-        self.select_file(file_path, window, cx);
-
-        Ok(())
-    }
-
-    pub fn delete_file(&mut self, path: PathBuf) -> Result<(), std::io::Error> {
-        engine_fs::virtual_fs::delete_path(&path)
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-
-        if self.selected_file.as_ref() == Some(&path) {
-            self.selected_file = None;
-            self.current_markdown.clear();
-            self.markdown_preview.clear();
-        }
-
-        self.load_file_tree();
-        Ok(())
+        let path = file_path.clone();
+        document_io::write_in(
+            window,
+            cx,
+            path,
+            move |path| {
+                if engine_fs::virtual_fs::exists(path).unwrap_or(false) {
+                    return Err("File already exists".to_owned());
+                }
+                engine_fs::virtual_fs::write_file(path, text.as_bytes())
+                    .map_err(|error| error.to_string())
+            },
+            move |this, result, window, cx| {
+                match result {
+                    Ok(()) => {
+                        made(this);
+                        this.manual_docs.load_file_tree(cx);
+                        if this
+                            .manual_docs
+                            .editor_input_state
+                            .read(cx)
+                            .value()
+                            .as_ref()
+                            == shown
+                        {
+                            this.manual_docs.select_file(file_path, window, cx);
+                        }
+                    }
+                    Err(error) => report(format!("Failed to create file: {error}"), window, cx),
+                }
+                cx.notify();
+            },
+        );
     }
 
     pub fn set_view_mode(&mut self, mode: ViewMode) {
@@ -288,44 +405,73 @@ fn markdown_file_name(name: &str) -> String {
     }
 }
 
-/// Rewrite relative markdown image links to absolute `file://` URLs (relative
-/// to the open file's directory) so the preview can load them. Remote links,
-/// existing `file://` links and images that do not exist are left untouched.
-fn rewrite_image_urls(selected_file: Option<&Path>, markdown: &str) -> String {
-    let Some(selected_file) = selected_file else {
-        return markdown.to_string();
-    };
+/// Every guide and folder under `docs_folder`, which is made, with a first
+/// page, when it is not there yet. Blocks: not for the UI thread.
+fn read_tree(docs_folder: &Path, expanded: &HashSet<PathBuf>) -> Vec<FileEntry> {
+    if !engine_fs::virtual_fs::exists(docs_folder).unwrap_or(false) {
+        let _ = engine_fs::virtual_fs::create_dir_all(docs_folder);
 
-    let Some(base_dir) = selected_file.parent() else {
-        return markdown.to_string();
-    };
+        let readme_path = docs_folder.join("README.md");
+        let _ = engine_fs::virtual_fs::write_file(
+            &readme_path,
+            b"# Project Documentation\n\nWelcome to your project documentation!\n\n## Getting Started\n\nAdd your documentation here.",
+        );
+    }
 
-    let re = Regex::new(r"!\[([^\]]*)\]\(([^)]+)\)").expect("the regex literal is valid");
+    let mut tree = Vec::new();
+    scan_docs_dir(docs_folder, 0, expanded, &mut tree);
+    tree
+}
 
-    re.replace_all(markdown, |caps: &regex::Captures| {
-        let alt = &caps[1];
-        let url = &caps[2];
+fn report(message: String, window: &mut Window, cx: &mut App) {
+    tracing::error!("{message}");
+    window.push_notification(Notification::error(message), cx);
+}
 
-        if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://") {
-            return caps[0].to_string();
-        }
+fn image_link() -> Regex {
+    Regex::new(r"!\[([^\]]*)\]\(([^)]+)\)").expect("the regex literal is valid")
+}
 
-        let image_path = base_dir.join(url);
-        if let Ok(absolute_path) = engine_fs::virtual_fs::canonicalize(&image_path) {
-            #[cfg(target_os = "windows")]
-            let file_url = format!(
-                "file:///{}",
-                absolute_path.display().to_string().replace("\\", "/")
-            );
-            #[cfg(not(target_os = "windows"))]
-            let file_url = format!("file://{}", absolute_path.display());
+/// Whether `url` names a file beside the guide, not an address.
+fn is_relative(url: &str) -> bool {
+    !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://"))
+}
 
-            format!("![{}]({})", alt, file_url)
-        } else {
-            caps[0].to_string()
-        }
-    })
-    .to_string()
+/// The image links of `markdown` that name files.
+fn relative_images(markdown: &str) -> Vec<String> {
+    image_link()
+        .captures_iter(markdown)
+        .map(|caps| caps[2].to_string())
+        .filter(|url| is_relative(url))
+        .collect()
+}
+
+/// The `file://` address of the image `url` of a guide in `folder`, or none
+/// when there is no such file. Blocks: not for the UI thread.
+fn resolve_image(folder: &Path, url: &str) -> Option<String> {
+    let absolute_path = engine_fs::virtual_fs::canonicalize(&folder.join(url)).ok()?;
+    #[cfg(target_os = "windows")]
+    let file_url = format!(
+        "file:///{}",
+        absolute_path.display().to_string().replace("\\", "/")
+    );
+    #[cfg(not(target_os = "windows"))]
+    let file_url = format!("file://{}", absolute_path.display());
+
+    Some(file_url)
+}
+
+/// Rewrite the image links of `markdown` that `images` has an address for, so
+/// the preview can load them. Others are left as they are.
+fn rewrite_image_urls(markdown: &str, images: &HashMap<String, Option<String>>) -> String {
+    image_link()
+        .replace_all(markdown, |caps: &regex::Captures| {
+            match images.get(&caps[2]) {
+                Some(Some(file_url)) => format!("![{}]({})", &caps[1], file_url),
+                _ => caps[0].to_string(),
+            }
+        })
+        .to_string()
 }
 
 #[cfg(test)]
@@ -395,9 +541,33 @@ mod tests {
     }
 
     #[test]
-    fn image_rewrite_without_open_file_is_identity() {
+    fn walking_a_missing_guides_folder_makes_it_with_a_first_page() {
+        let dir = std::env::temp_dir().join(format!("manual_docs_tree_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let tree = read_tree(&dir, &HashSet::new());
+        let names: Vec<_> = tree.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["README.md"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The preview of the guide at `file` once its images are looked up.
+    fn rewrite(file: &Path, markdown: &str) -> String {
+        let folder = file.parent().unwrap();
+        let images = relative_images(markdown)
+            .into_iter()
+            .map(|url| {
+                let resolved = resolve_image(folder, &url);
+                (url, resolved)
+            })
+            .collect();
+        rewrite_image_urls(markdown, &images)
+    }
+
+    #[test]
+    fn an_image_not_looked_up_yet_is_left_alone() {
         let md = "![x](a.png)";
-        assert_eq!(rewrite_image_urls(None, md), md);
+        assert_eq!(rewrite_image_urls(md, &HashMap::new()), md);
+        assert_eq!(relative_images(md), ["a.png"]);
     }
 
     #[test]
@@ -405,7 +575,7 @@ mod tests {
         let root = temp_dir("img_missing");
         let file = root.join("doc.md");
         let md = "![a](https://x.test/a.png) ![b](http://x.test/b.png) ![c](file:///c.png) ![d](missing.png)";
-        assert_eq!(rewrite_image_urls(Some(&file), md), md);
+        assert_eq!(rewrite(&file, md), md);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -414,7 +584,7 @@ mod tests {
         let root = temp_dir("img_exists");
         fs::write(root.join("pic.png"), b"x").unwrap();
         let file = root.join("doc.md");
-        let out = rewrite_image_urls(Some(&file), "before ![alt text](pic.png) after");
+        let out = rewrite(&file, "before ![alt text](pic.png) after");
         assert!(out.starts_with("before ![alt text](file://"), "{out}");
         assert!(out.ends_with("pic.png) after"), "{out}");
         assert!(!out.contains('\\'), "{out}");

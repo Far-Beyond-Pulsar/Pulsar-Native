@@ -354,7 +354,7 @@ impl ProblemsDrawer {
                 TaskDescription::new("Read dismissed findings", "problems", TaskDuration::Short),
                 move |_| {
                     // What is still being written is what the file holds.
-                    editor_task_queue::writes::wait();
+                    editor_task_queue::writes::wait_for_saves();
                     crate::utils::dismissed::load(&project)
                 },
                 |drawer, loaded, cx| {
