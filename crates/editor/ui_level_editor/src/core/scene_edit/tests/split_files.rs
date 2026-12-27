@@ -8,8 +8,8 @@ use pulsar_class::ClassRegistry;
 
 use crate::scene_edit::level_io::{self, load_from_file, save_to_file, snapshot_level};
 use crate::scene_edit::objects::{
-    add_folder, duplicate_object, get_all_objects, remove_object, reparent_object, set_name,
-    set_visible,
+    add_folder, duplicate_object, get_all_objects, get_load_range, get_object, remove_object,
+    reparent_object, set_load_range, set_name, set_visible, update_object,
 };
 use crate::scene_edit::split_files::files_of;
 
@@ -108,6 +108,45 @@ fn an_edit_writes_the_files_of_what_it_changed() {
     assert_eq!(names(again), names(world));
     let copy = duplicate_object(again, &inn).unwrap();
     assert!(level_files::is_unique_id(&copy), "{copy}");
+}
+
+#[test]
+fn a_load_range_is_kept_in_the_file_of_its_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    save(world, &path);
+    let before = object_files(&path);
+
+    let inn = id_of(world, "Inn");
+    assert_eq!(get_load_range(world, &inn).unwrap(), "");
+    let mut object = get_object(world, &inn).unwrap();
+    assert!(set_load_range(&mut object, " 2000 "));
+    assert!(!set_load_range(&mut object, "2000"), "it is the same");
+    assert!(update_object(world, object));
+    save(world, &path);
+    let after = object_files(&path);
+    let same = after.iter().filter(|file| before.contains(file)).count();
+    assert_eq!((before.len(), after.len(), same), (4, 4, 3));
+
+    // One file and back.
+    level_files::convert_to_one_file(&path).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| HashSet::new()).unwrap();
+    let mut again = new_scene();
+    let again = &mut again.world;
+    load_from_file(again, &path).unwrap();
+    let inn = id_of(again, "Inn");
+    assert_eq!(get_load_range(again, &inn).unwrap(), "2000");
+    let mill = id_of(again, "Mill");
+    assert_eq!(get_load_range(again, &mill).unwrap(), "");
+
+    for typed in ["", "-5", "0", "inf", "NaN", "far"] {
+        let mut object = get_object(again, &inn).unwrap();
+        assert!(set_load_range(&mut object, typed), "{typed:?} is no range");
+        assert!(!object.props.contains_key("load_range"));
+    }
 }
 
 #[test]
