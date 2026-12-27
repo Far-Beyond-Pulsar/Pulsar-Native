@@ -9,6 +9,7 @@ use std::time::Duration;
 use engine_backend::scene::level_streaming::{layers, StreamedCells};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
+use pulsar_solids::absent;
 
 use super::{level_name, prepare, Incoming, Prepared, Request, Shape, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
@@ -269,6 +270,11 @@ impl TickLoop {
             );
         }
         self.pace_sublevels(true);
+        if cells.is_some() {
+            // What is far has gone by the time it could be asked for.
+            let world = &self.scene_store.read_traced().world;
+            absent::set(world, &[absent::Area::EVERYWHERE]);
+        }
         layers::begin(
             &self.scene_store.read_traced().world,
             cells.as_ref().map_or(&[], StreamedCells::layers),

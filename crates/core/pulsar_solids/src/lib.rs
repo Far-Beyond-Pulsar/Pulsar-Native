@@ -47,7 +47,8 @@
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
 //!
-//! Solid things that physics moves are another contract: [`loose`].
+//! Solid things that physics moves are another contract: [`loose`]. A world
+//! that has only part of its level says where it lacks something: [`absent`].
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -55,6 +56,7 @@ use std::sync::Arc;
 use glam::{DQuat, DVec2, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
+pub mod absent;
 pub mod loose;
 pub mod round;
 

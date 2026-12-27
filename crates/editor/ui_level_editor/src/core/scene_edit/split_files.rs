@@ -11,6 +11,7 @@ use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
+use pulsar_solids::absent;
 use serde_json::Value;
 
 use super::{LevelFile, ObjectId, ObjectType};
@@ -176,6 +177,7 @@ pub(super) fn opened(
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
 ) {
     set_unique_ids(world, level.is_some());
+    say_what_is_absent(world, &closed);
     let files = level.map(|level| Files {
         path: path.to_owned(),
         level,
@@ -191,6 +193,17 @@ pub(super) fn opened(
     });
     let open = world.extension::<Open>();
     *open.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
+}
+
+/// What is solid in closed regions is not known, for who asks (a navmesh).
+fn say_what_is_absent(world: &World, closed: &BTreeSet<Region>) {
+    let area = |region: &Region| {
+        let min = region.corner();
+        let max = min.map(|at| at + Region::SIZE);
+        absent::Area { min, max }
+    };
+    let areas: Vec<_> = closed.iter().map(area).collect();
+    absent::set(world, &areas);
 }
 
 /// The files of the level open in `world`; `None` when it is in one file.
@@ -288,6 +301,7 @@ pub(super) fn regions_opened(world: &World, regions: &BTreeSet<Region>, ids: &[O
         let is_closed = |object: &ClosedObject| !regions.contains(&object.region);
         files.closed_objects.retain(|_, object| is_closed(object));
         files.revision = next_revision();
+        say_what_is_absent(world, &files.closed);
         let here = ids.iter().filter(|id| world.entity_for(id).is_some());
         files.came_in.extend(here.cloned());
     }
@@ -304,6 +318,7 @@ pub(super) fn regions_closed(
     let mut files = lock(&open);
     if let Some(files) = files.as_mut() {
         files.closed.extend(regions);
+        say_what_is_absent(world, &files.closed);
         for id in gone.keys() {
             files.came_in.remove(id);
         }
