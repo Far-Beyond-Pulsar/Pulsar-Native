@@ -346,7 +346,9 @@ impl Moves {
                     other.known.life = life;
                     // Its numbers begin again, also for the cut on its way.
                     (other.known.came, other.kept) = (0, 0);
-                    self.cut.retain(|(of, _)| *of != zone);
+                    // That cut still has what goes there.
+                    let cut = self.cut.iter_mut().filter(|(of, _)| *of == zone);
+                    cut.for_each(|(_, came)| *came = 0);
                 }
                 // What it had from another store than this one is not from here.
                 let kept = if yours == self.own.life { kept } else { 0 };
