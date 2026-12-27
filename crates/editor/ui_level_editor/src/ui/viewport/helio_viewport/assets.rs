@@ -137,7 +137,7 @@ impl HelioViewport {
                 };
                 viewport.placement_class = Some((path.clone(), read));
                 if let Some((payload, (x, y))) = viewport.pending_placement.clone() {
-                    if PathBuf::from(&payload.engine_path) == path {
+                    if std::path::Path::new(&payload.engine_path) == path {
                         viewport.update_active_placement(&payload, x, y, window, cx);
                     }
                 }
