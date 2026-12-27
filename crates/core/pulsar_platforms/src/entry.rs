@@ -77,7 +77,7 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 const GAME_DIR: &str = ".pulsar/build/game";
 const GAME: &str = "game";
 /// The engine crates `pmain.rs` names, from the project's workspace.
-const ENTRY_DEPENDENCIES: [&str; 3] = ["pulsar_game", "tracing", "tracing-subscriber"];
+const ENTRY_DEPENDENCIES: [&str; 2] = ["pulsar_game", "tracing"];
 
 const NAMESPACE: &str = "project";
 const OWNER: &str = "platforms";
@@ -136,9 +136,7 @@ pub fn standalone_main(key: &str) -> String {
 pub fn standalone_main_after(key: &str, first: &str) -> String {
     format!(
         r#"fn main() {{
-{first}    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into()))
-        .init();
+{first}    let log = pulsar_game::log::start();
 
     tracing::info!("Starting {{}}", env!("CARGO_PKG_NAME"));
 
@@ -150,7 +148,9 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
 
     // Content discovery, `game::setup`, then the window (or a
     // headless run: `--headless --frames N`, `--content DIR`).
-    std::process::exit(pulsar_game::standalone::run(game::setup));
+    let code = pulsar_game::standalone::run(game::setup);
+    drop(log);
+    std::process::exit(code);
 }}
 "#
     )
@@ -696,7 +696,6 @@ members = [".pulsar/build/game"]
 [workspace.dependencies]
 pulsar_game = { path = ".pulsar/sdk/pulsar_game" }
 tracing = "0.1"
-tracing-subscriber = "0.3"
 
 [patch."https://example.invalid/x"]
 x = { path = ".pulsar/sdk/x" }
@@ -711,7 +710,7 @@ name = "star_fall"
 version = "1.2.0"
 
 [dependencies]
-tracing-subscriber = { workspace = true, features = ["fmt"] }
+tracing = { workspace = true, features = ["log"] }
 "#;
 
     fn project(root: &Path) {
@@ -749,10 +748,7 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             dependencies["pulsar_game"]["path"].as_str(),
             Some(under(".pulsar/sdk/pulsar_game").as_str())
         );
-        assert_eq!(
-            dependencies["tracing-subscriber"]["features"][0].as_str(),
-            Some("fmt")
-        );
+        assert_eq!(dependencies["tracing"]["features"][0].as_str(), Some("log"));
         assert_eq!(
             made["patch"]["https://example.invalid/x"]["x"]["path"].as_str(),
             Some(under(".pulsar/sdk/x").as_str())

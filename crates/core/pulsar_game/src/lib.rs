@@ -49,6 +49,7 @@ pub mod frame_stats;
 pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
+pub mod log;
 pub mod pointer;
 // A touch screen as the pointer (Android, iOS).
 #[cfg(feature = "client")]
