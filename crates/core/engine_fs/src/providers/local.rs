@@ -30,6 +30,13 @@ pub fn try_lock_file(path: &Path) -> std::io::Result<Option<std::fs::File>> {
     }
 }
 
+/// The device (a drive or mount) that what is at `path` on this machine is on.
+#[cfg(unix)]
+pub fn device(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    Some(std::fs::metadata(path).ok()?.dev())
+}
+
 /// Standard local-disk implementation of [`FsProvider`].
 ///
 /// # Security

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use engine_fs::virtual_fs;
 use engine_fs::UNINDEXED_DIRS;
@@ -16,7 +16,7 @@ use crate::{refused, Result};
 /// copy in a package is refused here, before the registry could meet both.
 pub(crate) fn check_collisions(
     project: &Path,
-    snapshots: &BTreeMap<String, Rc<Snapshot>>,
+    snapshots: &BTreeMap<String, Arc<Snapshot>>,
 ) -> Result<()> {
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
@@ -60,7 +60,7 @@ pub(crate) fn check_collisions(
 }
 
 /// `(name, id, file)` of the project's own classes.
-fn project_classes(project: &Path) -> Vec<(String, String, String)> {
+pub(crate) fn project_classes(project: &Path) -> Vec<(String, String, String)> {
     let mut found = Vec::new();
     let mut folders = vec![(project.to_path_buf(), 0usize)];
     while let Some((folder, depth)) = folders.pop() {

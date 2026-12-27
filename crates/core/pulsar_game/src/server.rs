@@ -69,7 +69,11 @@ pub fn run(setup: impl Fn(&mut TickLoop) -> Result<(), String>) -> i32 {
         }
     };
     let counted = options.ticks.is_some();
-    match serve(options, setup, |_| {}) {
+    let printing = pulsar_std::console::start();
+    let served = serve(options, setup, |_| {});
+    // What the game printed comes before what is said about its run.
+    drop(printing);
+    match served {
         Ok(report) if counted => {
             // The report on stdout is the process interface (a parent parses it).
             // style: allow println - the server's output is its interface

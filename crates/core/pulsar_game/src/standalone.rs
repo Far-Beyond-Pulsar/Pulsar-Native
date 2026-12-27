@@ -290,7 +290,11 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
             return 2;
         }
     };
-    match run_with(options, setup) {
+    let printing = pulsar_std::console::start();
+    let ran = run_with(options, setup);
+    // What the game printed comes before what is said about its run.
+    drop(printing);
+    match ran {
         Ok(Some(report)) => {
             // The headless report on stdout is the process interface (a parent parses it).
             // style: allow println - standalone runner output is its interface

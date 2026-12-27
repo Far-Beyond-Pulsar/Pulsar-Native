@@ -9,6 +9,8 @@
 //! pulsar update [<id>]
 //! pulsar remove <id>
 //! pulsar restore [--locked]
+//! pulsar new-package <folder> --id <id>
+//! pulsar check-package <folder>
 //! ```
 //!
 //! The package commands work on `--project`, the current folder without it.
@@ -113,6 +115,15 @@ enum Command {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Write a new, empty content package to a folder.
+    NewPackage {
+        folder: PathBuf,
+        /// The package's permanent id, such as `acme.rocks`.
+        #[arg(long)]
+        id: String,
+    },
+    /// Check a package before publishing it. Exits non-zero on problems.
+    CheckPackage { folder: PathBuf },
     /// Fetch what Pulsar.lock names.
     Restore {
         /// Fail if Pulsar.toml and Pulsar.lock disagree.
@@ -268,8 +279,43 @@ fn run_package_command(command: Command) -> i32 {
         Command::Restore { locked, project } => change_packages(&project, |ctx, root| {
             package_manager::restore(ctx, root, locked)
         }),
+        Command::NewPackage { folder, id } => match package_manager::new_package(&folder, &id) {
+            Ok(()) => {
+                println!("made the package {id} in {}", folder.display());
+                0
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                1
+            }
+        },
+        Command::CheckPackage { folder } => check_package(&folder),
         // The other commands are handled in `main`.
         Command::Package { .. } | Command::BuildScripts { .. } => 1,
+    }
+}
+
+fn check_package(folder: &std::path::Path) -> i32 {
+    // A language says which files of a package are its scripts.
+    engine_state::EngineContext::new().set_global();
+    match with_packages(|ctx| package_manager::check_package(ctx, folder)) {
+        Ok(report) => {
+            println!(
+                "{} {}: {} files, {} bytes",
+                report.id, report.version, report.files, report.bytes
+            );
+            for warning in &report.warnings {
+                println!("warning: {warning}");
+            }
+            for problem in &report.problems {
+                println!("problem: {problem}");
+            }
+            i32::from(!report.problems.is_empty())
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
     }
 }
 
@@ -324,6 +370,12 @@ fn change_packages(
                     "note: the content needs these engine plugins, turned off in Pulsar.toml: {}",
                     plan.turn_on.join(", ")
                 );
+            }
+            for used in &plan.used_by {
+                println!("note: still refers to what was removed: {used}");
+            }
+            if plan.used_by_incomplete {
+                println!("note: not every file could be looked at for references");
             }
             if plan.changes.is_empty() {
                 println!("no package changed");

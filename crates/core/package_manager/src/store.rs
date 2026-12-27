@@ -122,6 +122,10 @@ pub struct Lease {
 impl Lease {
     pub(crate) fn take(project: &Path, folders: &[String]) -> Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        // A project that shows nothing gets no folder written into it.
+        if folders.is_empty() {
+            return Ok(Self { held: Vec::new() });
+        }
         let dir = root(project).join(LEASES);
         virtual_fs::create_dir_all(&dir).map_err(|e| disk_error(&dir, e))?;
         let mut held = Vec::new();

@@ -157,6 +157,24 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     })
 }
 
+/// `descriptor` with each of `plugins` set to `true` under `[plugins]`.
+pub(crate) fn turn_on(descriptor: &str, plugins: &[String]) -> Result<String> {
+    if plugins.is_empty() {
+        return Ok(descriptor.to_owned());
+    }
+    let mut document: DocumentMut = descriptor
+        .parse::<DocumentMut>()
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let item = document.entry("plugins").or_insert_with(toml_edit::table);
+    let Some(table) = item.as_table_like_mut() else {
+        return refused(format!("write `[plugins]` in {DESCRIPTOR} as a table"));
+    };
+    for plugin in plugins {
+        table.insert(plugin, Item::Value(Value::from(true)));
+    }
+    Ok(document.to_string())
+}
+
 /// `descriptor` with its `[packages]` saying `entries`. Everything else, and
 /// every entry that did not change, stays as the person wrote it.
 pub(crate) fn rewrite(descriptor: &str, entries: &Entries) -> Result<String> {
@@ -221,6 +239,16 @@ mod tests {
         let written = rewrite(text, &list).unwrap();
         assert!(written.starts_with("# mine\n") && written.contains("# keep\n"));
         assert_eq!(entries(&written).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn turning_a_plugin_on_keeps_the_rest() {
+        let text = "# mine\n[plugins]\n\"pulsar.ui\" = false\n\"pulsar.water\" = false\n";
+        let written = turn_on(text, &["pulsar.ui".into()]).unwrap();
+        assert!(written.starts_with("# mine\n"), "{written}");
+        let list = pulsar_plugins::ProjectPlugins::parse(&written).unwrap();
+        assert_eq!(list.listed.get("pulsar.ui"), Some(&true));
+        assert_eq!(list.listed.get("pulsar.water"), Some(&false));
     }
 
     #[test]

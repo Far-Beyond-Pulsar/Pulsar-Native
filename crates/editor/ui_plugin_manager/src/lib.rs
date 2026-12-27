@@ -1,9 +1,12 @@
 //! The plugin manager window (`PluginManagerWindow`) and its `model`.
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 mod components;
 mod handlers;
 mod license_window;
 pub mod model;
+pub mod packages;
 mod screen;
 
 pub use screen::PluginManagerWindow;

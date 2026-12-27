@@ -578,3 +578,278 @@ fn links_where_the_engine_writes_are_refused() {
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret");
     }
 }
+
+/// What the window lists and previews: the files before anything changes, a
+/// newer release by its tag alone, and a package whose files are gone.
+#[test]
+fn a_preview_lists_the_files_and_an_overview_says_how_each_package_stands() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "name = \"Pack\"\n");
+    let request = AddRequest {
+        github: "acme/pack".into(),
+        ..AddRequest::default()
+    };
+    let plan = world.with(|ctx| plan_add(ctx, &world.project(), &request).unwrap());
+    // Planned in one task and applied in another.
+    fn sendable<T: Send>(_: &T) {}
+    sendable(&plan);
+    let incoming = plan.incoming();
+    assert_eq!(incoming.len(), 1);
+    assert_eq!(incoming[0].name, "Pack");
+    assert_eq!(incoming[0].source, "acme/pack");
+    let files: Vec<&str> = incoming[0].files.iter().map(|(p, _)| p.as_str()).collect();
+    assert!(files.contains(&"content/data.txt"), "{files:?}");
+    assert!(incoming[0].files.contains(&("content/data.txt".into(), 3)));
+
+    world.with(|ctx| package_manager::apply(ctx, &plan).unwrap());
+    let updates = |world: &World| {
+        world.with(|ctx| package_manager::available_updates(ctx, &world.project()).unwrap())
+    };
+    assert!(updates(&world).is_empty());
+    world.package("pack", "1.2.0", "two", "");
+    world.package("pack", "2.0.0", "three", "");
+    let before = world.snapshot();
+    assert_eq!(updates(&world).get("acme.pack").unwrap(), "1.2.0");
+    assert_eq!(world.snapshot(), before);
+
+    let listed = || package_manager::overview(&world.cache(), &world.project()).unwrap();
+    let package = listed().packages.remove(0);
+    assert!(package.downloaded && package.listed && !package.pinned);
+    assert_eq!(
+        (package.name.as_str(), package.version.as_deref()),
+        ("Pack", Some("1.0.0"))
+    );
+    std::fs::remove_dir_all(world.project().join(".pulsar")).unwrap();
+    let missing = listed();
+    assert!(!missing.packages[0].downloaded);
+    assert_eq!(missing.packages[0].name, "acme.pack");
+    assert_eq!(missing.disagreement, None);
+}
+
+/// Opening a project shows its packages; one without any has nothing written
+/// into it.
+#[test]
+fn opening_a_project_mounts_what_it_has_and_writes_nothing_without_packages() {
+    let world = World::new();
+    let before = world.snapshot();
+    package_manager::mount_project_packages(&world.cache(), &world.project()).unwrap();
+    let _lease = mount_installed(&world.cache(), &world.project()).unwrap();
+    assert_eq!(world.snapshot(), before);
+
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    package_manager::mount_project_packages(&world.cache(), &world.project()).unwrap();
+    let file = world.project().join("plugins/acme.pack/data.txt");
+    assert_eq!(engine_fs::virtual_fs::read_file(&file).unwrap(), b"one");
+
+    world.with(|ctx| remove(ctx, &world.project(), "acme.pack").unwrap());
+    package_manager::mount_project_packages(&world.cache(), &world.project()).unwrap();
+    assert!(engine_fs::virtual_fs::read_file(&file).is_err());
+    engine_fs::virtual_fs::unmount_project(&world.project());
+}
+
+#[test]
+fn a_listed_package_moves_to_another_major_version_when_asked() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    world.package("pack", "2.0.0", "two", "");
+    world.add("pack", Some("2.0.0")).unwrap();
+    assert_eq!(world.data("pack"), "two");
+    assert!(world.text("Pulsar.toml").contains("2.0.0"));
+    world.add("pack", Some("1.0.0")).unwrap();
+    assert_eq!(world.data("pack"), "one");
+}
+
+#[test]
+fn removing_names_what_uses_the_package_and_plugins_are_turned_on_only_when_asked() {
+    let world = World::new();
+    std::fs::write(
+        world.project().join("Pulsar.toml"),
+        format!("{PROJECT}\n[plugins]\n\"pulsar.ui\" = false\n"),
+    )
+    .unwrap();
+    world.package("pack", "1.0.0", "one", "requires = [\"pulsar.ui\"]\n");
+    let request = AddRequest {
+        github: "acme/pack".into(),
+        ..AddRequest::default()
+    };
+    world.with(|ctx| {
+        let mut plan = plan_add(ctx, &world.project(), &request).unwrap();
+        assert_eq!(plan.turn_on, ["pulsar.ui"]);
+        plan.turn_on_plugins().unwrap();
+        package_manager::apply(ctx, &plan).unwrap();
+    });
+    assert!(world.text("Pulsar.toml").contains("\"pulsar.ui\" = true"));
+
+    std::fs::write(
+        world.project().join("main.level"),
+        "{\"mesh\":\"plugins/acme.pack/data.txt\"}",
+    )
+    .unwrap();
+    let plan =
+        world.with(|ctx| package_manager::plan_remove(ctx, &world.project(), "acme.pack").unwrap());
+    assert_eq!(plan.used_by, ["acme.pack: main.level"]);
+    assert!(!plan.used_by_incomplete);
+}
+
+#[test]
+fn a_sample_is_copied_once_and_never_over_what_is_there() {
+    let world = World::new();
+    world.release(
+        "pack",
+        "v1.0.0",
+        &[
+            (
+                "pulsar-package.toml",
+                b"id = \"acme.pack\"\nversion = \"1.0.0\"\ncontent = \"content\"\n[[samples]]\nname = \"Hall\"\npath = \"samples/hall\"\n",
+                FILE,
+            ),
+            ("content/data.txt", b"x", FILE),
+            ("samples/hall/hall.level", b"level", FILE),
+        ],
+    );
+    world.add("pack", None).unwrap();
+    let copy = || {
+        world.with(|ctx| {
+            package_manager::copy_sample(ctx, &world.project(), "acme.pack", "samples/hall")
+        })
+    };
+    copy().unwrap();
+    assert_eq!(world.text("samples/acme.pack/hall/hall.level"), "level");
+    assert!(matches!(copy(), Err(Error::Refused(_))));
+    assert!(world
+        .with(|ctx| package_manager::copy_sample(ctx, &world.project(), "acme.pack", "content"))
+        .is_err());
+}
+
+/// A project with `acme.pack`, whose sample `path` holds the one file `file`.
+fn with_sample(path: &str, file: &str, data: &[u8]) -> World {
+    let world = World::new();
+    let manifest = format!(
+        "id = \"acme.pack\"\nversion = \"1.0.0\"\ncontent = \"content\"\n[[samples]]\npath = \"{path}\"\n"
+    );
+    world.release(
+        "pack",
+        "v1.0.0",
+        &[
+            ("pulsar-package.toml", manifest.as_bytes(), FILE),
+            ("content/data.txt", b"x", FILE),
+            (&format!("{path}/{file}"), data, FILE),
+        ],
+    );
+    world.add("pack", None).unwrap();
+    world
+}
+
+#[test]
+fn a_sample_that_is_itself_a_class_is_not_copied_over_a_class_of_that_name() {
+    let world = with_sample(
+        "samples/Rock.class",
+        "class.json",
+        b"{\"class_id\":\"theirs\"}",
+    );
+    let class = world.project().join("Rock.class");
+    std::fs::create_dir_all(&class).unwrap();
+    std::fs::write(class.join("class.json"), "{\"class_id\":\"mine\"}").unwrap();
+    let before = world.snapshot();
+    let copied = world.with(|ctx| {
+        package_manager::copy_sample(ctx, &world.project(), "acme.pack", "samples/Rock.class")
+    });
+    assert!(matches!(copied, Err(Error::Refused(_))));
+    assert_eq!(world.snapshot(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sample_is_not_copied_through_a_link_the_project_brought() {
+    let world = with_sample("samples/hall", "hall.level", b"level");
+    let outside = world.temp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let parent = world.project().join("samples/acme.pack");
+    std::fs::create_dir_all(&parent).unwrap();
+    // Every name the copy could be staged under.
+    let pid = std::process::id();
+    let names = (0..100).map(|n| format!(".copy-{pid}-{n}"));
+    for name in names.chain([format!(".copy-{pid}")]) {
+        std::os::unix::fs::symlink(&outside, parent.join(name)).unwrap();
+    }
+    world
+        .with(|ctx| {
+            package_manager::copy_sample(ctx, &world.project(), "acme.pack", "samples/hall")
+        })
+        .unwrap();
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert_eq!(world.text("samples/acme.pack/hall/hall.level"), "level");
+}
+
+#[test]
+fn a_file_kept_with_git_lfs_is_written_whole_and_checked() {
+    use sha2::{Digest, Sha256};
+    let world = World::new();
+    let data = vec![7u8; 4096];
+    let oid: String = Sha256::digest(&data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+        data.len()
+    );
+    world.release(
+        "pack",
+        "v1.0.0",
+        &[
+            (
+                "pulsar-package.toml",
+                b"id = \"acme.pack\"\nversion = \"1.0.0\"\ncontent = \"content\"\n",
+                FILE,
+            ),
+            ("content/big.bin", pointer.as_bytes(), FILE),
+        ],
+    );
+    let objects = world.temp.path().join("github/acme/pack/lfs-objects");
+    std::fs::create_dir_all(&objects).unwrap();
+    std::fs::write(objects.join(&oid), b"not it").unwrap();
+    let before = world.snapshot();
+    assert!(world.add("pack", None).is_err());
+    assert_eq!(world.snapshot(), before);
+
+    std::fs::write(objects.join(&oid), &data).unwrap();
+    world.add("pack", None).unwrap();
+    let installed = package_manager::installed(&world.cache(), &world.project()).unwrap();
+    assert_eq!(
+        std::fs::read(installed[0].content.join("big.bin")).unwrap(),
+        data
+    );
+}
+
+#[test]
+fn a_new_package_passes_its_check_and_a_published_id_may_not_go() {
+    let world = World::new();
+    let folder = world.temp.path().join("authoring");
+    package_manager::new_package(&folder, "acme.new").unwrap();
+    assert!(package_manager::new_package(&folder, "acme.new").is_err());
+    let class = folder.join("content/Rock.class");
+    std::fs::create_dir_all(&class).unwrap();
+    std::fs::write(class.join("class.json"), "{\"class_id\":\"first\"}").unwrap();
+    let check = || world.with(|ctx| package_manager::check_package(ctx, &folder).unwrap());
+    assert!(check().problems.is_empty());
+
+    let repository = Repository::init(&folder).unwrap();
+    let mut index = repository.index().unwrap();
+    index
+        .add_all(["*"], git2::IndexAddOption::DEFAULT, None)
+        .unwrap();
+    let tree = repository.find_tree(index.write_tree().unwrap()).unwrap();
+    let signature = Signature::now("t", "t@example.invalid").unwrap();
+    let commit = repository
+        .commit(Some("HEAD"), &signature, &signature, "one", &tree, &[])
+        .unwrap();
+    repository
+        .reference("refs/tags/v0.1.0", commit, false, "tag")
+        .unwrap();
+    assert!(check().problems.is_empty());
+    std::fs::write(class.join("class.json"), "{\"class_id\":\"second\"}").unwrap();
+    assert!(check().problems.iter().any(|p| p.contains("first")));
+}

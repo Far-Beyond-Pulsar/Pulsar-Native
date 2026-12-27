@@ -3,20 +3,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use engine_fs::virtual_fs;
 use pulsar_plugins::ProjectPlugins;
 use semver::Version;
 
 use crate::collisions::check_collisions;
-use crate::fetch::{releases, releases_of, Fetcher};
+use crate::fetch::{releases, releases_of, Fetcher, Release};
 use crate::id::{check_folder, check_package_id, GitHubRepo};
 use crate::lock::{Lock, LockedPackage};
 use crate::project::{self, Asked, Entries, Entry, Files};
 use crate::resolve::{compatible, resolve, Chosen, Requirement, Source, Want};
 use crate::snapshot::{Origin, Snapshot};
 use crate::store;
+use crate::uses;
 use crate::{refused, Context, Error, Result};
 
 /// How many older versions are read to find one the engine is new enough for.
@@ -46,25 +47,92 @@ pub struct Change {
     pub to: Option<String>,
 }
 
+/// A package an operation would bring into the project, for a person to look
+/// at before it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Incoming {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// `owner/repository`, and the folder in it.
+    pub source: String,
+    pub license: String,
+    pub description: String,
+    pub bytes: u64,
+    /// The packages it needs.
+    pub requires: Vec<String>,
+    /// Every file and its size. Empty when the files are in the project's
+    /// store already.
+    pub files: Vec<(String, u64)>,
+}
+
 /// What an operation would do. Nothing in the project has changed yet.
+///
+/// Planned and applied in different tasks, so it can be sent between threads.
 #[derive(Debug)]
 pub struct Plan {
     pub(crate) project: PathBuf,
     pub(crate) before: Files,
     pub(crate) descriptor: String,
     pub(crate) lock: Lock,
-    pub(crate) snapshots: BTreeMap<String, Rc<Snapshot>>,
+    pub(crate) snapshots: BTreeMap<String, Arc<Snapshot>>,
     pub changes: Vec<Change>,
     /// The size of the files that will be written into the project.
     pub download_bytes: u64,
     /// Engine plugins the content needs and the project has turned off.
     pub turn_on: Vec<String>,
     pub notes: Vec<String>,
+    /// For a removal: the project's files that use what goes, as
+    /// `<package id>: <file>`.
+    pub used_by: Vec<String>,
+    /// The list above is known to miss something.
+    pub used_by_incomplete: bool,
 }
 
 impl Plan {
     pub fn lock(&self) -> &Lock {
         &self.lock
+    }
+
+    /// Also turn on, in `[plugins]` of `Pulsar.toml`, the engine plugins in
+    /// [`Plan::turn_on`]. Only when the person asked for it: it changes what
+    /// the project is built from.
+    pub fn turn_on_plugins(&mut self) -> Result<()> {
+        self.descriptor = project::turn_on(&self.descriptor, &self.turn_on)?;
+        Ok(())
+    }
+
+    /// The packages that are added or change version, with what each brings.
+    pub fn incoming(&self) -> Vec<Incoming> {
+        self.changes
+            .iter()
+            .filter(|change| change.to.is_some())
+            .filter_map(|change| {
+                let locked = self.lock.get(&change.id)?;
+                let snapshot = self.snapshots.get(&change.id)?;
+                let files = match &snapshot.origin {
+                    Origin::Git { blobs, .. } => {
+                        blobs.iter().map(|b| (b.path.clone(), b.size)).collect()
+                    }
+                    Origin::Store => Vec::new(),
+                };
+                let source = match &locked.folder {
+                    Some(folder) => format!("{}/{folder}", locked.github),
+                    None => locked.github.clone(),
+                };
+                Some(Incoming {
+                    id: locked.id.clone(),
+                    name: snapshot.manifest.name.clone(),
+                    version: locked.version.clone(),
+                    source,
+                    license: snapshot.manifest.license.clone(),
+                    description: snapshot.manifest.description.clone(),
+                    bytes: locked.bytes,
+                    requires: locked.requires.clone(),
+                    files,
+                })
+            })
+            .collect()
     }
 }
 
@@ -134,7 +202,7 @@ fn plan_of(
     before: Files,
     entries: &Entries,
     lock: Lock,
-    snapshots: BTreeMap<String, Rc<Snapshot>>,
+    snapshots: BTreeMap<String, Arc<Snapshot>>,
     notes: Vec<String>,
 ) -> Result<Plan> {
     if lock
@@ -192,6 +260,8 @@ fn plan_of(
         download_bytes,
         turn_on: turn_on.into_iter().collect(),
         notes,
+        used_by: Vec::new(),
+        used_by_incomplete: false,
     })
 }
 
@@ -317,8 +387,22 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
             "the project already has `{id}` from somewhere else: remove it first"
         ));
     }
-    entries.insert(id, Entry { source, asked });
+    let asked_version = match (&request.version, &asked) {
+        (Some(_), Asked::Version(version)) => Some(version.clone()),
+        _ => None,
+    };
+    entries.insert(id.clone(), Entry { source, asked });
     let chosen = choose(&mut fetcher, &entries)?;
+    // A version asked for by name can be overruled by what another package
+    // needs: say so.
+    if let Some((asked, used)) = asked_version.zip(chosen.get(&id)) {
+        if used.version != asked {
+            notes.push(format!(
+                "`{id}` is used at {}, not {asked}: another package needs that",
+                used.version
+            ));
+        }
+    }
     finish(fetcher, before, &entries, chosen, notes)
 }
 
@@ -358,7 +442,17 @@ pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
             if chosen.contains_key(id) {
                 notes.push(format!("`{id}` stays: another package needs it"));
             }
-            return finish(fetcher, before, &entries, chosen, notes);
+            let ctx = fetcher.ctx;
+            let mut plan = finish(fetcher, before, &entries, chosen, notes)?;
+            let going: Vec<&LockedPackage> = old
+                .packages
+                .iter()
+                .filter(|p| plan.lock.get(&p.id).is_none())
+                .collect();
+            let uses = uses::find(ctx, project, &going)?;
+            plan.used_by = uses.files;
+            plan.used_by_incomplete = uses.incomplete;
+            return Ok(plan);
         };
         notes.push(format!(
             "`{other}` is now listed at {version}, the version the project uses"
@@ -371,6 +465,52 @@ pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
             },
         );
     }
+}
+
+/// The version the project has of `name`, which is at least the one it asks
+/// for.
+fn current_version(lock: &Lock, name: &str, asked: &Version) -> Version {
+    lock.get(name)
+        .and_then(|p| Version::parse(&p.version).ok())
+        .filter(|v| v > asked)
+        .unwrap_or_else(|| asked.clone())
+}
+
+/// The releases of `name` that `current` can move to, newest first.
+fn newer<'a>(
+    releases: &'a [Release],
+    name: &str,
+    current: &'a Version,
+) -> impl Iterator<Item = &'a Release> {
+    releases_of(releases, Some(name))
+        .into_iter()
+        .filter(move |r| {
+            r.version > *current
+                && compatible(current, &r.version)
+                && (r.version.pre.is_empty() || !current.pre.is_empty())
+        })
+}
+
+/// The newest release each listed package has that is newer than the
+/// project's, by the tags alone: nothing is downloaded. Whether this engine is
+/// new enough for it is found out by [`plan_update`].
+pub fn available_updates(ctx: &Context<'_>, project: &Path) -> Result<BTreeMap<String, String>> {
+    let before = Files::read(project)?;
+    let lock = before.lock_or_empty();
+    let mut fetcher = Fetcher::new(ctx, project, lock.clone());
+    let mut found = BTreeMap::new();
+    for (name, entry) in &before.entries()? {
+        let Asked::Version(asked) = &entry.asked else {
+            continue;
+        };
+        ctx.checkpoint()?;
+        let current = current_version(&lock, name, asked);
+        let releases = releases(fetcher.tags(&entry.source.repo)?);
+        if let Some(release) = newer(&releases, name, &current).next() {
+            found.insert(name.clone(), release.version.to_string());
+        };
+    }
+    Ok(found)
 }
 
 /// The newest release each listed package can move to without a new major
@@ -396,21 +536,9 @@ pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Resul
         if id.is_some_and(|id| id != name) {
             continue;
         }
-        let current = old
-            .get(name)
-            .and_then(|p| Version::parse(&p.version).ok())
-            .filter(|v| v > asked)
-            .unwrap_or_else(|| asked.clone());
+        let current = current_version(&old, name, asked);
         let releases = releases(fetcher.tags(&entry.source.repo)?);
-        let newer = releases_of(&releases, Some(name))
-            .into_iter()
-            .filter(|r| {
-                r.version > current
-                    && compatible(&current, &r.version)
-                    && (r.version.pre.is_empty() || !current.pre.is_empty())
-            })
-            .take(MAX_OLDER_TRIED);
-        for release in newer {
+        for release in newer(&releases, name, &current).take(MAX_OLDER_TRIED) {
             let snapshot = fetcher.read(&entry.source, &release.commit.to_string())?;
             match &snapshot.manifest.engine {
                 Some(engine) if *engine > ctx.engine => notes.push(format!(
