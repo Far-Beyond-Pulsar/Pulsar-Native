@@ -196,6 +196,15 @@ impl RunningGame {
         }
     }
 
+    /// Why an in-editor game can no longer be drawn. A library draws in its
+    /// tick and catches its own panics.
+    pub(super) fn draw_failure(&self) -> Option<String> {
+        match self {
+            Self::Library(_) => None,
+            Self::Editor(host) => host.game.as_ref().and_then(InEditorGame::draw_failure),
+        }
+    }
+
     pub(super) fn has_simulation_control(&self) -> bool {
         match self {
             Self::Library(host) => host.has_simulation_control(),

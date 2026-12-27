@@ -89,6 +89,7 @@ pub(crate) fn begin_pie(
         st.play.pie.building = true;
         st.play.pie.stop_requested = false;
         st.play.pie.last_error = None;
+        st.play.pie.draw_failed = false;
         st.play.pie.pending_start = None;
         // This Play's session; a Stop or another Play before the build
         // finishes retires it (see the completion below).
@@ -149,7 +150,8 @@ pub(crate) fn begin_pie(
                         loaded_artifact.as_ref(),
                         &task,
                     )
-                });
+                })
+                .and_then(read_for_start);
             let mut st = shared.write();
             // A Stop (or a later Play) while cargo ran retired this build:
             // the state now describes that newer session, not this one.
@@ -280,6 +282,9 @@ fn build_pie_dylib(
         };
         return Ok(PieStartRequest {
             content,
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
             library: None,
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
@@ -332,6 +337,9 @@ fn build_pie_dylib(
         task.report_progress(0.95, "Reusing existing build");
         return Ok(PieStartRequest {
             content: Default::default(),
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
             library: Some(dylib_path),
             project_root: root.to_path_buf(),
             scene_path: scene_path.to_path_buf(),
@@ -381,6 +389,9 @@ fn build_pie_dylib(
 
     Ok(PieStartRequest {
         content: Default::default(),
+        library_copy: None,
+        library_built: None,
+        reload_events: Vec::new(),
         library: Some(dylib_path),
         project_root: root.to_path_buf(),
         scene_path: scene_path.to_path_buf(),
@@ -389,6 +400,23 @@ fn build_pie_dylib(
         reload,
         scripts_only: false,
     })
+}
+
+/// Do the disk work of starting `req` here, on the build's thread, so that
+/// the viewport, which starts the game on the UI thread, has none to do.
+fn read_for_start(mut req: PieStartRequest) -> Result<PieStartRequest, String> {
+    if let Some(library) = &req.library {
+        req.library_built = artifact_mtime(library);
+        if !req.scripts_only {
+            req.library_copy = Some(Arc::new(engine_backend::services::PieLibraryCopy::new(
+                library,
+            )?));
+        }
+    }
+    if req.scripts_only {
+        req.reload_events = class_reload_events(&req.project_root);
+    }
+    Ok(req)
 }
 
 /// Compile every script class of the project into its module store, as a
@@ -491,7 +519,7 @@ fn artifact_exists(path: &Path) -> bool {
 // Allowed std::fs: the library is cargo's output on this machine, not a
 // project file.
 #[allow(clippy::disallowed_methods)]
-pub(crate) fn artifact_mtime(path: &Path) -> Option<std::time::SystemTime> {
+fn artifact_mtime(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -634,6 +662,32 @@ mod tests {
             Some("scene/a.level")
         );
         assert_eq!(project_relative(root, Path::new("/q/a.level")), None);
+    }
+
+    #[test]
+    fn what_a_start_needs_from_disk_is_read_with_the_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("game.dll");
+        std::fs::write(&library, b"not loaded by this test").unwrap();
+        let req = PieStartRequest {
+            content: Default::default(),
+            library_copy: None,
+            library_built: None,
+            reload_events: Vec::new(),
+            library: Some(library.clone()),
+            project_root: dir.path().to_path_buf(),
+            scene_path: dir.path().join("play.level"),
+            level_name: None,
+            view: None,
+            reload: false,
+            scripts_only: false,
+        };
+        let ready = read_for_start(req.clone()).unwrap();
+        assert!(ready.library_copy.is_some());
+        assert_eq!(ready.library_built, artifact_mtime(&library));
+
+        std::fs::remove_file(&library).unwrap();
+        assert!(read_for_start(req).is_err(), "no library, no start");
     }
 
     #[test]

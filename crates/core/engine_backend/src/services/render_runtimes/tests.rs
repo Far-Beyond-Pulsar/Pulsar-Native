@@ -136,6 +136,62 @@ fn an_on_demand_runtime_draws_its_own_renderer_once_for_each_request() {
     }
 }
 
+/// A renderer whose first frame waits for the test, as a slow frame is still
+/// drawing when the game ticks again.
+struct HeldFirstFrame {
+    drawn: Arc<std::sync::atomic::AtomicU32>,
+    drawing: std::sync::mpsc::Sender<()>,
+    go_on: std::sync::mpsc::Receiver<()>,
+}
+
+impl RuntimeRenderer for HeldFirstFrame {
+    fn render_frame_to_surface(
+        &mut self,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _view: &wgpu::TextureView,
+        _width: u32,
+        _height: u32,
+        _format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex> {
+        if self.drawn.fetch_add(1, std::sync::atomic::Ordering::AcqRel) == 0 {
+            let _ = self.drawing.send(());
+            let _ = self.go_on.recv_timeout(Duration::from_secs(60));
+        }
+        queue.submit(std::iter::empty::<wgpu::CommandBuffer>())
+    }
+}
+
+#[test]
+fn a_frame_wanted_while_one_is_drawing_is_drawn_after_it() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let drawn = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let (drawing, is_drawing) = std::sync::mpsc::channel();
+    let (go_on, wait) = std::sync::mpsc::channel();
+    let handle = global().create(
+        description("unit: wanted mid-frame", UpdateMode::OnDemand(0)),
+        Arc::new(Mutex::new(HeldFirstFrame {
+            drawn: drawn.clone(),
+            drawing,
+            go_on: wait,
+        })),
+    );
+    handle.set_output(Arc::new(output));
+    handle.want_frame();
+    is_drawing
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the first frame starts");
+    handle.want_frame();
+    go_on.send(()).expect("the frame is waiting");
+    let count = || drawn.load(std::sync::atomic::Ordering::Acquire);
+    eventually("the frame wanted meanwhile", || count() >= 2);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(count(), 2, "one more frame, not a stream of them");
+}
+
 /// An output whose first frame panics, as drawing on a dying GPU can.
 struct PanicsOnce {
     inner: OffscreenTarget,
@@ -202,6 +258,16 @@ fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
     );
     // The owner can still use its renderer.
     assert!(handle.renderer().lock().is_ok());
+
+    // Pausing does not hide the failure from an owner that looks later.
+    handle.pause();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        matches!(handle.state(), RuntimeState::Failed(_)),
+        "{:?}",
+        handle.state()
+    );
+    handle.resume();
 
     // The same scheduler thread draws the runtime on a new output.
     let drawn = handle.frames();
