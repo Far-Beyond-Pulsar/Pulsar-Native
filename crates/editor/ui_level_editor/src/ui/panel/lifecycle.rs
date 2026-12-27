@@ -626,9 +626,6 @@ impl LevelEditorPanel {
                         pitch: camera.pitch,
                     });
                 }
-                // Undo/redo from a caller without a renderer handle (the AI
-                // tools) may have changed the selection. Cleared only once
-                // the gizmo follows it.
                 // What a streaming level keeps loaded, and a finding's
                 // "Select these objects".
                 if let Some(ids) = streaming.follow(&poll_state) {
@@ -643,6 +640,9 @@ impl LevelEditorPanel {
                 }
                 // Viewports added by the split buttons (dropped ones pruned).
                 let extras = poll_extras.live();
+                // Undo/redo from a caller without a renderer handle (the AI
+                // tools) may have changed the selection. Cleared only once
+                // the gizmo follows it.
                 if poll_state.read().scene.pending_selection_sync {
                     if let Ok(mut engine) = poll_gpu.try_lock() {
                         poll_state.write().scene.pending_selection_sync = false;
