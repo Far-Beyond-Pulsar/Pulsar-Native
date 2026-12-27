@@ -279,9 +279,15 @@ impl HelioViewport {
             *cursor = (norm_x, norm_y);
         }
         let ignore_id = self.active_placement.as_ref().map(|(id, _, _)| id.as_str());
+        use std::sync::TryLockError;
         let position = match self.gpu_engine.try_lock() {
             Ok(engine) => engine.editor_placement_position(norm_x, norm_y, ignore_id),
-            Err(_) if !cx.has_active_drag() => {
+            // This error carries the guard, which the match keeps to its end:
+            // locking again in an arm would wait on this thread itself.
+            Err(TryLockError::Poisoned(poison)) => poison
+                .into_inner()
+                .editor_placement_position(norm_x, norm_y, ignore_id),
+            Err(TryLockError::WouldBlock) if !cx.has_active_drag() => {
                 // Mouse-up is the commit boundary. Wait for the renderer's
                 // short frame critical section so the final release sample
                 // cannot be lost to lock contention.
@@ -291,7 +297,7 @@ impl HelioViewport {
                     .unwrap_or_else(|poison| poison.into_inner());
                 engine.editor_placement_position(norm_x, norm_y, ignore_id)
             }
-            Err(_) => None,
+            Err(TryLockError::WouldBlock) => None,
         };
         let Some(position) = position else {
             self.placement_retry_needed = true;
