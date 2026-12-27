@@ -12,9 +12,10 @@ use semver::Version;
 use crate::collisions::check_collisions;
 use crate::fetch::{releases, releases_of, Fetcher, Release};
 use crate::id::{check_folder, check_package_id, GitHubRepo};
+use crate::local;
 use crate::lock::{Lock, LockedPackage};
 use crate::project::{self, Asked, Entries, Entry, Files};
-use crate::resolve::{compatible, resolve, Chosen, Requirement, Source, Want};
+use crate::resolve::{compatible, resolve_with, Chosen, Local, Requirement, Source, Want};
 use crate::snapshot::{Origin, Snapshot};
 use crate::store;
 use crate::uses;
@@ -90,6 +91,23 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// A change of the two files that downloads nothing.
+    pub(crate) fn of_files(project: &Path, before: Files, descriptor: String, lock: Lock) -> Self {
+        Self {
+            project: project.to_path_buf(),
+            before,
+            descriptor,
+            lock,
+            snapshots: BTreeMap::new(),
+            changes: Vec::new(),
+            download_bytes: 0,
+            turn_on: Vec::new(),
+            notes: Vec::new(),
+            used_by: Vec::new(),
+            used_by_incomplete: false,
+        }
+    }
+
     pub fn lock(&self) -> &Lock {
         &self.lock
     }
@@ -136,7 +154,7 @@ impl Plan {
     }
 }
 
-fn roots(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<Vec<Requirement>> {
+pub(crate) fn roots(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<Vec<Requirement>> {
     entries
         .iter()
         .map(|(id, entry)| -> Result<Requirement> {
@@ -153,9 +171,46 @@ fn roots(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<Vec<Require
         .collect()
 }
 
-fn choose(fetcher: &mut Fetcher<'_, '_>, entries: &Entries) -> Result<BTreeMap<String, Chosen>> {
+/// The `path` packages of `descriptor`, as their files say.
+pub(crate) fn locals_of(project: &Path, descriptor: &str) -> Result<Vec<(Local, String)>> {
+    project::local_entries(descriptor)?
+        .into_iter()
+        .map(|(id, path)| -> Result<(Local, String)> {
+            let (manifest, _) = local::read(project, &id, &path)?;
+            Ok((
+                Local {
+                    id,
+                    version: manifest.version,
+                    dependencies: manifest.dependencies,
+                },
+                path,
+            ))
+        })
+        .collect()
+}
+
+fn needs_of(local: &Local) -> Vec<String> {
+    let needs: BTreeSet<&str> = local.dependencies.iter().map(|d| d.id.as_str()).collect();
+    needs.into_iter().map(str::to_owned).collect()
+}
+
+pub(crate) fn local_lock(local: &Local, path: &str) -> LockedPackage {
+    LockedPackage::local(
+        local.id.clone(),
+        local.version.to_string(),
+        path.to_owned(),
+        needs_of(local),
+    )
+}
+
+fn choose(
+    fetcher: &mut Fetcher<'_, '_>,
+    entries: &Entries,
+    locals: &[(Local, String)],
+) -> Result<BTreeMap<String, Chosen>> {
     let roots = roots(fetcher, entries)?;
-    resolve(&roots, fetcher)
+    let locals: Vec<Local> = locals.iter().map(|(local, _)| local.clone()).collect();
+    resolve_with(&roots, &locals, fetcher)
 }
 
 /// The set `chosen` as a plan: checked against the engine and the project.
@@ -164,6 +219,7 @@ fn finish(
     before: Files,
     entries: &Entries,
     chosen: BTreeMap<String, Chosen>,
+    locals: &[(Local, String)],
     notes: Vec<String>,
 ) -> Result<Plan> {
     let ctx = fetcher.ctx;
@@ -185,6 +241,7 @@ fn finish(
             version: chosen.version.to_string(),
             github: chosen.source.repo.to_string(),
             folder: chosen.source.folder.clone(),
+            path: None,
             commit: chosen.commit.clone(),
             sha256: snapshot.sha256.clone(),
             bytes: snapshot.bytes,
@@ -192,6 +249,7 @@ fn finish(
         });
         snapshots.insert(id.clone(), snapshot);
     }
+    packages.extend(locals.iter().map(|(local, path)| local_lock(local, path)));
     let lock = Lock::new(packages);
     plan_of(ctx, project, before, entries, lock, snapshots, notes)
 }
@@ -215,26 +273,7 @@ fn plan_of(
     }
     check_collisions(project, &snapshots)?;
 
-    let old = before.lock_or_empty();
-    let describe = |p: &LockedPackage| format!("{} ({})", p.version, &p.commit[..12]);
-    let ids: BTreeSet<&str> = old
-        .packages
-        .iter()
-        .chain(&lock.packages)
-        .map(|p| p.id.as_str())
-        .collect();
-    let changes = ids
-        .into_iter()
-        .filter_map(|id| {
-            let from = old.get(id).map(describe);
-            let to = lock.get(id).map(describe);
-            (from != to).then(|| Change {
-                id: id.to_owned(),
-                from,
-                to,
-            })
-        })
-        .collect();
+    let changes = changes(&before.lock_or_empty(), &lock);
 
     let off =
         ProjectPlugins::from_project_file(Some(&before.descriptor)).map_err(Error::Refused)?;
@@ -265,6 +304,31 @@ fn plan_of(
     })
 }
 
+/// What differs between two locks.
+pub(crate) fn changes(old: &Lock, new: &Lock) -> Vec<Change> {
+    let describe = |p: &LockedPackage| match &p.path {
+        Some(path) => format!("{} ({path})", p.version),
+        None => format!("{} ({})", p.version, &p.commit[..12]),
+    };
+    let ids: BTreeSet<&str> = old
+        .packages
+        .iter()
+        .chain(&new.packages)
+        .map(|p| p.id.as_str())
+        .collect();
+    ids.into_iter()
+        .filter_map(|id| {
+            let from = old.get(id).map(describe);
+            let to = new.get(id).map(describe);
+            (from != to).then(|| Change {
+                id: id.to_owned(),
+                from,
+                to,
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn check_project(project: &Path) -> Result<()> {
     if virtual_fs::is_remote() {
         return refused("the packages of a project on a server cannot be changed yet");
@@ -275,11 +339,12 @@ pub(crate) fn check_project(project: &Path) -> Result<()> {
 
 /// The package and version `request` means: the one it names, or the newest
 /// release this engine is new enough for.
-fn newest_release(
+pub(crate) fn newest_release(
     fetcher: &mut Fetcher<'_, '_>,
     source: &Source,
     request: &AddRequest,
     notes: &mut Vec<String>,
+    read: &mut dyn FnMut(&mut Fetcher<'_, '_>, &Source, &str) -> Result<Arc<Snapshot>>,
 ) -> Result<(String, Asked)> {
     let ctx = fetcher.ctx;
     let releases = releases(fetcher.tags(&source.repo)?);
@@ -317,7 +382,7 @@ fn newest_release(
     let mut fitting = None;
     let mut newer_engine = None;
     for release in candidates.into_iter().take(MAX_OLDER_TRIED) {
-        let snapshot = fetcher.read(source, &release.commit.to_string())?;
+        let snapshot = read(fetcher, source, &release.commit.to_string())?;
         let manifest = &snapshot.manifest;
         match &manifest.engine {
             Some(engine) if *engine > ctx.engine => {
@@ -373,15 +438,20 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
         let snapshot = fetcher.read(&source, &commit)?;
         (snapshot.manifest.id.clone(), Asked::Rev(commit))
     } else {
-        newest_release(&mut fetcher, &source, request, &mut notes)?
+        let read = &mut |fetcher: &mut Fetcher<'_, '_>, source: &Source, commit: &str| {
+            fetcher.read(source, commit)
+        };
+        newest_release(&mut fetcher, &source, request, &mut notes, read)?
     };
 
     if request.id.as_ref().is_some_and(|wanted| *wanted != id) {
         return refused(format!("{} holds `{id}`", source.repo));
     }
-    if entries
-        .get(&id)
-        .is_some_and(|old| !old.source.same(&source))
+    let locals = locals_of(project, &before.descriptor)?;
+    if locals.iter().any(|(local, _)| local.id == id)
+        || entries
+            .get(&id)
+            .is_some_and(|old| !old.source.same(&source))
     {
         return refused(format!(
             "the project already has `{id}` from somewhere else: remove it first"
@@ -392,7 +462,7 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
         _ => None,
     };
     entries.insert(id.clone(), Entry { source, asked });
-    let chosen = choose(&mut fetcher, &entries)?;
+    let chosen = choose(&mut fetcher, &entries, &locals)?;
     // A version asked for by name can be overruled by what another package
     // needs: say so.
     if let Some((asked, used)) = asked_version.zip(chosen.get(&id)) {
@@ -403,15 +473,26 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
             ));
         }
     }
-    finish(fetcher, before, &entries, chosen, notes)
+    finish(fetcher, before, &entries, chosen, &locals, notes)
 }
 
 pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> {
     check_project(project)?;
-    let before = Files::read(project)?;
+    let mut before = Files::read(project)?;
     let mut entries = before.entries()?;
     let old = before.lock_or_empty();
-    if entries.remove(id).is_none() {
+    // The descriptor without the `path` entry; `before` keeps the file as it
+    // is, to tell whether it changes before this is applied.
+    let mut without = None;
+    let mut notes = Vec::new();
+    if project::local_entries(&before.descriptor)?.contains_key(id) {
+        without = Some(project::remove_entry(&before.descriptor, id)?);
+        notes.push(format!("the folder of `{id}` stays in the project"));
+    }
+    // The other `path` packages only: the folder of the one that goes may be
+    // deleted or broken, which is a reason to remove it.
+    let locals = locals_of(project, without.as_deref().unwrap_or(&before.descriptor))?;
+    if without.is_none() && entries.remove(id).is_none() {
         let by: Vec<&str> = old
             .packages
             .iter()
@@ -428,9 +509,8 @@ pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
         };
     }
     let mut fetcher = Fetcher::new(ctx, project, old.clone());
-    let mut notes = Vec::new();
     loop {
-        let chosen = choose(&mut fetcher, &entries)?;
+        let chosen = choose(&mut fetcher, &entries, &locals)?;
         // Removing one package never takes another back to an older version:
         // the project's assets may have been saved with the newer one.
         let lowered = chosen.iter().find_map(|(other, chosen)| {
@@ -443,7 +523,12 @@ pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> 
                 notes.push(format!("`{id}` stays: another package needs it"));
             }
             let ctx = fetcher.ctx;
-            let mut plan = finish(fetcher, before, &entries, chosen, notes)?;
+            let file = before.clone();
+            if let Some(without) = without {
+                before.descriptor = without;
+            }
+            let mut plan = finish(fetcher, before, &entries, chosen, &locals, notes)?;
+            plan.before = file;
             let going: Vec<&LockedPackage> = old
                 .packages
                 .iter()
@@ -520,7 +605,11 @@ pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Resul
     let before = Files::read(project)?;
     let mut entries = before.entries()?;
     let old = before.lock_or_empty();
+    let locals = locals_of(project, &before.descriptor)?;
     if let Some(id) = id {
+        if locals.iter().any(|(local, _)| local.id == id) {
+            return refused(format!("`{id}` is in the project: edit it there"));
+        }
         match entries.get(id).map(|e| &e.asked) {
             None => return refused(format!("`{id}` is not listed in Pulsar.toml")),
             Some(Asked::Rev(_)) => return refused(format!("`{id}` is pinned to a commit")),
@@ -552,12 +641,28 @@ pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Resul
             }
         }
     }
-    let chosen = choose(&mut fetcher, &entries)?;
-    finish(fetcher, before, &entries, chosen, notes)
+    let chosen = choose(&mut fetcher, &entries, &locals)?;
+    finish(fetcher, before, &entries, chosen, &locals, notes)
 }
 
 /// Whether `lock` is what `entries` asks for, as far as the two files tell.
-pub(crate) fn agreement(entries: &Entries, lock: &Lock) -> std::result::Result<(), String> {
+pub(crate) fn agreement(
+    entries: &Entries,
+    locals: &BTreeMap<String, String>,
+    lock: &Lock,
+) -> std::result::Result<(), String> {
+    for (id, path) in locals {
+        if lock.get(id).and_then(|p| p.path.as_ref()) != Some(path) {
+            return Err(format!("`{id}` is not locked at `{path}`"));
+        }
+    }
+    if let Some(gone) = lock
+        .packages
+        .iter()
+        .find(|p| p.path.is_some() && !locals.contains_key(&p.id))
+    {
+        return Err(format!("`{}` is locked and not listed", gone.id));
+    }
     for (id, entry) in entries {
         let Some(locked) = lock.get(id) else {
             return Err(format!("`{id}` is not locked"));
@@ -576,7 +681,11 @@ pub(crate) fn agreement(entries: &Entries, lock: &Lock) -> std::result::Result<(
         }
     }
     let mut reached = BTreeSet::new();
-    let mut next: Vec<&str> = entries.keys().map(String::as_str).collect();
+    let mut next: Vec<&str> = entries
+        .keys()
+        .chain(locals.keys())
+        .map(String::as_str)
+        .collect();
     while let Some(id) = next.pop() {
         if !reached.insert(id) {
             continue;
@@ -602,12 +711,23 @@ pub fn plan_restore(ctx: &Context<'_>, project: &Path, locked: bool) -> Result<P
     check_project(project)?;
     let before = Files::read(project)?;
     let entries = before.entries()?;
+    let listed = project::local_entries(&before.descriptor)?;
+    let locals = locals_of(project, &before.descriptor)?;
     let lock = match &before.lock {
         Some(text) => Lock::parse(text),
         None => Ok(Lock::new(Vec::new())),
     };
     let agreed = match &lock {
-        Ok(lock) => agreement(&entries, lock),
+        Ok(lock) => agreement(&entries, &listed, lock).and_then(|()| {
+            // What a `path` package says of itself may have been edited.
+            match locals
+                .iter()
+                .find(|(local, path)| lock.get(&local.id) != Some(&local_lock(local, path)))
+            {
+                Some((local, _)) => Err(format!("`{}` changed", local.id)),
+                None => Ok(()),
+            }
+        }),
         Err(error) => Err(error.to_string()),
     };
     if let Err(why) = agreed {
@@ -615,13 +735,13 @@ pub fn plan_restore(ctx: &Context<'_>, project: &Path, locked: bool) -> Result<P
             return Err(Error::Disagree(why));
         }
         let mut fetcher = Fetcher::new(ctx, project, before.lock_or_empty());
-        let chosen = choose(&mut fetcher, &entries)?;
-        return finish(fetcher, before, &entries, chosen, vec![why]);
+        let chosen = choose(&mut fetcher, &entries, &locals)?;
+        return finish(fetcher, before, &entries, chosen, &locals, vec![why]);
     }
     let lock = lock?;
     let mut fetcher = Fetcher::new(ctx, project, lock.clone());
     let mut snapshots = BTreeMap::new();
-    for package in &lock.packages {
+    for package in lock.packages.iter().filter(|p| p.path.is_none()) {
         let source = Source {
             repo: GitHubRepo::parse(&package.github)?,
             folder: package.folder.clone(),
@@ -644,6 +764,7 @@ pub fn plan_restore(ctx: &Context<'_>, project: &Path, locked: bool) -> Result<P
         // says, not from wherever the lock says.
         let moved = manifest.dependencies.iter().any(|d| {
             !entries.contains_key(&d.id)
+                && !listed.contains_key(&d.id)
                 && lock.get(&d.id).is_some_and(|p| {
                     let same_repo =
                         GitHubRepo::parse(&p.github).is_ok_and(|repo| repo.same(&d.source.repo));

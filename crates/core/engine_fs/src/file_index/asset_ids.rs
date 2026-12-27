@@ -1,5 +1,10 @@
 //! Stable asset ids: the indexed id table, the durable `.pulsar/asset_ids.json`
 //! manifest behind it, and lookups by id.
+//!
+//! **A package has its own table,** `asset_ids.json` in its content
+//! (`plugins/<id>/asset_ids.json`), with paths relative to that folder. Ids of
+//! its files are read from and written to that table only, never the
+//! project's, and it is written only for a writable package.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -9,6 +14,10 @@ use rusqlite::params;
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::virtual_fs::{self, InPackage};
+
+/// A package's id table, below `plugins/<id>/`.
+pub(super) const PACKAGE_ASSET_ID_TABLE: &str = "asset_ids.json";
 
 /// The project's durable id table, project-relative. A packaged game reads the
 /// one the cook writes for the files it ships.
@@ -82,6 +91,9 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn record_asset_id(&self, id: &str, path: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::record_asset_id");
+        if let Some(alias) = virtual_fs::package_alias(path) {
+            return self.record_asset_id(id, &alias);
+        }
         let Some(relative) = self.relative_path(path) else {
             anyhow::bail!("asset id path is outside the indexed project root");
         };
@@ -103,6 +115,9 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn record_typed_asset_id(&self, kind: &str, id: &str, path: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::record_typed_asset_id");
+        if let Some(alias) = virtual_fs::package_alias(path) {
+            return self.record_typed_asset_id(kind, id, &alias);
+        }
         let Some(relative) = self.relative_path(path) else {
             anyhow::bail!("asset id path is outside the indexed project root");
         };
@@ -143,6 +158,9 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn ensure_typed_asset_id(&self, kind: &str, path: &Path) -> Result<String> {
         editor_task_queue::blocking_call("file_index::ensure_typed_asset_id");
+        if let Some(alias) = virtual_fs::package_alias(path) {
+            return self.ensure_typed_asset_id(kind, &alias);
+        }
         let Some(relative) = self.relative_path(path) else {
             anyhow::bail!("asset id path is outside the indexed project root");
         };
@@ -153,76 +171,135 @@ impl ProjectFileIndex {
         self.refresh_path(path)?;
         let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
         let _guard = lock.lock();
-        let manifest_path = self.project_root.join(ASSET_ID_MANIFEST);
-        let mut manifest = read_durable_asset_id_manifest(&manifest_path)?;
+        let table = self.table_of(&relative);
+        let mut manifest = table.read()?;
         if let Some(id) = manifest
             .assets
-            .get(&relative)
+            .get(&table.key)
             .and_then(|by_kind| by_kind.get(kind))
             .cloned()
         {
             self.record_typed_asset_id(kind, &id, path)?;
             return Ok(id);
         }
+        if !table.writable {
+            anyhow::bail!(
+                "{relative} has no asset id and its package is read-only: copy the file into the project"
+            );
+        }
         let id = uuid::Uuid::new_v4().to_string();
         manifest.version = 1;
         manifest
             .assets
-            .entry(relative)
+            .entry(table.key.clone())
             .or_default()
             .insert(kind.to_owned(), id.clone());
-        write_durable_asset_id_manifest(&manifest_path, &manifest)?;
+        table.write(&manifest)?;
         self.record_typed_asset_id(kind, &id, path)?;
         Ok(id)
+    }
+
+    /// The table that holds the ids of `relative`, and its name there.
+    fn table_of(&self, relative: &str) -> IdTable {
+        match virtual_fs::in_package(&self.project_root.join(relative)) {
+            Some(InPackage {
+                id,
+                inner,
+                writable,
+            }) => IdTable {
+                path: self
+                    .project_root
+                    .join(virtual_fs::PLUGINS_FOLDER)
+                    .join(id)
+                    .join(PACKAGE_ASSET_ID_TABLE),
+                key: inner,
+                package: true,
+                writable,
+            },
+            None => IdTable {
+                path: self.project_root.join(ASSET_ID_MANIFEST),
+                key: relative.to_owned(),
+                package: false,
+                writable: true,
+            },
+        }
     }
 
     pub(super) fn remove_durable_asset_ids(&self, relative: &str) -> Result<()> {
         let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
         let _guard = lock.lock();
-        let manifest_path = self.project_root.join(ASSET_ID_MANIFEST);
-        let mut manifest = read_durable_asset_id_manifest(&manifest_path)?;
-        let removed: Vec<String> = manifest
-            .assets
-            .keys()
-            .filter(|path| *path == relative || path.starts_with(&format!("{relative}/")))
-            .cloned()
-            .collect();
-        if removed.is_empty() {
+        let table = self.table_of(relative);
+        // A package's folder itself goes when it is unmounted, which deletes
+        // none of its files.
+        if table.package && (table.key.is_empty() || !table.writable) {
             return Ok(());
         }
-        for path in removed {
-            manifest.assets.remove(&path);
+        let mut manifest = table.read()?;
+        if manifest.take(&table.key).is_empty() {
+            return Ok(());
         }
-        write_durable_asset_id_manifest(&manifest_path, &manifest)
+        table.write(&manifest)
     }
 
+    /// Ids follow a moved file, between the project's table and a package's
+    /// when it crosses over.
     pub(super) fn move_durable_asset_ids(&self, from: &str, to: &str) -> Result<()> {
         let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
         let _guard = lock.lock();
-        let manifest_path = self.project_root.join(ASSET_ID_MANIFEST);
-        let mut manifest = read_durable_asset_id_manifest(&manifest_path)?;
-        let moved: Vec<(String, BTreeMap<String, String>)> = manifest
-            .assets
-            .iter()
-            .filter(|(path, _)| *path == from || path.starts_with(&format!("{from}/")))
-            .map(|(path, kinds)| (path.clone(), kinds.clone()))
-            .collect();
+        let source = self.table_of(from);
+        let target = self.table_of(to);
+        if !source.writable || !target.writable {
+            return Ok(());
+        }
+        let mut manifest = source.read()?;
+        let moved = manifest.take(&source.key);
         if moved.is_empty() {
             return Ok(());
         }
-        for (old_path, _) in &moved {
-            manifest.assets.remove(old_path);
+        let mut other = None;
+        if source.path != target.path {
+            source.write(&manifest)?;
+            other = Some(target.read()?);
         }
-        for (old_path, kinds) in moved {
-            let suffix = old_path.strip_prefix(from).unwrap_or_default();
-            let new_path = if suffix.is_empty() {
-                to.to_owned()
-            } else {
-                format!("{to}{suffix}")
-            };
-            manifest.assets.insert(new_path, kinds);
+        let into = other.as_mut().unwrap_or(&mut manifest);
+        into.version = 1;
+        for (suffix, kinds) in moved {
+            into.assets.insert(format!("{}{suffix}", target.key), kinds);
         }
-        write_durable_asset_id_manifest(&manifest_path, &manifest)
+        target.write(into)
+    }
+
+    /// Put the ids of the package table of `plugins/<id>` into the index.
+    pub(super) fn restore_package_asset_ids(&self, id: &str) -> Result<()> {
+        let folder = self.project_root.join(virtual_fs::PLUGINS_FOLDER).join(id);
+        let lock = ASSET_ID_MANIFEST_LOCK.get_or_init(|| parking_lot::Mutex::new(()));
+        let _guard = lock.lock();
+        // A broken table is the package's problem, not a reason to fail an open.
+        let manifest = match read_durable_asset_id_manifest(&folder.join(PACKAGE_ASSET_ID_TABLE)) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                tracing::warn!("{error:#}");
+                return Ok(());
+            }
+        };
+        for (inner, kinds) in manifest.assets {
+            // A package names files of its own folder and nothing else.
+            if crate::sync::rules::check_path(&inner).is_err() {
+                continue;
+            }
+            let path = folder.join(inner.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if !self.lists(&path)? {
+                continue;
+            }
+            for (kind, id) in kinds {
+                if kind.is_empty() {
+                    self.record_asset_id(&id, &path)?;
+                } else {
+                    self.record_typed_asset_id(&kind, &id, &path)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn restore_durable_asset_ids(&self) -> Result<()> {
@@ -230,6 +307,9 @@ impl ProjectFileIndex {
         let _guard = lock.lock();
         let manifest = read_durable_asset_id_manifest(&self.project_root.join(ASSET_ID_MANIFEST))?;
         for (relative, kinds) in manifest.assets {
+            if virtual_fs::in_package(&self.project_root.join(&relative)).is_some() {
+                continue;
+            }
             let path = self
                 .project_root
                 .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -252,6 +332,10 @@ impl ProjectFileIndex {
                     self.record_typed_asset_id(&kind, &id, &path)?;
                 }
             }
+        }
+        drop(_guard);
+        for package in virtual_fs::package_mounts(&self.project_root) {
+            self.restore_package_asset_ids(&package.id)?;
         }
         Ok(())
     }
@@ -441,6 +525,53 @@ impl ProjectFileIndex {
         let rows = statement.query_map(params![relative, kind], |row| row.get::<_, String>(0))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .context("query typed asset ids for file")
+    }
+}
+
+/// One id table and where a path is in it.
+struct IdTable {
+    path: PathBuf,
+    key: String,
+    package: bool,
+    writable: bool,
+}
+
+impl IdTable {
+    fn read(&self) -> Result<DurableAssetIdManifest> {
+        read_durable_asset_id_manifest(&self.path)
+    }
+
+    fn write(&self, manifest: &DurableAssetIdManifest) -> Result<()> {
+        if !self.package {
+            return write_durable_asset_id_manifest(&self.path, manifest);
+        }
+        // Through the provider, which emits no file event: the caller holds
+        // the lock an event's handler would wait for.
+        let bytes = serde_json::to_vec_pretty(manifest)?;
+        virtual_fs::provider()
+            .write_file_atomically(&self.path, &bytes)
+            .with_context(|| format!("write asset IDs to {}", self.path.display()))
+    }
+}
+
+impl DurableAssetIdManifest {
+    /// Remove the entries of `key` and of everything below it, returned with
+    /// what follows `key` in each.
+    fn take(&mut self, key: &str) -> Vec<(String, BTreeMap<String, String>)> {
+        let below = format!("{key}/");
+        let found: Vec<String> = self
+            .assets
+            .keys()
+            .filter(|path| *path == key || path.starts_with(&below))
+            .cloned()
+            .collect();
+        found
+            .into_iter()
+            .filter_map(|path| {
+                let kinds = self.assets.remove(&path)?;
+                Some((path[key.len()..].to_owned(), kinds))
+            })
+            .collect()
     }
 }
 

@@ -195,6 +195,62 @@ pub(crate) fn check_name(path: &str, languages: &LanguageRegistry) -> Result<()>
     Ok(())
 }
 
+/// Source a plugin is built from. Every other kind in [`CODE_EXTENSIONS`] is
+/// either built already or a script.
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "rs", "c", "cc", "cpp", "cxx", "h", "hpp", "wgsl", "hlsl", "glsl", "metal",
+];
+
+/// Compiler output that [`CODE_EXTENSIONS`] does not name. (`obj` is left out:
+/// it is also a mesh.)
+const BUILT_EXTENSIONS: &[&str] = &["rlib", "rmeta", "pdb"];
+
+/// Whether the file at `path` may be in a plugin's source, by its name. A
+/// permission is given for source a person can read: nothing built already,
+/// and nothing that changes how Cargo or the toolchain runs.
+pub(crate) fn check_code_name(path: &str) -> Result<()> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    if SYSTEM_FILES.contains(&lower.as_str())
+        || extension(&lower).is_some_and(|e| SYSTEM_EXTENSIONS.contains(&e))
+    {
+        return refused(format!(
+            "`{path}` is a file the operating system acts on, which a package may not hold"
+        ));
+    }
+    if matches!(lower.as_str(), "rust-toolchain" | "rust-toolchain.toml") {
+        return refused(format!(
+            "`{path}` chooses the compiler, which a package may not"
+        ));
+    }
+    if extension(&lower).is_some_and(|e| {
+        BUILT_EXTENSIONS.contains(&e)
+            || (CODE_EXTENSIONS.contains(&e) && !SOURCE_EXTENSIONS.contains(&e))
+    }) {
+        return refused(format!(
+            "`{path}` is a built program or a script: a plugin in a package is source only"
+        ));
+    }
+    Ok(())
+}
+
+/// [`check_start`] for a plugin's file: a Rust file may start with an inner
+/// attribute, which looks like a script's first line.
+pub(crate) fn check_code_start(path: &str, bytes: &[u8]) -> Result<()> {
+    let attribute = path.ends_with(".rs")
+        && bytes
+            .strip_prefix(b"#!")
+            .is_some_and(|rest| rest.trim_ascii_start().starts_with(b"["));
+    if attribute {
+        return Ok(());
+    }
+    // A static library, whatever it is called.
+    if bytes.starts_with(b"!<arch>\n") {
+        return has_code(path, "is a built library");
+    }
+    check_start(path, bytes)
+}
+
 /// Whether what a file starts with is a program, whatever it is called.
 pub(crate) fn check_start(path: &str, bytes: &[u8]) -> Result<()> {
     const PROGRAMS: &[&[u8]] = &[

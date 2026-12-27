@@ -6,8 +6,16 @@
 //! `<project>/.pulsar/packages/<id>-<commit>/` and their content is shown,
 //! read-only, at `plugins/<id>/`.
 //!
+//! A package the project is writing is listed by `path` instead: a folder of
+//! the project, shown at `plugins/<id>/` and writable there
+//! ([`new_in_project`], [`edit_in_project`]). Downloaded packages stay
+//! read-only.
+//!
 //! **Content only.** A package with plugins, native code, build scripts or
 //! scripts is refused, and nothing from a package is ever built or run.
+//! [`preview_add`] reads a package with plugins and lists what it would add and
+//! need, by reading its files: it writes nothing into the project and runs
+//! nothing.
 //!
 //! **Everything in a package is untrusted.** Ids and paths are checked before
 //! they reach the disk, files are written from git blobs (no checkout, so no
@@ -21,16 +29,19 @@
 
 mod apply;
 mod check;
+mod code;
 mod collisions;
 mod content;
 mod fetch;
 mod git;
 mod id;
 mod lfs;
+mod local;
 mod lock;
 mod manifest;
 mod open;
 mod plan;
+mod preview;
 mod project;
 mod resolve;
 mod samples;
@@ -43,9 +54,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use apply::{add, apply, remove, restore, update};
 pub use check::{check_package, new_package, CheckReport};
+pub use code::{CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};
 pub use content::Limits;
 pub use git::Remotes;
 pub use id::{check_package_id, GitHubRepo};
+pub use local::{edit_in_project, local_folder, new_in_project};
 pub use lock::{Lock, LockedPackage, LOCK_FILE};
 pub use manifest::{Manifest, Sample, MANIFEST_FILE};
 pub use open::{
@@ -56,6 +69,7 @@ pub use plan::{
     available_updates, plan_add, plan_remove, plan_restore, plan_update, AddRequest, Change,
     Incoming, Plan,
 };
+pub use preview::{preview_add, Preview};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
 pub use semver::Version;

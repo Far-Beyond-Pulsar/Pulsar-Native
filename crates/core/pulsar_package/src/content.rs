@@ -1381,6 +1381,7 @@ mod asset_dependency_tests {
             &[engine_fs::virtual_fs::PackageMount {
                 id: "acme.kit".into(),
                 dir: package.path().to_path_buf(),
+                writable: false,
             }],
         )
         .unwrap();

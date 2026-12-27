@@ -19,6 +19,10 @@ pub enum Job {
     ChangeVersion(String),
     /// Copy a sample of the package into the project.
     CopySample(String),
+    /// Make a `path` package with this id in the project.
+    New(String),
+    /// Copy a downloaded package into the project to change it.
+    EditInProject(String),
 }
 
 /// Which message heads a failure.
@@ -474,6 +478,15 @@ mod tests {
             session.notice,
             Some(Notice::Copied("samples/a/hall".into()))
         );
+        assert!(session.is_idle());
+    }
+
+    #[test]
+    fn a_change_in_the_project_is_applied_without_a_review() {
+        let mut session: Session<u8> = Session::default();
+        let token = session.begin(Job::New("me.kit".into())).unwrap();
+        session.applied(token, Ok(()));
+        assert_eq!(session.notice, Some(Notice::Done));
         assert!(session.is_idle());
     }
 

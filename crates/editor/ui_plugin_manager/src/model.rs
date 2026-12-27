@@ -426,7 +426,10 @@ impl Extensions {
             } else {
                 match updates.get(&info.id) {
                     Some(newer)
-                        if info.listed && !info.pinned && info.version.as_ref() != Some(newer) =>
+                        if info.listed
+                            && !info.pinned
+                            && info.local.is_none()
+                            && info.version.as_ref() != Some(newer) =>
                     {
                         PackageState::Update(newer.clone())
                     }
@@ -437,9 +440,10 @@ impl Extensions {
                 PackageState::Missing => vec![t!("Packages.Problem.Missing").into_owned()],
                 _ => Vec::new(),
             };
-            let source = match &info.folder {
-                Some(folder) => format!("{}/{folder}", info.repository),
-                None => info.repository.clone(),
+            let source = match (&info.local, &info.folder) {
+                (Some(local), _) => local.clone(),
+                (None, Some(folder)) => format!("{}/{folder}", info.repository),
+                (None, None) => info.repository.clone(),
             };
             self.entries.push(Entry {
                 id: format!("package:{}", info.id),

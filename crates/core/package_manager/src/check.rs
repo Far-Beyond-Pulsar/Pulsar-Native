@@ -66,7 +66,11 @@ fn files_of(ctx: &Context<'_>, folder: &Path) -> Result<Vec<String>> {
     while let Some(prefix) = folders.pop() {
         ctx.checkpoint()?;
         let dir = join(folder, &prefix);
-        for entry in virtual_fs::list_dir(&dir).map_err(|e| disk_error(&dir, e))? {
+        // The disk as it is, content of a mounted package included.
+        let entries = virtual_fs::base_provider()
+            .list_dir(&dir)
+            .map_err(|e| disk_error(&dir, e))?;
+        for entry in entries {
             if entry.name == ".git" {
                 continue;
             }

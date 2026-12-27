@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use git2::{Oid, Repository, Signature};
 use package_manager::{
-    add, mount_installed, plan_add, remove, restore, status, update, AddRequest, Context, Error,
-    Limits, Remotes, Status, Version,
+    add, edit_in_project, mount_installed, new_in_project, plan_add, remove, restore, status,
+    update, AddRequest, Context, Error, Limits, Remotes, Status, Version,
 };
 
 const PROJECT: &str = "# mine\n[project]\nname = \"Test\"\n";
@@ -852,4 +852,80 @@ fn a_new_package_passes_its_check_and_a_published_id_may_not_go() {
     assert!(check().problems.is_empty());
     std::fs::write(class.join("class.json"), "{\"class_id\":\"second\"}").unwrap();
     assert!(check().problems.iter().any(|p| p.contains("first")));
+}
+
+#[test]
+fn a_new_package_is_in_the_project_and_writable() {
+    let world = World::new();
+    let project = world.project();
+    world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .unwrap();
+    assert!(world.text("Pulsar.toml").starts_with("# mine\n"));
+    assert!(world
+        .text("Pulsar.toml")
+        .contains("path = \"packages/me.kit\""));
+    assert!(world
+        .text("Pulsar.lock")
+        .contains("path = \"packages/me.kit\""));
+    assert_eq!(status(&world.cache(), &project).unwrap(), Status::Ready);
+
+    let _lease = mount_installed(&world.cache(), &project).unwrap();
+    let shown = project.join("plugins/me.kit/data.txt");
+    engine_fs::virtual_fs::write_file(&shown, b"made here").unwrap();
+    assert_eq!(world.text("packages/me.kit/content/data.txt"), "made here");
+    engine_fs::virtual_fs::unmount_project(&project);
+
+    // Not twice, and not over a folder that is there.
+    assert!(world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .is_err());
+    world.with(|ctx| remove(ctx, &project, "me.kit")).unwrap();
+    assert!(!world.text("Pulsar.toml").contains("me.kit"));
+    assert_eq!(world.text("packages/me.kit/content/data.txt"), "made here");
+    assert!(world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .is_err());
+}
+
+#[test]
+fn a_package_whose_folder_was_deleted_can_be_removed() {
+    let world = World::new();
+    let project = world.project();
+    world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .unwrap();
+    std::fs::remove_dir_all(project.join("packages")).unwrap();
+    world.with(|ctx| remove(ctx, &project, "me.kit")).unwrap();
+    assert!(!world.text("Pulsar.toml").contains("me.kit"));
+    assert_eq!(
+        status(&world.cache(), &project).unwrap(),
+        Status::NoPackages
+    );
+}
+
+#[test]
+fn a_downloaded_package_is_read_only_until_it_is_copied_into_the_project() {
+    let world = World::new();
+    let project = world.project();
+    world.package("rocks", "1.0.0", "one", "");
+    world.add("rocks", None).unwrap();
+    let shown = project.join("plugins/acme.rocks/data.txt");
+    let lease = mount_installed(&world.cache(), &project).unwrap();
+    assert!(engine_fs::virtual_fs::write_file(&shown, b"no").is_err());
+
+    world
+        .with(|ctx| edit_in_project(ctx, &project, "acme.rocks"))
+        .unwrap();
+    drop(lease);
+    assert_eq!(status(&world.cache(), &project).unwrap(), Status::Ready);
+    let _lease = mount_installed(&world.cache(), &project).unwrap();
+    engine_fs::virtual_fs::write_file(&shown, b"changed").unwrap();
+    assert_eq!(
+        world.text("packages/acme.rocks/content/data.txt"),
+        "changed"
+    );
+    // Editing its files does not make the two files disagree.
+    world.with(|ctx| restore(ctx, &project, true)).unwrap();
+    engine_fs::virtual_fs::unmount_project(&project);
 }

@@ -337,6 +337,14 @@ impl ProjectFileIndex {
         }
         let given = path;
         let path = crate::virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // A writable package's file is listed under `plugins/`, whichever of
+        // its two paths names it: a rename or a removal is reported with the
+        // one on disk, and its ids must move or go with it.
+        if let Some(alias) = crate::virtual_fs::package_alias(given)
+            .or_else(|| crate::virtual_fs::package_alias(&path))
+        {
+            return self.relative_path(&alias);
+        }
         if let Ok(relative) = path.strip_prefix(&self.project_root) {
             return Some(normalize_relative_path(&relative.to_string_lossy()));
         }

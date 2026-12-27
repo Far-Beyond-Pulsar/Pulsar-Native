@@ -7,7 +7,7 @@ use engine_fs::virtual_fs;
 use semver::Version;
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
-use crate::id::{check_folder, check_package_id, GitHubRepo};
+use crate::id::{check_folder, check_local_path, check_package_id, GitHubRepo};
 use crate::lock::{Lock, LOCK_FILE};
 use crate::manifest::version;
 use crate::resolve::Source;
@@ -110,8 +110,60 @@ pub(crate) fn entries(descriptor: &str) -> Result<Entries> {
     };
     table
         .iter()
+        .filter(|(_, value)| value.get("path").is_none())
         .map(|(id, value)| -> Result<(String, Entry)> { Ok((id.clone(), entry(id, value)?)) })
         .collect()
+}
+
+/// The `path` packages `Pulsar.toml` lists: id and folder.
+pub(crate) fn local_entries(descriptor: &str) -> Result<BTreeMap<String, String>> {
+    let document: toml::Table = toml::from_str(descriptor)
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let Some(table) = document.get(TABLE).and_then(toml::Value::as_table) else {
+        return Ok(BTreeMap::new());
+    };
+    table
+        .iter()
+        .filter_map(|(id, value)| Some((id, value.as_table()?, value.get("path")?)))
+        .map(|(id, table, path)| -> Result<(String, String)> {
+            check_package_id(id)?;
+            let Some(path) = path.as_str().filter(|_| table.len() == 1) else {
+                return refused(format!(
+                    "`{id}` in {DESCRIPTOR}: write `{{ path = \"packages/{id}\" }}`"
+                ));
+            };
+            check_local_path(path)?;
+            Ok((id.clone(), path.to_owned()))
+        })
+        .collect()
+}
+
+fn edit(descriptor: &str, change: impl FnOnce(&mut toml_edit::Table)) -> Result<String> {
+    let mut document: DocumentMut = descriptor
+        .parse::<DocumentMut>()
+        .or_else(|error| refused(format!("{DESCRIPTOR} cannot be read: {error}")))?;
+    let item = document.entry(TABLE).or_insert_with(toml_edit::table);
+    let Some(table) = item.as_table_mut() else {
+        return refused(format!("write `[{TABLE}]` in {DESCRIPTOR} as a table"));
+    };
+    change(table);
+    Ok(document.to_string())
+}
+
+/// `descriptor` with `id` listed as the `path` package in `path`.
+pub(crate) fn set_local(descriptor: &str, id: &str, path: &str) -> Result<String> {
+    edit(descriptor, |table| {
+        let mut value = InlineTable::new();
+        value.insert("path", Value::from(path));
+        table.insert(id, Item::Value(Value::InlineTable(value)));
+    })
+}
+
+/// `descriptor` without the entry of `id`.
+pub(crate) fn remove_entry(descriptor: &str, id: &str) -> Result<String> {
+    edit(descriptor, |table| {
+        table.remove(id);
+    })
 }
 
 fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
@@ -120,9 +172,6 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     let Some(table) = value.as_table() else {
         return bad("write `{ github = \"owner/repository\", version = \"1.0.0\" }`");
     };
-    if table.contains_key("path") {
-        return bad("a `path` package is not supported by this version of Pulsar");
-    }
     if let Some(key) = table
         .keys()
         .find(|k| !matches!(k.as_str(), "github" | "version" | "rev" | "folder"))
@@ -252,9 +301,32 @@ mod tests {
     }
 
     #[test]
-    fn a_path_package_and_an_unsafe_folder_are_refused() {
+    fn a_path_package_is_listed_apart_and_stays_as_written() {
+        let text = "[packages]\n\"me.kit\" = { path = \"packages/me.kit\" }\n";
+        assert!(entries(text).unwrap().is_empty());
+        assert_eq!(local_entries(text).unwrap()["me.kit"], "packages/me.kit");
+        assert_eq!(rewrite(text, &Entries::new()).unwrap(), text);
+        assert!(local_entries(&remove_entry(text, "me.kit").unwrap())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn an_unsafe_path_or_folder_is_refused() {
+        for path in [
+            "../x",
+            "/x",
+            "C:/x",
+            ".",
+            ".pulsar/x",
+            "src/x",
+            "Extensions/x",
+            "plugins/x",
+        ] {
+            let text = format!("[packages]\nx = {{ path = \"{path}\" }}\n");
+            assert!(local_entries(&text).is_err(), "{path}");
+        }
         for entry in [
-            "{ path = \"../x\" }",
             "{ github = \"a/b\", version = \"1.0.0\", folder = \"../x\" }",
             "{ github = \"a/b\", version = \"1.0.0\", folder = \"C:/x\" }",
             "{ github = \"https://example.com/a/b\", version = \"1.0.0\" }",

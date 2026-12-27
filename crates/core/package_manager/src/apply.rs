@@ -26,7 +26,9 @@ pub fn apply(ctx: &Context<'_>, plan: &Plan) -> Result<()> {
     let project = plan.project.as_path();
     check_project(project)?;
     ctx.checkpoint()?;
-    if plan.lock.packages.is_empty() && !virtual_fs::is_dir(&store::root(project)) {
+    if plan.lock.packages.iter().all(|p| p.path.is_some())
+        && !virtual_fs::is_dir(&store::root(project))
+    {
         unchanged_since(plan)?;
         return write_files(plan);
     }
@@ -107,7 +109,7 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     let listed = text.lines().any(|line| {
         line.trim().trim_start_matches('/').trim_end_matches('/') == ".pulsar/packages"
     });
-    if !listed && !plan.lock.packages.is_empty() {
+    if !listed && plan.lock.packages.iter().any(|p| p.path.is_none()) {
         let gap = if text.is_empty() || text.ends_with('\n') {
             ""
         } else {
@@ -137,7 +139,7 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     let result = (|| -> Result<()> {
         let mut new = Vec::new();
-        for package in &plan.lock.packages {
+        for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
             ctx.checkpoint()?;
             let name = package.folder_name();
             let place = root.join(&name);
@@ -198,12 +200,13 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         .lock
         .packages
         .iter()
+        .filter(|p| p.path.is_none())
         .map(LockedPackage::folder_name)
         .collect();
     store::collect(project, &keep);
     // Every folder now holds what git gave, here or before: remember that
     // outside the project.
-    for package in &plan.lock.packages {
+    for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = root.join(package.folder_name());
         if let Err(error) = trust::record(ctx.remotes.cache(), &folder, &package.sha256) {
             tracing::warn!("{} will not be shown until restored: {error}", package.id);

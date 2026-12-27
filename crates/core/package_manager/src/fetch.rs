@@ -11,7 +11,7 @@ use semver::Version;
 use crate::git;
 use crate::id::{check_package_id, is_commit, GitHubRepo};
 use crate::lock::{Lock, LockedPackage};
-use crate::manifest::MANIFEST_FILE;
+use crate::manifest::{Manifest, MANIFEST_FILE};
 use crate::resolve::{Catalog, Loaded, Source, Want};
 use crate::snapshot::{inspect, inspect_folder, Origin, Snapshot};
 use crate::store;
@@ -205,51 +205,65 @@ impl<'a, 'b> Fetcher<'a, 'b> {
     }
 }
 
+impl Fetcher<'_, '_> {
+    /// The commit of the package `id` that `want` means.
+    pub(crate) fn commit_for(&mut self, id: &str, source: &Source, want: &Want) -> Result<String> {
+        let version = match want {
+            Want::Commit(commit) => return Ok(commit.clone()),
+            Want::AtLeast(version) => version,
+        };
+        let locked = self
+            .pin(source)
+            .find(|p| p.id == id && p.version == version.to_string())
+            .map(|p| p.commit.clone());
+        if let Some(commit) = locked {
+            return Ok(commit);
+        }
+        let releases = releases(self.tags(&source.repo)?);
+        let Some(release) = releases_of(&releases, Some(id))
+            .into_iter()
+            .find(|r| r.version == *version)
+        else {
+            return refused(format!(
+                "{} has no release {version} of `{id}` (a tag v{version} or {id}-v{version})",
+                source.repo
+            ));
+        };
+        Ok(release.commit.to_string())
+    }
+}
+
+/// What a package says at `commit`, when it is the one asked for.
+pub(crate) fn loaded(
+    id: &str,
+    source: &Source,
+    want: &Want,
+    commit: String,
+    manifest: &Manifest,
+) -> Result<Loaded> {
+    if manifest.id != id {
+        return refused(format!(
+            "`{id}` was asked for from {}, which holds `{}`",
+            source.repo, manifest.id
+        ));
+    }
+    if matches!(want, Want::AtLeast(v) if *v != manifest.version) {
+        return refused(format!(
+            "the release of `{id}` says it is version {} in its {MANIFEST_FILE}",
+            manifest.version
+        ));
+    }
+    Ok(Loaded {
+        version: manifest.version.clone(),
+        commit,
+        dependencies: manifest.dependencies.clone(),
+    })
+}
+
 impl Catalog for Fetcher<'_, '_> {
     fn load(&mut self, id: &str, source: &Source, want: &Want) -> Result<Loaded> {
-        let commit = match want {
-            Want::Commit(commit) => commit.clone(),
-            Want::AtLeast(version) => {
-                let locked = self
-                    .pin(source)
-                    .find(|p| p.id == id && p.version == version.to_string())
-                    .map(|p| p.commit.clone());
-                match locked {
-                    Some(commit) => commit,
-                    None => {
-                        let releases = releases(self.tags(&source.repo)?);
-                        let Some(release) = releases_of(&releases, Some(id))
-                            .into_iter()
-                            .find(|r| r.version == *version)
-                        else {
-                            return refused(format!(
-                                "{} has no release {version} of `{id}` (a tag v{version} or {id}-v{version})",
-                                source.repo
-                            ));
-                        };
-                        release.commit.to_string()
-                    }
-                }
-            }
-        };
+        let commit = self.commit_for(id, source, want)?;
         let snapshot = self.read(source, &commit)?;
-        let manifest = &snapshot.manifest;
-        if manifest.id != id {
-            return refused(format!(
-                "`{id}` was asked for from {}, which holds `{}`",
-                source.repo, manifest.id
-            ));
-        }
-        if matches!(want, Want::AtLeast(v) if *v != manifest.version) {
-            return refused(format!(
-                "the release of `{id}` says it is version {} in its {MANIFEST_FILE}",
-                manifest.version
-            ));
-        }
-        Ok(Loaded {
-            version: manifest.version.clone(),
-            commit,
-            dependencies: manifest.dependencies.clone(),
-        })
+        loaded(id, source, want, commit, &snapshot.manifest)
     }
 }

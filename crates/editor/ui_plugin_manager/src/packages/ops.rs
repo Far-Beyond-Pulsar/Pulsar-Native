@@ -2,7 +2,7 @@
 //! run on the UI thread.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -96,7 +96,7 @@ pub(crate) fn plan(
             Job::Update(id) => package_manager::plan_update(context, &project, id.as_deref()),
             Job::Restore => package_manager::plan_restore(context, &project, false),
             // Have their own tasks.
-            Job::CheckUpdates | Job::CopySample(_) => {
+            Job::CheckUpdates | Job::CopySample(_) | Job::New(_) | Job::EditInProject(_) => {
                 unreachable!("these plan nothing")
             }
         };
@@ -125,22 +125,48 @@ pub(crate) fn apply(
     news: smol::channel::Sender<News>,
 ) -> Running {
     run(title, news, move |context| {
-        let applied = package_manager::apply(context, &plan)
-            .and_then(|()| {
-                // Not once another project opened meanwhile.
-                if engine_state::get_project_path().map(PathBuf::from).as_ref() != Some(&project) {
-                    return Ok(());
-                }
-                package_manager::mount_project_packages(
-                    &package_manager::user_cache_dir(),
-                    &project,
-                )
-            })
-            .map_err(Stop::from);
-        // Also after a failure: what is shown must be what is there.
-        super::changed();
-        let error = failure_of(&applied);
-        (News::Applied(applied), error)
+        let applied = package_manager::apply(context, &plan);
+        shown(applied, &project)
+    })
+}
+
+/// After a change was written, or not: show what the project has now.
+fn shown(applied: package_manager::Result<()>, project: &Path) -> (News, Option<String>) {
+    let applied = applied
+        .and_then(|()| {
+            // Not once another project opened meanwhile.
+            if engine_state::get_project_path()
+                .map(PathBuf::from)
+                .as_deref()
+                != Some(project)
+            {
+                return Ok(());
+            }
+            package_manager::mount_project_packages(&package_manager::user_cache_dir(), project)
+        })
+        .map_err(Stop::from);
+    // Also after a failure: what is shown must be what is there.
+    super::changed();
+    let error = failure_of(&applied);
+    (News::Applied(applied), error)
+}
+
+/// Make the `path` package `id`, or with `copy` copy the downloaded one into
+/// the project.
+pub(crate) fn in_project(
+    title: String,
+    id: String,
+    copy: bool,
+    project: PathBuf,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |context| {
+        let applied = if copy {
+            package_manager::edit_in_project(context, &project, &id)
+        } else {
+            package_manager::new_in_project(context, &project, &id)
+        };
+        shown(applied, &project)
     })
 }
 

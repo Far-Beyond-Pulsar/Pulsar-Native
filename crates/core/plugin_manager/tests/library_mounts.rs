@@ -43,6 +43,7 @@ fn a_library_reads_a_package_the_host_mounted() {
         &[PackageMount {
             id: "acme.kit".into(),
             dir: package.path().to_path_buf(),
+            writable: false,
         }],
     )
     .unwrap();

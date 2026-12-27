@@ -1,14 +1,15 @@
 //! One name and one id each, across the project and its packages.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine_fs::virtual_fs;
 use engine_fs::UNINDEXED_DIRS;
 
 use crate::content::CLASS_FILE;
-use crate::project::read_optional;
+use crate::local;
+use crate::project::{local_entries, read_optional, Files};
 use crate::snapshot::{asset_table, class_id, class_name, Snapshot};
 use crate::{refused, Result};
 
@@ -32,6 +33,13 @@ pub(crate) fn check_collisions(
         if let Some(text) = read_optional(&table)? {
             for (id, path) in asset_table(text.as_bytes(), ".pulsar/asset_ids.json")? {
                 assets.insert(id, path);
+            }
+        }
+        for (package, content) in local_contents(project)? {
+            if let Some(text) = read_optional(&content.join("asset_ids.json"))? {
+                for (id, path) in asset_table(text.as_bytes(), "asset_ids.json")? {
+                    assets.insert(id, format!("{package}: {path}"));
+                }
             }
         }
     }
@@ -59,12 +67,28 @@ pub(crate) fn check_collisions(
     Ok(())
 }
 
+/// The content folder of each `path` package.
+fn local_contents(project: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let descriptor = Files::read(project)?.descriptor;
+    Ok(local_entries(&descriptor)?
+        .into_iter()
+        .filter_map(|(id, path)| {
+            let (_, content) = local::read(project, &id, &path).ok()?;
+            Some((id, content))
+        })
+        .collect())
+}
+
 /// `(name, id, file)` of the project's own classes.
 pub(crate) fn project_classes(project: &Path) -> Vec<(String, String, String)> {
     let mut found = Vec::new();
     let mut folders = vec![(project.to_path_buf(), 0usize)];
     while let Some((folder, depth)) = folders.pop() {
-        for entry in virtual_fs::list_dir(&folder).unwrap_or_default() {
+        // The disk as it is: the content of `path` packages is the project's.
+        for entry in virtual_fs::base_provider()
+            .list_dir(&folder)
+            .unwrap_or_default()
+        {
             let path = folder.join(&entry.name);
             if entry.is_dir {
                 let skip = UNINDEXED_DIRS.contains(&entry.name.as_str())

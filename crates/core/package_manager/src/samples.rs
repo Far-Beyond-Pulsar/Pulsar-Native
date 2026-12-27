@@ -32,7 +32,11 @@ pub fn copy_sample(ctx: &Context<'_>, project: &Path, id: &str, path: &str) -> R
     let Some(package) = lock.get(id) else {
         return refused(format!("the project has no package `{id}`"));
     };
-    let folder = store::root(project).join(package.folder_name());
+    // A `path` package's samples are the project's own files already.
+    if package.path.is_some() {
+        return refused(format!("`{id}` is in the project: its samples are too"));
+    }
+    let folder = package.dir(project);
     if !trust::is_trusted(ctx.remotes.cache(), &folder, &package.sha256) {
         return refused(format!("`{id}` is not downloaded: restore it first"));
     }
@@ -69,8 +73,8 @@ pub fn copy_sample(ctx: &Context<'_>, project: &Path, id: &str, path: &str) -> R
 
     // A class in the project with the same name or id would be two classes.
     let mut taken = project_classes(project);
-    for locked in &lock.packages {
-        let folder = store::root(project).join(locked.folder_name());
+    for locked in lock.packages.iter().filter(|p| p.path.is_none()) {
+        let folder = locked.dir(project);
         if trust::is_trusted(ctx.remotes.cache(), &folder, &locked.sha256) {
             let other = inspect_folder(ctx, &folder)?;
             taken.extend(
