@@ -9406,6 +9406,7 @@ dependencies = [
  "decals_plugin",
  "default_pipelines_plugin",
  "editor_table_plugin",
+ "editor_task_queue",
  "editor_terminal",
  "engine_backend",
  "engine_class_derive",

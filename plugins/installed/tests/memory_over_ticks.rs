@@ -790,6 +790,12 @@ fn whole_sessions() -> Outcome {
             }
             played += usize::from(vars(&game, "Ticker", "label").len() == 20);
             game.end_session();
+            drop(game);
+            // The task queue keeps the last 500 finished tasks as history, and
+            // a session finishes a few (the input threads): bounded, but not
+            // full until hundreds of sessions in. It is not the session's to
+            // leave behind, so it is cleared before the heap is counted.
+            editor_task_queue::global().clear_history();
         },
     );
     if played != (SESSION_WARMUP + (SAMPLES as u32 - 1) * SESSIONS) as usize {

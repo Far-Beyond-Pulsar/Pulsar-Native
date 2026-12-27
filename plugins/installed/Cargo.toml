@@ -289,6 +289,9 @@ widget_component = { workspace = true }
 pulsar_pie_abi = { workspace = true }
 pulsar_content = { workspace = true }
 pulsar_core = { workspace = true }
+# The sessions of tests/memory_over_ticks.rs finish tasks; the test clears the
+# queue's history so it counts only what a session leaves behind.
+editor_task_queue = { workspace = true }
 
 [lints]
 workspace = true
