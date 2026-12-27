@@ -436,6 +436,20 @@ fn a_copy_has_what_is_closed() {
     assert_eq!(editor.files(), before);
 }
 
+/// Save as Default while the default level is the one that is open.
+#[test]
+fn a_copy_over_the_level_itself_leaves_it_split() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let before = editor.files();
+    let copy = snapshot(&editor.state, &editor.level, None, SaveKind::Copy).unwrap();
+    write_level(copy, &editor.level).unwrap();
+    assert!(level_files::read(&editor.level).unwrap().split.is_some());
+    assert_eq!(editor.files(), before);
+}
+
 /// Random numbers that are the same in every run.
 struct Random(u64);
 

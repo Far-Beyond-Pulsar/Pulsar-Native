@@ -26,7 +26,10 @@ use anyhow::Result;
 use engine_fs::virtual_fs;
 use serde_json::Value;
 
-pub use convert::{convert_to_one_file, make_new_split, new_id, split_into_regions, Converted};
+pub use convert::{
+    convert_to_one_file, ensure_no_objects, make_new_split, new_id, split_into_regions,
+    write_one_file, Converted,
+};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
 pub use regions::{read_in_part, regions_of, ReadInPart, Region};
@@ -67,7 +70,8 @@ pub fn is_split(header: &Value) -> bool {
     header.get("version").and_then(Value::as_str) == Some(SPLIT_VERSION)
 }
 
-/// The folder with the objects of the split level `level`.
+/// The folder with the objects of the split level `level`. The same for
+/// `town.level` and `town.level2d`: only one of the two can be split.
 pub fn objects_folder(level: &Path) -> PathBuf {
     level.with_extension("objects")
 }

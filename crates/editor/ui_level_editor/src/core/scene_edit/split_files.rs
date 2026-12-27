@@ -419,6 +419,9 @@ pub(super) fn save(
     let mut elsewhere = None;
     if on_disk.path != path {
         let there = level_files::read(path).ok().and_then(|read| read.split);
+        if there.is_none() {
+            level_files::ensure_no_objects(path).map_err(|e| failed(&e))?;
+        }
         elsewhere = Some(there.unwrap_or_default());
         level = on_disk.whole(level, &closed, &places)?;
         here.extend(closed.iter().cloned());

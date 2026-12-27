@@ -45,6 +45,11 @@ fn journal_of(folder: &Path) -> PathBuf {
     folder.join("save.journal")
 }
 
+/// Whether a save of the objects in `folder` is not finished.
+pub(crate) fn is_there(folder: &Path) -> bool {
+    virtual_fs::exists(&journal_of(folder)).unwrap_or(false)
+}
+
 /// The hash of a file's content, as a journal has it.
 fn hash_text(content: &[u8]) -> String {
     let hash = hash_of(content);

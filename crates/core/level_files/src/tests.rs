@@ -143,6 +143,33 @@ fn there_and_back_changes_nothing() {
     assert_eq!(files(project.folder.path()), split);
 }
 
+/// Another program has one of the objects' files open.
+#[cfg(windows)]
+#[test]
+fn a_level_is_one_file_though_its_objects_cannot_be_deleted() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let lamp = objects_folder(&project.level).join(file_of(&id_of(&level, "Lamp")));
+    // Others may read it, not delete it.
+    let read_only = 1;
+    let mut open = std::fs::OpenOptions::new();
+    let open = open.read(true).share_mode(read_only).open(&lamp).unwrap();
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert!(lamp.exists() && read(&project.level).unwrap().split.is_none());
+
+    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    let error = split().unwrap_err().to_string();
+    assert!(error.contains("town.objects"), "{error}");
+    drop(open);
+    // What else a save may leave in the folder is no object.
+    let folder = objects_folder(&project.level);
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(folder.join("00")).unwrap();
+    std::fs::write(folder.join("save.journal.old"), "").unwrap();
+    split().unwrap();
+}
+
 #[test]
 fn a_save_writes_only_what_changed() {
     let project = split_town();

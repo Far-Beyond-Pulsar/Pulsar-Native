@@ -309,7 +309,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let json = json.map_err(|e| format!("Failed to serialize: {e}"))?;
     // Staged and renamed into place: a crash or a full disk mid-write must
     // not leave the level (the only copy of it) empty or truncated.
-    virtual_fs::write_file_atomically(path, json.as_bytes())
+    level_files::write_one_file(path, json.as_bytes())
         .map_err(|e| format!("Failed to write file: {e}"))?;
 
     tracing::info!("Scene saved to: {}", path.display());
@@ -321,7 +321,8 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
 /// that has none, copy the file as it is to `<file>.bak`. One copy a level,
 /// the first; an existing one is kept (`docs/public/docs/engine-dev/foundations/disk-usage.md`). A copy that
 /// cannot be made stops the save. `existing` is `None` for a file this editor
-/// does not parse, which is then copied too.
+/// does not parse, which is then copied too. The header of a split level is not:
+/// it has none of the objects, and editors that do not know it refuse it.
 fn keep_older_format(
     path: &Path,
     json: &str,
@@ -337,7 +338,8 @@ fn keep_older_format(
             .flatten()
             .map(|component| component.class_name.as_str())
     }
-    if !any_newer_format_class(class_names(saving)) {
+    let is_header = existing.is_some_and(|file| file.version == level_files::SPLIT_VERSION);
+    if is_header || !any_newer_format_class(class_names(saving)) {
         return Ok(());
     }
     let already_newer = existing.is_some_and(|file| {

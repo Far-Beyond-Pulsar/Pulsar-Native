@@ -291,7 +291,7 @@ pub(crate) fn snapshot(
     // Snapshot under a read lock on the shared scene only (the editor-state
     // lock is released straight away), so the renderer keeps going. A level
     // save counts as saved from this point: later edits dirty it again.
-    let (scene, settings, editor_data, saving) = {
+    let (scene, settings, editor_data, saving, is_own_file) = {
         let mut state = state.write();
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
@@ -313,6 +313,7 @@ pub(crate) fn snapshot(
             state.scene.world_settings.clone(),
             editor_data,
             Arc::clone(&state.scene.saving),
+            state.scene.current_scene.as_deref() == Some(path),
         )
     };
     if kind == SaveKind::Level {
@@ -322,7 +323,9 @@ pub(crate) fn snapshot(
     let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
     snapshot.editor_data = Some(editor_data);
     snapshot.saving = Some(saving);
-    if kind == SaveKind::Level {
+    // A copy over the level itself (Save as Default when that is the open one)
+    // stays split: one file there would not be what the next save goes on from.
+    if kind == SaveKind::Level || is_own_file {
         snapshot.split = split_files::files_of(&scene.world);
     } else {
         snapshot.copy_of = split_files::files_of(&scene.world);

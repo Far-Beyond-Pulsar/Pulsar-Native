@@ -170,6 +170,37 @@ fn a_copy_is_one_file_and_save_as_is_split() {
     assert!(files_of(world).is_none());
 }
 
+#[test]
+fn a_level_in_one_file_leaves_no_objects_of_the_one_it_replaces() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    save_to_file(&new_scene().world, &path).unwrap();
+    assert!(!level_files::objects_folder(&path).exists());
+}
+
+/// Every file in the folder is an object of the level at its next open.
+#[test]
+fn a_level_is_not_split_into_a_folder_with_other_objects() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    let other = folder.path().join("other.level");
+    let left = level_files::objects_folder(&other);
+    std::fs::create_dir_all(left.join("00")).unwrap();
+    std::fs::write(left.join("00/old.object"), "{}").unwrap();
+    let mut snapshot = snapshot_level(world, &ClassRegistry::default(), None, Default::default());
+    snapshot.split = files_of(world);
+    let error = level_io::write_level(snapshot, &other).unwrap_err();
+    assert!(error.contains("other.objects"), "{error}");
+    assert!(!other.exists());
+
+    std::fs::remove_file(left.join("00/old.object")).unwrap();
+    save(world, &other);
+    assert_eq!(object_files(&other).len(), 4);
+}
+
 /// Two new levels from the same content are split from their first save on, and
 /// share no object; without the setting a new level is one file.
 #[test]

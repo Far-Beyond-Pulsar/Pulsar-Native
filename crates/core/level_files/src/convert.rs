@@ -8,7 +8,10 @@ use engine_fs::virtual_fs;
 use serde_json::{Map, Value};
 
 use crate::object::is_unique_id;
-use crate::{is_split, objects_folder, Descriptor, Problem, SplitLevel};
+use crate::split::object_files;
+use crate::{
+    is_split, journal, lock, objects_beside, objects_folder, Descriptor, Problem, SplitLevel,
+};
 
 /// What [`split_into_regions`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -50,12 +53,7 @@ pub fn split_into_regions(
 ) -> Result<Converted> {
     let mut level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
     anyhow::ensure!(!is_split(&level), "the level is split already");
-    let folder = objects_folder(path);
-    anyhow::ensure!(
-        !virtual_fs::exists(&folder)?,
-        "{} is there already",
-        folder.display()
-    );
+    ensure_no_objects(path)?;
     let bindings = level.get("blueprint_bindings").and_then(Value::as_object);
     anyhow::ensure!(
         bindings.is_none_or(Map::is_empty),
@@ -146,8 +144,44 @@ fn rename(value: &mut Value, ids: &HashMap<String, String>) {
     }
 }
 
-/// Write the split level `path` as one file. It is refused while something is
-/// wrong with its files, which would be lost.
+/// An error when the folder for the objects of `path`, which is not split, has
+/// some: another level left them there, or shares the folder
+/// ([`objects_folder`]). They would be in this level too once it is split. A
+/// journal counts as objects; an empty folder is in nobody's way.
+pub fn ensure_no_objects(path: &Path) -> Result<()> {
+    let folder = objects_folder(path);
+    anyhow::ensure!(
+        !journal::is_there(&folder) && object_files(&folder)?.is_empty(),
+        "{} has objects that do not belong to this level: move or delete it first",
+        folder.display()
+    );
+    Ok(())
+}
+
+/// Write `text`, a level in one file, to `path`. When a split level was there,
+/// its objects are deleted: a level that is split there later would have them.
+///
+/// It waits while others write that level. Once the file is written the level
+/// is in it, so objects that cannot be deleted are left and logged.
+pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
+    let Some(folder) = objects_beside(path) else {
+        return virtual_fs::write_file_atomically(path, text);
+    };
+    let _held = lock::hold(&folder)?;
+    virtual_fs::write_file_atomically(path, text)?;
+    // Not before the level is whole without them.
+    if let Err(error) = virtual_fs::delete_path(&folder) {
+        tracing::warn!(
+            "{} is one file, but {} cannot be deleted: {error:#}",
+            path.display(),
+            folder.display()
+        );
+    }
+    Ok(())
+}
+
+/// Write the split level `path` as one file ([`write_one_file`]). It is refused
+/// while something is wrong with its files, which would be lost.
 pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
     let mut read = crate::read(path)?;
     anyhow::ensure!(read.split.is_some(), "the level is one file already");
@@ -158,8 +192,6 @@ pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
     if let Some(settings) = settings.and_then(Value::as_object_mut) {
         settings.remove("split_into_regions");
     }
-    virtual_fs::write_file_atomically(path, &crate::text(&read.level)?)?;
-    // Not before the level is whole without them.
-    virtual_fs::delete_path(&objects_folder(path))?;
+    write_one_file(path, &crate::text(&read.level)?)?;
     Ok(Vec::new())
 }
