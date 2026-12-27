@@ -30,6 +30,12 @@ fn next_ordinal() -> u64 {
     (crate::runtime::runtime().next_ordinal)()
 }
 
+/// A place after that of every object there is, as the next object to be made
+/// gets it.
+pub fn next_sibling_place() -> SiblingIndex {
+    SiblingIndex(next_ordinal())
+}
+
 /// Bring the indexes behind [`SceneWorldExt::entity_for`],
 /// [`SceneWorldExt::children_of`] and [`crate::attachments::instance_by_id`] up
 /// to date with `world`. Returns whether one of them was behind.

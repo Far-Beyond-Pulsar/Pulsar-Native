@@ -60,8 +60,8 @@ pub use payload_catalog::{
 pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
 pub use world_ext::{
-    clear_id_namespace, follow_indexes, new_id_namespace_owner, set_id_namespace, SceneError,
-    SceneWorldExt, SpawnObject,
+    clear_id_namespace, follow_indexes, new_id_namespace_owner, next_sibling_place,
+    set_id_namespace, SceneError, SceneWorldExt, SpawnObject,
 };
 
 /// Same type as [`EditorObjectId`]; the alias the editor spells it as.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use engine_backend::scene::SceneWorldExt as _;
+use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use level_files::{Problem, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
@@ -43,6 +43,12 @@ fn next_revision() -> u64 {
 }
 
 impl Files {
+    /// Those of the objects that are not open.
+    fn add_places(&self, places: &mut Places) {
+        let closed = self.closed_objects.iter();
+        places.extend(closed.map(|(id, object)| (id.clone(), object.place)));
+    }
+
     /// The objects of `regions` that are only in their files.
     fn not_here(&self, regions: &BTreeSet<Region>) -> BTreeSet<ObjectId> {
         let of = self.regions.iter();
@@ -50,8 +56,9 @@ impl Files {
         of.map(|(id, _)| id.clone()).collect()
     }
 
-    /// `level` with what is not open. Copies of a level are whole.
-    fn whole(&mut self, mut level: Value) -> Result<Value, String> {
+    /// `level` with what is not open. Copies of a level are whole. `places`:
+    /// where the objects are among their siblings, those that are not open too.
+    fn whole(&mut self, mut level: Value, places: &Places) -> Result<Value, String> {
         let closed = self.not_here(&self.closed.clone());
         if closed.is_empty() {
             return Ok(level);
@@ -62,6 +69,7 @@ impl Files {
             (level["objects"].as_array_mut(), rest["objects"].take())
         {
             all.extend(rest);
+            in_order(all, places);
         }
         if let (Some(all), Value::Object(rest)) = (
             level["components"].as_object_mut(),
@@ -73,6 +81,34 @@ impl Files {
     }
 }
 
+/// Where objects are among their siblings ([`SiblingIndex`]).
+pub type Places = HashMap<ObjectId, u64>;
+
+/// Put the trees of `objects`, each of which is in one piece, in order.
+fn in_order(objects: &mut [Value], places: &Places) {
+    let mut trees: HashMap<String, u64> = HashMap::with_capacity(objects.len());
+    for object in objects.iter() {
+        let Some(id) = object["id"].as_str() else {
+            continue;
+        };
+        let above = object["parent"].as_str().and_then(|it| trees.get(it));
+        let place = above.or_else(|| places.get(id)).copied();
+        trees.insert(id.to_owned(), place.unwrap_or(u64::MAX));
+    }
+    objects.sort_by_key(|object| object["id"].as_str().and_then(|id| trees.get(id)).copied());
+}
+
+/// Where everything in `world` is among its siblings; nothing when its level is
+/// in one file, which needs none.
+pub(super) fn places(world: &World) -> Places {
+    if files_of(world).is_none() {
+        return Places::new();
+    }
+    let all = world.query::<(&StableId, &SiblingIndex)>();
+    all.map(|(_, (id, place))| (id.0.clone(), place.0))
+        .collect()
+}
+
 /// An object that is only in its file.
 #[derive(Clone, Debug)]
 pub struct ClosedObject {
@@ -80,6 +116,8 @@ pub struct ClosedObject {
     pub object_type: ObjectType,
     pub parent: Option<ObjectId>,
     pub region: Region,
+    /// Its [`SiblingIndex`], which it has again when it opens.
+    pub place: u64,
 }
 
 /// A region with something in it, as the Regions tab shows it.
@@ -275,17 +313,29 @@ pub(super) fn regions_closed(
 }
 
 /// `level`, a copy of what is in the world, with the closed regions.
-pub(super) fn with_closed_regions(open: &Handle, level: &LevelFile) -> Result<Value, String> {
+pub(super) fn with_closed_regions(
+    open: &Handle,
+    level: &LevelFile,
+    mut places: Places,
+) -> Result<Value, String> {
     let level = serde_json::to_value(level).map_err(|e| format!("Failed to serialize: {e}"))?;
     match lock(open).as_mut() {
-        Some(files) => files.whole(level),
+        Some(files) => {
+            files.add_places(&mut places);
+            files.whole(level, &places)
+        }
         None => Ok(level),
     }
 }
 
 /// Write `level` to `path`: the files that changed, or all of them when it is
 /// saved somewhere else.
-pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), String> {
+pub(super) fn save(
+    open: &Handle,
+    path: &Path,
+    level: &LevelFile,
+    mut places: Places,
+) -> Result<(), String> {
     let failed = |error: &dyn std::fmt::Display| format!("Failed to write the level: {error:#}");
     // Through its text: numbers read as they do from a file.
     let text = serde_json::to_vec(level).map_err(|e| failed(&e))?;
@@ -299,11 +349,12 @@ pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), 
     let files = open
         .as_mut()
         .ok_or("The level was closed before it was saved")?;
+    files.add_places(&mut places);
     let mut elsewhere = None;
     if files.path != path {
         let there = level_files::read(path).ok().and_then(|read| read.split);
         elsewhere = Some(there.unwrap_or_default());
-        level = files.whole(level)?;
+        level = files.whole(level, &places)?;
         here.extend(files.not_here(&files.closed));
     }
     let mut deleted: HashSet<ObjectId> = match &elsewhere {
@@ -314,7 +365,7 @@ pub(super) fn save(open: &Handle, path: &Path, level: &LevelFile) -> Result<(), 
     deleted.retain(|id| !here.contains(id));
     let split = elsewhere.as_mut().unwrap_or(&mut files.level);
     let saved = split
-        .save(path, &level, &deleted, &|_, _| {})
+        .save_in_order(path, &level, &deleted, &places, &|_, _| {})
         .map_err(|e| failed(&e))?;
     let closed = files.not_here(&files.closed);
     for id in &saved.missing {

@@ -164,7 +164,21 @@ impl SplitLevel {
         deleted: &HashSet<String>,
         describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
     ) -> Result<Saved> {
-        let (header, objects) = self.split(level, deleted)?;
+        self.save_in_order(path, level, deleted, &HashMap::new(), describe)
+    }
+
+    /// [`Self::save`], with where each object is among its siblings: those in
+    /// `level` and those that are not. Siblings that all have a place are in
+    /// that order; others as well as their files tell.
+    pub fn save_in_order(
+        &mut self,
+        path: &Path,
+        level: &Value,
+        deleted: &HashSet<String>,
+        places: &HashMap<String, u64>,
+        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+    ) -> Result<Saved> {
+        let (header, objects) = self.split(level, deleted, places)?;
         let folder = objects_folder(path);
         let header = header_text(&header)?;
         let header_hash = hash_of(&header);
@@ -226,6 +240,7 @@ impl SplitLevel {
         &self,
         level: &'a Value,
         deleted: &HashSet<String>,
+        order_of: &HashMap<String, u64>,
     ) -> Result<(Value, Vec<(Object, &'a Value)>)> {
         let mut header = level.as_object().context("a level is an object")?.clone();
         // Sections of the objects.
@@ -261,7 +276,11 @@ impl SplitLevel {
             };
             let here: Vec<_> = places.iter().map(of).collect();
             let missing = missing.remove(parent).unwrap_or_default();
-            let all = with_missing(&here, missing);
+            let mut all = with_missing(&here, missing);
+            let place = |sibling: &(Option<usize>, Sibling)| order_of.get(sibling.1 .0);
+            if all.iter().all(|sibling| place(sibling).is_some()) {
+                all.sort_by_key(place);
+            }
             let siblings: Vec<_> = all.iter().map(|(_, sibling)| *sibling).collect();
             for ((place, _), key) in all.iter().zip(order::assign(&siblings)) {
                 if let Some(place) = place {

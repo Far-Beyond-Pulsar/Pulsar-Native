@@ -541,7 +541,7 @@ fn what_is_open_does_not_show_in_the_files() {
         edit(regions[&ids[0]], "City");
         edit(regions[&ids[3]], "Light");
         let found = files(folder.path()).into_iter();
-        let found = found.filter(|(file, _)| !file.to_string_lossy().contains("near-Light"));
+        let found = found.filter(|(file, _)| !file.to_string_lossy().contains("near-%4Cight"));
         let found =
             found.map(|(file, text)| (file.strip_prefix(folder.path()).unwrap().to_owned(), text));
         found.collect::<Vec<_>>()

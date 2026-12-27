@@ -137,3 +137,47 @@ fn a_copy_is_one_file_and_save_as_is_split() {
     load_from_file(world, &copy).unwrap();
     assert!(files_of(world).is_none());
 }
+
+/// Two new levels from the same content are split from their first save on, and
+/// share no object; without the setting a new level is one file.
+#[test]
+fn a_new_level_can_start_split() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut scene = new_scene();
+    let floor = add_folder(&mut scene.world, "Floor", None);
+    let child = add_folder(&mut scene.world, "Box", Some(floor.clone()));
+    let template = folder.path().join("template.level");
+    save_to_file(&scene.world, &template).unwrap();
+    let content = std::fs::read(&template).unwrap();
+    let make = |name: &str, split: bool| {
+        let path = folder.path().join(name);
+        let content = Some(content.clone());
+        let mut prepared = level_io::prepare_new_level_for_hydration(content, split).unwrap();
+        assert_eq!(prepared.world_settings.is_split(), split);
+        let mut scene = new_scene();
+        let registry = ClassRegistry::default();
+        level_io::hydrate(&mut scene.world, &mut prepared, &registry, &mut |_| {});
+        assert_eq!(names(&scene.world), ["Floor", "Box"]);
+        save(&scene.world, &path);
+        let mut ids: Vec<_> = get_all_objects(&scene.world)
+            .into_iter()
+            .map(|it| it.id)
+            .collect();
+        ids.sort();
+        (path, ids)
+    };
+    let (one, ids) = make("one.level", true);
+    let (two, others) = make("two.level", true);
+    assert_eq!(object_files(&one).len(), 2);
+    assert_eq!(object_files(&two).len(), 2);
+    assert!(ids.iter().all(|id| !others.contains(id)));
+    let mut again = new_scene();
+    load_from_file(&mut again.world, &one).unwrap();
+    assert_eq!(names(&again.world), ["Floor", "Box"]);
+
+    let (whole, ids) = make("whole.level", false);
+    assert!(!level_files::objects_folder(&whole).exists());
+    let mut expected = [floor, child];
+    expected.sort();
+    assert_eq!(ids, expected);
+}

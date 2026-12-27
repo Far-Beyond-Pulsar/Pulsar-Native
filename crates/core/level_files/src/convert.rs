@@ -60,6 +60,18 @@ pub fn split_into_regions(
         bindings.is_none_or(Map::is_empty),
         "the level has classes in an old form: open it in the editor and save it first"
     );
+    let converted = make_split(&mut level, name)?;
+    SplitLevel::default().save(path, &level, &HashSet::new(), describe)?;
+    Ok(converted)
+}
+
+/// Give `level`, which is in no file yet, the ids and the setting of a split
+/// one: it is saved as one. No other level gets the same ids.
+pub fn make_new_split(level: &mut Value) -> Result<Converted> {
+    make_split(level, &new_id())
+}
+
+fn make_split(level: &mut Value, name: &str) -> Result<Converted> {
     let mut converted = Converted::default();
     let objects = level.get("objects").and_then(Value::as_array);
     for object in objects.into_iter().flatten() {
@@ -70,7 +82,7 @@ pub fn split_into_regions(
             converted.ids.insert(id.to_owned(), unique_id(name, id));
         }
     }
-    rename_ids(&mut level, &converted.ids);
+    rename_ids(level, &converted.ids);
     if let Some(settings) = level
         .get_mut("world_settings")
         .and_then(Value::as_object_mut)
@@ -80,7 +92,6 @@ pub fn split_into_regions(
         let settings = serde_json::json!({ "split_into_regions": true });
         level.insert("world_settings".into(), settings);
     }
-    SplitLevel::default().save(path, &level, &HashSet::new(), describe)?;
     Ok(converted)
 }
 

@@ -254,7 +254,9 @@ impl LevelEditorPanel {
                             prepared
                         }
                         (None, unsaved) => {
-                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved))?
+                            // What another window hands over is not new.
+                            let split = unsaved.is_none() && new_levels_are_split();
+                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved), split)?
                         }
                     };
                     let total = prepared.total_work() as f32;
@@ -844,4 +846,15 @@ impl LevelEditorPanel {
             warned_static_drags: Default::default(),
         }
     }
+}
+
+/// Whether the project's new levels are split into regions.
+fn new_levels_are_split() -> bool {
+    use pulsar_settings::project::streaming;
+    let split = engine_state::global_config().get(
+        streaming::NS,
+        streaming::OWNER,
+        streaming::SPLIT_NEW_LEVELS,
+    );
+    split.is_ok_and(|split| split.as_bool().unwrap_or(false))
 }

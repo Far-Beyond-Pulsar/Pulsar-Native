@@ -48,6 +48,7 @@ pulsar_project.workspace = true
 pulsar_scene.workspace = true
 pulsar_class.workspace = true
 pulsar_scene_model = { workspace = true }
+pulsar_settings = { workspace = true }
 # Play-In-Editor input ABI (game tab forwards InputEvent to the embedded game)
 pulsar_pie_abi.workspace = true
 pulsar_content = { workspace = true }
