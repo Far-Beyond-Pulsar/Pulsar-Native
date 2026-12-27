@@ -93,6 +93,12 @@ pub fn objects_beside(path: &Path) -> Option<PathBuf> {
     is_split(&header).then_some(folder)
 }
 
+/// The files with what saves of `level` were to write that were interrupted and
+/// are not finished, because the level's files had changed since.
+pub fn unfinished_saves(level: &Path) -> Vec<PathBuf> {
+    journal::kept_in(&objects_folder(level))
+}
+
 /// Rename the file or folder `from`; a split level with its objects.
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     let Some(objects) = objects_beside(from) else {

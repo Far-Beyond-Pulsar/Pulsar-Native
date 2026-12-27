@@ -443,6 +443,30 @@ fn a_journal_leaves_files_that_are_others_by_now() {
     assert!(kept.contains("Tavern"));
 }
 
+#[test]
+fn every_save_that_is_not_finished_is_kept() {
+    let (project, folder, mut changes) = town_and_rename();
+    let (inn, text) = changes.write.pop_first().unwrap();
+    assert!(unfinished_saves(&project.level).is_empty());
+    // One more than there is room for.
+    for number in 1..=9 {
+        let name = format!("\"Tavern {number}\"");
+        let text = text.replace("\"Tavern\"", &name);
+        changes.write.insert(inn.clone(), text.clone());
+        changes.note(&project.level, &folder).unwrap();
+        let other = text.replace(&name, "\"Hotel\"") + &" ".repeat(number);
+        std::fs::write(folder.join(&inn), other).unwrap();
+        read(&project.level).unwrap();
+    }
+    let kept = unfinished_saves(&project.level);
+    let kept = kept.iter().map(|it| std::fs::read_to_string(it).unwrap());
+    let kept: Vec<String> = kept.collect();
+    assert_eq!(kept.len(), 8);
+    for (text, number) in kept.iter().zip([1, 2, 3, 4, 5, 6, 7, 9]) {
+        assert!(text.contains(&format!("Tavern {number}")), "{number}");
+    }
+}
+
 /// The level was to be split, stayed one file, and was saved as that.
 #[test]
 fn a_journal_of_a_split_leaves_a_level_that_was_saved_since() {

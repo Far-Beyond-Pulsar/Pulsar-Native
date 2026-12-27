@@ -174,6 +174,26 @@ fn is_object_file(file: &str) -> bool {
     })
 }
 
+/// How many journals of saves that were not finished are kept beside a level.
+/// Each takes a crash in a save and files that changed before the level was
+/// opened again, so more than one is rare already. A guess.
+const KEPT: usize = 8;
+
+/// Where the first of them is kept, the second and so on.
+fn place_of(number: usize, folder: &Path) -> PathBuf {
+    match number {
+        1 => folder.join("save.journal.old"),
+        _ => folder.join(format!("save.journal.old{number}")),
+    }
+}
+
+/// The journals of saves that were not finished.
+pub(crate) fn kept_in(folder: &Path) -> Vec<PathBuf> {
+    let is_there = |file: &PathBuf| virtual_fs::exists(file).unwrap_or(false);
+    let places = (1..=KEPT).map(|number| place_of(number, folder));
+    places.filter(is_there).collect()
+}
+
 /// Finish a save of the level `path` that was interrupted. One that is still
 /// written, here or in another window, is waited for.
 pub(crate) fn recover(path: &Path) -> Result<()> {
@@ -186,8 +206,8 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
 }
 
 /// [`recover`] for who holds the lock. A save whose journal is not whole did not
-/// begin. One that the files do not fit any more is left as it is: its journal is
-/// kept beside them, the last one only.
+/// begin. One that the files do not fit any more is left as it is, and its journal
+/// is kept ([`kept_in`]) for the person, who is told ([`crate::unfinished_saves`]).
 fn finish(path: &Path, folder: &Path) -> Result<()> {
     let journal = journal_of(folder);
     // Who held the lock before may be done with it.
@@ -207,7 +227,10 @@ fn finish(path: &Path, folder: &Path) -> Result<()> {
     if changes.fits(path, folder).context(failed)? {
         return changes.apply(path, folder).context(failed);
     }
-    let kept = folder.join("save.journal.old");
+    let mut places = (1..=KEPT).map(|number| place_of(number, folder));
+    let free = places.find(|file| virtual_fs::exists(file).is_ok_and(|taken| !taken));
+    // When there are that many the latest gives way, not what was lost first.
+    let kept = free.unwrap_or_else(|| place_of(KEPT, folder));
     tracing::error!(
         level = %path.display(),
         "A save was interrupted, and the level's files changed since: it is not finished. What it was to write is in {}",
