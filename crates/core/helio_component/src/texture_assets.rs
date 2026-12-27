@@ -1733,6 +1733,35 @@ fn store_is_idle(address: usize) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether textures bound to `mirror`'s scene wait to change range: a read on
+/// the loader threads, an upload, or their turn in the frame's budget. Only a
+/// later [`reconcile_detail`] takes them on, so a still view must keep drawing.
+pub fn detail_pending(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) -> bool {
+    let Some(store) = mirror.texture_store() else {
+        return false;
+    };
+    let address = store_address(&store);
+    if store_is_idle(address) {
+        return false;
+    }
+    bound_registry().lock().is_ok_and(|registry| {
+        registry
+            .stores
+            .get(&address)
+            .is_some_and(|state| !state.work.is_empty())
+    })
+}
+
+/// Lets go of the read held for `key` of `address`'s store, once its texture
+/// wants no finer level: it would fill the read-ahead for good.
+fn drop_read(address: usize, key: &BoundKey) {
+    if let Ok(mut registry) = bound_registry().lock() {
+        if let Some(state) = registry.stores.get_mut(&address) {
+            state.reading.remove(key);
+        }
+    }
+}
+
 /// Samples of a texture's measured level a [`Trend`] keeps.
 const TREND_SAMPLES: usize = 4;
 /// The least feedback time between two samples of a [`Trend`]: requests that
@@ -2842,21 +2871,21 @@ pub fn reconcile_detail_within(
         let resident = match held.first_level {
             Some(level) => level,
             None if bound.vacancy == REVIVE => u32::MAX,
-            None => continue,
+            None => {
+                drop_read(address, &key);
+                continue;
+            }
         };
         if resident == wanted {
             set_level(key, resident);
-            if let Ok(mut registry) = bound_registry().lock() {
-                if let Some(state) = registry.stores.get_mut(&address) {
-                    state.reading.remove(&key);
-                }
-            }
+            drop_read(address, &key);
             continue;
         }
 
         if wanted > resident {
             // Trim: nothing is made, the finest levels are dropped, in every
             // scene's slot.
+            drop_read(address, &key);
             spent += 1;
             match shared_textures::trim(mirror, bound.id, key.2, wanted) {
                 Ok(TrimOutcome::Busy) => {
@@ -4799,6 +4828,7 @@ mod shared_upload_tests {
         let first = reconcile_detail_within(&scene, two);
         assert_eq!(first.trimmed, 2, "{first:?}");
         assert!(first.remaining >= 2, "{first:?}");
+        assert!(detail_pending(&scene), "textures wait for their turn");
         finish_uploads(&ctx, &textures);
         let mut calls = 1;
         loop {
@@ -4811,6 +4841,7 @@ mod shared_upload_tests {
             assert!(calls < 10, "it does not converge: {report:?}");
         }
         assert_eq!(calls, 3, "five textures, two a frame");
+        assert!(!detail_pending(&scene), "nothing left to take on");
         assert_eq!(
             crate::texture_detail::detail_bias(),
             bias,
