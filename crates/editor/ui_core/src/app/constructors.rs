@@ -138,6 +138,7 @@ impl PulsarApp {
                 layout_closing: false,
                 layout_popouts: Default::default(),
                 layout_ghosts: Vec::new(),
+                diagnostic_reads: Default::default(),
                 radial: super::radial_menu::RadialHost::new(cx),
             },
         };

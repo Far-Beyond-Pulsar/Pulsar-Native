@@ -387,3 +387,34 @@ fn refreshing_an_unchanged_directory_writes_nothing() {
     index.refresh_path(&assets).unwrap();
     assert_eq!(rows_written(), before + 1, "only the changed file's row");
 }
+
+#[test]
+fn an_open_index_is_found_again_without_asking_the_disk() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().to_path_buf();
+    super::registry::open_project_file_index(&path)
+        .unwrap()
+        .expect("a local project has an index");
+    let from_registry = || {
+        editor_task_queue::blocking_snapshots()
+            .iter()
+            .filter(|site| site.location.file().ends_with("registry.rs"))
+            .map(|site| site.count)
+            .sum::<u64>()
+    };
+    let before = from_registry();
+    std::thread::spawn(move || {
+        let _ui = editor_task_queue::register_current_thread(editor_task_queue::ThreadSpec::new(
+            "test-ui",
+            editor_task_queue::ThreadRole::Main,
+        ));
+        for _ in 0..3 {
+            assert!(super::registry::open_project_file_index(&path)
+                .unwrap()
+                .is_some());
+        }
+    })
+    .join()
+    .unwrap();
+    assert_eq!(from_registry(), before);
+}
