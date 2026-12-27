@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::providers::{FsEntry, FsMetadata};
+use crate::providers::{FsEntry, FsMetadata, ReadSeek};
 use crate::FsChangeKind;
 
 use super::*;
@@ -76,6 +76,18 @@ impl CacheFolder {
 impl FolderSource for CacheFolder {
     fn read_file(&self, project: &Path, path: &str) -> Result<Vec<u8>> {
         super::super::base_provider().read_file(&self.real(project, path))
+    }
+
+    fn open_read(&self, project: &Path, path: &str) -> Result<Box<dyn ReadSeek>> {
+        super::super::base_provider().open_read(&self.real(project, path))
+    }
+
+    fn open_read_streams(&self, project: &Path, path: &str) -> bool {
+        super::super::base_provider().open_read_streams(&self.real(project, path))
+    }
+
+    fn open_disk_file(&self, project: &Path, path: &str) -> Option<std::fs::File> {
+        super::super::base_provider().open_disk_file(&self.real(project, path))
     }
 
     fn list_dir(&self, project: &Path, path: &str) -> Result<Vec<FsEntry>> {

@@ -166,6 +166,19 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
             "The game library refused the editor's renderer runtime. {REBUILD}"
         ));
     }
+    // The editor's mounted packages, for the game's reads of `plugins/...`.
+    // A game built before the entry point still loads, without them.
+    use engine_fs::virtual_fs::mounts;
+    match required::<mounts::AttachFn>(lib, mounts::ATTACH_SYMBOL.as_bytes()) {
+        // SAFETY: the library's mounts entry point; the table lives for the process.
+        Ok(attach) if !unsafe { attach(mounts::export_host_mounts()) } => {
+            tracing::error!("The game library refused the editor's mounts. {REBUILD}");
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!("{error}: the game sees no project packages. {REBUILD}");
+        }
+    }
     Ok(())
 }
 

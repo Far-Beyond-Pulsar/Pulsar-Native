@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::Result;
 use parking_lot::RwLock;
@@ -17,10 +17,12 @@ pub(super) struct ProjectRoot {
     /// canonical one (long names for a Windows 8.3 path, links resolved).
     pub(super) keys: Vec<String>,
     pub(super) path: PathBuf,
+    /// Its package folders ([`set_package_mounts`]).
+    pub(super) packages: Packages,
 }
 
 impl ProjectRoot {
-    fn is(&self, key: &str) -> bool {
+    pub(super) fn is(&self, key: &str) -> bool {
         self.keys.iter().any(|known| known == key)
     }
 
@@ -38,7 +40,7 @@ impl ProjectRoot {
     }
 }
 
-fn comparable(path: &str) -> String {
+pub(super) fn comparable(path: &str) -> String {
     let text = path.replace('\\', "/");
     // A canonical Windows path is verbatim (`\\?\C:\...`, `\\?\UNC\host\...`):
     // the same folder as the path without the prefix.
@@ -56,8 +58,7 @@ fn comparable(path: &str) -> String {
 }
 
 pub(super) fn projects() -> &'static RwLock<Vec<ProjectRoot>> {
-    static PROJECTS: OnceLock<RwLock<Vec<ProjectRoot>>> = OnceLock::new();
-    PROJECTS.get_or_init(|| RwLock::new(Vec::new()))
+    &table().projects
 }
 
 /// The canonical spelling of `root`, compared like any other; `None` when the
@@ -98,6 +99,7 @@ pub fn mount_project(root: &Path) {
         list.push(ProjectRoot {
             keys: std::iter::once(key).chain(canonical).collect(),
             path: root.to_path_buf(),
+            packages: Packages::default(),
         });
     }
     for problem in mount_problems(root) {
@@ -152,16 +154,20 @@ pub fn mount_problems(root: &Path) -> Vec<String> {
     )]
 }
 
-/// Where a path falls relative to the plugin folders.
+/// Where a path falls relative to the plugin and package folders.
 pub(super) enum Located {
     /// Not under any `plugins/`: the active provider's.
     Outside,
     /// A mounted project's root folder (its listing gains `plugins/`).
-    ProjectRoot,
-    /// `<project>/plugins`: one folder per providing plugin.
-    PluginsFolder,
+    ProjectRoot(Packages),
+    /// `<project>/plugins`: one folder per providing plugin and per package.
+    PluginsFolder {
+        project: PathBuf,
+        packages: Packages,
+    },
     /// Inside the folder `owner` of `project`, at `inner` (empty for the
-    /// folder itself); `source` is `None` when no enabled plugin provides it.
+    /// folder itself); `source` is `None` when no enabled plugin or mounted
+    /// package provides it, or `inner` would leave the folder.
     Folder {
         project: PathBuf,
         owner: String,
@@ -181,6 +187,22 @@ fn resolve_segment<'a>(tree: &'a Tree, segment: &str) -> Option<(&'a String, &'a
                 .iter()
                 .find(|(_, folder)| folder.id.eq_ignore_ascii_case(segment))
         })
+}
+
+/// `inner` with its empty and `.` components dropped, so that no source joins
+/// an absolute path; `None` when it would leave its folder (`..`, or on
+/// Windows a drive prefix).
+fn checked_inner(inner: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in inner.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            _ if cfg!(windows) && part.contains(':') => return None,
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 /// A project-relative path with its plugin folder spelled as shown:
@@ -221,17 +243,21 @@ pub(super) fn locate(path: &Path) -> Located {
         let roots = projects().read();
         roots.iter().find_map(|root| {
             let rest = root.below(&text)?;
-            Some((root.path.clone(), rest.to_owned()))
+            Some((
+                root.path.clone(),
+                rest.to_owned(),
+                Arc::clone(&root.packages),
+            ))
         })
     };
-    let Some((project, rest)) = found else {
+    let Some((project, rest, packages)) = found else {
         return Located::Outside;
     };
     if rest.is_empty() {
-        return Located::ProjectRoot;
+        return Located::ProjectRoot(packages);
     }
     if rest == PLUGINS_FOLDER {
-        return Located::PluginsFolder;
+        return Located::PluginsFolder { project, packages };
     }
     if !rest.starts_with("plugins/") {
         return Located::Outside;
@@ -241,15 +267,23 @@ pub(super) fn locate(path: &Path) -> Located {
     let after = &rest_original[PLUGINS_FOLDER.len() + 1..];
     let (owner, inner) = after.split_once('/').unwrap_or((after, ""));
     let tree = tree();
-    let (owner, source) = match resolve_segment(&tree, owner) {
-        Some((name, folder)) => (name.clone(), Some(Arc::clone(&folder.source))),
-        None => (owner.to_owned(), None),
-    };
+    let (owner, source): (String, Option<Arc<dyn FolderSource>>) =
+        match resolve_segment(&tree, owner) {
+            Some((name, folder)) => (name.clone(), Some(Arc::clone(&folder.source))),
+            None => match packages
+                .iter()
+                .find(|(id, _)| id.eq_ignore_ascii_case(owner))
+            {
+                Some((id, folder)) => (id.clone(), Some(folder.clone() as Arc<dyn FolderSource>)),
+                None => (owner.to_owned(), None),
+            },
+        };
+    let inner = checked_inner(inner);
     Located::Folder {
         project,
         owner,
-        inner: inner.to_owned(),
-        source,
+        source: source.filter(|_| inner.is_some()),
+        inner: inner.unwrap_or_default(),
     }
 }
 
@@ -268,7 +302,7 @@ impl std::fmt::Display for ReadOnlyMount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "'{}' is inside '{}', which only its plugin can change: copy the file into the project to change it",
+            "'{}' is inside '{}', which only its plugin can change (a package's files change with the package): copy the file into the project to change it",
             self.path.display(),
             self.mount
         )
@@ -284,8 +318,8 @@ pub fn is_read_only(error: &anyhow::Error) -> bool {
 
 pub(super) fn refuse(path: &Path) -> Result<()> {
     let mount = match locate(path) {
-        Located::Outside | Located::ProjectRoot => return Ok(()),
-        Located::PluginsFolder => PLUGINS_FOLDER.to_owned(),
+        Located::Outside | Located::ProjectRoot(_) => return Ok(()),
+        Located::PluginsFolder { .. } => PLUGINS_FOLDER.to_owned(),
         Located::Folder { owner, .. } => format!("{PLUGINS_FOLDER}/{owner}"),
     };
     Err(anyhow::Error::new(ReadOnlyMount {
@@ -305,8 +339,8 @@ pub(super) fn not_found(path: &Path) -> anyhow::Error {
 /// For the file drawer's read-only state.
 pub fn mount_of(path: &Path) -> Option<String> {
     match locate(path) {
-        Located::Outside | Located::ProjectRoot => None,
-        Located::PluginsFolder => Some(PLUGINS_FOLDER.to_owned()),
+        Located::Outside | Located::ProjectRoot(_) => None,
+        Located::PluginsFolder { .. } => Some(PLUGINS_FOLDER.to_owned()),
         Located::Folder { owner, .. } => Some(format!("{PLUGINS_FOLDER}/{owner}")),
     }
 }
