@@ -183,7 +183,7 @@ fn is_object_file(file: &str) -> bool {
 /// written, here or in another window, is waited for.
 pub(crate) fn recover(path: &Path) -> Result<()> {
     let folder = objects_folder(path);
-    if !virtual_fs::exists(&journal_of(&folder)).unwrap_or(false) {
+    if !is_there(&folder) {
         return Ok(());
     }
     let _held = lock::hold(&folder)?;

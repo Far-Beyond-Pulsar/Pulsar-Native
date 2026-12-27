@@ -208,10 +208,18 @@ pub(crate) fn sorted(value: &Value) -> Value {
     }
 }
 
-/// What a file holds, to tell whether it changed.
+/// What a file holds, to tell whether it changed. Both kinds of line ending give
+/// the same: version control may check a file out with `\r\n`, which a save
+/// never writes.
 pub(crate) fn hash_of(bytes: &[u8]) -> [u8; 32] {
     use sha2::Digest as _;
-    sha2::Sha256::digest(bytes).into()
+    if !bytes.contains(&b'\r') {
+        return sha2::Sha256::digest(bytes).into();
+    }
+    let is_ending = |at: usize| bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n');
+    let kept = (0..bytes.len()).filter(|at| !is_ending(*at));
+    let text: Vec<u8> = kept.map(|at| bytes[at]).collect();
+    sha2::Sha256::digest(text).into()
 }
 
 #[cfg(test)]

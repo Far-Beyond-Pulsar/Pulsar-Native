@@ -206,6 +206,19 @@ fn a_save_writes_only_what_changed() {
     );
 }
 
+/// Version control on Windows may write each file with `\r\n`.
+#[test]
+fn other_line_endings_are_no_change() {
+    let project = split_town();
+    for (path, text) in files(project.folder.path()) {
+        std::fs::write(path, text.replace('\n', "\r\n")).unwrap();
+    }
+    let read = read(&project.level).unwrap();
+    let mut split = read.split.unwrap();
+    let saved = save(&project, &mut split, &read.level, &[]);
+    assert_eq!(saved, Saved::default());
+}
+
 #[test]
 fn only_what_was_deleted_goes() {
     let project = split_town();
