@@ -728,6 +728,7 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
     let tent = world.entity_for("tent").unwrap();
     let mut transform = world.get_mut::<Transform>(tent).unwrap();
     transform.get_mut().position[1] = 700.0;
+    drop(transform);
     assert!(layers::set_on(&world, "quest", false));
     assert!(!layers::set_on(&world, "autumn", false), "there is none");
     assert!(!layers::is_ready(&world, "quest"));
