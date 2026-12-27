@@ -124,7 +124,7 @@ pub fn create_file_of_type(
     resolve_workspace_path_soft(&root, &target_folder.display().to_string())?;
 
     let created = definition
-        .create_asset(&target_folder, name.as_deref())
+        .create_asset(&target_folder, name.as_deref(), |_| false)
         .map_err(|err| anyhow!(err))?;
 
     Ok(json!({
