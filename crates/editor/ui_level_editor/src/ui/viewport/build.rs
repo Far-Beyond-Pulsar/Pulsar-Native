@@ -504,7 +504,11 @@ impl ViewportPanel {
             // The active tool mode's own entries replace the editor's menu.
             let tool_items = {
                 let state = selection_state.read();
-                state.editor.tool_mode_registry.selected().context_menu(&state)
+                state
+                    .editor
+                    .tool_mode_registry
+                    .selected()
+                    .context_menu(&state)
             };
             let menu = PopupMenu::build(window, cx, |menu, window, cx| {
                 if !tool_items.is_empty() {
