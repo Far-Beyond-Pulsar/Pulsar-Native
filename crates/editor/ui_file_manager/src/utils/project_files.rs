@@ -45,6 +45,7 @@ fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
 /// Whether moving `from` into `folder` means copying: they are on different
 /// drives (or mounts), so a rename cannot do it.
 #[cfg(unix)]
+#[allow(clippy::disallowed_methods)] // local paths; `virtual_fs` has no device of a file
 pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     // A move that is a copy deletes the original: between local drives only.
