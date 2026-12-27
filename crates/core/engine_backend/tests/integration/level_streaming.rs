@@ -1743,6 +1743,50 @@ fn what_is_out_has_a_stand_in_and_what_is_in_has_none_with(load: Load) {
     assert!(world.query::<&PlacedBlocks>().next().is_none());
 }
 
+/// What is out goes with the object above it that play destroyed, although that
+/// one never streamed.
+#[test]
+fn what_is_below_a_destroyed_object_has_no_stand_in() {
+    for load in WAYS {
+        let (mut world, cells) = load(vec![
+            object("village", 0.0, None, json!([])),
+            object("near", 5.0, Some("village"), block(1.0)),
+            object("house", 900.0, Some("village"), block(1.0)),
+            object("other", 900.0, None, block(1.0)),
+        ]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(drawn(&world), ["house", "other"]);
+        let village = world.entity_for("village").unwrap();
+        world.despawn_tree(village);
+        streaming.follow(&world);
+        assert_eq!(drawn(&world), ["other"]);
+        go(&mut streaming, &mut world, 900.0);
+        assert!(world.entity_for("house").is_none());
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(drawn(&world), ["other"]);
+    }
+}
+
+/// While a cell comes in over several ticks, what has its components already
+/// is not drawn twice.
+#[test]
+fn what_came_in_of_a_cell_has_no_stand_in_before_the_rest_is_in() {
+    let many = (0..40).map(|n| object(&format!("{n:02}"), 0.0, None, block(1.0)));
+    let (mut world, cells) = load(many.collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut seen_between = false;
+    for _ in 0..10_000 {
+        if streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO) {
+            break;
+        }
+        let drawn = drawn(&world).len();
+        seen_between |= drawn > 0 && drawn < 40;
+    }
+    assert!(seen_between, "all of them at once");
+    assert!(drawn(&world).is_empty());
+}
+
 /// What play changed is not where the level has it, whether it stays or leaves.
 #[test]
 fn what_play_changed_has_no_stand_in() {

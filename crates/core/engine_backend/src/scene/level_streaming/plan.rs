@@ -92,6 +92,9 @@ pub struct StreamedCells {
     /// What is drawn of the objects that are out. They call an object by its
     /// place among the objects of all cells, one cell after the other.
     pub(super) stand_ins: Vec<OfClass>,
+    /// With stand-ins, each object that stays and has some that stream below it,
+    /// and their units.
+    pub(super) above: Vec<(String, Vec<usize>)>,
 }
 
 /// A space with cells of its own, which go where its object goes: a planet, a
@@ -795,6 +798,12 @@ fn take_units(
     file.objects = objects.into_iter().flatten().collect();
     file.components = Value::Object(components);
     let stand_ins = makers.map(|makers| makers.finish(&|index| numbers[index]));
+    let stand_ins = stand_ins.unwrap_or_default();
+    let above = if stand_ins.is_empty() {
+        Vec::new()
+    } else {
+        what_is_above(&cells, &units)
+    };
     StreamedCells {
         settings,
         frames: tree.frames,
@@ -804,8 +813,28 @@ fn take_units(
         units,
         unit_of,
         store: None,
-        stand_ins: stand_ins.unwrap_or_default(),
+        stand_ins,
+        above,
     }
+}
+
+/// [`StreamedCells::above`] of cells in memory.
+fn what_is_above(cells: &[Cell], units: &[Unit]) -> Vec<(String, Vec<usize>)> {
+    let mut above: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for cell in cells {
+        let Some(file) = &cell.file else {
+            continue;
+        };
+        for unit in cell.units.clone() {
+            for tree in &units[unit].trees {
+                if let Some(parent) = file.objects[tree.start].parent.as_deref() {
+                    above.entry(parent).or_default().push(unit);
+                }
+            }
+        }
+    }
+    let above = above.into_iter();
+    above.map(|(id, units)| (id.to_owned(), units)).collect()
 }
 
 /// `objects` as a level file of their own, in `level`'s format.

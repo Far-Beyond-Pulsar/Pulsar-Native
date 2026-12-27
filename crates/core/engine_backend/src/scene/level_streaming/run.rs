@@ -99,7 +99,12 @@ pub struct LevelStreaming {
     touched: HashSet<usize>,
     /// The entities that hold the stand-ins.
     holders: Vec<Entity>,
+    /// The next of [`StreamedCells::above`] to look at.
+    looked_at: usize,
 }
+
+/// How many of [`StreamedCells::above`] one tick looks at.
+const LOOKED_AT: usize = 64;
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
@@ -122,6 +127,7 @@ impl LevelStreaming {
             numbers,
             touched: HashSet::new(),
             holders: Vec::new(),
+            looked_at: 0,
             read: grid.grid.open_events(),
             told: HashSet::new(),
             grid,
@@ -316,6 +322,43 @@ impl LevelStreaming {
         }
     }
 
+    /// What play destroyed took what was out below it along: that has no
+    /// stand-in any more. A few are looked at in a tick, so it may take some.
+    fn follow_above(&mut self, world: &World) {
+        let Some(out) = &self.out else {
+            return;
+        };
+        for _ in 0..LOOKED_AT.min(self.plan.above.len()) {
+            self.looked_at %= self.plan.above.len();
+            if world
+                .entity_for(&self.plan.above[self.looked_at].0)
+                .is_some()
+            {
+                self.looked_at += 1;
+                continue;
+            }
+            let (_, units) = self.plan.above.swap_remove(self.looked_at);
+            for unit in units {
+                self.touched.insert(unit);
+                out.set(self.numbers[unit].clone(), false);
+            }
+            if self.plan.above.is_empty() {
+                return;
+            }
+        }
+    }
+
+    /// Those of `cell` that are in the world with their components, up to the
+    /// object `last`, draw themselves from now on.
+    fn tell_arrived(&self, cell: usize, last: Option<&str>) {
+        let last = last.and_then(|last| self.plan.unit_of.get(last));
+        if let (Some(out), Some(last)) = (&self.out, last) {
+            for unit in self.plan.cells[cell].units.start..*last {
+                out.set(self.numbers[unit].clone(), false);
+            }
+        }
+    }
+
     /// What is in the world of `layer` while its cell is not goes too.
     fn sweep(&mut self, layer: usize) {
         for (number, cell) in self.plan.cells.iter().enumerate() {
@@ -377,6 +420,7 @@ impl LevelStreaming {
     /// its class be compared when its cell leaves.
     pub fn follow(&mut self, world: &World) {
         self.written.follow(world);
+        self.follow_above(world);
     }
 
     /// Play took the object `stable_id` and all below it out for good,
@@ -533,6 +577,7 @@ impl LevelStreaming {
         profiling::profile_scope!("level_streaming::step");
         self.held_now = None;
         self.place_stand_ins(world);
+        self.follow_above(world);
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
@@ -774,7 +819,10 @@ impl LevelStreaming {
             return Did::Failed;
         };
         match hydration.step(world, budget) {
-            Ok(HydrationProgress::More) => Did::More(Work::Load(hydration)),
+            Ok(HydrationProgress::More) => {
+                self.tell_arrived(cell, hydration.last_with_components());
+                Did::More(Work::Load(hydration))
+            }
             Ok(HydrationProgress::Done(_)) => {
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] == Presence::Out {
@@ -788,6 +836,7 @@ impl LevelStreaming {
                 for entity in hydration.spawned().iter().rev() {
                     world.despawn_tree(*entity);
                 }
+                self.tell_out(cell);
                 self.failed(cell, &error.to_string());
                 Did::Failed
             }
