@@ -69,6 +69,15 @@ pub fn objects_folder(level: &Path) -> PathBuf {
     level.with_extension("objects")
 }
 
+/// Whether a folder of this name holds the objects of a split level. The editor
+/// shows such a level as one file, so a list of a project's files leaves the
+/// folder out.
+pub fn is_objects_folder(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension == "objects")
+}
+
 /// The folder with the objects of `path` if that is a split level: it has to go
 /// wherever the file goes.
 pub fn objects_beside(path: &Path) -> Option<PathBuf> {
