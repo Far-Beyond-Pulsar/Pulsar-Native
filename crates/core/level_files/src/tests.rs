@@ -206,19 +206,6 @@ fn a_save_writes_only_what_changed() {
     );
 }
 
-/// Version control on Windows may write each file with `\r\n`.
-#[test]
-fn other_line_endings_are_no_change() {
-    let project = split_town();
-    for (path, text) in files(project.folder.path()) {
-        std::fs::write(path, text.replace('\n', "\r\n")).unwrap();
-    }
-    let read = read(&project.level).unwrap();
-    let mut split = read.split.unwrap();
-    let saved = save(&project, &mut split, &read.level, &[]);
-    assert_eq!(saved, Saved::default());
-}
-
 #[test]
 fn only_what_was_deleted_goes() {
     let project = split_town();
@@ -498,6 +485,21 @@ fn a_reader_waits_for_a_save() {
     }
 }
 
+/// Two windows may write the way to one level differently.
+#[test]
+fn a_level_has_one_lock_however_its_path_is_written() {
+    let project = split_town();
+    let folder = objects_folder(&project.level);
+    let lock = lock::lock_file_of(&folder);
+    let around = folder.join("..").join("town.objects");
+    assert_eq!(lock::lock_file_of(&around), lock);
+    #[cfg(windows)]
+    {
+        let capitals = folder.to_string_lossy().to_uppercase();
+        assert_eq!(lock::lock_file_of(Path::new(&capitals)), lock);
+    }
+}
+
 /// Another window ended in its save, and this one saves without reading first.
 #[test]
 fn a_save_finishes_the_one_that_was_left() {
@@ -524,6 +526,50 @@ fn a_journal_leaves_files_that_are_others_by_now() {
     assert!(!folder.join("save.journal").exists());
     let kept = std::fs::read_to_string(folder.join("save.journal.old")).unwrap();
     assert!(kept.contains("Tavern"));
+}
+
+/// Version control wrote the files with the line ends of the machine.
+#[test]
+fn other_line_ends_are_no_change() {
+    let (project, folder, mut changes) = town_and_rename();
+    changes.note(&project.level, &folder).unwrap();
+    let is_text = |file: &Path| file.extension().is_some_and(|it| it != "journal");
+    for (file, text) in files(project.folder.path()) {
+        if is_text(&file) {
+            std::fs::write(file, text.replace('\n', "\r\n")).unwrap();
+        }
+    }
+    // The save that was interrupted still fits.
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    assert_eq!(names(&level), ["Town", "Mill", "Tavern", "Lamp"]);
+    assert!(unfinished_saves(&project.level).is_empty());
+
+    let saved = save(&project, &mut split.unwrap(), &level, &[]);
+    assert_eq!(saved, Saved::default());
+}
+
+#[test]
+fn every_save_that_is_not_finished_is_kept() {
+    let (project, folder, mut changes) = town_and_rename();
+    let (inn, text) = changes.write.pop_first().unwrap();
+    assert!(unfinished_saves(&project.level).is_empty());
+    // One more than there is room for.
+    for number in 1..=9 {
+        let name = format!("\"Tavern {number}\"");
+        let text = text.replace("\"Tavern\"", &name);
+        changes.write.insert(inn.clone(), text.clone());
+        changes.note(&project.level, &folder).unwrap();
+        let other = text.replace(&name, "\"Hotel\"") + &" ".repeat(number);
+        std::fs::write(folder.join(&inn), other).unwrap();
+        read(&project.level).unwrap();
+    }
+    let kept = unfinished_saves(&project.level);
+    let kept = kept.iter().map(|it| std::fs::read_to_string(it).unwrap());
+    let kept: Vec<String> = kept.collect();
+    assert_eq!(kept.len(), 8);
+    for (text, number) in kept.iter().zip([1, 2, 3, 4, 5, 6, 7, 9]) {
+        assert!(text.contains(&format!("Tavern {number}")), "{number}");
+    }
 }
 
 /// The level was to be split, stayed one file, and was saved as that.

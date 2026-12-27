@@ -239,6 +239,17 @@ fn after_save(
     }
 }
 
+/// Ends when no save has to read the world or write any more. A load that was
+/// begun (`SceneDomain::begin_opening`) waits for this before it clears the
+/// world: from there on [`snapshot`] refuses, so no other save starts.
+///
+/// It looks again and again and keeps no thread waiting.
+pub(super) async fn saves_done(state: &StateArc) {
+    while state.read().scene.is_saving() {
+        smol::Timer::after(std::time::Duration::from_millis(16)).await;
+    }
+}
+
 /// Save now on the calling thread, in order with every other save. For
 /// callers already off the UI thread (the AI tools); the editor uses
 /// [`save_level`].
@@ -334,6 +345,21 @@ pub(crate) fn snapshot(
 }
 
 type Waiter = std::sync::mpsc::Sender<Result<(), String>>;
+
+/// The entry in [`WRITERS`] of a thread that writes the path. When the thread
+/// panics the entry goes, or everybody who saves there later, and a load
+/// ([`saves_done`]), would wait for it without end.
+struct Writing<'a>(&'a std::path::Path);
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        // Else it is gone already, and there may be the entry of another one.
+        if std::thread::panicking() {
+            let left = WRITERS.lock().remove(self.0);
+            drop(left);
+        }
+    }
+}
 
 /// A snapshot waiting for the write in flight on its path to finish.
 struct Pending {
@@ -431,6 +457,7 @@ fn write_coalesced(
         }
     }
 
+    let _writing = Writing(path);
     let mut current = Some((snapshot, number));
     let mut own_result = None;
     while let Some((snapshot, number)) = current.take() {
@@ -532,6 +559,83 @@ mod tests {
         let ended = Ok(SaveOutcome::Saved);
         after_save(&state, saved, SaveKind::Level, epoch, &ended);
         assert_eq!(state.read().scene.current_scene.as_deref(), Some(open));
+    }
+
+    /// Where a save of `held.level` stops: the hook says that it is there, and
+    /// goes on when it is told to, with a panic if that is `true`.
+    type Stop = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<bool>);
+    static STOP: parking_lot::Mutex<Option<Stop>> = parking_lot::Mutex::new(None);
+
+    inventory::submit! {
+        crate::extend::SaveHook {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "test.stop",
+            before_save: |_, path| {
+                if !path.ends_with("held.level") {
+                    return;
+                }
+                let stop = STOP.lock().take();
+                if let Some((there, go_on)) = stop {
+                    there.send(()).unwrap();
+                    assert!(!go_on.recv().unwrap_or(false), "told to fail");
+                }
+            },
+        }
+    }
+
+    /// The save would take the emptied world for the level, and delete its files.
+    #[test]
+    fn a_load_waits_for_a_save_that_did_not_read_the_world_yet() {
+        use futures::FutureExt as _;
+        for fails in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("held.level");
+            let state = state_with_object("Crate");
+            let (there, is_there) = std::sync::mpsc::channel();
+            let (go_on, told) = std::sync::mpsc::channel();
+            *STOP.lock() = Some((there, told));
+            let save = {
+                let (state, path) = (state.clone(), path.clone());
+                std::thread::spawn(move || save_now(&state, &path, None).is_ok())
+            };
+            is_there.recv().unwrap();
+
+            state.write().scene.begin_opening(None);
+            let waits = saves_done(&state).now_or_never().is_none();
+            assert!(waits, "the load clears the world under the save");
+            go_on.send(fails).unwrap();
+            smol::block_on(saves_done(&state));
+            let scene = state.read().scene.shared_scene();
+            level_io::clear_for_hydration(&mut scene.write().world);
+
+            assert_eq!(save.join().ok(), (!fails).then_some(true));
+            if !fails {
+                assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_writer_that_panics_lets_the_saves_behind_it_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.level");
+        let state = state_with_object("Crate");
+        WRITERS.lock().insert(path.clone(), PathWriter::default());
+        let behind = {
+            let (state, path) = (state.clone(), path.clone());
+            std::thread::spawn(move || save_now(&state, &path, None).is_err())
+        };
+        while WRITERS.lock()[&path].pending.is_none() {
+            std::thread::yield_now();
+        }
+        let failed = std::panic::catch_unwind(|| {
+            let _writing = Writing(&path);
+            panic!("told to fail");
+        });
+        assert!(failed.is_err());
+        assert!(behind.join().unwrap(), "it was not written");
+        assert!(!state.read().scene.is_saving());
+        assert!(save_now(&state, &path, None).is_ok());
     }
 
     fn snapshot_of(state: &StateArc) -> level_io::LevelSnapshot {
