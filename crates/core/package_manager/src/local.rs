@@ -96,7 +96,7 @@ fn free_folder(project: &Path, id: &str) -> Result<(String, PathBuf)> {
     Ok((path, folder))
 }
 
-/// Make `packages/<id>/`, an empty content package, and list it.
+/// Make `packages/<id>/` as [`new_package`] does, and list it.
 pub fn new_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()> {
     check_package_id(id)?;
     let (before, lock) = agreed(project)?;
@@ -112,13 +112,6 @@ pub fn new_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()>
     let (path, folder) = free_folder(project, id)?;
     let result = (|| -> Result<()> {
         new_package(&folder, id)?;
-        // The id table: with it the content folder is one git keeps.
-        let table = folder.join("content").join("asset_ids.json");
-        virtual_fs::create_file(
-            &table,
-            engine_fs::file_index::asset_id_manifest([]).as_slice(),
-        )
-        .map_err(|e| disk_error(&table, e))?;
         let (manifest, _) = read(project, id, &path)?;
         let descriptor = project::set_local(&before.descriptor, id, &path)?;
         let mut packages = lock.packages.clone();

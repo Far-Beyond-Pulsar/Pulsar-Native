@@ -830,10 +830,12 @@ fn a_new_package_passes_its_check_and_a_published_id_may_not_go() {
     let folder = world.temp.path().join("authoring");
     package_manager::new_package(&folder, "acme.new").unwrap();
     assert!(package_manager::new_package(&folder, "acme.new").is_err());
+    let check = || world.with(|ctx| package_manager::check_package(ctx, &folder).unwrap());
+    // As made, before its author puts anything in it.
+    assert!(check().problems.is_empty());
     let class = folder.join("content/Rock.class");
     std::fs::create_dir_all(&class).unwrap();
     std::fs::write(class.join("class.json"), "{\"class_id\":\"first\"}").unwrap();
-    let check = || world.with(|ctx| package_manager::check_package(ctx, &folder).unwrap());
     assert!(check().problems.is_empty());
 
     let repository = Repository::init(&folder).unwrap();
@@ -869,6 +871,16 @@ fn a_new_package_is_in_the_project_and_writable() {
         .text("Pulsar.lock")
         .contains("path = \"packages/me.kit\""));
     assert_eq!(status(&world.cache(), &project).unwrap(), Status::Ready);
+    // The same files as `new_package` makes, outside a project.
+    let outside = world.temp.path().join("outside");
+    package_manager::new_package(&outside, "me.kit").unwrap();
+    for file in ["pulsar-package.toml", "README.md", "content/asset_ids.json"] {
+        assert_eq!(
+            world.text(&format!("packages/me.kit/{file}")),
+            std::fs::read_to_string(outside.join(file)).unwrap(),
+            "{file}"
+        );
+    }
 
     let _lease = mount_installed(&world.cache(), &project).unwrap();
     let shown = project.join("plugins/me.kit/data.txt");

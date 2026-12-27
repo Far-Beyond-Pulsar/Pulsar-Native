@@ -28,7 +28,8 @@ pub struct CheckReport {
     pub warnings: Vec<String>,
 }
 
-/// A new, empty content package in `folder`, which must not exist or be empty.
+/// A new content package in `folder`, which must not exist or be empty. It has
+/// no asset yet, and passes [`check_package`] as it is.
 pub fn new_package(folder: &Path, id: &str) -> Result<()> {
     check_package_id(id)?;
     if virtual_fs::is_symlink(folder).unwrap_or(false) {
@@ -47,14 +48,18 @@ pub fn new_package(folder: &Path, id: &str) -> Result<()> {
         "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ndescription = \"\"\nlicense = \"\"\n# The oldest engine it works with.\n# engine = \"{}\"\ncontent = \"content\"\n",
         crate::engine_version()
     );
+    // The id table, empty. A package has at least one file in its content
+    // folder, and git keeps no folder without one.
+    let ids = engine_fs::file_index::asset_id_manifest([]);
     let readme = format!(
         "# {id}\n\nFiles in `content/` are shown to projects as `plugins/{id}/`.\nRefer to them by that path. Publish a version by pushing the tag `v0.1.0`.\n"
     );
-    for (path, text) in [
-        (folder.join(MANIFEST_FILE), manifest),
-        (folder.join("README.md"), readme),
+    for (path, data) in [
+        (folder.join(MANIFEST_FILE), manifest.into_bytes()),
+        (folder.join("README.md"), readme.into_bytes()),
+        (content.join("asset_ids.json"), ids),
     ] {
-        virtual_fs::create_file(&path, text.as_bytes()).map_err(|e| disk_error(&path, e))?;
+        virtual_fs::create_file(&path, &data).map_err(|e| disk_error(&path, e))?;
     }
     Ok(())
 }
