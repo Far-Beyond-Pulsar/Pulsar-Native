@@ -331,6 +331,8 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_open_scene))
             .on_action(cx.listener(Self::on_save_scene))
             .on_action(cx.listener(Self::on_save_scene_as))
+            .on_action(cx.listener(Self::on_split_into_regions))
+            .on_action(cx.listener(Self::on_convert_to_one_file))
             // Transform tools - KEYBOARD: Q/W/E/R
             .on_action(cx.listener(Self::on_select_tool))
             .on_action(cx.listener(Self::on_move_tool))

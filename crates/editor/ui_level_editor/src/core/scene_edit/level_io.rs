@@ -270,7 +270,10 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
             modified: now,
             editor_version: env!("CARGO_PKG_VERSION").into(),
         },
-        world_settings,
+        world_settings: match split {
+            Some(_) => world_settings,
+            None => world_settings.of_one_file(),
+        },
         editor,
     };
     if let Some(split) = split {
