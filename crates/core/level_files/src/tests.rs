@@ -368,6 +368,36 @@ fn an_interrupted_save_is_finished_or_never_was() {
     assert_eq!(names(&read(&project.level).unwrap().level).len(), 3);
 }
 
+/// The person takes back what a save that failed half way had written.
+#[test]
+fn a_save_after_a_failed_one_writes_its_files_again() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let lamp = id_of(&level, "Lamp");
+    let mut changed = level.clone();
+    change(&mut changed, "Inn")["name"] = "Tavern".into();
+    changed["world_settings"]["level_streaming"] = false.into();
+    let objects = changed["objects"].as_array_mut().unwrap();
+    objects.retain(|it| it["name"] != "Lamp");
+    objects.push(object("well", "Well", None));
+
+    // The header is written last, and cannot be.
+    let aside = project.folder.path().join("aside");
+    std::fs::rename(&project.level, &aside).unwrap();
+    std::fs::create_dir_all(project.level.join("in the way")).unwrap();
+    let deleted = HashSet::from([lamp.clone()]);
+    let failed = split.save(&project.level, &changed, &deleted, &|_, _| {});
+    assert!(failed.is_err());
+    let file = |id: &str| objects_folder(&project.level).join(file_of(id));
+    assert!(!file(&lamp).exists() && file("well").exists(), "half way");
+    std::fs::remove_dir_all(&project.level).unwrap();
+    std::fs::rename(&aside, &project.level).unwrap();
+
+    save(&project, &mut split, &level, &["well"]);
+    assert_eq!(read(&project.level).unwrap().level, level);
+}
+
 #[test]
 fn a_split_that_was_interrupted_leaves_the_level() {
     let folder = tempfile::tempdir().unwrap();

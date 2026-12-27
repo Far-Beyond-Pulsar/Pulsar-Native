@@ -80,8 +80,8 @@ impl OnDisk {
 /// What the editor knows of the files of a level that is open ([`Handle`]).
 pub struct Files {
     on_disk: OnDisk,
-    /// Objects the world was given when the level opened. One of these that is
-    /// not there any more was deleted.
+    /// Objects the world was given when the level opened, and those that a save
+    /// wrote or tried to. One of these that is not there any more was deleted.
     came_in: HashSet<ObjectId>,
     /// The region of every object the files have, but for those that are in
     /// none.
@@ -439,7 +439,17 @@ pub(super) fn save(
             .level()
             .save_in_order(path, &level, &deleted, &places, &describe),
     };
-    let saved = saved.map_err(|e| failed(&e))?;
+    let saved = match saved {
+        Ok(saved) => saved,
+        Err(error) => {
+            // The files may have some of these already. If they are taken back
+            // before the next save, that one deletes them.
+            if elsewhere.is_none() {
+                lock(open).came_in.extend(here);
+            }
+            return Err(failed(&error));
+        }
+    };
     for id in &saved.missing {
         if closed.contains(id) {
             continue;

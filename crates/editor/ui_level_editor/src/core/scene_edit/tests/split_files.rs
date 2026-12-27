@@ -25,6 +25,10 @@ fn object_files(level: &Path) -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
     for part in std::fs::read_dir(level_files::objects_folder(level)).unwrap() {
         let part = part.unwrap().path();
+        // The journal of a save.
+        if !part.is_dir() {
+            continue;
+        }
         for file in std::fs::read_dir(part).unwrap() {
             let file = file.unwrap().path();
             let text = std::fs::read_to_string(&file).unwrap();
@@ -108,6 +112,33 @@ fn an_edit_writes_the_files_of_what_it_changed() {
     assert_eq!(names(again), names(world));
     let copy = duplicate_object(again, &inn).unwrap();
     assert!(level_files::is_unique_id(&copy), "{copy}");
+}
+
+/// An object that a failed save wrote is taken back before the next one.
+#[test]
+fn a_save_after_a_failed_one_leaves_nothing_of_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    save(world, &path);
+    let well = add_folder(world, "Well", None);
+
+    // The header is written last, and cannot be.
+    let aside = folder.path().join("aside");
+    std::fs::rename(&path, &aside).unwrap();
+    std::fs::create_dir_all(path.join("in the way")).unwrap();
+    let mut snapshot = snapshot_level(world, &ClassRegistry::default(), None, Default::default());
+    snapshot.split = files_of(world);
+    assert!(level_io::write_level(snapshot, &path).is_err());
+    assert_eq!(object_files(&path).len(), 5, "half way");
+    std::fs::remove_dir_all(&path).unwrap();
+    std::fs::rename(&aside, &path).unwrap();
+
+    assert!(remove_object(world, &well));
+    save(world, &path);
+    assert_eq!(object_files(&path).len(), 4);
 }
 
 #[test]
