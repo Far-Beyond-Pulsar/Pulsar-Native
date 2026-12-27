@@ -11,6 +11,7 @@ use engine_backend::scene::SceneWorldExt;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use installed_plugins::fluids_plugin::fluids_component::FluidStateComponent;
+use installed_plugins::physics_plugin::wait_idle;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -135,11 +136,14 @@ fn states(game: &TickLoop) -> usize {
     count
 }
 
+/// Plays `frames` frames, `each` after every one. No frame starts before
+/// physics is done with the last: it makes the ground on its own thread, and a
+/// headless game does not wait for a clock.
 fn play(
     game: &mut TickLoop,
     content: &ContentRoot,
     frames: u64,
-    each: impl FnMut(&mut TickLoop, u64),
+    mut each: impl FnMut(&mut TickLoop, u64),
 ) {
     let report = standalone::run_headless_with(
         game,
@@ -147,7 +151,10 @@ fn play(
         frames,
         HeadlessHooks {
             after_load: None,
-            after_tick: Some(Box::new(each)),
+            after_tick: Some(Box::new(|game: &mut TickLoop, frame| {
+                wait_idle(game.session());
+                each(game, frame);
+            })),
         },
     )
     .expect("the headless run completes");

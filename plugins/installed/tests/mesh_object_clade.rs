@@ -42,6 +42,16 @@ const CAMERA: EditorCameraState = EditorCameraState {
     pitch: 0.0,
 };
 
+/// Among the branches, inside the tree's bounding sphere, where the whole-plant proxy never
+/// draws (`clade_draws_proxy`), at any render scale. From [`CAMERA`] the tree may be small
+/// enough for its proxy, which the tier view paints as other virtual geometry, not as a
+/// composed plant.
+const NEAR: EditorCameraState = EditorCameraState {
+    position: [0.0, 3.0, 2.6],
+    yaw: 0.0,
+    pitch: 0.0,
+};
+
 /// The tests set the engine's settings and project, which the process shares.
 static ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -104,8 +114,19 @@ fn shot(target: &Target, renderer: &HelioRenderer) -> Shot {
     Shot { depth, color }
 }
 
-/// Renders until the depth holds still and `ready` accepts the frame.
+/// Renders from [`CAMERA`] until the depth holds still and `ready` accepts the frame.
 fn settle(
+    target: &Target,
+    renderer: &mut HelioRenderer,
+    what: &str,
+    ready: impl FnMut(&HelioRenderer, &Shot) -> bool,
+) -> Shot {
+    settle_from(CAMERA, target, renderer, what, ready)
+}
+
+/// [`settle`] from `camera`.
+fn settle_from(
+    camera: EditorCameraState,
     target: &Target,
     renderer: &mut HelioRenderer,
     what: &str,
@@ -114,7 +135,7 @@ fn settle(
     let mut last: Option<Shot> = None;
     let mut still = 0;
     target
-        .until(renderer, CAMERA, what, |renderer| {
+        .until(renderer, camera, what, |renderer| {
             let now = shot(target, renderer);
             still = match &last {
                 Some(last) if now.differing(last) <= STILL_TEXELS => still + 1,
@@ -189,6 +210,7 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
     let mut state = LevelEditorState::new();
     let mut first = renderer(&state);
     let empty = settle(&target, &mut first, "empty", |_, _| true);
+    let empty_near = settle_from(NEAR, &target, &mut first, "empty near", |_, _| true);
 
     let id = add_object(&mut state, "tree");
     components::add_component(
@@ -207,8 +229,12 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
         renderer.editor_mailbox().set_viewport_debug_mode(mode);
     };
     let tier = VgDebugView::PlantTier.id();
+    let classic_near = settle_from(NEAR, &target, &mut first, "classic near", |_, shot| {
+        shot.differing(&empty_near) > 500
+    });
+    let covered_near = classic_near.differing(&empty_near);
     debug(&mut first, tier);
-    let classic_tier = settle(&target, &mut first, "classic tier view", |_, _| true);
+    let classic_tier = settle_from(NEAR, &target, &mut first, "classic tier view", |_, _| true);
     debug(&mut first, 0);
 
     // About as much of the frame as the mesh: an object taken out of the classic draws and not
@@ -222,8 +248,8 @@ fn a_mesh_object_with_a_clade_draws_it_and_off_restores_the_mesh() {
         mesh_plants_named(renderer) == 1 && like_the_mesh(shot)
     });
     debug(&mut first, tier);
-    settle(&target, &mut first, "clade tier view", |_, shot| {
-        shot.composed_pixels() > classic_tier.composed_pixels() + covered / 4
+    settle_from(NEAR, &target, &mut first, "clade tier view", |_, shot| {
+        shot.composed_pixels() > classic_tier.composed_pixels() + covered_near / 4
     });
     debug(&mut first, 0);
 
