@@ -385,12 +385,27 @@ impl PluginManagerWindow {
             self.reload_again = true;
             return;
         }
-        self.catalog_task = Some(cx.in_task(
+        self.catalog_task = Some(cx.try_in_task(
             TaskDescription::new("Read the extensions", "plugins", TaskDuration::Short),
             |_| load(),
-            |this, (model, mut project), cx| {
+            |this, read, cx| {
                 this.catalog_task = None;
                 let again = std::mem::take(&mut this.reload_again);
+                let (model, mut project) = match read {
+                    Ok(read) => read,
+                    // What is shown stays. Only a change asks again: a read
+                    // that keeps failing must not be retried forever.
+                    Err(failed) => {
+                        if let Some(project) = this.project.as_mut() {
+                            project.error = Some(failed.to_string());
+                        }
+                        if again {
+                            this.reload(cx);
+                        }
+                        cx.notify();
+                        return;
+                    }
+                };
                 // A read that started before the change of trust does not
                 // consume its error: the one asked for after it shows it.
                 if let Some(project) = project.as_mut() {
