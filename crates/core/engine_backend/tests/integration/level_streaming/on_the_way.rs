@@ -148,3 +148,56 @@ fn a_copy_of_an_object_does_not_keep_its_cell_out() {
     assert_eq!(world.entity_for("copied"), Some(copy));
     assert!(streaming.changes().failed.is_empty());
 }
+
+/// Bring the cells around the start in one unit of work at a time until the
+/// object `id` is in the world.
+fn load_until(streaming: &mut LevelStreaming, world: &mut World, id: &str) {
+    for _ in 0..1000 {
+        if has(world, id) {
+            return;
+        }
+        assert!(!streaming.step(world, &[[0.0; 3]], Duration::ZERO));
+    }
+    panic!("{id} never came");
+}
+
+/// A server destroys an object that is about to come in here.
+#[test]
+fn what_is_destroyed_while_its_cell_comes_in_does_not_come() {
+    let row = |n: u32| object(&format!("o{n}"), f64::from(n), None, block(0.1));
+    let (mut world, cells) = load((0..5).map(row).collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    load_until(&mut streaming, &mut world, "o1");
+    assert!(!has(&world, "o3"));
+    streaming.destroy("o3");
+    for x in [0.0, 5000.0, 0.0] {
+        go(&mut streaming, &mut world, x);
+        assert!(!has(&world, "o3"), "at {x}");
+    }
+    assert_eq!(ids(&world), ["o0", "o1", "o2", "o4"]);
+    assert!(!streaming.is_streamed_out("o3"));
+}
+
+/// Play destroys an object before what hangs under it is in.
+#[test]
+fn a_cell_comes_in_without_the_tree_that_was_destroyed_on_the_way() {
+    let mut objects = vec![
+        object("before", 0.0, None, block(1.0)),
+        object("tree", 1.0, None, block(1.0)),
+    ];
+    let leaf = |n: u32| object(&format!("leaf{n}"), 0.0, Some("tree"), block(1.0));
+    objects.extend((0..4).map(leaf));
+    objects.push(object("after", 2.0, None, block(1.0)));
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    load_until(&mut streaming, &mut world, "leaf0");
+    assert!(!has(&world, "leaf3"));
+    let tree = world.entity_for("tree").unwrap();
+    world.despawn_tree(tree);
+    for _ in 0..2 {
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["after", "before"]);
+        assert!(streaming.changes().failed.is_empty());
+        go(&mut streaming, &mut world, 5000.0);
+    }
+}

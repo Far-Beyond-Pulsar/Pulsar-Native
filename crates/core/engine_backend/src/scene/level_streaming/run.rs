@@ -39,9 +39,24 @@ pub(super) enum Presence {
     Stays,
 }
 
+/// The objects of a cell that are on their way in.
+struct Loading {
+    file: Arc<SceneFile>,
+    hydration: LevelHydration,
+}
+
+impl Loading {
+    /// Those that were put into the world so far.
+    fn spawned(&self) -> impl Iterator<Item = (&SceneObject, Entity)> {
+        // They come in the order of the file.
+        let spawned = self.hydration.spawned().iter().copied();
+        self.file.objects.iter().zip(spawned)
+    }
+}
+
 /// What is left to do of a cell that is on its way in or out.
 enum Work {
-    Load(Box<LevelHydration>),
+    Load(Box<Loading>),
     Unload {
         /// Its next unit to look at.
         unit: usize,
@@ -674,12 +689,8 @@ impl LevelStreaming {
     }
 
     /// The cell's objects that play has not destroyed or kept.
-    fn begin_load(
-        &mut self,
-        world: &World,
-        cell: usize,
-        all: Arc<SceneFile>,
-    ) -> Option<Box<LevelHydration>> {
+    fn begin_load(&mut self, world: &World, cell: usize) -> Option<Box<Loading>> {
+        let all = self.plan.cells[cell].file.clone()?;
         let units = self.plan.cells[cell].units.clone();
         let start = self.plan.units[units.start].objects().start;
         let mut objects: Option<Vec<SceneObject>> = None;
@@ -715,8 +726,8 @@ impl LevelStreaming {
                 Arc::new(part_of(&all, objects, components))
             }
         };
-        match LevelHydration::of_part(file) {
-            Ok(hydration) => Some(Box::new(hydration)),
+        match LevelHydration::of_part(Arc::clone(&file)) {
+            Ok(hydration) => Some(Box::new(Loading { file, hydration })),
             Err(error) => {
                 self.failed(cell, &error.to_string());
                 None
@@ -726,18 +737,16 @@ impl LevelStreaming {
 
     fn load(&mut self, world: &mut World, cell: usize, budget: Duration) -> Did {
         let begun = match self.work.remove(&cell) {
-            Some(Work::Load(hydration)) => Some(hydration),
-            _ => {
-                let file = self.plan.cells[cell].file.clone();
-                file.and_then(|file| self.begin_load(world, cell, file))
-            }
+            Some(Work::Load(loading)) => Some(loading),
+            _ => self.begin_load(world, cell),
         };
-        let Some(mut hydration) = begun else {
+        let Some(mut loading) = begun else {
             return Did::Failed;
         };
-        match hydration.step(world, budget) {
-            Ok(HydrationProgress::More) => Did::More(Work::Load(hydration)),
+        match loading.hydration.step(world, budget) {
+            Ok(HydrationProgress::More) => Did::More(Work::Load(loading)),
             Ok(HydrationProgress::Done(_)) => {
+                self.take_out_destroyed(world, &loading);
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] == Presence::Out {
                         self.units[unit] = Presence::In;
@@ -746,12 +755,35 @@ impl LevelStreaming {
                 Did::Done
             }
             Err(error) => {
-                for entity in hydration.spawned().iter().rev() {
-                    world.despawn_tree(*entity);
+                // What play destroyed since the load began may be what the rest
+                // hangs under. The rest comes in without it.
+                let gone = loading.spawned();
+                let gone = gone.filter(|(_, entity)| !world.is_alive(*entity));
+                self.destroyed.extend(gone.map(|(it, _)| it.id.clone()));
+                despawn(world, loading.hydration.spawned());
+                let again = self.begin_load(world, cell);
+                // Each new start has fewer objects, so it ends.
+                let fewer = |again: &Loading| again.file.objects.len() < loading.file.objects.len();
+                match again {
+                    Some(again) if fewer(&again) => Did::More(Work::Load(again)),
+                    _ => {
+                        self.failed(cell, &error.to_string());
+                        Did::Failed
+                    }
                 }
-                self.failed(cell, &error.to_string());
-                Did::Failed
             }
+        }
+    }
+
+    /// What was destroyed for good ([`Self::destroy`]) after the load of its
+    /// cell had begun came in with the others.
+    fn take_out_destroyed(&self, world: &mut World, loading: &Loading) {
+        let all = loading.spawned();
+        let gone = all.filter(|(object, _)| self.destroyed.contains(&object.id));
+        let gone: Vec<Entity> = gone.map(|(_, entity)| entity).collect();
+        if !gone.is_empty() {
+            despawn(world, &gone);
+            pulsar_scene_model::follow_indexes(world);
         }
     }
 
@@ -869,6 +901,16 @@ impl LevelStreaming {
         // load does this itself, in each of its steps.
         pulsar_scene_model::follow_indexes(world);
         Presence::Out
+    }
+}
+
+/// Take `objects`, parents before children, out of the world with all below
+/// them.
+fn despawn(world: &mut World, objects: &[Entity]) {
+    for entity in objects.iter().rev() {
+        if world.is_alive(*entity) {
+            world.despawn_tree(*entity);
+        }
     }
 }
 
