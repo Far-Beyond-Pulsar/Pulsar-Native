@@ -11,8 +11,9 @@ use std::sync::Arc;
 use engine_backend::scene::SceneWorldExt as _;
 use engine_fs::virtual_fs;
 use level_files::Region;
+use plugin_editor_api::undo::lock;
 
-use super::scene::SceneDomain;
+use super::scene::{SceneDomain, SceneEdit};
 use crate::scene_edit::level_io::{self, PreparedLevel};
 use crate::scene_edit::{classes, split_files, split_files::Handle, ObjectId};
 
@@ -113,17 +114,33 @@ impl SceneDomain {
         self.bump_revision(false);
     }
 
-    /// Open the closed regions that the objects `ids` are in, now: an edit is
-    /// about to change them. `false` when they cannot be read.
-    pub(super) fn open_regions_of(&mut self, ids: &[ObjectId]) -> bool {
-        let regions = split_files::closed_regions_of(&self.world(), ids);
-        self.read_and_open(&regions)
+    /// The closed regions that have to be open before the next undo, or with
+    /// `redo` the next redo. Every one for a plugin's edit, which does not say
+    /// what it changes.
+    pub(crate) fn regions_of_next_step(&self, redo: bool) -> BTreeSet<Region> {
+        let needs = {
+            let mut history = lock(self.history());
+            let next = if redo {
+                history.redo_entries_mut().next().map(|edit| &*edit)
+            } else {
+                history.undo_entries().next_back()
+            };
+            match next {
+                None => return BTreeSet::new(),
+                Some(SceneEdit::Extension(_)) => None,
+                Some(SceneEdit::Scene(delta)) => Some(delta.needs()),
+            }
+        };
+        match needs {
+            None => split_files::closed_regions(&self.world()),
+            Some(ids) => split_files::closed_regions_of(&self.world(), &ids),
+        }
     }
 
-    /// Open every region: a plugin's edit does not say what it changes. `false`
-    /// when they cannot be read.
-    pub(super) fn open_all_regions(&mut self) -> bool {
-        let regions = split_files::closed_regions(&self.world());
+    /// Open what the next step needs, now. `false` when it cannot be read: the
+    /// step has to stay in the history, as it may be read later.
+    pub(super) fn open_for_next_step(&mut self, redo: bool) -> bool {
+        let regions = self.regions_of_next_step(redo);
         self.read_and_open(&regions)
     }
 

@@ -326,6 +326,48 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     assert_eq!(editor.files(), before);
 }
 
+/// Another program has the file for a moment, or a merge left a conflict in it.
+#[test]
+fn an_undo_stays_when_its_region_cannot_be_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    editor.run(SceneCommand::SetName {
+        id: id.clone(),
+        name: "Mill".into(),
+    });
+    editor.save();
+    let name = format!("{id}.object");
+    let mut parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+    let file =
+        parts.find_map(|part| Some(part.unwrap().path().join(&name)).filter(|it| it.exists()));
+    let file = file.unwrap();
+    let text = std::fs::read(&file).unwrap();
+
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    for (redo, name) in [(false, "start-0"), (true, "Mill")] {
+        let step = || {
+            let mut state = editor.state.write();
+            if redo {
+                state.scene.redo()
+            } else {
+                state.scene.undo()
+            }
+        };
+        editor.save();
+        editor.state.write().scene.close_regions(&here).unwrap();
+        let saved = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "<<<<<<<").unwrap();
+        assert!(!step(), "it cannot be read");
+        std::fs::write(&file, saved).unwrap();
+        assert!(step(), "it is still there");
+        assert_eq!(editor.id(name), Some(id.clone()));
+        editor.state.write().scene.has_unsaved_changes = true;
+    }
+    editor.save();
+    assert_eq!(std::fs::read(&file).unwrap(), text);
+}
+
 /// What a plugin's tool did to an object.
 #[derive(Debug)]
 struct ToolEdit(String);
