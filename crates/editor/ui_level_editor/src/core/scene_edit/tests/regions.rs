@@ -219,7 +219,7 @@ fn an_undo_of_a_plugins_edit_finds_its_object() {
     let folder = tempfile::tempdir().unwrap();
     let editor = Editor::new(folder.path(), true);
     let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
-    let edit = Box::new(ToolEdit("start-4".into()));
+    let edit = Box::new(ToolEdit(editor.id("start-4").unwrap()));
     let mut state = editor.state.write();
     state.scene.commit_extension_edit(edit);
     state.scene.close_regions(&all).unwrap();
