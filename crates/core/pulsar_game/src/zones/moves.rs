@@ -139,7 +139,7 @@ pub enum ZoneError {
     )]
     OtherGround,
     #[error(
-        "this store is of a version of the game that divided the level among the zones in another way: go on with that version, or begin the world anew with an empty store for every zone"
+        "this store is of a version of the game that divided the level among the zones in another way: go on with that version, or give every zone an empty store, which begins the world anew and loses what was kept"
     )]
     OtherDivision,
     #[error("this store keeps a world that is not divided into zones")]

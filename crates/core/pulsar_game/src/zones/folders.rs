@@ -15,7 +15,9 @@ use pulsar_scenedb::{Entity, World};
 ///
 /// **Limit.** A folder that a script moves, hides or destroys is so in that
 /// script's zone only. What stands in it keeps its place in the world when it
-/// goes to another zone, and is under nothing there if the folder is gone.
+/// goes to another zone, and is under nothing there if the folder is gone. What
+/// is a player's goes with its place in the folder, and is misplaced in a zone
+/// where that stands elsewhere or is gone.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Folders(HashSet<String>);
 
