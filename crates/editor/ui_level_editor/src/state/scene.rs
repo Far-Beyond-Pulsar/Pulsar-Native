@@ -835,7 +835,7 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.undo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     if !self.open_regions_of(&delta.needs()) {
@@ -878,7 +878,7 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.redo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     if !self.open_regions_of(&delta.needs()) {

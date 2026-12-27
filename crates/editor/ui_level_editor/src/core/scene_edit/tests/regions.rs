@@ -10,11 +10,13 @@ use pulsar_class::ClassRegistry;
 use std::sync::Arc;
 
 use crate::core::commands::{execute_command, SceneCommand};
+use crate::extend::ExtensionUndo;
 use crate::scene_edit::level_io::{load_from_file, prepare_regions};
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
 use crate::state::regions::RegionsBusy;
 use crate::state::LevelEditorState;
+use crate::state::SceneDomain;
 use crate::ui::save::save_now;
 
 fn object(name: &str, x: f64) -> SceneObjectData {
@@ -192,6 +194,38 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     let before = editor.files();
     editor.save();
     assert_eq!(editor.files(), before);
+}
+
+/// What a plugin's tool did to an object.
+#[derive(Debug)]
+struct ToolEdit(String);
+
+impl ExtensionUndo for ToolEdit {
+    fn label(&self) -> String {
+        "Tool".into()
+    }
+
+    fn undo(&mut self, scene: &mut SceneDomain) -> bool {
+        scene.world().entity_for(&self.0).is_some()
+    }
+
+    fn redo(&mut self, scene: &mut SceneDomain) -> bool {
+        self.undo(scene)
+    }
+}
+
+#[test]
+fn an_undo_of_a_plugins_edit_finds_its_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let edit = Box::new(ToolEdit("start-4".into()));
+    let mut state = editor.state.write();
+    state.scene.commit_extension_edit(edit);
+    state.scene.close_regions(&all).unwrap();
+    assert!(state.scene.undo());
+    state.scene.close_regions(&all).unwrap();
+    assert!(state.scene.redo());
 }
 
 #[test]

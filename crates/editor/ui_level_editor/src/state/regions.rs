@@ -111,6 +111,13 @@ impl SceneDomain {
         self.bring_regions(&regions, true)
     }
 
+    /// Open every region: a plugin's edit does not say what it changes. `false`
+    /// when they cannot be read.
+    pub(super) fn open_all_regions(&mut self) -> bool {
+        let regions = split_files::closed_regions(&self.world());
+        self.bring_regions(&regions, true)
+    }
+
     /// Every closed region into the world, for a game to play in. They are
     /// still closed for the editor, which takes them out with the rest of what
     /// the game leaves.
