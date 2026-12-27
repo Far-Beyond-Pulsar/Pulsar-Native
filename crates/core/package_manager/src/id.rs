@@ -115,6 +115,21 @@ pub(crate) fn check_folder(folder: &str) -> Result<()> {
     Ok(())
 }
 
+/// The folder of a `path` package, relative to its project. Where the engine
+/// keeps its own files, and where code is built from, cannot be one: a package
+/// there could be written to by whatever writes its content.
+pub(crate) fn check_local_path(path: &str) -> Result<()> {
+    check_folder(path)?;
+    let first = path.split('/').next().unwrap_or(path);
+    let kept = ["plugins", "extensions", "src", "target"];
+    if first.starts_with('.') || kept.iter().any(|name| first.eq_ignore_ascii_case(name)) {
+        return refused(format!(
+            "`{path}` cannot hold a package: use a folder such as `packages/<id>`"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

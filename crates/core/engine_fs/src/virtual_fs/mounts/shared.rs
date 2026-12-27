@@ -59,7 +59,7 @@ unsafe impl Sync for HostMounts {}
 /// Changes when the shared types do in a way their sizes show; the number
 /// is raised by hand for one they do not show.
 fn layout() -> u64 {
-    const VERSION: u64 = 1;
+    const VERSION: u64 = 2;
     (VERSION << 48)
         | ((std::mem::size_of::<MountTable>() as u64) << 32)
         | ((std::mem::size_of::<ProjectRoot>() as u64) << 16)

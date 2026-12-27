@@ -6,6 +6,7 @@
 //! editor through [`ui_common::file_tabs`]. Without them nothing is open, so there
 //! is nobody to tell.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -48,6 +49,18 @@ pub(crate) fn hold_name(path: &Path, cx: &mut App) -> Option<String> {
     }
     let open = host(cx)?.open_in(path, cx)?;
     Some(format!("{} is still open in an editor", open.display()))
+}
+
+/// Those of `paths` that an editor tab has open, or has files open in: for a
+/// name chosen off the UI thread, which cannot ask the tabs itself. Asks the
+/// disk nothing.
+pub(crate) fn open_among(paths: impl Iterator<Item = PathBuf>, cx: &mut App) -> HashSet<PathBuf> {
+    let Some(host) = host(cx) else {
+        return HashSet::new();
+    };
+    paths
+        .filter(|path| host.open_in(path, cx).is_some())
+        .collect()
 }
 
 /// Whether a new file or folder may not be called `path`: one has the name, or
