@@ -1682,11 +1682,11 @@ fn a_reach_in_metres_is_the_same_at_any_scale() {
 /// Whether a body at `x` is to stay where it is.
 fn waits_at(world: &World, x: f64) -> bool {
     let at = pulsar_solids::Region::around(glam::DVec3::X * x, glam::DVec3::ONE);
-    let sources = pulsar_solids::sources(world);
-    let mut coming = sources
-        .iter()
-        .filter_map(|(_, placed)| placed.source.coming());
-    coming.any(|ground| ground.meets(&at))
+    let mut coming = Vec::new();
+    for (_, placed) in pulsar_solids::sources(world) {
+        placed.source.all_coming(&mut coming);
+    }
+    coming.iter().any(|ground| ground.meets(&at))
 }
 
 /// A body has its ground or waits for it, and goes on once it is read.

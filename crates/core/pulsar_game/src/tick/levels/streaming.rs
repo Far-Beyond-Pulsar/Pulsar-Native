@@ -140,6 +140,15 @@ impl TickLoop {
         }
     }
 
+    /// The server has an object `stable_id`, which is the level's or takes its
+    /// place: whatever is in the world under that name from now on stays there.
+    pub(crate) fn mirror_from_streaming(&mut self, world: &mut World, stable_id: &str) {
+        if let Some(streaming) = &mut self.levels.streaming {
+            streaming.give_way(world, stable_id);
+            streaming.keep(world, stable_id);
+        }
+    }
+
     /// The server destroyed the object `stable_id` of the level, which may not
     /// be here.
     pub(crate) fn destroyed_elsewhere(&mut self, stable_id: &str) {

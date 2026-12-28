@@ -67,7 +67,10 @@ fn floors(is_broken: bool) -> (LevelStreaming, Sender<()>) {
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        names: Vec::new(),
         store: None,
+        stand_ins: Vec::new(),
+        above: Vec::new(),
     };
     for n in 0..5 {
         let (id, x) = (format!("f{n}"), place(n));
@@ -133,11 +136,14 @@ fn falls_at(world: &mut World, n: i32) {
     );
 }
 
+/// Where nothing is.
+const AWAY: [[f64; 3]; 1] = [[-9000.0, 0.0, 0.0]];
+
 /// As a tick does, with the viewer where nothing is.
 fn tick(streaming: &mut LevelStreaming, world: &mut World) {
     streaming.follow_bodies(world);
     streaming.secure_bodies(world);
-    let _ = streaming.step(world, &[[-9000.0, 0.0, 0.0]], Duration::ZERO);
+    let _ = streaming.step(world, &AWAY, Duration::ZERO);
     streaming.hold_bodies(world);
 }
 
@@ -155,11 +161,21 @@ fn until_nobody_waits(streaming: &mut LevelStreaming, world: &mut World) {
 /// finds out.
 fn waits_at(world: &World, n: i32) -> bool {
     let at = Region::around(DVec3::new(place(n), 10.0, 5.0), DVec3::ONE);
+    let mut coming = Vec::new();
+    for (_, placed) in pulsar_solids::sources(world) {
+        placed.source.all_coming(&mut coming);
+    }
+    coming.iter().any(|ground| ground.meets(&at))
+}
+
+fn awaited(world: &World) -> Arc<dyn SolidSource> {
     let sources = pulsar_solids::sources(world);
-    let mut coming = sources
-        .iter()
-        .filter_map(|(_, placed)| placed.source.coming());
-    coming.any(|ground| ground.meets(&at))
+    let mut own = sources
+        .into_iter()
+        .filter(|(name, _)| *name == "level_streaming.awaited");
+    let (_, placed) = own.next().unwrap();
+    assert!(own.next().is_none(), "one for all cells");
+    placed.source
 }
 
 fn has(world: &World, n: i32) -> bool {
@@ -191,19 +207,77 @@ fn only_the_body_whose_ground_is_on_disk_waits() {
     assert!(!has(&world, 0) && !has(&world, 4), "nobody needs them");
 }
 
-/// Ground that cannot be read holds nobody for ever.
+/// It would fall out of the level. The disk is asked once, which is said once,
+/// and then there is nothing to do.
 #[test]
-fn a_body_goes_on_when_its_ground_cannot_be_read() {
+fn a_body_stays_where_its_ground_cannot_be_read() {
     let (mut streaming, let_read) = floors(true);
     let mut world = World::new();
     falls_at(&mut world, 3);
     tick(&mut streaming, &mut world);
     assert!(waits_at(&world, 3));
     let_read.send(()).unwrap();
-    until_nobody_waits(&mut streaming, &mut world);
-    assert!(!has(&world, 3));
+    let started = Instant::now();
+    while streaming.changes().failed.is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it is read");
+        std::thread::yield_now();
+        tick(&mut streaming, &mut world);
+    }
+    for _ in 0..3 {
+        tick(&mut streaming, &mut world);
+        assert!(!has(&world, 3) && waits_at(&world, 3));
+        // One that is asked for again waits for its turn, and is work.
+        assert!(streaming.is_settled(&AWAY));
+        assert!(streaming.changes().failed.is_empty());
+    }
+
+    // Others find their ground as before.
+    falls_at(&mut world, 1);
     tick(&mut streaming, &mut world);
-    assert!(!waits_at(&world, 3));
+    assert!(has(&world, 1) && !waits_at(&world, 1));
+    assert!(waits_at(&world, 3));
+}
+
+/// Whoever keeps ground compares the sources and reads all of it again when
+/// they are others. It is told where something changed, and of nothing else.
+#[test]
+fn awaited_ground_is_always_told_of_by_the_same_source() {
+    let (mut streaming, let_read) = floors(false);
+    let mut world = World::new();
+    let source = awaited(&world);
+    let cursor = source.changes(0, &mut Vec::new());
+    let mut changed = Vec::new();
+    tick(&mut streaming, &mut world);
+    assert_eq!(source.changes(cursor, &mut changed), cursor);
+    assert!(changed.is_empty() && source.coming().is_none());
+
+    for n in [3, 4] {
+        falls_at(&mut world, n);
+    }
+    tick(&mut streaming, &mut world);
+    let is_both = |changed: &[Region]| {
+        let at = |n: i32| Region::around(DVec3::new(place(n), 5.0, 5.0), DVec3::ONE);
+        let is_told = |n: i32| changed.iter().any(|region| region.meets(&at(n)));
+        changed.len() == 2 && is_told(3) && is_told(4)
+    };
+    let cursor = source.changes(cursor, &mut changed);
+    assert!(is_both(&changed), "they began: {changed:?}");
+    let around = source.coming().unwrap();
+    assert!(changed.iter().all(|place| around.holds(place)));
+
+    changed.clear();
+    tick(&mut streaming, &mut world);
+    assert_eq!(source.changes(cursor, &mut changed), cursor);
+    assert!(changed.is_empty(), "nothing is new: {changed:?}");
+
+    for _ in 0..2 {
+        let_read.send(()).unwrap();
+    }
+    until_nobody_waits(&mut streaming, &mut world);
+    source.changes(cursor, &mut changed);
+    assert!(is_both(&changed), "they are there: {changed:?}");
+    assert_eq!(source.coming(), None);
+    assert!(Arc::ptr_eq(&source, &awaited(&world)));
 }
 
 #[test]
@@ -234,7 +308,10 @@ fn ground_in_a_space_of_its_own_is_awaited_where_that_is() {
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        names: Vec::new(),
         store: None,
+        stand_ins: Vec::new(),
+        above: Vec::new(),
     };
     let grid = LevelGrid::new(&plan);
     let solid = Box3 {
