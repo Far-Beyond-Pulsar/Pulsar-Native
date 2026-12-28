@@ -79,9 +79,7 @@ impl Shared {
         self.met.remove(&zone);
     }
 
-    /// Tell the others what is not as it was at the last call. Call it before
-    /// [`hear`](Self::hear): what play set here gets its number before a
-    /// setting from elsewhere takes its place.
+    /// Tell the others what is not as it was at the last call.
     pub fn tell(&mut self, world: &World, mut say: impl FnMut(Zone, Word)) {
         for state in shared_states() {
             let Some(now) = (state.now)(world) else {
