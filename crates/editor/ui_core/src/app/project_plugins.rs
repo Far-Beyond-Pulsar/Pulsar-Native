@@ -48,9 +48,11 @@ pub(super) fn prune_external_files() {
                 TaskDuration::Short,
             ),
             |_| {
+                let project = engine_state::get_project_path().map(PathBuf::from);
                 pulsar_project::external::prune_superseded(
                     pulsar_plugins::installed(),
                     &TrustStore::user(),
+                    project.as_deref(),
                 )
                 .map(drop)
             },
