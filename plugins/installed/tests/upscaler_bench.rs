@@ -5,13 +5,14 @@
 //!
 //! Each upscaler and percentage is compared with a reference: the same view at twice the width and height
 //! (TSR at 100 %, settled), averaged down. For each:
-//!   still    after UPSCALER_BENCH_SETTLE frames at a fixed camera: `error`, the mean difference from the
-//!            reference (0..255 a channel), and `detail`, its share of the reference's local contrast
-//!            (1 = as sharp, less = softer, more = noisier or oversharpened);
+//!   still    at a fixed camera, once the picture stays the same UPSCALER_BENCH_SETTLE frames later: `error`, the
+//!            mean difference from the reference (0..255 a channel), and `detail`, its share of the reference's
+//!            local contrast (1 = as sharp, less = softer, more = noisier or oversharpened);
 //!   flicker  how much a pixel changes from frame to frame at that camera (0..255);
 //!   moving   the same `error` and `detail` on the last frame of a pan that ends at that camera;
-//!   gpu ms   the median of the graph's GPU time. A vendor's own work is in command buffers of its own, which the
-//!            graph's timer may not cover: `frame ms` is the time from submitting a frame to the card being done.
+//!   gpu ms   the median of the graph's GPU time, from its first command to its last, with the command buffers a
+//!            vendor's upscaler records itself;
+//!   frame ms the time from submitting a frame to the card being done.
 //! Every picture is written as a PNG, and each pass's median GPU time to `passes.csv`.
 //!
 //! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
@@ -422,12 +423,10 @@ fn upscalers_on_a_level() {
         let (mut gpu_ms, mut frame_ms, mut flicker) = (Vec::new(), Vec::new(), 0.0);
         let mut pass_ms = BTreeMap::<&'static str, Vec<f32>>::new();
         let mut last: Option<Picture> = None;
-        for i in 0..settle + 16 {
-            let ms = gpu.frame(&mut renderer, &target, camera, i);
-            if i < settle {
-                continue;
-            }
-            frame_ms.push(ms);
+        // Another render size asks for other detail, whose making the next row must not pay for.
+        gpu.load(&mut renderer, &target, camera, settle);
+        for i in 0..16 {
+            frame_ms.push(gpu.frame(&mut renderer, &target, camera, i));
             if let Some((total, passes)) = renderer.gpu_timings() {
                 gpu_ms.push(total);
                 for (pass, ms) in passes {
