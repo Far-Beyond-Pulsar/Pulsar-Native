@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -724,6 +725,48 @@ fn a_file_that_a_failed_save_left_out_is_written_again() {
 
     save(&project, &mut split, &level, &[]);
     assert_eq!(read(&project.level).unwrap().level, level);
+}
+
+#[test]
+fn what_a_killed_save_left_half_written_goes_when_the_level_opens() {
+    let project = split_town();
+    let before = files(project.folder.path());
+    let objects = objects_folder(&project.level);
+    let lamp = file_of(&id_of(&read(&project.level).unwrap().level, "Lamp"));
+    let (part, name) = lamp.split_once('/').unwrap();
+    let old = objects.join(part).join(format!(".{name}.36240.71.tmp"));
+    let journal = objects.join(".save.journal.36240.3.tmp");
+    let new = objects.join(part).join(format!(".{name}.36241.72.tmp"));
+    // Not of a save.
+    let note = objects.join(part).join("notes.tmp");
+    let of_another = objects.join(part).join(format!(".{name}.part.tmp"));
+    let leave = || {
+        for (file, minutes) in [
+            (&old, 20),
+            (&journal, 20),
+            (&new, 0),
+            (&note, 20),
+            (&of_another, 20),
+        ] {
+            std::fs::write(file, "{").unwrap();
+            let written = SystemTime::now() - Duration::from_secs(minutes * 60);
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(written).unwrap();
+        }
+    };
+    let open_whole = || drop(read(&project.level).unwrap());
+    let open_index = || drop(Index::open(&project.level, None).unwrap());
+    for open in [&open_whole as &dyn Fn(), &open_index] {
+        leave();
+        open();
+        assert!(!old.exists() && !journal.exists());
+        assert!(new.exists(), "a save may still be writing it");
+        assert!(note.exists() && of_another.exists());
+    }
+    for file in [&new, &note, &of_another] {
+        std::fs::remove_file(file).unwrap();
+    }
+    assert_eq!(files(project.folder.path()), before);
 }
 
 #[test]

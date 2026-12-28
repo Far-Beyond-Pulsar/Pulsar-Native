@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use crate::index::Index;
-use crate::journal::Changes;
+use crate::journal::{self, Changes};
 use crate::object::{file_of, Descriptor, Object};
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
@@ -396,15 +396,20 @@ fn with_missing<'a>(
     all
 }
 
-/// Every object file under `folder`, sorted.
+/// Every object file under `folder`, sorted. What killed saves left half written
+/// among them is deleted.
 pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
     if !virtual_fs::exists(folder)? {
         return Ok(Vec::new());
     }
-    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
+    let parts = virtual_fs::list_dir(folder)?;
+    journal::clear_left_behind(folder, &parts);
+    let parts = parts.into_par_iter();
     let parts = parts.filter(|part| part.is_dir).map(|part| {
         let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?.into_iter();
+        let files = virtual_fs::list_dir(&part)?;
+        journal::clear_left_behind(&part, &files);
+        let files = files.into_iter();
         let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
         Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
     });
