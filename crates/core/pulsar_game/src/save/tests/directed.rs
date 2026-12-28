@@ -120,7 +120,7 @@ impl Programs {
 
     fn start_server(&mut self) {
         let address = free_address();
-        let arguments = format!("{} {} --host {address}", self.shared, self.worlds());
+        let arguments = format!("{} {} --host {address} --stdin", self.shared, self.worlds());
         let server = run(self.dir.path(), &arguments);
         self.servers.insert(address, server);
     }
@@ -211,24 +211,19 @@ fn a_director_splits_a_world_and_its_servers_may_end() {
     println!("split after {split:?}");
     let character = pawn(&programs.player);
 
-    // One that is told to stop hands its zone over, and ends. Windows has no
-    // signal that one program sends another to ask that.
-    #[cfg(unix)]
-    {
-        let stops = servers(&programs.numbers())[0].clone();
-        let mut stopping = programs.servers.remove(&stops).unwrap();
-        let pid = stopping.0.id().to_string();
-        let told = std::process::Command::new("kill").arg(&pid).status();
-        assert!(told.unwrap().success());
-        let took = programs.until("another has its zone", |numbers, _| {
-            let up = servers(numbers);
-            up.len() == ZONES && !up.contains(&stops)
-        });
-        println!("handed over after {took:?}");
-        assert!(stopping.0.wait().unwrap().success());
-        programs.start_server();
-        programs.until_whole("it goes on", ZONES);
-    }
+    // One that is told to stop hands its zone over, and ends.
+    let stops = servers(&programs.numbers())[0].clone();
+    let mut stopping = programs.servers.remove(&stops).unwrap();
+    let mut input = stopping.0.stdin.take().unwrap();
+    writeln!(input, "stop").unwrap();
+    let took = programs.until("another has its zone", |numbers, _| {
+        let up = servers(numbers);
+        up.len() == ZONES && !up.contains(&stops)
+    });
+    println!("handed over after {took:?}");
+    assert!(stopping.0.wait().unwrap().success());
+    programs.start_server();
+    programs.until_whole("it goes on", ZONES);
 
     let mut longest = Duration::ZERO;
     for kill in 0..kills {
