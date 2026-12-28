@@ -21,6 +21,7 @@ use ui_common::in_task::InTask as _;
 use super::ops::{self, News, Running};
 use super::state::{size, Activity, Failure, FailureKind, Job, Notice, Preview, Session};
 use super::CodeState;
+use crate::components::render_external;
 use crate::model::{Entry, PackageRow, PackageState};
 use crate::screen::PluginManagerWindow;
 use editor_task_queue::{TaskDescription, TaskDuration};
@@ -1203,6 +1204,17 @@ impl PluginManagerWindow {
                 .iter()
                 .map(|(id, name)| text_line(format!("{name} ({id})"), cx)),
         );
+        body.extend(review.external.iter().map(|files| {
+            let text = t!(
+                "Packages.Code.VendorFiles",
+                name = files.name,
+                version = files.version,
+                vendor = files.vendor,
+                host = files.host,
+                size = size(files.bytes)
+            );
+            text_line(text.into_owned(), cx)
+        }));
         body.push(heading(t!("Packages.Code.Crates").into_owned(), cx));
         if review.crates.is_empty() {
             body.push(text_line(t!("Packages.Code.NoCrates").into_owned(), cx));
@@ -1444,6 +1456,7 @@ impl PluginManagerWindow {
             );
         }
         let samples = self.render_samples(info, idle, cx);
+        let vendors = (!entry.external.is_empty()).then(|| render_external(entry, cx));
 
         v_flex()
             .id("package-details")
@@ -1460,6 +1473,7 @@ impl PluginManagerWindow {
                     .map(|line| text_line(line, cx)),
             )
             .child(h_flex().pt_2().gap_2().flex_wrap().children(actions))
+            .children(vendors)
             .children(change_version)
             .children(edit)
             .children(samples)

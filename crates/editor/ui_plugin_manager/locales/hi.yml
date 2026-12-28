@@ -150,6 +150,7 @@ Packages.Button.Confirm.AddCode: "जोड़ें और कोड जाँ�
 Packages.Code.Title: "%{id} %{version} का नेटिव कोड"
 Packages.Code.Warning: "ये प्लगइन नेटिव कोड हैं। प्रोजेक्ट बिल्ड या प्ले होने पर यह इस कंप्यूटर पर आपके अधिकारों के साथ चलता है। केवल तभी अनुमति दें जब आप इसके लेखक पर भरोसा करते हों।"
 Packages.Code.Plugins: "प्लगइन"
+Packages.Code.VendorFiles: "लाइसेंस स्वीकार करने के बाद यह %{host} से %{vendor} का %{name} %{version} डाउनलोड करना चाहता है (%{size})।"
 Packages.Code.Crates: "इंजन से बाहर के crate जो कंपाइल होंगे"
 Packages.Code.NoCrates: "इंजन के अपने crate के अलावा कोई नहीं।"
 Packages.Code.Scope: "अनुमति इस कंप्यूटर पर इन फ़ाइलों और इन crate के लिए है। फ़ाइलें या crate बदलने पर फिर पूछा जाएगा। Pulsar.lock में ये crate दर्ज होते हैं, इसलिए उसे commit करें।"
