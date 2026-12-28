@@ -5,15 +5,21 @@
 
 use std::sync::{Arc, Mutex};
 
+use glam::DVec3;
 use installed_plugins as _;
 
 use engine_backend::scene::{SceneWorldExt, Transform};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_game::save::SaveStore;
+use pulsar_game::save::{SaveStore, SlotInfo};
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
+use pulsar_scenedb::World;
 use pulsar_script_vm::Value as Script;
+use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::{
+    to_matrix, world_transform_of,
+};
+use pulsar_world_registry::pulsar_scene_model::TransformValue;
 use serde_json::{json, Value};
 
 #[path = "common/blueprint_game.rs"]
@@ -84,7 +90,6 @@ fn player_graph() -> Value {
 
 #[derive(Clone, Debug)]
 struct Seen {
-    y: f64,
     coins: i64,
     ticks: i64,
     saves_heard: i64,
@@ -94,11 +99,6 @@ struct Seen {
 fn see(game: &TickLoop) -> Option<Seen> {
     installed_plugins::physics_plugin::wait_idle(game.session());
     let store = game.scene_store.read();
-    let y = store
-        .world
-        .get::<Transform>(store.world.entity_for("body")?)?
-        .load()
-        .position[1];
     let player = store.world.entity_for("player")?;
     let driver = game.scripts.as_ref()?.lock().unwrap();
     let id = driver.instance_of(player)?.to_owned();
@@ -107,7 +107,6 @@ fn see(game: &TickLoop) -> Option<Seen> {
         other => panic!("{name}: {other:?}"),
     };
     Some(Seen {
-        y,
         coins: int("coins"),
         ticks: int("ticks"),
         saves_heard: int("saves_heard"),
@@ -115,8 +114,14 @@ fn see(game: &TickLoop) -> Option<Seen> {
     })
 }
 
-#[test]
-fn a_packaged_game_saves_and_loads_from_its_blueprints() {
+/// The level with [`player_graph`]'s object among `objects`, packaged and
+/// played for thirty ticks: what `look` made of each one, how the player's
+/// variables were with it, and the games saved.
+fn play<T: Clone + Send + 'static>(
+    mut objects: Vec<Value>,
+    mut components: Value,
+    look: fn(&World) -> T,
+) -> (Vec<(Seen, T)>, Vec<SlotInfo>) {
     let _one = ONE_GAME.lock().unwrap_or_else(|p| p.into_inner());
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
@@ -135,16 +140,15 @@ fn a_packaged_game_saves_and_loads_from_its_blueprints() {
         &player_graph(),
         json!([]),
     );
+    objects.push(object("player", 0.0));
+    components["player"] = json!([component(
+        "ClassInstance",
+        json!({ "class": "", "class_name": "Player" })
+    )]);
+    let settings = json!({ "gravity": [0.0, -9.81, 0.0] });
     write(
         &root.join("scene/a.level"),
-        &level(
-            vec![object("body", 100.0), object("player", 0.0)],
-            json!({
-                "body": [component("RigidBodyComponent", json!({})), component("ColliderComponent", json!({}))],
-                "player": [component("ClassInstance", json!({ "class": "", "class_name": "Player" }))],
-            }),
-            json!({ "gravity": [0.0, -9.81, 0.0] }),
-        ),
+        &level(objects, components, settings),
     );
     let out = tempfile::tempdir().unwrap();
     package_loose(root, out.path());
@@ -161,7 +165,7 @@ fn a_packaged_game_saves_and_loads_from_its_blueprints() {
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.set_save_dir(saves.path());
     game.enable_project_scripting().expect("scripting starts");
-    let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<(Seen, T)>>> = Arc::default();
     let sink = Arc::clone(&seen);
     let report = standalone::run_headless_with(
         &mut game,
@@ -170,49 +174,130 @@ fn a_packaged_game_saves_and_loads_from_its_blueprints() {
         HeadlessHooks {
             after_load: None,
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
-                sink.lock().unwrap().extend(see(game));
+                let Some(now) = see(game) else { return };
+                let looked = look(&game.scene_store.read().world);
+                sink.lock().unwrap().push((now, looked));
             })),
         },
     )
     .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(report.levels_loaded, ["scene/a.level", "scene/a.level"]);
     let seen = seen.lock().unwrap().clone();
+    (seen, SaveStore::at(saves.path()).slots())
+}
+
+/// Where in `seen` the game was saved, and the last tick before it was loaded.
+fn saved_and_last<T>(seen: &[(Seen, T)]) -> (usize, usize) {
+    let tick = |ticks| seen.iter().position(|(now, _)| now.ticks == ticks);
+    (tick(5).unwrap(), tick(20).unwrap())
+}
+
+fn place(world: &World, object: &str) -> TransformValue {
+    let object = world.entity_for(object).unwrap();
+    world_transform_of(world, object).unwrap()
+}
+
+#[test]
+fn a_packaged_game_saves_and_loads_from_its_blueprints() {
+    let (seen, slots) = play(
+        vec![object("body", 100.0)],
+        json!({
+            "body": [component("RigidBodyComponent", json!({})), component("ColliderComponent", json!({}))],
+        }),
+        |world| place(world, "body").position[1],
+    );
     let timeline = seen
         .iter()
         .map(|s| format!("{s:?}"))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(report.problems.is_empty(), "{:?}", report.problems);
-    assert_eq!(
-        report.levels_loaded,
-        ["scene/a.level", "scene/a.level"],
-        "{timeline}"
-    );
 
-    let saved = seen.iter().position(|s| s.ticks == 5).unwrap();
-    let last = seen.iter().position(|s| s.ticks == 20).unwrap();
-    let back = &seen[last + 1];
-    assert_eq!(seen[saved].coins, 42, "{timeline}");
+    let (saved, last) = saved_and_last(&seen);
+    let back = &seen[last + 1].0;
+    assert_eq!(seen[saved].0.coins, 42, "{timeline}");
     assert_eq!(back.ticks, 6, "the tick after the saved one\n{timeline}");
     assert_eq!(back.coins, 42, "not begin_play's\n{timeline}");
-    assert_eq!(seen[last].saves_heard, 1, "{timeline}");
+    assert_eq!(seen[last].0.saves_heard, 1, "{timeline}");
     assert_eq!(
-        (seen[last].loads_heard, seen.last().unwrap().loads_heard),
+        (seen[last].0.loads_heard, seen.last().unwrap().0.loads_heard),
         (0, 1),
         "{timeline}"
     );
     // The body is back where it was, and falls on as it did, with its speed.
-    assert!(seen[last].y < seen[saved].y - 0.1, "{timeline}");
+    assert!(seen[last].1 < seen[saved].1 - 0.1, "{timeline}");
     for tick in 0..8 {
-        let (first, again) = (&seen[saved + tick], &seen[last + 1 + tick]);
-        assert!((first.y - again.y).abs() < 1e-3, "{tick}: {timeline}");
+        let (first, again) = (seen[saved + tick].1, seen[last + 1 + tick].1);
+        assert!((first - again).abs() < 1e-3, "{tick}: {timeline}");
     }
 
-    let slots = SaveStore::at(saves.path()).slots();
     assert_eq!(slots.len(), 1);
     assert_eq!(
         (slots[0].slot.as_str(), slots[0].level.as_str()),
         ("slot one", "scene/a.level")
     );
+}
+
+/// A ship at 200 m/s that rolls, a crate thrown up in its hold and someone who
+/// walks there: loaded, all three go on as they did when the game was saved.
+#[test]
+fn a_game_saved_aboard_a_flying_ship_goes_on_aboard() {
+    let at = |id: &str, position: [f64; 3]| {
+        let mut object = object(id, 0.0);
+        object["transform"]["position"] = json!(position);
+        object
+    };
+    let mut deck = at("deck", [0.0, -2.5, 0.0]);
+    deck["parent"] = json!("ship");
+    let collider = |half: [f32; 3]| component("ColliderComponent", json!({ "half_extents": half }));
+    let (seen, _) = play(
+        vec![
+            at("ship", [0.0, 100.0, 0.0]),
+            deck,
+            at("crate", [2.0, 100.0, 0.0]),
+            at("crew", [-2.0, 99.0, 0.0]),
+        ],
+        json!({
+            "ship": [
+                component("RigidBodyComponent", json!({
+                    "mass": 50000.0, "gravity_scale": 0.0, "angular_damping": 0.0,
+                    "linear_velocity": [0.0, 0.0, -200.0], "angular_velocity": [0.0, 0.0, 1.0],
+                })),
+                collider([6.0, 4.0, 11.0]),
+                component("PhysicsGridComponent", json!({ "half_extents": [5.0, 3.0, 10.0] })),
+            ],
+            "deck": [collider([5.0, 0.5, 10.0])],
+            "crate": [
+                component("RigidBodyComponent", json!({ "linear_velocity": [0.0, 3.0, 1.0] })),
+                collider([0.25, 0.25, 0.25]),
+            ],
+            "crew": [component(
+                "CharacterControllerComponent",
+                json!({ "desired_velocity": [0.0, 0.0, 2.0] }),
+            )],
+        }),
+        |world| {
+            let ship = to_matrix(&place(world, "ship")).inverse();
+            let aboard = |id| ship.transform_point3(place(world, id).position.into());
+            let ship = place(world, "ship");
+            [DVec3::from(ship.position), aboard("crate"), aboard("crew")]
+        },
+    );
+    let (saved, last) = saved_and_last(&seen);
+    let [ship, load, crew] = seen[last].1;
+    assert!(ship.z < seen[saved].1[0].z - 40.0, "it flew on: {ship}");
+    assert!(load.y > seen[saved].1[1].y && crew.z > seen[saved].1[2].z);
+    // To the 5 mm the grid's own tests ask of a walk in a turning ship.
+    for tick in 0..8 {
+        let (first, again) = (seen[saved + tick].1, seen[last + 1 + tick].1);
+        for (what, (first, again)) in ["ship", "crate", "crew"]
+            .iter()
+            .zip(first.iter().zip(again))
+        {
+            let off = first.distance(again);
+            assert!(off < 5e-3, "{what}, {tick} ticks after the save: {off} m");
+        }
+    }
 }
 
 /// In the sublevel of `a.level`: counts its ticks and goes to `b.level` at the

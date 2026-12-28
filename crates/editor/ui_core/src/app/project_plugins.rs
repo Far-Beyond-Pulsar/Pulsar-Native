@@ -48,9 +48,11 @@ pub(super) fn prune_external_files() {
                 TaskDuration::Short,
             ),
             |_| {
+                let project = engine_state::get_project_path().map(PathBuf::from);
                 pulsar_project::external::prune_superseded(
                     pulsar_plugins::installed(),
                     &TrustStore::user(),
+                    project.as_deref(),
                 )
                 .map(drop)
             },
@@ -137,12 +139,14 @@ fn run(
 ) -> Result<(), String> {
     ctx.set_phase("Checking the project's plugins");
     let listed = engine_state::project_plugins(root).unwrap_or_default();
-    let Some(plan) = editor::plan(
+    let plan = editor::plan(
         root,
         &TrustStore::user(),
         pulsar_plugins::installed(),
         &listed,
-    ) else {
+    );
+    editor::forget_unplanned(root, plan.as_ref());
+    let Some(plan) = plan else {
         return Ok(());
     };
     for refused in &plan.refused {

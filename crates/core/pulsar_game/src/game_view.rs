@@ -132,6 +132,7 @@ impl GameView {
         self.freecam
             .lock()
             .fly(flown.as_secs_f32().min(0.1), &self.renderer);
+        let turn = self.renderer.begin_frame();
         // The shared world's camera drives the view when present (the view
         // target's, the best CameraComponent, a Camera-typed entity); the free
         // camera seeded from the editor view remains the fallback, on the
@@ -142,14 +143,14 @@ impl GameView {
         let cam = world_camera.unwrap_or_else(|| {
             let position = self.freecam.lock().position();
             let ground = self.renderer.camera_ground(position);
-            let mut freecam = self.freecam.lock();
-            freecam.follow_ground(ground);
-            freecam.to_render_camera()
+            let lens = self.renderer.plain_lens();
+            self.freecam.lock().stand(ground, lens)
         });
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let frame = self
             .renderer
             .prepare_frame(&cam.frame_view(aspect), [self.width, self.height]);
+        drop(turn);
         if let Err(e) = self.renderer.render(frame, &self.out_view) {
             tracing::error!("PiE render error: {:?}", e);
         }

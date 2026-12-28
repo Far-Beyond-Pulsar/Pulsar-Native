@@ -19,6 +19,7 @@ use git2::{
 use crate::id::GitHubRepo;
 use crate::lfs::{self, Pointer};
 use crate::project::disk_error;
+use crate::sign_in::{Login, SignIn};
 use crate::{refused, Context, Error, Result, GIT_SERVER_TIMEOUT_MS};
 
 /// A cached repository past this is fetched anew.
@@ -37,6 +38,9 @@ const UNWIND: Duration = Duration::from_secs(1);
 enum Signal<T> {
     /// Something arrived; with it, how much of the objects is here.
     Alive(Option<usize>),
+    /// git is being asked for a sign-in (`true`), or has answered. A person
+    /// may take their time over it.
+    Asking(bool),
     Done(T),
 }
 
@@ -53,6 +57,10 @@ impl<T> Pulse<T> {
         // Nobody listens after a stall.
         let _ = self.signals.send(Signal::Alive(percent));
         !self.given_up.load(Ordering::Relaxed)
+    }
+
+    fn asking(&self, asking: bool) {
+        let _ = self.signals.send(Signal::Asking(asking));
     }
 }
 
@@ -85,6 +93,7 @@ fn watched<T: Send + 'static>(
     })
     .map_err(|e| Error::Fetch(format!("{what}: {e}")))?;
     let mut last = Instant::now();
+    let mut asking = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
             given_up.store(true, Ordering::Relaxed);
@@ -108,7 +117,11 @@ fn watched<T: Send + 'static>(
                     percent(at);
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) if last.elapsed() >= stall => {
+            Ok(Signal::Asking(now)) => {
+                last = Instant::now();
+                asking = now;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if !asking && last.elapsed() >= stall => {
                 given_up.store(true, Ordering::Relaxed);
                 return Err(Error::Fetch(format!(
                     "{what}: the server stopped answering (nothing for {} seconds)",
@@ -136,30 +149,39 @@ enum Origin {
 pub struct Remotes {
     cache: PathBuf,
     origin: Origin,
+    sign_in: Arc<SignIn>,
 }
 
 impl Remotes {
-    pub fn github(cache: impl Into<PathBuf>) -> Self {
+    fn new(cache: PathBuf, origin: Origin) -> Self {
         Self {
-            cache: cache.into(),
-            origin: Origin::GitHub,
+            sign_in: Arc::new(SignIn::github(&cache)),
+            cache,
+            origin,
         }
+    }
+
+    pub fn github(cache: impl Into<PathBuf>) -> Self {
+        Self::new(cache.into(), Origin::GitHub)
     }
 
     /// Only what is in the cache: no network.
     pub fn offline(cache: impl Into<PathBuf>) -> Self {
-        Self {
-            cache: cache.into(),
-            origin: Origin::Offline,
-        }
+        Self::new(cache.into(), Origin::Offline)
     }
 
     /// Repositories below a folder of this machine, for tests. No file a
     /// person or a package writes can ask for this.
     pub fn folder(cache: impl Into<PathBuf>, repositories: impl Into<PathBuf>) -> Self {
+        Self::new(cache.into(), Origin::Folder(repositories.into()))
+    }
+
+    /// Repositories of a git server at `address`, signed in to with `sign_in`.
+    #[cfg(test)]
+    pub(crate) fn of_server(cache: &Path, address: &str, sign_in: SignIn) -> Self {
         Self {
-            cache: cache.into(),
-            origin: Origin::Folder(repositories.into()),
+            sign_in: Arc::new(sign_in),
+            ..Self::folder(cache, address)
         }
     }
 
@@ -179,7 +201,7 @@ impl Remotes {
         }
     }
 
-    fn cache_path(&self, repo: &GitHubRepo) -> PathBuf {
+    pub(crate) fn cache_path(&self, repo: &GitHubRepo) -> PathBuf {
         // An owner has no `_`, so two repositories never share a folder.
         self.cache.join(format!(
             "{}__{}.git",
@@ -248,16 +270,14 @@ impl Remotes {
                 let repository = Repository::open_bare(folder.join(&repo.owner).join(&repo.name))
                     .map_err(git)?;
                 let commit = Oid::from_str(commit).map_err(git)?;
-                let tree = repository
-                    .find_commit(commit)
-                    .and_then(|commit| commit.tree())
-                    .map_err(git)?;
-                let Ok(entry) = tree.get_path(Path::new(&path)) else {
-                    return Ok(None);
-                };
-                let blob = repository.find_blob(entry.id()).map_err(git)?;
-                let data = blob.content();
-                Ok(Some(data[..data.len().min(most + 1)].to_vec()))
+                start_of(&repository, commit, &path, most).map_err(git)
+            }
+            // A sign-in goes to github.com only, so what needs one is fetched.
+            Origin::GitHub if self.sign_in.of(repo).is_some() => {
+                let git = |e: git2::Error| fail(e.message().to_owned());
+                let commit = Oid::from_str(commit).map_err(git)?;
+                let repository = self.fetch(ctx, repo, commit)?;
+                start_of(&repository, commit, &path, most).map_err(git)
             }
             Origin::GitHub => {
                 let mut url = reqwest::Url::parse("https://raw.githubusercontent.com")
@@ -284,60 +304,91 @@ impl Remotes {
         }
     }
 
+    /// Whether GitHub shows `repo` only to those who sign in, which this then
+    /// has done. Asks GitHub unless it is known.
+    pub(crate) fn is_private(&self, ctx: &Context<'_>, repo: &GitHubRepo) -> Result<bool> {
+        if self.sign_in.of(repo).is_none() {
+            self.tags(ctx.cancel, repo)?;
+        }
+        Ok(self.sign_in.of(repo).is_some())
+    }
+
     /// The tags of a repository and the commit each names now.
     pub(crate) fn tags(
         &self,
         cancel: &AtomicBool,
         repo: &GitHubRepo,
     ) -> Result<Vec<(String, Oid)>> {
-        let url = self.url(repo)?;
-        let repository = self.open(repo)?;
-        let remotes = self.clone();
-        let name = repo.to_string();
-        watched(
-            &repo.to_string(),
-            STALL,
-            cancel,
-            |_| {},
-            move |_| remotes.list_tags(&repository, &name, &url),
-        )?
-    }
-
-    /// On the thread of [`watched`]: connecting and listing call nothing back.
-    fn list_tags(
-        &self,
-        repository: &Repository,
-        repo: &str,
-        url: &str,
-    ) -> Result<Vec<(String, Oid)>> {
-        let fetch = |e: git2::Error| Error::Fetch(format!("{repo}: {}", e.message()));
-        let mut remote = self.remote(repository, url)?;
-        let mut proxy = ProxyOptions::new();
-        proxy.auto();
-        let connection = remote
-            .connect_auth(Direction::Fetch, None, Some(proxy))
-            .map_err(fetch)?;
         let mut tags = std::collections::BTreeMap::new();
-        for head in connection.list().map_err(fetch)? {
-            // `name` panics on bytes that are not UTF-8, which a repository
-            // may hold; such a tag is not one of ours.
-            let name =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| head.name().to_owned()));
-            let Ok(name) = name else { continue };
+        for (name, id) in self.refs(cancel, repo)? {
             let Some(tag) = name.strip_prefix("refs/tags/") else {
                 continue;
             };
             // `tag^{}` is the commit an annotated tag points at.
             match tag.strip_suffix("^{}") {
                 Some(tag) => {
-                    tags.insert(tag.to_owned(), head.oid());
+                    tags.insert(tag.to_owned(), id);
                 }
                 None => {
-                    tags.entry(tag.to_owned()).or_insert(head.oid());
+                    tags.entry(tag.to_owned()).or_insert(id);
                 }
             }
         }
         Ok(tags.into_iter().collect())
+    }
+
+    /// The newest commit of a repository's default branch.
+    pub(crate) fn head(&self, cancel: &AtomicBool, repo: &GitHubRepo) -> Result<Oid> {
+        self.refs(cancel, repo)?
+            .into_iter()
+            .find_map(|(name, id)| (name == "HEAD").then_some(id))
+            .ok_or_else(|| Error::Fetch(format!("{repo} is empty")))
+    }
+
+    /// Every name a repository has, and what it names now.
+    fn refs(&self, cancel: &AtomicBool, repo: &GitHubRepo) -> Result<Vec<(String, Oid)>> {
+        let url = self.url(repo)?;
+        let repository = self.open(repo)?;
+        let remotes = self.clone();
+        let of = repo.clone();
+        watched(
+            &repo.to_string(),
+            STALL,
+            cancel,
+            |_| {},
+            move |pulse| remotes.list_refs(&repository, &of, &url, pulse),
+        )?
+    }
+
+    /// On the thread of [`watched`]: only a sign-in calls back.
+    fn list_refs<T>(
+        &self,
+        repository: &Repository,
+        repo: &GitHubRepo,
+        url: &str,
+        pulse: &Pulse<T>,
+    ) -> Result<Vec<(String, Oid)>> {
+        let fetch = |e: git2::Error| Error::Fetch(format!("{repo}: {}", e.message()));
+        let mut remote = self.remote(repository, url)?;
+        let mut proxy = ProxyOptions::new();
+        proxy.auto();
+        let mut callbacks = RemoteCallbacks::new();
+        callbacks.credentials(self.sign_in.callback(repo, |asking| pulse.asking(asking)));
+        let connection = remote
+            .connect_auth(Direction::Fetch, Some(callbacks), Some(proxy))
+            .map_err(fetch)?;
+        let mut refs = Vec::new();
+        for head in connection.list().map_err(fetch)? {
+            // `name` panics on bytes that are not UTF-8, which a repository
+            // may hold; such a name is not one of ours.
+            let name =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| head.name().to_owned()));
+            if let Ok(name) = name {
+                refs.push((name, head.oid()));
+            }
+        }
+        self.sign_in.worked(repo);
+        Ok(refs)
     }
 
     /// The cached repository, holding `commit`.
@@ -359,6 +410,7 @@ impl Remotes {
         let url = self.url(repo)?;
         (ctx.progress)(&format!("downloading {repo}"));
         let remotes = self.clone();
+        let of = repo.clone();
         let limit = ctx.limits.fetch_bytes;
         let mut shown = 0usize;
         let (repository, too_large, fetched) = watched(
@@ -373,7 +425,8 @@ impl Remotes {
             },
             move |pulse| {
                 let too_large = Cell::new(false);
-                let fetched = remotes.download(&repository, &url, commit, limit, &too_large, pulse);
+                let from = (&of, url.as_str());
+                let fetched = remotes.download(&repository, from, commit, limit, &too_large, pulse);
                 (repository, too_large.get(), fetched)
             },
         )?;
@@ -388,11 +441,12 @@ impl Remotes {
         Ok(repository)
     }
 
-    /// On the thread of [`watched`]: fetch `commit` of `url` into `repository`.
+    /// On the thread of [`watched`]: fetch `commit` of a repository and its
+    /// address into `repository`.
     fn download<T>(
         &self,
         repository: &Repository,
-        url: &str,
+        (repo, url): (&GitHubRepo, &str),
         commit: Oid,
         limit: u64,
         too_large: &Cell<bool>,
@@ -400,6 +454,7 @@ impl Remotes {
     ) -> Result<std::result::Result<(), git2::Error>> {
         let mut remote = self.remote(repository, url)?;
         let mut callbacks = RemoteCallbacks::new();
+        callbacks.credentials(self.sign_in.callback(repo, |asking| pulse.asking(asking)));
         callbacks.transfer_progress(|progress| {
             let over =
                 progress.received_bytes() as u64 > limit || progress.total_objects() > MAX_OBJECTS;
@@ -430,7 +485,38 @@ impl Remotes {
         }
         let refspec = format!("{commit}:refs/pulsar/{commit}");
         let result = remote.fetch(&[refspec.as_str()], Some(&mut options), None);
+        if result.is_ok() {
+            self.sign_in.worked(repo);
+        }
         Ok(result)
+    }
+
+    /// The login that the LFS server of `repo` is asked with: the one the
+    /// repository was opened with, or git's once the server `asked` for one.
+    fn lfs_login(
+        &self,
+        ctx: &Context<'_>,
+        repo: &GitHubRepo,
+        asked: bool,
+    ) -> Result<Option<Login>> {
+        if !asked {
+            return Ok(self.sign_in.of(repo));
+        }
+        let (sign_in, of) = (self.sign_in.clone(), repo.clone());
+        let what = format!("{repo}, Git LFS");
+        let login = watched(
+            &what,
+            STALL,
+            ctx.cancel,
+            |_| {},
+            move |pulse| {
+                pulse.asking(true);
+                sign_in.ask(&of)
+            },
+        )?;
+        login
+            .map(Some)
+            .map_err(|why| Error::Fetch(format!("{what}: {why}")))
     }
 
     /// Where the LFS object `oid` is kept. `oid` is 64 hex digits.
@@ -460,7 +546,13 @@ impl Remotes {
             return Ok(());
         }
         match &self.origin {
-            Origin::GitHub => lfs::download(ctx, repo, &missing, &|oid| self.lfs_object(oid)),
+            Origin::GitHub => lfs::download(
+                ctx,
+                repo,
+                &missing,
+                &|asked| self.lfs_login(ctx, repo, asked),
+                &|oid| self.lfs_object(oid),
+            ),
             Origin::Offline => Err(Error::Offline(repo.to_string())),
             Origin::Folder(folder) => {
                 let objects = folder
@@ -478,6 +570,23 @@ impl Remotes {
             }
         }
     }
+}
+
+/// The file at `path` in `commit`: at most `most` bytes and one more. `None`
+/// when there is none.
+fn start_of(
+    repository: &Repository,
+    commit: Oid,
+    path: &str,
+    most: usize,
+) -> std::result::Result<Option<Vec<u8>>, git2::Error> {
+    let tree = repository.find_commit(commit)?.tree()?;
+    let Ok(entry) = tree.get_path(Path::new(path)) else {
+        return Ok(None);
+    };
+    let blob = repository.find_blob(entry.id())?;
+    let data = blob.content();
+    Ok(Some(data[..data.len().min(most + 1)].to_vec()))
 }
 
 /// libgit2 otherwise follows a redirect to any host.
@@ -684,13 +793,13 @@ mod tests {
         let started = Instant::now();
 
         let repository = remotes.open(&repo).unwrap();
-        let (worker, address) = (remotes.clone(), url.clone());
+        let (worker, of, address) = (remotes.clone(), repo.clone(), url.clone());
         let listed = watched(
             "acme/pack",
             SHORT,
             &AtomicBool::new(false),
             |_| {},
-            move |_| worker.list_tags(&repository, "acme/pack", &address),
+            move |pulse| worker.list_refs(&repository, &of, &address, pulse),
         );
         assert!(
             matches!(&listed, Err(Error::Fetch(why)) if why.contains("stopped answering")),
@@ -706,7 +815,14 @@ mod tests {
             |_| {},
             move |pulse| {
                 let too_large = Cell::new(false);
-                worker.download(&repository, &url, commit, u64::MAX, &too_large, pulse)
+                worker.download(
+                    &repository,
+                    (&repo, &url),
+                    commit,
+                    u64::MAX,
+                    &too_large,
+                    pulse,
+                )
             },
         );
         assert!(

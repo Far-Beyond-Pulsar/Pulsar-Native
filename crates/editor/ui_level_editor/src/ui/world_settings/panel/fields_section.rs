@@ -21,14 +21,15 @@ use ui::{
 use super::names_field::names_row;
 use super::number_field::{automatic, number_input, shown};
 use super::{mark_world_settings_dirty, BlueprintCatalogState, WorldSettingsPanelImpl};
-use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::extend::{SettingPreset, SettingValue, WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
 use crate::world_settings_data::WorldSettingsData;
 use crate::WorldSettingsPanel;
 
 /// One field's widgets.
 pub(super) enum FieldWidget {
-    Toggle,
+    /// Buttons, which hold nothing.
+    Buttons,
     Text(Entity<InputState>),
     Number(Entity<InputState>),
     Vector3([Entity<InputState>; 3]),
@@ -73,6 +74,38 @@ fn toggle(settings: &WorldSettingsData, field: &WorldSettingField, default: bool
         .value(field.key)
         .and_then(Value::as_bool)
         .unwrap_or(default)
+}
+
+/// What the level has for `field`: stored, else its default.
+fn value_of(settings: &WorldSettingsData, field: &WorldSettingField) -> Option<SettingValue> {
+    Some(match field.default_value()? {
+        SettingValue::Bool(default) => SettingValue::Bool(toggle(settings, field, default)),
+        SettingValue::Number(default) => {
+            let stored = settings.value(field.key).and_then(Value::as_f64);
+            SettingValue::Number(stored.unwrap_or(default))
+        }
+    })
+}
+
+/// Store `value`, or nothing when that is what a level has anyway.
+fn store(settings: &mut WorldSettingsData, field: &WorldSettingField, value: SettingValue) {
+    let stored = match value {
+        value if field.default_value() == Some(value) => None,
+        SettingValue::Bool(value) => Some(json!(value)),
+        SettingValue::Number(value) => Some(json!(value)),
+    };
+    settings.set_value(field.key, stored);
+}
+
+/// The enabled fields `preset` sets, each with its value.
+fn fields_of<'a>(
+    preset: &'a SettingPreset,
+    fields: &'a [&'static WorldSettingField],
+) -> impl Iterator<Item = (&'static WorldSettingField, SettingValue)> + 'a {
+    preset.sets.iter().filter_map(|(key, value)| {
+        let field = fields.iter().find(|field| field.key == *key)?;
+        Some((*field, *value))
+    })
 }
 
 /// Label for a project file path: its file name without the extension.
@@ -150,9 +183,10 @@ impl WorldSettingsPanelImpl {
             .into_iter()
             .map(|field| {
                 let widget = match field.kind {
-                    WorldSettingKind::Toggle { .. } | WorldSettingKind::Switch { .. } => {
-                        FieldWidget::Toggle
-                    }
+                    WorldSettingKind::Toggle { .. }
+                    | WorldSettingKind::Switch { .. }
+                    | WorldSettingKind::Choice { .. }
+                    | WorldSettingKind::Presets { .. } => FieldWidget::Buttons,
                     WorldSettingKind::Text { placeholder }
                     | WorldSettingKind::Names { placeholder, .. } => {
                         let input = cx.new(|cx| {
@@ -399,7 +433,26 @@ impl WorldSettingsPanelImpl {
             .text_color(cx.theme().muted_foreground)
             .child((field.label)());
         match (&state.widget, field.kind) {
-            (FieldWidget::Toggle, WorldSettingKind::Toggle { default }) => {
+            (FieldWidget::Buttons, WorldSettingKind::Choice { options, .. }) => {
+                let now = value_of(settings, field);
+                let buttons = options.iter().map(|(name, value)| {
+                    let value = SettingValue::Number(*value);
+                    (name(), now == Some(value), vec![(field, value)])
+                });
+                self.choice_row(field, label, buttons.collect(), cx)
+            }
+            (FieldWidget::Buttons, WorldSettingKind::Presets { options }) => {
+                let fields: Vec<_> = self.fields.iter().map(|state| state.field).collect();
+                let buttons = options.iter().map(|preset| {
+                    let sets: Vec<_> = fields_of(preset, &fields).collect();
+                    let is_set = sets
+                        .iter()
+                        .all(|(field, value)| value_of(settings, field) == Some(*value));
+                    ((preset.label)(), is_set, sets)
+                });
+                self.choice_row(field, label, buttons.collect(), cx)
+            }
+            (FieldWidget::Buttons, WorldSettingKind::Toggle { default }) => {
                 let value = toggle(settings, field, default);
                 let level = self.state.clone();
                 h_flex()
@@ -424,7 +477,7 @@ impl WorldSettingsPanelImpl {
                     )
                     .into_any_element()
             }
-            (FieldWidget::Toggle, WorldSettingKind::Switch { turn }) => {
+            (FieldWidget::Buttons, WorldSettingKind::Switch { turn }) => {
                 let value = toggle(settings, field, false);
                 h_flex()
                     .w_full()
@@ -531,6 +584,45 @@ impl WorldSettingsPanelImpl {
             _ => div().into_any_element(),
         }
     }
+
+    /// `label` over a row of buttons: what each says, whether it is lit, and
+    /// the fields it sets.
+    fn choice_row(
+        &self,
+        field: &'static WorldSettingField,
+        label: impl IntoElement,
+        buttons: Vec<(
+            String,
+            bool,
+            Vec<(&'static WorldSettingField, SettingValue)>,
+        )>,
+        cx: &mut Context<WorldSettingsPanel>,
+    ) -> AnyElement {
+        let buttons = buttons
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, is_lit, sets))| {
+                let level = self.state.clone();
+                Button::new(format!("field-{}-{index}", field.id))
+                    .label(name)
+                    .small()
+                    .when(is_lit, |button| button.primary())
+                    .on_click(cx.listener(move |_panel, _event, _window, cx| {
+                        let mut state = level.write();
+                        for (field, value) in &sets {
+                            store(&mut state.scene.world_settings, field, *value);
+                        }
+                        mark_world_settings_dirty(&mut state);
+                        cx.notify();
+                    }))
+            });
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(label)
+            .child(h_flex().flex_wrap().gap_1().children(buttons))
+            .into_any_element()
+    }
 }
 
 fn unit_text(unit: &'static str, cx: &Context<WorldSettingsPanel>) -> impl IntoElement {
@@ -543,7 +635,64 @@ fn unit_text(unit: &'static str, cx: &Context<WorldSettingsPanel>) -> impl IntoE
 #[cfg(test)]
 mod tests {
     // Explicit imports: `super::*` would pull in gpui's own `test` macro.
-    use super::{asset_label, asset_message, list_assets, BlueprintCatalogState};
+    use super::{
+        asset_label, asset_message, fields_of, list_assets, store, value_of, BlueprintCatalogState,
+    };
+    use crate::extend::{SettingPreset, SettingValue, WorldSettingField, WorldSettingKind};
+    use crate::world_settings_data::WorldSettingsData;
+
+    #[test]
+    fn a_preset_is_lit_while_the_level_is_as_it_sets_it() {
+        const fn field(key: &'static str, kind: WorldSettingKind) -> WorldSettingField {
+            WorldSettingField {
+                origin: "",
+                id: key,
+                section: "",
+                section_title: String::new,
+                label: String::new,
+                order: 0,
+                key,
+                kind,
+            }
+        }
+        static FLOWS: WorldSettingField =
+            field("flows", WorldSettingKind::Toggle { default: true });
+        static CELL: WorldSettingField = field(
+            "cell",
+            WorldSettingKind::Choice {
+                default: 0.5,
+                options: &[],
+            },
+        );
+        let preset = |sets| SettingPreset {
+            label: String::new,
+            sets,
+        };
+        let usual = preset(&[
+            ("flows", SettingValue::Bool(true)),
+            ("cell", SettingValue::Number(0.5)),
+        ]);
+        // A field of a plugin that is off is left alone.
+        let still = preset(&[
+            ("flows", SettingValue::Bool(false)),
+            ("gone", SettingValue::Bool(false)),
+        ]);
+        let mut level = WorldSettingsData::default();
+        let is_lit = |level: &WorldSettingsData, preset: &SettingPreset| {
+            fields_of(preset, &[&FLOWS, &CELL])
+                .all(|(field, value)| value_of(level, field) == Some(value))
+        };
+        assert!(is_lit(&level, &usual) && !is_lit(&level, &still));
+        for (field, value) in fields_of(&still, &[&FLOWS, &CELL]) {
+            store(&mut level, field, value);
+        }
+        assert!(!is_lit(&level, &usual) && is_lit(&level, &still));
+        for (field, value) in fields_of(&usual, &[&FLOWS, &CELL]) {
+            store(&mut level, field, value);
+        }
+        assert!(is_lit(&level, &usual));
+        assert!(level.value("flows").is_none() && level.value("cell").is_none());
+    }
 
     #[test]
     fn only_files_of_the_fields_extensions_are_listed_with_project_relative_paths() {

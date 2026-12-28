@@ -41,6 +41,7 @@ impl<P: AssetPathValue> AssetPathEditor<P> {
     fn new(
         args: &PropertyEditorArgs<'_>,
         empty_text: &'static str,
+        names: Vec<String>,
         queries: Vec<AssetQuery>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -50,16 +51,8 @@ impl<P: AssetPathValue> AssetPathEditor<P> {
             .downcast_ref::<P>()
             .map(|value| value.path().to_owned())
             .unwrap_or_default();
-        let picker = cx.new(|cx| {
-            AssetPicker::new(
-                path.clone(),
-                Vec::new(),
-                project_root(),
-                queries,
-                window,
-                cx,
-            )
-        });
+        let picker =
+            cx.new(|cx| AssetPicker::new(path.clone(), names, project_root(), queries, window, cx));
         let subscriptions = vec![cx.subscribe_in(
             &picker,
             window,
@@ -118,6 +111,8 @@ impl<P: AssetPathValue> Render for AssetPathEditor<P> {
         let entity = cx.entity();
 
         let control = h_flex()
+            .flex_1()
+            .min_w_0()
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
@@ -174,7 +169,22 @@ pub fn asset_query_path_editor<P: AssetPathValue>(
     window: &mut Window,
     cx: &mut App,
 ) -> BoundPropertyEditor {
-    let entity = cx.new(|cx| AssetPathEditor::<P>::new(args, empty_text, queries, window, cx));
+    name_or_path_editor::<P>(args, empty_text, Vec::new(), queries, window, cx)
+}
+
+/// [`asset_query_path_editor`] for a property that also takes the name of
+/// something that comes with a plugin and has no file: it offers `names` with
+/// the project's.
+pub fn name_or_path_editor<P: AssetPathValue>(
+    args: &PropertyEditorArgs<'_>,
+    empty_text: &'static str,
+    names: Vec<String>,
+    queries: Vec<AssetQuery>,
+    window: &mut Window,
+    cx: &mut App,
+) -> BoundPropertyEditor {
+    let entity =
+        cx.new(|cx| AssetPathEditor::<P>::new(args, empty_text, names, queries, window, cx));
     BoundPropertyEditor::new(
         entity,
         |editor: &mut AssetPathEditor<P>, value: &P, _window, cx| editor.set_value(value, cx),

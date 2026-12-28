@@ -2,14 +2,14 @@
 //! caller that says it will review their code.
 //! Against repositories made here; no network.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use git2::{Oid, Repository, Signature};
 use package_manager::{
-    add, add_with_code, code_packages, installed, preview_add, AddRequest, Context, Limits, Lock,
-    Preview, Remotes, Version,
+    add, add_with_code, code_packages, installed, preview_add, record_crates, restore, update,
+    AddRequest, Context, Limits, Lock, Preview, Remotes, Version,
 };
 
 const PROJECT: &str = "[project]\nname = \"Test\"\n\n[plugins]\n\"pulsar.ui\" = false\n";
@@ -289,6 +289,110 @@ fn adding_with_code_writes_the_source_and_shows_only_the_content() {
         .is_empty());
 }
 
+const CRATE: &str = "serde 1.0.0 registry+https://github.com/rust-lang/crates.io-index \
+                     0123456789012345678901234567890123456789012345678901234567890123";
+
+#[test]
+fn the_crates_that_were_allowed_stay_in_the_lock_until_the_files_change() {
+    let world = World::new();
+    let project = world.project();
+    world.talk("talk", &[]);
+    world
+        .with(|ctx| add_with_code(ctx, &project, &World::request("talk")))
+        .unwrap();
+    let recorded = || {
+        let packages = code_packages(&world.cache(), &project).unwrap();
+        let crates = packages[0].locked_crates.iter().cloned();
+        crates.collect::<Vec<String>>()
+    };
+    assert!(recorded().is_empty());
+
+    let sha256 = code_packages(&world.cache(), &project).unwrap()[0]
+        .sha256
+        .clone();
+    let crates = BTreeSet::from([CRATE.to_owned()]);
+    assert!(
+        record_crates(&project, "acme.talk", &"0".repeat(64), &crates).is_err(),
+        "a person was shown other files"
+    );
+    record_crates(&project, "acme.talk", &sha256, &crates).unwrap();
+    assert_eq!(recorded(), [CRATE]);
+
+    // Other changes of the project's packages keep it.
+    world.release(
+        "rocks",
+        "v1.0.0",
+        &[
+            (
+                "pulsar-package.toml",
+                b"id = \"acme.rocks\"\nversion = \"1.0.0\"\ncontent = \"content\"\n",
+                FILE,
+            ),
+            ("content/rock.txt", b"rock", FILE),
+        ],
+    );
+    world
+        .with(|ctx| add(ctx, &project, &World::request("rocks")))
+        .unwrap();
+    world.with(|ctx| restore(ctx, &project, true)).unwrap();
+    assert_eq!(recorded(), [CRATE]);
+
+    // Other files are something else to look at.
+    let repository = world.repository("talk");
+    let manifest = b"id = \"acme.talk\"\nversion = \"1.1.0\"\nplugins = [\"plugin\"]\n";
+    let old = repository
+        .find_reference("refs/tags/v1.0.0")
+        .and_then(|tag| tag.peel_to_tree())
+        .unwrap();
+    let plugin = |name: &str| {
+        let entry = old.get_path(Path::new(name)).unwrap();
+        repository.find_blob(entry.id()).unwrap().content().to_vec()
+    };
+    world.release(
+        "talk",
+        "v1.1.0",
+        &[
+            ("pulsar-package.toml", manifest, FILE),
+            (
+                "plugin/pulsar-plugin.toml",
+                &plugin("plugin/pulsar-plugin.toml"),
+                FILE,
+            ),
+            ("plugin/Cargo.toml", &plugin("plugin/Cargo.toml"), FILE),
+            ("plugin/src/lib.rs", b"pub fn more() {}\n", FILE),
+        ],
+    );
+    world.with(|ctx| update(ctx, &project, None)).unwrap();
+    assert!(recorded().is_empty(), "{:?}", recorded());
+}
+
+#[test]
+fn a_lock_with_a_crate_that_is_not_one_is_refused() {
+    let world = World::new();
+    world.talk("talk", &[]);
+    world
+        .with(|ctx| add_with_code(ctx, &world.project(), &World::request("talk")))
+        .unwrap();
+    let text = std::fs::read_to_string(world.project().join("Pulsar.lock")).unwrap();
+    let with = |line: &str| Lock::parse(&format!("{text}crates = [{line:?}]\n"));
+    assert!(with(CRATE).is_ok());
+    assert!(with(
+        "cc 1.0.0 git+https://github.com/a/cc?rev=01#0123456789012345678901234567890123456789"
+    )
+    .is_ok());
+    for line in [
+        "",
+        "serde",
+        "serde 1.0.0",
+        "serde one registry+https://github.com/rust-lang/crates.io-index",
+        "../serde 1.0.0 registry+https://github.com/rust-lang/crates.io-index",
+        "serde 1.0.0 path+file:///etc",
+        "serde 1.0.0 registry+https://github.com/rust-lang/crates.io-index short",
+    ] {
+        assert!(with(line).is_err(), "{line:?}");
+    }
+}
+
 #[test]
 fn a_package_of_plugins_alone_shows_no_folder() {
     let world = World::new();
@@ -329,7 +433,7 @@ fn a_package_of_plugins_alone_shows_no_folder() {
 }
 
 #[test]
-fn a_plugin_that_downloads_from_a_vendor_is_not_added() {
+fn a_plugin_that_downloads_from_a_vendor_says_what_it_asks_for() {
     let world = World::new();
     let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     let descriptor = format!(
@@ -350,9 +454,15 @@ files = [{{ path = "x.dll", size = 4, sha256 = "{sha}" }}]
         "talk",
         &[("plugin/pulsar-plugin.toml", descriptor.as_bytes(), FILE)],
     );
-    let before = world.snapshot();
-    assert!(world
+    let preview = world
+        .with(|ctx| preview_add(ctx, &world.project(), &World::request("talk")))
+        .unwrap();
+    let asks = &preview.plugins[0].external[0];
+    assert_eq!(
+        (asks.vendor.as_str(), asks.host.as_str(), asks.bytes),
+        ("Example", "x.test", 7)
+    );
+    world
         .with(|ctx| add_with_code(ctx, &world.project(), &World::request("talk")))
-        .is_err());
-    assert_eq!(world.snapshot(), before);
+        .unwrap();
 }
