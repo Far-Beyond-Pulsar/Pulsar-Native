@@ -44,6 +44,11 @@ fn with(mut components: Value, more: &Value) -> Value {
 /// All of it in the same place, between half the range and all of it.
 fn at_80_metres() -> Vec<Value> {
     let passive = json!([{"class_name": "StreamingPassive", "data": {"target": ""}}]);
+    let mut ranged = object("ranged", 80.0, None, bush());
+    ranged["props"] = json!({"load_range": 100.0});
+    // Its collider may be made of the deck, which comes and goes by itself.
+    let mut frame = object("station", 0.0, None, floor(1.0));
+    frame["props"] = json!({"rigid_frame": true});
     vec![
         object("bush", 80.0, None, bush()),
         object("hedge", 80.0, None, bush()),
@@ -54,20 +59,28 @@ fn at_80_metres() -> Vec<Value> {
         object("over_floor", 80.0, None, bush()),
         object("its_floor", 1.0, Some("over_floor"), floor(1.0)),
         object("with_data", 80.0, None, with(bush(), &passive)),
+        ranged,
+        frame,
+        object("deck", 80.0, Some("station"), bush()),
         object("near", 30.0, None, bush()),
     ]
 }
 
 /// Those of [`at_80_metres`] that any choice brings in.
-const OTHERS: [&str; 7] = [
+const OTHERS: [&str; 9] = [
     "block",
+    "deck",
     "floor",
     "its_floor",
     "near",
     "over_floor",
+    "ranged",
     "solid_bush",
-    "with_data",
+    "station",
 ];
+
+/// How many [`at_80_metres`] has.
+const ALL: usize = 13;
 
 #[test]
 fn a_shorter_distance_leaves_out_scenery_and_nothing_else() {
@@ -78,7 +91,7 @@ fn a_shorter_distance_leaves_out_scenery_and_nothing_else() {
         go(&mut streaming, &mut world, 0.0);
         assert_eq!(ids(&world), OTHERS);
         go(&mut streaming, &mut world, 50.0);
-        assert_eq!(ids(&world).len(), 10, "nearer, all of it is there");
+        assert_eq!(ids(&world).len(), ALL, "nearer, all of it is there");
     }
 }
 
@@ -87,7 +100,7 @@ fn a_level_starts_with_scenery_as_far_as_the_rest() {
     let (mut world, cells) = load(at_80_metres());
     let mut streaming = LevelStreaming::new(cells.unwrap());
     go(&mut streaming, &mut world, 0.0);
-    assert_eq!(ids(&world).len(), 10);
+    assert_eq!(ids(&world).len(), ALL);
 }
 
 #[test]
@@ -100,7 +113,7 @@ fn the_distance_may_change_while_the_level_plays() {
     assert_eq!(ids(&world), OTHERS);
     streaming.set_scenery_distance(1.0);
     go(&mut streaming, &mut world, 0.0);
-    assert_eq!(ids(&world).len(), 10);
+    assert_eq!(ids(&world).len(), ALL);
     // Never none of it, nor further than the level says.
     streaming.set_scenery_distance(0.0);
     go(&mut streaming, &mut world, 75.0);
@@ -110,21 +123,37 @@ fn the_distance_may_change_while_the_level_plays() {
     assert!(has(&world, "bush"));
 }
 
-/// Two machines that chose differently speak of the same cells.
 #[test]
-fn a_level_is_divided_the_same_whatever_is_chosen() {
-    let loaded = |part: f64| {
-        let (mut world, cells) = load(at_80_metres());
-        let mut streaming = LevelStreaming::new(cells.unwrap());
-        streaming.set_scenery_distance(part);
-        go(&mut streaming, &mut world, 75.0);
-        let mut cells: Vec<_> = streaming.changes().loaded;
-        cells.sort_by_key(|cell| cell.id);
-        let all = streaming.cells().1;
-        (
-            all,
-            cells.into_iter().map(|cell| cell.id).collect::<Vec<_>>(),
-        )
+fn a_longer_distance_brings_in_scenery_from_beyond_the_range() {
+    let far = |id: &str, components: Value| object(id, 130.0, None, components);
+    let objects = vec![far("bush", bush()), far("block", block(1.0))];
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world).len(), 0);
+    streaming.set_scenery_distance(1.5);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["bush"]);
+}
+
+/// What names each other comes and goes together, so one that is no scenery
+/// keeps the other from being it.
+#[test]
+fn objects_that_name_each_other_are_scenery_only_together() {
+    let naming = |target: &str| {
+        let data = json!([{"class_name": "StreamingPassive", "data": {"target": target}}]);
+        with(bush(), &data)
     };
-    assert_eq!(loaded(0.5), loaded(1.0));
+    let near_wall = |x: f64, id: &str, wall: &str| {
+        let wall_of = object(wall, x, None, with(block(1.0), &naming(id)));
+        [object(id, x, None, naming(wall)), wall_of]
+    };
+    let mut objects = near_wall(80.0, "lamp", "switch").to_vec();
+    objects.push(object("a", 80.0, None, naming("b")));
+    objects.push(object("b", 80.0, None, naming("a")));
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.set_scenery_distance(0.5);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["lamp", "switch"]);
 }

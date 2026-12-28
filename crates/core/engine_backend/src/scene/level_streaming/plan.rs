@@ -346,10 +346,10 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             break;
         }
         let declared = reaches.get(record.class_name.as_str()).copied();
-        own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
         if let Some(Declared::Role(role)) = declared {
             let class = record.class_name.clone();
             own.reason = match role {
+                // Data goes with what it is on, scenery or not.
                 StreamingRole::Passive => continue,
                 StreamingRole::Behaviour => Some(KeptReason::BehaviourClass(class)),
                 StreamingRole::Resident => Some(KeptReason::ResidentClass(class)),
@@ -357,6 +357,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
+        own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
         let reach = declared.and_then(|declared| {
             let (Declared::Scaled(reach)
             | Declared::Scenery(reach)
@@ -440,6 +441,9 @@ impl Tree {
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
+        // Whether each object or one above it has something solid, which may be
+        // made of what is under it.
+        let mut in_solid: Vec<bool> = Vec::with_capacity(objects.len());
         // The range set for each object, or for the nearest one above it.
         let mut ranges: Vec<Option<f64>> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
@@ -490,6 +494,13 @@ impl Tree {
                 named.read(Some(index), value);
             }
             let mut own = own(object, &records, reaches);
+            let is_solid = |record: &ComponentRecord| {
+                let declared = reaches.get(record.class_name.as_str());
+                matches!(declared, Some(Declared::Solid(_)))
+            };
+            let is_in_solid = records.iter().any(is_solid)
+                || parent[index].is_some_and(|parent| in_solid[parent]);
+            in_solid.push(is_in_solid);
             let is_always = object.props.get(ALWAYS_LOADED_PROP) == Some(&Value::Bool(true))
                 || parent[index].is_some_and(|parent| always[parent]);
             always.push(is_always);
@@ -505,6 +516,8 @@ impl Tree {
             let above_it = || parent[index].and_then(|parent| ranges[parent]);
             let range = load_range_of(&object.props).or_else(above_it);
             ranges.push(range);
+            // A range that a designer set holds whatever a project chose.
+            own.scenery &= !is_in_solid && (range.is_none() || !own.has_components);
             let wanted = if own.has_components {
                 Wanted::of(own.metres, range)
             } else {

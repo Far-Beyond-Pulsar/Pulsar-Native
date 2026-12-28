@@ -23,8 +23,9 @@
 //!   that streaming does not take it for something play changed
 //!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
 //! - **scenery**: with `streams`, that it is only there to be seen: the game
-//!   goes on the same without it. An object made of nothing else, with nothing
-//!   solid in it, comes in from as far as the project's scenery distance says.
+//!   goes on the same without it. An object made of nothing else but
+//!   [`StreamingRole::Passive`] data, with nothing solid in or above it, comes in
+//!   from as far as the project's scenery distance says.
 //! - **solid**: the same for a class bodies stand on or run into, in metres: its
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place

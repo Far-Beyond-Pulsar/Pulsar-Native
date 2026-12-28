@@ -10,17 +10,18 @@ pub(super) const KEY: &str = "scenery_distance";
 
 /// How much of a level's load range its scenery gets
 /// (`streaming.scenery_distance`). What is solid, heard or acts by itself has
-/// all of it, whatever is chosen.
+/// just that, whatever is chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SceneryDistance {
     Low,
     Medium,
     #[default]
     High,
+    Ultra,
 }
 
 impl SceneryDistance {
-    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+    pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Ultra];
 
     /// The value stored in the settings database.
     pub fn key(self) -> &'static str {
@@ -28,6 +29,7 @@ impl SceneryDistance {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::Ultra => "ultra",
         }
     }
 
@@ -37,6 +39,7 @@ impl SceneryDistance {
             Self::Low => 0.5,
             Self::Medium => 0.75,
             Self::High => 1.0,
+            Self::Ultra => 1.5,
         }
     }
 
@@ -53,7 +56,7 @@ impl SceneryDistance {
 /// Its key and what the settings window shows of it.
 pub(super) fn entry() -> (&'static str, SchemaEntry) {
     let entry = SchemaEntry::new(
-        "From how far a level that streams brings in objects that are only there to be seen, such as meshes without a collider and lights. Low is half of the level's load range, Medium three quarters and High all of it. What is solid, makes a sound or acts by itself is not changed. Goes for a level from when it starts",
+        "From how far a level that streams brings in objects that are only there to be seen: static meshes without a collider, and lights. Low is half of the level's load range, Medium three quarters, High all of it and Ultra one and a half times as much. What is solid, makes a sound, acts by itself or has a Load Range of its own is not changed. A script finds an object by its name only while it is in the world, so set a Load Range for scenery that scripts look for",
         SceneryDistance::default().key(),
     )
     .label("Scenery Distance")
@@ -63,6 +66,7 @@ pub(super) fn entry() -> (&'static str, SchemaEntry) {
             DropdownOption::new("Low (50%)", SceneryDistance::Low.key()),
             DropdownOption::new("Medium (75%)", SceneryDistance::Medium.key()),
             DropdownOption::new("High (100%)", SceneryDistance::High.key()),
+            DropdownOption::new("Ultra (150%)", SceneryDistance::Ultra.key()),
         ],
     })
     .validator(Validator::string_one_of(
@@ -88,6 +92,6 @@ mod tests {
             handle.set(KEY, chosen.key()).unwrap();
             assert_eq!(SceneryDistance::from_config(bare), chosen);
         }
-        assert!(handle.set(KEY, "ultra").is_err());
+        assert!(handle.set(KEY, "highest").is_err());
     }
 }

@@ -27,8 +27,9 @@ fn at(id: &str, x: f64, components: Vec<Value>) -> Value {
     })
 }
 
-/// Which of `ids` a game brings in that starts with `chosen` as its distance.
-fn in_world(chosen: &str, ids: &[&'static str]) -> Vec<&'static str> {
+/// Which of `ids` a game brings in that starts with `chosen` as its distance, and
+/// into how many cells it divides the level.
+fn in_world(chosen: &str, ids: &[&'static str]) -> (Vec<&'static str>, usize) {
     use pulsar_settings::project::streaming::{NS, OWNER};
     let settings = global_config().owner_handle(NS, OWNER).unwrap();
     settings.set("scenery_distance", chosen).unwrap();
@@ -36,10 +37,11 @@ fn in_world(chosen: &str, ids: &[&'static str]) -> Vec<&'static str> {
     game.set_blocking_level_loads(true);
     game.request_level("a.level");
     game.process_level_requests().expect("it loads");
+    let (_, cells) = game.level_streaming().expect("it streams").cells();
     let store = game.scene_store.read();
     let here = ids.iter().copied();
-    here.filter(|id| store.world.entity_for(id).is_some())
-        .collect()
+    let here = here.filter(|id| store.world.entity_for(id).is_some());
+    (here.collect(), cells)
 }
 
 #[test]
@@ -75,6 +77,8 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
     pulsar_settings::register_all_settings(global_config());
 
     let all = ["near", "mesh", "light", "wall"];
-    assert_eq!(in_world("high", &all), all);
-    assert_eq!(in_world("low", &all), ["near", "wall"]);
+    let (high, cells) = in_world("high", &all);
+    assert_eq!(high, all);
+    // Two machines that chose differently speak of the same cells.
+    assert_eq!(in_world("low", &all), (vec!["near", "wall"], cells));
 }
