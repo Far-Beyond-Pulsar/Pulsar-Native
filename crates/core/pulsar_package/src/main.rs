@@ -646,17 +646,7 @@ fn listing(preview: &package_manager::Preview) -> String {
             line(2, format!("{how} the contract {contract}"));
         }
         for file in &plugin.external {
-            line(
-                2,
-                format!(
-                    "asks to download {} {} of {} from {} ({} bytes)",
-                    plain(&file.name),
-                    plain(&file.version),
-                    plain(&file.vendor),
-                    plain(&file.host),
-                    file.bytes
-                ),
-            );
+            line(2, asks_for(file));
         }
     }
     if !preview.plugins.is_empty() {
@@ -675,6 +665,17 @@ fn listing(preview: &package_manager::Preview) -> String {
         line(0, format!("note: {note}"));
     }
     out
+}
+
+fn asks_for(file: &package_manager::ExternalListing) -> String {
+    format!(
+        "asks to download {} {} of {} from {} ({} bytes)",
+        plain(&file.name),
+        plain(&file.version),
+        plain(&file.vendor),
+        plain(&file.host),
+        file.bytes
+    )
 }
 
 /// Print what the plugins of package `id` compile, and allow it when `yes`.
@@ -706,6 +707,12 @@ fn allow_package(
         println!("  none");
     }
     warn_of_other_hosts(&review.from_other_hosts());
+    for file in &review.external {
+        println!(
+            "{}; you accept its license in the Extensions window",
+            asks_for(file)
+        );
+    }
     if review.other_engine {
         match &review.engine {
             Some(version) => println!(

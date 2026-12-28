@@ -610,21 +610,7 @@ pub fn plan_add_with_code(ctx: &Context<'_>, project: &Path, request: &AddReques
             ));
         }
     }
-    let plan = finish(fetcher, before, &entries, chosen, &locals, notes)?;
-    // What a plugin downloads from a vendor is accepted and kept per plugin,
-    // and that is not wired up for packages yet.
-    if let Some(id) = plan
-        .snapshots
-        .iter()
-        .find(|(_, s)| s.plugins.iter().any(|p| !p.external.is_empty()))
-        .map(|(id, _)| id)
-    {
-        return refused(format!(
-            "`{id}` has a plugin that downloads files from a vendor, which a package's plugin \
-             cannot do yet"
-        ));
-    }
-    Ok(plan)
+    finish(fetcher, before, &entries, chosen, &locals, notes)
 }
 
 pub fn plan_remove(ctx: &Context<'_>, project: &Path, id: &str) -> Result<Plan> {
