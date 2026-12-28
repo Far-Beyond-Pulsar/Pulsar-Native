@@ -258,6 +258,8 @@ impl<K: AssetKind> Render for AssetRefEditor<K> {
         let muted = cx.theme().muted_foreground;
 
         let control = h_flex()
+            .flex_1()
+            .min_w_0()
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
