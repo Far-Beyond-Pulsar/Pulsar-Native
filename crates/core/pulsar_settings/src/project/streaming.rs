@@ -1061,13 +1061,16 @@ mod tests {
 
     /// Keys of the owner a reader outside the policy applies: the texture quality
     /// groups' legacy values (`helio_component::texture_groups::Quality`) and the
-    /// two caches (SceneDB's residency cache, the derived-data cache).
-    const READ_ELSEWHERE: [&str; 5] = [
+    /// two caches (SceneDB's residency cache, the derived-data cache), what a new
+    /// level starts as, and the scenery distance.
+    const READ_ELSEWHERE: [&str; 7] = [
         "coarse_texture_size",
         "max_texture_size",
         "cpu_cache_mb",
         "load_budget_mb",
         "derived_cache_mb",
+        SPLIT_NEW_LEVELS,
+        super::super::scenery::KEY,
     ];
 
     #[test]
