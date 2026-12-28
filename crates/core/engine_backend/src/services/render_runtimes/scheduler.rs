@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::headset::Share;
 use super::runtime::Runtime;
-use super::{global, FrameTarget, RenderRuntimes, RuntimeState, UpdateMode};
+use super::{global, FrameTarget, RenderRuntimes, RuntimeState};
 
 /// Raises the system timer resolution to 1 ms while held.
 ///
