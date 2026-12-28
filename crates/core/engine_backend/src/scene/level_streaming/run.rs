@@ -94,6 +94,8 @@ pub struct LevelStreaming {
     leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
+    /// Scenery comes in from less than the level's range.
+    is_scenery_near: bool,
     /// The component instances play wrote to.
     written: Written,
     /// The cells whose objects [`Self::keep`] has read. It is asked for many of
@@ -126,6 +128,7 @@ impl LevelStreaming {
             layers: vec![true; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
+            is_scenery_near: false,
             written: Written::default(),
             lent: Vec::new(),
             work: HashMap::new(),
@@ -144,9 +147,10 @@ impl LevelStreaming {
     /// Bring in what is only there to be seen
     /// ([`crate::scene::ClassSpec::scenery`]) from `part` of the level's range,
     /// a tenth to four times. A level starts with all of it, 1. Nothing else comes or
-    /// goes for it.
+    /// goes for it, and scenery that play changed does not leave for less.
     pub fn set_scenery_distance(&mut self, part: f64) {
         let part = if part.is_finite() { part } else { 1.0 };
+        self.is_scenery_near = part < 1.0;
         self.grid
             .set_scenery_distance(self.plan.settings, part.clamp(0.1, 4.0));
     }
@@ -971,7 +975,12 @@ impl LevelStreaming {
         if !as_authored {
             // A layer that is turned off goes, whoever holds what is in it.
             let is_off = self.is_off(cell);
-            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
+            // What play did is there from as far on every machine.
+            let is_near_scenery = self.is_scenery_near && self.plan.cells[cell].scenery;
+            if !is_whole
+                || !is_off
+                    && (is_near_scenery || is_held(&mut self.held, &mut self.held_now, world, &all))
+            {
                 return Presence::Stays;
             }
             let range = self.plan.units[unit].objects();

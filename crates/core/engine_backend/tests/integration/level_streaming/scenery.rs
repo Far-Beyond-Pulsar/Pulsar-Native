@@ -157,3 +157,21 @@ fn objects_that_name_each_other_are_scenery_only_together() {
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(ids(&world), ["lamp", "switch"]);
 }
+
+/// What a player did to a bush is seen from as far with every setting.
+#[test]
+fn scenery_that_play_changed_does_not_leave_for_a_short_distance() {
+    let bush_at = |id: &str| object(id, 80.0, None, bush());
+    let (mut world, cells) = load(vec![bush_at("cut"), bush_at("bush")]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave(|_| Default::default());
+    streaming.set_scenery_distance(0.5);
+    go(&mut streaming, &mut world, 80.0);
+    assert_eq!(ids(&world), ["bush", "cut"]);
+    let cut = world.entity_for("cut").unwrap();
+    let mut transform = world.get_mut::<Transform>(cut).unwrap();
+    transform.get_mut().position[1] = 0.5;
+    drop(transform);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["cut"]);
+}
