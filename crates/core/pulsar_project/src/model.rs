@@ -381,6 +381,7 @@ fn add_package_plugins(
             .iter()
             .map(|broken| format!("{}: {}", broken.dir, broken.message)),
     );
+    let external = trust.external();
     let mut used = BTreeMap::new();
     for package in found {
         let plugin = package.plugin;
@@ -412,12 +413,15 @@ fn add_package_plugins(
                 &package.package,
                 package.engine.as_ref(),
             ))
-        } else if !plugin.descriptor.external.is_empty() {
-            Some("a package's plugin cannot download files from a vendor yet".to_owned())
         } else if clashes {
             Some("the project already has a plugin with its id or a crate name".to_owned())
         } else {
-            conflict_with_engine(&plugin, index, engine, scripts)
+            // What a review resolves needs none of its vendor's files.
+            conflict_with_engine(&plugin, index, engine, scripts).or_else(|| {
+                (!reviewed)
+                    .then(|| external.lacking(&plugin.descriptor, HOST))
+                    .flatten()
+            })
         };
         match why {
             Some(why) => {

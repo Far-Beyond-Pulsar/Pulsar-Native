@@ -431,20 +431,22 @@ fn a_save_that_stopped_anywhere_is_finished_whole() {
     }
 }
 
-/// A tool wrote the level, each object on one line and its head last.
+/// The object in `text`, a file of one, on one line and with its head last: a tool
+/// may write it so.
+fn otherwise(text: &str) -> String {
+    let object: Value = serde_json::from_str(text).unwrap();
+    let mut other = format!("{{\"object\":{}", object["object"]);
+    if let Some(components) = object.get("components") {
+        other += &format!(",\"components\":{components}");
+    }
+    other + &format!(",\"descriptor\":{}}}", object["descriptor"])
+}
+
 #[test]
 fn an_object_that_is_only_written_otherwise_is_no_change() {
     let project = split_town();
-    let folder = objects_folder(&project.level);
-    for file in split::object_files(&folder).unwrap() {
-        let text = std::fs::read_to_string(&file).unwrap();
-        let object: Value = serde_json::from_str(&text).unwrap();
-        let mut other = format!("{{\"object\":{}", object["object"]);
-        if let Some(components) = object.get("components") {
-            other += &format!(",\"components\":{components}");
-        }
-        other += &format!(",\"descriptor\":{}}}", object["descriptor"]);
-        std::fs::write(&file, other).unwrap();
+    for (file, text) in files(&objects_folder(&project.level)) {
+        std::fs::write(file, otherwise(&text)).unwrap();
     }
     let before = files(project.folder.path());
     let Read {
@@ -454,8 +456,12 @@ fn an_object_that_is_only_written_otherwise_is_no_change() {
     assert_eq!(save(&project, &mut split, &level, &[]), Saved::default());
     assert_eq!(files(project.folder.path()), before);
 
-    change(&mut level, "Mill")["visible"] = false.into();
-    assert_eq!(save(&project, &mut split, &level, &[]).written, 1);
+    // Nor is it another program's, after a save of something else.
+    for name in ["Mill", "Inn", "Lamp"] {
+        change(&mut level, name)["visible"] = false.into();
+        let saved = save(&project, &mut split, &level, &[]);
+        assert_eq!((saved.written, saved.conflicts.len()), (1, 0), "{name}");
+    }
     assert_eq!(read(&project.level).unwrap().level, level);
 }
 
@@ -535,6 +541,37 @@ fn a_save_finishes_the_one_that_was_left() {
     assert_eq!(names(&level), ["Town", "Windmill", "Tavern", "Lamp"]);
 }
 
+/// Its journal says what the other window wrote, and is nowhere else.
+#[test]
+fn a_left_save_that_cannot_be_finished_is_not_written_over() {
+    let (project, folder, mut changes) = town_and_rename();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let inn = id_of(&level, "Inn");
+    let text = changes.write[&file_of(&inn)].replace(&inn, "well");
+    changes.write.insert(file_of("well"), text);
+    // A folder is where the file of the well should be.
+    let well = folder.join(file_of("well"));
+    std::fs::create_dir_all(well.join("in the way")).unwrap();
+    changes.note(&project.level, &folder).unwrap();
+    let journal = folder.join("save.journal");
+    let left = std::fs::read(&journal).unwrap();
+
+    change(&mut level, "Mill")["name"] = "Windmill".into();
+    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read(&journal).unwrap(), left);
+
+    std::fs::remove_dir_all(&well).unwrap();
+    save(&project, &mut split, &level, &[]);
+    let level = read(&project.level).unwrap().level;
+    let mut names = names(&level);
+    names.sort_unstable();
+    assert_eq!(names, ["Lamp", "Tavern", "Tavern", "Town", "Windmill"]);
+}
+
 /// Another branch is checked out after a save was interrupted.
 #[test]
 fn a_journal_leaves_files_that_are_others_by_now() {
@@ -547,6 +584,41 @@ fn a_journal_leaves_files_that_are_others_by_now() {
     assert!(!folder.join("save.journal").exists());
     let kept = std::fs::read_to_string(folder.join("save.journal.old")).unwrap();
     assert!(kept.contains("Tavern"));
+}
+
+/// The journal is the only copy of what the interrupted save was to write. The
+/// level can still be read, and saved once the journal has a place.
+#[test]
+fn a_journal_that_cannot_be_put_aside_is_not_written_over() {
+    let (project, folder, mut changes) = town_and_rename();
+    changes.note(&project.level, &folder).unwrap();
+    let (inn, text) = changes.write.first_key_value().unwrap();
+    std::fs::write(folder.join(inn), text.replace("Tavern", "Hotel")).unwrap();
+    // Every place is taken, and the last one by a folder, which no file replaces.
+    std::fs::write(folder.join("save.journal.old"), "").unwrap();
+    for number in 2..=7 {
+        std::fs::write(folder.join(format!("save.journal.old{number}")), "").unwrap();
+    }
+    let last = folder.join("save.journal.old8");
+    std::fs::create_dir_all(last.join("in the way")).unwrap();
+    let journal = folder.join("save.journal");
+    let left = std::fs::read(&journal).unwrap();
+
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    assert_eq!(names(&level), ["Town", "Mill", "Hotel", "Lamp"]);
+    let mut split = split.unwrap();
+    change(&mut level, "Mill")["name"] = "Windmill".into();
+    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read(&journal).unwrap(), left);
+
+    std::fs::remove_dir_all(&last).unwrap();
+    save(&project, &mut split, &level, &[]);
+    assert_eq!(std::fs::read(&last).unwrap(), left);
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(names(&level), ["Town", "Windmill", "Hotel", "Lamp"]);
 }
 
 /// Version control wrote the files with the line ends of the machine.
@@ -653,24 +725,56 @@ fn a_save_after_a_failed_one_writes_its_files_again() {
     objects.retain(|it| it["name"] != "Lamp");
     objects.push(object("well", "Well", None));
 
-    // The header is written last, and cannot be.
-    let aside = project.folder.path().join("aside");
-    std::fs::rename(&project.level, &aside).unwrap();
-    std::fs::create_dir_all(project.level.join("in the way")).unwrap();
+    // A folder is where the file of the well should be.
+    let folder = objects_folder(&project.level);
+    let file = |id: &str| folder.join(file_of(id));
+    std::fs::create_dir_all(file("well").join("in the way")).unwrap();
     let deleted = HashSet::from([lamp.clone()]);
-    let failed = split.save(&project.level, &changed, &deleted, &|_, _| {});
-    assert!(failed.is_err());
-    let file = |id: &str| objects_folder(&project.level).join(file_of(id));
-    assert!(!file(&lamp).exists() && file("well").exists(), "half way");
-    std::fs::remove_dir_all(&project.level).unwrap();
-    std::fs::rename(&aside, &project.level).unwrap();
+    let journal = folder.join("save.journal");
+    let mut fail = |level: &Value| {
+        let failed = split.save(&project.level, level, &deleted, &|_, _| {});
+        assert!(failed.is_err());
+        let text = std::fs::read_to_string(&journal).unwrap();
+        std::fs::remove_file(&journal).unwrap();
+        serde_json::from_str::<Changes>(text.lines().next().unwrap()).unwrap()
+    };
+    // How far a save gets is chance. The first one wrote the inn, the second one
+    // the others.
+    let inn = file_of(&id_of(&level, "Inn"));
+    let tavern = fail(&changed).write[&inn].clone();
+    std::fs::write(folder.join(&inn), &tavern).unwrap();
+    change(&mut changed, "Tavern")["name"] = "Hotel".into();
+    let changes = fail(&changed);
+    std::fs::remove_dir_all(file("well")).unwrap();
+    for (file, text) in &changes.write {
+        std::fs::write(folder.join(file), text).unwrap();
+    }
+    std::fs::write(folder.join(&inn), &tavern).unwrap();
+    std::fs::remove_file(file(&lamp)).unwrap();
 
-    save(&project, &mut split, &level, &["well"]);
+    // None of that is another program's change.
+    let saved = save(&project, &mut split, &level, &["well"]);
+    assert!(saved.conflicts.is_empty() && !saved.header_conflict);
     assert_eq!(read(&project.level).unwrap().level, level);
 }
 
-/// It failed before it changed a file. The person takes all of it back, so there is
-/// nothing left to write, and then what was in the way is gone.
+/// A save of `level` and a new object, the well, that fails before it changes a
+/// file. The result is what is in its way.
+fn fail_to_save(project: &Project, split: &mut SplitLevel, level: &Value) -> PathBuf {
+    let mut level = level.clone();
+    let objects = level["objects"].as_array_mut().unwrap();
+    objects.push(object("well", "Well", None));
+    let well = objects_folder(&project.level).join(file_of("well"));
+    // A file is where the folder of the well should be.
+    let in_the_way = well.parent().unwrap().to_owned();
+    std::fs::write(&in_the_way, "").unwrap();
+    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(failed.is_err());
+    in_the_way
+}
+
+/// The person takes all of it back, so that nothing is left to write. A save that
+/// says it is done must not be undone when the first one is finished.
 #[test]
 fn a_failed_save_that_was_taken_back_is_not_finished_later() {
     let project = split_town();
@@ -678,22 +782,17 @@ fn a_failed_save_that_was_taken_back_is_not_finished_later() {
     let mut split = split.unwrap();
     let mut changed = level.clone();
     change(&mut changed, "Inn")["name"] = "Tavern".into();
-    let objects = changed["objects"].as_array_mut().unwrap();
-    objects.push(object("well", "Well", None));
+    let in_the_way = fail_to_save(&project, &mut split, &changed);
+    let journal = objects_folder(&project.level).join("save.journal");
+    let left = std::fs::read(&journal).unwrap();
 
-    let folder = objects_folder(&project.level);
-    let well = folder.join(file_of("well"));
-    let in_the_way = well.parent().unwrap();
-    std::fs::write(in_the_way, "").unwrap();
-    let failed = split.save(&project.level, &changed, &HashSet::new(), &|_, _| {});
-    assert!(failed.is_err());
-    let journal = folder.join("save.journal");
-    assert!(journal.exists(), "it can still be finished");
+    let refused = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(refused.is_err());
+    assert_eq!(std::fs::read(&journal).unwrap(), left);
 
-    let saved = save(&project, &mut split, &level, &[]);
-    assert_eq!((saved.written, saved.deleted), (0, 0));
-    assert!(!journal.exists());
     std::fs::remove_file(in_the_way).unwrap();
+    let saved = save(&project, &mut split, &level, &["well"]);
+    assert!(saved.conflicts.is_empty() && !journal.exists());
     assert_eq!(read(&project.level).unwrap().level, level);
 }
 
@@ -706,24 +805,22 @@ fn a_file_that_a_failed_save_left_out_is_written_again() {
     let mut split = split.unwrap();
     let mut changed = level.clone();
     change(&mut changed, "Inn")["name"] = "Tavern".into();
-    changed["world_settings"]["level_streaming"] = false.into();
     let folder = objects_folder(&project.level);
-    let inn = folder.join(file_of(&id_of(&level, "Inn")));
+    let file = file_of(&id_of(&level, "Inn"));
+    let inn = folder.join(&file);
     let text = std::fs::read_to_string(&inn).unwrap();
-    std::fs::write(&inn, text.replace("\"Inn\"", "\"Tavern\"")).unwrap();
+    let theirs = otherwise(&text.replace("\"Inn\"", "\"Tavern\""));
+    std::fs::write(&inn, &theirs).unwrap();
 
-    // The header cannot be written.
-    let aside = project.folder.path().join("aside");
-    std::fs::rename(&project.level, &aside).unwrap();
-    std::fs::create_dir_all(project.level.join("in the way")).unwrap();
-    let failed = split.save(&project.level, &changed, &HashSet::new(), &|_, _| {});
-    assert!(failed.is_err());
+    let in_the_way = fail_to_save(&project, &mut split, &changed);
+    // Neither as one to write nor with what it held.
     let journal = std::fs::read_to_string(folder.join("save.journal")).unwrap();
-    assert!(!journal.contains("Tavern"), "it was left out");
-    std::fs::remove_dir_all(&project.level).unwrap();
-    std::fs::rename(&aside, &project.level).unwrap();
+    assert!(journal.contains(&file_of("well")) && !journal.contains(&file));
+    assert_eq!(std::fs::read_to_string(&inn).unwrap(), theirs);
+    std::fs::remove_file(in_the_way).unwrap();
 
-    save(&project, &mut split, &level, &[]);
+    let saved = save(&project, &mut split, &level, &["well"]);
+    assert!(saved.conflicts.is_empty());
     assert_eq!(read(&project.level).unwrap().level, level);
 }
 
@@ -1115,4 +1212,131 @@ fn what_has_no_place_is_in_no_region() {
         .unwrap();
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
     assert_eq!(part.regions, regions);
+}
+
+/// What another program changed since the level was read is not written over,
+/// neither by an edit nor by a deletion, until somebody says so.
+#[test]
+fn a_save_leaves_what_another_program_changed() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let (inn, lamp) = (id_of(&level, "Inn"), id_of(&level, "Lamp"));
+    let file = |id: &str| objects_folder(&project.level).join(file_of(id));
+    let replace = |file: &Path, old: &str, new: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(old));
+        std::fs::write(file, text.replace(old, new)).unwrap();
+    };
+    let town = id_of(&level, "Town");
+    replace(&file(&inn), "\"Inn\"", "\"Tavern\"");
+    replace(&file(&lamp), "\"Lamp\"", "\"Lantern\"");
+    let streaming = "\"level_streaming\": true";
+    replace(&project.level, streaming, "\"level_streaming\": false");
+    let theirs = files(project.folder.path());
+
+    change(&mut level, "Inn")["visible"] = false.into();
+    change(&mut level, "Mill")["visible"] = false.into();
+    level["world_settings"]["gravity"] = 3.into();
+    let list = level["objects"].as_array_mut().unwrap();
+    list.retain(|it| it["name"] != "Lamp");
+    let saved = save(&project, &mut split, &level, &[&lamp]);
+    let mut both = vec![inn.clone(), lamp.clone()];
+    both.sort_unstable();
+    assert_eq!(saved.conflicts, both);
+    assert!(saved.header_conflict);
+    assert_eq!((saved.written, saved.deleted), (1, 0), "the mill");
+    let now = files(project.folder.path());
+    let differ = theirs.iter().zip(&now).filter(|(old, new)| old != new);
+    assert_eq!(differ.count(), 1);
+    // It is refused again, and not only the first time.
+    assert_eq!(save(&project, &mut split, &level, &[&lamp]).conflicts, both);
+
+    split.keep(&project.level, &both).unwrap();
+    split.keep_header(&project.level).unwrap();
+    let saved = save(&project, &mut split, &level, &[&lamp]);
+    assert_eq!((saved.written, saved.deleted), (1, 1));
+    assert!(saved.conflicts.is_empty() && !saved.header_conflict);
+    let kept = read(&project.level).unwrap().level;
+    assert_eq!(names(&kept), ["Town", "Mill", "Inn"]);
+    assert_eq!(kept["world_settings"]["gravity"], 3);
+
+    // The file of the town is deleted, and its houses stay under it here.
+    std::fs::remove_file(file(&town)).unwrap();
+    change(&mut level, "Town")["locked"] = true.into();
+    let refused = save(&project, &mut split, &level, &[&lamp]);
+    assert_eq!(refused.conflicts, [town.clone()]);
+    split.keep(&project.level, &[town]).unwrap();
+    assert_eq!(save(&project, &mut split, &level, &[&lamp]).written, 1);
+    assert_eq!(names(&read(&project.level).unwrap().level), names(&level));
+
+    // It is one file now: nothing is written beside it.
+    convert_to_one_file(&project.level).unwrap();
+    let one = files(project.folder.path());
+    change(&mut level, "Inn")["visible"] = true.into();
+    let refused = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    assert!(refused.is_err());
+    assert_eq!(files(project.folder.path()), one);
+}
+
+/// Another window ended in its save of an object that is edited here too. That
+/// save is finished first, so it must not be written over.
+#[test]
+fn a_save_that_was_left_is_another_programs_change() {
+    let (project, folder, mut changes) = town_and_rename();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    changes.note(&project.level, &folder).unwrap();
+    let inn = id_of(&level, "Inn");
+    change(&mut level, "Inn")["name"] = "Hotel".into();
+    let saved = save(&project, &mut split.unwrap(), &level, &[]);
+    assert_eq!(saved.conflicts, [inn]);
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(names(&level), ["Town", "Mill", "Tavern", "Lamp"]);
+}
+
+/// Two people paste the same object, and one of them deletes it again.
+#[test]
+fn an_object_added_on_both_sides_stays_as_the_other_one_has_it() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let mut mine = read(&project.level).unwrap().split.unwrap();
+    let mut theirs = mine.clone();
+    let with = |name: &str| {
+        let mut level = level.clone();
+        let objects = level["objects"].as_array_mut().unwrap();
+        objects.push(object("well", name, None));
+        level
+    };
+    save(&project, &mut theirs, &with("Fountain"), &[]);
+    let there = read(&project.level).unwrap().level;
+    let refused = save(&project, &mut mine, &with("Well"), &[]);
+    assert_eq!(refused.conflicts, ["well"]);
+    let saved = save(&project, &mut mine, &level, &["well"]);
+    assert!(saved.conflicts.is_empty());
+    assert_eq!(read(&project.level).unwrap().level, there);
+    assert_eq!(names(&there).last(), Some(&"Fountain"));
+}
+
+/// Another process goes on with a level after a save that failed.
+#[test]
+fn what_is_known_of_the_files_can_be_handed_over() {
+    let project = split_town();
+    let mut split = read(&project.level).unwrap().split.unwrap();
+    let may_be = [None, Some(None), Some(Some([7; 32]))];
+    for (known, maybe) in split.objects.values_mut().zip(may_be) {
+        known.maybe = maybe;
+    }
+    let text = serde_json::to_string(&split).unwrap();
+    let read: SplitLevel = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.objects.len(), split.objects.len());
+    for (id, known) in &split.objects {
+        let read = &read.objects[id];
+        assert_eq!((read.hash, read.maybe), (known.hash, known.maybe));
+        assert_eq!(read.parent, known.parent);
+    }
+    assert_eq!(read.header, split.header);
 }

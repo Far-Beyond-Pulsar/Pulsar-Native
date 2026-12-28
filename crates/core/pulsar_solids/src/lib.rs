@@ -465,9 +465,19 @@ pub trait SolidSource: Send + Sync {
 
     /// The place of the world it may turn out to be solid in, while it is still
     /// being made and answers for nothing. What moves there waits. None once
-    /// it is there.
+    /// it is there. One with several such places ([`Self::all_coming`]) gives
+    /// the box around them.
     fn coming(&self) -> Option<Region> {
         None
+    }
+
+    /// Adds every place it is [coming](Self::coming) in, as the scene is now.
+    /// What comes there may be something of another source. So whoever works on
+    /// with a moment of the scene, on a thread of its own, takes them along
+    /// when it reads the rest of that moment: asked later, a place may be there
+    /// already, and what is in it not known to that thread yet.
+    fn all_coming(&self, out: &mut Vec<Region>) {
+        out.extend(self.coming());
     }
 
     /// [`Self::changes`] of its blocks, in its own frame: moving it changes

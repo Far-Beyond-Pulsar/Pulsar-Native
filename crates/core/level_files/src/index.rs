@@ -8,8 +8,7 @@ use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::object::{file_of, read_head};
-use crate::split::object_files;
+use crate::object::{file_of, object_files, read_head};
 use crate::{journal, objects_folder, Descriptor, Problem};
 
 /// The [`Descriptor`] of every object of a split level, read from the heads of

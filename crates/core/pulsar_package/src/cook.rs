@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use asset_preparation::Placed;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassId, ClassInstance, ClassRegistry};
-use pulsar_content::{AssetKind, AssetRecord};
+use pulsar_content::{AssetKind, AssetRecord, PathFileReader};
 use serde_json::Value;
 
 use crate::asset_ids::{normalize, IdTable};
@@ -77,6 +77,7 @@ pub struct AssetResolver {
     project: PathBuf,
     engine_assets: Option<PathBuf>,
     ids: IdTable,
+    path_files: Vec<&'static PathFileReader>,
 }
 
 impl AssetResolver {
@@ -87,7 +88,32 @@ impl AssetResolver {
             project,
             engine_assets,
             ids: IdTable::default(),
+            path_files: Vec::new(),
         }
+    }
+
+    /// Know the files plugins name by path as assets, too.
+    pub(crate) fn with_path_files(
+        mut self,
+        readers: impl Iterator<Item = &'static PathFileReader>,
+    ) -> Self {
+        self.path_files = readers.collect();
+        self
+    }
+
+    /// Whether `value` names an asset by its path.
+    fn is_asset_path(&self, value: &str) -> bool {
+        AssetKind::is_asset_path(value) || self.path_files.iter().any(|reader| reader.reads(value))
+    }
+
+    /// What a file named by path names in turn.
+    pub(crate) fn path_needs(&self, source: &Path, bytes: &[u8]) -> Vec<String> {
+        let source = source.to_string_lossy();
+        let readers = self
+            .path_files
+            .iter()
+            .filter(|reader| reader.reads(&source));
+        readers.flat_map(|reader| (reader.needs)(bytes)).collect()
     }
 
     /// Resolve ids through `ids` as well as paths.
@@ -188,7 +214,7 @@ pub fn rewrite_assets(
                         continue;
                     }
                     let keyed = ASSET_KEYS.contains(&key.as_str()) || key.ends_with("_asset");
-                    if (keyed || AssetKind::is_asset_path(text)) && !text.trim().is_empty() {
+                    if (keyed || resolver.is_asset_path(text)) && !text.trim().is_empty() {
                         rewrite_one(text, resolver, assets, &format!("{context}.{key}"));
                     }
                 } else {
@@ -202,7 +228,7 @@ pub fn rewrite_assets(
                     Value::String(text) if resolver.ids.is_id(text) => {
                         assets.add_id(text, resolver, &format!("{context}[{index}]"));
                     }
-                    Value::String(text) if AssetKind::is_asset_path(text) => {
+                    Value::String(text) if resolver.is_asset_path(text) => {
                         rewrite_one(text, resolver, assets, &format!("{context}[{index}]"));
                     }
                     other => {
@@ -928,6 +954,40 @@ mod tests {
         )
         .unwrap();
         project
+    }
+
+    /// Files of a plugin's own, which the engine knows nothing of.
+    #[test]
+    fn a_plugins_files_named_by_path_are_assets_and_name_others() {
+        static READER: PathFileReader = PathFileReader {
+            origin: "test",
+            extension: "goo",
+            needs: |bytes| vec![String::from_utf8_lossy(bytes).into_owned()],
+        };
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join("assets/stuff")).unwrap();
+        std::fs::write(root.join("assets/stuff/slime.goo"), "stuff/reek.goo").unwrap();
+        let resolver = AssetResolver::new(root, None);
+        let placed =
+            || json!({ "what": "stuff/slime.goo", "other": "slime", "all": ["stuff/gone.goo"] });
+        let (mut value, mut assets) = (placed(), AssetSet::default());
+        rewrite_assets(&mut value, &resolver, &mut assets, "level");
+        assert_eq!(value, placed());
+        assert!(assets.assets.is_empty() && assets.unresolved.is_empty());
+
+        let resolver = resolver.with_path_files([&READER].into_iter());
+        rewrite_assets(&mut value, &resolver, &mut assets, "level");
+        assert_eq!(value["what"], "assets/stuff/slime.goo");
+        assert_eq!(value["other"], "slime");
+        assert_eq!(
+            assets.unresolved,
+            [("level.all[0]".to_owned(), "stuff/gone.goo".to_owned())]
+        );
+        let source = &assets.assets["assets/stuff/slime.goo"];
+        let needs = resolver.path_needs(source, &std::fs::read(source).unwrap());
+        assert_eq!(needs, ["stuff/reek.goo"]);
+        assert!(resolver.path_needs(Path::new("rock.mesh"), b"x").is_empty());
     }
 
     #[test]

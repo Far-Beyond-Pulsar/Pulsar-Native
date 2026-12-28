@@ -7,7 +7,7 @@
 //! The journal is there during every save. Only who holds the level's lock
 //! writes one or carries it out, so one that is found then was left behind.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -29,10 +29,24 @@ pub(crate) struct Changes {
     pub write: BTreeMap<String, String>,
     #[serde(default)]
     pub delete: Vec<String>,
-    /// [`Self::note`] fills it in. `None` in a journal that does not say it:
+    /// [`Self::look`] fills it in. `None` in a journal that does not say it:
     /// earlier versions of the engine wrote those.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     before: Option<Before>,
+    /// By file: the hash of the object it held, as a save would write that.
+    #[serde(skip)]
+    held: HashMap<String, [u8; 32]>,
+}
+
+/// What [`Changes::look`] finds in one file.
+#[derive(Default)]
+struct Found {
+    /// The hash of its content; `None`: no file.
+    content: Option<String>,
+    /// The id of the object it holds, and the hash of that as a save writes it.
+    object: Option<(String, [u8; 32])>,
+    /// It is the object to write.
+    is_same: bool,
 }
 
 /// What the files of a save held when its journal was written, by their hashes;
@@ -82,17 +96,42 @@ fn journal_of(folder: &Path) -> PathBuf {
 
 /// The hash of a file's content, as a journal has it.
 fn hash_text(content: &[u8]) -> String {
-    let hash = hash_of(content);
+    hash_as_text(&hash_of(content))
+}
+
+fn hash_as_text(hash: &[u8; 32]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The hash of what `file` holds now; `None` when there is no such file. A
 /// folder in its place is none.
 fn held_by(file: &Path) -> Result<Option<String>> {
+    Ok(content_of(file)?.as_deref().map(hash_text))
+}
+
+fn content_of(file: &Path) -> Result<Option<Vec<u8>>> {
     if !virtual_fs::exists(file)? || virtual_fs::is_dir(file) {
         return Ok(None);
     }
-    Ok(Some(hash_text(&virtual_fs::read_file(file)?)))
+    virtual_fs::read_file(file).map(Some)
+}
+
+/// Read `file`, which is to become `text` or to go.
+fn look_at(file: &Path, text: Option<&str>) -> Result<Found> {
+    let Some(content) = content_of(file)? else {
+        return Ok(Found::default());
+    };
+    let mut found = Found {
+        content: Some(hash_text(&content)),
+        ..Found::default()
+    };
+    // What is no object is not known here either.
+    if let Ok(object) = Object::from_text(&content) {
+        let hash = hash_of(&object.text()?);
+        found.is_same = text.is_some_and(|text| hash_of(text.as_bytes()) == hash);
+        found.object = Some((object.descriptor.id, hash));
+    }
+    Ok(found)
 }
 
 impl Changes {
@@ -100,58 +139,82 @@ impl Changes {
         self.header.is_none() && self.write.is_empty() && self.delete.is_empty()
     }
 
-    /// Carry them out on the level `path`, whose objects are in `folder`. It
-    /// waits while others write the level.
-    pub fn carry_out(&mut self, path: &Path, folder: &Path) -> Result<()> {
+    /// Carry them out on the level `path`, whose objects are in `folder`. Only
+    /// for who [`begin`] let in, so that no other save's journal is there, and after
+    /// [`Self::look`].
+    pub fn carry_out(&self, path: &Path, folder: &Path) -> Result<()> {
         if self.is_empty() {
             return Ok(());
         }
-        let _held = lock::hold(folder)?;
-        // Another window may have ended in its save. The journal of that one
-        // would be written over.
-        if let Err(error) = finish(path, folder) {
-            tracing::warn!(level = %path.display(), "{error:#}");
-        }
-        self.leave_out_what_is_there(folder);
-        // One that could not be finished would undo this save when it is. A journal
-        // of nothing takes its place, for a removal alone may not reach the disk.
-        if self.is_empty() && !virtual_fs::exists(&journal_of(folder))? {
-            return Ok(());
-        }
-        self.note(path, folder)?;
+        debug_assert!(self.before.is_some(), "the files were not looked at");
+        self.write_journal(folder)?;
         self.apply(path, folder)
     }
 
-    /// Do not write a file whose object is the same already and only written in
-    /// another way: with other spaces, or its keys in another order. A level made
-    /// outside the editor has such files. One whose head is not first stays so too:
-    /// an index without a cache then reads all of it whenever the level opens.
-    fn leave_out_what_is_there(&mut self, folder: &Path) {
-        let is_there = |file: &str, text: &str| {
-            let held = virtual_fs::read_file(&folder.join(file));
-            let held = held.and_then(|held| Object::from_text(&held)?.text());
-            held.is_ok_and(|held| held == text.as_bytes())
-        };
-        let there = self.write.par_iter();
-        let there = there.filter(|(file, text)| is_there(file, text));
-        let there: Vec<String> = there.map(|(file, _)| file.clone()).collect();
-        for file in there {
-            self.write.remove(&file);
+    /// Read what the files hold that they are for. The journal says it, and a
+    /// save compares with it before ([`Self::finds`]): what another program
+    /// writes after this is written over.
+    ///
+    /// The result are the ids of the objects to write that their files have already,
+    /// for [`Self::leave_out`]: a level made outside the editor has them with other
+    /// spaces or their keys in another order. One whose head is not first stays so
+    /// too: an index without a cache then reads all of it whenever the level opens.
+    pub fn look(&mut self, path: &Path, folder: &Path) -> Result<Vec<String>> {
+        let written = self.write.par_iter();
+        let written = written.map(|(file, text)| (file, Some(text)));
+        let all = written.chain(self.delete.par_iter().map(|file| (file, None)));
+        let found = all.map(|(file, text)| {
+            let found = look_at(&folder.join(file), text.map(String::as_str))?;
+            Ok((file.clone(), found))
+        });
+        let found: Vec<(String, Found)> = found.collect::<Result<_>>()?;
+        let mut files = BTreeMap::new();
+        let mut same = Vec::new();
+        self.held.clear();
+        for (file, found) in found {
+            if let Some((id, hash)) = found.object {
+                if found.is_same {
+                    same.push(id);
+                }
+                self.held.insert(file.clone(), hash);
+            }
+            files.insert(file, found.content);
         }
-    }
-
-    /// Write the journal: from here on the save counts.
-    pub fn note(&mut self, path: &Path, folder: &Path) -> Result<()> {
-        virtual_fs::create_dir_all(folder)?;
-        let written = self.write.par_iter().map(|(file, _)| file);
-        let files = written.chain(self.delete.par_iter());
-        let files = files.map(|file| Ok((file.clone(), held_by(&folder.join(file))?)));
-        let files: BTreeMap<_, _> = files.collect::<Result<_>>()?;
         let header = match &self.header {
             Some(_) => held_by(path)?,
             None => None,
         };
         self.before = Some(Before { header, files });
+        Ok(same)
+    }
+
+    /// Whether [`Self::look`] found this in `file`: the hash of its content, or of
+    /// its object as a save writes it; `None`: no file.
+    pub fn finds(&self, file: &str, hash: Option<[u8; 32]>) -> bool {
+        let found = self.before.as_ref().and_then(|it| it.files.get(file));
+        found.is_some_and(|found| *found == hash.map(|hash| hash_as_text(&hash)))
+            || hash.is_some_and(|hash| self.held.get(file) == Some(&hash))
+    }
+
+    /// Leave `files` as they are.
+    pub fn leave_out(&mut self, files: &HashSet<String>) {
+        self.write.retain(|file, _| !files.contains(file));
+        self.delete.retain(|file| !files.contains(file));
+        if let Some(before) = &mut self.before {
+            before.files.retain(|file, _| !files.contains(file));
+        }
+    }
+
+    /// What an interrupted save leaves when it has written no other file yet.
+    #[cfg(test)]
+    pub fn note(&mut self, path: &Path, folder: &Path) -> Result<()> {
+        self.look(path, folder)?;
+        self.write_journal(folder)
+    }
+
+    /// From here on the save counts.
+    fn write_journal(&self, folder: &Path) -> Result<()> {
+        virtual_fs::create_dir_all(folder)?;
         let mut text = serde_json::to_vec(self)?;
         let hash = hash_text(&text);
         text.push(b'\n');
@@ -261,6 +324,22 @@ pub(crate) fn recover(path: &Path) -> Result<()> {
     }
     let _held = lock::hold(&folder)?;
     finish(path, &folder)
+}
+
+/// Wait until nobody else writes the level `path`, and keep others from it while
+/// the result lives. A save that another window left when it ended is finished:
+/// its journal would be written over, and what it did is another program's change
+/// to this one. When that cannot be done it is an error, and the journal stays
+/// for the next try. See [`lock::hold`] for the others and who must not call it.
+pub(crate) fn begin(path: &Path, folder: &Path) -> Result<lock::Held> {
+    let held = lock::hold(folder)?;
+    finish(path, folder)?;
+    // A reader goes on without this, but a save would write its own over it.
+    anyhow::ensure!(
+        !virtual_fs::exists(&journal_of(folder))?,
+        "the journal of an interrupted save could not be put aside, and a save would write over it"
+    );
+    Ok(held)
 }
 
 /// [`recover`] for who holds the lock. A save whose journal is not whole did not

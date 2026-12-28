@@ -50,6 +50,8 @@ pub struct ServerOptions {
     pub content: Option<PathBuf>,
     /// Also write the log to this file.
     pub log: Option<PathBuf>,
+    /// A line `stop` on the standard input stops it.
+    pub stdin: bool,
     /// Stop after this many ticks and print a report.
     pub ticks: Option<u64>,
 }
@@ -64,7 +66,7 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
     \n                     [--browsers | --certificate FILE --certificate-key FILE]\
-    \n                     [--content DIR] [--log FILE] [--ticks N]\
+    \n                     [--content DIR] [--log FILE] [--stdin] [--ticks N]\
     \n                     [--zones FILE (--zone NAME | --gateway N\
     \n                                    | --host ADDRESS | --director)\
     \n                      [--zone-secret-file FILE] [--zone-listen ADDRESS]\
@@ -90,6 +92,8 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n                        (also PULSAR_WORLD); --level is for a new world\
     \n  --content DIR         read content from DIR instead of <exe dir>/Content or the project\
     \n  --log FILE            also write the log to FILE, up to the project's limit\
+    \n  --stdin               stop as on Ctrl+C when the line `stop` comes in on\
+    \n                        the standard input, for a program that started it\
     \n  --ticks N             run N ticks, print a report, then exit\n\
     \n  One world on several servers, each with a part of the ground:\
     \n  --zones FILE          the zones, their servers and their ground; the same\
@@ -170,6 +174,7 @@ impl ServerOptions {
                 "--zone-secret-file" => options.zone_secret_file = Some(value()?.into()),
                 "--content" => options.content = Some(value()?.into()),
                 "--log" => options.log = Some(value()?.into()),
+                "--stdin" => options.stdin = true,
                 "--ticks" => options.ticks = Some(number(&flag, &value()?)?),
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             }
@@ -244,6 +249,7 @@ mod tests {
             "64",
             "--tick-rate=30",
             "--world=postgres://server@db/game#eu-1",
+            "--stdin",
             "--ticks",
             "1000",
         ])
@@ -254,6 +260,7 @@ mod tests {
         assert_eq!(options.tick_rate, Some(30));
         let world = options.world();
         assert_eq!(world.as_deref(), Some("postgres://server@db/game#eu-1"));
+        assert!(options.stdin);
         assert_eq!(options.ticks, Some(1000));
     }
 

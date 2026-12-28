@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::layers::LayerState;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
@@ -98,8 +99,8 @@ pub(super) struct Delivery {
     /// What plugins simulate, as it is now.
     states: Row,
     destroyed: VecDeque<String>,
-    /// The layers of the level that play turned on or off.
-    layers: BTreeMap<String, bool>,
+    /// The layers of the level that play set.
+    layers: BTreeMap<String, LayerState>,
     level: Option<String>,
     /// The tick at which it began.
     since: u32,
@@ -275,9 +276,9 @@ impl Delivery {
                 self.destroyed.push_back(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
             }
-            Order::Layer { layer, on } => {
-                self.layers.insert(layer.clone(), on);
-                self.tell_all(&ServerMessage::Layer { layer, on });
+            Order::Layer { layer, state } => {
+                self.layers.insert(layer.clone(), state);
+                self.tell_all(&ServerMessage::Layer { layer, state });
             }
         }
     }
@@ -490,10 +491,10 @@ impl Delivery {
                 stable_id: stable_id.clone(),
             })
         }));
-        messages.extend(self.layers.iter().map(|(layer, on)| {
+        messages.extend(self.layers.iter().map(|(layer, state)| {
             encode(&ServerMessage::Layer {
                 layer: layer.clone(),
-                on: *on,
+                state: *state,
             })
         }));
         messages.extend(self.everywhere.values().cloned());

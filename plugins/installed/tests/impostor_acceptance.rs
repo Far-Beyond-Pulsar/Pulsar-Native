@@ -1097,7 +1097,9 @@ fn a_reflection_capture_traces_the_casters_when_asked() {
 }
 
 /// Every debug view the impostors register paints the baked mesh, in a frame of
-/// the engine's own: none is empty, and none shows the shaded surface instead.
+/// the engine's own: none is empty, and none shows what is there without its
+/// program instead: the shaded surface (an overlay's), or the bare colour (a
+/// view of the drawer's).
 #[test]
 fn every_impostor_debug_view_paints_the_mesh() {
     let Some((harness, _project, _held)) = setup("impostor-debug-views") else {
@@ -1130,7 +1132,11 @@ fn every_impostor_debug_view_paints_the_mesh() {
         .collect();
     // The drawer's twelve and the overlays' six (`helio_pass_impostor::views`).
     assert_eq!(views.len(), 18, "{views:?}");
+    let rgb =
+        |frame: &Frame, pixel: usize| [0, 1, 2].map(|c| i32::from(frame.color[pixel * 4 + c]));
+    let apart = |a: [i32; 3], b: [i32; 3]| (0..3).any(|c| (a[c] - b[c]).abs() > 8);
     let mut unpainted = Vec::new();
+    let mut pictures = Vec::new();
     for (name, mode) in views {
         renderer.editor_mailbox().set_viewport_debug_mode(mode);
         let painted = harness.frames(&mut renderer, far, 8);
@@ -1141,23 +1147,40 @@ fn every_impostor_debug_view_paints_the_mesh() {
         let changed = mesh
             .iter()
             .filter(|&&pixel| {
-                let rgb = |frame: &Frame| [0, 1, 2].map(|c| i32::from(frame.color[pixel * 4 + c]));
-                let (a, b) = (rgb(&shaded), rgb(&painted));
-                (0..3).any(|c| (a[c] - b[c]).abs() > 8) && b.iter().any(|&c| c > 8) != black
+                let (a, b) = (rgb(&shaded, pixel), rgb(&painted, pixel));
+                apart(a, b) && b.iter().any(|&c| c > 8) != black
             })
             .count();
         println!(
             "{name} ({mode}): {changed} of {} mesh pixels painted",
             mesh.len()
         );
-        if changed * 2 < mesh.len() {
+        // The surface's own dark parts are as black as the black view.
+        let enough = if black { 50 } else { 90 };
+        if changed * 100 < mesh.len() * enough {
             unpainted.push(name);
         }
+        pictures.push((name, painted));
     }
     assert!(
         unpainted.is_empty(),
         "views that show the surface: {unpainted:?}"
     );
+    let bare = "Impostor Atlas: Albedo";
+    let (_, colour) = pictures
+        .iter()
+        .find(|(name, _)| *name == bare)
+        .expect("the view of the colour");
+    for (name, picture) in pictures.iter().filter(|(name, _)| *name != bare) {
+        let differing = mesh
+            .iter()
+            .filter(|&&pixel| apart(rgb(colour, pixel), rgb(picture, pixel)))
+            .count();
+        assert!(
+            differing * 2 > mesh.len(),
+            "{name} shows the bare colour: {differing} mesh pixels differ from it"
+        );
+    }
 }
 
 /// Mean absolute channel difference of two frames (0..255) and the share of

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::layers::LayerState;
 use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
@@ -35,7 +36,7 @@ pub(crate) struct Capture {
     pub appeared: HashSet<String>,
     pub objects: HashMap<String, CapturedObject>,
     /// Objects of the level that play changed and that are not in the world
-    /// now, because nobody is near them.
+    /// now: nobody is near them, or their layer is off.
     pub changed_out: Vec<ChangedPart>,
     /// Script variables, by script instance id.
     pub scripts: Vec<(String, CapturedState)>,
@@ -43,8 +44,8 @@ pub(crate) struct Capture {
     pub referred: HashMap<Entity, Referred>,
     /// Where the level is seen from ([`super::format::SaveData::viewed_from`]).
     pub viewed_from: Vec<[f64; 3]>,
-    /// The layers play turned on or off ([`super::format::SaveData::layers`]).
-    pub layers: BTreeMap<String, bool>,
+    /// The layers play set ([`super::format::SaveData::layers`]).
+    pub layers: BTreeMap<String, LayerState>,
     /// The levels shown inside this one.
     pub sublevels: Shown,
     /// The players on other machines, by who they are.

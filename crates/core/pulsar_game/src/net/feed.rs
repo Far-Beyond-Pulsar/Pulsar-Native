@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::LayerState;
 
 use super::delivery::MAX_DESTROYED;
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech};
@@ -30,8 +31,8 @@ pub(super) enum ZoneSays {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
-    /// Play turned a layer of the level on or off.
-    Layer { layer: String, on: bool },
+    /// Play set a layer of the level.
+    Layer { layer: String, state: LayerState },
     /// Whether the world has other gateways than the one that hears it.
     Others(bool),
     /// What players at another gateway say.
@@ -83,7 +84,7 @@ pub(super) struct Feed {
     level: Option<String>,
     start: bool,
     destroyed: VecDeque<String>,
-    layers: BTreeMap<String, bool>,
+    layers: BTreeMap<String, LayerState>,
     objects: BTreeMap<u32, Object>,
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
@@ -115,9 +116,9 @@ impl Feed {
                 self.destroyed.push_back(stable_id.clone());
                 ZoneSays::Destroyed { stable_id }
             }
-            Order::Layer { layer, on } => {
-                self.layers.insert(layer.clone(), on);
-                ZoneSays::Layer { layer, on }
+            Order::Layer { layer, state } => {
+                self.layers.insert(layer.clone(), state);
+                ZoneSays::Layer { layer, state }
             }
             Order::Publish(publication) => {
                 self.hear(&publication.news);
@@ -220,7 +221,7 @@ impl Feed {
         let mut all = vec![self.begin()];
         all.extend(destroyed);
         let layers = self.layers.clone().into_iter();
-        all.extend(layers.map(|(layer, on)| ZoneSays::Layer { layer, on }));
+        all.extend(layers.map(|(layer, state)| ZoneSays::Layer { layer, state }));
         all.push(ZoneSays::News {
             slot,
             news: Box::new(news),
