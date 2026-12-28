@@ -5,7 +5,7 @@
 //! The zone is in a store of its own, wherever its server runs. While the one
 //! before still has it open, this one waits: it writes its last seconds.
 //!
-//! One that is told to stop (Ctrl+C, a terminate signal) tells the director
+//! One that is told to stop ([`stop_signal`]) tells the director
 //! first, so that another takes its zone at once.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,7 +57,7 @@ pub(super) fn run_host(
     );
     let mut host = Host {
         desk: desk.map_err(|error| format!("--host: {error}"))?,
-        stop: stop_signal(),
+        stop: stop_signal(options.stdin),
         directory: None,
         leaves: None,
         checks: false,
