@@ -77,8 +77,16 @@ fn progress_message(title: &str, detail: &str, pct: u32) -> String {
     }
 }
 
-/// How a build ended, with what it built.
-type BuildResult = Result<Vec<Built>, StepError>;
+/// What a build made, and what the person should know of it.
+#[derive(Default)]
+struct Done {
+    built: Vec<Built>,
+    /// What the project's sync said, such as a package it left out of the game.
+    warnings: Vec<String>,
+}
+
+/// How a build ended.
+type BuildResult = Result<Done, StepError>;
 
 /// The state the worker thread writes and the watching task reads.
 struct ProgressWatch {
@@ -313,18 +321,24 @@ fn start(
             .wait_for_result(&result_rx, run.window_handle, async_app)
             .await;
         let (result, deployed) = match (result, run.shipment.take()) {
-            (Some(Ok(built)), Some(shipment)) => {
+            (Some(Ok(Done { built, warnings })), Some(shipment)) => {
                 watch.show_deploying(&shipment.device.name, run.window_handle, async_app);
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
                 match ship_after_build(shipment, built, &run.project_root, log, async_app).await {
-                    Ok(deployed) => (Some(Ok(Vec::new())), Some(deployed)),
+                    Ok(deployed) => (
+                        Some(Ok(Done {
+                            built: Vec::new(),
+                            warnings,
+                        })),
+                        Some(deployed),
+                    ),
                     Err(error) => (Some(Err(error)), None),
                 }
             }
             (result, _) => (result, None),
         };
         let (result, deployed) = match (result, run.publication) {
-            (Some(Ok(built)), Some(publisher)) => {
+            (Some(Ok(Done { built, warnings })), Some(publisher)) => {
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
                 watch.show_publishing(publisher.label, run.window_handle, async_app);
                 match publish::after_build(
@@ -338,7 +352,10 @@ fn start(
                 .await
                 {
                     Ok(message) => (
-                        Some(Ok(Vec::new())),
+                        Some(Ok(Done {
+                            built: Vec::new(),
+                            warnings,
+                        })),
                         Some(Ran {
                             message: Some(message),
                             device: publisher.label.to_owned(),
@@ -484,8 +501,8 @@ fn submit_build_task(
                 reuse,
             );
             match result {
-                Ok(built) => {
-                    let _ = result_tx.send_blocking(Ok(built));
+                Ok(done) => {
+                    let _ = result_tx.send_blocking(Ok(done));
                     Ok(())
                 }
                 Err(StepError::Failed(error)) => {
@@ -676,7 +693,7 @@ async fn report_build_result(
     } = run;
     let cancelled = result.is_some();
     match result {
-        Some(Ok(_)) => {
+        Some(Ok(done)) => {
             audio::play_build_success();
             let (message, started) = ran.map_or((None, None), |ran| {
                 let device = ran.device;
@@ -695,7 +712,7 @@ async fn report_build_result(
                     .autohide_delay(Duration::from_secs(3)),
                     cx,
                 );
-                for warning in &plan.warnings {
+                for warning in plan.warnings.iter().chain(&done.warnings) {
                     window.push_notification(
                         Notification::warning(warning.clone()).title(name.clone()),
                         cx,
@@ -767,6 +784,7 @@ fn execute(
     let cancel = build_cancel().read().0.clone();
     let platforms = check_platforms(plan, project_root, step_title)?;
     let mut made = Vec::new();
+    let mut warnings = Vec::new();
     let ranges = progress_ranges(plan);
     let total = plan
         .steps
@@ -786,9 +804,13 @@ fn execute(
         slice.status("");
 
         match step {
-            Step::RegenerateCoreProjectFiles => pulsar_project::sync(project_root)
-                .map_err(|error| StepError::Failed(error.to_string()))
-                .map(|_| slice.set(100))?,
+            Step::RegenerateCoreProjectFiles => {
+                let synced = pulsar_project::sync(project_root)
+                    .map_err(|error| StepError::Failed(error.to_string()))?;
+                // The game is built without what these name: say so.
+                warnings.extend(synced.problems);
+                slice.set(100);
+            }
             Step::PackContent { platform, profile } => {
                 pack::run(*platform, *profile, project_root, &slice, &cancel)?
             }
@@ -854,7 +876,10 @@ fn execute(
         }
     }
     progress.slice((0, 100)).set(100);
-    Ok(made)
+    Ok(Done {
+        built: made,
+        warnings,
+    })
 }
 
 /// Compile `invocation` for `platform`, unless the last build of it is still
@@ -989,6 +1014,13 @@ fn prepared(
         project_root,
     })
     .map_err(StepError::Failed)?;
+    // A platform's package is resolved on its own: check that too.
+    pulsar_project::package_plugins::check_build(
+        project_root,
+        &preparation.manifest,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    )
+    .map_err(StepError::Failed)?;
     // Before what the configuration gives the program (`-- ...`).
     let at = invocation
         .args
@@ -1025,6 +1057,42 @@ mod tests {
             [(host, true)]
         );
         assert!(compiled_platforms(&of(None), None).is_empty());
+    }
+
+    /// A game built without a plugin of the project is built, and says so.
+    #[test]
+    fn what_a_build_leaves_out_of_the_game_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("Pulsar.toml", "[project]\nname = \"Star Fall\"\n");
+        // Native code nobody allowed on this machine.
+        write(
+            "extensions/talk/pulsar-plugin.toml",
+            "id = \"acme.talk\"\nname = \"Talk\"\nroot = \"talk\"\n",
+        );
+        write(
+            "extensions/talk/Cargo.toml",
+            "[package]\nname = \"talk\"\nversion = \"1.0.0\"\nedition = \"2021\"\n",
+        );
+        write("extensions/talk/src/lib.rs", "");
+        let plan = Plan {
+            profile: BuildProfile::Release,
+            steps: vec![Step::RegenerateCoreProjectFiles],
+            warnings: Vec::new(),
+        };
+        let progress = Progress::new(Default::default(), Default::default());
+        let Ok(done) = execute(&plan, dir.path(), &progress, &Default::default(), false) else {
+            panic!("the project is synced");
+        };
+        assert!(
+            done.warnings.iter().any(|w| w.contains("acme.talk")),
+            "{:?}",
+            done.warnings
+        );
     }
 
     #[test]
