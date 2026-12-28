@@ -58,7 +58,9 @@ pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
 /// A class whose objects may leave the world while they are far away
 /// ([`super::ClassSpec::streams`], [`super::ClassSpec::streams_metres`]).
 pub struct StreamingClassRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
@@ -96,7 +98,9 @@ pub enum StreamingRole {
 
 /// The [`StreamingRole`] of a class.
 pub struct StreamingRoleRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     pub role: StreamingRole,
 }
@@ -119,7 +123,9 @@ pulsar_plugins::registration!(StreamingRoleRegistration);
 /// they are far away from the viewer and from every body
 /// ([`super::ClassSpec::solid`]).
 pub struct SolidClassRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     /// In metres: what is solid does not follow its object's scale.
     pub reach: Reach,

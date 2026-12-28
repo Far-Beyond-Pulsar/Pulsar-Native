@@ -11,7 +11,8 @@ use pulsar_scene::format::SceneFile;
 
 use super::{Box3, KeptReason, StreamingSettings, Tree};
 
-/// The most objects of a group. One that is larger would come in at once.
+/// The most objects of a group. One that is larger would come in at once. The
+/// value is a guess.
 pub(super) const MOST_OBJECTS: usize = 256;
 
 pub(super) struct Grouped {
@@ -157,6 +158,16 @@ impl Tree {
         let objects = unit.iter().map(|top| self.objects_of(*top).len());
         self.bounds_of(unit).diagonal() > settings.cell_size.max(2.0 * widest)
             || objects.sum::<usize>() > MOST_OBJECTS
+    }
+
+    /// Keep the objects a save speaks of, by their ids in `kept`. One in a
+    /// layer may leave all the same: the save is put back when it comes in.
+    pub(super) fn keep_for_save(&mut self, file: &SceneFile, kept: &HashSet<String>) {
+        for (index, object) in file.objects.iter().enumerate() {
+            if self.layer_of[index] == 0 && kept.contains(&object.id) {
+                self.keep(index, || KeptReason::KeptBySave);
+            }
+        }
     }
 
     /// `object` and everything it is under stays in the world.

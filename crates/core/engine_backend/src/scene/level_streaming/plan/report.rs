@@ -1,10 +1,10 @@
 //! Why objects of a streaming level stay in the world: the same analysis the
 //! split makes, changing nothing.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use super::groups::Grouped;
-use super::{own_reaches, StreamingSettings, Tree};
+use super::{own_reaches, Sizes, Tree};
 use crate::scene::hierarchy_transform::file_has_world_space_transforms;
 use crate::scene::runtime_level::{version_string, PreparedLevelFile};
 
@@ -59,6 +59,7 @@ pub struct KeptGroup {
 /// others cost next to nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamingReport {
+    /// How many objects with components stream.
     pub streaming: usize,
     /// In the order of their reasons.
     pub kept: Vec<KeptGroup>,
@@ -85,18 +86,14 @@ impl PreparedLevelFile {
     /// that does not stream. Decodes every component: for a worker.
     pub fn streaming_report(&self) -> Option<StreamingReport> {
         profiling::profile_scope!("level_streaming::report");
-        let settings = StreamingSettings::of(&self.file.world_settings)?;
+        let sizes = Sizes::of(&self.file.world_settings)?;
         if file_has_world_space_transforms(&version_string(&self.file.version)) {
             return None;
         }
-        let mut tree = Tree::of(&self.file, &own_reaches(), &HashSet::new());
+        let mut tree = Tree::of(&self.file, &own_reaches());
+        let settings = sizes.settle(&tree);
         let Grouped { units, held } = tree.group(&self.file, settings);
-        let with_components = |top: usize| {
-            tree.objects_of(top)
-                .into_iter()
-                .filter(|object| tree.has_components[*object])
-                .count()
-        };
+        let with_components = |top: usize| tree.with_components(top);
         let streaming = units.into_iter().flatten().map(with_components).sum();
 
         let mut kept: BTreeMap<&KeptReason, (Vec<String>, usize)> = BTreeMap::new();

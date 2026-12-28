@@ -19,7 +19,7 @@ const LARGEST: f64 = 100.0;
 /// less halves how far a viewer moves before the cells are looked through again.
 const SMALLEST: f64 = -3.0;
 
-/// How much further than it is heard a sound is brought in.
+/// How much further than it is heard a sound is brought in. A guess.
 const HEARD_EARLY: f64 = 1.25;
 
 /// The range set for an object with these `props`, in metres. `None` for its

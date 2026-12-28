@@ -30,6 +30,7 @@ use crate::WorldSettingsPanel;
 mod environment_section;
 mod fields_section;
 mod level_component_section;
+mod number_field;
 mod pipeline_section;
 
 #[derive(Clone, Debug)]

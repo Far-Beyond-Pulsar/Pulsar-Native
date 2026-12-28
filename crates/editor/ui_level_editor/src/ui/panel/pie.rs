@@ -221,7 +221,7 @@ fn snapshot_streams(path: &Path) -> bool {
     engine_fs::virtual_fs::read_to_string(path)
         .ok()
         .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
-        .is_some_and(|level| StreamingSettings::of(&level.world_settings).is_some())
+        .is_some_and(|level| StreamingSettings::is_on(&level.world_settings))
 }
 
 /// Ask the viewport to tear down the embedded game, then exit play mode.
