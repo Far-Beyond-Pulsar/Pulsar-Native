@@ -4,7 +4,8 @@
 //! What is in a zone is what one server alone decides: everything that has a
 //! script, acts by itself (`ClassSpec::one_server`), is replicated or was made
 //! in play. The rest of a level, its
-//! scenery, is on every server as it is on every client.
+//! scenery, is on every server as it is on every client. So is what all of them
+//! share (`shared`), like the time of day.
 //!
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
 //! does not go back and forth, and with all that is under it. A player goes
@@ -13,10 +14,10 @@
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
 //! in after one, so no cut has a thing in part.
 
-mod layers;
 mod look;
 mod part;
 mod report;
+mod shared;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -25,9 +26,9 @@ use std::time::Duration;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
-use layers::Layers;
 use look::Look;
 pub(super) use part::take_part;
+use shared::Shared;
 
 use super::TickLoop;
 use crate::clock::Instant;
@@ -76,7 +77,7 @@ pub(super) struct Zoned {
     left_something: Option<bool>,
     /// Those of `ended` that another zone told of, for the players.
     told_of_ended: Vec<String>,
-    layers: Layers,
+    shared: Shared,
     /// Why this server must stop.
     error: Option<ZoneError>,
 }
@@ -175,7 +176,7 @@ impl TickLoop {
             found: None,
             left_something: None,
             told_of_ended: Vec::new(),
-            layers: Layers::default(),
+            shared: Shared::default(),
             error: None,
         });
         Ok(())
@@ -443,17 +444,15 @@ impl TickLoop {
         let early = std::mem::take(&mut zoned.early);
         let heard = zoned.wire.listen();
         let store = self.scene_store.read_traced();
-        let me = zoned.me;
-        let Zoned { layers, wire, .. } = &mut *zoned;
-        let mut say = |zone, word| wire.say(zone, word);
-        layers.tell(me, &store.world, &mut say);
+        let Zoned { shared, wire, .. } = &mut *zoned;
+        shared.tell(&store.world, |zone, word| wire.say(zone, word));
         for (zone, heard) in early.into_iter().chain(heard) {
             match &heard {
                 Heard::Met => {}
-                Heard::Lost => zoned.layers.lost(zone),
+                Heard::Lost => zoned.shared.lost(zone),
                 Heard::Word(word) => {
                     let say = |zone, word| zoned.wire.say(zone, word);
-                    zoned.layers.hear(zone, word, &store.world, say);
+                    zoned.shared.hear(zone, word, &store.world, say);
                 }
             }
             match heard {
