@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, stand_ins, solid, role, one_server, presentation })`.
+//! streams, solid, role, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -22,9 +22,6 @@
 //! - **as_loaded**: what its own loading changes of the value a level gives, so
 //!   that streaming does not take it for something play changed
 //!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
-//! - **stand_ins**: what is drawn of its objects while they are out of the
-//!   world ([`crate::scene::level_streaming::stand_ins`]). For a class that
-//!   `streams`. Absent, nothing.
 //! - **solid**: the same for a class bodies stand on or run into, in metres: its
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
@@ -51,7 +48,6 @@
 //! identity, data and plugin: a disabled plugin's member loads unresolved
 //! with its data, the rest keep working.
 
-use crate::scene::level_streaming::stand_ins::{StandInClassRegistration, StandIns};
 use crate::scene::level_streaming::{
     AsLoaded, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
     StreamingRoleRegistration,
@@ -82,8 +78,6 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
-    /// What is drawn of its objects while they are out of the world.
-    pub stand_ins: Option<StandIns>,
     /// As `streams`, in metres whatever the object's scale: how far a sound is
     /// heard. Set one of the two.
     pub streams_metres: Option<Reach>,
@@ -178,13 +172,6 @@ impl Components<'_> {
                 origin,
                 class_name,
                 table,
-            });
-        }
-        if let Some(stand_ins) = spec.stand_ins {
-            self.builder.add(StandInClassRegistration {
-                origin,
-                class_name,
-                stand_ins,
             });
         }
         let reach = spec.streams.map(|reach| (reach, false));

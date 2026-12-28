@@ -372,19 +372,6 @@ impl LevelHydration {
         &self.spawned
     }
 
-    /// The object whose components came last; all before it have theirs.
-    pub(super) fn last_with_components(&self) -> Option<&str> {
-        let objects = &self.file.objects;
-        let last = match self.stage {
-            HydrationStage::Components => objects.get(self.cursor.checked_sub(1)?),
-            HydrationStage::Classes | HydrationStage::Finish | HydrationStage::Done => {
-                objects.last()
-            }
-            _ => None,
-        };
-        last.map(|object| object.id.as_str())
-    }
-
     fn new(
         file: Arc<SceneFile>,
         registry: pulsar_class::ClassRegistry,

@@ -50,11 +50,6 @@ struct Plan {
     units: Vec<Vec<usize>>,
     /// The ids of each unit's objects.
     ids: Vec<Vec<String>>,
-    /// What is drawn of what is out, for each class that has it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    stand_ins: Vec<(String, Value)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    above: Vec<(String, Vec<usize>)>,
     /// `hash_of` the name of each of them, one unit after the other. A package
     /// from before they were written has none.
     #[serde(default)]
@@ -164,12 +159,6 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         cells,
         units,
         ids,
-        stand_ins: plan
-            .stand_ins
-            .iter()
-            .map(|(class, of)| (class.clone(), of.write()))
-            .collect(),
-        above: plan.above.clone(),
         names,
     };
     let header = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
@@ -302,8 +291,6 @@ fn of_plan(
         unit_of,
         names,
         store: Some(store),
-        stand_ins: super::stand_ins::read(&plan.stand_ins),
-        above: plan.above,
     };
     Ok((PreparedLevelFile::of_file(level, registry), streamed))
 }

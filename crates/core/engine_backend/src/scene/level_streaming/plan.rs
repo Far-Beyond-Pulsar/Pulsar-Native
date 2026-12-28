@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use super::layers::LAYER_PROP;
 use super::missed::{hash_of, Named};
-use super::stand_ins::{Makers, OfClass, StandInObject};
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
@@ -92,12 +91,6 @@ pub struct StreamedCells {
     /// Where the cells are that are not in memory
     /// ([`StreamedCells::keep_on_disk`]).
     pub(super) store: Option<CellStore>,
-    /// What is drawn of the objects that are out. They call an object by its
-    /// place among the objects of all cells, one cell after the other.
-    pub(super) stand_ins: Vec<OfClass>,
-    /// With stand-ins, each object that stays and has some that stream below it,
-    /// and their units.
-    pub(super) above: Vec<(String, Vec<usize>)>,
 }
 
 /// A space with cells of its own, which go where its object goes: a planet, a
@@ -206,9 +199,7 @@ impl PreparedLevelFile {
             );
             return None;
         }
-        // A layer is on or off for a reason: nothing stands in for it.
-        let mut makers = by_distance.map(|_| Makers::registered());
-        let mut tree = Tree::of(&self.file, &own_reaches(), kept, makers.as_mut());
+        let mut tree = Tree::of(&self.file, &own_reaches(), kept);
         tree.by_distance = by_distance.is_some();
         let units = tree.group(&self.file, settings).units;
         // What an author asks first: why is this level still whole?
@@ -222,7 +213,7 @@ impl PreparedLevelFile {
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
-        let mut cells = take_units(file, tree, units, settings, makers);
+        let mut cells = take_units(file, tree, units, settings);
         if !cells.layers.is_empty() {
             let kept = kept.iter().filter(|id| cells.unit_of.contains_key(*id));
             cells.kept = kept.cloned().collect();
@@ -359,12 +350,7 @@ impl Own {
     }
 }
 
-fn own(
-    object: &SceneObject,
-    records: &[ComponentRecord],
-    reaches: &Reaches,
-    mut stand_in: impl FnMut(&str, &dyn std::any::Any),
-) -> Own {
+fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
     } else if object.props.contains_key(FRAME_PROP) || object.props.contains_key(CONTENT_SPACE_PROP)
@@ -411,12 +397,8 @@ fn own(
             };
             let value = pulsar_world_registry::instances::decode_record(&record).ok()??;
             let as_shown = matches!(declared, Declared::Solid(_));
-            let reach = reach(value.as_ref())
-                .filter(|reach| reach.is_finite() || as_shown && *reach == f32::INFINITY);
-            if reach.is_some() && record.enabled {
-                stand_in(&record.class_name, value.as_ref());
-            }
-            reach
+            reach(value.as_ref())
+                .filter(|reach| reach.is_finite() || as_shown && *reach == f32::INFINITY)
         });
         match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_))) => {
@@ -464,13 +446,7 @@ fn shown_reach(top: usize, children: &[Vec<usize>], seen: &[(DVec3, f64)]) -> Op
 }
 
 impl Tree {
-    /// `makers`: shown what may have a stand-in.
-    pub(super) fn of(
-        file: &SceneFile,
-        reaches: &Reaches,
-        kept: &HashSet<String>,
-        mut makers: Option<&mut Makers>,
-    ) -> Self {
+    pub(super) fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -511,8 +487,6 @@ impl Tree {
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
-        // A hidden object hides what is under it.
-        let mut visible: Vec<bool> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
             // The file lists parents before children (validated).
             let above = parent[index].map_or(DMat4::IDENTITY, |parent| world[parent]);
@@ -560,18 +534,7 @@ impl Tree {
             for value in object.props.values() {
                 named.read(Some(index), value);
             }
-            let is_visible = object.visible && parent[index].is_none_or(|parent| visible[parent]);
-            visible.push(is_visible);
-            let mut own = own(object, &records, reaches, |class, component| {
-                if let (Some(makers), true, 0) = (makers.as_mut(), is_visible, frame) {
-                    let object = StandInObject {
-                        index,
-                        id: &object.id,
-                        transform: &in_world,
-                    };
-                    makers.add(class, object, component);
-                }
-            });
+            let mut own = own(object, &records, reaches);
             let is_always = object.props.get(ALWAYS_LOADED_PROP) == Some(&Value::Bool(true))
                 || parent[index].is_some_and(|parent| always[parent]);
             always.push(is_always);
@@ -757,7 +720,6 @@ fn take_units(
     tree: Tree,
     groups: Vec<Vec<usize>>,
     settings: StreamingSettings,
-    makers: Option<Makers>,
 ) -> StreamedCells {
     let mut by_place: BTreeMap<(usize, usize, Place), Vec<Vec<usize>>> = BTreeMap::new();
     for tops in groups {
@@ -796,9 +758,6 @@ fn take_units(
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
     };
-    // What stand-ins call each object.
-    let mut numbers: Vec<Option<u32>> = vec![None; objects.len()];
-    let mut next = 0;
     let mut cells = Vec::with_capacity(by_place.len());
     let mut units = Vec::new();
     let mut unit_of = HashMap::new();
@@ -818,8 +777,6 @@ fn take_units(
                 let start = own_objects.len();
                 let members = tree.objects_of(top);
                 for at in &members {
-                    numbers[*at] = Some(next);
-                    next += 1;
                     if let (Some(reach), Some(object)) = (tree.shown_reach.get(at), &objects[*at]) {
                         reaches.push((object.id.clone(), *reach));
                     }
@@ -859,13 +816,6 @@ fn take_units(
     }
     file.objects = objects.into_iter().flatten().collect();
     file.components = Value::Object(components);
-    let stand_ins = makers.map(|makers| makers.finish(&|index| numbers[index]));
-    let stand_ins = stand_ins.unwrap_or_default();
-    let above = if stand_ins.is_empty() {
-        Vec::new()
-    } else {
-        what_is_above(&cells, &units)
-    };
     names.sort_unstable();
     StreamedCells {
         settings,
@@ -877,28 +827,7 @@ fn take_units(
         unit_of,
         names,
         store: None,
-        stand_ins,
-        above,
     }
-}
-
-/// [`StreamedCells::above`] of cells in memory.
-fn what_is_above(cells: &[Cell], units: &[Unit]) -> Vec<(String, Vec<usize>)> {
-    let mut above: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for cell in cells {
-        let Some(file) = &cell.file else {
-            continue;
-        };
-        for unit in cell.units.clone() {
-            for tree in &units[unit].trees {
-                if let Some(parent) = file.objects[tree.start].parent.as_deref() {
-                    above.entry(parent).or_default().push(unit);
-                }
-            }
-        }
-    }
-    let above = above.into_iter();
-    above.map(|(id, units)| (id.to_owned(), units)).collect()
 }
 
 /// `objects` as a level file of their own, in `level`'s format.

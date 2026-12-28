@@ -357,8 +357,6 @@ mod tests {
             unit_of: ids.into_iter().zip(0..).collect(),
             names: Vec::new(),
             store: Some(serve(Source::shared(Box::new(disk)), level).unwrap()),
-            stand_ins: Vec::new(),
-            above: Vec::new(),
         };
         (cells, reads, let_through)
     }

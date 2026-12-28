@@ -27,7 +27,6 @@ use super::layers::{self, LayerState};
 use super::missed::Told;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
-use super::stand_ins::ObjectsOut;
 use super::written::Written;
 use super::{AsLoaded, Box3, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
@@ -151,43 +150,12 @@ pub struct LevelStreaming {
     /// The grid's time: it goes on with every step.
     started: Instant,
     now: Duration,
-    /// The objects whose stand-ins are drawn; `None` for a level without any.
-    out: Option<ObjectsOut>,
-    /// What `out` calls the objects of each unit.
-    numbers: Vec<Range<u32>>,
-    /// The units play changed or destroyed something of: they have none.
-    touched: HashSet<usize>,
-    /// The entities that hold the stand-ins.
-    holders: Vec<Entity>,
-    /// The next of [`StreamedCells::above`] to look at.
-    looked_at: usize,
 }
-
-/// How many of [`StreamedCells::above`] one tick looks at.
-const LOOKED_AT: usize = 64;
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
         let grid = LevelGrid::new(&plan);
-        let mut numbers = Vec::new();
-        let out = (!plan.stand_ins.is_empty()).then(ObjectsOut::default);
-        if let Some(out) = &out {
-            let mut first = 0;
-            for cell in &plan.cells {
-                for unit in &plan.units[cell.units.clone()] {
-                    let of = unit.objects();
-                    numbers.push(first + of.start as u32..first + of.end as u32);
-                }
-                first += cell.objects as u32;
-            }
-            out.set(0..first, true);
-        }
         Self {
-            out,
-            numbers,
-            touched: HashSet::new(),
-            holders: Vec::new(),
-            looked_at: 0,
             read: grid.grid.open_events(),
             told: HashSet::new(),
             grid,
@@ -289,12 +257,9 @@ impl LevelStreaming {
         changes
     }
 
-    /// The level ends: every cell [`Self::changes`] said is in the world, as
-    /// gone. What stood in for the others goes.
-    pub fn end(&mut self, world: &mut World) -> CellChanges {
-        for holder in self.holders.drain(..) {
-            world.despawn(holder);
-        }
+    /// Every cell [`Self::changes`] said is in the world, as gone: the level
+    /// ends.
+    pub fn end(&mut self) -> CellChanges {
         let mut gone: Vec<ChunkId> = self.told.drain().collect();
         gone.sort_unstable();
         CellChanges {
@@ -355,7 +320,6 @@ impl LevelStreaming {
             return;
         }
         let now = layers::states(world, &self.plan.layers);
-        let was = self.layers.clone();
         for (number, (is, was)) in now.iter().zip(self.layers.clone()).enumerate() {
             if *is == was {
                 continue;
@@ -366,81 +330,8 @@ impl LevelStreaming {
             }
         }
         self.layers = now;
-        if self.out.is_some() && self.layers != was {
-            for cell in 0..self.plan.cells.len() {
-                if self.plan.cells[cell].layer != 0 {
-                    self.tell_out(cell);
-                }
-            }
-        }
         if self.is_done() {
             layers::settled(world);
-        }
-    }
-
-    /// Which objects of `cell` stand-ins are drawn of: those that are out and
-    /// that play left alone.
-    fn tell_out(&self, cell: usize) {
-        for unit in self.plan.cells[cell].units.clone() {
-            self.tell_unit_out(cell, unit);
-        }
-    }
-
-    fn tell_unit_out(&self, cell: usize, unit: usize) {
-        if let Some(out) = &self.out {
-            let is_out = self.units[unit] == Presence::Out
-                && !self.touched.contains(&unit)
-                && !self.is_off(cell);
-            out.set(self.numbers[unit].clone(), is_out);
-        }
-    }
-
-    /// Put the stand-ins into the world, once.
-    fn place_stand_ins(&mut self, world: &mut World) {
-        let Some(out) = &self.out else {
-            return;
-        };
-        for (_, stand_ins) in std::mem::take(&mut self.plan.stand_ins) {
-            let holder = world.spawn();
-            stand_ins.place(world, holder, out.clone());
-            self.holders.push(holder);
-        }
-    }
-
-    /// What play destroyed took what was out below it along: that has no
-    /// stand-in any more. A few are looked at in a tick, so it may take some.
-    fn follow_above(&mut self, world: &World) {
-        let Some(out) = &self.out else {
-            return;
-        };
-        for _ in 0..LOOKED_AT.min(self.plan.above.len()) {
-            self.looked_at %= self.plan.above.len();
-            if world
-                .entity_for(&self.plan.above[self.looked_at].0)
-                .is_some()
-            {
-                self.looked_at += 1;
-                continue;
-            }
-            let (_, units) = self.plan.above.swap_remove(self.looked_at);
-            for unit in units {
-                self.touched.insert(unit);
-                out.set(self.numbers[unit].clone(), false);
-            }
-            if self.plan.above.is_empty() {
-                return;
-            }
-        }
-    }
-
-    /// Those of `cell` that are in the world with their components, up to the
-    /// object `last`, draw themselves from now on.
-    fn tell_arrived(&self, cell: usize, last: Option<&str>) {
-        let last = last.and_then(|last| self.plan.unit_of.get(last));
-        if let (Some(out), Some(last)) = (&self.out, last) {
-            for unit in self.plan.cells[cell].units.start..*last {
-                out.set(self.numbers[unit].clone(), false);
-            }
         }
     }
 
@@ -676,7 +567,6 @@ impl LevelStreaming {
     /// its class be compared when its cell leaves.
     pub fn follow(&mut self, world: &World) {
         self.written.follow(world);
-        self.follow_above(world);
     }
 
     /// Play took the object `stable_id` and all below it out for good,
@@ -684,11 +574,6 @@ impl LevelStreaming {
     pub fn destroy(&mut self, stable_id: &str) {
         if self.is_streamed_out(stable_id) {
             self.destroyed.insert(stable_id.to_owned());
-            let unit = self.plan.unit_of[stable_id];
-            self.touched.insert(unit);
-            if let Some(out) = &self.out {
-                out.set(self.numbers[unit].clone(), false);
-            }
         }
     }
 
@@ -722,7 +607,6 @@ impl LevelStreaming {
         let here = self.units[unit] != Presence::Out || self.bring(world, cell, unit);
         if here {
             self.units[unit] = Presence::Stays;
-            self.tell_unit_out(cell, unit);
         }
         self.written.skip(world);
         here && world.entity_for(stable_id).is_some()
@@ -932,8 +816,6 @@ impl LevelStreaming {
     ) -> bool {
         profiling::profile_scope!("level_streaming::step");
         self.held_now = None;
-        self.place_stand_ins(world);
-        self.follow_above(world);
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
@@ -1220,17 +1102,13 @@ impl LevelStreaming {
             return Did::Failed;
         };
         match hydration.step(world, budget) {
-            Ok(HydrationProgress::More) => {
-                self.tell_arrived(cell, hydration.last_with_components());
-                Did::More(Work::Load(hydration))
-            }
+            Ok(HydrationProgress::More) => Did::More(Work::Load(hydration)),
             Ok(HydrationProgress::Done(_)) => {
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
                         self.units[unit] = Presence::In;
                     }
                 }
-                self.tell_out(cell);
                 self.waiting.retain(|(_, of, _), _| *of != cell);
                 Did::Done
             }
@@ -1238,7 +1116,6 @@ impl LevelStreaming {
                 for entity in hydration.spawned().iter().rev() {
                     world.despawn_tree(*entity);
                 }
-                self.tell_out(cell);
                 self.failed(cell, &error.to_string());
                 Did::Failed
             }
@@ -1271,7 +1148,7 @@ impl LevelStreaming {
             Some(Presence::Out) | None => false,
         };
         if unit < end && leaves {
-            self.leave(world, cell, unit, &authored);
+            self.units[unit] = self.take_out(world, cell, unit, &authored);
         }
         if unit + 1 >= end {
             return Did::Done;
@@ -1280,32 +1157,6 @@ impl LevelStreaming {
             unit: unit + 1,
             authored,
         })
-    }
-
-    /// [`Self::take_out`], and say what stands in for it from now on.
-    fn leave(
-        &mut self,
-        world: &mut World,
-        cell: usize,
-        unit: usize,
-        authored: &HashMap<String, Vec<ComponentRecord>>,
-    ) {
-        self.units[unit] = self.take_out(world, cell, unit, authored);
-        if self.out.is_none() {
-            return;
-        }
-        let of = &self.plan.cells[cell].file;
-        let members = of.iter().flat_map(|file| {
-            let of_unit = self.plan.units[unit].objects();
-            &file.objects[of_unit]
-        });
-        let is_less = members
-            .into_iter()
-            .any(|object| self.destroyed.contains(&object.id));
-        if is_less || self.changed.contains_key(&unit) {
-            self.touched.insert(unit);
-        }
-        self.tell_unit_out(cell, unit);
     }
 
     fn take_out(
