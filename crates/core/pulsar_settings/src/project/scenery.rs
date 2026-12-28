@@ -6,7 +6,7 @@ use pulsar_config::{
 
 use super::streaming::{NS, OWNER};
 
-const KEY: &str = "scenery_distance";
+pub(super) const KEY: &str = "scenery_distance";
 
 /// How much of a level's load range its scenery gets
 /// (`streaming.scenery_distance`). What is solid, heard or acts by itself has
