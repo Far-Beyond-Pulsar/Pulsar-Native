@@ -125,6 +125,11 @@ pub struct ScriptPhaseRegistration {
     pub origin: &'static str,
     /// For diagnostics; phases run in name order.
     pub name: &'static str,
+    /// What it finds out by reading alone, at the start of the script phase.
+    /// Others may read the world meanwhile, the frame being drawn first of all,
+    /// so work over all of a kind belongs here as far as it can: `run` keeps
+    /// everyone waiting. It leaves what it found where only `run` looks for it.
+    pub look: Option<fn(world: &World, delta_seconds: f32)>,
     pub run: fn(world: &mut World, scripts: &mut dyn ScriptHost, delta_seconds: f32),
 }
 

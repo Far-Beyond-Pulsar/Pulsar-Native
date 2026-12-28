@@ -11,7 +11,7 @@ use std::time::Duration;
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use pulsar_plugins::External;
+use pulsar_plugins::{External, PluginDescriptor};
 use pulsar_project::external::{ExternalStore, Fetch, State, HOST};
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -19,8 +19,30 @@ use ui::{
     h_flex, v_flex, ActiveTheme as _, Disableable as _, StyledExt as _, TitleBar,
 };
 
+/// The files of a vendor's that a plugin needs, and how they stand here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VendorFiles {
+    pub request: LicenseRequest,
+    pub state: State,
+}
+
+impl VendorFiles {
+    /// Those of `plugin`.
+    pub fn of(plugin: &PluginDescriptor, store: &ExternalStore) -> Vec<Self> {
+        let files = |external: &External| Self {
+            request: LicenseRequest {
+                plugin: plugin.id.clone(),
+                plugin_name: plugin.name.clone(),
+                external: external.clone(),
+            },
+            state: store.state(&plugin.id, external, HOST),
+        };
+        plugin.external.iter().map(files).collect()
+    }
+}
+
 /// What the window is opened for.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LicenseRequest {
     /// The plugin's id.
     pub plugin: String,

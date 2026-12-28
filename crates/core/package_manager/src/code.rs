@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pulsar_plugins::{PluginDescriptor, DESCRIPTOR_FILE};
+use pulsar_plugins::{External, PluginDescriptor, DESCRIPTOR_FILE};
 
 use crate::id::is_commit;
 use crate::manifest::{overlap, Declared};
@@ -75,6 +75,33 @@ pub struct ExternalListing {
     pub version: String,
     pub host: String,
     pub bytes: u64,
+}
+
+impl ExternalListing {
+    pub fn of(external: &External) -> Self {
+        Self {
+            name: external.name.clone(),
+            vendor: external.vendor.clone(),
+            version: external.version.clone(),
+            host: external.host().to_owned(),
+            bytes: external
+                .files
+                .iter()
+                .fold(external.license.size, |sum, f| sum.saturating_add(f.size)),
+        }
+    }
+}
+
+/// The host the code at `source` comes from, when that is neither github.com
+/// nor crates.io. `source` is a git address, or a source as a `Cargo.lock`
+/// writes it (`git+https://…`, `registry+https://…`).
+pub fn other_host(source: &str) -> Option<&str> {
+    // crates.io by its git index and by its sparse one.
+    const KNOWN: [&str; 2] = ["github.com", "index.crates.io"];
+    let address = source.split_once("://").map_or(source, |(_, rest)| rest);
+    let host = address.split(['/', '?', '#']).next().unwrap_or(address);
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    (!KNOWN.iter().any(|known| host.eq_ignore_ascii_case(known))).then_some(host)
 }
 
 pub(crate) struct Code {
@@ -154,16 +181,7 @@ pub(crate) fn read(
             external: descriptor
                 .external
                 .iter()
-                .map(|e| ExternalListing {
-                    name: e.name.clone(),
-                    vendor: e.vendor.clone(),
-                    version: e.version.clone(),
-                    host: e.host().to_owned(),
-                    bytes: e
-                        .files
-                        .iter()
-                        .fold(e.license.size, |sum, f| sum.saturating_add(f.size)),
-                })
+                .map(ExternalListing::of)
                 .collect(),
         };
         roots.insert(folder.clone());
@@ -588,6 +606,33 @@ mod tests {
         ] {
             let extra = [("plugin/pulsar-plugin.toml", descriptor)];
             assert!(listing("", &extra).is_err(), "{descriptor}");
+        }
+    }
+
+    #[test]
+    fn code_from_another_host_is_noticed() {
+        for known in [
+            "https://github.com/a/b",
+            "git+https://GitHub.com/a/b?rev=0123#0123",
+            "git+ssh://git@github.com/a/b#0123",
+            "registry+https://github.com/rust-lang/crates.io-index",
+            "sparse+https://index.crates.io/",
+        ] {
+            assert_eq!(other_host(known), None, "{known}");
+        }
+        for (other, host) in [
+            ("https://gitlab.com/a/b", "gitlab.com"),
+            (
+                "git+https://github.com.evil.example/a?x=github.com#1",
+                "github.com.evil.example",
+            ),
+            ("git+https://github.com@evil.example/a", "evil.example"),
+            (
+                "registry+https://crates.example:8443/github.com/index",
+                "crates.example:8443",
+            ),
+        ] {
+            assert_eq!(other_host(other), Some(host), "{other}");
         }
     }
 }

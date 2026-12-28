@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
-use package_manager::{AddRequest, Context, Limits, Peek, Plan, Remotes};
+use package_manager::{AddRequest, Context, Limits, Peek, Plan, Registry, Remotes};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::{self, Review};
 use pulsar_project::EngineSdk;
@@ -21,6 +21,7 @@ pub(crate) enum News {
     Applied(Result<(), Stop>),
     Checked(Result<BTreeMap<String, String>, Stop>),
     Looked(Result<Box<Peek>, Stop>),
+    Browsed(Result<Registry, Stop>),
     Copied(Result<String, Stop>),
     Reviewed(Result<Box<Review>, Stop>),
     Allowed(Result<(), Stop>),
@@ -110,8 +111,10 @@ pub(crate) fn plan(
             | Job::New(_)
             | Job::EditInProject(_)
             | Job::Look
+            | Job::Browse { .. }
             | Job::ReviewCode(_)
-            | Job::AllowCode(_) => {
+            | Job::AllowCode(_)
+            | Job::TakeBackCode(_) => {
                 unreachable!("these plan nothing")
             }
         };
@@ -238,6 +241,18 @@ fn refused(detail: String) -> Stop {
     })
 }
 
+/// Read which packages the registry lists.
+pub(crate) fn browse(title: String, now: bool, news: smol::channel::Sender<News>) -> Running {
+    run(title, news, move |context| {
+        let read = package_manager::registry(context, now).map_err(Stop::from);
+        for problem in read.iter().flat_map(|registry| &registry.problems) {
+            tracing::warn!("a package of the registry is left out: {problem}");
+        }
+        let error = failure_of(&read);
+        (News::Browsed(read), error)
+    })
+}
+
 /// Work out what building the plugins of package `id` would compile. Nothing
 /// is built or run, and nothing is allowed.
 pub(crate) fn review_code(
@@ -267,7 +282,7 @@ pub(crate) fn allow_code(
 ) -> Running {
     run(title, news, move |_| {
         let allowed = TrustStore::user()
-            .allow_package(&review)
+            .allow_package(&project, &review)
             .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
             .and_then(|report| {
                 if report.packages_not_allowed.contains(&review.package) {
@@ -281,5 +296,25 @@ pub(crate) fn allow_code(
         super::changed();
         let error = failure_of(&allowed);
         (News::Allowed(allowed), error)
+    })
+}
+
+/// Take back the permission of package `id`, and generate the game without its
+/// plugins.
+pub(crate) fn take_back_code(
+    title: String,
+    id: String,
+    project: PathBuf,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |_| {
+        let taken = TrustStore::user()
+            .take_back_package(&project, &id)
+            .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
+            .map(|_| ())
+            .map_err(refused);
+        super::changed();
+        let error = failure_of(&taken);
+        (News::Allowed(taken), error)
     })
 }
