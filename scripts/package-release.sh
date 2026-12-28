@@ -12,7 +12,6 @@
 # Without --target it builds for this machine, in the target directory's ordinary release folder.
 #
 # Environment:
-#   BUILDER   `cargo` (default) or `cross`
 #   SDK_DIR   a fetched shared-library SDK; the build then runs under `cargo sdk exec`
 #
 # Writes one archive and its .sha256 to <out>, with a manifest.json listing every file and its hash.
@@ -41,7 +40,6 @@ if [ -n "$target" ]; then cross_arg=(--target "$target"); else target=$(rustc -v
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-builder="${BUILDER:-cargo}"
 
 # The libraries linked by the editor, then the implementation libraries nothing depends on: the editor
 # loads those from beside itself, so they are built in the same cargo invocation (one feature set) and
@@ -63,7 +61,7 @@ if $build; then
   if [ -n "${SDK_DIR:-}" ]; then
     cargo sdk exec --sdk "$SDK_DIR" -- cargo "${args[@]}"
   else
-    "$builder" "${args[@]}"
+    cargo "${args[@]}"
   fi
 fi
 
