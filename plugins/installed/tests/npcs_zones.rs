@@ -12,7 +12,7 @@ use glam::DVec3;
 use installed_plugins as _;
 use npcs_plugin::npcs_component::controller::remember;
 use npcs_plugin::npcs_component::npcs_behavior::tree::Value as Tree;
-use npcs_plugin::npcs_component::{budget, watch, AiControllerComponent};
+use npcs_plugin::npcs_component::{budget, watch, AiControllerComponent, NavAgentComponent};
 use pulsar_class::replication::Copied;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
@@ -32,6 +32,8 @@ use blueprint_game::{component, level, object, write};
 const WEST: usize = 0;
 const EAST: usize = 1;
 const GROUP: usize = 6;
+/// How many a camp beside the edge keeps.
+const SCOUTS: usize = 3;
 /// Where the guard's round begins and how far east it leads, over the edge at 0.
 const FROM: f64 = -8.0;
 const TO: f64 = 8.0;
@@ -72,18 +74,23 @@ fn write_level(root: &std::path::Path) {
     let mut villager = npc("plugins/NPCs/behaviors/Wander.behavior");
     let group = json!({ "count": GROUP, "radius": 4.0 });
     villager.push(component("NpcGroupComponent", group));
+    let camp = json!({ "template": "scout", "alive": SCOUTS, "at_once": SCOUTS, "radius": 2.0 });
     let ground = json!({ "half_extents": [60.0, 0.5, 60.0] });
     let components: Value = json!({
         "ground": [component("ColliderComponent", ground)],
         "navmesh": [component("NavmeshComponent", json!({}))],
         "guard": guard,
         "villager": villager,
+        "scout": [component("NavAgentComponent", json!({}))],
+        "camp": [component("SpawnerComponent", camp)],
     });
     let objects = vec![
         object("ground", -0.5),
         object("navmesh", 0.0),
         at("guard", FROM, 0.0),
         at("villager", 40.0, 30.0),
+        at("scout", -6.0, -30.0),
+        at("camp", -4.0, -30.0),
     ];
     let text = level(objects, components, json!({}));
     write(&root.join("scene/a.level"), &text);
@@ -142,6 +149,19 @@ fn own(game: &TickLoop) -> BTreeMap<String, DVec3> {
     all.filter(|(_, (_, is_copy))| !is_copy)
         .map(|(id, (at, _))| (id, at))
         .collect()
+}
+
+/// The scouts each server has of its own, the sleeping one left out.
+fn scouts(games: &[TickLoop; 2]) -> [usize; 2] {
+    games.each_ref().map(|game| {
+        let store = game.scene_store.read_traced();
+        let world = &store.world;
+        attachments::enabled_components::<NavAgentComponent>(world)
+            .filter(|&(_, npc, _)| world.get::<Copied>(npc).is_none())
+            .filter_map(|(_, npc, _)| world.stable_id_of(npc))
+            .filter(|id| id.starts_with("scout"))
+            .count()
+    })
 }
 
 fn free_address() -> String {
@@ -215,6 +235,8 @@ fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
         let villagers = |zone: usize| owned[zone].keys().filter(|id| *id != "guard").count();
         assert_eq!(villagers(WEST), 0, "they are far from the west");
         assert!(villagers(EAST) <= GROUP, "a group is made once");
+        let scouts = scouts(&games);
+        assert!(scouts[WEST] <= SCOUTS && scouts[EAST] == 0, "{scouts:?}");
         was_copied |= games.iter().any(|game| npcs(game).values().any(|it| it.1));
 
         let guards: Vec<DVec3> = owned
@@ -257,4 +279,5 @@ fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
     assert!(was_copied, "the other server sees who comes near the edge");
     let villagers = own(&games[EAST]).keys().filter(|id| *id != "guard").count();
     assert_eq!(villagers, GROUP);
+    assert_eq!(scouts(&games), [SCOUTS, 0], "the camp is the west's");
 }
