@@ -88,6 +88,7 @@ pub struct TickLoop {
     /// How the next level's frames go on, while the last one is still played
     /// ([`start_frame_time`](Self::start_frame_time)).
     frames_to_come: Option<(FrameTime, Option<KeptFrames>)>,
+    frames_started: Option<phases::FramesStarted>,
     /// The Blueprints the loaded level assigned to the engine roles (game
     /// mode, player controller, player character, game state), resolved
     /// and checked but not spawned. Empty until a level is loaded; see
@@ -288,6 +289,7 @@ impl TickLoop {
             static_moves: None,
             frame_time: None,
             frames_to_come: None,
+            frames_started: None,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
@@ -375,6 +377,7 @@ impl TickLoop {
             static_moves: None,
             frame_time: None,
             frames_to_come: None,
+            frames_started: None,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),

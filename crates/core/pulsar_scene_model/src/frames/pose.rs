@@ -434,12 +434,46 @@ pub fn set_pose_in_frame(
     give_in_frame(world, owner, posed, there)
 }
 
+/// Put the frame `owner` where it was kept: at `pose` in the frame `above`. Its
+/// size stays the one in its `Transform`, which is saved.
+pub(super) fn give_kept(
+    world: &mut World,
+    owner: Entity,
+    above: FrameKey,
+    pose: FramePose,
+) -> Result<(), FrameError> {
+    let (transform, posed) = frame_at(world, owner, clock(world))?;
+    let now = pose_in_frame(world, owner).ok_or_else(|| not_finite(world, owner))?;
+    let there = ObjectPose {
+        frame: above,
+        pose,
+        scale: now.scale,
+    };
+    let mut there = in_parent(world, owner, &there)?.pose;
+    let parent = parent_of(world, owner);
+    if parent != frame_over(world, owner).0 {
+        // This turn is for a size that is mirrored on x or not at all. The
+        // owner's own may be mirrored on other axes, which is a half turn away.
+        let mut axes = DVec3::from_array(transform.scale.map(f64::from)).signum();
+        axes.x *= axes.element_product();
+        there.rotation *= DQuat::from_mat3(&DMat3::from_diagonal(axes));
+    }
+    give(world, owner, posed, there, transform.scale)
+}
+
 fn give_in_frame(
     world: &mut World,
     owner: Entity,
     posed: Posed,
     there: &ObjectPose,
 ) -> Result<(), FrameError> {
+    let there = in_parent(world, owner, there)?;
+    let scale = there.scale.as_vec3().to_array();
+    give(world, owner, posed, there.pose, scale)
+}
+
+/// `there`, which is in the frame above `owner`, in its direct parent.
+fn in_parent(world: &World, owner: Entity, there: &ObjectPose) -> Result<Space, FrameError> {
     let (above, key) = frame_over(world, owner);
     if key != there.frame {
         return Err(FrameError::UnderAnother {
@@ -452,14 +486,13 @@ fn give_in_frame(
         scale: there.scale,
     };
     let there = there.carried(world, above, parent_of(world, owner));
-    let there = there.ok_or(FrameError::NotFinite)?;
-    give(
-        world,
-        owner,
-        posed,
-        there.pose,
-        there.scale.as_vec3().to_array(),
-    )
+    there.ok_or_else(|| not_finite(world, owner))
+}
+
+pub(super) fn not_finite(world: &World, owner: Entity) -> FrameError {
+    FrameError::NotFinite {
+        frame: called(world, owner),
+    }
 }
 
 fn give(
@@ -472,7 +505,7 @@ fn give(
     posed.give(pose, clock(world), next_number(world));
     // Also when it was given finite, but for a time too long ago.
     if !posed.now.is_finite() || !scale.iter().all(|it| it.is_finite()) {
-        return Err(FrameError::NotFinite);
+        return Err(not_finite(world, owner));
     }
     posed.by_transform = false;
     write(world, owner, posed, scale);
@@ -1408,8 +1441,11 @@ mod tests {
             position: DVec3::NAN,
             ..FramePose::default()
         };
+        let not_finite = FrameError::NotFinite {
+            frame: "'group' (id 'group')".into(),
+        };
         let error = set_pose(&mut world, group, nowhere).unwrap_err();
-        assert_eq!(error, FrameError::NotFinite);
+        assert_eq!(error, not_finite);
         // Finite when it was there, and not now.
         pass_time(&mut world, Duration::from_secs(10));
         let too_fast = FramePose {
@@ -1417,7 +1453,7 @@ mod tests {
             ..FramePose::default()
         };
         let error = set_pose(&mut world, group, too_fast).unwrap_err();
-        assert_eq!(error, FrameError::NotFinite);
+        assert_eq!(error, not_finite);
         assert_eq!(pose_of(&world, group).unwrap().position, DVec3::ZERO);
         world.despawn_tree(group);
         let error = set_pose(&mut world, group, FramePose::default()).unwrap_err();

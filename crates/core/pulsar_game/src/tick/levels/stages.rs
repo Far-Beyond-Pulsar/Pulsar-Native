@@ -171,10 +171,13 @@ impl TickLoop {
 
     pub(super) fn hydration_budget(&self) -> Duration {
         if self.levels.blocking {
-            Duration::MAX
-        } else {
-            HYDRATION_BUDGET
+            return Duration::MAX;
         }
+        #[cfg(test)]
+        if self.levels.is_slow {
+            return Duration::ZERO;
+        }
+        HYDRATION_BUDGET
     }
 
     fn start_preparing(&mut self, mut request: Request) {
@@ -257,7 +260,7 @@ impl TickLoop {
         if self.levels.active {
             self.end_level();
         }
-        self.expect_frames();
+        self.expect_frames(None);
         if let Some(driver) = &self.scripts {
             driver
                 .lock()

@@ -183,12 +183,28 @@ pub(crate) struct LevelFlow {
     pub(super) streaming: Option<LevelStreaming>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
+    /// Do as little as possible of a load in each tick.
+    #[cfg(test)]
+    is_slow: bool,
 }
 
 impl LevelFlow {
     /// Whether a level is in the world.
     pub(super) fn has_level(&self) -> bool {
         self.active
+    }
+
+    /// Whether a level that is played, or comes into the world already, makes
+    /// way for another one.
+    pub(super) fn is_before_another(&self) -> bool {
+        let is_asked_for = self.requested.is_some();
+        match self.stage {
+            Stage::Idle => self.active && is_asked_for,
+            Stage::Preparing { .. } => self.active,
+            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
+                is_asked_for
+            }
+        }
     }
 
     /// The level in the world, content-relative.
@@ -593,6 +609,9 @@ impl TickLoop {
 
     /// The request came to nothing, and the level being played goes on.
     fn request_failed(&mut self, request: Request, error: String) {
+        if !self.levels.active && self.levels.requested.is_none() {
+            self.forget_start();
+        }
         match request {
             Request::Level(level) => self.level_failed(level, error),
             Request::SavedGame(slot, _) => {
@@ -620,7 +639,10 @@ impl TickLoop {
 
     /// Tell the host that `level` is not coming.
     fn no_new_level(&mut self, level: String, error: String) {
-        self.frames_to_come = None;
+        if self.levels.requested.is_none() && self.frames_to_come.take().is_some() {
+            // It was that level's time.
+            self.frame_time = None;
+        }
         // With no level in the world, the game draws its fallback pipeline.
         if !self.levels.active {
             crate::level_pipeline::set_level_pipeline(crate::level_pipeline::no_level_pipeline());
@@ -693,6 +715,7 @@ impl TickLoop {
         );
         self.levels.current = None;
         self.levels.active = false;
+        self.frames_started = None;
         self.forget_changes();
     }
 
@@ -701,6 +724,7 @@ impl TickLoop {
     pub(super) fn cancel_level_requests(&mut self) {
         self.levels.requested = None;
         self.levels.stage = Stage::Idle;
+        self.frames_to_come = None;
     }
 }
 

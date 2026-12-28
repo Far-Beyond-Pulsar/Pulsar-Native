@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::keys::{frame_of, FrameKey};
 use super::pose::{
-    give_led, given_pose, is_late, is_led, pose_in_frame, set_pose_in_frame, undo_writes,
-    ObjectPose,
+    give_kept, give_led, given_pose, is_late, is_led, not_finite, undo_writes, ObjectPose,
 };
 use super::record::{KeptFrames, KeptPose};
 use super::FrameError;
@@ -64,10 +63,14 @@ pub fn set_led_pose(
     there: &ObjectPose,
     order: PoseOrder,
 ) -> Result<bool, FrameError> {
-    if !there.pose.is_finite() || !there.scale.is_finite() {
-        return Err(FrameError::NotFinite);
-    }
     let owner = frame_of(world, key);
+    if !there.pose.is_finite() || !there.scale.is_finite() {
+        let frame = || format!("with the key {}", key.0);
+        return Err(owner.map_or_else(
+            || FrameError::NotFinite { frame: frame() },
+            |owner| not_finite(world, owner),
+        ));
+    }
     if owner.is_some_and(|owner| is_late(world, owner, order)) {
         return Ok(false);
     }
@@ -95,6 +98,7 @@ pub fn set_led_pose(
 pub fn put_back_frames(world: &mut World, kept: KeptFrames) -> Vec<FrameError> {
     let is_loading = with(world, |poses| {
         poses.kept = kept.poses.into_iter().map(|it| (it.key, it)).collect();
+        poses.put_back.clear();
         poses.is_loading
     });
     if is_loading {
@@ -198,14 +202,7 @@ fn put_back(world: &mut World, kept: &KeptPose, again: bool) -> Result<bool, Fra
     if is_led(world, owner) || (!again && given_pose(world, owner).is_some_and(is_later)) {
         return Ok(false);
     }
-    // Its size is in its `Transform`, which is saved.
-    let now = pose_in_frame(world, owner).ok_or(FrameError::NotFinite)?;
-    let there = ObjectPose {
-        frame: kept.above,
-        pose: kept.pose,
-        scale: now.scale,
-    };
-    set_pose_in_frame(world, owner, &there)?;
+    give_kept(world, owner, kept.above, kept.pose)?;
     Ok(true)
 }
 
@@ -220,7 +217,7 @@ mod tests {
     use crate::components::{Transform, TransformValue};
     use crate::frames::{
         follow, frame_key, frame_records, frame_time, keep_frames, make_frame, pass_time_to,
-        pose_of, set_pose, set_time, FramePose, FrameTime, LEVEL_FRAME,
+        pose_of, set_pose, set_pose_in_frame, set_time, FramePose, FrameTime, LEVEL_FRAME,
     };
     use crate::world_ext::{SceneWorldExt, SpawnObject};
 
@@ -478,6 +475,74 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_pose_leaves_the_size_as_it_is() {
+        let quarter = DQuat::from_rotation_z(std::f64::consts::FRAC_PI_2);
+        // The size and turn of the folder, the size of the moon and its turn.
+        // The moon is turned back in the level that is loaded.
+        let cases = [
+            ([1.0, 3.0, 1.0], [0.0; 3], [1.0; 3], quarter),
+            (
+                [2.0; 3],
+                [10.0, 70.0, 200.0],
+                [1.0, -2.0, 0.5],
+                moon().rotation,
+            ),
+            ([2.0; 3], [10.0, 70.0, 200.0], [-1.0, 1.0, -2.0], quarter),
+            ([2.0, -2.0, 2.0], [10.0, 0.0, 0.0], [1.0, 2.0, 1.0], quarter),
+        ];
+        for (folder_scale, folder_turn, size, rotation) in cases {
+            let level = || {
+                let (mut world, [_, folder, moon]) = with_folder(10.0, 1.0);
+                for (object, scale, rotation) in
+                    [(folder, folder_scale, folder_turn), (moon, size, [0.0; 3])]
+                {
+                    let mut stored = world.get_mut::<Transform>(object).unwrap();
+                    stored.set(TransformValue {
+                        rotation,
+                        scale,
+                        ..TransformValue::default()
+                    });
+                }
+                (world, moon)
+            };
+            let (mut first, moon_there) = level();
+            let pose = FramePose { rotation, ..moon() };
+            set_pose(&mut first, moon_there, pose).unwrap();
+            let kept = keep_frames(&first);
+            let (mut again, moon_here) = level();
+            assert!(put_back_frames(&mut again, kept).is_empty());
+            let stored = again.get::<Transform>(moon_here).unwrap().load();
+            assert_eq!(stored.scale, size);
+            let is = pose_of(&again, moon_here).unwrap();
+            let same = is.rotation.dot(rotation).abs();
+            assert!(same > 1.0 - 1e-12, "{size:?}: {is:?}");
+            assert!(is.position.distance(pose.position) < 1e-6, "{is:?}");
+        }
+    }
+
+    #[test]
+    fn a_pose_that_is_not_finite_is_refused_by_name() {
+        let mut world = World::new();
+        let key = frame_key("earth");
+        let mut nowhere = goes(FrameTime(0));
+        nowhere.pose.position.x = f64::NAN;
+        let say = |world: &mut World| {
+            let error = set_led_pose(world, key, &nowhere, order(1, 1)).unwrap_err();
+            error.to_string()
+        };
+        let text = say(&mut world);
+        assert!(text.contains(&key.0.to_string()), "{text}");
+        frame(&mut world, "earth", None);
+        let text = say(&mut world);
+        assert!(text.contains("'earth'"), "{text}");
+        let mut kept = kept_at_600();
+        kept.poses[0].pose.position.x = f64::NAN;
+        let problems = put_back_frames(&mut world, kept);
+        let text = problems[0].to_string();
+        assert!(text.contains("'earth'"), "{text}");
+    }
+
+    #[test]
     fn a_pose_for_another_frame_is_refused_by_name() {
         let (mut world, [_, folder, moon]) = with_folder(10.0, 2.0);
         let record = moon_record(&world);
@@ -563,5 +628,15 @@ mod tests {
         set_pose(&mut world, earth, FramePose::still_at(next)).unwrap();
         put_back_again(&mut world);
         is_at(&world, 0.0, "as the game put it");
+        // Nor what a newer store does not have.
+        let mut world = World::new();
+        let earth = frame(&mut world, "earth", None);
+        set_time(&mut world, seconds(600));
+        put_kept(&mut world);
+        is_at(&world, 18_000_000.0, "as kept");
+        put_back_frames(&mut world, KeptFrames::default());
+        set_pose(&mut world, earth, FramePose::still_at(seconds(600))).unwrap();
+        put_back_again(&mut world);
+        is_at(&world, 0.0, "the older store is over");
     }
 }

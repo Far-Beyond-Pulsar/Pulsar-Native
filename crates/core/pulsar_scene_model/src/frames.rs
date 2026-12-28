@@ -113,8 +113,8 @@ pub enum FrameError {
     NoSuchObject,
     #[error("the object is not a rigid frame")]
     NotAFrame,
-    #[error("a frame's pose has to be finite")]
-    NotFinite,
+    #[error("the frame {frame} cannot be put there: its pose has to be finite")]
+    NotFinite { frame: String },
     #[error("the rigid frames {first} and {second} have the same key: give one another id")]
     SameKey { first: String, second: String },
     #[error("the pose of the frame {frame} is for another place: here it is in {above}")]
