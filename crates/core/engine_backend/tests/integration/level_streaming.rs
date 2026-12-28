@@ -64,6 +64,7 @@ pulsar_plugins::inventory::submit! {
             let radius = value.downcast_ref::<StreamingBlock>()?.radius;
             (radius >= 0.0).then_some(radius)
         },
+        in_metres: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -130,6 +131,34 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
         reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+    }
+}
+
+/// What is heard from metres away, however small its object is.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingBell {
+    #[property]
+    pub metres: f32,
+}
+
+#[register_world_component]
+impl StreamingBell {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingBell",
+        reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
+        in_metres: true,
+        as_loaded: None,
     }
 }
 
@@ -1240,6 +1269,25 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     world.insert(edge, body(962.0, 0.0));
     tick(&mut streaming, &mut world, Duration::MAX);
     assert!(has(&world, "small"));
+}
+
+#[test]
+fn a_reach_in_metres_is_the_same_at_any_scale() {
+    let bell = |id: &str, scale: f64| {
+        let heard = json!([{"class_name": "StreamingBell", "data": {"metres": 300.0}}]);
+        let mut bell = object(id, 350.0, None, heard);
+        bell["transform"]["scale"] = json!([scale, scale, scale]);
+        bell
+    };
+    let far = object("far", 350.0, None, block(1.0));
+    let (mut world, cells) = load(vec![bell("small", 0.1), bell("large", 10.0), far]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "small") && has(&world, "large") && !has(&world, "far"));
+    // Nobody hears it from here. It would still be there if it were as large as
+    // it is loud, or its reach grew with its object.
+    go(&mut streaming, &mut world, -250.0);
+    assert!(!has(&world, "small") && !has(&world, "large"));
 }
 
 /// A body does not wait for the disk to be asked in turn, nor for the budget.
