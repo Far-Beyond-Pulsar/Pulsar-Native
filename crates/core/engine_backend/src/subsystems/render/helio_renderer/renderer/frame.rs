@@ -1,6 +1,7 @@
 //! One editor frame: input and camera updates, then the draw.
 
 use super::*;
+use crate::scene::lock::SceneTurn;
 
 impl HelioRenderer {
     /// Called each GPUI frame from the viewport.
@@ -101,6 +102,8 @@ impl HelioRenderer {
             }
         }
 
+        // Moving the camera already asks the scene for the ground.
+        let turn = self.inner.as_ref()?.scene.begin_frame();
         if req.crop.is_none() {
             self.steer_flight(clock.start);
         }
@@ -129,6 +132,7 @@ impl HelioRenderer {
         let mut inner = self.inner.take()?;
         changes.view_payloads = inner.apply_view_payloads(editor_state.view_payloads);
         let submission = self.draw_frame(
+            turn,
             &mut inner,
             &req,
             &clock,
@@ -326,9 +330,12 @@ impl HelioRenderer {
     }
 
     /// The part of a frame that works on the renderer: idle check, scene
-    /// step, frame preparation, submission and profiler reporting.
+    /// step, frame preparation, submission and profiler reporting. `turn` is
+    /// the frame's with the scene, since its first look at it.
+    #[allow(clippy::too_many_arguments)] // the frame's request, clock and state so far
     pub(super) fn draw_frame(
         &mut self,
+        turn: SceneTurn,
         inner: &mut HelioInner,
         req: &FrameRequest<'_>,
         clock: &FrameClock,
@@ -375,6 +382,7 @@ impl HelioRenderer {
         self.track_camera_ground(inner, &mut phases, clock.dt);
         let t_prepare = Instant::now();
         let frame = self.prepare_scene_frame(inner, req, ortho_half_height);
+        drop(turn);
         let camera = frame.camera;
         if let Some(errors) = frame.new_errors {
             if let Ok(mut pending) = self.pending_errors.lock() {

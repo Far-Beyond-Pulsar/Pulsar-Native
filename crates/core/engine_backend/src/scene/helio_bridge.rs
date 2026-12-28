@@ -159,8 +159,8 @@ fn object_joins() -> Vec<&'static ObjectJoinRegistration> {
 pub fn hierarchy_resolve_keys() -> HierarchyResolveKeys {
     HierarchyResolveKeys {
         transforms: object_keys().3,
-        parents: BufferKey::of("object_parent"),
-        frames: BufferKey::of("object_frame"),
+        parents: helio_scene_join::OBJECT_PARENTS_KEY,
+        frames: helio_scene_join::OBJECT_FRAMES_KEY,
     }
 }
 
