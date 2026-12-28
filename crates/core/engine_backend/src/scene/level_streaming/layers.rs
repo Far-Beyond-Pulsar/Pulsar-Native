@@ -30,7 +30,7 @@ pub const LAYER_PROP: &str = "layer";
 pub const OFF_AT_START_KEY: &str = "layers_off_at_start";
 
 /// What is asked of a layer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Encode, Decode)]
 pub enum LayerState {
     Off,
     /// Loaded, and not in the world.
@@ -72,22 +72,64 @@ impl<'de> Deserialize<'de> for LayerState {
     }
 }
 
+/// What play last made of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Setting {
+    /// Above that of every setting there was when it was made. What a save
+    /// says is older than all.
+    count: u64,
+    state: LayerState,
+}
+
 #[derive(Default)]
 struct State {
     /// The layers the level has.
     known: BTreeSet<String>,
     off_at_start: BTreeSet<String>,
     /// What play set, whether or not it was so before.
-    set: BTreeMap<String, LayerState>,
+    set: BTreeMap<String, Setting>,
     /// The layers the level's streaming has followed since they were set.
     settled: BTreeSet<String>,
 }
 
 impl State {
+    fn make(&mut self, layer: &str, setting: Setting) {
+        if self.of(layer) != setting.state {
+            self.settled.remove(layer);
+        }
+        self.set.insert(layer.to_owned(), setting);
+    }
+
     fn of(&self, layer: &str) -> LayerState {
         let at_start = || LayerState::from(!self.off_at_start.contains(layer));
-        self.set.get(layer).copied().unwrap_or_else(at_start)
+        self.set.get(layer).map_or_else(at_start, |set| set.state)
     }
+}
+
+/// What the servers of one world tell each other of it: what play set, `None`
+/// when that is nothing.
+pub fn told(world: &World) -> Option<Vec<u8>> {
+    with_state(world, |state| {
+        let some = !state.set.is_empty();
+        some.then(|| serde_json::to_vec(&state.set).ok()).flatten()
+    })
+}
+
+/// Take what another server [`told`]. What was set last holds, so all servers
+/// come to the same, whoever was away; of what was set at the same time, that
+/// a layer is on, and then that it is ready.
+pub fn hear(world: &World, told: &[u8]) -> Result<(), String> {
+    let told: BTreeMap<String, Setting> =
+        serde_json::from_slice(told).map_err(|error| error.to_string())?;
+    with_state(world, |state| {
+        for (layer, setting) in told {
+            let newer = state.set.get(&layer).is_none_or(|set| *set < setting);
+            if newer && state.known.contains(&layer) {
+                state.make(&layer, setting);
+            }
+        }
+    });
+    Ok(())
 }
 
 /// The world's layers, beside it, as the sources are.
@@ -111,10 +153,11 @@ pub fn set(world: &World, layer: &str, to: LayerState) -> bool {
         if !state.known.contains(layer) {
             return false;
         }
-        if state.of(layer) != to {
-            state.settled.remove(layer);
+        if state.set.get(layer).is_none_or(|set| set.state != to) {
+            let newest = state.set.values().map(|set| set.count).max();
+            let count = newest.map_or(1, |count| count.saturating_add(1));
+            state.make(layer, Setting { count, state: to });
         }
-        state.set.insert(layer.to_owned(), to);
         true
     })
 }
@@ -146,7 +189,10 @@ pub fn all(world: &World) -> Vec<String> {
 
 /// What play set, for a save.
 pub fn set_by_play(world: &World) -> BTreeMap<String, LayerState> {
-    with_state(world, |state| state.set.clone())
+    with_state(world, |state| {
+        let set = state.set.iter();
+        set.map(|(layer, set)| (layer.clone(), set.state)).collect()
+    })
 }
 
 /// For the game, when a level begins: the layers it has, with what a save says
@@ -163,7 +209,10 @@ pub fn begin(
         *state = State {
             known: layers.iter().cloned().collect(),
             off_at_start: off.map(str::to_owned).collect(),
-            set: saved,
+            set: saved
+                .into_iter()
+                .map(|(layer, state)| (layer, Setting { count: 0, state }))
+                .collect(),
             settled: BTreeSet::new(),
         };
         // One the level has no more is nothing a later save should speak of.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use glam::{DQuat, DVec3, EulerRot};
 use installed_plugins::{npcs_plugin, voxel_plugin};
-use npcs_plugin::npcs_component::agent::{self, Goal, Status};
+use npcs_plugin::npcs_component::agent::{self, Goal, Movement, Status};
 use npcs_plugin::npcs_component::build::{self, needs_steps, NavmeshBuilder};
 use npcs_plugin::npcs_component::{budget, navigation, senses};
 use npcs_plugin::npcs_component::{
@@ -329,6 +329,128 @@ fn people_walk_round_a_planet_that_goes_and_turns_past_each_other() {
         let off = level.on_planet(npc).distance(to);
         assert!(off < 2.5, "{who} is {off} m off");
     }
+}
+
+#[test]
+fn those_who_fly_go_round_a_planet_that_goes_and_turns() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
+    let mut level = Level::new();
+    let mut birds = Vec::new();
+    for n in 0..4 {
+        // Through where the other side comes from, over an edge of the maps.
+        let ends = [-60.0, 60.0].map(|past| {
+            let along = (f64::from(n) - 1.5) * 3.0;
+            let out = spot(past, along);
+            out + out.normalize() * 2.0
+        });
+        for (side, [from, to]) in [[ends[0], ends[1]], [ends[1], ends[0]]]
+            .into_iter()
+            .enumerate()
+        {
+            let bird = level.object(&format!("{side}{n}"), level.to_world(from));
+            let flies = NavAgentComponent {
+                movement: Movement::Flying,
+                walk_speed: 8.0,
+                ..NavAgentComponent::default()
+            };
+            let agent = attach_value(&mut level.world, bird, flies).unwrap();
+            let goal = Goal::Point(level.to_world(to));
+            agent::move_to(&mut level.world, agent, goal).unwrap();
+            birds.push((bird, agent, to));
+        }
+    }
+    let mut play = Play::new();
+    let limit = Instant::now() + Duration::from_secs(90);
+    let (mut seconds, mut closest) = (0.0, f64::INFINITY);
+    let mut before: Vec<DVec3> = birds.iter().map(|bird| level.on_planet(bird.0)).collect();
+    // They stay with it when they are there, too.
+    let mut still = 0;
+    while still < 60 {
+        assert!(Instant::now() < limit, "they never arrived");
+        let began = Instant::now();
+        level.turn(seconds);
+        play.frame(&mut level);
+        seconds += f64::from(FRAME);
+        let done = |agent| agent::status(&level.world, agent) != Status::Moving;
+        still += usize::from(birds.iter().all(|&(_, agent, _)| done(agent)));
+        for (who, &(bird, ..)) in birds.iter().enumerate() {
+            let on = level.on_planet(bird);
+            let step = on.distance(std::mem::replace(&mut before[who], on));
+            assert!(step <= 8.0 * f64::from(FRAME) * 1.6, "{who} went {step} m");
+            assert!(on.length() > RADIUS - 0.4, "{who} is in the ground at {on}");
+            let ((_, turn), (_, planet)) = (level.placed(bird), level.placed(level.planet));
+            let up = (turn * DVec3::Y).dot(planet * on.normalize());
+            assert!(up > 0.86 || seconds < 1.0, "{who} leans: {up}");
+        }
+        for (who, at) in before.iter().enumerate() {
+            let others = before[who + 1..].iter().map(|other| other.distance(*at));
+            closest = closest.min(others.fold(f64::INFINITY, f64::min));
+        }
+        std::thread::sleep(Duration::from_millis(8).saturating_sub(began.elapsed()));
+    }
+    println!("there after {seconds:.1} s, never nearer than {closest:.2} m");
+    assert!(closest > 1.5, "{closest}");
+    for (who, &(bird, agent, to)) in birds.iter().enumerate() {
+        assert_eq!(agent::status(&level.world, agent), Status::Arrived, "{who}");
+        let off = level.on_planet(bird).distance(to);
+        assert!(off < 1.75, "{who} is {off} m off");
+    }
+}
+
+#[test]
+fn what_comes_to_a_planet_while_it_is_played_is_flown_round() {
+    // An unoptimized build gets too little done in a frame's share.
+    budget::take_the_time_it_needs();
+    let mut level = Level::new();
+    let mut play = Play::new();
+    let up = |out: DVec3| out + out.normalize() * 1.0;
+    let (from, to, middle) = (up(spot(-15.0, 0.0)), up(spot(15.0, 0.0)), spot(0.0, 0.0));
+    let bird = level.object("bird", level.to_world(from));
+    let flies = NavAgentComponent {
+        movement: Movement::Flying,
+        walk_speed: 6.0,
+        ..NavAgentComponent::default()
+    };
+    let agent = attach_value(&mut level.world, bird, flies).unwrap();
+    let limit = Instant::now() + Duration::from_secs(60);
+    let fly = |level: &mut Level, play: &mut Play, to: DVec3| {
+        let goal = Goal::Point(level.to_world(to));
+        agent::move_to(&mut level.world, agent, goal).unwrap();
+        let mut nearest = f64::INFINITY;
+        while agent::status(&level.world, agent) == Status::Moving {
+            assert!(Instant::now() < limit, "it never arrived");
+            play.frame(level);
+            nearest = nearest.min(level.on_planet(bird).distance(middle));
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert_eq!(agent::status(&level.world, agent), Status::Arrived);
+        nearest
+    };
+    let bare = fly(&mut level, &mut play, to);
+    assert!(bare < 1.5, "{bare}");
+
+    // A box 6 m a side, upright there.
+    let out = level.to_world(middle) - level.to_world(DVec3::ZERO);
+    let turn = DQuat::from_rotation_arc(DVec3::Y, out.normalize()).to_euler(EulerRot::YXZ);
+    let turn = [turn.1, turn.0, turn.2].map(|angle| angle.to_degrees() as f32);
+    let tower = level.object("tower", level.to_world(middle));
+    { level.world.get_mut::<Transform>(tower).unwrap() }
+        .get_mut()
+        .rotation = turn;
+    let class = "ColliderComponent";
+    let collider = NewInstance::new(class);
+    let default = ComponentPayload::Default;
+    place_component(&mut level.world, tower, collider, default).unwrap();
+    let size = serde_json::json!([3.0, 3.0, 3.0]);
+    set_component_property(&mut level.world, tower, class, 0, "half_extents", size).unwrap();
+    // It is read a moment after it came.
+    for _ in 0..120 {
+        play.frame(&mut level);
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let round = fly(&mut level, &mut play, from);
+    assert!((3.0..5.5).contains(&round), "{round}");
 }
 
 #[test]

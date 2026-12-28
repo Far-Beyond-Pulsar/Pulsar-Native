@@ -316,6 +316,7 @@ fn finish(
 ) -> Result<Plan> {
     let ctx = fetcher.ctx;
     let project = fetcher.project;
+    let old = before.lock_or_empty();
     let mut packages = Vec::new();
     let mut snapshots = BTreeMap::new();
     for (id, chosen) in &chosen {
@@ -331,6 +332,7 @@ fn finish(
             sha256: snapshot.sha256.clone(),
             bytes: snapshot.bytes,
             requires: chosen.requires.clone(),
+            crates: old.crates_of(id, &snapshot.sha256),
         });
         snapshots.insert(id.clone(), snapshot);
     }
@@ -538,7 +540,7 @@ pub fn plan_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Resu
     if let Some(id) = with_plugins {
         return refused(format!(
             "`{id}` has plugins: native code that runs with your rights. Add it with \
-             `pulsar add --allow-code`"
+             `pulsar add --with-code`"
         ));
     }
     Ok(plan)

@@ -111,7 +111,8 @@ pub(crate) fn plan(
             | Job::EditInProject(_)
             | Job::Look
             | Job::ReviewCode(_)
-            | Job::AllowCode(_) => {
+            | Job::AllowCode(_)
+            | Job::TakeBackCode(_) => {
                 unreachable!("these plan nothing")
             }
         };
@@ -267,7 +268,7 @@ pub(crate) fn allow_code(
 ) -> Running {
     run(title, news, move |_| {
         let allowed = TrustStore::user()
-            .allow_package(&review)
+            .allow_package(&project, &review)
             .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
             .and_then(|report| {
                 if report.packages_not_allowed.contains(&review.package) {
@@ -281,5 +282,25 @@ pub(crate) fn allow_code(
         super::changed();
         let error = failure_of(&allowed);
         (News::Allowed(allowed), error)
+    })
+}
+
+/// Take back the permission of package `id`, and generate the game without its
+/// plugins.
+pub(crate) fn take_back_code(
+    title: String,
+    id: String,
+    project: PathBuf,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |_| {
+        let taken = TrustStore::user()
+            .take_back_package(&project, &id)
+            .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
+            .map(|_| ())
+            .map_err(refused);
+        super::changed();
+        let error = failure_of(&taken);
+        (News::Allowed(taken), error)
     })
 }

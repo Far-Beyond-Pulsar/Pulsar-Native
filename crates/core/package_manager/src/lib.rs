@@ -57,7 +57,7 @@ mod uses;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub use apply::{add, add_with_code, apply, remove, restore, update};
+pub use apply::{add, add_with_code, apply, record_crates, remove, restore, update};
 pub use check::{check_package, new_package, CheckReport};
 pub use code::{CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};
 pub use content::Limits;

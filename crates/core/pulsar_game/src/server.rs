@@ -39,7 +39,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_settings::project::multiplayer as keys;
@@ -267,7 +266,7 @@ fn run_level(
         let started = Instant::now();
         (turn.play)(game);
         game.tick_once();
-        step_scene(game);
+        standalone::step_scene(game);
         ran += 1;
         for event in control.take_level_events() {
             if let LevelEvent::Loaded { level, .. } = event {
@@ -291,13 +290,6 @@ fn run_level(
         levels_loaded,
         ran,
     ))
-}
-
-/// Advance what plugins added to the scene (a voxel terrain's solids), which a
-/// game's renderer does before it draws.
-fn step_scene(game: &TickLoop) {
-    profiling::profile_scope!("Server::step_scene");
-    engine_backend::scene::step_subsystems(&mut game.scene_store.write_traced());
 }
 
 fn report_status(game: &TickLoop, pace: &mut Pace) {
