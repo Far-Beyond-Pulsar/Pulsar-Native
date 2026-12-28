@@ -210,7 +210,9 @@ fn what_a_frame_waits_for_beside_npcs_that_think() {
         println!("{count} NPCs");
         side_by_side(
             measured,
-            || game.tick_once(),
+            || {
+                game.tick_once();
+            },
             || {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
                 let frame = renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
