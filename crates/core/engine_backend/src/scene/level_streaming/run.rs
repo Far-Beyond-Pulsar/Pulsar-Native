@@ -658,12 +658,31 @@ impl LevelStreaming {
         let here = members.iter();
         let here = here.filter(|object| !skipped.contains(object.id.as_str()));
         let part = part_of(from, here.cloned().collect(), from.components.clone());
-        let brought = LevelHydration::of_part(Arc::new(part))
-            .and_then(|mut hydration| hydration.step(world, Duration::MAX));
+        let brought = LevelHydration::of_part(Arc::new(part)).and_then(|mut hydration| {
+            hydration.reaches = self.reaches_of(cell);
+            hydration.step(world, Duration::MAX)
+        });
         if let Err(error) = &brought {
             self.failed(cell, &error.to_string());
         }
         brought.is_ok()
+    }
+
+    /// How far the content of the objects of `cell` goes, by their ids, where it
+    /// is known: of what play changed, as it was when it left.
+    fn reaches_of(&self, cell: usize) -> HashMap<String, f64> {
+        let cell = &self.plan.cells[cell];
+        let is_as_authored = |id: &String| {
+            let unit = self.plan.unit_of.get(id);
+            unit.is_some_and(|unit| !self.changed.contains_key(unit))
+        };
+        let authored = cell.reaches.iter().filter(|(id, _)| is_as_authored(id));
+        let changed = cell
+            .units
+            .clone()
+            .filter_map(|unit| self.changed.get(&unit));
+        let changed = changed.flat_map(|changed| &changed.reaches);
+        authored.chain(changed).cloned().collect()
     }
 
     /// The objects of `cell`, read now if they are not in memory.
@@ -1073,14 +1092,7 @@ impl LevelStreaming {
         };
         match LevelHydration::of_part(file) {
             Ok(mut hydration) => {
-                // What play changed may show something else.
-                let is_as_authored = |id: &String| {
-                    let unit = self.plan.unit_of.get(id);
-                    unit.is_some_and(|unit| !self.changed.contains_key(unit))
-                };
-                let reaches = self.plan.cells[cell].reaches.iter();
-                let reaches = reaches.filter(|(id, _)| is_as_authored(id));
-                hydration.reaches = reaches.cloned().collect();
+                hydration.reaches = self.reaches_of(cell);
                 Some(Box::new(hydration))
             }
             Err(error) => {

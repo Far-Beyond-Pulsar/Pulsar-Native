@@ -281,7 +281,7 @@ pub(super) struct Tree {
     has_components: Vec<bool>,
     pub(super) subtree: Vec<Subtree>,
     /// See [`Cell::reaches`].
-    shown_reach: HashMap<usize, f64>,
+    pub(super) shown_reach: HashMap<usize, f64>,
     /// Why each object may not leave by itself.
     reasons: Vec<Option<KeptReason>>,
     parent: Vec<Option<usize>>,

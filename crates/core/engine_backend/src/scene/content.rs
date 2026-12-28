@@ -8,13 +8,15 @@
 //! world knows the assets that a component names.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use pulsar_scene_model::attachments;
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
+use pulsar_scene_model::{attachments, ComponentInstance};
 use pulsar_scenedb::handle_ledger::collect_fn_for;
 use pulsar_scenedb::{AssetId, AssetState, Entity, World};
 use pulsar_world_registry::component_id_for_class;
+use pulsar_world_registry::instances::{decode_record, instance_record};
 
 use super::level_streaming::{Reach, StreamingClassRegistration};
 use super::SceneWorldExt;
@@ -121,27 +123,77 @@ pub fn content_assets(world: &World, top: Entity) -> ContentAssets {
     assets
 }
 
-/// How far what `top` and the objects under it show goes from `top`, in metres,
-/// as their classes say it, loaded or not. `None` when nothing in it says, or
-/// something in it does not know. Lights count too, so it may be much further
+/// How far the content of an object goes ([`content_reach`]), once that is known.
+#[derive(Clone, Debug)]
+pub struct ContentReach(Arc<OnceLock<Option<f64>>>);
+
+impl ContentReach {
+    fn known(reach: Option<f64>) -> Self {
+        Self(Arc::new(OnceLock::from(reach)))
+    }
+
+    /// `None` while it is being found out. Else the metres from the object, and
+    /// `Some(None)` when nothing in it says, or something in it does not know.
+    pub fn get(&self) -> Option<Option<f64>> {
+        self.0.get().copied()
+    }
+}
+
+/// A component that says how far it reaches, without its world.
+struct Reaching {
+    record: ComponentInstance,
+    reach: Reach,
+    /// How far its object is from the top, and how much larger it is shown.
+    away: f64,
+    scale: f64,
+}
+
+/// The [`content_reach`] of an object that a cell of a level brought, as the split
+/// of the level found it: it is there before the components are.
+pub fn known_reach(world: &World, top: Entity) -> Option<f64> {
+    world.get::<KnownReach>(top).map(|known| known.0)
+}
+
+/// How far what `top` and the objects under it show goes from `top`, as their
+/// classes say it, loaded or not. Lights count too, so it may be much further
 /// than anything solid.
 ///
 /// Of an object that a cell of a level brought, whose collider is made of what
 /// it shows, the level's split knows it. What play did to the object since is
-/// not in that. For any other this walks everything under `top` and reads the
-/// files of meshes that nobody asked about yet: not for each object in each
-/// frame.
-pub fn content_reach(world: &World, top: Entity) -> Option<f64> {
-    if let Some(known) = world.get::<KnownReach>(top) {
-        return Some(known.0);
+/// not in that. For any other a class may have to read a file, so a worker asks
+/// it. This still walks everything under `top`: ask once and keep the answer.
+pub fn content_reach(world: &World, top: Entity) -> ContentReach {
+    if let Some(known) = known_reach(world, top) {
+        return ContentReach::known(Some(known));
     }
+    let Some(reaching) = what_reaches(world, top) else {
+        return ContentReach::known(None);
+    };
+    if reaching.is_empty() {
+        return ContentReach::known(None);
+    }
+    let reach = ContentReach(Arc::default());
+    let answer = reach.clone();
+    editor_task_queue::pools::spawn_background(move || {
+        // A class that panics does not know, and does not end the pool's process.
+        let ask = std::panic::AssertUnwindSafe(|| furthest(&reaching));
+        let _ = answer
+            .0
+            .set(std::panic::catch_unwind(ask).unwrap_or_default());
+    });
+    reach
+}
+
+/// The components under `top` that say how far they reach; `None` where an object
+/// is nowhere or a component has no record.
+fn what_reaches(world: &World, top: Entity) -> Option<Vec<Reaching>> {
     let classes = pulsar_plugins::registered::<StreamingClassRegistration>();
     let reaches: HashMap<&str, Reach> = classes
         .filter(|class| !class.in_metres)
         .map(|class| (class.class_name, class.reach))
         .collect();
     let from = world_matrix_of(world, top)?.w_axis.truncate();
-    let mut furthest: Option<f64> = None;
+    let mut reaching = Vec::new();
     for object in objects(world, top) {
         let matrix = world_matrix_of(world, object)?;
         let away = matrix.w_axis.truncate().distance(from);
@@ -153,13 +205,26 @@ pub fn content_reach(world: &World, top: Entity) -> Option<f64> {
             let Some(reach) = reaches.get(class) else {
                 continue;
             };
-            let value = world.get_dyn(instance, component_id_for_class(class)?)?;
-            let reach = reach(value).filter(|reach| reach.is_finite())?;
-            let to = away + f64::from(reach) * scale;
-            furthest = Some(furthest.unwrap_or(0.0).max(to));
+            reaching.push(Reaching {
+                record: instance_record(world, instance, None)?,
+                reach: *reach,
+                away,
+                scale,
+            });
         }
     }
-    furthest
+    Some(reaching)
+}
+
+/// Asks each class, which may wait for the disk.
+fn furthest(reaching: &[Reaching]) -> Option<f64> {
+    let mut furthest: f64 = 0.0;
+    for of in reaching {
+        let value = decode_record(&of.record).ok()??;
+        let reach = (of.reach)(value.as_ref()).filter(|reach| reach.is_finite())?;
+        furthest = furthest.max(of.away + f64::from(reach) * of.scale);
+    }
+    Some(furthest)
 }
 
 /// `top`, and every object under it.

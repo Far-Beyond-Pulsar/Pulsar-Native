@@ -37,6 +37,8 @@ pub(super) struct Changed {
     pub(super) file: Arc<SceneFile>,
     /// As [`super::plan::Unit::trees`], in `file`.
     pub(super) trees: Vec<Range<usize>>,
+    /// As [`super::plan::Cell::reaches`], of what it is now.
+    pub(super) reaches: Vec<(String, f64)>,
 }
 
 /// Objects of the level that play changed and that are out.
@@ -133,18 +135,26 @@ pub(super) fn record(
         trees.push(start..objects.len());
     }
     let file = part_of(level, objects, Value::Object(components));
-    let (now, streams) = extent(&file);
-    let (then, _) = extent(&authored);
+    let tree = tree_of(&file);
+    let (now, streams) = extent(&tree);
+    let (then, _) = extent(&tree_of(&authored));
+    let reaches = tree.shown_reach.iter();
+    let reaches = reaches.map(|(at, reach)| (file.objects[*at].id.clone(), *reach));
+    let reaches = reaches.collect();
     let near = then.grown(settings.cell_size * 0.25);
     (streams && (from_anywhere || near.has(now))).then(|| Changed {
         file: Arc::new(file),
         trees,
+        reaches,
     })
 }
 
-/// Around all of `part`, and whether all of it streams.
-fn extent(part: &SceneFile) -> (Box3, bool) {
-    let tree = Tree::of(part, &super::plan::own_reaches(), &HashSet::new());
+fn tree_of(part: &SceneFile) -> Tree {
+    Tree::of(part, &super::plan::own_reaches(), &HashSet::new())
+}
+
+/// Around all of `tree`, and whether all of it streams.
+fn extent(tree: &Tree) -> (Box3, bool) {
     let mut around = Box3::EMPTY;
     let mut streams = true;
     for top in &tree.roots {

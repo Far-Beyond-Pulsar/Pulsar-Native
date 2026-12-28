@@ -22,6 +22,8 @@ pub use proxy::{
 };
 pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec3};
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -74,6 +76,47 @@ pub type TriangleSource = fn(
     wanted: &dyn Fn(Entity) -> bool,
     visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool,
 );
+
+/// Goes through the triangles of one object's content of one kind, in the object's local space, until
+/// `visit` returns `false`. It owns what it reads, which may be on the disk: for a thread that may wait.
+pub type SharedTriangles = Arc<dyn Fn(&mut dyn FnMut([Vec3; 3]) -> bool) + Send + Sync>;
+
+/// The triangles of a kind for another thread: for a kind whose geometry is large, or not in memory.
+/// Its plugin submits one beside the [`PickRegistration`] with [`PickRegistration::triangles`].
+pub struct SharedTrianglesRegistration {
+    /// As [`PickRegistration::origin`].
+    pub origin: &'static str,
+    /// The [`PickRegistration::name`] of the kind.
+    pub name: &'static str,
+    /// Hands `each` the content of every object that `wanted` accepts, and reads none of it.
+    pub triangles: fn(
+        world: &World,
+        wanted: &dyn Fn(Entity) -> bool,
+        each: &mut dyn FnMut(Entity, SharedTriangles),
+    ),
+}
+
+impl pulsar_plugins::Contribution for SharedTrianglesRegistration {
+    const CATEGORY: &'static str = "render.shared_triangles";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SharedTrianglesRegistration);
+
+/// What one kind shows of an object ([`shared_content`]).
+pub struct SharedContent {
+    pub object: Entity,
+    pub triangles: SharedTriangles,
+    /// The box around it in the object's local space, where its kind knows it.
+    pub bounds: Option<(Vec3, Vec3)>,
+}
 
 /// A ray test that may read geometry from the disk: it owns what it reads, and
 /// runs on a thread that may wait.
@@ -133,6 +176,8 @@ pub struct PickRegistration {
     /// Every enabled triangle of this kind in `world`, in its object's local space, until `visit`
     /// returns `false` (placement and origin code). Absent: none.
     /// Only of the objects `wanted` accepts, asked before anything of them is read.
+    /// Without a [`SharedTrianglesRegistration`] beside it, a frame that makes a mesh collider
+    /// goes through all of them.
     pub triangles: Option<TriangleSource>,
     /// The object's sub-objects (a layer's plants): picked and described by the kind from its own
     /// structure, as opaque handles, never as objects. Absent: the object is the pick.
@@ -374,6 +419,56 @@ pub fn content_triangles(
             return;
         }
     }
+}
+
+/// The same triangles as [`content_triangles`], to be gone through on another thread. Those of a kind
+/// without a [`SharedTrianglesRegistration`] are copied here and now.
+pub fn shared_content(world: &World, wanted: &dyn Fn(Entity) -> bool) -> Vec<SharedContent> {
+    let mut content = Vec::new();
+    for registration in pulsar_plugins::registered::<PickRegistration>() {
+        let Some(triangles) = registration.triangles else {
+            continue;
+        };
+        let shared = pulsar_plugins::registered::<SharedTrianglesRegistration>().find(|shared| {
+            (shared.origin, shared.name) == (registration.origin, registration.name)
+        });
+        if let Some(shared) = shared {
+            (shared.triangles)(world, wanted, &mut |object, triangles| {
+                let shape = (registration.shape)(world, object);
+                content.push(SharedContent {
+                    object,
+                    triangles,
+                    bounds: shape.map(|shape| shape.bounds()),
+                });
+            });
+            continue;
+        }
+        let mut copies: Vec<(Entity, Vec<[Vec3; 3]>)> = Vec::new();
+        triangles(world, wanted, &mut |object, triangle| {
+            match copies.last_mut() {
+                Some((last, copy)) if *last == object => copy.push(triangle),
+                _ => copies.push((object, vec![triangle])),
+            }
+            true
+        });
+        content.extend(copies.into_iter().map(|(object, copy)| {
+            let mut corners = copy.iter().flatten();
+            let first = corners.next().map(|corner| (*corner, *corner));
+            let bounds = first.map(|first| {
+                corners.fold(first, |(min, max), corner| {
+                    (min.min(*corner), max.max(*corner))
+                })
+            });
+            SharedContent {
+                object,
+                triangles: Arc::new(move |visit| {
+                    let _ = copy.iter().all(|triangle| visit(*triangle));
+                }),
+                bounds,
+            }
+        }));
+    }
+    content
 }
 
 /// The nearest parameter of the ray against the capsule `a`-`b` of `radius` (a sphere when `a == b`).
