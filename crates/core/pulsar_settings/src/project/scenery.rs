@@ -81,14 +81,13 @@ mod tests {
         assert_eq!(SceneryDistance::from_config(bare), SceneryDistance::High);
 
         crate::project::streaming::register(bare);
+        let handle = bare.owner_handle(NS, OWNER).unwrap();
         assert_eq!(SceneryDistance::from_config(bare), SceneryDistance::High);
         assert_eq!(SceneryDistance::High.part(), 1.0);
         for chosen in SceneryDistance::ALL {
-            let value = ConfigValue::String(chosen.key().to_owned());
-            bare.set(NS, OWNER, KEY, value).unwrap();
+            handle.set(KEY, chosen.key()).unwrap();
             assert_eq!(SceneryDistance::from_config(bare), chosen);
         }
-        let nonsense = ConfigValue::String("ultra".to_owned());
-        assert!(bare.set(NS, OWNER, KEY, nonsense).is_err());
+        assert!(handle.set(KEY, "ultra").is_err());
     }
 }
