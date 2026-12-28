@@ -39,6 +39,12 @@ pub struct LockedPackage {
     pub bytes: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    /// The crates from outside the engine that its plugins compiled when a
+    /// person last allowed them in this project, as `name version source
+    /// checksum`: the versions every other machine takes too. It allows
+    /// nothing by itself.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub crates: BTreeSet<String>,
 }
 
 impl LockedPackage {
@@ -54,6 +60,7 @@ impl LockedPackage {
             sha256: String::new(),
             bytes: 0,
             requires,
+            crates: BTreeSet::new(),
         }
     }
 
@@ -79,6 +86,27 @@ pub struct Lock {
     pub packages: Vec<LockedPackage>,
 }
 
+/// Whether `line` is `name version source`, with a checksum when the source is
+/// a registry.
+fn is_locked_crate(line: &str) -> bool {
+    let parts: Vec<&str> = line.split(' ').collect();
+    let (name, version, source, checksum) = match parts.as_slice() {
+        [name, version, source] => (name, version, source, None),
+        [name, version, source, checksum] => (name, version, source, Some(checksum)),
+        _ => return false,
+    };
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && semver::Version::parse(version).is_ok()
+        && ["registry+", "sparse+", "git+"]
+            .iter()
+            .any(|kind| source.starts_with(kind))
+        && !source.chars().any(char::is_control)
+        && checksum.is_none_or(|sum| sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 impl Lock {
     pub fn new(mut packages: Vec<LockedPackage>) -> Self {
         packages.sort_by(|a, b| a.id.cmp(&b.id));
@@ -86,6 +114,14 @@ impl Lock {
             format: FORMAT,
             packages,
         }
+    }
+
+    /// The crates recorded for exactly these files of `id`.
+    pub(crate) fn crates_of(&self, id: &str, sha256: &str) -> BTreeSet<String> {
+        self.get(id)
+            .filter(|package| package.sha256 == sha256)
+            .map(|package| package.crates.clone())
+            .unwrap_or_default()
     }
 
     pub fn get(&self, id: &str) -> Option<&LockedPackage> {
@@ -114,12 +150,14 @@ impl Lock {
                     package.github.is_empty()
                         && package.commit.is_empty()
                         && package.folder.is_none()
+                        && package.crates.is_empty()
                 }
                 None => {
                     GitHubRepo::parse(&package.github)?;
                     is_commit(&package.commit)
                         && package.sha256.len() == 64
                         && package.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                        && package.crates.iter().all(|line| is_locked_crate(line))
                 }
             };
             if !well_formed || !ids.insert(package.id.as_str()) {

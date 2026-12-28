@@ -35,7 +35,6 @@ use pulsar_vr::xr;
 use crate::camera_selection::camera_for_frame_turned;
 use crate::freecam::FreeCam;
 use crate::game_control::{GameControl, LevelEvent};
-use crate::render_camera::RenderCamera;
 use crate::tick::TickLoop;
 use crate::window::{WindowBridge, WindowCommand, WindowHandle};
 use gpu::HeadsetGpu;
@@ -339,6 +338,7 @@ impl HeadsetGame {
             .context("taking the headset's image")?;
         {
             let _drawing = render_runtimes::global().drawing();
+            let mut turn = Some(self.eyes[0].begin_frame());
             {
                 profiling::profile_scope!("Game::step_scene");
                 self.eyes[0].step_scene(&mut self.scene.write_traced());
@@ -350,7 +350,7 @@ impl HeadsetGame {
                     camera_for_frame_turned(pushed, &store, self.view_targets.local(), None)
                 };
                 // No game camera: the view saved with the level.
-                world.unwrap_or_else(|| saved_view(&mut self.freecam, &mut self.eyes[0]))
+                world.unwrap_or_else(|| self.freecam.view(&mut self.eyes[0]))
             };
             let up = self.eyes[0]
                 .camera_ground(camera.position)
@@ -389,6 +389,7 @@ impl HeadsetGame {
                     },
                     size,
                 );
+                drop(turn.take());
                 let layer = self
                     .gpu
                     .swapchain
@@ -415,13 +416,6 @@ impl HeadsetGame {
             crate::windowed_app::join_tick_thread(tick, &self.running);
         }
     }
-}
-
-/// The level's saved view, standing on the ground there.
-fn saved_view(freecam: &mut FreeCam, renderer: &mut SceneRenderer) -> RenderCamera {
-    let ground = renderer.camera_ground(freecam.position());
-    freecam.follow_ground(ground);
-    freecam.to_render_camera()
 }
 
 fn publish_pad(events: &pulsar_events::EventHub, control: &str, value: f64) {

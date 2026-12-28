@@ -8,7 +8,8 @@
 //! the answer; elsewhere the deepest of the others is.
 //!
 //! A simulated one can also be told what stands in it, and makes room
-//! ([`LiveLiquid::make_room`]).
+//! ([`LiveLiquid::make_room`]), and it can take over one that lies still
+//! ([`LiveLiquid::has`]).
 //!
 //! A liquid fills everything under its surface, a cave too: it does not know what
 //! is solid.
@@ -160,6 +161,12 @@ pub trait LiveLiquid: Send + Sync {
     /// those where it has any, and leaves the others as they are.
     fn read(&self, points: &[DVec3], wet: &mut [Option<Wet>]);
 
+    /// Whether `pool` is a part of it, a sea it takes over: then it answers for
+    /// that too, and the pool does not.
+    fn has(&self, _pool: &Pool) -> bool {
+        false
+    }
+
     /// Makes room for the solids in it, in place of those of the last call.
     /// Whoever moves the scene's bodies says so every frame, and for all of
     /// them, those at rest too. A liquid may only do it later.
@@ -176,6 +183,17 @@ pub struct Liquids {
 impl Liquids {
     /// The liquids in `world` as they are now.
     pub fn of(world: &World) -> Self {
+        let mut liquids = Self::placed(world);
+        let live = &liquids.live;
+        liquids
+            .still
+            .retain(|pool| !live.iter().any(|live| live.has(pool)));
+        liquids
+    }
+
+    /// The liquids that `world` was given, those that a simulated one took over
+    /// too.
+    pub fn placed(world: &World) -> Self {
         let mut liquids = Self::default();
         for registration in pulsar_plugins::registered::<LiquidsRegistration>() {
             (registration.liquids)(world, &mut liquids);

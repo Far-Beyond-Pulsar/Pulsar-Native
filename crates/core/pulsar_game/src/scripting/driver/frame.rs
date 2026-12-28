@@ -19,6 +19,7 @@ impl ScriptDriver {
         profiling::profile_scope!("Script::run_frame");
         let mut report = DriverReport::default();
         self.frame_delta = delta_time;
+        self.look_for_scripts(world);
         let scope = self.frame_start(world, &mut report);
         {
             profiling::profile_scope!("Script::tick");
@@ -36,12 +37,17 @@ impl ScriptDriver {
     /// ticks instances in (see `pulsar_script_runtime::phase`), and
     /// `report.locks` says how long each lock was waited for and held:
     ///
-    /// 1. **Write lock**: reconcile instances with the world, `begin_play`,
-    ///    queued event handlers.
-    /// 2. **Read lock**: the read stage. Instances of read-only classes run
+    /// 1. **Read lock**: what plugins find out by reading alone (whom NPCs see).
+    /// 2. **Write lock**: reconcile instances with the world, `begin_play`,
+    ///    queued event handlers, plugins' own scripts.
+    /// 3. **Read lock**: the read stage. Instances of read-only classes run
     ///    concurrently; the renderer's own readers are not blocked.
-    /// 3. **Write lock**: every other instance, then the commands scripts
+    /// 4. **Write lock**: every other instance, then the commands scripts
     ///    queued (spawns, destroys).
+    ///
+    /// The exclusive stretches take a turn with the scene
+    /// (`engine_backend::scene::lock`): plugins' work over all of a kind (NPCs
+    /// that decide) is part of the first, so it is as long as they are many.
     pub fn run_frame_shared(
         &mut self,
         scene: &engine_backend::scene::SharedScene,
@@ -54,7 +60,15 @@ impl ScriptDriver {
         self.frame_delta = delta_time;
 
         let asked = Instant::now();
-        let mut store = scene.write_traced();
+        let store = scene.read_traced();
+        let held = Instant::now();
+        locks.read_wait = held - asked;
+        self.look_for_scripts(&store.world);
+        locks.read_hold = held.elapsed();
+        drop(store);
+
+        let asked = Instant::now();
+        let mut store = scene.write_in_turn();
         let held = Instant::now();
         locks.write_wait += held - asked;
         let scope = self.frame_start(&mut store.world, &mut report);
@@ -65,18 +79,18 @@ impl ScriptDriver {
         let asked = Instant::now();
         let store = scene.read_traced();
         let held = Instant::now();
-        locks.read_wait = held - asked;
+        locks.read_wait += held - asked;
         {
             profiling::profile_scope!("Script::tick_read");
             report
                 .script_errors
                 .extend(self.runtime.run_read_stage(&store.world, delta_time));
         }
-        locks.read_hold = held.elapsed();
+        locks.read_hold += held.elapsed();
         drop(store);
 
         let asked = Instant::now();
-        let mut store = scene.write_traced();
+        let mut store = scene.write_in_turn();
         let held = Instant::now();
         locks.write_wait += held - asked;
         {
