@@ -53,7 +53,8 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
     );
     std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
     let mesh = || component("StaticMeshComponent", json!({ "mesh_asset": "cube.mesh" }));
-    let light = component("LightComponent", json!({ "attenuation": { "range": 5.0 } }));
+    let light = json!({ "general": { "light_type": "Point" }, "attenuation": { "range": 5.0 } });
+    let light = component("LightComponent", light);
     let solid = component(
         "ColliderComponent",
         json!({ "half_extents": [1.0, 1.0, 1.0] }),
