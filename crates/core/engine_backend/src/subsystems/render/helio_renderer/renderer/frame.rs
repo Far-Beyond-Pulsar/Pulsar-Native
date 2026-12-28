@@ -579,6 +579,8 @@ impl HelioRenderer {
             FrameKind::Measured
         } else if is_idle {
             FrameKind::Idle
+        } else if !inner.scene.renderer.pipeline_status().is_ready() {
+            FrameKind::Waiting
         } else if driven || converging {
             FrameKind::Interactive
         } else {

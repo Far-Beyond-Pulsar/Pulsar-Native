@@ -16,6 +16,7 @@
 //! | focused | [`FrameKind::Interactive`] (the user, an edit, content streaming in, the temporal resolve settling) | at full rate |
 //! | focused | [`FrameKind::Ambient`] (only content that moves on its own: wind, water, particles) | at `viewport.ambient_fps` (default 15; 0 is full rate) |
 //! | focused | [`FrameKind::Idle`] (nothing changed: the renderer skipped the frame) | a cheap poll for the next change |
+//! | focused | [`FrameKind::Waiting`] (a status screen instead of the scene: the render pipeline builds) | as often as that poll, so the build keeps the processor |
 //!
 //! Full rate is `viewport.max_fps`: 0, the default, sets no limit, and then
 //! the GPU does (`in_flight`). The display is no limit: the window shows the
@@ -44,6 +45,9 @@ pub enum FrameKind {
     /// Something measures the frames (a camera flight): full rate, focused or
     /// not.
     Measured,
+    /// A status screen in the scene's place: the render pipeline is still
+    /// building, or there is none.
+    Waiting,
 }
 
 impl FrameKind {
@@ -53,6 +57,7 @@ impl FrameKind {
             Self::Ambient => 1,
             Self::Idle => 2,
             Self::Measured => 3,
+            Self::Waiting => 4,
         }
     }
 
@@ -61,6 +66,7 @@ impl FrameKind {
             1 => Self::Ambient,
             2 => Self::Idle,
             3 => Self::Measured,
+            4 => Self::Waiting,
             _ => Self::Interactive,
         }
     }
@@ -150,7 +156,8 @@ pub(super) enum HiddenStep {
     Skip,
 }
 
-/// How often a viewport polls for a change while it has nothing to draw.
+/// How often a viewport polls for a change while it has nothing to draw, or
+/// only a status screen.
 const IDLE_POLL: Duration = Duration::from_micros(16_667);
 
 /// A frame that took longer than this holds the one scheduler thread long
@@ -313,7 +320,7 @@ impl PacingPolicy {
         match last {
             FrameKind::Interactive | FrameKind::Measured => Pace::Every(full),
             FrameKind::Ambient => Pace::Every(at_most(self.ambient_fps)),
-            FrameKind::Idle => Pace::Every(full.max(IDLE_POLL)),
+            FrameKind::Idle | FrameKind::Waiting => Pace::Every(full.max(IDLE_POLL)),
         }
     }
 
@@ -677,9 +684,11 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_viewport_only_polls_for_a_change() {
-        let rate = fps(PacingPolicy::default().pace(FOCUSED, FrameKind::Idle));
-        assert!((rate - 60.0).abs() < 0.5, "{rate}");
+    fn an_idle_viewport_and_a_status_screen_only_poll_for_a_change() {
+        for kind in [FrameKind::Idle, FrameKind::Waiting] {
+            let rate = fps(PacingPolicy::default().pace(FOCUSED, kind));
+            assert!((rate - 60.0).abs() < 0.5, "{kind:?}: {rate}");
+        }
     }
 
     #[test]
@@ -806,6 +815,7 @@ mod tests {
             FrameKind::Ambient,
             FrameKind::Idle,
             FrameKind::Measured,
+            FrameKind::Waiting,
         ] {
             assert_eq!(FrameKind::from_bits(kind.to_bits()), kind);
         }

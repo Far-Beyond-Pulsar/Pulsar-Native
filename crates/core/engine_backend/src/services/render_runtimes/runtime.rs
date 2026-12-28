@@ -141,7 +141,9 @@ impl Runtime {
             && match self.frame_kind() {
                 super::FrameKind::Interactive => presence.focused,
                 super::FrameKind::Measured => true,
-                super::FrameKind::Ambient | super::FrameKind::Idle => false,
+                super::FrameKind::Ambient | super::FrameKind::Idle | super::FrameKind::Waiting => {
+                    false
+                }
             }
             && self.is_windowed()
     }

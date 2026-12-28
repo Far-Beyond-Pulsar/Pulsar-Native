@@ -208,3 +208,18 @@ fn a_target_that_cannot_be_copied_ends_the_flight_with_the_reason() {
     }
     panic!("the flight went on");
 }
+
+/// A level without a render pipeline shows the status screen, as one whose
+/// pipeline builds does. Its frames must not be paced as the user's, which have
+/// no limit.
+#[test]
+fn a_status_screen_is_a_waiting_frame() {
+    let Some(mut viewport) = Viewport::new(wgpu::TextureUsages::empty()) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: status screen");
+        return;
+    };
+    viewport.draw();
+    let (status, _) = viewport.renderer.health().expect("a renderer");
+    assert!(!status.is_ready(), "{status:?}");
+    assert_eq!(viewport.renderer.frame_kind(), FrameKind::Waiting);
+}
