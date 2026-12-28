@@ -149,7 +149,7 @@ pub fn project_problem(project: &Path) -> Option<Problem> {
 pub(crate) struct CodeState {
     /// Their names.
     pub plugins: Vec<String>,
-    /// Its files were allowed on this machine.
+    /// Its files, and the crates they bring in, are allowed on this machine.
     pub allowed: bool,
     /// This engine does not build it until the person tries anyway.
     pub other_engine: bool,
@@ -165,8 +165,9 @@ fn code_of(project: &Path) -> BTreeMap<String, CodeState> {
     for found in package_plugins::discover(project, &trust).0 {
         let state = code.entry(found.package.clone()).or_default();
         state.plugins.push(found.plugin.descriptor.name.clone());
-        state.allowed = trust.allows_package(&found.sha256);
         state.other_engine = !trust.runs_on_this_engine(&found.sha256, found.engine.as_ref());
+        state.allowed = trust.allows_package(&found.sha256)
+            && (state.other_engine || !waiting.contains(&found.package));
         state.waiting = waiting.contains(&found.package);
     }
     code
@@ -184,11 +185,28 @@ fn code_problem_of(waiting: &[String]) -> Option<Problem> {
     })
 }
 
-/// The packages of `project` whose native code waits to be allowed. Blocks, so
-/// call it off the UI thread; like [`project_problem`] it can be polled, and
-/// also looks again when the permissions change.
+/// The packages a sync left out of the game since it could not find out what
+/// they would build, with why.
+fn unchecked_problem_of(unchecked: &BTreeMap<String, String>) -> Option<Problem> {
+    if unchecked.is_empty() {
+        return None;
+    }
+    let ids: Vec<&str> = unchecked.keys().map(String::as_str).collect();
+    let why: Vec<&str> = unchecked.values().map(String::as_str).collect();
+    Some(Problem {
+        key: "packages:unchecked",
+        title: t!("Packages.Finding.Unchecked.Title", ids = ids.join(", ")).into_owned(),
+        detail: why.join("\n"),
+        button: t!("Packages.Finding.Button").into_owned(),
+    })
+}
+
+/// The packages of `project` whose native code waits to be allowed, or was left
+/// out of the game. Blocks, so call it off the UI thread; like
+/// [`project_problem`] it can be polled, and also looks again when the
+/// permissions change or the project was synced.
 pub fn code_problem(project: &Path) -> Option<Problem> {
-    type Key = (Seen, Option<u128>);
+    type Key = (Seen, Option<u128>, Option<u128>);
     static LAST: Mutex<Option<(Key, Option<Problem>)>> = Mutex::new(None);
     let written = |path: PathBuf| {
         engine_fs::virtual_fs::metadata(&path)
@@ -203,6 +221,7 @@ pub fn code_problem(project: &Path) -> Option<Problem> {
             revision(),
         ),
         written(TrustStore::user().permissions_file()),
+        written(project.join(pulsar_project::paths::GENERATION_RECORD)),
     );
     let mut last = LAST.lock().unwrap_or_else(|poison| poison.into_inner());
     if let Some((before, problem)) = last.as_ref() {
@@ -210,7 +229,9 @@ pub fn code_problem(project: &Path) -> Option<Problem> {
             return problem.clone();
         }
     }
-    let problem = code_problem_of(&package_plugins::awaiting(project, &TrustStore::user()));
+    let trust = TrustStore::user();
+    let problem = code_problem_of(&package_plugins::awaiting(project, &trust))
+        .or_else(|| unchecked_problem_of(&package_plugins::unchecked(project, &trust)));
     *last = Some((seen, problem.clone()));
     problem
 }
@@ -375,6 +396,15 @@ mod tests {
         assert_eq!(problem.key, "packages:code");
         assert!(problem.title.contains("acme.pack"));
         assert!(!downloads_on_open(&problem, true));
+    }
+
+    #[test]
+    fn a_package_left_out_unchecked_is_a_problem_that_says_why() {
+        assert_eq!(unchecked_problem_of(&BTreeMap::new()), None);
+        let left_out = BTreeMap::from([("acme.pack".to_owned(), "no network".to_owned())]);
+        let problem = unchecked_problem_of(&left_out).unwrap();
+        assert!(problem.title.contains("acme.pack"));
+        assert_eq!(problem.detail, "no network");
     }
 
     #[test]

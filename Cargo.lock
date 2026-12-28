@@ -16029,6 +16029,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "git2",
  "helio_component",
  "installed_plugins",
  "level_files",
