@@ -201,6 +201,12 @@ pub fn streaming_sources(world: &World) -> Arc<[StreamingSource]> {
     now
 }
 
+/// Whether all of `answers` are yes. It takes every one of them: a plugin may
+/// begin its part when it is asked, so none waits for the one before it.
+fn are_all(answers: impl Iterator<Item = bool>) -> bool {
+    answers.fold(true, |all, answer| all & answer)
+}
+
 /// Whether what `id` wants is in the world, and ready for every plugin that
 /// has a say ([`AreaReadyRegistration`]).
 pub fn area_state(world: &World, id: SourceId) -> AreaState {
@@ -213,7 +219,7 @@ pub fn area_state(world: &World, id: SourceId) -> AreaState {
     };
     let ready = |plugin: &AreaReadyRegistration| (plugin.is_ready)(world, &source);
     match area {
-        AreaState::Ready if !pulsar_plugins::registered().all(ready) => {
+        AreaState::Ready if !are_all(pulsar_plugins::registered().map(ready)) => {
             AreaState::Loading { left: 0 }
         }
         area => area,
@@ -258,4 +264,19 @@ pub fn clear(world: &World) {
         state.areas.clear();
         state.now = Arc::new([]);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::are_all;
+
+    #[test]
+    fn every_plugin_is_asked_also_after_one_that_is_not_ready() {
+        let mut asked = 0;
+        let answers = [false, true, false].into_iter().inspect(|_| asked += 1);
+        assert!(!are_all(answers));
+        assert_eq!(asked, 3);
+        assert!(are_all([true, true].into_iter()));
+        assert!(are_all(std::iter::empty()));
+    }
 }
