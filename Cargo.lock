@@ -8159,6 +8159,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
+ "helio-pass-shadow",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
  "helio-pass-vg-raster",
@@ -8490,6 +8491,7 @@ dependencies = [
  "meshopt",
  "rayon",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -9375,6 +9377,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde",
@@ -11330,6 +11333,7 @@ dependencies = [
  "helio-presets",
  "helio-vg-build",
  "helio-vg-format",
+ "helio-vg-stream",
  "helio_component",
  "image",
  "lights_plugin",
