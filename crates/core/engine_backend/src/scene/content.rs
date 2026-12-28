@@ -60,7 +60,13 @@ pub(super) fn have_arrived(world: &World, objects: &[Entity]) {
     for object in objects {
         arriving.remove(object);
     }
-    // A level may end while some of it arrives.
+}
+
+/// Forget the objects that a level took with it when it ended while they waited.
+/// Goes through all that wait: once for a level or a cell, not for each object.
+pub(super) fn forget_dead(world: &World) {
+    let arriving = world.extension::<Arriving>();
+    let mut arriving = arriving.0.lock();
     arriving.retain(|object| world.is_alive(*object));
 }
 

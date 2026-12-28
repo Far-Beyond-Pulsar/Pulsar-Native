@@ -437,6 +437,7 @@ impl LevelHydration {
         if !matches!(progress, Ok(HydrationProgress::More)) {
             // Those too that a failure or play kept from getting any.
             content::have_arrived(world, &self.spawned);
+            content::forget_dead(world);
         }
         pulsar_scene_model::follow_indexes(world);
         progress
