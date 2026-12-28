@@ -446,6 +446,19 @@ fn side_by_side(
     }
 }
 
+/// What a frame's stats say of the people's ray structures.
+const COUNTED: [&str; 4] = [
+    "rays.blas_refits",
+    "rays.blas_builds",
+    "meshes.ray_poses_late",
+    "meshes.ray_poses_late_nearest_cm",
+];
+
+fn stat(renderer: &HelioRenderer, what: &str) -> u64 {
+    let stats = renderer.frame_stats();
+    stats.and_then(|stats| stats.get(what)).unwrap_or(0)
+}
+
 /// `CROWD_FRAMES_RAYS`' settings of the project's "Ray Tracing" group.
 fn set_rays() {
     let Ok(rays) = std::env::var("CROWD_FRAMES_RAYS") else {
@@ -556,6 +569,7 @@ fn the_cost_of_looking_at_a_crowd() {
             let mut in_flight = VecDeque::new();
             let [mut ticks, mut draws, mut frames, mut cards] = [const { Vec::new() }; 4];
             let mut passes = std::collections::HashMap::<&'static str, f32>::new();
+            let mut counted = [const { Vec::new() }; COUNTED.len()];
             for frame in 0..2 * measured {
                 if frame == measured && spans > 0 {
                     profiling::enable_profiling();
@@ -586,6 +600,9 @@ fn the_cost_of_looking_at_a_crowd() {
                 ticks.push(tick);
                 draws.push(draw);
                 frames.push(ms(at));
+                for (values, what) in counted.iter_mut().zip(COUNTED) {
+                    values.push(stat(&renderer, what) as f32);
+                }
                 if let Some((total, by_pass)) = renderer.gpu_timings() {
                     cards.push(total);
                     for (pass, took) in by_pass {
@@ -616,10 +633,14 @@ fn the_cost_of_looking_at_a_crowd() {
             for (pass, sum) in passes.iter().take(14) {
                 println!("    {:6.3} ms {pass}", sum / cards.len().max(1) as f32);
             }
+            for (values, what) in counted.iter_mut().zip(COUNTED) {
+                let (half, most) = (quantile(values, 0.5), quantile(values, 0.95));
+                println!("    {what}: {half:.0} (95% {most:.0})");
+            }
             if spans > 0 {
                 print_spans(spans, measured);
             }
-            let mut draw = || {
+            let mut draw = |renderer: &mut HelioRenderer| {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
                 in_flight.extend(
                     renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT),
@@ -633,7 +654,9 @@ fn the_cost_of_looking_at_a_crowd() {
                         .expect("the GPU finishes the frame");
                 }
             };
-            side_by_side(&mut game, &scene, &people, began, measured, &mut draw);
+            side_by_side(&mut game, &scene, &people, began, measured, || {
+                draw(&mut renderer);
+            });
             let Some(dir) = &pictures else {
                 continue;
             };
@@ -647,9 +670,11 @@ fn the_cost_of_looking_at_a_crowd() {
             if more > 0 {
                 let mut drawn = 0;
                 side_by_side(&mut game, &scene, &people, began, 5 * more, || {
-                    draw();
+                    draw(&mut renderer);
                     drawn += 1;
                     if drawn % 10 == 0 {
+                        let late = COUNTED.map(|what| stat(&renderer, what));
+                        println!("    picture {}: {late:?}", drawn / 10);
                         save(format!("crowd_{count}_{name}_{:03}.png", drawn / 10));
                     }
                 });
