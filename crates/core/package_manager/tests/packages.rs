@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use git2::{Oid, Repository, Signature};
 use package_manager::{
     add, apply, edit_in_project, mount_installed, new_in_project, peek_add, plan_add, plan_return,
-    remove, restore, status, update, AddRequest, Context, Error, Limits, Remotes, Status, Version,
+    registry_of, remove, restore, status, update, AddRequest, Context, Error, Limits, Registry,
+    Remotes, Status, Version,
 };
 
 const PROJECT: &str = "# mine\n[project]\nname = \"Test\"\n";
@@ -1128,6 +1129,55 @@ fn what_a_release_says_is_read_without_downloading_it() {
     };
     let peek = world.with(|ctx| peek_add(ctx, &code)).unwrap();
     assert!(peek.has_code && peek.readme.is_none());
+}
+
+/// The registry says where a package is; the package is then added like one
+/// whose repository was typed.
+#[test]
+fn a_package_is_found_in_the_registry_and_added() {
+    let world = World::new();
+    let list = |files: &[(&str, &[u8], i32)]| world.release("plugins", "listed", files);
+    let read = |now: bool| world.with(|ctx| registry_of(ctx, "acme/plugins", now));
+    let names = |registry: &Registry, text: &str| -> Vec<String> {
+        let found = registry.search(text);
+        found.iter().map(|listing| listing.name.clone()).collect()
+    };
+    // A registry with nothing in it yet.
+    list(&[("plugins/sky.json", b"{}", FILE)]);
+    assert_eq!(read(false).unwrap(), Registry::default());
+
+    world.package("pack", "1.0.0", "one", "");
+    let pack: &[u8] = br#"{ "id": "acme.pack", "name": "Rock pack", "author": "Acme",
+        "description": "Grey rocks", "repo_url": "https://github.com/acme/pack", "tags": ["nature"] }"#;
+    let talk: &[u8] = br#"{ "id": "acme.talk", "name": "Dialogue", "repo_url": "acme/talk" }"#;
+    list(&[
+        ("packages/pack.json", pack, FILE),
+        ("packages/again.json", talk, FILE),
+        ("packages/talk.json", talk, FILE),
+        ("packages/broken.json", b"{", FILE),
+        ("packages/README.md", b"how to list one", FILE),
+    ]);
+    // Read less than an hour ago: GitHub is asked only when told to.
+    assert_eq!(read(false).unwrap(), Registry::default());
+    let registry = read(true).unwrap();
+    assert_eq!(names(&registry, ""), ["Dialogue", "Rock pack"]);
+    assert_eq!(names(&registry, "NATURE grey"), ["Rock pack"]);
+    assert!(names(&registry, "grey water").is_empty());
+    assert_eq!(registry.problems.len(), 2, "{:?}", registry.problems);
+    assert_eq!(read(false).unwrap(), registry);
+
+    // Out of reach: what was read stays, and says so.
+    let github = world.temp.path().join("github/acme/plugins");
+    std::fs::rename(&github, world.temp.path().join("away")).unwrap();
+    let outdated = read(true).unwrap();
+    assert!(outdated.outdated.is_some());
+    assert_eq!(outdated.packages, registry.packages);
+
+    let request = registry.search("rock")[0].request();
+    world
+        .with(|ctx| add(ctx, &world.project(), &request))
+        .unwrap();
+    assert_eq!(world.data("pack"), "one");
 }
 
 #[test]

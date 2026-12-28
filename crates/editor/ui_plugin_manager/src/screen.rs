@@ -4,9 +4,10 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{uniform_list, *};
-use pulsar_project::external::{self, State};
+use pulsar_project::external;
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
+use pulsar_project::package_plugins;
 use ui::Sizable;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -21,7 +22,7 @@ use crate::components::{
     detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
 };
 use crate::handlers;
-use crate::license_window::{LicenseRequest, LicenseWindow};
+use crate::license_window::{LicenseRequest, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Filter, PackageState, Sort};
 use crate::packages::Packages;
 
@@ -120,17 +121,9 @@ impl Blocked {
         let name = entry.map_or(refused.id.as_str(), |entry| entry.name.as_str());
         Self {
             message: format!("{name} cannot be built for the editor: {}", refused.why),
-            license: entry.and_then(|entry| {
-                let (external, _) = entry
-                    .external
-                    .iter()
-                    .find(|(_, state)| *state != State::Ready)?;
-                Some(LicenseRequest {
-                    plugin: entry.id.clone(),
-                    plugin_name: entry.name.clone(),
-                    external: external.clone(),
-                })
-            }),
+            license: model
+                .waits_for(&refused.id)
+                .map(|files| files.request.clone()),
         }
     }
 }
@@ -147,6 +140,14 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
         return (model, None);
     };
+    for (package, plugin) in package_plugins::needing_files(&root, &TrustStore::user()) {
+        let files = VendorFiles::of(&plugin, &TrustStore::user().external());
+        model
+            .package_files
+            .entry(package)
+            .or_default()
+            .extend(files);
+    }
     let local = local_plugins::discover(&root);
     let allowed = TrustStore::user().allows(&root);
     let listed = engine_state::project_plugins(&root).unwrap_or_default();

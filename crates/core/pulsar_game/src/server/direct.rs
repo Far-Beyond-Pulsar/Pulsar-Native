@@ -27,7 +27,7 @@ const PATIENCE: Duration = Duration::from_secs(1);
 
 /// Direct the world of `file` until told to stop. The zones go on without it.
 pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<(), String> {
-    let stop = stop_signal();
+    let stop = stop_signal(options.stdin);
     let secret = options.zone_secret()?;
     let listen = options.zone_listen.as_deref().unwrap_or(&file.director);
     let links = Links::new(End::Director, &secret, Some(listen), Vec::new())

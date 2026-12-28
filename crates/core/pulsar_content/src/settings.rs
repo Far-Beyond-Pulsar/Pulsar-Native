@@ -103,6 +103,11 @@ pub struct ProjectSettings {
     /// (`classes/MainGame.class`); in cooked content, its class id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_instance: Option<String>,
+    /// Whether a packaged game leaves out the files of the project's packages
+    /// that it does not reach, as it does with the project's own. Off, every
+    /// file of every package ships, so a script can name any of them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_used_package_files: bool,
     pub profile: BuildProfile,
     pub window: WindowSettings,
     pub simulation: SimulationSettings,

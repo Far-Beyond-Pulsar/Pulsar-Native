@@ -33,7 +33,7 @@ use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
 use serde::{Deserialize, Serialize};
 
 use crate::external::{ExternalStore, HOST};
-use crate::paths;
+use crate::{package_plugins, paths};
 
 /// A plugin of the project that can be built.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,22 +76,30 @@ impl LocalPlugins {
     }
 }
 
-/// The project's own plugins that its game is built with on this machine: on,
-/// allowed, and with what they need from their vendors here.
+/// The plugins that the project's game is built with on this machine, its own
+/// and its packages': on, allowed, and with what they need from their vendors
+/// here.
 pub fn in_game(
     project_root: &Path,
     listed: &ProjectPlugins,
     trust: &TrustStore,
 ) -> Vec<LocalPlugin> {
-    if !trust.allows(project_root) {
-        return Vec::new();
-    }
     let external = trust.external();
-    let mut plugins = discover(project_root).plugins;
-    plugins.retain(|LocalPlugin { descriptor, .. }| {
-        let on = listed.listed.get(&descriptor.id);
-        on.copied().unwrap_or(descriptor.enabled_by_default)
-            && external.lacking(descriptor, HOST).is_none()
+    let mut plugins = Vec::new();
+    if trust.allows(project_root) {
+        plugins = discover(project_root).plugins;
+    }
+    for found in package_plugins::allowed(project_root, trust) {
+        let id = &found.plugin.descriptor.id;
+        if trust.runs_on_this_engine(&found.sha256, found.engine.as_ref())
+            && !plugins.iter().any(|own| own.descriptor.id == *id)
+        {
+            plugins.push(found.plugin);
+        }
+    }
+    plugins.retain(|plugin| {
+        package_plugins::is_on(listed, plugin)
+            && external.lacking(&plugin.descriptor, HOST).is_none()
     });
     plugins
 }
