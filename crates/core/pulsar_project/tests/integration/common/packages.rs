@@ -56,6 +56,18 @@ impl Fixture {
     /// [`Self::release`] with `more` lines in the package's manifest, and
     /// `dependencies` in the plugin's.
     pub fn release_for(&self, version: &str, code: &str, more: &str, dependencies: &str) {
+        self.release_with(version, code, more, dependencies, "");
+    }
+
+    /// [`Self::release_for`] with `descriptor` at the end of the plugin's own.
+    pub fn release_with(
+        &self,
+        version: &str,
+        code: &str,
+        more: &str,
+        dependencies: &str,
+        descriptor: &str,
+    ) {
         let path = self.dir.path().join("github/acme/talk");
         let repository =
             Repository::open_bare(&path).unwrap_or_else(|_| Repository::init_bare(&path).unwrap());
@@ -73,7 +85,9 @@ impl Fixture {
         let plugin = tree(&[
             (
                 "pulsar-plugin.toml",
-                blob("id = \"acme.talk\"\nname = \"Talk\"\nroot = \"talk\"\n"),
+                blob(&format!(
+                    "id = \"acme.talk\"\nname = \"Talk\"\nroot = \"talk\"\n{descriptor}"
+                )),
                 0o100644,
             ),
             (

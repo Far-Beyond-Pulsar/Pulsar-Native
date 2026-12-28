@@ -4,11 +4,11 @@
 use std::path::Path;
 
 use crate::common::packages::Fixture;
-use crate::common::read;
+use crate::common::{read, write};
 use package_manager::update;
 use pulsar_project::local_plugins::editor::{self, Plan};
 use pulsar_project::local_plugins::TrustStore;
-use pulsar_project::{package_plugins, sync_trusting, SyncOptions, SyncReport};
+use pulsar_project::{external, package_plugins, sync_trusting, SyncOptions, SyncReport};
 
 /// A package whose plugin takes whatever `talk_sdk` 1 is there, added to the
 /// project and allowed with version 1.0.0. `code` makes its files this test's own:
@@ -107,6 +107,79 @@ fn the_editor_builds_a_package_s_plugin_only_once_it_is_allowed() {
     assert!(build.is_empty(), "{build:?}");
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].why.contains("cdylib"), "{}", refused[0].why);
+}
+
+/// A package's plugin gets a vendor's files the way the project's own does:
+/// once its code is allowed the license is asked about, and the game is built
+/// without it until the files are here.
+#[test]
+fn a_package_s_plugin_waits_for_its_vendor_s_files() {
+    let f = Fixture::new();
+    let sha = "0".repeat(64);
+    let os = external::HOST;
+    f.release_with(
+        "1.0.0",
+        "pub fn with_an_sdk() {}",
+        "",
+        "",
+        &format!(
+            "[[external]]\nid = \"sdk\"\nname = \"Example SDK\"\nvendor = \"Example\"\n\
+             version = \"2\"\nurl = \"https://x.test/2\"\n\
+             license = {{ path = \"LICENSE.txt\", size = 5, sha256 = \"{sha}\" }}\n\
+             files = [{{ path = \"bin/x.lib\", size = 7, sha256 = \"{sha}\", os = \"{os}\", \
+             ship = true }}]\n"
+        ),
+    );
+    f.sync();
+    f.add();
+    f.sync();
+    let needing = || package_plugins::needing_files(&f.project, &f.trust);
+    assert!(needing().is_empty(), "its code is not allowed yet");
+
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    let asks = &review.external[0];
+    assert_eq!((asks.host.as_str(), asks.bytes), ("x.test", 12));
+    f.trust.allow_package(&f.project, &review).unwrap();
+
+    let report = f.sync();
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    assert!(report.problems[0].contains("accepted its license"));
+    assert!(!f.game_manifest().contains("talk"));
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+    let beside = || external::beside_game(&f.project, &f.trust, os);
+    assert!(beside().is_empty());
+
+    let [(package, plugin)] = &needing()[..] else {
+        panic!("{:?}", needing());
+    };
+    assert_eq!(package, "acme.talk");
+    let (store, sdk) = (f.trust.external(), &plugin.external[0]);
+    store.accept(&plugin.id, sdk).unwrap();
+    assert!(f.sync().problems[0].contains("not downloaded"));
+    let here = store.dir(&plugin.id, sdk);
+    write(&here.join("LICENSE.txt"), "terms");
+    write(&here.join("bin/x.lib"), "library");
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    let names: Vec<String> = beside().into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names, ["x.lib", "Licenses/acme.talk-sdk.txt"]);
+
+    // The version before it, last asked for in 1970, goes while the project is
+    // open; the one in use stays.
+    let old = here.with_file_name("1");
+    write(&old.join("~asked"), "0");
+    let installed = [pulsar_plugins::PluginDescriptor::parse(
+        "id = \"x.other\"\nname = \"Other\"\nroot = \"other\"\n",
+    )
+    .unwrap()];
+    let prune = |project| external::prune_superseded(&installed, &f.trust, project).unwrap();
+    assert!(prune(None).is_empty());
+    assert_eq!(prune(Some(f.project.as_path())), [old]);
+    assert!(here.join("bin/x.lib").exists());
+
+    f.trust.take_back_package(&f.project, "acme.talk").unwrap();
+    assert!(needing().is_empty() && beside().is_empty());
 }
 
 #[test]
