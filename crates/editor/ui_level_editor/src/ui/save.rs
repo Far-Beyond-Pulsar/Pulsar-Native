@@ -21,7 +21,8 @@
 //!
 //! The unsaved-changes flag is cleared when the snapshot is taken, so an edit
 //! made while the file is being written marks the level dirty again, and it is
-//! set back if the write fails. Saves are numbered: a write whose snapshot is
+//! set back if the write fails or leaves out something that another program changed
+//! too. Saves are numbered: a write whose snapshot is
 //! older than one already written is dropped, so a slow save can never land on
 //! top of a newer one.
 //!
@@ -302,7 +303,7 @@ pub(crate) fn snapshot(
     // Snapshot under a read lock on the shared scene only (the editor-state
     // lock is released straight away), so the renderer keeps going. A level
     // save counts as saved from this point: later edits dirty it again.
-    let (scene, settings, editor_data, saving) = {
+    let (scene, settings, editor_data, saving, in_one_file) = {
         let mut state = state.write();
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
@@ -319,13 +320,25 @@ pub(crate) fn snapshot(
         let editor_data: std::collections::BTreeMap<_, _> = crate::extend::editor_data()
             .filter_map(|data| Some((data.key.to_string(), (data.save)(&state)?)))
             .collect();
+        let in_one_file = kind == SaveKind::Level
+            && state.scene.current_scene.as_deref() == Some(path)
+            && split_files::files_of(&state.scene.world()).is_none();
         (
             state.scene.shared_scene(),
             state.scene.world_settings.clone(),
             editor_data,
             Arc::clone(&state.scene.saving),
+            in_one_file,
         )
     };
+    // The whole old level would take the place of the header.
+    if in_one_file && level_files::objects_beside(path).is_some() {
+        return Err(
+            "Another program or window split the level into regions. Open it again, or \
+             use Save As under another name to keep yours."
+                .into(),
+        );
+    }
     if kind == SaveKind::Level {
         crate::extend::run_save_hooks(&scene, path);
     }

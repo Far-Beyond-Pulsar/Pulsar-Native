@@ -8,8 +8,8 @@ use pulsar_class::ClassRegistry;
 
 use crate::scene_edit::level_io::{self, load_from_file, save_to_file, snapshot_level};
 use crate::scene_edit::objects::{
-    add_folder, duplicate_object, get_all_objects, remove_object, reparent_object, set_name,
-    set_visible,
+    add_folder, add_object, duplicate_object, get_all_objects, get_object, remove_object,
+    reparent_object, set_name, set_visible,
 };
 use crate::scene_edit::split_files::files_of;
 
@@ -124,21 +124,75 @@ fn a_save_after_a_failed_one_leaves_nothing_of_it() {
     load_from_file(world, &path).unwrap();
     save(world, &path);
     let well = add_folder(world, "Well", None);
+    let object = get_object(world, &well).unwrap();
+    save(world, &path);
+    let mut files = object_files(&path).into_iter();
+    let (file, _) = files.find(|(_, text)| text.contains("\"Well\"")).unwrap();
+    assert!(remove_object(world, &well));
+    save(world, &path);
+    assert!(!file.exists());
 
-    // The header is written last, and cannot be.
-    let aside = folder.path().join("aside");
-    std::fs::rename(&path, &aside).unwrap();
-    std::fs::create_dir_all(path.join("in the way")).unwrap();
+    // It comes back, and a folder is where its file was.
+    add_object(world, object, None);
+    std::fs::create_dir_all(file.join("in the way")).unwrap();
     let mut snapshot = snapshot_level(world, &ClassRegistry::default(), None, Default::default());
     snapshot.split = files_of(world);
     assert!(level_io::write_level(snapshot, &path).is_err());
-    assert_eq!(object_files(&path).len(), 5, "half way");
-    std::fs::remove_dir_all(&path).unwrap();
-    std::fs::rename(&aside, &path).unwrap();
+    std::fs::remove_dir_all(&file).unwrap();
 
     assert!(remove_object(world, &well));
     save(world, &path);
     assert_eq!(object_files(&path).len(), 4);
+}
+
+/// Somebody pulls while the level is open, and saves an edit of the same object.
+#[test]
+fn a_save_says_what_it_left_out_and_what_to_do() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let open = || {
+        let mut scene = new_scene();
+        load_from_file(&mut scene.world, &path).unwrap();
+        scene
+    };
+    save(&open().world, &path);
+    let (mut mine, mut theirs) = (open(), open());
+    let inn = id_of(&mine.world, "Inn");
+    let lamp = id_of(&mine.world, "Lamp");
+    let mill = id_of(&mine.world, "Mill");
+    for id in [&inn, &lamp] {
+        assert!(set_visible(&mut theirs.world, id, false));
+    }
+    save(&theirs.world, &path);
+
+    assert!(set_name(&mut mine.world, &inn, "Tavern".into()));
+    assert!(remove_object(&mut mine.world, &lamp));
+    assert!(set_name(&mut mine.world, &mill, "Windmill".into()));
+    // Twice: the first one must not make the others' files its own.
+    for _ in 0..2 {
+        let mut snapshot = snapshot_level(
+            &mine.world,
+            &ClassRegistry::default(),
+            None,
+            Default::default(),
+        );
+        snapshot.split = files_of(&mine.world);
+        let error = level_io::write_level(snapshot, &path).unwrap_err();
+        for text in [
+            "\"Tavern\", an object you deleted",
+            "Save As",
+            "open the level again",
+        ] {
+            assert!(error.contains(text), "{error}");
+        }
+    }
+    assert_eq!(names(&open().world), ["Town", "Windmill", "Inn", "Lamp"]);
+
+    let other = folder.path().join("other.level");
+    save(&mine.world, &other);
+    let mut kept = new_scene();
+    load_from_file(&mut kept.world, &other).unwrap();
+    assert_eq!(names(&kept.world), ["Town", "Windmill", "Tavern"]);
 }
 
 #[test]
