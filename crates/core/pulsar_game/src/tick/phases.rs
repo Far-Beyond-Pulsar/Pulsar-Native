@@ -20,6 +20,23 @@ impl TickLoop {
         }
     }
 
+    /// Game time goes on by `step`, and with it the frames that move by
+    /// themselves (`engine_backend::scene::frames::pose`). Not while the game
+    /// is paused or a level is on its way in: no tick gets here then.
+    pub(super) fn pass_frame_time(&mut self, step: std::time::Duration) {
+        use engine_backend::scene::frames;
+        profiling::profile_scope!("TickLoop::pass_frame_time");
+        // An editor's world has the time of the last game played in it. One
+        // whose code was reloaded goes on in the game that ran.
+        if !std::mem::replace(&mut self.frame_time_runs, true) && !self.reload_armed {
+            frames::restart_time(&mut self.scene_store.write_traced().world);
+        }
+        let at_rest = frames::pass_time_at_rest(&self.scene_store.read_traced().world, step);
+        if !at_rest {
+            frames::pass_time(&mut self.scene_store.write_in_turn().world, step);
+        }
+    }
+
     /// The input sample point: the mouse motion the OS thread accumulated
     /// since the last tick becomes one `MouseMoved`, queued ahead of the
     /// input flush that delivers it.

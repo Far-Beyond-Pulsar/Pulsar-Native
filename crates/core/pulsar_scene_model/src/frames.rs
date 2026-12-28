@@ -21,15 +21,27 @@
 //!   world, composed in f64 (spaces nest, and may sit anywhere on a planet) and
 //!   handed over relative to the frame's world origin as f32.
 //!
+//! A rigid frame is also something to be in: it has a [`FrameKey`], the same
+//! everywhere ([`keys`]), and a [`FramePose`] in f64 ([`pose`]).
+//!
 //! A rigid frame is authored with a prop on its object ([`FRAME_PROP`]) so it
 //! survives save and load with no file-format change.
 
-use glam::{DVec3, Mat4};
+use glam::{DMat4, DVec3, Mat4};
 use pulsar_scenedb::{Entity, World};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::components::{Parent, RenderProps};
 use crate::hierarchy_transform::{world_matrix_of, MAX_DEPTH};
+
+pub mod keys;
+pub mod pose;
+
+pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FRAME};
+pub use pose::{
+    convert, convert_pose, frame_time, pass_time, pass_time_at_rest, pose_at, pose_of,
+    restart_time, set_pose, FramePose, FrameTime, Place,
+};
 
 /// Spaces the table can hold. A space id travels in 8 bits of an instance's
 /// flags (`helio_mesh_api::INSTANCE_COORDINATE_SPACE_*`), and slot 0 is
@@ -93,6 +105,12 @@ pub enum FrameError {
     NoFreeSlot,
     #[error("the object does not exist")]
     NoSuchObject,
+    #[error("the object is not a rigid frame")]
+    NotAFrame,
+    #[error("a frame's pose has to be finite")]
+    NotFinite,
+    #[error("the rigid frames {first} and {second} have the same key: give one another id")]
+    SameKey { first: String, second: String },
 }
 
 /// Every object any definer makes a space of, in a stable order.
@@ -198,6 +216,7 @@ pub fn make_frame(world: &mut World, entity: Entity) -> Result<u32, FrameError> 
 /// that is its own definer's business).
 pub fn clear_frame(world: &mut World, entity: Entity) {
     world.remove::<RigidFrame>(entity);
+    pose::forget(world, entity);
     sync_spaces(world);
 }
 
@@ -220,12 +239,15 @@ pub fn set_rigid_frame(world: &mut World, entity: Entity, rigid: bool) -> Result
     }
 }
 
-/// Whether `entity` is marked a rigid frame in its saved props.
+/// Whether an object with these saved props is a rigid frame.
+pub fn marks_frame(props: &HashMap<String, serde_json::Value>) -> bool {
+    props.get(FRAME_PROP).and_then(|v| v.as_bool()) == Some(true)
+}
+
 fn prop_marks_frame(world: &World, entity: Entity) -> bool {
     world
         .get::<RenderProps>(entity)
-        .and_then(|props| props.props.get(FRAME_PROP).and_then(|v| v.as_bool()))
-        .unwrap_or(false)
+        .is_some_and(|props| marks_frame(&props.props))
 }
 
 /// Make `entity`'s [`RigidFrame`] match its saved prop (the prop is the
@@ -237,6 +259,7 @@ pub fn apply_frame_prop(world: &mut World, entity: Entity) {
         world.insert(entity, RigidFrame);
     } else if !marked && is {
         world.remove::<RigidFrame>(entity);
+        pose::forget(world, entity);
     }
     sync_spaces(world);
 }
@@ -273,13 +296,18 @@ pub fn frame_table(world: &World, origin: DVec3) -> Vec<Mat4> {
     let top = spaces.iter().map(|(_, slot)| *slot).max().unwrap_or(0) as usize;
     let mut table = vec![Mat4::IDENTITY; top + 1];
     for (entity, slot) in spaces {
-        let Some(mut matrix) = world_matrix_of(world, entity) else {
-            continue;
-        };
-        matrix.w_axis -= origin.extend(0.0);
-        table[slot as usize] = matrix.as_mat4();
+        if let Some(matrix) = table_matrix(world, entity, origin) {
+            table[slot as usize] = matrix.as_mat4();
+        }
     }
     table
+}
+
+/// What [`frame_table`] rounds.
+fn table_matrix(world: &World, space: Entity, origin: DVec3) -> Option<DMat4> {
+    let mut matrix = world_matrix_of(world, space)?;
+    matrix.w_axis -= origin.extend(0.0);
+    Some(matrix)
 }
 
 /// The nearest space-defining object above `entity` (not `entity` itself).

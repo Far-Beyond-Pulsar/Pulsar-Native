@@ -193,3 +193,46 @@ fn a_script_only_reload_fires_no_begin_play() {
     assert_eq!(ENDED.load(Ordering::SeqCst), ended, "no end_play");
     session.shutdown();
 }
+
+/// A planet that was given a velocity goes on in game time: not while the game
+/// is paused, and from time 0 in each game an editor's world is played in.
+#[test]
+fn frames_go_by_game_time() {
+    use engine_backend::scene::frames::{frame_time, make_frame, set_pose, FramePose, FrameTime};
+    use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let store = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let planet = {
+        let world = &mut store.write().world;
+        let planet = world.spawn_object(SpawnObject::new("planet")).unwrap();
+        make_frame(world, planet).unwrap();
+        let pose = FramePose {
+            velocity: [30_000.0, 0.0, 0.0].into(),
+            ..FramePose::default()
+        };
+        set_pose(world, planet, pose).unwrap();
+        planet
+    };
+    let now = || {
+        let world = &store.read().world;
+        let x = world.get::<Transform>(planet).unwrap().load().position[0];
+        (x.round(), frame_time(world))
+    };
+    const TICK: i64 = 20_000_000;
+
+    let mut game = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
+    game.tick_once();
+    game.tick_once();
+    assert_eq!(now(), (1200.0, FrameTime(2 * TICK)));
+    game.set_paused(true);
+    game.tick_once();
+    assert_eq!(now(), (1200.0, FrameTime(2 * TICK)), "paused");
+    game.step(1);
+    game.tick_once();
+    assert_eq!(now(), (1800.0, FrameTime(3 * TICK)), "one step");
+    drop(game);
+
+    let mut again = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
+    again.tick_once();
+    assert_eq!(now(), (2400.0, FrameTime(TICK)), "a new game");
+}

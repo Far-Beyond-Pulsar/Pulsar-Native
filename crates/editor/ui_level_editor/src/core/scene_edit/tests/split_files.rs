@@ -182,3 +182,42 @@ fn a_new_level_can_start_split() {
     expected.sort();
     assert_eq!(ids, expected);
 }
+
+/// Two frames with one key are refused by name when the level opens, whichever
+/// files they are in.
+#[test]
+fn two_frames_with_one_key_do_not_open() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sky.level");
+    // Two ids with one FNV-1a hash.
+    let frames = [
+        ("8yn0iYCKYHlIj4-BwPqk", "Earth", 0.0),
+        ("GReLUrM4wMqfg9yzV3KQ", "Mars", 5000.0),
+    ];
+    let objects = frames.map(|(id, name, x)| {
+        serde_json::json!({
+            "id": id, "name": name, "object_type": "Folder", "parent": null,
+            "transform": {"position": [x, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "visible": true, "locked": false, "children": [], "scene_path": "",
+            "props": {"rigid_frame": true},
+        })
+    });
+    let level = serde_json::json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+    });
+    std::fs::write(&path, level.to_string()).unwrap();
+    for split in [false, true] {
+        if split {
+            // Not converted, which would give them other ids.
+            let mut files = level_files::SplitLevel::default();
+            let describe = |_: &serde_json::Value, _: &mut level_files::Descriptor| {};
+            files
+                .save(&path, &level, &HashSet::new(), &describe)
+                .unwrap();
+            assert_eq!(object_files(&path).len(), 2);
+        }
+        let mut scene = new_scene();
+        let error = load_from_file(&mut scene.world, &path).unwrap_err();
+        assert!(error.contains("Earth") && error.contains("Mars"), "{error}");
+    }
+}

@@ -81,6 +81,8 @@ pub struct TickLoop {
     /// Warns when a `Static`/`Stationary` object moves during play.
     /// Opened at the first tick, so level setup before it is not reported.
     static_moves: Option<helio_component::StaticMoveWatch>,
+    /// The time of the world's frames is this loop's.
+    frame_time_runs: bool,
     /// The Blueprints the loaded level assigned to the engine roles (game
     /// mode, player controller, player character, game state), resolved
     /// and checked but not spawned. Empty until a level is loaded; see
@@ -279,6 +281,7 @@ impl TickLoop {
                 pulsar_world_registry::SessionKind::Standalone,
             ),
             static_moves: None,
+            frame_time_runs: false,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
@@ -349,6 +352,7 @@ impl TickLoop {
                 pulsar_world_registry::SessionKind::PlayInEditor,
             ),
             static_moves: None,
+            frame_time_runs: false,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
@@ -579,6 +583,7 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
+        self.pass_frame_time(time.delta);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
