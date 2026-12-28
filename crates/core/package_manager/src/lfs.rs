@@ -1,8 +1,9 @@
 //! Git LFS: a repository holds a small pointer in place of a large file, and
 //! the file itself is asked for over LFS's batch API. Each file is checked
 //! against the SHA-256 and the size its pointer names, so what a server
-//! answers can only be the right file or an error. Public repositories only:
-//! no credentials are sent.
+//! answers can only be the right file or an error. A private repository is asked
+//! for with the sign-in it was opened with ([`crate::sign_in`]), which goes to
+//! github.com only: where an object is, the answer says how to ask for it.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::id::GitHubRepo;
 use crate::project::disk_error;
+use crate::sign_in::Login;
 use crate::snapshot::hex;
 use crate::{Context, Error, Result};
 
@@ -135,11 +137,13 @@ pub(crate) fn read_body(ctx: &Context<'_>, from: &mut dyn Read, size: u64) -> Re
 }
 
 /// Download `wanted` from the LFS server of a GitHub repository to where
-/// `place` says.
+/// `place` says. `login` gives what the repository was opened with, or, told
+/// that the server asked for one, git's.
 pub(crate) fn download(
     ctx: &Context<'_>,
     repo: &GitHubRepo,
     wanted: &[Pointer],
+    login: &dyn Fn(bool) -> Result<Option<Login>>,
     place: &dyn Fn(&str) -> std::path::PathBuf,
 ) -> Result<()> {
     let client = client()?;
@@ -162,14 +166,28 @@ pub(crate) fn download(
             "transfers": ["basic"],
             "objects": objects,
         });
-        let mut response = client
-            .post(&url)
-            .header("Accept", MEDIA)
-            .header("Content-Type", MEDIA)
-            .body(request.to_string())
-            .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(fail)?;
+        let send = |login: Option<&Login>| {
+            let mut post = client
+                .post(&url)
+                .header("Accept", MEDIA)
+                .header("Content-Type", MEDIA)
+                .body(request.to_string());
+            if let Some(login) = login {
+                post = post.basic_auth(&login.username, Some(&login.password));
+            }
+            post.send().map_err(fail)
+        };
+        let known = login(false)?;
+        let mut response = send(known.as_ref())?;
+        // How GitHub answers about what it does not show to everyone.
+        let hidden = [
+            reqwest::StatusCode::UNAUTHORIZED,
+            reqwest::StatusCode::NOT_FOUND,
+        ];
+        if known.is_none() && hidden.contains(&response.status()) {
+            response = send(login(true)?.as_ref())?;
+        }
+        let mut response = response.error_for_status().map_err(fail)?;
         let answer = read_body(ctx, &mut response, MOST_ANSWER)?;
         let answer: Batch = serde_json::from_slice(&answer)
             .map_err(|e| Error::Fetch(format!("{repo}, Git LFS: {e}")))?;
