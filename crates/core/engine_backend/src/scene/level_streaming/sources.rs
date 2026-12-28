@@ -108,6 +108,9 @@ pub struct AreaReadyRegistration {
     pub origin: &'static str,
     /// Stable id within the plugin.
     pub name: &'static str,
+    /// Whether the plugin has everything for the source. Every plugin is asked each
+    /// time running code asks for the area, also while another one is not ready, so
+    /// it has to be quick. It may begin its part when it is asked.
     pub is_ready: fn(&World, &StreamingSource) -> bool,
 }
 

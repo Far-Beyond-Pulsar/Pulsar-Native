@@ -14,6 +14,7 @@ use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Streams, `radius` around its object. A negative one is not known.
@@ -1509,6 +1510,51 @@ fn a_source_brings_a_place_in_and_says_when_it_is_there() {
     sources::clear(&world);
     let next = sources::add(&world, StreamingSource::at([0.0; 3]));
     assert_ne!(next, id, "an old id is never another source");
+}
+
+/// Two plugins with a say in areas, neither of them ready while a test says so.
+#[derive(Default)]
+struct Waiting {
+    not_ready: AtomicBool,
+    asked: AtomicUsize,
+}
+
+fn is_ready(world: &World, _: &StreamingSource) -> bool {
+    let waiting = world.extension::<Waiting>();
+    waiting.asked.fetch_add(1, Ordering::Relaxed);
+    !waiting.not_ready.load(Ordering::Relaxed)
+}
+
+pulsar_plugins::inventory::submit! {
+    sources::AreaReadyRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.first",
+        is_ready,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    sources::AreaReadyRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.second",
+        is_ready,
+    }
+}
+
+/// A plugin may begin its part when it is asked, so none waits for another.
+#[test]
+fn every_plugin_is_asked_about_an_area_also_after_one_that_is_not_ready() {
+    let (mut world, mut streaming) = two_places();
+    let id = sources::add(&world, StreamingSource::at([1000.0, 0.0, 0.0]));
+    tick_with_sources(&mut streaming, &mut world);
+    let waiting = world.extension::<Waiting>();
+    waiting.not_ready.store(true, Ordering::Relaxed);
+    let loading = AreaState::Loading { left: 0 };
+    assert_eq!(sources::area_state(&world, id), loading);
+    assert_eq!(waiting.asked.swap(0, Ordering::Relaxed), 2);
+    waiting.not_ready.store(false, Ordering::Relaxed);
+    assert_eq!(sources::area_state(&world, id), AreaState::Ready);
+    assert_eq!(waiting.asked.load(Ordering::Relaxed), 2);
 }
 
 #[test]
