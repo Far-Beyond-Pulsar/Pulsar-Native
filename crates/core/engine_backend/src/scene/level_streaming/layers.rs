@@ -257,4 +257,30 @@ mod tests {
         assert_eq!(serde_json::to_string(&layers).unwrap(), json);
         assert!(serde_json::from_str::<LayerState>("\"loud\"").is_err());
     }
+
+    /// Whoever is heard first, all servers come to the same.
+    #[test]
+    fn of_what_is_set_at_once_on_wins_and_then_ready() {
+        let says = |state: &str| format!(r#"{{"quest":{{"count":1,"state":{state}}}}}"#);
+        let (off, ready, on) = (says("false"), says("\"ready\""), says("true"));
+        let after = |told: &[&String]| {
+            let world = World::new();
+            let layers = ["quest".to_owned()];
+            begin(&world, &layers, &Value::Null, BTreeMap::new());
+            for told in told {
+                hear(&world, told.as_bytes()).unwrap();
+            }
+            assert!(hear(&world, says("\"loud\"").as_bytes()).is_err());
+            state(&world, "quest")
+        };
+        for told in [
+            [&off, &ready, &on],
+            [&on, &ready, &off],
+            [&ready, &on, &off],
+        ] {
+            assert_eq!(after(&told), Some(LayerState::On));
+        }
+        assert_eq!(after(&[&ready, &off]), Some(LayerState::Ready));
+        assert_eq!(after(&[&off, &ready]), Some(LayerState::Ready));
+    }
 }
