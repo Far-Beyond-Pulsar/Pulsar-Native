@@ -173,6 +173,7 @@ helio-pass-deferred-light = { workspace = true }
 helio-pass-flare = { workspace = true }
 helio-pass-ray-fog = { workspace = true }
 helio-pass-transparent = { workspace = true }
+helio-fog-api = { workspace = true }
 helio-pass-volumetric-fog = { workspace = true }
 helio-light-host = { workspace = true }
 helio-mesh-host = { workspace = true }
