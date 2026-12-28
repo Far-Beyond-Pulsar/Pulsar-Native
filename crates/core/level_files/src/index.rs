@@ -8,8 +8,7 @@ use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::object::{file_of, read_head};
-use crate::split::object_files;
+use crate::object::{file_of, object_files, read_head};
 use crate::{journal, objects_folder, Descriptor, Problem};
 
 /// The [`Descriptor`] of every object of a split level, read from the heads of
@@ -41,6 +40,8 @@ const CACHE_VERSION: u32 = 2;
 impl Index {
     /// The objects of the split level `level`. With a `cache`, only files that
     /// changed since it was written are read; it may be deleted at any time.
+    /// Like [`crate::read`] it may finish a save or wait for one: not for the UI
+    /// thread.
     pub fn open(level: &Path, cache: Option<&Path>) -> Result<(Self, Vec<Problem>)> {
         journal::recover(level)?;
         let folder = objects_folder(level);

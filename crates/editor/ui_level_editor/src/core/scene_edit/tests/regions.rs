@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use engine_backend::scene::SceneWorldExt as _;
+use engine_backend::scene::{new_scene, SceneWorldExt as _};
 use level_files::Region;
 use parking_lot::RwLock;
 use pulsar_class::ClassRegistry;
@@ -12,16 +12,17 @@ use std::sync::Arc;
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::extend::ExtensionUndo;
 use crate::scene_edit::level_io::{
-    hydrate, load_from_file, prepare_level_in_part, prepare_regions, PreparedLevel,
+    hydrate, load_from_file, prepare_level_in_part, prepare_regions, save_to_file, write_level,
+    PreparedLevel,
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
 use crate::state::regions::{bring_closed_regions, RegionsBusy};
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
-use crate::ui::save::save_now;
+use crate::ui::save::{save_now, snapshot, SaveKind};
 
-fn object(name: &str, x: f64) -> SceneObjectData {
+pub(super) fn object(name: &str, x: f64) -> SceneObjectData {
     SceneObjectData {
         id: String::new(),
         name: name.to_owned(),
@@ -41,15 +42,15 @@ fn object(name: &str, x: f64) -> SceneObjectData {
 }
 
 /// An editor with a split level open.
-struct Editor {
-    state: Arc<RwLock<LevelEditorState>>,
-    level: PathBuf,
+pub(super) struct Editor {
+    pub state: Arc<RwLock<LevelEditorState>>,
+    pub level: PathBuf,
     /// Its regions are opened and closed.
     in_parts: bool,
 }
 
 impl Editor {
-    fn new(folder: &Path, in_parts: bool) -> Self {
+    pub fn new(folder: &Path, in_parts: bool) -> Self {
         let level = folder.join("town.level");
         let mut state = LevelEditorState::new();
         {
@@ -80,11 +81,11 @@ impl Editor {
         editor
     }
 
-    fn save(&self) {
+    pub fn save(&self) {
         save_now(&self.state, &self.level, None).unwrap();
     }
 
-    fn id(&self, name: &str) -> Option<String> {
+    pub fn id(&self, name: &str) -> Option<String> {
         let state = self.state.read();
         let all = get_all_objects(&state.scene.world());
         all.into_iter().find(|it| it.name == name).map(|it| it.id)
@@ -93,7 +94,7 @@ impl Editor {
     fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
-        self.state.write().scene.open_regions(read).unwrap();
+        self.state.write().scene.open_regions(&files, read).unwrap();
     }
 
     fn regions(&self) -> Vec<split_files::RegionInfo> {
@@ -114,7 +115,7 @@ impl Editor {
             .unwrap_or_else(|| panic!("{name} is in the level"))
     }
 
-    fn run(&self, command: SceneCommand) {
+    pub fn run(&self, command: SceneCommand) {
         execute_command(&mut self.state.write(), command);
         self.state.write().scene.has_unsaved_changes = true;
     }
@@ -140,6 +141,101 @@ impl Editor {
         files.sort();
         files
     }
+}
+
+/// The names of what the level `path` has, sorted.
+fn names_in(path: &Path) -> Vec<String> {
+    let level = level_files::read(path).unwrap().level;
+    let objects = level["objects"].as_array().unwrap().iter();
+    let mut names: Vec<String> = objects
+        .map(|it| it["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Another level beside the first: one object, `Sea`, at `x`.
+pub(super) fn sea(folder: &Path, x: f64, split: bool) -> PathBuf {
+    let path = folder.join("sea.level");
+    let mut scene = new_scene();
+    let mut data = object("Sea", x);
+    data.id = "sea".into();
+    add_object(&mut scene.world, data, None);
+    save_to_file(&scene.world, &path).unwrap();
+    if split {
+        level_files::split_into_regions(&path, "sea.level", |_| HashSet::new()).unwrap();
+    }
+    path
+}
+
+/// Another level is open before a save has written its files.
+#[test]
+fn a_save_writes_the_files_of_its_own_level() {
+    for split in [true, false] {
+        let folder = tempfile::tempdir().unwrap();
+        let editor = Editor::new(folder.path(), true);
+        let mut expected = names_in(&editor.level);
+        let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+        editor.state.write().scene.close_regions(&middle).unwrap();
+        editor.run(SceneCommand::SetName {
+            id: editor.id("start-0").unwrap(),
+            name: "Mill".into(),
+        });
+        let save = snapshot(&editor.state, &editor.level, None, SaveKind::Level).unwrap();
+        let other = sea(folder.path(), 1.0, split);
+        load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
+        write_level(save, &editor.level).unwrap();
+
+        expected[0] = "Mill".into();
+        assert_eq!(names_in(&editor.level), expected);
+        assert_eq!(names_in(&other), ["Sea"]);
+    }
+}
+
+/// Regions are read while another level opens, which has the same region closed.
+#[test]
+fn a_region_that_arrives_late_stays_out_of_another_level() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let read = prepare_regions(&files, &middle, &ClassRegistry::default()).unwrap();
+
+    let other = sea(folder.path(), 600.0, true);
+    load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    editor
+        .state
+        .write()
+        .scene
+        .open_regions(&files, read)
+        .unwrap();
+    assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
+    assert!(editor.regions().iter().all(|it| !it.is_open));
+    editor.open(&middle);
+    assert!(editor.id("Sea").is_some());
+}
+
+/// Two reads have the same region, and its object is deleted between them.
+#[test]
+fn a_region_that_arrives_twice_does_not_bring_a_deleted_object_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let read = |regions| prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
+    let (every_one, one) = (read(&all), read(&middle));
+
+    let open = |read| editor.state.write().scene.open_regions(&files, read);
+    open(one).unwrap();
+    let id = editor.id("start-3").unwrap();
+    editor.run(SceneCommand::RemoveObject { id });
+    open(every_one).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    assert!(editor.id("start-0").is_some());
 }
 
 #[test]

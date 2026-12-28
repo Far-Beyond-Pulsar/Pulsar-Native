@@ -10,10 +10,12 @@
 //! An object is cloned **whole** when the copy cannot have the rest of it: it
 //! is new, another's now, or made from something else. The first cut of a
 //! level is whole, and so is one after something that touches objects without
-//! writing them (a journal that ran over, a sublevel that came or went).
+//! writing them (a journal that ran over, a sublevel or a part of the level
+//! that came or went).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::{attachments, SceneWorldExt, Transform, Visibility};
 use pulsar_class::replication::PlayerId;
 use pulsar_scenedb::{Entity, World};
@@ -473,7 +475,11 @@ impl Capture {
             *self = news.capture;
             away.append(&mut self.away);
             self.away = away;
-            return (self.objects.keys().cloned().collect(), Vec::new());
+            // What left the world after play changed it has changed too.
+            let out = self.changed_out.iter().flat_map(ChangedPart::objects);
+            let out = out.map(|(object, _)| object.id.clone());
+            let changed = self.objects.keys().cloned().chain(out).collect();
+            return (changed, Vec::new());
         }
         let mut news_of_level = news.capture;
         let players = std::mem::take(&mut news_of_level.players);
@@ -486,6 +492,9 @@ impl Capture {
         self.sublevels = std::mem::take(&mut news_of_level.sublevels);
         self.viewed_from = std::mem::take(&mut news_of_level.viewed_from);
         self.layers = std::mem::take(&mut news_of_level.layers);
+        // Nothing of it is said to have changed: a cut is whole after anything
+        // of the level came or went.
+        self.changed_out = std::mem::take(&mut news_of_level.changed_out);
         self.away.append(&mut news_of_level.away);
         self.spawn_serial = news_of_level.spawn_serial;
         self.rules = news_of_level.rules;
