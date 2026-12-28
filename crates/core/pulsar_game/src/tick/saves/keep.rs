@@ -20,6 +20,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_events::builtin::GameSaved;
 use pulsar_events::gamma::Channel;
@@ -398,6 +399,10 @@ impl TickLoop {
         let places = driver.as_ref().map(|driver| driver.places(world));
         let places = places.unwrap_or_default();
         let mut news = gather(world, tracker, &places, &mut keep.last_cut);
+        if let Some(streaming) = &self.levels.streaming {
+            news.capture.changed_out = streaming.changed_out();
+        }
+        news.capture.layers = layers::set_by_play(world);
         if let Some(driver) = &driver {
             driver.add_to_news(world, &places, &mut news);
         }

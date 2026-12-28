@@ -3,8 +3,14 @@
 //! what it has of it when that changed, and all of it to one it meets.
 //!
 //! The layers of the level are such a state: what one server sets a layer to, it
-//! is everywhere. A store keeps what they are set to, and not since when.
-//! After all servers began anew they agree in the same way.
+//! is everywhere. A store keeps what they are set to, and not since when. When
+//! all servers begin anew and their stores differ, a layer is on if one of them
+//! has it on, or else ready if one has it ready, also when that store is the
+//! oldest.
+//!
+//! **Limit.** A server that has not heard the others since it began, or since
+//! it was cut off, may set a layer with a lower number than theirs. When they
+//! meet, the others' older setting holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +36,7 @@ pub(super) fn is_on_every_server(class: &str) -> bool {
     shared_states().any(|state| state.class == Some(class))
 }
 
+/// What one server has told of what all share, and whom it tells.
 #[derive(Default)]
 pub(super) struct Shared {
     /// What was told last, by the name of the state.
@@ -39,7 +46,8 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    /// Another server said this; it may be about something else.
+    /// Another server said this. Words that are about something else are
+    /// skipped, but its greeting is answered with all that was told.
     pub fn hear(
         &mut self,
         from: Zone,
@@ -67,6 +75,7 @@ impl Shared {
         }
     }
 
+    /// The server of `zone` is gone. It is told everything when it greets again.
     pub fn lost(&mut self, zone: Zone) {
         self.met.remove(&zone);
     }

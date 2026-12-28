@@ -72,7 +72,10 @@ const NOT_MEASURED: &[(&str, &str)] = &[
     ),
     ("pulsar.gi.api", GPU),
     ("pulsar.lens.api", GPU),
-    ("pulsar.lights.api", GPU),
+    (
+        "pulsar.lights.api",
+        "the layouts of GPU rows, and a light as four plain numbers: nothing is called on the plugin",
+    ),
     ("pulsar.materials.api", GPU),
     ("pulsar.meshes.api", GPU),
     (
