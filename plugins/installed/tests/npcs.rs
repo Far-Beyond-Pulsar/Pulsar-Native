@@ -496,7 +496,8 @@ fn a_crowd_without_time_walks_in_steps_nobody_sees() {
     let mut furthest = 0.0_f64;
     for frame in 0..300 {
         follow(&mut world);
-        senses::look(&mut world, FRAME as f32);
+        senses::look(&world, FRAME as f32);
+        senses::notice(&mut world);
         agent::drive(&mut world, FRAME as f32);
         let now = places(&world);
         for (now, before) in now.iter().zip(&before).filter(|_| frame > 90) {
@@ -601,6 +602,7 @@ fn an_npc_sees_hears_and_forgets() {
     let run = |world: &mut World, seconds: f32| {
         for _ in 0..(seconds * 30.0).ceil() as u32 {
             senses::look(world, 1.0 / 30.0);
+            senses::notice(world);
         }
     };
     let seen = |world: &World| senses::fill(world, guard, "seen", ValueType::Object);
