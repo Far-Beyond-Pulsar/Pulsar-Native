@@ -39,7 +39,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_settings::project::multiplayer as keys;
