@@ -372,11 +372,12 @@ fn a_canal_is_dry_until_it_reaches_the_sea() {
     assert!(filled > 0.9, "the sea covers {filled} of the canal");
 }
 
-/// Behind the boat, where it came from, and far off to its side.
-const WAKE: [u32; 4] = [34, 40, 52, 60];
-const ASIDE: [u32; 4] = [2, 4, 14, 14];
+/// The sun in the flat sea, which the boat crosses, and far off to its side.
+const WAKE: [u32; 4] = [48, 16, 52, 32];
+const ASIDE: [u32; 4] = [2, 76, 14, 94];
 
-/// A flat sea, as the fluid world has it.
+/// A flat sea, as the fluid world has it, before a low sun: what waves do to
+/// its reflection shows. No light plays on the bed, which moves by itself.
 fn a_flat_sea() -> (Level, HelioRenderer) {
     let bed = [([0.0, -8.5, 0.0], [60.0, 0.5, 60.0])];
     let mut level = Level::new(&bed, [0.0, 50.0, 0.0]);
@@ -386,8 +387,17 @@ fn a_flat_sea() -> (Level, HelioRenderer) {
         "Sea",
         [0.0; 3],
         "WaterVolumeComponent",
-        &[("wave_amplitude", json!(0.0))],
+        &[
+            ("wave_amplitude", json!(0.0)),
+            ("caustics_enabled", json!(false)),
+        ],
     );
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let sun = world.entity_for("Sun").unwrap();
+        let mut sun = world.get_mut::<Transform>(sun).unwrap();
+        sun.get_mut().rotation = [-60.0, 0.0, 0.0].into();
+    }
     let camera = EditorCameraState {
         position: [0.0, 14.0, 16.0],
         yaw: 0.0,
@@ -407,7 +417,7 @@ fn shoot_a_boat(level: &mut Level) {
         let boat = basin::place(
             world,
             "Boat",
-            [-9.0, 0.0, 0.0],
+            [-5.0, 0.0, -8.0],
             "ColliderComponent",
             &[("half_extents", json!(half))],
         );
@@ -433,7 +443,7 @@ fn a_boat_leaves_a_wake_on_the_sea() {
     let [behind, aside] = [WAKE, ASIDE].map(|part| changed(&flat, &wake, part));
     assert!(
         behind > 0.3,
-        "waves cover {behind} of the sea behind the boat"
+        "waves cover {behind} of the sun in the sea behind the boat"
     );
     assert!(aside < 0.05, "{aside} of the sea far from it changed");
 }
