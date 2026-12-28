@@ -175,7 +175,7 @@ fn scenery_that_play_changed_comes_and_goes_as_far_as_the_rest() {
     drop(transform);
     let height = |world: &World| {
         let cut = world.entity_for("cut")?;
-        Some(world.get::<Transform>(cut)?.position[1])
+        Some(world.get::<Transform>(cut)?.load().position[1])
     };
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(height(&world), Some(0.5));
