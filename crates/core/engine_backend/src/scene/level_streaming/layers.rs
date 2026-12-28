@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use pulsar_scenedb::World;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The prop of an object that names its layer.
@@ -22,22 +23,64 @@ pub const LAYER_PROP: &str = "layer";
 /// it starts, with commas between them.
 pub const OFF_AT_START_KEY: &str = "layers_off_at_start";
 
+/// What play last made of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Setting {
+    /// Above that of every setting there was when it was made. What a save
+    /// says is older than all.
+    count: u64,
+    on: bool,
+}
+
 #[derive(Default)]
 struct State {
     /// The layers the level has.
     known: BTreeSet<String>,
     off_at_start: BTreeSet<String>,
     /// What play turned on or off, whether or not it was so before.
-    set: BTreeMap<String, bool>,
+    set: BTreeMap<String, Setting>,
     /// The layers the level's streaming has followed since they were set.
     settled: BTreeSet<String>,
 }
 
 impl State {
+    fn make(&mut self, layer: &str, setting: Setting) {
+        if self.is_on(layer) != setting.on {
+            self.settled.remove(layer);
+        }
+        self.set.insert(layer.to_owned(), setting);
+    }
+
     fn is_on(&self, layer: &str) -> bool {
         let at_start = || !self.off_at_start.contains(layer);
-        self.set.get(layer).copied().unwrap_or_else(at_start)
+        self.set.get(layer).map_or_else(at_start, |set| set.on)
     }
+}
+
+/// What the servers of one world tell each other of it: what play set, `None`
+/// when that is nothing.
+pub fn told(world: &World) -> Option<Vec<u8>> {
+    with_state(world, |state| {
+        let some = !state.set.is_empty();
+        some.then(|| serde_json::to_vec(&state.set).ok()).flatten()
+    })
+}
+
+/// Take what another server [`told`]. What was set last holds, so all servers
+/// come to the same, whoever was away; of what was set at the same time, that
+/// a layer is on.
+pub fn hear(world: &World, told: &[u8]) -> Result<(), String> {
+    let told: BTreeMap<String, Setting> =
+        serde_json::from_slice(told).map_err(|error| error.to_string())?;
+    with_state(world, |state| {
+        for (layer, setting) in told {
+            let newer = state.set.get(&layer).is_none_or(|set| *set < setting);
+            if newer && state.known.contains(&layer) {
+                state.make(&layer, setting);
+            }
+        }
+    });
+    Ok(())
 }
 
 /// The world's layers, beside it, as the sources are.
@@ -56,10 +99,11 @@ pub fn set_on(world: &World, layer: &str, on: bool) -> bool {
         if !state.known.contains(layer) {
             return false;
         }
-        if state.is_on(layer) != on {
-            state.settled.remove(layer);
+        if state.set.get(layer).is_none_or(|set| set.on != on) {
+            let newest = state.set.values().map(|set| set.count).max();
+            let count = newest.map_or(1, |count| count.saturating_add(1));
+            state.make(layer, Setting { count, on });
         }
-        state.set.insert(layer.to_owned(), on);
         true
     })
 }
@@ -85,7 +129,10 @@ pub fn all(world: &World) -> Vec<String> {
 
 /// What play turned on or off, for a save.
 pub fn set_by_play(world: &World) -> BTreeMap<String, bool> {
-    with_state(world, |state| state.set.clone())
+    with_state(world, |state| {
+        let set = state.set.iter();
+        set.map(|(layer, set)| (layer.clone(), set.on)).collect()
+    })
 }
 
 /// For the game, when a level begins: the layers it has, with what a save says
@@ -102,7 +149,10 @@ pub fn begin(
         *state = State {
             known: layers.iter().cloned().collect(),
             off_at_start: off.map(str::to_owned).collect(),
-            set: saved,
+            set: saved
+                .into_iter()
+                .map(|(layer, on)| (layer, Setting { count: 0, on }))
+                .collect(),
             settled: BTreeSet::new(),
         };
         // One the level has no more is nothing a later save should speak of.

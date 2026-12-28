@@ -112,6 +112,7 @@ impl Drop for Running {
 
 pub(super) fn run(root: &Path, arguments: &str) -> Running {
     let mut program = program_with(root, arguments);
+    let program = program.stdin(Stdio::piped());
     let program = program.stdout(Stdio::null()).stderr(Stdio::null());
     Running(program.spawn().unwrap())
 }
