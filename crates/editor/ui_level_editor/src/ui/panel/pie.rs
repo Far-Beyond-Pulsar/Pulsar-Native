@@ -40,7 +40,14 @@ pub(crate) fn begin_pie(
         );
         return;
     }
-    enter_play(&mut shared_state.write());
+    {
+        // One lock: nobody holds the level between the question and the snapshot.
+        let mut state = shared_state.write();
+        if state.scene.refuses_play() {
+            return;
+        }
+        enter_play(&mut state);
+    }
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(
@@ -119,7 +126,8 @@ pub(crate) fn begin_pie(
             let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
-                crate::state::regions::bring_closed_regions(&shared).and_then(|()| {
+                let world = crate::ui::save::world_for_play(&shared);
+                smol::block_on(world).and_then(|()| {
                     let registry = crate::scene_edit::classes::project_registry();
                     let snapshot = {
                         let scene = play_scene.read_traced();
