@@ -206,6 +206,7 @@ members = [
     "plugins/vendor/geometry/component",
     "plugins/vendor/fluids",
     "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/api",
@@ -604,6 +605,7 @@ geometry_component                 = { path = "plugins/vendor/geometry/component
 geometry_kernel                    = { path = "plugins/vendor/geometry/kernel" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }

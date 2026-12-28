@@ -73,7 +73,9 @@ pub(crate) fn cook_content(
         project,
         options,
         report,
-        resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
+        resolver: cook::AssetResolver::new(project, engine_assets)
+            .with_ids(ids)
+            .with_path_files(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -1115,6 +1117,9 @@ fn collect_asset_dependencies(
         }
         let mut dependencies = output.dependencies;
         dependencies.extend(id_dependencies(resolver, source, &output.files));
+        for file in &output.files {
+            dependencies.extend(resolver.path_needs(source, &file.bytes));
+        }
         let mut files = Vec::with_capacity(output.files.len());
         for artifact in output.files {
             let binary = time.is_some() && std::str::from_utf8(&artifact.bytes).is_err();
