@@ -7217,6 +7217,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-network-fit"
+version = "0.1.0"
+
+[[package]]
 name = "helio-pass-air-light"
 version = "0.1.0"
 dependencies = [
@@ -7787,6 +7791,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-network-fit",
  "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
@@ -8063,6 +8068,7 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-network-fit",
  "helio-pass-sky",
  "helio-scene-join",
  "helio-settings",
