@@ -36,6 +36,10 @@ pub struct GenerationRecord {
     pub engine: String,
     /// Project-relative path → SHA-256 of the content written.
     pub files: BTreeMap<String, String>,
+    /// The packages, by id, that were left out of the game because of what
+    /// they would build.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<String, crate::package_plugins::LeftOut>,
 }
 
 impl GenerationRecord {
