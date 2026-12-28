@@ -87,7 +87,8 @@ const CHANGES_NOTHING: &[&str] = &[
     "git_status",
     "git_diff",
     "git_log",
-    // `packages_plan` downloads into the user's cache, so it is not here.
+    // `packages_plan` and `packages_search` download into the user's cache, so
+    // they are not here.
     "packages_list",
     // Code editor reads. Proposals are edits, review or not.
     "code_editor_list_open_files",
@@ -179,9 +180,11 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "git_status",
         "git_diff",
         "git_log",
-        // Package reads (`package_tools`): a plan writes only the user's cache.
+        // Package reads (`package_tools`): a plan and a search write only the
+        // user's cache.
         "packages_list",
         "packages_plan",
+        "packages_search",
     ])
     .is_some()
     {
@@ -507,6 +510,8 @@ mod tests {
         assert!(is_read_only("packages_list"));
         assert_eq!(risk_for("packages_plan"), ToolRisk::ReadOnly);
         assert!(!is_read_only("packages_plan"));
+        assert_eq!(risk_for("packages_search"), ToolRisk::ReadOnly);
+        assert!(!is_read_only("packages_search"));
         assert!(!is_read_only("packages_apply"));
     }
 
