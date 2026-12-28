@@ -15,6 +15,30 @@ pub(super) fn source(level: &Path) -> String {
 
 /// What is wrong with the files of the level `path`. It reads them all.
 pub(super) fn findings(path: &Path) -> Vec<Finding> {
+    // First: reading them is what finds a save that was interrupted.
+    let mut findings = of_objects(path);
+    // Of a level in one file too: it may have been about to be split.
+    findings.extend(of_unfinished_saves(path));
+    findings
+}
+
+fn of_unfinished_saves(path: &Path) -> Option<Finding> {
+    let files = level_files::unfinished_saves(path);
+    if files.is_empty() {
+        return None;
+    }
+    let files: Vec<_> = files.iter().map(|it| it.display().to_string()).collect();
+    let finding = Finding::new(
+        "unfinished-save",
+        Category::Project,
+        Severity::Error,
+        "A save of this level was interrupted and is not finished",
+    );
+    let detail = format!("The level's files had changed since, so they were left alone: some may be from that save and some from before it. What it was to write is in {}. Delete that when nothing in it is needed.", files.join(", "));
+    Some(finding.detail(detail).subject(subject(path)))
+}
+
+fn of_objects(path: &Path) -> Vec<Finding> {
     if level_files::objects_beside(path).is_none() {
         return Vec::new();
     }
@@ -118,6 +142,24 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].severity, Severity::Error);
         assert!(found[0].title.contains("ab12.object"), "{}", found[0].title);
+    }
+
+    #[test]
+    fn a_save_that_is_not_finished_is_listed_until_its_file_is_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let level = folder.path().join("town.level");
+        let objects = folder.path().join("town.objects");
+        std::fs::create_dir_all(&objects).unwrap();
+        let kept = objects.join("save.journal.old");
+        for header in [r#"{"version":"2.3","objects":[]}"#, r#"{"version":"3.0"}"#] {
+            std::fs::write(&level, header).unwrap();
+            std::fs::write(&kept, "{}").unwrap();
+            let found = findings(&level);
+            assert_eq!(found.len(), 1, "{header}");
+            assert_eq!(found[0].key, "unfinished-save");
+            std::fs::remove_file(&kept).unwrap();
+            assert!(findings(&level).is_empty(), "{header}");
+        }
     }
 
     #[test]

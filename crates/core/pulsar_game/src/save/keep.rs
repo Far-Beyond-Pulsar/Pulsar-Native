@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! session                     which level is played, for how long, the numbers of the levels
-//! level/<n>/about             how many objects play spawned, where it was seen from
+//! level/<n>/about             how many objects play spawned, where it was seen from, the layers
+//!                             play set
 //! level/<n>/object/<id>       ObjectState
 //! level/<n>/gone/<id>         an object of the level that is gone
 //! level/<n>/script/<id>       SavedState
